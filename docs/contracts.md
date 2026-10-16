@@ -109,8 +109,34 @@ pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, 
 ```
 Re-exports: `core`, `Format`, `AutoDigitizeOptions`, `RenderOptions`, `SvgImportOptions`, `ThreadChart`.
 
-## Front-end binary stitch buffer (app + web teams)
-For drawing, the engine exposes the planned pattern as a flat little-endian buffer:
-`[f32 x, f32 y, u32 flags]` per command, where `flags = kind (0 stitch, 1 jump, 2 trim,
-3 color change, 4 stop, 5 end) | (thread_block_index << 8)`. The app team defines the exact
-command names; the web team mirrors them.
+## Front-end binary stitch buffer (engine, app, renderer, web teams)
+`Engine::pattern_buffer()` / `Engine::object_buffer(id)` / `kasnak_engine::encode_commands`
+return a flat little-endian buffer, **12 bytes per command**: `[f32 x_mm, f32 y_mm, u32 flags]`,
+`flags = kind | (color_block << 8)`, kind: 0 stitch, 1 jump, 2 trim, 3 color change, 4 stop, 5 end.
+`color_block` indexes `StitchPattern::threads` (color block 0 = first thread).
+
+## @kasnak/renderer (renderer team → used by app and web)
+```ts
+export type RenderMode = 'flat' | 'realistic';
+export interface ViewState { centerX: number; centerY: number; zoom: number } // world mm (Y down); zoom = CSS px per mm
+export interface RenderOptions {
+  mode: RenderMode;
+  showJumps: boolean;
+  progress?: number;          // draw only the first N commands (simulator); undefined = all
+  background?: string;        // CSS hex; undefined = transparent
+  dimmed?: boolean;           // draw the main pattern faded (e.g. while editing)
+}
+export interface StitchRenderer {
+  setPattern(buffer: ArrayBuffer, threadColors: string[]): void;        // '#rrggbb' per color block
+  setOverlay(buffer: ArrayBuffer | null, color: string): void;          // highlight (selected object)
+  setView(view: ViewState): void;
+  setOptions(options: Partial<RenderOptions>): void;
+  resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
+  render(): void;
+  dispose(): void;
+  readonly commandCount: number;
+}
+export function createStitchRenderer(canvas: HTMLCanvasElement): StitchRenderer;
+export function decodeStitchBuffer(buffer: ArrayBuffer): { x: Float32Array; y: Float32Array; kind: Uint8Array; block: Uint32Array };
+```
+Screen mapping: `screenX = (x - centerX) * zoom + cssWidth / 2`, `screenY = (y - centerY) * zoom + cssHeight / 2`.

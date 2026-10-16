@@ -396,6 +396,45 @@ impl Engine {
         let pattern = self.stitch_pattern()?;
         kasnak_render::render_png(&pattern, options)
     }
+
+    /// The planned pattern in the front-end binary format (see [`encode_commands`]).
+    pub fn pattern_buffer(&mut self) -> Result<Vec<u8>> {
+        let pattern = self.stitch_pattern()?;
+        Ok(encode_commands(&pattern.commands))
+    }
+
+    /// One object's generated stitches in the front-end binary format (thread block index 0).
+    pub fn object_buffer(&mut self, id: ObjectId) -> Result<Vec<u8>> {
+        let s = self.object_stitches(id)?;
+        Ok(encode_commands(&s.stitches))
+    }
+}
+
+/// Encode commands for the front ends: 12 bytes per command, little-endian
+/// `[f32 x_mm, f32 y_mm, u32 flags]` with `flags = kind | (color_block << 8)` where kind is
+/// 0 stitch, 1 jump, 2 trim, 3 color change, 4 stop, 5 end. The color block index starts at 0
+/// and increments after each color change (the color change command itself belongs to the
+/// block it ends).
+pub fn encode_commands(cmds: &[StitchCmd]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(cmds.len() * 12);
+    let mut block: u32 = 0;
+    for c in cmds {
+        let kind: u32 = match c.kind {
+            CmdKind::Stitch => 0,
+            CmdKind::Jump => 1,
+            CmdKind::Trim => 2,
+            CmdKind::ColorChange => 3,
+            CmdKind::Stop => 4,
+            CmdKind::End => 5,
+        };
+        out.extend_from_slice(&(c.x as f32).to_le_bytes());
+        out.extend_from_slice(&(c.y as f32).to_le_bytes());
+        out.extend_from_slice(&(kind | (block << 8)).to_le_bytes());
+        if c.kind == CmdKind::ColorChange {
+            block += 1;
+        }
+    }
+    out
 }
 
 /// Apply a command to a design in place.

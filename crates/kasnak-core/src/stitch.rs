@@ -56,9 +56,9 @@ impl StitchCmd {
 
 /// Stitches generated for one object, before design-level planning.
 ///
-/// Contains only `Stitch`, `Jump` and `Trim` commands (no color changes, no lock stitches;
-/// the planner adds those). The first command is the entry point and the last move is the
-/// exit point.
+/// Contains only `Stitch`, `Jump`, `Trim` and `Stop` commands (`Stop` is used by applique).
+/// No color changes and no lock stitches: the planner adds those. The first move is the
+/// entry point and the last move is the exit point.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ObjectStitches {
     pub object: ObjectId,
