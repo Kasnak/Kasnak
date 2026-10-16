@@ -1,0 +1,11 @@
+[package]
+name = "kasnak-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kasnak-core.workspace = true
+serde = { version = "1", features = ["derive"] }

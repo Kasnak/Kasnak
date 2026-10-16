@@ -1,0 +1,15 @@
+{
+  "name": "kasnak-workspace",
+  "private": true,
+  "description": "Kasnak — free, open-source embroidery design tool (frontend workspace)",
+  "license": "GPL-3.0-or-later",
+  "packageManager": "pnpm@10.34.6",
+  "scripts": {
+    "desktop:dev": "pnpm --filter @kasnak/desktop tauri dev",
+    "desktop:build": "pnpm --filter @kasnak/desktop tauri build",
+    "web:dev": "pnpm --filter @kasnak/web dev",
+    "web:build": "pnpm --filter @kasnak/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

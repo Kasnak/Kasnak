@@ -1,0 +1,30 @@
+# Rust
+/target/
+/target-*/
+**/*.rs.bk
+
+# Node / frontend
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+*.tsbuildinfo
+
+# Tauri
+apps/*/src-tauri/target/
+apps/*/src-tauri/gen/schemas/
+
+# Web/WASM build output
+packages/engine-wasm/pkg/
+apps/web/public/wasm/
+
+# Test outputs
+tests/out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

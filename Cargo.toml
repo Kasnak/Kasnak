@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/kasnak/kasnak"
+authors = ["Kasnak contributors"]
+rust-version = "1.85"
+
+[workspace.dependencies]
+# Internal crates
+kasnak-core = { path = "crates/kasnak-core" }
+kasnak-geom = { path = "crates/kasnak-geom" }
+kasnak-stitch = { path = "crates/kasnak-stitch" }
+kasnak-plan = { path = "crates/kasnak-plan" }
+kasnak-formats = { path = "crates/kasnak-formats" }
+kasnak-threads = { path = "crates/kasnak-threads" }
+kasnak-file = { path = "crates/kasnak-file" }
+kasnak-svg = { path = "crates/kasnak-svg" }
+kasnak-render = { path = "crates/kasnak-render" }
+kasnak-text = { path = "crates/kasnak-text" }
+kasnak-image = { path = "crates/kasnak-image" }
+kasnak-ai = { path = "crates/kasnak-ai" }
+kasnak-engine = { path = "crates/kasnak-engine" }
+
+[profile.dev]
+# Geometry-heavy code is unusably slow at opt-level 0; keep debug info but optimise a little.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

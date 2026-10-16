@@ -1,0 +1,13 @@
+[package]
+name = "kasnak-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kasnak-core.workspace = true
+kasnak-engine.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

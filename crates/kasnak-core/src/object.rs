@@ -1,0 +1,189 @@
+//! Embroidery objects: a shape plus stitch settings.
+
+use crate::geom::{Affine, Point};
+use crate::params::{LockSettings, StitchKind, Underlay};
+use crate::path::Path;
+use crate::stitch::StitchCmd;
+use serde::{Deserialize, Serialize};
+
+/// Stable object identifier.
+pub type ObjectId = uuid::Uuid;
+
+/// Geometry of an object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Shape {
+    /// Any vector path. Closed paths can be filled; open paths are used for runs.
+    Path { path: Path },
+    /// Satin column defined by two rails. Rails run in the same direction.
+    /// Optional rungs pair a point on rail A with a point on rail B to control stitch angles.
+    Column {
+        rail_a: Path,
+        rail_b: Path,
+        #[serde(default)]
+        rungs: Vec<[Point; 2]>,
+    },
+    /// Explicit needle positions (manual stitching).
+    Points { points: Vec<Point> },
+    /// Text; expanded to glyph objects by `kasnak-text`.
+    Text(TextSpec),
+    /// Stitches imported from a machine file: absolute positions (mm) with
+    /// `Stitch`, `Jump` and `Trim` commands only.
+    Stitches { stitches: Vec<StitchCmd> },
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape::Path { path: Path::default() }
+    }
+}
+
+/// A text object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextSpec {
+    /// The text. `\n` starts a new line.
+    pub text: String,
+    pub font: FontRef,
+    /// Height of capital letters (mm).
+    pub height_mm: f64,
+    /// Extra space between letters (mm, may be negative).
+    pub letter_spacing: f64,
+    /// Line distance as a factor of `height_mm`.
+    pub line_spacing: f64,
+    pub baseline: Baseline,
+    pub align: TextAlign,
+    /// How glyphs are stitched.
+    pub glyph_stitch: GlyphStitch,
+}
+
+impl Default for TextSpec {
+    fn default() -> Self {
+        TextSpec {
+            text: String::new(),
+            font: FontRef::default(),
+            height_mm: 10.0,
+            letter_spacing: 0.0,
+            line_spacing: 1.3,
+            baseline: Baseline::Straight,
+            align: TextAlign::Center,
+            glyph_stitch: GlyphStitch::Auto,
+        }
+    }
+}
+
+/// Which font a text object uses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum FontRef {
+    /// A font installed on the user's system, resolved by family name.
+    System {
+        family: String,
+        #[serde(default)]
+        bold: bool,
+        #[serde(default)]
+        italic: bool,
+    },
+    /// A font embedded in the design file's assets (by asset name).
+    Embedded { asset: String },
+}
+
+impl Default for FontRef {
+    fn default() -> Self {
+        FontRef::System { family: "Arial".into(), bold: false, italic: false }
+    }
+}
+
+/// Text baseline.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Baseline {
+    #[default]
+    Straight,
+    /// Arc with the given radius (mm); text sits on top of the arc unless `clockwise` is false.
+    Arc { radius: f64, #[serde(default = "default_true")] clockwise: bool },
+    /// Full circle with the given radius (mm).
+    Circle { radius: f64 },
+    /// Any path.
+    Path { path: Path },
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Horizontal text alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// How glyphs of a text object are stitched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlyphStitch {
+    /// Satin for narrow strokes, fill for wide areas, run for tiny text.
+    #[default]
+    Auto,
+    Satin,
+    Fill,
+    Run,
+}
+
+/// An embroidery object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    pub id: ObjectId,
+    #[serde(default)]
+    pub name: String,
+    /// Index into `Design::palette`.
+    pub thread: usize,
+    pub shape: Shape,
+    /// Applied to the shape before stitching.
+    #[serde(default, skip_serializing_if = "Affine::is_identity")]
+    pub transform: Affine,
+    pub stitch: StitchKind,
+    #[serde(default)]
+    pub underlay: Underlay,
+    #[serde(default)]
+    pub locks: LockSettings,
+    /// Optional pinned entry point (design coordinates, mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Point>,
+    /// Optional pinned exit point (design coordinates, mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<Point>,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+impl Object {
+    /// New object with a fresh random id and default settings.
+    pub fn new(shape: Shape, stitch: StitchKind, thread: usize) -> Self {
+        Object {
+            id: uuid::Uuid::new_v4(),
+            name: String::new(),
+            thread,
+            shape,
+            transform: Affine::IDENTITY,
+            stitch,
+            underlay: Underlay::Auto,
+            locks: LockSettings::default(),
+            entry: None,
+            exit: None,
+            visible: true,
+            locked: false,
+        }
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+}

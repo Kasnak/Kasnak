@@ -1,0 +1,213 @@
+//! Built-in defaults: palette, machine profiles and fabric profiles.
+//!
+//! Values are starting points (PLAN.md §6, §7.3, §12.2) and will be tuned with sew-outs.
+//! Hoop sizes are common nominal sewing-field sizes; verify against machine manuals.
+
+use crate::profile::{
+    ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength,
+};
+use crate::thread::{Rgb, Thread};
+
+/// A small neutral starter palette for new designs.
+pub fn default_palette() -> Vec<Thread> {
+    [
+        ("#1b1b1b", "Black"),
+        ("#f5f5f0", "White"),
+        ("#c8102e", "Red"),
+        ("#0047ab", "Royal Blue"),
+        ("#00843d", "Green"),
+        ("#ffcd00", "Yellow"),
+        ("#ff8200", "Orange"),
+        ("#6d2077", "Purple"),
+        ("#8b5a2b", "Brown"),
+        ("#8a8d8f", "Grey"),
+    ]
+    .iter()
+    .map(|(hex, name)| Thread::new(Rgb::from_hex(hex).expect("valid hex"), *name))
+    .collect()
+}
+
+fn machine(
+    id: &str,
+    brand: &str,
+    model: &str,
+    formats: &[&str],
+    needles: u8,
+    color_change: ColorChangeMode,
+    trim_mode: TrimMode,
+    max_jump: f64,
+    hoops: Vec<Hoop>,
+    notes: &str,
+) -> MachineProfile {
+    MachineProfile {
+        id: id.into(),
+        brand: brand.into(),
+        model: model.into(),
+        formats: formats.iter().map(|s| s.to_string()).collect(),
+        needles,
+        trimmer: !matches!(trim_mode, TrimMode::None),
+        color_change,
+        trim_mode,
+        max_stitch: 7.0,
+        min_stitch: 0.3,
+        max_jump,
+        trim_threshold: 2.0,
+        hoops,
+        notes: notes.into(),
+    }
+}
+
+/// Built-in machine profiles. The first entry is the default for new designs.
+pub fn builtin_machines() -> Vec<MachineProfile> {
+    vec![
+        machine(
+            "generic-vp3",
+            "Generic",
+            "Pfaff / Husqvarna Viking (VP3)",
+            &["vp3"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            12.7,
+            vec![
+                Hoop::new("100x100", "100 × 100 mm", 100.0, 100.0),
+                Hoop::new("120x115", "120 × 115 mm", 120.0, 115.0),
+                Hoop::new("240x150", "240 × 150 mm", 240.0, 150.0),
+                Hoop::new("260x200", "260 × 200 mm", 260.0, 200.0),
+            ],
+            "",
+        ),
+        machine(
+            "pfaff-creative-1.5",
+            "Pfaff",
+            "Creative 1.5",
+            &["vp3"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            12.7,
+            vec![
+                Hoop::new("creative-120x115", "creative 120 × 115", 120.0, 115.0),
+                Hoop::new("creative-240x150", "creative 240 × 150", 240.0, 150.0),
+            ],
+            "Hoop list unverified — check the machine manual (PLAN.md Q-05).",
+        ),
+        machine(
+            "generic-dst",
+            "Generic",
+            "Tajima-compatible multi-needle (DST)",
+            &["dst"],
+            12,
+            ColorChangeMode::NeedleChange,
+            TrimMode::Jumps { count: 3 },
+            12.1,
+            vec![
+                Hoop::new("cap", "Cap 70 × 140 mm", 140.0, 70.0),
+                Hoop::new("12cm", "12 cm round", 120.0, 120.0),
+                Hoop::new("15cm", "15 cm round", 150.0, 150.0),
+                Hoop::new("30x30", "300 × 300 mm", 300.0, 300.0),
+                Hoop::new("36x50", "360 × 500 mm", 360.0, 500.0),
+            ],
+            "",
+        ),
+        machine(
+            "generic-pes",
+            "Generic",
+            "Brother / Baby Lock (PES)",
+            &["pes"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            12.7,
+            vec![
+                Hoop::new("100x100", "100 × 100 mm", 100.0, 100.0),
+                Hoop::new("130x180", "130 × 180 mm", 130.0, 180.0),
+                Hoop::new("160x260", "160 × 260 mm", 160.0, 260.0),
+                Hoop::new("200x300", "200 × 300 mm", 200.0, 300.0),
+            ],
+            "",
+        ),
+        machine(
+            "generic-jef",
+            "Generic",
+            "Janome (JEF)",
+            &["jef"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            12.7,
+            vec![
+                Hoop::new("sq14", "SQ14 140 × 140 mm", 140.0, 140.0),
+                Hoop::new("rec10", "RE10 100 × 40 mm", 100.0, 40.0),
+                Hoop::new("sq20", "SQ20 200 × 200 mm", 200.0, 200.0),
+                Hoop::new("re28", "RE28 280 × 200 mm", 280.0, 200.0),
+            ],
+            "",
+        ),
+        machine(
+            "generic-exp",
+            "Generic",
+            "Melco / Bernina (EXP)",
+            &["exp"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            12.7,
+            vec![
+                Hoop::new("medium", "Medium 130 × 100 mm", 130.0, 100.0),
+                Hoop::new("large", "Large 255 × 145 mm", 255.0, 145.0),
+            ],
+            "",
+        ),
+    ]
+}
+
+/// Built-in fabric profiles (PLAN.md §12.2). The first entry is the default.
+pub fn builtin_fabrics() -> Vec<FabricProfile> {
+    let f = |id: &str, name: &str, spacing_factor: f64, pull_comp_add: f64, underlay: UnderlayStrength, notes: &str| {
+        FabricProfile {
+            id: id.into(),
+            name: name.into(),
+            spacing_factor,
+            pull_comp_add,
+            underlay,
+            notes: notes.into(),
+        }
+    };
+    use UnderlayStrength::*;
+    vec![
+        f("woven-cotton", "Woven cotton", 1.0, 0.0, Standard, "Tear-away stabiliser."),
+        f("denim", "Denim / canvas / twill", 1.0, 0.0, Standard, "Tear-away or cut-away stabiliser."),
+        f("pique", "Piqué (polo shirt)", 1.05, 0.1, Standard, "Cut-away stabiliser; topping helps on coarse piqué."),
+        f("knit", "Jersey / T-shirt knit", 1.1, 0.2, Strong, "Cut-away stabiliser. Don't stretch the fabric in the hoop."),
+        f("fleece", "Fleece / sweatshirt", 1.1, 0.2, Strong, "Cut-away stabiliser; water-soluble topping."),
+        f("towel", "Towel / terry", 1.1, 0.2, Strong, "Water-soluble topping is essential."),
+        f("felt", "Felt", 1.0, 0.05, Light, "Light tear-away or none."),
+        f("leather", "Leather / vinyl", 1.25, 0.0, Light, "Fewer, longer stitches; every needle hole is permanent."),
+        f("cap", "Cap (structured)", 1.0, 0.15, Standard, "Sew from the centre outward and bottom up."),
+    ]
+}
+
+/// Machine profile by id.
+pub fn machine_by_id(id: &str) -> Option<MachineProfile> {
+    builtin_machines().into_iter().find(|m| m.id == id)
+}
+
+/// Fabric profile by id.
+pub fn fabric_by_id(id: &str) -> Option<FabricProfile> {
+    builtin_fabrics().into_iter().find(|f| f.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtins_are_consistent() {
+        let m = builtin_machines();
+        assert_eq!(m[0].id, crate::design::DesignSettings::default().machine);
+        assert!(fabric_by_id(&crate::design::DesignSettings::default().fabric).is_some());
+        assert!(machine_by_id("pfaff-creative-1.5").is_some());
+        assert_eq!(default_palette().len(), 10);
+    }
+}

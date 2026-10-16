@@ -1,0 +1,829 @@
+# Kasnak: Master Plan
+
+> **Kasnak** (Turkish: *embroidery hoop*) is a free, open-source, modern embroidery design tool with AI assistance.
+> It is built so anyone can create machine-embroidery designs without the paywalls common in this field.
+
+| | |
+|---|---|
+| Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
+| Plan version | 0.1 |
+| Last updated | 2026-10-17 |
+| Project folder | `D:\KasnakDev` |
+
+---
+
+## 0. How to use this document
+
+- This file is the single source of truth for **what** we build, **how**, and **in what order**.
+- Every decision has an ID (`D-xx`) in [§2 Decision log](#2-decision-log). Changing a decision means editing its row (keep the old value in the *History* column) and adding a line to [§19 Change log](#19-change-log).
+- Problems found during development go to [§17 Open questions](#17-open-questions) or [§16 Risks](#16-risks-and-mitigations), and the affected sections are updated.
+- Default parameter values in this plan are **starting values**, not truths. They get tuned with real sew-outs in Phase 9.
+- When a section grows too big, it moves to `docs/` (for example `docs/formats/kas.md`) and this plan links to it.
+
+---
+
+## 1. Vision and principles
+
+### 1.1 Vision
+A free embroidery design tool that is:
+- **Easy to use:** a beginner can go from an idea, image or text to a file their machine sews well, in minutes.
+- **Modern:** fast, clean UI, live preview, undo everything, autosave, cross-platform.
+- **AI-assisted:** turn images into embroidery, ask for changes in plain language, get suggestions and warnings. Works with cloud AI (the user's API key) or local AI (Ollama, LM Studio and similar).
+- **Easy stitch creation:** good stitches out of the box through sensible defaults, fabric profiles and automatic underlay and compensation.
+- **Open:** GPL-3.0, open file format, no accounts, no telemetry by default.
+
+### 1.2 Target users
+1. **Primary: home hobbyists** with single-needle home machines (Pfaff, Brother, Baby Lock, Janome, Husqvarna Viking, Bernina, Singer).
+2. **Secondary: small shops** with multi-needle commercial machines (Tajima-compatible), reached mainly through the DST format.
+
+### 1.3 Principles
+1. **Clean room, written from scratch.** We study other tools *as users* and we may read Ink/Stitch and open format libraries to understand concepts, but **no code or data is copied** from any other project or product. See [§15.4](#154-clean-room-rules).
+2. **Object-based design.** A design stores shapes plus stitch settings. Stitches are always *generated*, never the source of truth. Exporting to a machine file flattens objects into stitches.
+3. **Offline-first and private.** Everything works without internet. AI and network features are opt-in.
+4. **Fast feedback.** Every edit regenerates the affected stitches in well under a second and is shown immediately.
+5. **Undo everything,** including actions taken by the AI assistant.
+6. **Sensible defaults over many knobs.** Advanced settings exist but are tucked away.
+7. **Testable engine.** The stitch engine is a pure Rust library usable from a CLI, the desktop app and the web.
+
+### 1.4 Non-goals for 1.0
+- Industrial Schiffli, sequins and bling/rhinestones, chenille, cutwork and borer tools.
+- Multi-head production management, machine networking and live machine connection.
+- Cloud accounts, sync or collaboration (maybe after 1.0).
+- Mobile apps (Tauri supports mobile; we revisit after 1.0).
+
+---
+
+## 2. Decision log
+
+| ID | Topic | Decision | Notes / History |
+|---|---|---|---|
+| D-01 | Name | **Kasnak** | crates.io, npm and the GitHub org name were free on 2026-10-17. `kasnak.com` is taken; `.org/.app/.dev/.io` appeared free. |
+| D-02 | License | **GPL-3.0** | Keeps every fork open, so nobody can turn it into a paywalled product. "Or later" clause still open (Q-01). |
+| D-03 | Engine language | **Rust** | Speed, safety, parallelism, compiles to WebAssembly. |
+| D-04 | Desktop shell | **Tauri 2** | Real installable desktop app (Windows, macOS, Linux) with a web-technology UI. |
+| D-05 | Frontend | **TypeScript + React + Vite** | Default chosen; revisit before Phase 4 if needed (Q-02). |
+| D-06 | Web version | **"Kasnak Web" lite editor**, 100% in the browser (WASM), no server, no accounts | Deliberately limited feature set ([§10](#10-kasnak-web-lite-edition)). |
+| D-07 | Native design file | **`.kas`**: zip container with JSON + assets | `.ksn` rejected because it is too close to Pfaff's `.ksm`. `.kas` was used only by a long-dead karaoke tool. |
+| D-08 | AI providers | Cloud with the user's API key **and** local (Ollama, LM Studio, any OpenAI-compatible URL) | Keys stored in the OS keychain ([§11](#11-ai-subsystem)). |
+| D-09 | Platforms | Windows, macOS, Linux (desktop); modern browsers (web lite) | |
+| D-10 | UI language | English first, Turkish second; i18n built in from day one | |
+| D-11 | Internal units | Millimetres as `f64`, Y axis pointing **down** (screen convention) | Formats convert at the boundary (e.g., DST uses 0.1 mm and Y up). |
+| D-12 | Code origin | **Clean room / from scratch.** Ink/Stitch is studied for concepts only. | See [§15.4](#154-clean-room-rules). |
+| D-13 | Audience priority | Home hobbyists first, small shops second | |
+| D-14 | Development test machine | **Pfaff Creative 1.5** (VP3 format) | Maintainer's machine. Sew-out tuning is planned for the end (Phase 9). |
+
+---
+
+## 3. Embroidery primer (for every contributor)
+
+### 3.1 How an embroidery machine works
+- The **needle only moves up and down.** Fabric is stretched in a **hoop**, which is mounted on a motorised X/Y frame (pantograph). Between needle drops, the frame moves the fabric to the next point.
+- Each needle drop forms one **lockstitch**: the top thread loop is caught by a rotary hook below and locked around the **bobbin** thread.
+- A machine file is therefore just a list of **needle positions** (usually as relative moves in 0.1 mm units) plus commands:
+  - **Stitch:** move, then drop the needle.
+  - **Jump:** move without stitching.
+  - **Trim:** cut the threads (if the machine has a trimmer).
+  - **Color change / Stop:** a multi-needle machine switches needle; a home machine stops so the user rethreads.
+  - **End.**
+- Physical limits:
+  - Stitches longer than about 7–12 mm are loose and snag.
+  - Stitches shorter than about 0.3–0.5 mm cause thread breaks and "bird nests".
+  - Machines sew roughly 400–1200 stitches per minute; trims and color changes cost time.
+
+### 3.2 Physics the software must compensate for
+- **Pull:** thread tension pulls fabric together *along the stitch direction*, so shapes sew narrower than drawn. Fixed by **pull compensation** (stitches extend slightly past the outline).
+- **Push:** dense stitching pushes fabric outward at the *ends* of a shape, so shapes sew longer. Fixed by shortening ends slightly or by digitizing order.
+- **Density:** spacing between parallel stitch rows (about 0.4 mm for 40-weight thread). Too dense: stiff, puckering, breaks. Too sparse: fabric shows.
+- **Underlay:** sparse stitches sewn first, under the visible stitches. They stabilise the fabric, attach it to the backing (stabiliser) and lift the top stitches.
+- **Fabric matters:** stretchy knits need more underlay and compensation; towels need a topping; caps need centre-out sewing order.
+
+### 3.3 Core stitch types
+- **Running stitch:** points spaced along a path. Used for outlines, details and travel.
+- **Bean / triple run:** forward–back–forward, for bolder lines.
+- **Satin (column):** zig-zag across a narrow column. Shiny; used for borders and lettering. Max width about 7–10 mm.
+- **Fill (tatami / step):** parallel rows of running stitches with staggered needle positions. Used for large areas.
+- **Contour / spiral fill:** rows following the outline inward.
+
+Full glossary: [§18](#18-glossary).
+
+---
+
+## 4. Product scope and feature catalog
+
+Each feature is tagged with its target release: **[1.0]**, **[Post]** (after 1.0), **[Web]** (included in the web lite edition).
+
+### 4.1 Design and editing
+- [1.0][Web] Canvas: zoom/pan, rulers, grid, snapping, hoop overlay, measurement tool.
+- [1.0][Web] Shapes: rectangle, ellipse, polygon, star, line.
+- [1.0][Web] Pen tool (Bezier), freehand; [1.0] node editing (add/delete/convert/smooth).
+- [1.0] Boolean operations (union, subtract, intersect), offset path.
+- [1.0][Web] Transform: move, rotate, scale, mirror, align/distribute.
+- [1.0][Web] Groups, lock/hide, copy/paste, duplicate.
+- [1.0][Web] Sequence list: objects in sewing order; drag to reorder; color blocks.
+- [1.0][Web] Undo/redo (unlimited within session); [1.0] autosave and crash recovery.
+- [1.0] Templates (starter designs, design presets).
+
+### 4.2 Stitch types
+| Stitch type | Release |
+|---|---|
+| Running, bean / triple run | [1.0][Web] |
+| Satin column (from two rails) | [1.0][Web] |
+| Satin from closed shape (auto column detection) | [1.0] |
+| Tatami fill (angle, spacing, stagger) | [1.0][Web] |
+| Contour fill, spiral fill | [1.0] |
+| Guided / curved fill (rows follow a guide curve) | [Post] |
+| Split satin (wide columns broken into fill-like pattern) | [1.0] |
+| Applique (placement, tack-down, cover satin with stops) | [1.0] |
+| Manual stitches (point-by-point) | [1.0] |
+| Motif / pattern fills and motif runs | [Post] |
+| Cross-stitch fill | [Post] |
+| Photo-style stitching (photo to stitches) | [Post] |
+
+### 4.3 Stitch effects and controls
+- [1.0][Web] Density / row spacing, stitch length, stitch angle.
+- [1.0] Underlay: centre run, edge run, zig-zag, double zig-zag, tatami underlay.
+- [1.0] Pull compensation (absolute + percentage); push compensation at column ends [Post].
+- [1.0] Short stitches on tight curves; minimum and maximum stitch length handling.
+- [1.0] Lock stitches (tie-in / tie-off).
+- [1.0] Automatic travel / jump / trim decisions with thresholds.
+- [1.0] Entry and exit points per object (auto + manual override).
+- [1.0] Auto-sequence (minimise color changes and trims, respecting layering).
+- [Post] Gradient density, 3D puff foam mode.
+
+### 4.4 Lettering
+- [1.0][Web] Text objects using **Kasnak embroidery fonts** (`.kasfont`, pre-digitized).
+- [1.0] TrueType/OpenType to embroidery conversion (user's own fonts, converted locally).
+- [1.0][Web] Baselines: straight, arc (up/down), circle; [1.0] along any path.
+- [1.0] Letter spacing, kerning, line spacing, per-letter adjustments.
+- [Post] Monogram templates, team names / batch personalisation.
+
+### 4.5 Import and export
+- Import (design):
+  - [1.0][Web] SVG.
+  - [1.0] PDF/AI (vector), DXF [Post].
+  - [1.0][Web] PNG/JPG/WebP as tracing backdrop.
+  - [1.0] Images for auto-digitize.
+- Import (machine files): [1.0][Web] read all priority formats ([§7](#7-machine-formats)). Shown as "stitch-only" objects.
+- Export:
+  - [1.0][Web] Machine formats.
+  - [1.0][Web] PNG / SVG preview.
+  - [1.0] Production sheet PDF (size, stitch count, colors, sequence, time estimate).
+  - [1.0] Thread shopping list.
+
+### 4.6 Threads, fabrics, hoops, machines
+- [1.0][Web] Thread charts (brands), nearest-color matching (CIEDE2000), custom palettes.
+- [1.0] Fabric profiles that adjust density, underlay and pull compensation automatically.
+- [1.0][Web] Machine profiles with hoop sizes and limits; validation warnings ("design is larger than hoop").
+
+### 4.7 Visualisation and simulation
+- [1.0][Web] Flat stitch view (colored lines); [1.0] realistic thread rendering (shading, sheen).
+- [1.0][Web] Sew-out simulator (play / step stitches).
+- [1.0] Stitch count, size, colors, trims, estimated sewing time.
+- [1.0] Quality warnings: too-dense areas, too-long/short stitches, too-wide satin, tiny objects.
+
+### 4.8 AI features
+See [§11](#11-ai-subsystem). Summary:
+- [1.0] Auto-digitize: image to objects (classic computer vision, no AI provider needed).
+- [1.0] AI assistant (chat that edits the design through undoable tools).
+- [1.0] AI suggestions: stitch type, angle and order per region (vision model).
+- [Post] Text-to-design via image-generation providers, then auto-digitize.
+
+---
+
+## 5. Architecture
+
+### 5.1 Big picture
+
+```
+ ┌──────────────────────────────── Frontend (TypeScript + React) ────────────────────────────────┐
+ │  UI shell  ·  Canvas (WebGL2 stitch layer + SVG/Canvas2D editing overlay)  ·  Panels  ·  i18n │
+ │  State: Zustand store mirrors engine document snapshots                                      │
+ └──────────────▲───────────────────────────────────────────────────────────────▲────────────────┘
+                │ EngineApi (TypeScript interface)                               │
+     Desktop: Tauri IPC (JSON + binary buffers)                Web: WASM bindings (wasm-bindgen)
+                │                                                                │
+ ┌──────────────┴──────────────── kasnak-engine (Rust facade) ───────────────────┴────────────────┐
+ │  Document + commands + undo/redo · regeneration scheduler · caches · validation               │
+ ├──────────┬───────────┬────────────┬───────────┬───────────┬───────────┬───────────┬───────────┤
+ │ core     │ geom      │ stitch     │ plan      │ formats   │ file      │ text      │ image     │
+ │ model    │ geometry  │ generators │ sequence  │ machine   │ .kas I/O  │ lettering │ raster/CV │
+ │          │           │ + effects  │ + routing │ files     │           │           │           │
+ └──────────┴───────────┴────────────┴───────────┴───────────┴───────────┴───────────┴───────────┘
+             threads (color science)          ai (desktop only: providers, tools, prompts)
+```
+
+### 5.2 Repository layout
+
+```
+kasnak/
+├─ Cargo.toml                 # Rust workspace
+├─ package.json               # pnpm workspace (frontend)
+├─ crates/
+│  ├─ kasnak-core/            # design model, ids, units, params, serde types
+│  ├─ kasnak-geom/            # paths, Beziers, polygons, offsets, booleans, skeleton, resampling
+│  ├─ kasnak-stitch/          # stitch generators + effects (underlay, compensation, short stitches)
+│  ├─ kasnak-plan/            # sequencing, entry/exit, travel/jump/trim, lock stitches
+│  ├─ kasnak-formats/         # machine format readers/writers + machine profiles
+│  ├─ kasnak-file/            # .kas / .kasfont / profile files, versioning + migrations
+│  ├─ kasnak-threads/         # thread charts, color conversion, CIEDE2000 matching
+│  ├─ kasnak-text/            # fonts, shaping, baselines, TTF→embroidery conversion
+│  ├─ kasnak-image/           # image loading, color reduction, segmentation, tracing
+│  ├─ kasnak-ai/              # provider abstraction, tool schema, prompts (desktop only)
+│  ├─ kasnak-engine/          # facade: document, commands, undo, regeneration, validation
+│  ├─ kasnak-cli/             # `kasnak` command-line tool
+│  └─ kasnak-wasm/            # wasm-bindgen bindings for the web edition
+├─ apps/
+│  ├─ desktop/                # Tauri app (src-tauri/ + thin frontend entry)
+│  └─ web/                    # web lite entry (same UI, feature flags, PWA)
+├─ packages/
+│  ├─ ui/                     # shared React UI (panels, canvas, dialogs)
+│  ├─ renderer/               # WebGL2 stitch renderer
+│  └─ engine-api/             # EngineApi TS interface + desktop/web adapters
+├─ assets/                    # fonts (.kasfont), thread charts, fabric/machine profiles, samples
+├─ docs/                      # architecture, formats, algorithms, contributor guides
+├─ tests/                     # golden files, sample SVGs/images, cross-check scripts
+├─ PLAN.md                    # this file
+├─ LICENSE                    # GPL-3.0
+├─ README.md · CONTRIBUTING.md · CODE_OF_CONDUCT.md · CHANGELOG.md
+```
+
+### 5.3 Data model (kasnak-core)
+
+```text
+Design
+├─ meta: name, author, notes, created/modified, app_version
+├─ settings: units preference, default fabric, default machine profile, default thread chart
+├─ hoop: HoopRef (from machine profile) + design origin/position
+├─ palette: Vec<Thread>            # colors used in the design (brand, code, name, RGB)
+├─ objects: Vec<Object>            # ORDER = SEWING ORDER
+├─ groups: Vec<Group>              # optional nesting, references object ids
+└─ assets: images, embedded font subsets (by content hash)
+
+Object
+├─ id: Uuid, name, visible, locked
+├─ thread: ThreadIndex (into palette)
+├─ geometry: Shape                  # Path(Bezier subpaths) | Column{rail_a, rail_b, rungs} | Points | Text{…} | StitchBlock
+├─ transform: Affine (applied before stitching)
+├─ kind: StitchKind                 # Run{..} | Bean{..} | Satin{..} | Fill{..} | Contour{..} | Applique{..} | Manual | Imported
+├─ underlay: Vec<UnderlayLayer>
+├─ compensation: PullComp
+├─ locks: LockSettings
+├─ entry/exit: Option<Point> overrides
+└─ fabric_override: Option<FabricRef>
+
+StitchStream (output)
+└─ Vec<StitchCmd { x_mm, y_mm, kind: Stitch | Jump | Trim | ColorChange(thread) | Stop | End }>
+```
+
+- Parameter structs are plain data with `serde` derives and **explicit defaults** (one place: `kasnak-core::defaults`).
+- Every field added later gets a default, so old files keep loading.
+
+### 5.4 Engine pipeline (per object, then per design)
+
+1. **Normalise geometry:** apply transform, flatten Beziers (tolerance 0.02 mm), fix winding, resolve self-intersections, drop degenerate pieces.
+2. **Resolve settings:** object params, then fabric profile adjustments, then machine profile limits.
+3. **Generate underlay** layers.
+4. **Generate top stitches** (the stitch-type generator).
+5. **Post-process:** pull compensation (if per-stitch), short stitches, split over-long stitches, merge/remove too-short stitches.
+6. **Choose entry/exit points** (auto unless overridden).
+7. **Design planning:** connect objects in order: travel run, jump or trim by thresholds; add lock stitches; emit color changes.
+8. **Machine output:** apply machine profile (max move, trim method, color-change mode, palette mapping), then the format writer.
+
+Steps 1–6 are **cached per object** by a hash of its inputs, so editing one object only regenerates that object (plus cheap step 7). Independent objects regenerate in parallel (`rayon`).
+
+### 5.5 Undo/redo and commands
+- The document is an **immutable snapshot** with structurally shared objects (`Arc`). Each edit creates a new snapshot cheaply.
+- Every change goes through a **Command** (`SetParam`, `MoveNodes`, `Reorder`, `AddObject`, ...). This gives undo/redo and a change journal (for autosave), and it is the **same API the AI assistant uses**.
+
+### 5.6 Frontend ↔ engine
+- One TypeScript interface `EngineApi` with two adapters:
+  - **Desktop:** Tauri commands. Large data (stitch coordinates) goes as **binary** responses (`tauri::ipc::Response`), not JSON.
+  - **Web:** direct calls into WASM; stitch arrays are read as typed-array views into WASM memory.
+- The engine runs off the UI thread (desktop: Tokio/threads; web: Web Worker) so the UI never freezes.
+
+### 5.7 Rendering
+- **Stitch layer:** custom WebGL2 renderer drawing each stitch as an instanced quad. Two modes:
+  - flat (colored lines);
+  - realistic (thread-like shading using stitch direction, sheen highlight, slight shadow).
+- **Editing overlay:** SVG or Canvas2D for handles, paths, selection, stitch-angle guides and the hoop.
+- Target: 60 fps with 300k stitches on mid-range hardware. WebGPU is a later option.
+
+### 5.8 Main dependencies (candidates; licenses checked with `cargo-deny`)
+| Area | Rust crates |
+|---|---|
+| Geometry | `geo`, `i_overlay` (booleans/offsets), `kurbo` (curves), `rstar` (spatial index), `spade` (triangulation) |
+| Graphs / routing | `petgraph` |
+| SVG / fonts | `usvg`, `ttf-parser`, `rustybuzz` |
+| Images | `image`; later `ort` (ONNX Runtime) for optional ML models |
+| Color | `palette` |
+| Files | `serde`, `serde_json`, `zip`, `uuid` |
+| Parallelism | `rayon` |
+| AI / network (desktop) | `reqwest`, `tokio`, `keyring` (OS keychain) |
+| Errors | `thiserror` (libs), `anyhow` (apps) |
+| Bindings | `tauri` 2, `wasm-bindgen` |
+
+Frontend: React, Vite, TypeScript, Zustand (state), Radix UI primitives + Tailwind (styling), i18next (translations), Vitest + Playwright (tests).
+
+Every dependency must have a **GPL-3.0-compatible license**; this is enforced in CI.
+
+---
+
+## 6. Stitch engine: algorithms and defaults
+
+> All numbers are **starting defaults** to be tuned in Phase 9. Units: mm unless noted.
+
+### 6.1 Geometry foundations (kasnak-geom)
+- **Paths:** cubic/quadratic Bezier subpaths, flattened adaptively to polylines.
+- **Polygons with holes:** robust booleans and offsets (`i_overlay`), always valid output (no self-intersection).
+- **Arc-length resampling:** place points every *L* mm along a polyline while **keeping sharp corners** (angle threshold about 30°) as exact points.
+- **Skeleton / medial axis:** needed for "satin from shape", stroke-like region detection and auto-digitize. Approach: sample boundary, Voronoi/CDT, prune short branches.
+- **Rotation frames:** rotate shapes so the stitch angle becomes horizontal, generate, then rotate back.
+- **Spatial index** (`rstar`) for nearest-point queries during routing.
+
+### 6.2 Running stitch and bean
+- Params: `length = 2.5` (range 1.0–6.0), `tolerance = 0.2`, `repeats = 1 | 3` (bean).
+- Algorithm: resample at `length`, keep corners. Bean: for each segment emit forward, back, forward.
+- Travel runs use the same generator with `length = 3.0` (hidden under later stitches).
+
+### 6.3 Satin column
+- Input: two rails A and B (polylines) and optional **rungs** that pair points on A and B. Auto mode: derive rails from a closed shape via the skeleton.
+- Params:
+
+| Param | Default | Range |
+|---|---|---|
+| spacing (density) | 0.40 | 0.25–0.80 |
+| pull comp per side | 0.20 | 0–1.0 |
+| min column width | 0.8 | — |
+| split above width | 7.0 | 5–12 |
+| short-stitch trigger | inner/outer arc ratio < 0.6 | — |
+| short-stitch length | 60 % of the full stitch | — |
+
+- Algorithm:
+  1. Build a correspondence between A and B (rungs split the column into sections; within a section, map by normalised arc length).
+  2. Choose sample parameters `t_i` so the spacing measured **along the column centre line** equals `spacing`.
+  3. Emit zig-zag: A(t0), B(t1), A(t2), ...
+  4. Extend each stitch outward along its own direction by pull compensation.
+  5. On tight curves, the inner rail gets crowded: shorten every other stitch (stop it before reaching the inner rail).
+  6. If the width exceeds `split above width`, use split satin: each across-stitch is divided into segments with staggered splits.
+
+### 6.4 Tatami fill
+- Params:
+
+| Param | Default | Range |
+|---|---|---|
+| angle | 45° | any |
+| row spacing | 0.40 | 0.25–1.0 |
+| stitch length | 3.5 | 2.0–7.0 |
+| stagger | 1/4 (pattern repeats every 4 rows) | 1/2, 1/3, 1/4, 1/5 |
+| min segment | 0.5 | — |
+| edge inset | 0 (fill) / pull comp handles edges | — |
+| travel inset | 0.4 | — |
+
+- Algorithm:
+  1. Rotate the polygon (with holes) so rows are horizontal.
+  2. Scan lines every `row spacing` give **row segments** (intersections with the polygon).
+  3. Needle positions are placed on a **global grid** (x = k·length + row_offset(row)) so the stagger pattern stays consistent across separate segments. Each segment's endpoints are added exactly at the boundary (+ pull comp).
+  4. **Routing (the hard part):** cover all row segments with as few jumps and trims as possible:
+     - decompose the region into monotone cells (*boustrophedon* decomposition);
+     - sew each cell back and forth;
+     - connect cells with **travel runs** along the inset boundary, preferring paths that will be covered by later rows;
+     - model it as a graph (`petgraph`): nodes are segment endpoints, edges are segments + boundary travel. Find an order that visits every segment once with the shortest uncovered travel.
+  5. Rotate back.
+- Quality rule: no travel run may stay visible on top; if unavoidable, trim instead.
+
+### 6.5 Contour and spiral fill
+- Repeatedly offset the outline inward by `row spacing` (polygon offsetting); stitch along each ring. Spiral: connect rings with a gradual transition so it becomes one continuous path.
+- Params: spacing 0.4, stitch length 2.5, direction (in/out), join type.
+
+### 6.6 Underlay (defaults by object)
+
+| Object | Condition | Default underlay |
+|---|---|---|
+| Satin | width < 1.5 | centre run (length 2.0) |
+| Satin | 1.5–4.0 | edge run, inset 0.35, length 2.0 |
+| Satin | > 4.0 | edge run + zig-zag (spacing 2.0, inset 0.4) |
+| Fill | any | tatami underlay at angle +90°, spacing 2.5, length 3.0, inset 0.5; plus edge run on stretchy fabrics |
+| Lettering | height < 6 mm | centre run only |
+
+### 6.7 Pull compensation
+- Satin: extend each stitch end outward by `pull_comp` (plus `% of width` option).
+- Fill: extend each row endpoint along the row direction.
+- Fabric profiles add to or multiply these values (§12.2).
+
+### 6.8 Lock stitches
+- Tie-in: 3 stitches of 0.7 mm going back and forth along the first segment. Tie-off: the same at the end.
+- Added automatically at the start of each object after a trim or color change, and before each trim.
+- Styles: "back-and-forth", "triangle", "none".
+
+### 6.9 Long and short stitch handling
+- `max stitch` (object level, default 7.0 for satin, 7.0 for runs): longer stitches are split into equal parts.
+- `min stitch` 0.3: shorter stitches are merged or removed unless they are lock stitches.
+- Machine-level `max move` (DST: 12.1 per record): longer moves become multiple records (format writer).
+
+### 6.10 Planning (kasnak-plan)
+- **Order:** the object list order is the sewing order. "Auto-sequence" proposes a new order that:
+  - groups same-color objects;
+  - respects layering (an object that covers another must sew after it);
+  - minimises travel (nearest-neighbour + 2-opt within color groups).
+- **Entry/exit points:** for each object choose an entry point closest to the previous exit, and an exit point close to the next object's entry (unless the user pinned them).
+- **Connection between objects:**
+  - gap ≤ 1.0 and same color: direct stitch;
+  - gap ≤ `travel threshold` (default 2.0) and same color: travel run (hidden if possible);
+  - otherwise: jump; plus **trim** if gap ≥ `trim threshold` (default 2.0, machine profile can override).
+- **Colors:** a different thread on the next object emits a ColorChange (multi-needle) or Stop (single-needle), decided by the machine profile.
+
+### 6.11 Lettering engine (kasnak-text)
+- **Native embroidery fonts (`.kasfont`):** each glyph is a set of Kasnak objects (satin columns, runs, fills) digitized and tuned once by hand, plus metrics and kerning. Best quality. The starter set is built from **OFL/open-licensed** typefaces (Phase 6).
+- **TTF/OTF conversion** (user's own fonts, local): shape text (`rustybuzz`), take glyph outlines, then per glyph:
+  - if the stroke width is ≤ the satin max (via skeleton), produce **satin columns along the skeleton**;
+  - otherwise produce a **fill + satin/run border**;
+  - tiny text below about 4 mm height becomes a **run**, with a warning.
+- **Baselines:** straight, arc, circle, path. Each glyph is positioned by the baseline parametrisation and rotated to the local tangent.
+
+### 6.12 Applique
+- Sequence: placement line (run), **Stop**, user places fabric; tack-down (zig-zag or E-stitch); **Stop** (optional, for trimming); cover satin.
+- Params: tack-down width 1.5, cover satin width 3.0, offsets.
+
+### 6.13 Auto-digitize pipeline (kasnak-image + kasnak-stitch)
+1. **Prepare:** load, auto-crop, remove background (alpha or flood fill), denoise (edge-preserving blur).
+2. **Color reduction:** k-means in Lab color space to N colors (auto-pick N by elbow / user slider); merge near-identical colors.
+3. **Segmentation:** connected regions per color; remove specks below a minimum area (about 2 mm² at target size).
+4. **Vectorize:** contour tracing (marching squares) and simplification (Douglas–Peucker + Bezier fitting).
+5. **Classify regions:**
+   - long and thin (skeleton width ≤ 7 mm, elongation high): **satin**;
+   - large: **fill** (angle = region's principal axis + 45° or from the AI suggestion);
+   - very thin lines: **run / bean**.
+6. **Layering and order:** background regions first, details last; outlines after fills.
+7. **Assign threads:** nearest thread in the chosen chart (CIEDE2000).
+8. Output is **normal editable objects**: auto-digitize is a starting point, not a black box.
+- Optional ML improvements (desktop, downloadable): segmentation model via `ort` (model license must be GPL-compatible), and a vision LLM for per-region suggestions (§11).
+
+### 6.14 Validation rules (warnings shown in UI)
+- Design larger than the selected hoop.
+- Satin wider than the split threshold (with "split" quick fix).
+- Stitch density too high (local density heat-map).
+- Stitches shorter than the minimum or longer than the maximum.
+- Objects smaller than about 1 mm, which can't sew cleanly.
+- Too many trims or color changes (suggest auto-sequence).
+
+---
+
+## 7. Machine formats
+
+### 7.1 Priority list
+
+| Priority | Format | Ecosystem | Read | Write | Notes |
+|---|---|---|---|---|---|
+| P0 | **VP3** | Pfaff / Husqvarna Viking | ✔ | ✔ | Dev machine (Pfaff Creative 1.5). Thread info embedded. |
+| P0 | **DST** | Tajima / commercial universal | ✔ | ✔ | 512-byte header + 3-byte records, max 12.1 mm per record, no colors stored. |
+| P0 | **PES / PEC** | Brother / Baby Lock | ✔ | ✔ | PEC block holds stitches, palette indices (fixed 64-color Brother palette), thumbnails. |
+| P1 | **JEF** | Janome | ✔ | ✔ | Hoop code + Janome palette indices. |
+| P1 | **EXP** | Melco / Bernina | ✔ | ✔ | 2-byte signed moves with an escape byte for commands. |
+| P2 | **HUS / VIP** | Husqvarna Viking (older) | ✔ | later | Compressed stitch data. |
+| P2 | **XXX** | Singer | ✔ | ✔ | |
+| P2 | **PCS** | Pfaff (older) | ✔ | later | |
+| P3 | SEW, SHV, KSM, DSB, DSZ, TAP, U01, 10O, CSD | various | read when requested | — | Driven by user demand. |
+
+### 7.2 Format layer design
+- `trait FormatReader { fn read(bytes) -> Result<StitchPattern> }`, `trait FormatWriter { fn write(&StitchPattern, &MachineProfile) -> Result<Vec<u8>> }`.
+- `StitchPattern` = absolute stitch commands + thread list + metadata. It is the bridge between the engine and formats.
+- Writers never assume: the **machine profile** decides trim encoding, color-change vs stop, maximum move, Y-axis flip, palette mapping (nearest color for fixed palettes) and hoop/centering.
+- **Readers are fuzzed** (`cargo-fuzz`): files from the internet are untrusted input.
+
+### 7.3 Machine profiles (`.kasmachine`, JSON)
+```json
+{
+  "id": "pfaff-creative-1.5",
+  "brand": "Pfaff",
+  "model": "Creative 1.5",
+  "formats": ["vp3"],
+  "needles": 1,
+  "trimmer": true,
+  "color_change": "stop",
+  "max_stitch_mm": 12.0,
+  "min_stitch_mm": 0.3,
+  "trim_threshold_mm": 2.0,
+  "hoops": [ { "name": "TBD", "width_mm": 0, "height_mm": 0 } ]
+}
+```
+- Starter profiles: generic DST (multi-needle), generic PES (Brother 4×4 / 5×7 / 6×10), generic JEF, generic EXP, generic VP3, **Pfaff Creative 1.5** (hoop sizes to be filled from its manual: Q-05).
+
+### 7.4 How we learn and verify formats (clean room)
+- Learn from public documentation and open-source format libraries (pyembroidery, libembroidery), **reading for understanding only**. Our implementation is written from scratch (D-12).
+- **Cross-check oracle in CI:** a dev-only script reads our output files with pyembroidery and compares stitches, colors and commands to what we wrote. It is not shipped and not linked into Kasnak.
+- **Golden tests:** a corpus of sample files with expected parse results; write → read round-trips must be lossless (within 0.1 mm).
+- **Machine acceptance:** at least one real-machine check per P0 format before 1.0 (community testers; Pfaff Creative 1.5 for VP3).
+
+---
+
+## 8. Native file formats
+
+### 8.1 `.kas`: Kasnak design file
+- **Container:** zip (deflate).
+  ```
+  design.kas
+  ├─ manifest.json        # { "format": "kasnak-design", "version": 1, "app": "kasnak 0.x", "created": ... }
+  ├─ design.json          # the Design model (§5.3)
+  ├─ preview.png          # thumbnail for file browsers / OS previews
+  ├─ assets/              # images (by content hash), embedded font subsets
+  └─ cache/stitches.bin   # OPTIONAL: cached stitch stream (ignored if stale)
+  ```
+- **Versioning:** `manifest.version` is an integer. Loaders run migrations `v1 → v2 → ...`. Unknown fields are preserved on save (forward compatibility).
+- **Schema:** published as JSON Schema in `docs/formats/kas.schema.json`; documented in `docs/formats/kas.md`.
+- **Never stored in .kas:** API keys, personal settings, absolute file paths.
+
+### 8.2 Other Kasnak files
+| Extension | Content | Format |
+|---|---|---|
+| `.kasfont` | Embroidery font: glyph objects + metrics + kerning + recommended size range | zip + JSON |
+| `.kasthreads` | Thread chart: brand, code, name, RGB, (optional) Lab, weight | JSON |
+| `.kasfabric` | Fabric profile (§12.2) | JSON |
+| `.kasmachine` | Machine profile (§7.3) | JSON |
+
+---
+
+## 9. Desktop application (UX)
+
+### 9.1 Layout
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ Menu / top bar: file · undo/redo · machine & hoop · fabric · AI · export │
+├──────┬────────────────────────────────────────────────────┬──────────────┤
+│Tools │                                                    │ Properties   │
+│ ↖ ✎  │                Canvas with hoop                    │ (selected    │
+│ ▭ ◯  │        (design view / stitch view / realistic)     │  object's    │
+│ T 🖼 │                                                    │  stitch type,│
+│ ✨AI │                                                    │  settings,   │
+│      │                                                    │  live)       │
+├──────┴────────────────────────────────────────────────────┤──────────────┤
+│ Sequence / color film (objects in sewing order)           │ AI assistant │
+├───────────────────────────────────────────────────────────┴──────────────┤
+│ Status: size · stitches · colors · trims · est. time · warnings          │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### 9.2 Core user journeys (acceptance tests for the UX)
+1. **Image to embroidery:** open logo PNG → "Make embroidery" → pick size, fabric, machine → auto-digitize → tweak a region's stitch type → export VP3.
+2. **Text:** add text → choose font → arc baseline → set height → export PES.
+3. **Draw:** draw shape → choose fill → change angle with a handle on canvas → add satin border → export DST.
+4. **Convert:** open a DST from the internet → view → recolor threads → export JEF.
+5. **Ask AI:** "make the leaves satin and make the text bolder" → preview diff → apply (one undo step).
+
+### 9.3 UX rules
+- First launch: pick machine (or "I don't know"), pick language, show three starter templates.
+- Every stitch setting shows the live result on canvas while dragging.
+- Advanced settings live behind an "Advanced" disclosure.
+- Keyboard shortcuts for everything; command palette (Ctrl/Cmd+K).
+- Dark/light theme; UI scaling; colorblind-safe warnings (icons, not only colors).
+- Stitch-only (imported machine) designs: move/rotate/recolor freely. Scaling beyond ±10 % warns that quality may drop.
+
+### 9.4 Desktop-specific
+- OS file associations for `.kas` (and optional for machine formats); OS thumbnails via `preview.png` [Post].
+- Autosave every 60 s plus crash recovery.
+- Installers: Windows (MSI/NSIS), macOS (DMG, notarised), Linux (AppImage, .deb; Flatpak later).
+- Auto-update via Tauri updater (signed releases).
+
+---
+
+## 10. Kasnak Web (lite edition)
+
+- **Same UI code** (`packages/ui`) with a **feature-flag file** (`features.web.ts`).
+- Engine compiled to **WASM**, running in a Web Worker. **No server**: hosted as static files (e.g., kasnak.org/app), works offline as a PWA.
+- **Included:**
+  - open, view and convert all readable machine formats;
+  - basic shapes and pen tool;
+  - run, satin (rails) and tatami fill;
+  - text with bundled `.kasfont` fonts on straight/arc baselines;
+  - flat stitch view and simulator;
+  - export of P0/P1 formats;
+  - save/open `.kas` (download/upload).
+- **Not included (desktop only):**
+  - AI features and auto-digitize;
+  - TTF conversion;
+  - advanced stitch types (contour/spiral, split satin, applique);
+  - realistic rendering;
+  - production sheet PDF;
+  - fabric profiles editing.
+- **Limits** (tunable): design ≤ 30,000 stitches, ≤ 50 objects.
+- A clear **"Get the desktop app (free)"** call to action.
+- Honest note: because the code is GPL, anyone could build a web version without the limits. The limits are a product choice to keep the web edition light and point people to the desktop app. They are not copy protection.
+
+---
+
+## 11. AI subsystem
+
+### 11.1 Providers
+- One Rust trait with capabilities:
+  ```rust
+  trait AiProvider {
+      fn id(&self) -> &str;
+      fn capabilities(&self) -> Caps;            // chat, vision, tool_calling, image_gen
+      async fn chat(&self, req: ChatRequest) -> Result<ChatResponse>;  // supports tools + images
+      async fn list_models(&self) -> Result<Vec<ModelInfo>>;
+  }
+  ```
+- Implementations:
+  1. **OpenAI-compatible:** covers OpenAI, **Ollama**, **LM Studio**, llama.cpp server, vLLM, OpenRouter. The user enters a base URL, optional key and model.
+  2. **Anthropic** (Claude).
+  3. **Google** (Gemini).
+- Settings UI: add provider → test connection → pick default model per capability (chat, vision).
+- **API keys stored in the OS keychain** (`keyring`), never in `.kas` files or plain config.
+
+### 11.2 Features
+| Feature | Needs | How |
+|---|---|---|
+| Auto-digitize | nothing (local CV) | §6.13 pipeline |
+| Smart suggestions per region | vision model (optional) | send the region crop + our classification; the model returns stitch type, angle, order hints as JSON |
+| Assistant chat | chat model with tool calling | model calls **Kasnak tools** (below); changes shown as a preview diff; the user applies; one undo step |
+| Thread matching from a photo | nothing (color science) | CIEDE2000 against thread charts |
+| Explain warnings / teach | chat model | context = selected object + warnings |
+| Text-to-design | image-generation provider | [Post]: generate image, then auto-digitize |
+
+### 11.3 Assistant tools (typed, same as the Command layer)
+`list_objects`, `get_object`, `select`, `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`, `transform`, `auto_sequence`, `run_validation`, `render_preview` (returns an image for vision models).
+- Tools are JSON-schema described. The engine validates every call. Invalid calls are returned to the model as errors.
+
+### 11.4 Privacy and safety
+- Local providers are clearly marked "on this computer".
+- Before sending any image or design to a **cloud** provider, show a one-time consent per provider.
+- Show token or cost information when the provider returns it.
+- No AI call ever happens without a user action.
+
+---
+
+## 12. Threads, fabrics, hoops
+
+### 12.1 Thread charts
+- Ship popular brands as `.kasthreads` (Madeira, Isacord, Robison-Anton, Sulky, Gunold, Floriani, Brother, Janome, Pfaff/Husqvarna, Marathon, ...).
+- **Sources: manufacturers' public color cards and community contributions only.** Never copy thread data files from other software installations (clean room, §15.4).
+- Matching: convert to CIELAB and use CIEDE2000 distance.
+
+### 12.2 Fabric profiles (`.kasfabric`)
+Each profile modifies defaults:
+
+| Fabric | Density | Pull comp | Underlay | Notes |
+|---|---|---|---|---|
+| Woven cotton | ×1.0 | +0.0 | standard | baseline |
+| Denim / canvas / twill | ×1.0 | +0.0 | standard | |
+| Piqué (polo) | ×0.95 | +0.1 | + edge run | |
+| Jersey / T-shirt knit | ×0.9 | +0.2 | strong (edge + zig-zag / tatami) | cut-away stabiliser |
+| Fleece | ×0.9 | +0.2 | strong | |
+| Towel / terry | ×0.9 | +0.2 | tatami underlay | water-soluble topping |
+| Felt | ×1.0 | +0.05 | light | |
+| Leather / vinyl | ×0.8 | +0.0 | light | longer stitches, fewer perforations |
+| Cap (structured) | ×1.0 | +0.15 | standard | centre-out sequencing |
+
+(Values are placeholders until Phase 9.)
+
+### 12.3 Hoops
+- Defined in machine profiles. The canvas shows the hoop and its sewable area.
+- Multi-hooping / split designs: [Post].
+
+---
+
+## 13. Quality, testing and performance
+
+### 13.1 Automated testing
+- **Unit tests** per crate; **property tests** (`proptest`) for geometry (offsets stay valid, resampling keeps corners, booleans are closed).
+- **Golden tests:** formats (§7.4) and stitch generators. Generated stitch streams are hashed and rendered to PNG; changes need explicit approval (snapshot review).
+- **Fuzzing** of all format readers and `.kas` loading.
+- **Benchmarks** (`criterion`) for generators and planning.
+- **Frontend:** Vitest (logic), Playwright (UI journeys from §9.2).
+- **CI (GitHub Actions):** Windows, macOS and Linux builds; `rustfmt`, `clippy -D warnings`, `cargo-deny` (licenses + advisories), tests, WASM build, frontend lint/tests.
+
+### 13.2 Performance targets
+| Scenario | Target |
+|---|---|
+| Regenerate one object (≤ 20k stitches) | < 50 ms |
+| Regenerate full design (100k stitches) | < 500 ms (parallel) |
+| Canvas | 60 fps at 300k stitches |
+| Open `.kas` (typical) | < 300 ms |
+| App cold start | < 2 s |
+| Web lite first load | < 3 MB WASM (gzipped) |
+
+### 13.3 Sew-out tuning (Phase 9, at the end)
+- Build a **test-swatch design** (`tests/sewout/swatches.kas`): matrices of density × pull compensation × underlay for satin and fill, plus lettering at 5, 8 and 12 mm.
+- Sew on the main fabrics (§12.2), photograph, score, adjust defaults and fabric profiles.
+- Testers: maintainer (Pfaff Creative 1.5, optional) + community volunteers with other machines.
+- **Optional early smoke test** (Phase 1): load one simple VP3 on the Pfaff to confirm the machine accepts our file. It is not tuning, just format acceptance.
+
+---
+
+## 14. Roadmap
+
+Each phase ends when its **exit criteria** are met. Phases can overlap slightly, but exit criteria are not skipped.
+
+| Phase | Name | Main deliverables | Exit criteria |
+|---|---|---|---|
+| **0** | Foundations | Repo + workspace skeleton, LICENSE, README, CONTRIBUTING, CI on 3 OSes, coding standards, `cargo-deny`, issue templates | CI green on an empty workspace; contributors can build in one command |
+| **1** | Stitch model + formats | `StitchPattern`, machine profiles, **DST/VP3/PES** read+write, `kasnak convert` CLI, pyembroidery cross-check, fuzzing | Round-trip tests pass; files open in third-party viewers; (optional) VP3 accepted by the Pfaff |
+| **2** | Geometry + generators | `kasnak-geom`; run, bean, satin (rails), tatami fill with routing, contour fill; `kasnak stitch in.svg -o out.vp3`; PNG preview | Sample SVG set produces clean, sewable files; golden tests in place |
+| **3** | Effects + planning | Underlay, pull comp, short stitches, long/short handling, lock stitches, entry/exit, travel/jump/trim, auto-sequence, validation rules | Validation passes on the sample set; trims/jumps within targets |
+| **4** | Desktop app shell | Tauri + React app, EngineApi (binary IPC), WebGL2 stitch renderer, open/save `.kas`, SVG/image import, properties panel with live regeneration, undo/redo, export dialog | Journeys 3 and 4 (§9.2) work end to end |
+| **5** | Editing tools | Pen + node editing, shapes, booleans, transforms, groups, sequence list, thread charts, palettes, machine and hoop picker, applique, JEF/EXP formats | Users can digitize a multi-object design by hand |
+| **6** | Lettering | `kasnak-text`, `.kasfont` format + editor workflow, 5–10 starter fonts (OFL sources), TTF conversion, baselines | Journey 2 works; text at 6 mm+ looks clean in preview |
+| **7** | Auto-digitize + AI | Image pipeline (§6.13), AI providers (OpenAI-compatible incl. Ollama/LM Studio, Anthropic, Gemini), keychain, assistant with tools, vision suggestions | Journeys 1 and 5 work with a cloud and a local provider |
+| **8** | Realism + output | Realistic renderer, simulator, time estimate, production sheet PDF, quality heat-map | Visual QA sign-off |
+| **9** | Tuning + fabrics | Swatch designs, sew-outs, default and fabric-profile tuning, machine profile verification (P0 formats on real machines) | Defaults updated from test results; P0 formats verified on real machines |
+| **10** | Kasnak Web | WASM build, worker engine, feature flags, PWA, static hosting | Web lite passes its journeys; bundle within target |
+| **11** | Release 1.0 | Installers, signing, auto-update, docs site, Turkish translation, website, sample library | Public 1.0 release |
+
+---
+
+## 15. Project management and community
+
+### 15.1 Repository and workflow
+- GitHub organisation **`kasnak`**, main repo `kasnak/kasnak`.
+- Trunk-based development: short-lived branches, PR review, squash merge.
+- Conventional Commits; Semantic Versioning; `CHANGELOG.md` generated from commits.
+- **DCO sign-off** (`Signed-off-by`) on commits: the usual lightweight way for GPL projects to confirm contributors have the right to submit code.
+- GitHub Projects board per phase; issue labels: `engine`, `formats`, `ui`, `ai`, `web`, `good first issue`, `needs-sewout`.
+
+### 15.2 Documentation
+- `docs/architecture.md`, `docs/algorithms/*.md` (one per generator), `docs/formats/*.md`, `docs/contributing/*.md`.
+- User docs site (later): getting started, digitizing basics, machine guides.
+
+### 15.3 Releases
+- Pre-1.0: `0.x` releases at the end of Phases 4, 6, 7 and 8 for early testers.
+- Signing: Windows (e.g., SignPath for open source, or a certificate) and macOS notarisation (Apple Developer ID). See Q-04.
+
+### 15.4 Clean-room rules
+1. Do **not** copy code, data, assets or file contents from proprietary embroidery software or its installation folders (including thread charts, fonts, templates, help files, samples).
+2. Ink/Stitch (GPL) and format libraries (pyembroidery, libembroidery) may be **read to understand concepts**. Write our own implementation without copying code (project decision D-12).
+3. Brand and format names are used only descriptively ("exports to Brother PES").
+4. Fonts: only fonts whose license allows conversion and redistribution (e.g., SIL OFL). User-supplied fonts are converted locally and never redistributed.
+5. Every PR template includes a checkbox confirming these rules.
+
+### 15.5 Privacy
+- No telemetry. Optional, opt-in crash reports may come later (Q-06).
+
+---
+
+## 16. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Stitch quality below commercial tools | Users leave | Strong defaults, fabric profiles, validation warnings, community sew-out program (Phase 9) |
+| Format variants rejected by some machines | Broken exports | Conservative writers, machine profiles, cross-check oracle, community machine-test reports |
+| Fill routing complexity (visible travel, too many trims) | Ugly results | Dedicated algorithm docs, golden visual tests, fallback to trims when travel would show |
+| Performance on big designs | Laggy UI | Per-object caching, parallel regeneration, binary IPC, worker threads, benchmarks in CI |
+| Scope creep | Never ship | Non-goals (§1.4), phase exit criteria, [Post] tags |
+| Font licensing | Legal issues | OFL-only bundled fonts, local conversion of user fonts |
+| Clean-room contamination | Legal and ethical issues | §15.4 rules, PR checklist, review |
+| AI provider changes / costs | Broken features | Provider abstraction, OpenAI-compatible baseline, local-first option |
+| Maintainer bandwidth | Slow progress | Good docs, `good first issue` labels, modular crates |
+| Web lite limits easily removed (GPL) | None really | Accepted by design; limits are a product choice, not protection |
+
+---
+
+## 17. Open questions
+
+| ID | Question | Needed by |
+|---|---|---|
+| Q-01 | License text: "GPL-3.0-only" or "GPL-3.0-or-later"? | Phase 0 |
+| Q-02 | Confirm React for the frontend (vs. Svelte/Solid)? | Phase 4 |
+| Q-03 | Register `kasnak.org` (and/or `.app`) and create the GitHub org `kasnak` | Soon (names can be taken) |
+| Q-04 | Code signing for Windows/macOS: which route and budget? | Phase 11 |
+| Q-05 | Pfaff Creative 1.5: exact hoop list/sizes and confirmation that VP3 is accepted (from its manual) | Phase 1 |
+| Q-06 | Opt-in crash reporting: yes/no, and which service (self-hosted?) | Phase 11 |
+| Q-07 | Which open ML segmentation model (license must be GPL-compatible), and how it is downloaded | Phase 7 |
+| Q-08 | Exact web lite limits (stitches/objects) | Phase 10 |
+| Q-09 | Logo and visual identity | Phase 4 |
+| Q-10 | Optional trademark check for "Kasnak" (TÜRKPATENT / EUIPO) | Before 1.0 |
+
+---
+
+## 18. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Applique** | Fabric piece sewn onto the base fabric: placement line, tack-down, cover stitch. |
+| **Bean stitch** | Run sewn forward–back–forward for a bold line. |
+| **Bobbin** | Lower thread spool; locks each stitch from below. |
+| **Color change / Stop** | Command to switch thread (needle select on multi-needle, pause on home machines). |
+| **Column** | Area between two rails filled with satin stitches. |
+| **Density / spacing** | Distance between parallel rows of stitches. |
+| **Digitizing** | Turning artwork into embroidery objects and stitches. |
+| **Entry / exit point** | Where an object's stitching starts and ends. |
+| **Fill / tatami** | Area filled with rows of running stitches, staggered to look uniform. |
+| **Hoop (kasnak)** | Frame that holds fabric taut on the machine. |
+| **Jump** | Move without stitching. |
+| **Lock stitch (tie-in/off)** | Tiny stitches securing thread at start/end. |
+| **Pull / push compensation** | Geometric correction for fabric distortion. |
+| **Rail / rung** | Side curves of a satin column / lines pairing points across the rails. |
+| **Run (running stitch)** | Line of stitches along a path. |
+| **Satin** | Zig-zag stitches across a narrow column. |
+| **Short stitches** | Shortened stitches on the inside of tight curves. |
+| **Stabiliser (backing) / topping** | Material under / over the fabric to support stitching. |
+| **Stagger** | Row-to-row offset of needle positions in fills. |
+| **Travel run** | Hidden running stitches used to move between areas without trimming. |
+| **Trim** | Thread cut command. |
+| **Underlay** | Foundation stitches sewn before the visible stitches. |
+
+---
+
+## 19. Change log
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-10-17 | 0.1 | Initial master plan: decisions D-01…D-14, architecture, algorithms, formats, AI, roadmap. |
