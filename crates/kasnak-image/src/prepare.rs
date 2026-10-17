@@ -25,6 +25,8 @@ pub(crate) struct Background {
     pub rgb: Rgb,
     /// ΔE76 tolerance: pixels closer than this to `lab` are background.
     pub tol: f32,
+    /// Noise of the border background (ΔE76 standard deviation).
+    pub sigma: f32,
 }
 
 impl Background {
@@ -116,7 +118,8 @@ pub(crate) fn detect_background(r: &Raster, remove_background: bool) -> BgInfo {
     }
     let var: f32 = members.iter().map(|l| l.dist2(center)).sum::<f32>() / members.len() as f32;
     let tol = (3.0 * var.sqrt() + 7.0).clamp(9.0, 20.0);
-    BgInfo { has_transparency, bg: Some(Background { lab: center, rgb: lab_to_rgb(center), tol }) }
+    let sigma = var.sqrt();
+    BgInfo { has_transparency, bg: Some(Background { lab: center, rgb: lab_to_rgb(center), tol, sigma }) }
 }
 
 pub(crate) fn mean_lab(v: &[Lab]) -> Lab {
@@ -133,20 +136,115 @@ pub(crate) fn mean_lab(v: &[Lab]) -> Lab {
     Lab::new((l / n) as f32, (a / n) as f32, (b / n) as f32)
 }
 
+/// Background mask of an image given per-pixel opacity and colors.
+///
+/// Transparent pixels are always background. With a color-keyed background, pixels matching
+/// the background color that are connected to the image border (through matching or
+/// transparent pixels) are background. Enclosed areas of a matching color (letter counters,
+/// the inside of a ring) are background only when they have the *same paint* as the border
+/// background: their mean color is within `max(1.2, 1.5 σ)` ΔE of it. A slightly different
+/// near-background color (a white subject on an off-white page) stays foreground.
+pub(crate) fn background_mask(
+    w: usize,
+    h: usize,
+    opaque: &dyn Fn(usize) -> bool,
+    color: &dyn Fn(usize) -> Lab,
+    bg: Option<&Background>,
+) -> Vec<bool> {
+    let n = w * h;
+    let Some(bg) = bg else {
+        return (0..n).map(|i| !opaque(i)).collect();
+    };
+    let matches: Vec<bool> = (0..n).map(|i| !opaque(i) || bg.matches(color(i))).collect();
+    // Flood fill from the border.
+    let mut mask = vec![false; n];
+    let mut stack: Vec<usize> = Vec::new();
+    let seed = |i: usize, mask: &mut Vec<bool>, stack: &mut Vec<usize>| {
+        if matches[i] && !mask[i] {
+            mask[i] = true;
+            stack.push(i);
+        }
+    };
+    for x in 0..w {
+        seed(x, &mut mask, &mut stack);
+        seed((h - 1) * w + x, &mut mask, &mut stack);
+    }
+    for y in 0..h {
+        seed(y * w, &mut mask, &mut stack);
+        seed(y * w + w - 1, &mut mask, &mut stack);
+    }
+    let flood = |stack: &mut Vec<usize>, mask: &mut Vec<bool>, pred: &dyn Fn(usize) -> bool| {
+        let mut visited = Vec::new();
+        while let Some(p) = stack.pop() {
+            visited.push(p);
+            let (x, y) = (p % w, p / w);
+            let mut go = |q: usize| {
+                if pred(q) && !mask[q] {
+                    mask[q] = true;
+                    stack.push(q);
+                }
+            };
+            if x > 0 {
+                go(p - 1);
+            }
+            if x + 1 < w {
+                go(p + 1);
+            }
+            if y > 0 {
+                go(p - w);
+            }
+            if y + 1 < h {
+                go(p + w);
+            }
+        }
+        visited
+    };
+    flood(&mut stack, &mut mask, &|q| matches[q]);
+    // Enclosed matching components: same paint as the background?
+    let same_tol = (1.5 * bg.sigma).max(1.2);
+    let mut seen = mask.clone();
+    for start in 0..n {
+        if !matches[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let comp = flood(&mut vec![start], &mut seen, &|q| matches[q]);
+        let (mut l, mut a, mut b, mut k) = (0f64, 0f64, 0f64, 0usize);
+        for &p in &comp {
+            if opaque(p) {
+                let c = color(p);
+                l += c.l as f64;
+                a += c.a as f64;
+                b += c.b as f64;
+                k += 1;
+            }
+        }
+        let same = k == 0
+            || Lab::new((l / k as f64) as f32, (a / k as f64) as f32, (b / k as f64) as f32).dist(bg.lab)
+                <= same_tol;
+        if same {
+            for p in comp {
+                mask[p] = true;
+            }
+        }
+    }
+    mask
+}
+
 /// Bounding box of foreground pixels of a raster (opaque and not background).
 pub(crate) fn content_bbox(r: &Raster, bg: Option<&Background>) -> Option<PxRect> {
+    let lab: Vec<Lab> = (0..r.w * r.h)
+        .map(|i| {
+            let (c, _) = r.straight(i);
+            rgb_to_lab(c[0], c[1], c[2])
+        })
+        .collect();
+    let mask = background_mask(r.w, r.h, &|i| r.px[i][3] >= 0.5, &|i| lab[i], bg);
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
     for y in 0..r.h {
         for x in 0..r.w {
-            let i = y * r.w + x;
-            if r.px[i][3] < 0.5 {
+            if mask[y * r.w + x] {
                 continue;
-            }
-            if let Some(bg) = bg {
-                let (c, _) = r.straight(i);
-                if bg.matches(rgb_to_lab(c[0], c[1], c[2])) {
-                    continue;
-                }
             }
             x0 = x0.min(x);
             y0 = y0.min(y);
@@ -165,7 +263,7 @@ pub(crate) struct Working {
     pub lab: Vec<Lab>,
     /// Alpha ≥ 0.5.
     pub opaque: Vec<bool>,
-    /// Opaque and not color-keyed background.
+    /// Opaque and not background (see [`background_mask`]).
     pub fg: Vec<bool>,
     pub bg: Option<Background>,
     /// Working pixels per source pixel (> 1 when a small image was enlarged).
@@ -230,7 +328,8 @@ pub(crate) fn build_working(
         }
     }
     let lab = bilateral(&lab, &opaque, ww, wh);
-    let fg: Vec<bool> = (0..n).map(|i| opaque[i] && !bg.is_some_and(|b| b.matches(lab[i]))).collect();
+    let bgmask = background_mask(ww, wh, &|i| opaque[i], &|i| lab[i], bg.as_ref());
+    let fg: Vec<bool> = (0..n).map(|i| opaque[i] && !bgmask[i]).collect();
     Ok(Working { w: ww, h: wh, lab, opaque, fg, bg, upscale: scale })
 }
 

@@ -23,6 +23,7 @@ use support::*;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut opts = AutoDigitizeOptions::default();
+    let mut scale = 8.0;
     let mut out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -43,6 +44,7 @@ fn main() {
             "--min-region" => opts.min_region_mm2 = val().parse().expect("min region"),
             "--outlines" => opts.outlines = true,
             "--keep-bg" => opts.remove_background = false,
+            "--scale" => scale = val().parse().expect("px per mm"),
             "--out" => out_dir = PathBuf::from(val()),
             "--synthetic" => inputs.extend(synthetic()),
             "--stress" => inputs.push(("photo_like.jpg".to_string(), photo_like(1200, 900).jpeg(85))),
@@ -101,7 +103,7 @@ fn main() {
                     b.center().y
                 );
                 for (k, o) in objects.iter().enumerate() {
-                    let Shape::Path { path } = &o.shape else { continue };
+                    let Some(path) = display_path(o) else { continue };
                     let nodes: usize = path.subpaths.iter().map(|s| s.nodes.len()).sum();
                     let extra = match &o.stitch {
                         StitchKind::Fill(f) => format!("angle {}", f.angle_deg),
@@ -119,7 +121,7 @@ fn main() {
                 }
                 std::fs::write(out_dir.join(format!("{stem}.svg")), svg(&objects, &threads))
                     .expect("write svg");
-                render_png(&objects, &threads, 8.0)
+                render_png(&objects, &threads, scale)
                     .save(out_dir.join(format!("{stem}.preview.png")))
                     .expect("png");
                 std::fs::write(
@@ -238,16 +240,39 @@ fn photo_like(w: u32, h: u32) -> Canvas {
     c
 }
 
+/// Outline to draw for an object: its path, or for a satin column the area between the rails.
+fn display_path(o: &Object) -> Option<Path> {
+    match &o.shape {
+        Shape::Path { path } => Some(path.clone()),
+        Shape::Column { rail_a, rail_b, .. } => {
+            let a = rail_a.flatten(0.02).into_iter().next()?;
+            let b = rail_b.flatten(0.02).into_iter().next()?;
+            if a.closed && b.closed {
+                let mut p = Path::polyline(&a.points, true);
+                p.subpaths.extend(Path::polyline(&b.points, true).subpaths);
+                Some(p)
+            } else {
+                let mut pts = a.points;
+                pts.extend(b.points.into_iter().rev());
+                Some(Path::polyline(&pts, true))
+            }
+        }
+        _ => None,
+    }
+}
+
 fn bounds(objects: &[Object]) -> Rect {
-    objects.iter().fold(Rect::EMPTY, |r, o| match &o.shape {
-        // Open satin paths are centre lines: the column extends half its width around them.
-        Shape::Path { path } => match &o.stitch {
-            StitchKind::Satin(s) if s.centre_line || !path.is_closed() => {
+    objects.iter().fold(Rect::EMPTY, |r, o| {
+        let Some(path) = display_path(o) else { return r };
+        // Satin centre-line paths: the column extends half its width around them.
+        match &o.stitch {
+            StitchKind::Satin(s)
+                if matches!(o.shape, Shape::Path { .. }) && (s.centre_line || !path.is_closed()) =>
+            {
                 r.union(&path.bounds().inflate(s.width / 2.0))
             }
             _ => r.union(&path.bounds()),
-        },
-        _ => r,
+        }
     })
 }
 
@@ -294,7 +319,8 @@ fn svg(objects: &[Object], threads: &[Thread]) -> String {
         b.height()
     );
     for o in objects {
-        let Shape::Path { path } = &o.shape else { continue };
+        let Some(path) = display_path(o) else { continue };
+        let path = &path;
         let color = threads[o.thread].color.to_hex();
         let d = svg_path(path);
         match &o.stitch {
@@ -332,7 +358,8 @@ fn render_png(objects: &[Object], threads: &[Thread], px_per_mm: f64) -> RgbaIma
     let mut img = RgbaImage::from_pixel(w, h, Rgba([238, 238, 238, 255]));
     let map = |p: Point| ((p.x - b.min.x) * px_per_mm, (p.y - b.min.y) * px_per_mm);
     for o in objects {
-        let Shape::Path { path } = &o.shape else { continue };
+        let Some(path) = display_path(o) else { continue };
+        let path = &path;
         let c = threads[o.thread].color;
         let polys: Vec<Vec<(f64, f64)>> =
             path.flatten(0.02).into_iter().map(|pl| pl.points.into_iter().map(map).collect()).collect();
@@ -378,6 +405,34 @@ fn render_png(objects: &[Object], threads: &[Thread], px_per_mm: f64) -> RgbaIma
                         );
                     }
                 }
+            }
+        }
+        // Satin columns: show the stitch direction (rails paired by normalised arc length).
+        if let Shape::Column { rail_a, rail_b, .. } = &o.shape
+            && let (Some(a), Some(b)) =
+                (rail_a.flatten(0.02).into_iter().next(), rail_b.flatten(0.02).into_iter().next())
+        {
+            let at = |pl: &kasnak_core::Polyline, t: f64| -> Point {
+                let total = pl.length().max(1e-9);
+                let mut s = t * total;
+                for w in pl.points.windows(2) {
+                    let l = w[0].dist(w[1]);
+                    if s <= l {
+                        return w[0].lerp(w[1], if l > 0.0 { s / l } else { 0.0 });
+                    }
+                    s -= l;
+                }
+                pl.points[pl.points.len() - 1]
+            };
+            let n = (a.length().max(b.length()) / 1.0).ceil() as usize;
+            let dark = if (c.r as u32 + c.g as u32 + c.b as u32) < 180 {
+                Rgba([120, 120, 120, 255])
+            } else {
+                Rgba([(c.r as f64 * 0.6) as u8, (c.g as f64 * 0.6) as u8, (c.b as f64 * 0.6) as u8, 255])
+            };
+            for k in 0..=n {
+                let t = k as f64 / n.max(1) as f64;
+                draw_line(&mut img, map(at(&a, t)), map(at(&b, t)), 0.4, dark);
             }
         }
         let (lc, thick) = if let Some(r) = line_r {

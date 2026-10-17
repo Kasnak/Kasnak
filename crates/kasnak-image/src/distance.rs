@@ -126,8 +126,14 @@ pub(crate) fn edt(feature: &[bool], w: usize, h: usize) -> Vec<f32> {
 
 /// Grow region `rid` into neighbouring pixels: a pixel of region `q` is added when
 /// `radius(q)` is `Some(r)` and its geodesic chamfer distance from `rid` (through such
-/// pixels only) is ≤ r. Returns the 4-connected grown mask around the region.
-pub(crate) fn grow_region(seg: &Segmentation, rid: u32, radius: &dyn Fn(u32) -> Option<f32>) -> LocalMask {
+/// pixels only) is ≤ r — or ≤ `pixel_limit(q, global pixel index)` when given (a per-pixel
+/// limit, at most `r`). Returns the 4-connected grown mask around the region.
+pub(crate) fn grow_region(
+    seg: &Segmentation,
+    rid: u32,
+    radius: &dyn Fn(u32) -> Option<f32>,
+    pixel_limit: Option<&dyn Fn(u32, usize) -> f32>,
+) -> LocalMask {
     let max_r = seg
         .adj
         .get(rid as usize)
@@ -148,54 +154,61 @@ pub(crate) fn grow_region(seg: &Segmentation, rid: u32, radius: &dyn Fn(u32) -> 
                 dist[i] = 0.0;
                 lim[i] = 0.0;
             } else {
-                let q = seg.id[(y + m.y0) * seg.w + x + m.x0];
+                let gi = (y + m.y0) * seg.w + x + m.x0;
+                let q = seg.id[gi];
                 if let Some(r) = radius(q) {
+                    let r = match pixel_limit {
+                        Some(f) => f(q, gi).min(r),
+                        None => r,
+                    };
                     lim[i] = r;
                 }
             }
         }
     }
+    // 5x5 chamfer (orthogonal, diagonal and knight moves): within ~2 % of the Euclidean
+    // distance, so growth limits measured with an exact distance transform are met.
     const D: f32 = std::f32::consts::SQRT_2;
+    const K: f32 = 2.236_068;
+    let (wi, hi) = (w as isize, h as isize);
+    const FWD: [(isize, isize, f32); 8] = [
+        (-1, 0, 1.0),
+        (0, -1, 1.0),
+        (-1, -1, D),
+        (1, -1, D),
+        (-2, -1, K),
+        (-1, -2, K),
+        (1, -2, K),
+        (2, -1, K),
+    ];
     for _ in 0..2 {
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
+        for y in 0..hi {
+            for x in 0..wi {
+                let i = (y * wi + x) as usize;
                 if lim[i] <= 0.0 {
                     continue;
                 }
                 let mut d = dist[i];
-                if x > 0 {
-                    d = d.min(dist[i - 1] + 1.0);
-                }
-                if y > 0 {
-                    d = d.min(dist[i - w] + 1.0);
-                    if x > 0 {
-                        d = d.min(dist[i - w - 1] + D);
-                    }
-                    if x + 1 < w {
-                        d = d.min(dist[i - w + 1] + D);
+                for &(dx, dy, c) in &FWD {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx >= 0 && ny >= 0 && nx < wi && ny < hi {
+                        d = d.min(dist[(ny * wi + nx) as usize] + c);
                     }
                 }
                 dist[i] = d;
             }
         }
-        for y in (0..h).rev() {
-            for x in (0..w).rev() {
-                let i = y * w + x;
+        for y in (0..hi).rev() {
+            for x in (0..wi).rev() {
+                let i = (y * wi + x) as usize;
                 if lim[i] <= 0.0 {
                     continue;
                 }
                 let mut d = dist[i];
-                if x + 1 < w {
-                    d = d.min(dist[i + 1] + 1.0);
-                }
-                if y + 1 < h {
-                    d = d.min(dist[i + w] + 1.0);
-                    if x + 1 < w {
-                        d = d.min(dist[i + w + 1] + D);
-                    }
-                    if x > 0 {
-                        d = d.min(dist[i + w - 1] + D);
+                for &(dx, dy, c) in &FWD {
+                    let (nx, ny) = (x - dx, y - dy);
+                    if nx >= 0 && ny >= 0 && nx < wi && ny < hi {
+                        d = d.min(dist[(ny * wi + nx) as usize] + c);
                     }
                 }
                 dist[i] = d;
@@ -281,7 +294,7 @@ mod tests {
         let s = segment(&l, w, h);
         let left = s.id[0];
         let right = s.id[9];
-        let grown = grow_region(&s, left, &|q| (q == right).then_some(2.0));
+        let grown = grow_region(&s, left, &|q| (q == right).then_some(2.0), None);
         // Grew two columns into region 1, nothing into the background.
         assert_eq!(grown.count(), 7 * 3);
         let gx = |x: usize, y: usize| grown.get((x - grown.x0) as isize, (y - grown.y0) as isize);

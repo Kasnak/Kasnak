@@ -10,6 +10,9 @@ pub(crate) struct Item {
     pub rank: u8,
     /// Area in pixels (larger first).
     pub area: f64,
+    /// Depth when switching threads (smaller = further back = earlier), e.g. minus the hull
+    /// area of all fills of the color: background colors first, details last.
+    pub depth: f64,
     /// Centroid (pixels), for nearest-neighbour choice within one color.
     pub centroid: (f64, f64),
 }
@@ -31,7 +34,7 @@ pub(crate) fn sequence(items: &[Item], before: &[(usize, usize)]) -> Vec<usize> 
     let mut out = Vec::with_capacity(n);
     let mut current: Option<u16> = None;
     let mut last: Option<(f64, f64)> = None;
-    let key_new = |i: usize| (items[i].rank, -items[i].area);
+    let key_new = |i: usize| (items[i].rank, items[i].depth, -items[i].area);
     while out.len() < n {
         if available.is_empty() {
             // Cycle (should not happen): release the remaining item with the best key.
@@ -85,7 +88,7 @@ mod tests {
     use super::*;
 
     fn item(color: u16, rank: u8, area: f64) -> Item {
-        Item { color, rank, area, centroid: (0.0, 0.0) }
+        Item { color, rank, area, depth: 0.0, centroid: (0.0, 0.0) }
     }
 
     #[test]
@@ -94,6 +97,19 @@ mod tests {
         let items = vec![item(0, 0, 1000.0), item(1, 0, 100.0), item(0, 0, 50.0), item(1, 1, 30.0)];
         let order = sequence(&items, &[(0, 1), (1, 3)]);
         assert_eq!(order, vec![0, 2, 1, 3]);
+    }
+
+    #[test]
+    fn deeper_color_first_even_when_smaller() {
+        // Red pieces of a background circle (large hull) before a bigger white subject.
+        let mut red = item(0, 0, 100.0);
+        red.depth = -5000.0;
+        let mut red2 = item(0, 0, 80.0);
+        red2.depth = -5000.0;
+        let mut white = item(1, 0, 900.0);
+        white.depth = -3000.0;
+        let line_art = item(2, 2, 50.0);
+        assert_eq!(sequence(&[white, red, line_art, red2], &[]), vec![1, 3, 0, 2]);
     }
 
     #[test]

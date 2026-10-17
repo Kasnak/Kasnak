@@ -1,28 +1,31 @@
-//! Region classification (fill / satin / run) from stroke-width statistics.
+//! Region classification (fill / satin columns / run) from stroke-width statistics.
 //!
 //! The width of a region is measured with a Euclidean distance transform to the nearest
 //! boundary pixel: at *ridge* pixels (local maxima — the discrete medial axis) the local
 //! stroke width is `2 · (dt + 0.5)` pixels. From the ridge values we take
 //! - `typ`  = 75th percentile (typical stroke width),
-//! - `line` = 90th percentile (used for the very-thin-line test),
+//! - `line` = 90th percentile (thin-line test and widest common stroke),
 //! - `max`  = maximum (largest inscribed circle).
 //!
-//! Elongation is `area / typ²` (≈ length / width for a stroke, < 1 for a disc).
+//! Elongation is `area / typ²` (≈ length / width for a stroke, < 1 for a disc). Stroke-like
+//! regions — including branched line-art networks with holes — become satin columns
+//! (`columns` module); parts too wide for a column are filled underneath.
 
 use crate::distance::{LocalMask, edt};
 use crate::segment::Segmentation;
-use crate::trace::{signed_area, trace_rings};
+use crate::trace::trace_rings;
 
 /// How a region is stitched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Class {
     Fill,
+    /// Satin columns along the strokes.
     Satin,
     Run,
 }
 
 impl Class {
-    /// Layering rank: fills first, then satins, then runs.
+    /// Layering rank: fills first, then satins (line art), then runs.
     pub fn rank(self) -> u8 {
         match self {
             Class::Fill => 0,
@@ -35,28 +38,20 @@ impl Class {
 /// Classification thresholds (mm).
 #[derive(Debug, Clone)]
 pub(crate) struct ClassParams {
-    /// Lines up to this width become runs along the centre line.
+    /// Lines up to this width become runs (or satin lines) along the centre line.
     pub run_max_mm: f64,
-    /// Typical width limit for satin.
+    /// Typical (75th percentile) width limit for satin columns.
     pub satin_typ_max_mm: f64,
-    /// Absolute width limit for satin.
+    /// Limit for the 90th percentile width of satin columns (wider spots are filled under
+    /// the columns).
     pub satin_max_mm: f64,
     /// Minimum elongation (area / width²) for satin.
     pub satin_min_elongation: f64,
-    /// A satin may have one hole only when it is ring-like: the hole is at least this fraction
-    /// of the region area (letter-like meshes and shapes with small holes become fills).
-    pub satin_ring_hole_ratio: f64,
 }
 
 impl Default for ClassParams {
     fn default() -> Self {
-        ClassParams {
-            run_max_mm: 1.2,
-            satin_typ_max_mm: 6.0,
-            satin_max_mm: 8.0,
-            satin_min_elongation: 3.0,
-            satin_ring_hole_ratio: 0.5,
-        }
+        ClassParams { run_max_mm: 1.2, satin_typ_max_mm: 6.0, satin_max_mm: 10.0, satin_min_elongation: 3.0 }
     }
 }
 
@@ -68,10 +63,23 @@ pub(crate) struct RegionClass {
     pub width_mm: f64,
     /// Width of thin lines (mm).
     pub line_width_mm: f64,
-    /// Fill row angle (degrees, clockwise on screen, in (-90, 90]).
+    /// Own fill row angle (degrees, clockwise on screen, in (-90, 90]): perpendicular to the
+    /// principal axis, 45° for roundish regions.
     pub fill_angle_deg: f64,
+    /// Principal axis ratio sqrt(λ1/λ2) ≥ 1.
+    pub axis_ratio: f64,
+    /// Largest distance-transform value (px) inside the region.
+    pub max_dt_px: f32,
     /// Region rings traced from the unexpanded region (pixel coordinates).
     pub rings: Vec<Vec<(f64, f64)>>,
+}
+
+/// Classes per region plus the distance transform used to measure them.
+pub(crate) struct Classification {
+    /// `None` for background regions.
+    pub classes: Vec<Option<RegionClass>>,
+    /// Distance (px) from every pixel to the nearest region-boundary pixel.
+    pub dt: Vec<f32>,
 }
 
 fn percentile(v: &mut [f32], p: f64) -> f32 {
@@ -101,7 +109,7 @@ pub(crate) fn fill_angle(axis_rad: f64, ratio: f64) -> f64 {
 }
 
 /// Classify every non-background region. Background regions get `None`.
-pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Vec<Option<RegionClass>> {
+pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Classification {
     let (w, h) = (seg.w, seg.h);
     // Boundary pixels: any 8-neighbour in another region or outside the image.
     let mut feature = vec![false; w * h];
@@ -147,7 +155,8 @@ pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Vec<O
             }
         }
     }
-    seg.regions
+    let classes = seg
+        .regions
         .iter()
         .enumerate()
         .map(|(rid, r)| {
@@ -155,28 +164,20 @@ pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Vec<O
                 return None;
             }
             let rv = &mut ridges[rid];
-            let max = rv.iter().copied().fold(0f32, f32::max) as f64;
+            let max = rv.iter().copied().fold(0f32, f32::max);
             let typ = percentile(rv, 0.75) as f64;
             let line = percentile(rv, 0.90) as f64;
             let typ_px = 2.0 * (typ + 0.5);
             let width_mm = typ_px * px_mm;
             let line_width_mm = 2.0 * (line + 0.5) * px_mm;
-            let max_mm = 2.0 * (max + 0.5) * px_mm;
             let elongation = r.area as f64 / (typ_px * typ_px);
             let mask = LocalMask::of_region(seg, rid as u32, 1);
             let rings = trace_rings(&mask);
-            let hole_areas: Vec<f64> = rings.iter().map(|r| signed_area(r)).filter(|&a| a < 0.0).collect();
-            let ring_like = match hole_areas.as_slice() {
-                [] => true,
-                [a] => -a >= p.satin_ring_hole_ratio * r.area as f64,
-                _ => false,
-            };
             let class = if line_width_mm <= p.run_max_mm {
                 Class::Run
             } else if width_mm <= p.satin_typ_max_mm
-                && max_mm <= p.satin_max_mm
+                && line_width_mm <= p.satin_max_mm
                 && elongation >= p.satin_min_elongation
-                && ring_like
             {
                 Class::Satin
             } else {
@@ -188,10 +189,13 @@ pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Vec<O
                 width_mm,
                 line_width_mm,
                 fill_angle_deg: fill_angle(axis, ratio),
+                axis_ratio: ratio,
+                max_dt_px: max,
                 rings,
             })
         })
-        .collect()
+        .collect();
+    Classification { classes, dt }
 }
 
 #[cfg(test)]
@@ -211,7 +215,7 @@ mod tests {
         }
         let s = segment(&l, w, h);
         let c = classify(&s, px_mm, &ClassParams::default());
-        c.into_iter().flatten().next().unwrap()
+        c.classes.into_iter().flatten().next().unwrap()
     }
 
     #[test]

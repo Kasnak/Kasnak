@@ -239,7 +239,7 @@ pub(crate) fn is_blend(c: Lab, a: Lab, b: Lab) -> bool {
         return false;
     }
     let t = ((c.l - a.l) * ab.0 + (c.a - a.a) * ab.1 + (c.b - a.b) * ab.2) / len2;
-    if !(0.1..=0.9).contains(&t) {
+    if !(0.02..=0.98).contains(&t) {
         return false;
     }
     let proj = Lab::new(a.l + ab.0 * t, a.a + ab.1 * t, a.b + ab.2 * t);

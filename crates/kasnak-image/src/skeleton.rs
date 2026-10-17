@@ -18,42 +18,71 @@ fn neighbours(m: &LocalMask, x: isize, y: isize) -> [bool; 8] {
 }
 
 /// Zhang–Suen thinning (in place).
+///
+/// Only contour pixels can be deleted (a deletable pixel has 2–6 neighbours), so each
+/// sub-iteration examines a candidate list — the current contour plus the neighbours of the
+/// pixels deleted last time — instead of the whole window. Same result as the textbook scan,
+/// but the cost is proportional to the area instead of area × stroke width.
 pub(crate) fn thin(m: &mut LocalMask) {
     let (w, h) = (m.w as isize, m.h as isize);
-    let mut del = Vec::new();
+    let idx = |x: isize, y: isize| (y * w + x) as usize;
+    let mut mark = vec![0u32; m.w * m.h];
+    let mut generation = 1u32;
+    let mut cand: Vec<(isize, isize)> = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            if m.get(x, y) && neighbours(m, x, y).iter().any(|&v| !v) {
+                cand.push((x, y));
+            }
+        }
+    }
+    let mut del: Vec<(isize, isize)> = Vec::new();
     loop {
         let mut changed = false;
         for step in 0..2 {
             del.clear();
-            for y in 0..h {
-                for x in 0..w {
-                    if !m.get(x, y) {
-                        continue;
-                    }
-                    let p = neighbours(m, x, y);
-                    let b = p.iter().filter(|&&v| v).count();
-                    if !(2..=6).contains(&b) {
-                        continue;
-                    }
-                    let a = (0..8).filter(|&k| !p[k] && p[(k + 1) % 8]).count();
-                    if a != 1 {
-                        continue;
-                    }
-                    let (n, e, s, wv) = (p[0], p[2], p[4], p[6]);
-                    let ok = if step == 0 {
-                        !(n && e && s) && !(e && s && wv)
-                    } else {
-                        !(n && e && wv) && !(n && s && wv)
-                    };
-                    if ok {
-                        del.push((y * w + x) as usize);
-                    }
+            for &(x, y) in &cand {
+                if !m.get(x, y) {
+                    continue;
+                }
+                let p = neighbours(m, x, y);
+                let b = p.iter().filter(|&&v| v).count();
+                if !(2..=6).contains(&b) {
+                    continue;
+                }
+                let a = (0..8).filter(|&k| !p[k] && p[(k + 1) % 8]).count();
+                if a != 1 {
+                    continue;
+                }
+                let (n, e, s, wv) = (p[0], p[2], p[4], p[6]);
+                let ok = if step == 0 {
+                    !(n && e && s) && !(e && s && wv)
+                } else {
+                    !(n && e && wv) && !(n && s && wv)
+                };
+                if ok {
+                    del.push((x, y));
                 }
             }
-            for &i in &del {
-                m.data[i] = false;
+            for &(x, y) in &del {
+                m.data[idx(x, y)] = false;
             }
             changed |= !del.is_empty();
+            // Next candidates: surviving candidates plus the neighbours of deleted pixels.
+            generation += 1;
+            let mut next = Vec::with_capacity(cand.len());
+            for &(x, y) in cand.iter().chain(
+                del.iter()
+                    .flat_map(|&(x, y)| NB.iter().map(move |(dx, dy)| (x + dx, y + dy)))
+                    .collect::<Vec<_>>()
+                    .iter(),
+            ) {
+                if m.get(x, y) && mark[idx(x, y)] != generation {
+                    mark[idx(x, y)] = generation;
+                    next.push((x, y));
+                }
+            }
+            cand = next;
         }
         if !changed {
             break;
@@ -145,8 +174,9 @@ fn walk(
 
 /// Build the skeleton graph: node pixels (degree != 2) clustered by 8-adjacency, chains of
 /// degree-2 pixels between them as edges, pure cycles as loop edges; spurs (endpoint to
-/// junction) shorter than `spur_px` are pruned. Returns the node count and the edges.
-fn graph(m: &LocalMask, spur_px: f64) -> (usize, Vec<Edge>) {
+/// junction) shorter than `spur(junction pixel)` are pruned. Returns the node count and the
+/// edges.
+fn graph(m: &LocalMask, spur: &dyn Fn((isize, isize)) -> f64) -> (usize, Vec<Edge>) {
     let (w, h) = (m.w as isize, m.h as isize);
     let idx = |x: isize, y: isize| (y * w + x) as usize;
     let deg = |x: isize, y: isize| neighbours(m, x, y).iter().filter(|&&v| v).count();
@@ -220,25 +250,102 @@ fn graph(m: &LocalMask, spur_px: f64) -> (usize, Vec<Edge>) {
     }
     // Tiny loops (a chain leaving a clustered junction and returning to it) are thinning
     // artefacts, not holes worth a line.
-    edges.retain(|e| e.a != e.b || e.len >= spur_px.max(4.0));
-    // Prune short spurs (endpoint to junction).
+    edges.retain(|e| e.a != e.b || e.len >= spur(e.pts[0]).max(4.0));
+    // Prune short spurs (endpoint to junction), twice: pruning can expose new spurs.
+    let mut alive = vec![true; edges.len()];
+    for _ in 0..2 {
+        let mut degree = vec![0usize; nodes];
+        for (e, _) in edges.iter().zip(&alive).filter(|(_, a)| **a) {
+            degree[e.a] += 1;
+            degree[e.b] += 1;
+        }
+        for (i, e) in edges.iter().enumerate() {
+            if !alive[i] || e.a == e.b {
+                continue;
+            }
+            let junction = if degree[e.a] == 1 && degree[e.b] >= 3 {
+                e.pts[e.pts.len() - 1]
+            } else if degree[e.b] == 1 && degree[e.a] >= 3 {
+                e.pts[0]
+            } else {
+                continue;
+            };
+            if e.len < spur(junction) {
+                alive[i] = false;
+                degree[e.a] -= 1;
+                degree[e.b] -= 1;
+            }
+        }
+    }
+    // One junction often thins into two nearby nodes joined by a short edge: contract such
+    // edges so the branches meet at one node (needed to pair straight continuations).
     let mut degree = vec![0usize; nodes];
-    for e in &edges {
+    for (e, _) in edges.iter().zip(&alive).filter(|(_, a)| **a) {
         degree[e.a] += 1;
         degree[e.b] += 1;
     }
-    let mut alive = vec![true; edges.len()];
+    let mut parent: Vec<usize> = (0..nodes).collect();
+    fn find(parent: &mut [usize], mut v: usize) -> usize {
+        while parent[v] != v {
+            parent[v] = parent[parent[v]];
+            v = parent[v];
+        }
+        v
+    }
     for (i, e) in edges.iter().enumerate() {
-        if e.a != e.b
-            && e.len < spur_px
-            && ((degree[e.a] == 1 && degree[e.b] >= 3) || (degree[e.b] == 1 && degree[e.a] >= 3))
-        {
-            alive[i] = false;
-            degree[e.a] -= 1;
-            degree[e.b] -= 1;
+        if alive[i] && e.a != e.b && degree[e.a] >= 3 && degree[e.b] >= 3 && e.len < spur(e.pts[0]) {
+            let (ra, rb) = (find(&mut parent, e.a), find(&mut parent, e.b));
+            if ra != rb {
+                parent[rb] = ra;
+                alive[i] = false;
+            }
         }
     }
-    (nodes, edges.into_iter().zip(alive).filter(|(_, a)| *a).map(|(e, _)| e).collect())
+    let mut out: Vec<Edge> = edges.into_iter().zip(alive).filter(|(_, a)| *a).map(|(e, _)| e).collect();
+    for e in &mut out {
+        e.a = find(&mut parent, e.a);
+        e.b = find(&mut parent, e.b);
+    }
+    (nodes, merge_pass_through(nodes, out))
+}
+
+/// Join edges through nodes with exactly two edge ends (left by pruning or contraction), so
+/// every remaining edge runs between real ends/junctions and directions at junctions are
+/// measured along whole branches.
+fn merge_pass_through(nodes: usize, mut edges: Vec<Edge>) -> Vec<Edge> {
+    loop {
+        let mut ends_at: Vec<Vec<(usize, usize)>> = vec![Vec::new(); nodes];
+        for (i, e) in edges.iter().enumerate() {
+            ends_at[e.a].push((i, 0));
+            ends_at[e.b].push((i, 1));
+        }
+        let Some((e1, k1, e2, k2)) = ends_at.iter().find_map(|v| match v.as_slice() {
+            [(e1, k1), (e2, k2)] if e1 != e2 => Some((*e1, *k1, *e2, *k2)),
+            _ => None,
+        }) else {
+            return edges;
+        };
+        // e1 oriented to end at the node, e2 oriented to start there.
+        let mut p1 = edges[e1].pts.clone();
+        if k1 == 0 {
+            p1.reverse();
+        }
+        let mut p2 = edges[e2].pts.clone();
+        if k2 == 1 {
+            p2.reverse();
+        }
+        let a = if k1 == 0 { edges[e1].b } else { edges[e1].a };
+        let b = if k2 == 0 { edges[e2].b } else { edges[e2].a };
+        if p1.last() == p2.first() {
+            p2.remove(0);
+        }
+        p1.extend(p2);
+        let len = chain_len(&p1);
+        let (hi, lo) = (e1.max(e2), e1.min(e2));
+        edges.remove(hi);
+        edges.remove(lo);
+        edges.push(Edge { a, b, pts: p1, len });
+    }
 }
 
 /// Pixel to working-image coordinates (pixel centre).
@@ -252,7 +359,7 @@ fn to_work(m: &LocalMask, p: (isize, isize)) -> (f64, f64) {
 /// which is fine for running stitches). `None` when the skeleton is too branched to be a
 /// sensible line (more than [`MAX_ODD_NODES`] branch ends).
 pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
-    let (nodes, edges) = graph(m, spur_px);
+    let (nodes, edges) = graph(m, &|_| spur_px);
     if edges.is_empty() {
         // A blob thinned to a point or a tiny cluster: no line.
         return Some(Vec::new());
@@ -289,7 +396,38 @@ pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
 /// gives a bar and a stem, an X two crossing strokes, a ring one closed stroke. Used for
 /// satin centre lines, where retracing would double the column. `None` when too branched.
 pub(crate) fn strokes(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
-    let (nodes, edges) = graph(m, spur_px);
+    let s = stroke_graph(m, &|_| spur_px, &|_| 6, MAX_ODD_NODES)?;
+    Some(s.into_iter().map(|s| (s.pts, s.closed)).collect())
+}
+
+/// A stroke of a skeleton: centre-line points (working-image pixels), closed flag and whether
+/// each end is a free tip (degree-1 node) rather than a junction.
+#[derive(Debug, Clone)]
+pub(crate) struct Stroke {
+    pub pts: Vec<(f64, f64)>,
+    pub closed: bool,
+    pub free_start: bool,
+    pub free_end: bool,
+}
+
+/// Strokes for line art: spurs are pruned with a per-junction threshold `spur(pixel)` (e.g.
+/// relative to the local stroke radius) and the continuation direction at a node is measured
+/// over `dir_len(pixel)` skeleton pixels (longer for thick strokes).
+pub(crate) fn line_strokes(
+    m: &LocalMask,
+    spur: &dyn Fn((isize, isize)) -> f64,
+    dir_len: &dyn Fn((isize, isize)) -> usize,
+) -> Option<Vec<Stroke>> {
+    stroke_graph(m, spur, dir_len, 4096)
+}
+
+fn stroke_graph(
+    m: &LocalMask,
+    spur: &dyn Fn((isize, isize)) -> f64,
+    dir_len: &dyn Fn((isize, isize)) -> usize,
+    max_odd: usize,
+) -> Option<Vec<Stroke>> {
+    let (nodes, edges) = graph(m, spur);
     if edges.is_empty() {
         return Some(Vec::new());
     }
@@ -299,15 +437,21 @@ pub(crate) fn strokes(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
         ends_at[e.a].push((i, 0));
         ends_at[e.b].push((i, 1));
     }
-    if ends_at.iter().filter(|v| v.len() % 2 == 1).count() > MAX_ODD_NODES {
+    if ends_at.iter().filter(|v| v.len() % 2 == 1).count() > max_odd {
         return None;
     }
-    // Unit direction leaving the node along an edge end (over a few pixels).
+    let node_of_end = |e: usize, end: usize| if end == 0 { edges[e].a } else { edges[e].b };
+    // Unit direction leaving the node along an edge end, measured past the junction zone
+    // (the skeleton bends towards the other branches right at a junction).
     let dir = |e: usize, end: usize| -> (f64, f64) {
         let p = &edges[e].pts;
         let n = p.len();
-        let k = 6.min(n - 1);
-        let (a, b) = if end == 0 { (p[0], p[k]) } else { (p[n - 1], p[n - 1 - k]) };
+        let at = if end == 0 { p[0] } else { p[n - 1] };
+        let k = dir_len(at).max(2);
+        let s0 = (k / 2).min(n - 1);
+        let s1 = (s0 + k).min(n - 1);
+        let (s0, s1) = if s1 == s0 { (0, n - 1) } else { (s0, s1) };
+        let (a, b) = if end == 0 { (p[s0], p[s1]) } else { (p[n - 1 - s0], p[n - 1 - s1]) };
         let (dx, dy) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
         let l = dx.hypot(dy).max(1e-9);
         (dx / l, dy / l)
@@ -355,6 +499,7 @@ pub(crate) fn strokes(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
                 break;
             }
         }
+        let free_start = !cycle && ends_at[node_of_end(se, sk)].len() == 1;
         let mut pts: Vec<(f64, f64)> = Vec::new();
         let (mut ce, mut ck) = (se, sk);
         loop {
@@ -373,12 +518,13 @@ pub(crate) fn strokes(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
                 _ => break,
             }
         }
+        let free_end = !cycle && ends_at[node_of_end(ce, 1 - ck)].len() == 1;
         if cycle && pts.len() > 2 && pts.first() == pts.last() {
             pts.pop();
         }
         let closed = cycle && pts.len() >= 3;
         if pts.len() >= 2 {
-            out.push((pts, closed));
+            out.push(Stroke { pts, closed, free_start, free_end });
         }
     }
     Some(out)

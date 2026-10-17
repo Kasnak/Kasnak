@@ -21,10 +21,17 @@ fn path_of(o: &Object) -> &Path {
     }
 }
 
+fn is_column(o: &Object) -> bool {
+    matches!(o.shape, Shape::Column { .. })
+}
+
 fn bounds(objects: &[Object]) -> Rect {
     // Satin centre lines (open, or closed with `centre_line`): the column extends half its
-    // width around the path.
+    // width around the path. Columns: both rails.
     objects.iter().fold(Rect::EMPTY, |r, o| {
+        if let Shape::Column { rail_a, rail_b, .. } = &o.shape {
+            return r.union(&rail_a.bounds()).union(&rail_b.bounds());
+        }
         let b = path_of(o).bounds();
         match &o.stitch {
             StitchKind::Satin(s) if s.centre_line || !path_of(o).is_closed() => {
@@ -58,6 +65,20 @@ fn check_invariants(objects: &[Object], threads: &[Thread]) {
     assert!(!objects.is_empty());
     for o in objects {
         assert!(o.thread < threads.len(), "thread index out of range");
+        if let Shape::Column { rail_a, rail_b, rungs } = &o.shape {
+            assert!(matches!(o.stitch, StitchKind::Satin(_)), "columns are satin");
+            for rail in [rail_a, rail_b] {
+                assert_eq!(rail.subpaths.len(), 1, "one subpath per rail");
+                assert!(rail.subpaths[0].nodes.len() >= 2);
+                assert!(rail.subpaths[0].nodes.iter().all(|n| n.p.is_finite()));
+            }
+            assert_eq!(
+                rail_a.subpaths[0].closed, rail_b.subpaths[0].closed,
+                "rails both open or both closed"
+            );
+            assert!(rungs.iter().all(|r| r[0].is_finite() && r[1].is_finite()));
+            continue;
+        }
         let p = path_of(o);
         assert!(!p.is_empty());
         for sp in &p.subpaths {
@@ -259,12 +280,30 @@ fn thick_line_is_satin_and_thin_line_is_run() {
     let (objects, threads) = digitize(&c.png(), &opts(50.0));
     check_invariants(&objects, &threads);
     assert_eq!(threads.len(), 1);
-    assert_eq!(objects.len(), 2, "{objects:#?}");
-    let satin = objects.iter().find(|o| matches!(o.stitch, StitchKind::Satin(_))).expect("satin");
-    let run = objects.iter().find(|o| matches!(o.stitch, StitchKind::Run(_))).expect("run");
-    assert!(path_of(satin).is_closed());
+    // The bar is one satin column (rails along both edges); its round caps may leave a small
+    // fill under the column ends. The thin line is a run.
+    let columns: Vec<&Object> = objects.iter().filter(|o| is_column(o)).collect();
+    assert_eq!(columns.len(), 1, "{objects:#?}");
+    let runs: Vec<&Object> = objects.iter().filter(|o| matches!(o.stitch, StitchKind::Run(_))).collect();
+    assert_eq!(runs.len(), 1, "{objects:#?}");
+    let fills: f64 =
+        objects.iter().filter(|o| is_fill(o)).map(|o| subpath_areas(path_of(o)).iter().sum::<f64>()).sum();
+    assert!(fills < 0.1 * 2.83 * 50.0, "only small cap fills: {fills} mm²");
+    assert_eq!(objects.len(), 2 + objects.iter().filter(|o| is_fill(o)).count());
+    let satin = columns[0];
+    let run = runs[0];
     if let StitchKind::Satin(s) = &satin.stitch {
         assert!((s.width - 2.83).abs() < 0.4, "satin width {}", s.width);
+    }
+    if let Shape::Column { rail_a, rail_b, rungs } = &satin.shape {
+        // Rails along the top and bottom edges, about 2.8 mm apart in the middle.
+        let mid_y = |p: &Path| {
+            let pl = p.flatten(0.01).remove(0);
+            pl.points.iter().min_by(|a, b| a.x.abs().total_cmp(&b.x.abs())).unwrap().y
+        };
+        let (ya, yb) = (mid_y(rail_a), mid_y(rail_b));
+        assert!(((ya - yb).abs() - 2.83).abs() < 0.4, "rails on both edges: {ya} {yb}");
+        assert!(!rungs.is_empty());
     }
     let rp = path_of(run);
     assert_eq!(rp.subpaths.len(), 1);
@@ -595,6 +634,156 @@ fn analyze_image_reports_size_background_and_colors() {
     assert_eq!(info.suggested_colors, 1);
     let json = serde_json::to_string(&info).unwrap();
     assert!(json.contains("suggested_colors"));
+}
+
+/// Tapered curved horn: points along an arc, half width shrinking linearly to the tip.
+fn horn(cx: f64, cy: f64, r: f64, a0: f64, a1: f64, half_base: f64) -> support::Shape {
+    let n = 60;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for k in 0..=n {
+        let t = k as f64 / n as f64;
+        let a = a0 + (a1 - a0) * t;
+        let hw = half_base * (1.0 - t) + 0.5 * t;
+        left.push((cx + (r + hw) * a.cos(), cy + (r + hw) * a.sin()));
+        right.push((cx + (r - hw) * a.cos(), cy + (r - hw) * a.sin()));
+    }
+    right.reverse();
+    left.extend(right);
+    polygon(left)
+}
+
+fn column_widths(o: &Object) -> Vec<f64> {
+    let Shape::Column { rail_a, rail_b, .. } = &o.shape else { return Vec::new() };
+    let a = rail_a.flatten(0.02).remove(0);
+    let b = rail_b.flatten(0.02).remove(0);
+    // Pair by normalised arc length (as the satin generator does without rungs).
+    let at = |pl: &kasnak_core::Polyline, t: f64| {
+        let mut s = t * pl.length();
+        for w in pl.points.windows(2) {
+            let l = w[0].dist(w[1]);
+            if s <= l {
+                return w[0].lerp(w[1], if l > 0.0 { s / l } else { 0.0 });
+            }
+            s -= l;
+        }
+        pl.points[pl.points.len() - 1]
+    };
+    (1..20).map(|k| at(&a, k as f64 / 20.0).dist(at(&b, k as f64 / 20.0))).collect()
+}
+
+#[test]
+fn ring_and_curved_horns_become_variable_width_satin_columns() {
+    // Black ring (14 px) with two curved, tapered horns (base 22 px wide) rising from it.
+    let mut c = Canvas::new(600, 600, WHITE);
+    c.fill(&ring(300.0, 360.0, 200.0, 214.0), BLACK);
+    c.fill(&horn(420.0, 260.0, 190.0, 3.3, 4.6, 11.0), BLACK);
+    c.fill(&horn(560.0, 260.0, 190.0, 3.3, 4.4, 11.0), BLACK);
+    let (objects, threads) = digitize(&c.png(), &opts(80.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(threads.len(), 1);
+    let cols: Vec<&Object> = objects.iter().filter(|o| is_column(o)).collect();
+    assert!(cols.len() >= 3, "ring + two horns as columns: {}", cols.len());
+    // The ring is one closed column of nearly constant width.
+    let closed: Vec<&&Object> = cols
+        .iter()
+        .filter(|o| matches!(&o.shape, Shape::Column { rail_a, .. } if rail_a.subpaths[0].closed))
+        .collect();
+    assert_eq!(closed.len(), 1, "one closed ring column");
+    // Horns: open columns whose width tapers (widest at least 3x the narrowest).
+    let tapered = cols
+        .iter()
+        .filter(|o| {
+            let w = column_widths(o);
+            let (mn, mx) = w.iter().fold((f64::INFINITY, 0f64), |(a, b), &v| (a.min(v), b.max(v)));
+            mx > 1.5 && mx >= 3.0 * mn
+        })
+        .count();
+    assert!(tapered >= 2, "two tapered horn columns, got {tapered}");
+    // Almost everything is satin: fills only for small junction leftovers.
+    let fill_area: f64 =
+        objects.iter().filter(|o| is_fill(o)).map(|o| subpath_areas(path_of(o)).iter().sum::<f64>()).sum();
+    assert!(fill_area < 15.0, "junction fills {fill_area} mm²");
+}
+
+/// A goat-like composite on an off-white page: a red circle background, a white subject
+/// overlapping it and extending beyond, all framed by black line art.
+fn badge_with_subject() -> Canvas {
+    let mut c = Canvas::new(700, 700, [247, 247, 247, 255]);
+    c.fill(&circle(350.0, 400.0, 260.0), BLACK);
+    c.fill(&circle(350.0, 400.0, 236.0), RED);
+    let head = |grow: f64| {
+        let pts = (0..120)
+            .map(|k| {
+                let a = k as f64 / 120.0 * std::f64::consts::TAU;
+                (350.0 + (130.0 + grow) * a.cos(), 300.0 + (210.0 + grow) * a.sin())
+            })
+            .collect();
+        polygon(pts)
+    };
+    c.fill(&head(22.0), BLACK);
+    c.fill(&head(0.0), WHITE);
+    c.fill(&circle(400.0, 260.0, 22.0), BLACK); // eye
+    c
+}
+
+#[test]
+fn layers_background_then_subject_then_line_art() {
+    let (objects, threads) = digitize(&badge_with_subject().png(), &opts(90.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(threads.len(), 3, "red, white and black: {threads:?}");
+    let first =
+        |pred: &dyn Fn(Rgb) -> bool| objects.iter().position(|o| pred(threads[o.thread].color)).unwrap();
+    let last =
+        |pred: &dyn Fn(Rgb) -> bool| objects.iter().rposition(|o| pred(threads[o.thread].color)).unwrap();
+    let red = |c: Rgb| color_close(c, RED, 12);
+    let white = |c: Rgb| color_close(c, WHITE, 6);
+    let black = |c: Rgb| color_close(c, BLACK, 20);
+    // The white subject on the off-white page is kept (not taken for background).
+    assert!(objects.iter().any(|o| white(threads[o.thread].color)), "white subject kept");
+    assert!(last(&red) < first(&white), "background circle before the subject");
+    assert!(
+        last(&white) < objects.iter().position(|o| is_column(o) && black(threads[o.thread].color)).unwrap()
+    );
+    // Black line art is satin columns, sewn last.
+    assert!(objects.iter().filter(|o| is_column(o)).all(|o| black(threads[o.thread].color)));
+    assert!(objects.iter().skip(first(&black)).all(|o| black(threads[o.thread].color)), "black last");
+    // One fill angle for the whole design.
+    let angles: Vec<f64> = objects
+        .iter()
+        .filter_map(|o| if let StitchKind::Fill(f) = &o.stitch { Some(f.angle_deg) } else { None })
+        .collect();
+    assert!(angles.len() >= 2);
+    assert!(angles.iter().all(|&a| a == angles[0]), "single fill angle: {angles:?}");
+}
+
+#[test]
+fn fills_underlap_line_art_by_half_the_column_width() {
+    // Red disc r = 150 px framed by a black ring 150..180 px: the ring's centre line is at
+    // 165 px. The content is 360 px wide -> 72 mm, so 0.2 mm per px.
+    let mut c = Canvas::new(400, 400, WHITE);
+    c.fill(&circle(200.0, 200.0, 180.0), BLACK);
+    c.fill(&circle(200.0, 200.0, 150.0), RED);
+    let (objects, threads) = digitize(&c.png(), &opts(72.0));
+    check_invariants(&objects, &threads);
+    let fill = objects.iter().find(|o| is_fill(o) && color_close(threads[o.thread].color, RED, 12)).unwrap();
+    let ring = objects.iter().find(|o| is_column(o)).expect("ring column");
+    let StitchKind::Satin(sp) = &ring.stitch else { panic!() };
+    let w = sp.width; // ≈ 6 mm
+    assert!((w - 6.0).abs() < 0.8, "ring column width {w}");
+    let centre = 165.0 * 0.2;
+    for q in &path_of(fill).flatten(0.01)[0].points {
+        let r = q.length();
+        // Reaches the column's centre line (half the satin width under it) ...
+        assert!(r > centre - 0.25, "fill stops short of the ring centre: r = {r}");
+        // ... but stays well inside the satin.
+        assert!(r < centre + w / 4.0 + 0.2, "fill sticks out of the satin: r = {r}");
+    }
+    // Sewing order: fill first, ring on top.
+    assert!(
+        objects.iter().position(|o| std::ptr::eq(o, fill))
+            < objects.iter().position(|o| std::ptr::eq(o, ring))
+    );
 }
 
 #[test]
