@@ -1,13 +1,18 @@
 [package]
 name = "kasnak-image"
+description = "Kasnak auto-digitizing: raster image to editable embroidery objects with classic computer vision."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
 [dependencies]
 kasnak-core.workspace = true
-kasnak-geom.workspace = true
-kasnak-threads.workspace = true
 serde = { version = "1", features = ["derive"] }
+# Only the decoders we need; no `rayon` (wasm32 compatible, single-threaded).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+
+[dev-dependencies]
+serde_json = "1"

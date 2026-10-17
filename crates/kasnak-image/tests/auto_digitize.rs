@@ -1,0 +1,547 @@
+//! End-to-end tests of `auto_digitize` / `analyze_image` on synthetic images drawn in code.
+
+mod support;
+
+use kasnak_core::{Error, Object, Path, Rect, Rgb, Shape, StitchKind, Thread};
+use kasnak_image::{AutoDigitizeOptions, analyze_image, auto_digitize};
+use support::*;
+
+fn opts(width_mm: f64) -> AutoDigitizeOptions {
+    AutoDigitizeOptions { width_mm, ..AutoDigitizeOptions::default() }
+}
+
+fn digitize(bytes: &[u8], o: &AutoDigitizeOptions) -> (Vec<Object>, Vec<Thread>) {
+    auto_digitize(bytes, o).expect("auto_digitize")
+}
+
+fn path_of(o: &Object) -> &Path {
+    match &o.shape {
+        Shape::Path { path } => path,
+        other => panic!("expected a path, got {other:?}"),
+    }
+}
+
+fn bounds(objects: &[Object]) -> Rect {
+    objects.iter().fold(Rect::EMPTY, |r, o| r.union(&path_of(o).bounds()))
+}
+
+/// Signed areas of the flattened subpaths (positive = clockwise on screen).
+fn subpath_areas(p: &Path) -> Vec<f64> {
+    p.flatten(0.01).iter().map(|pl| pl.signed_area()).collect()
+}
+
+fn open_length(p: &Path) -> f64 {
+    p.flatten(0.01).iter().map(|pl| pl.length()).sum()
+}
+
+fn color_close(a: Rgb, b: [u8; 4], tol: i32) -> bool {
+    (a.r as i32 - b[0] as i32).abs() <= tol
+        && (a.g as i32 - b[1] as i32).abs() <= tol
+        && (a.b as i32 - b[2] as i32).abs() <= tol
+}
+
+fn is_fill(o: &Object) -> bool {
+    matches!(o.stitch, StitchKind::Fill(_))
+}
+
+fn check_invariants(objects: &[Object], threads: &[Thread]) {
+    assert!(!objects.is_empty());
+    for o in objects {
+        assert!(o.thread < threads.len(), "thread index out of range");
+        let p = path_of(o);
+        assert!(!p.is_empty());
+        for sp in &p.subpaths {
+            for n in &sp.nodes {
+                assert!(n.p.is_finite());
+            }
+        }
+        match o.stitch {
+            StitchKind::Fill(_) | StitchKind::Satin(_) => {
+                assert!(p.is_closed(), "fill/satin paths are closed");
+                let areas = subpath_areas(p);
+                assert!(areas[0] > 0.0, "outer ring first and clockwise: {areas:?}");
+            }
+            StitchKind::Run(_) => {}
+            ref other => panic!("unexpected stitch kind {other:?}"),
+        }
+    }
+    // Every thread is used.
+    for t in 0..threads.len() {
+        assert!(objects.iter().any(|o| o.thread == t), "unused thread {t}");
+    }
+}
+
+#[test]
+fn red_circle_on_white_gives_one_fill_of_the_right_size() {
+    let mut c = Canvas::new(400, 400, WHITE);
+    c.fill(&circle(200.0, 200.0, 150.0), RED);
+    let (objects, threads) = digitize(&c.png(), &opts(60.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 1, "{objects:#?}");
+    assert_eq!(threads.len(), 1);
+    assert!(is_fill(&objects[0]));
+    assert!(color_close(threads[0].color, RED, 6), "{:?}", threads[0].color);
+    assert_eq!(threads[0].name, "Red");
+    let b = bounds(&objects);
+    assert!((b.width() - 60.0).abs() < 0.6, "width {}", b.width());
+    assert!((b.height() - 60.0).abs() < 0.9, "height {}", b.height());
+    assert!(b.center().x.abs() < 0.3 && b.center().y.abs() < 0.3, "centre {:?}", b.center());
+    let p = path_of(&objects[0]);
+    assert_eq!(p.subpaths.len(), 1);
+    let area = subpath_areas(p)[0];
+    let expected = std::f64::consts::PI * 30.0 * 30.0;
+    assert!((area - expected).abs() / expected < 0.03, "area {area} vs {expected}");
+}
+
+#[test]
+fn ring_keeps_its_hole() {
+    let mut c = Canvas::new(400, 400, WHITE);
+    c.fill(&ring(200.0, 200.0, 90.0, 150.0), BLUE);
+    let (objects, threads) = digitize(&c.png(), &opts(60.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 1);
+    let p = path_of(&objects[0]);
+    assert_eq!(p.subpaths.len(), 2, "outer ring + hole");
+    let areas = subpath_areas(p);
+    assert!(areas[0] > 0.0 && areas[1] < 0.0, "hole winds counter-clockwise: {areas:?}");
+    // Hole radius 90 px of 150 px -> 18 mm at 60 mm width.
+    let hole = -areas[1];
+    let expected = std::f64::consts::PI * 18.0 * 18.0;
+    assert!((hole - expected).abs() / expected < 0.04, "hole {hole} vs {expected}");
+}
+
+#[test]
+fn two_color_logo_layers_star_over_disc() {
+    let bytes = badge_logo(500).png();
+    let (objects, threads) = digitize(&bytes, &opts(80.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 2, "{objects:#?}");
+    assert_eq!(threads.len(), 2);
+    // The big navy disc is sewn first, the star on top.
+    assert!(color_close(threads[objects[0].thread].color, NAVY, 8));
+    assert!(color_close(threads[objects[1].thread].color, ORANGE, 8));
+    assert!(objects.iter().all(is_fill));
+    // The disc has a hole under the star, made smaller by the overlap (no gap).
+    let disc = path_of(&objects[0]);
+    assert_eq!(disc.subpaths.len(), 2);
+    let star_area = subpath_areas(path_of(&objects[1]))[0];
+    let hole_area = -subpath_areas(disc)[1];
+    assert!(hole_area < star_area * 0.97, "hole {hole_area} must be smaller than star {star_area}");
+    assert!(hole_area > star_area * 0.6);
+}
+
+/// Even-odd point-in-polygon test on flattened subpaths.
+fn contains(polys: &[kasnak_core::Polyline], x: f64, y: f64) -> bool {
+    let mut inside = false;
+    for pl in polys {
+        let n = pl.points.len();
+        for i in 0..n {
+            let (a, b) = (pl.points[i], pl.points[(i + 1) % n]);
+            if (a.y > y) != (b.y > y) && x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+#[test]
+fn neighbouring_fills_leave_no_gaps() {
+    // Disc of radius 0.42 * 500 px = 210 px -> 40 mm radius at 80 mm width.
+    let (objects, _) = digitize(&badge_logo(500).png(), &opts(80.0));
+    let flat: Vec<Vec<kasnak_core::Polyline>> = objects.iter().map(|o| path_of(o).flatten(0.02)).collect();
+    let mut checked = 0;
+    for iy in -195..=195 {
+        for ix in -195..=195 {
+            let (x, y) = (ix as f64 * 0.2, iy as f64 * 0.2);
+            if x.hypot(y) < 39.4 {
+                assert!(flat.iter().any(|p| contains(p, x, y)), "gap at ({x:.2}, {y:.2})");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100_000, "{checked}");
+}
+
+#[test]
+fn thick_line_is_satin_and_thin_line_is_run() {
+    // Content spans x = 35..565 (530 px, caps included) -> 50 mm.
+    let mut c = Canvas::new(600, 300, WHITE);
+    c.fill(&stroke(50.0, 80.0, 550.0, 80.0, 15.0), BLACK); // 30 px ≈ 2.8 mm wide
+    c.fill(&stroke(65.0, 220.0, 535.0, 220.0, 4.0), BLACK); // 8 px ≈ 0.75 mm wide
+    let (objects, threads) = digitize(&c.png(), &opts(50.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(threads.len(), 1);
+    assert_eq!(objects.len(), 2, "{objects:#?}");
+    let satin = objects.iter().find(|o| matches!(o.stitch, StitchKind::Satin(_))).expect("satin");
+    let run = objects.iter().find(|o| matches!(o.stitch, StitchKind::Run(_))).expect("run");
+    assert!(path_of(satin).is_closed());
+    if let StitchKind::Satin(s) = &satin.stitch {
+        assert!((s.width - 2.83).abs() < 0.4, "satin width {}", s.width);
+    }
+    let rp = path_of(run);
+    assert_eq!(rp.subpaths.len(), 1);
+    assert!(!rp.subpaths[0].closed, "centre line is open");
+    let len = open_length(rp);
+    // Centre line between the cap centres: 470 px.
+    let expected = 470.0 * 50.0 / 530.0;
+    assert!((len - expected).abs() < 1.5, "run length {len} vs {expected}");
+    // Satin before the run is not required, but the run must lie on the line's centre.
+    let b = rp.bounds();
+    assert!(b.height() < 1.0, "run is straight: {b:?}");
+}
+
+#[test]
+fn transparent_png_uses_alpha_as_background() {
+    let mut c = Canvas::new(300, 200, CLEAR);
+    c.fill(&rect(50.0, 40.0, 250.0, 160.0), GREEN);
+    for remove_background in [true, false] {
+        let o = AutoDigitizeOptions { remove_background, ..opts(40.0) };
+        let (objects, threads) = digitize(&c.png(), &o);
+        check_invariants(&objects, &threads);
+        assert_eq!(objects.len(), 1, "remove_background={remove_background}");
+        let b = bounds(&objects);
+        assert!((b.width() - 40.0).abs() < 0.5, "{b:?}");
+        assert!((b.height() - 24.0).abs() < 0.5, "{b:?}");
+        assert!(color_close(threads[0].color, GREEN, 6));
+    }
+}
+
+#[test]
+fn anti_aliased_edges_do_not_create_extra_colors() {
+    // Touching red and blue shapes with soft edges, on white.
+    let mut c = Canvas::new(500, 400, WHITE);
+    c.fill(&circle(180.0, 200.0, 140.0), RED);
+    c.fill(&polygon(vec![(250.0, 60.0), (470.0, 120.0), (430.0, 360.0), (240.0, 300.0)]), BLUE);
+    c.fill(&ring(330.0, 210.0, 40.0, 60.0), YELLOW);
+    let o = AutoDigitizeOptions { max_colors: 8, ..opts(70.0) };
+    for (label, bytes) in [("png", c.png()), ("jpeg", c.jpeg(75))] {
+        let (objects, threads) = digitize(&bytes, &o);
+        check_invariants(&objects, &threads);
+        assert_eq!(threads.len(), 3, "{label}: {threads:?}");
+        for t in &threads {
+            assert!(
+                color_close(t.color, RED, 12)
+                    || color_close(t.color, BLUE, 12)
+                    || color_close(t.color, YELLOW, 12),
+                "{label}: unexpected color {:?}",
+                t.color
+            );
+        }
+    }
+}
+
+#[test]
+fn max_colors_is_respected() {
+    let colors = [RED, BLUE, GREEN, YELLOW, ORANGE, NAVY];
+    let mut c = Canvas::new(600, 200, WHITE);
+    for (i, col) in colors.iter().enumerate() {
+        let x = 20.0 + i as f64 * 95.0;
+        c.fill(&rect(x, 20.0, x + 85.0, 180.0), *col);
+    }
+    let bytes = c.png();
+    for max in [1, 3, 6, 12] {
+        let (objects, threads) = digitize(&bytes, &AutoDigitizeOptions { max_colors: max, ..opts(100.0) });
+        check_invariants(&objects, &threads);
+        assert!(threads.len() <= max, "max {max}: {} threads", threads.len());
+        if max >= 6 {
+            assert_eq!(threads.len(), 6);
+        }
+    }
+}
+
+fn strip_ids(objects: &[Object]) -> String {
+    let v: Vec<serde_json::Value> = objects
+        .iter()
+        .map(|o| {
+            let mut j = serde_json::to_value(o).unwrap();
+            j.as_object_mut().unwrap().remove("id");
+            j
+        })
+        .collect();
+    serde_json::to_string(&v).unwrap()
+}
+
+#[test]
+fn output_is_deterministic() {
+    let bytes = complex_logo(500).jpeg(85);
+    let o = AutoDigitizeOptions { outlines: true, ..opts(90.0) };
+    let (a, ta) = digitize(&bytes, &o);
+    let (b, tb) = digitize(&bytes, &o);
+    assert_eq!(ta, tb);
+    assert_eq!(strip_ids(&a), strip_ids(&b));
+}
+
+#[test]
+fn garbage_and_truncated_input_are_errors() {
+    assert!(auto_digitize(&[], &opts(50.0)).is_err());
+    assert!(auto_digitize(b"definitely not an image", &opts(50.0)).is_err());
+    let mut noise = vec![0u8; 4096];
+    let mut x = 12345u32;
+    for b in &mut noise {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *b = x as u8;
+    }
+    assert!(auto_digitize(&noise, &opts(50.0)).is_err());
+    let png = badge_logo(200).png();
+    for cut in [8, 40, png.len() / 2, png.len() - 20] {
+        assert!(auto_digitize(&png[..cut], &opts(50.0)).is_err(), "truncated at {cut}");
+    }
+    let jpg = badge_logo(200).jpeg(80);
+    // A truncated JPEG may still decode partially (grey bottom); it must never panic.
+    let _ = auto_digitize(&jpg[..jpg.len() / 2], &opts(50.0));
+    assert!(analyze_image(b"GIF89a").is_err());
+}
+
+fn encode(c: &Canvas, format: image::ImageFormat) -> Vec<u8> {
+    let mut out = Vec::new();
+    let img = image::DynamicImage::ImageRgba8(c.img.clone());
+    let img =
+        if format == image::ImageFormat::Bmp { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img };
+    img.write_to(&mut std::io::Cursor::new(&mut out), format).expect("encode");
+    out
+}
+
+#[test]
+fn every_supported_format_decodes() {
+    use image::ImageFormat;
+    let c = badge_logo(240);
+    for format in [ImageFormat::Png, ImageFormat::Bmp, ImageFormat::Gif, ImageFormat::WebP] {
+        let (objects, threads) = digitize(&encode(&c, format), &opts(50.0));
+        check_invariants(&objects, &threads);
+        assert_eq!(objects.len(), 2, "{format:?}");
+        assert_eq!(threads.len(), 2, "{format:?}");
+    }
+    let (objects, _) = digitize(&c.jpeg(85), &opts(50.0));
+    assert_eq!(objects.len(), 2, "jpeg");
+}
+
+#[test]
+fn corrupted_files_never_panic() {
+    let mut c = Canvas::new(64, 64, WHITE);
+    c.fill(&circle(32.0, 32.0, 24.0), RED);
+    c.fill(&rect(26.0, 10.0, 38.0, 54.0), BLUE);
+    let originals = [
+        c.png(),
+        c.jpeg(80),
+        encode(&c, image::ImageFormat::Gif),
+        encode(&c, image::ImageFormat::Bmp),
+        encode(&c, image::ImageFormat::WebP),
+    ];
+    let mut x = 0x9E37_79B9u32;
+    let mut rnd = move || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    let o = opts(30.0);
+    for orig in &originals {
+        for _ in 0..20 {
+            let mut bytes = orig.clone();
+            for _ in 0..1 + rnd() % 8 {
+                let i = rnd() as usize % bytes.len();
+                bytes[i] = rnd() as u8;
+            }
+            if rnd() % 4 == 0 {
+                let cut = rnd() as usize % bytes.len();
+                bytes.truncate(cut.max(1));
+            }
+            // Ok or Err are both fine; a panic fails the test.
+            let _ = auto_digitize(&bytes, &o);
+            let _ = analyze_image(&bytes);
+        }
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG with a valid IHDR for the given size, one tiny IDAT and IEND.
+fn png_header_only(w: u32, h: u32) -> Vec<u8> {
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut c = kind.to_vec();
+        c.extend_from_slice(data);
+        out.extend_from_slice(&c);
+        out.extend_from_slice(&crc32(&c).to_be_bytes());
+    };
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    chunk(b"IHDR", &ihdr);
+    chunk(b"IDAT", &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    chunk(b"IEND", &[]);
+    out
+}
+
+#[test]
+fn huge_dimensions_are_rejected_before_allocation() {
+    for (w, h) in [(100_000, 100_000), (20_000, 20_000), (1, 2_000_000_000)] {
+        let bytes = png_header_only(w, h);
+        let t = std::time::Instant::now();
+        match auto_digitize(&bytes, &opts(50.0)) {
+            Err(Error::Invalid(msg)) => assert!(msg.contains("too large"), "{msg}"),
+            other => panic!("{w}x{h}: expected Invalid(too large), got {other:?}"),
+        }
+        assert!(t.elapsed().as_secs_f64() < 1.0);
+        assert!(analyze_image(&bytes).is_err());
+    }
+    // GIF logical screen 65535 x 65535.
+    let gif = [b'G', b'I', b'F', b'8', b'9', b'a', 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0x3B];
+    assert!(auto_digitize(&gif, &opts(50.0)).is_err());
+}
+
+#[test]
+fn blank_image_and_bad_options_are_errors() {
+    let c = Canvas::new(200, 200, WHITE);
+    assert!(matches!(auto_digitize(&c.png(), &opts(50.0)), Err(Error::Invalid(_))));
+    let bytes = badge_logo(100).png();
+    for w in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+        assert!(auto_digitize(&bytes, &opts(w)).is_err(), "width {w}");
+    }
+    // Out-of-range detail / min region are clamped, not errors.
+    let o = AutoDigitizeOptions { detail: 7.0, min_region_mm2: f64::NAN, max_colors: 0, ..opts(40.0) };
+    let (objects, threads) = digitize(&bytes, &o);
+    check_invariants(&objects, &threads);
+}
+
+#[test]
+fn keeping_the_background_adds_a_background_fill_first() {
+    let mut c = Canvas::new(300, 300, WHITE);
+    c.fill(&circle(150.0, 150.0, 80.0), RED);
+    let o = AutoDigitizeOptions { remove_background: false, ..opts(60.0) };
+    let (objects, threads) = digitize(&c.png(), &o);
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 2, "{objects:#?}");
+    assert_eq!(threads.len(), 2);
+    assert!(color_close(threads[objects[0].thread].color, WHITE, 4), "background first");
+    assert_eq!(path_of(&objects[0]).subpaths.len(), 2, "background has a hole for the circle");
+    let b = bounds(&objects);
+    assert!((b.width() - 60.0).abs() < 0.5 && (b.height() - 60.0).abs() < 0.5, "{b:?}");
+}
+
+#[test]
+fn outlines_follow_their_fills() {
+    let bytes = badge_logo(400).png();
+    let o = AutoDigitizeOptions { outlines: true, ..opts(70.0) };
+    let (objects, threads) = digitize(&bytes, &o);
+    check_invariants(&objects, &threads);
+    let fills: Vec<usize> = (0..objects.len()).filter(|&i| is_fill(&objects[i])).collect();
+    let runs: Vec<usize> =
+        (0..objects.len()).filter(|&i| matches!(objects[i].stitch, StitchKind::Run(_))).collect();
+    assert_eq!(fills.len(), 2);
+    assert_eq!(runs.len(), 2);
+    // Each outline comes after every fill it touches: here after both fills.
+    assert!(runs.iter().all(|&r| fills.iter().all(|&f| f < r)));
+    assert!(objects.iter().filter(|o| o.name.ends_with("outline")).count() == 2);
+    // Two threads only: outlines reuse the fill colors.
+    assert_eq!(threads.len(), 2);
+}
+
+#[test]
+fn small_detail_merges_and_larger_detail_survives() {
+    let mut c = Canvas::new(400, 400, WHITE);
+    c.fill(&rect(20.0, 20.0, 380.0, 380.0), BLUE);
+    c.fill(&circle(100.0, 100.0, 3.0), RED); // ~0.7 mm² at 40 mm width: merged into blue
+    c.fill(&circle(280.0, 280.0, 30.0), RED); // ~28 mm²: kept, sewn after the blue
+    let (objects, threads) = digitize(&c.png(), &opts(40.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 2, "{objects:#?}");
+    assert!(color_close(threads[objects[0].thread].color, BLUE, 8));
+    assert!(color_close(threads[objects[1].thread].color, RED, 8));
+    assert_eq!(path_of(&objects[0]).subpaths.len(), 2, "blue has one hole only");
+}
+
+#[test]
+fn exif_orientation_is_applied() {
+    // A wide 200x100 JPEG tagged "rotate 90° CW" (orientation 6) must come out tall.
+    let mut c = Canvas::new(200, 100, WHITE);
+    c.fill(&rect(10.0, 10.0, 190.0, 90.0), RED);
+    let jpg = c.jpeg(90);
+    assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+    let tiff: Vec<u8> = vec![
+        b'I', b'I', 42, 0, 8, 0, 0, 0, // header, IFD at 8
+        1, 0, // one entry
+        0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, // Orientation = 6
+        0, 0, 0, 0, // no next IFD
+    ];
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend_from_slice(&tiff);
+    let mut tagged = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    tagged.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    tagged.extend_from_slice(&app1);
+    tagged.extend_from_slice(&jpg[2..]);
+    let info = analyze_image(&tagged).unwrap();
+    assert_eq!((info.width_px, info.height_px), (100, 200));
+    let (objects, _) = digitize(&tagged, &opts(40.0));
+    let b = bounds(&objects);
+    assert!(b.height() > 1.8 * b.width(), "{b:?}");
+}
+
+#[test]
+fn analyze_image_reports_size_background_and_colors() {
+    let info = analyze_image(&badge_logo(300).png()).unwrap();
+    assert_eq!((info.width_px, info.height_px), (300, 300));
+    assert_eq!(info.background, Some(Rgb::new(255, 255, 255)));
+    assert!(!info.has_transparency);
+    assert_eq!(info.suggested_colors, 2, "{info:?}");
+    assert_eq!(info.palette.len(), 2);
+    assert!((info.content_width_px as i64 - 252).abs() <= 4, "{info:?}");
+    let mut c = Canvas::new(100, 50, CLEAR);
+    c.fill(&rect(10.0, 10.0, 90.0, 40.0), GREEN);
+    let info = analyze_image(&c.png()).unwrap();
+    assert!(info.has_transparency);
+    assert_eq!(info.background, None);
+    assert_eq!(info.suggested_colors, 1);
+    let json = serde_json::to_string(&info).unwrap();
+    assert!(json.contains("suggested_colors"));
+}
+
+#[test]
+fn sample_files_digitize() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/images");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        panic!("sample directory missing: {}", dir.display());
+    };
+    let mut n = 0;
+    for e in entries.flatten() {
+        let p = e.path();
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif") {
+            continue;
+        }
+        let bytes = std::fs::read(&p).unwrap();
+        let (objects, threads) =
+            auto_digitize(&bytes, &opts(70.0)).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        check_invariants(&objects, &threads);
+        let b = bounds(&objects);
+        assert!((b.width() - 70.0).abs() < 1.0, "{}: width {}", p.display(), b.width());
+        n += 1;
+    }
+    assert!(n >= 5, "expected sample images in {}", dir.display());
+}
+
+#[test]
+#[ignore = "timing; run with --release -- --ignored"]
+fn timing_1000px_logo_under_two_seconds() {
+    let bytes = complex_logo(1000).png();
+    let o = AutoDigitizeOptions { detail: 1.0, ..opts(100.0) };
+    let t = std::time::Instant::now();
+    let (objects, _) = digitize(&bytes, &o);
+    let secs = t.elapsed().as_secs_f64();
+    println!("1000x1000 logo: {} objects in {secs:.3} s", objects.len());
+    assert!(secs < 2.0, "{secs} s");
+}
