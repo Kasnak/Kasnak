@@ -398,9 +398,22 @@ pub async fn get_asset(app: AppHandle, doc: String, name: String) -> CmdResult<R
     .await
 }
 
-/// Colour tolerance used when the UI does not pass one (ΔE-like units, see Requests to PM in
-/// the desktop report: the engine defines the final semantics).
-pub const DEFAULT_REGION_TOLERANCE: f64 = 10.0;
+/// Split `digitizeBackdropRegion` options into `AutoDigitizeOptions` and the colour tolerance
+/// (ΔE76; `kasnak_image::DEFAULT_REGION_TOLERANCE` when absent).
+pub fn region_options(options: Value) -> CmdResult<(AutoDigitizeOptions, f64)> {
+    let mut options = match options {
+        Value::Object(map) => map,
+        Value::Null => Map::new(),
+        _ => return Err("options must be an object".into()),
+    };
+    let tolerance = match options.remove("tolerance") {
+        None | Some(Value::Null) => kasnak_image::DEFAULT_REGION_TOLERANCE,
+        Some(v) => v.as_f64().filter(|t| t.is_finite()).ok_or("tolerance must be a number")?,
+    };
+    let options: AutoDigitizeOptions = serde_json::from_value(Value::Object(options))
+        .map_err(|e| format!("bad auto-digitize options: {e}"))?;
+    Ok((options, tolerance))
+}
 
 /// Digitize the backdrop region around `point` (`EngineApi.digitizeBackdropRegion`). `options`
 /// is a partial `AutoDigitizeOptions` plus an optional `tolerance`. One undo step.
@@ -411,17 +424,7 @@ pub async fn digitize_backdrop_region(
     point: Point,
     options: Value,
 ) -> CmdResult<Vec<ObjectId>> {
-    let mut options = match options {
-        Value::Object(map) => map,
-        Value::Null => Map::new(),
-        _ => return Err("options must be an object".into()),
-    };
-    let tolerance = match options.remove("tolerance") {
-        None | Some(Value::Null) => DEFAULT_REGION_TOLERANCE,
-        Some(v) => v.as_f64().filter(|t| t.is_finite()).ok_or("tolerance must be a number")?,
-    };
-    let options: AutoDigitizeOptions = serde_json::from_value(Value::Object(options))
-        .map_err(|e| format!("bad auto-digitize options: {e}"))?;
+    let (options, tolerance) = region_options(options)?;
     with_doc(&app, &doc, "digitize_backdrop_region", move |s| {
         s.engine.digitize_backdrop_region(point, &options, tolerance).map_err(err)
     })
@@ -433,6 +436,18 @@ mod tests {
     use super::*;
     use crate::framing::split_frame;
     use kasnak_core::{CmdKind, StitchCmd, Thread};
+
+    #[test]
+    fn region_options_default_and_explicit_tolerance() {
+        let (o, t) = region_options(serde_json::json!({ "max_colors": 3 })).unwrap();
+        assert_eq!(t, kasnak_image::DEFAULT_REGION_TOLERANCE);
+        assert_eq!(o.max_colors, 3);
+        let (_, t) = region_options(serde_json::json!({ "tolerance": 20.5 })).unwrap();
+        assert_eq!(t, 20.5);
+        assert!(region_options(Value::Null).is_ok());
+        assert!(region_options(serde_json::json!({ "tolerance": "x" })).is_err());
+        assert!(region_options(serde_json::json!([1])).is_err());
+    }
 
     #[test]
     fn pattern_frame_carries_threads_and_records() {

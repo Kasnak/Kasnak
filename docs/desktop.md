@@ -60,13 +60,14 @@ apps/desktop/
 
 ### TypeScript adapter
 - `createDesktopEngine()` is **async**: it asks `document_list` and returns the EngineApi of the
-  active document (after a webview reload that is the document the page had open; other tabs
-  stay alive in Rust but are not re-attached). `main.tsx` awaits it (top-level await).
+  active document. `main.tsx` awaits it (top-level await).
+- `listDocuments()` returns an EngineApi for every live document, active first — after a webview
+  reload the UI re-attaches all tabs with it.
 - `documentId`, `createDocument()` (new document + new EngineApi sharing host, ai and mcp),
   `activate()`, `closeDocument()`. `onDocumentChanged(listener)` listens to
   `kasnak://document-changed` and filters by document.
-- Desktop extension (not yet in the contract): `setSelection(ids)` → `mcp_set_selection`, the
-  selection MCP tools see as "this object".
+- `setSelection(ids)` → `mcp_set_selection`: the UI's selection per document; MCP's
+  `EngineAccess::selection()` returns the active document's.
 
 ### Errors
 Commands return `Result<T, String>`; `kasnak_core::Error` is turned into its `Display` text
@@ -102,7 +103,7 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `readEmb(bytes)` | `read_emb` | **raw body** → **frame** `{title, author, subject, comments, created, modified, hasPreview}` + preview JPEG |
 | `putAsset(bytes, fileName)` | `put_asset` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → asset name |
 | `getAsset(name)` | `get_asset` | `{name}` → raw bytes |
-| `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance` default 10) → `ObjectId[]` |
+| `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance`: ΔE76, default `kasnak_image::DEFAULT_REGION_TOLERANCE` = 12) → `ObjectId[]`, one undo step |
 | `documentId` / `createDocument()` | `document_list` / `create_document` | → `{documents, active}` / new id |
 | `activate()` / `closeDocument()` | `activate_document` / `close_document` | `{doc}` |
 | `onDocumentChanged(listener)` | event `kasnak://document-changed` | `{doc, revision, source, label}` |
@@ -123,7 +124,8 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `ai.removeProvider(id)` / `testProvider` / `listModels` | `ai_remove_provider` / `ai_test_provider` / `ai_list_models` | `{id}` |
 | `ai.chat(providerId, messages, selection)` | `ai_chat` | → `AiTurn` (active document) |
 | `mcp.status()` / `setEnabled(on)` / `regenerateToken()` | `mcp_status` / `mcp_set_enabled` / `mcp_regenerate_token` | → `McpStatus` |
-| `setSelection(ids)` (desktop extension) | `mcp_set_selection` | `{doc, ids}` |
+| `listDocuments()` | `document_list` | → one EngineApi per live document, active first |
+| `setSelection(ids)` | `mcp_set_selection` | `{doc, ids}` |
 
 ## IPC framing (binary)
 
@@ -391,10 +393,5 @@ ratio.
 
 ## Known gaps
 
-- After a webview reload only the active document is re-attached; other tabs stay alive in Rust
-  (freed at exit) but the UI does not see them (`EngineApi` has no "list documents").
-- `setSelection` (MCP "this object") is a desktop extension until the contract and the UI adopt it.
-- `digitizeBackdropRegion` returns the engine's "not implemented" until `kasnak-image` provides
-  region digitizing; its tolerance unit/default (10) is provisional.
 - macOS/Linux bundles (sidecar, thumbnailer, Quick Look) are written but not built or tested.
 - Auto-update (Tauri updater with signed releases, PLAN.md §9.4) is not configured.

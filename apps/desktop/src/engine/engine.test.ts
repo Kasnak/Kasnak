@@ -120,8 +120,24 @@ describe('desktop engine (tabs)', () => {
     expect(invoke).toHaveBeenLastCalledWith('mcp_set_enabled', { enabled: true }, undefined);
     await engine.mcp!.regenerateToken();
     expect(invoke).toHaveBeenLastCalledWith('mcp_regenerate_token', undefined, undefined);
-    const extras = engine as typeof engine & { setSelection(ids: string[]): Promise<void> };
-    await extras.setSelection(['id-1']);
+    await engine.setSelection!(['id-1']);
     expect(invoke).toHaveBeenLastCalledWith('mcp_set_selection', { doc: 'a', ids: ['id-1'] }, undefined);
+  });
+});
+
+describe('listDocuments', () => {
+  beforeEach(() => invoke.mockReset());
+
+  it('returns every live document, active first, sharing host/ai/mcp', async () => {
+    invoke.mockResolvedValueOnce({ documents: ['a', 'b', 'c'], active: 'b' });
+    const engine = await createDesktopEngine();
+    expect(engine.documentId).toBe('b');
+    invoke.mockResolvedValueOnce({ documents: ['a', 'b', 'c'], active: 'b' });
+    const all = await engine.listDocuments!();
+    expect(all.map((e) => e.documentId)).toEqual(['b', 'a', 'c']);
+    expect(all.every((e) => e.host === engine.host && e.ai === engine.ai && e.mcp === engine.mcp)).toBe(true);
+    invoke.mockResolvedValue(null);
+    await all[2].undo();
+    expect(invoke).toHaveBeenLastCalledWith('undo', { doc: 'c' }, undefined);
   });
 });

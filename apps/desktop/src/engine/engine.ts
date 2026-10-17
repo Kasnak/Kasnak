@@ -67,9 +67,11 @@ interface Common {
 /** Event the Rust side emits when an MCP tool (or another outside source) changed a document. */
 export const DOCUMENT_CHANGED_EVENT = 'kasnak://document-changed';
 
-/** Desktop extension (not in the EngineApi contract yet): tell MCP tools what is selected. */
-export interface DesktopEngineExtras {
-  setSelection(ids: ObjectId[]): Promise<void>;
+/** Open document ids, active first. */
+async function documentIds(): Promise<string[]> {
+  const list = await call<{ documents: string[]; active: string }>('document_list');
+  const rest = list.documents.filter((id) => id !== list.active);
+  return list.documents.includes(list.active) ? [list.active, ...rest] : rest;
 }
 
 function createDesktopMcp(): McpApi {
@@ -89,7 +91,7 @@ interface EmbHeader {
 }
 
 /** The EngineApi of document `doc`. */
-function documentEngine(doc: string, common: Common): EngineApi & DesktopEngineExtras {
+function documentEngine(doc: string, common: Common): EngineApi {
   const { shared } = common;
   const withDoc = (args: Record<string, unknown> = {}) => ({ doc, ...args });
   const docHeader = { [DOC_HEADER]: encodeHeaderValue(doc) };
@@ -111,10 +113,10 @@ function documentEngine(doc: string, common: Common): EngineApi & DesktopEngineE
         void unlisten.then((stop) => stop()).catch(() => undefined);
       };
     },
-    setSelection: (ids: ObjectId[]) => call<void>('mcp_set_selection', withDoc({ ids })),
-
     // tabs
     documentId: doc,
+    listDocuments: async () => (await documentIds()).map((id) => documentEngine(id, common)),
+    setSelection: (ids: ObjectId[]) => call<void>('mcp_set_selection', withDoc({ ids })),
     createDocument: async () => documentEngine(await call<string>('create_document'), common),
     activate: async () => {
       await call<void>('activate_document', withDoc());
@@ -199,8 +201,7 @@ function documentEngine(doc: string, common: Common): EngineApi & DesktopEngineE
  * a page reload the document the UI had open). Further tabs come from `createDocument()`.
  */
 export async function createDesktopEngine(): Promise<EngineApi> {
-  const list = await call<{ documents: string[]; active: string }>('document_list');
-  const doc = list.documents.includes(list.active) ? list.active : list.documents[0];
+  const [doc] = await documentIds();
   if (!doc) throw new Error('the engine has no open document');
   const shared: DesktopShared = { kasRevisions: new WeakMap(), activeDoc: doc };
   const common: Common = { shared, host: createDesktopHost(shared), ai: createDesktopAi(), mcp: createDesktopMcp() };
