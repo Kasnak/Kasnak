@@ -52,15 +52,16 @@ clamped, not errors. Library code never panics on hostile input.
 | 7 | Segmentation | `segment` | 4-connected components per label. Regions smaller than `min_region_mm2` merge into the neighbour sharing the longest border (smallest first, priority queue); a foreground speck whose dominant neighbour is the background is dropped; enclosed background specks (holes) are filled; background touching the image border is never merged. Then **fringe cleanup**: a thin region (area / border ≤ 1 source px) lying between two differently colored regions whose color is a blend of theirs merges into the closer one (a black outline between red and blue is not a blend and stays). |
 | 8 | Classification | `classify` | Exact Euclidean distance transform (separable lower envelope) to the region boundaries; at ridge pixels (local maxima ≈ medial axis) the local stroke width is `2·(dt + ½)`. `typ` = 75th percentile, `line` = 90th percentile, `max` = maximum; elongation = `area / typ²`. Rules below. |
 | 9 | Order | `order` | Constraints only between touching objects; greedy topological sort that keeps the current thread whenever possible. Rules below. |
-| 10 | Overlap | `distance::grow_region` | Each fill/satin grows (geodesic chamfer distance, two passes ×2) into the touching objects that are sewn **after** it: by the overlap distance under fills and satins, and fully under run lines (half the line width + overlap). Only the 4-connected part around the region is kept. |
+| 10 | Overlap | `distance::grow_region` | Each fill/satin grows (geodesic chamfer distance, two passes ×2) into the touching objects that are sewn **after** it: by the overlap distance under fills and satins, and under lines **up to the line centre plus an underlap** of `min(overlap, ¼ line width)`, so the line covers the fill edge and no fill shows outside it. Only the 4-connected part around the region is kept. |
 | 11 | Vectorise | `trace` | Crack following along pixel edges (inside on the right, right turn first at saddles = 4-connectivity, matching the segmentation); vertices are pixel-edge **midpoints** (staircases become straight diagonals). Corner-preserving smoothing: corners = local maxima of the turning angle over ±4 samples above 40°; other vertices get `iterations` passes of a [1 2 1]/4 kernel. Points on the image frame stay put. Douglas–Peucker (closed rings split at the leftmost point and the point farthest from it). Bezier: vertices turning more than `corner_deg` (and frame points) are corner nodes, the others get Catmull-Rom tangents with handles ⅓ of the adjacent segment. Rings with < 3 points or < 1 px² are dropped. |
-| 12 | Run lines | `skeleton` | Zhang–Suen thinning, then removal of redundant staircase pixels (simple points, Yokoi number = 1, ≥ 3 neighbours) → 8-thin skeleton. Graph: node pixels (degree ≠ 2) clustered, chains between them are edges; spurs shorter than 1.5 × line width are pruned. One continuous trail per component (Chinese-postman style): odd nodes are paired greedily by shortest path (Dijkstra once per odd node), those paths are sewn twice, the remaining two odd nodes are start and end (closed trail when none). Lines shorter than 1 mm are dropped. More than 64 branch ends → the region is not a line and becomes a small fill. |
+ 12 | Lines | `skeleton` | | 12 | Lines | `skeleton` | Zhang–Suen thinning, then removal of redundant staircase pixels (simple points, Yokoi number = 1, ≥ 3 neighbours) → 8-thin skeleton. Graph: node pixels (degree ≠ 2) clustered, chains between them are edges; spurs shorter than 1.5 × line width and tiny loops are pruned. **Satin lines** (≥ 0.8 mm): the graph is split into *strokes* without retracing — at each node edge ends are paired by straightest continuation (bend < 60° at junctions), so a T gives bar + stem and a ring one stroke; each stroke is a centre line with `SatinParams::centre_line = true` — open strokes as open paths, rings as **closed** paths (first point not repeated), which the stitch generator sews as a seamless satin border loop instead of filling the shape with columns. **Run lines** (< 0.8 mm): one continuous trail per component (Chinese-postman style): odd nodes are paired greedily by shortest path (Dijkstra once per odd node), those paths are sewn twice, the remaining two odd nodes are start and end. Lines shorter than 1 mm are dropped. More than 64 branch ends → the region is not a line and becomes a small fill. |
 
 ## Classification rules
 
 | Result | Condition | Parameters set |
 |---|---|---|
-| `Run` (centre line) | `line` width ≤ **1.2 mm** | length 2.0 mm; `repeats` 3 (bean) if the line is ≥ 0.9 mm wide, else 1 |
+| Satin line (centre-line path, `centre_line = true`; rings closed) | `line` width ≤ **1.2 mm** and ≥ **0.8 mm** (PLAN §6.3 minimum column width) | `Satin` with `width` = measured width (+ ½ px estimate bias, rounded up to 0.1 mm), so the column covers the line's real width and the fill edge under it |
+| `Run` (centre line) | `line` width < **0.8 mm** | length 2.0 mm; `repeats` 3 (bean) if the line is ≥ 0.5 mm wide, else 1 |
 | `Satin` (closed path, auto columns) | `typ` ≤ **6 mm**, `max` ≤ **8 mm**, elongation ≥ **3**, and no hole or exactly one *ring-like* hole (hole area ≥ ½ the region area) | `SatinParams::default()` with `width` = measured typical width (informative for closed paths) |
 | `Fill` | everything else | `angle_deg`: rows **perpendicular to the principal axis** for elongated regions (axis ratio ≥ 1.3; short rows across the shape like a satin, stable on fabric); **45°** for roundish ones. Range (-90°, 90°], positive = clockwise on screen |
 
@@ -69,7 +70,7 @@ several holes is rarely clean.
 
 ## Sewing order
 
-- Layer rank: fills (0) → satins (1) → run lines (2) → outlines (3).
+- Layer rank: fills (0) → satins (1) → lines (2, satin lines and runs) → outlines (3).
 - For two **touching** regions A, B with key `(rank, −area)` A < B, A must be sewn before B if
   the rank is lower, or A is ≥ 1.5× larger, or B touches only A (enclosed detail). Other pairs
   are free (the earlier one simply extends under the later one).
@@ -83,9 +84,14 @@ several holes is rarely clean.
 Neighbouring regions share pixel edges exactly, but simplification and fabric pull would open
 gaps. Instead of a shared-edge topology, each fill/satin **extends under** the touching objects
 sewn after it by `overlap = max(0.25 mm, 2 × DP tolerance)` — enough to cover the worst-case
-deviation of both simplified outlines — and fully under run lines (which do not cover area).
-Nothing extends into the background, so the outer size is exact. Holes of earlier objects
-therefore shrink by the overlap (tested: a sample grid inside the badge is fully covered).
+deviation of both simplified outlines. Under a **line** (outline strokes of cartoons and
+logos) a fill reaches exactly the line's centre plus an underlap of `min(overlap, ¼ width)`:
+the satin line (± ½ width) hides the fill edge with margin, so no fill shows outside the
+outline and there is no bare strip between them — also where tatami rows run tangent to a
+curved edge (QA regression `outline_covers_fill_edge_without_gaps_or_overhang`). Hairline runs
+(< 0.8 mm) sit on that centre too. Nothing extends into the background, so the outer size is
+exact. Holes of earlier objects therefore shrink by the overlap (tested: a sample grid inside
+the badge is fully covered).
 
 ## Parameters
 

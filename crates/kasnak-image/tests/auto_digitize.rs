@@ -22,7 +22,17 @@ fn path_of(o: &Object) -> &Path {
 }
 
 fn bounds(objects: &[Object]) -> Rect {
-    objects.iter().fold(Rect::EMPTY, |r, o| r.union(&path_of(o).bounds()))
+    // Satin centre lines (open, or closed with `centre_line`): the column extends half its
+    // width around the path.
+    objects.iter().fold(Rect::EMPTY, |r, o| {
+        let b = path_of(o).bounds();
+        match &o.stitch {
+            StitchKind::Satin(s) if s.centre_line || !path_of(o).is_closed() => {
+                r.union(&b.inflate(s.width / 2.0))
+            }
+            _ => r.union(&b),
+        }
+    })
 }
 
 /// Signed areas of the flattened subpaths (positive = clockwise on screen).
@@ -56,6 +66,10 @@ fn check_invariants(objects: &[Object], threads: &[Thread]) {
             }
         }
         match o.stitch {
+            StitchKind::Satin(ref s) if s.centre_line || p.subpaths.iter().all(|s| !s.closed) => {
+                assert_eq!(p.subpaths.len(), 1, "a satin centre line is one subpath");
+                assert!(s.centre_line, "satin lines are marked centre_line");
+            }
             StitchKind::Fill(_) | StitchKind::Satin(_) => {
                 assert!(p.is_closed(), "fill/satin paths are closed");
                 let areas = subpath_areas(p);
@@ -161,6 +175,79 @@ fn neighbouring_fills_leave_no_gaps() {
         }
     }
     assert!(checked > 100_000, "{checked}");
+}
+
+/// Distance from a point to a polyline.
+fn dist_to_polyline(pl: &kasnak_core::Polyline, x: f64, y: f64) -> f64 {
+    let p = kasnak_core::Point::new(x, y);
+    let n = pl.points.len();
+    let closing = if pl.closed && n > 2 { vec![pl.points[n - 1], pl.points[0]] } else { Vec::new() };
+    pl.points
+        .windows(2)
+        .chain(closing.windows(2))
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let ab = b - a;
+            let t = if ab.dot(ab) > 0.0 { ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+            p.dist(a + ab * t)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// QA regression: a 1 mm dark outline around a fill must cover the fill edge — no fill
+/// visible outside the outline and no bare gap between fill and outline (also at the 45°
+/// points where tatami rows run tangent to the circle).
+#[test]
+fn outline_covers_fill_edge_without_gaps_or_overhang() {
+    // Black disc r = 270 px with a yellow disc r = 261 px: a 9 px (1.0 mm at 60 mm) outline
+    // whose centre line has radius 265.5 px = 29.5 mm.
+    let mut c = Canvas::new(600, 600, WHITE);
+    c.fill(&circle(300.0, 300.0, 270.0), BLACK);
+    c.fill(&circle(300.0, 300.0, 261.0), YELLOW);
+    let (objects, threads) = digitize(&c.png(), &opts(60.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(objects.len(), 2, "{objects:#?}");
+    let fill = &objects[0];
+    assert!(is_fill(fill) && color_close(threads[fill.thread].color, YELLOW, 8));
+    let line = &objects[1];
+    let StitchKind::Satin(sp) = &line.stitch else { panic!("outline must be a satin line: {line:#?}") };
+    let w = sp.width;
+    assert!((0.9..=1.2).contains(&w), "satin width {w}");
+    let lp = path_of(line);
+    assert_eq!(lp.subpaths.len(), 1);
+    // A ring outline is a closed path sewn as a seamless satin border loop (`centre_line`),
+    // not a closed shape filled with columns; the first point is not repeated.
+    assert!(lp.subpaths[0].closed, "ring outline is a closed centre line");
+    assert!(sp.centre_line, "closed satin line must set centre_line");
+    let nodes = &lp.subpaths[0].nodes;
+    assert!(nodes[0].p.dist(nodes[nodes.len() - 1].p) > 0.05, "first point must not be repeated");
+    let centre = lp.flatten(0.01).remove(0);
+    for q in &centre.points {
+        assert!((q.length() - 29.5).abs() < 0.25, "centre line off: r = {}", q.length());
+    }
+    // The fill edge lies under the satin column with margin, at every angle: it neither stops
+    // short of the outline (bare gap) nor sticks out beyond it.
+    let fill_outer = path_of(fill).flatten(0.01).remove(0);
+    let mut worst: f64 = 0.0;
+    for q in &fill_outer.points {
+        let d = dist_to_polyline(&centre, q.x, q.y);
+        worst = worst.max(d);
+        assert!(d < w / 2.0 - 0.1, "fill edge not under the outline at {q:?}: {d:.3} mm from its centre");
+        assert!(q.length() < 30.0 - 0.1, "fill sticks out beyond the outline at {q:?}");
+    }
+    assert!(worst > 0.0);
+    // Area check on a grid: everything up to the outline centre is covered by the fill or the
+    // satin (a gap between the two would show bare fabric).
+    let fill_flat = path_of(fill).flatten(0.02);
+    for iy in -150..=150 {
+        for ix in -150..=150 {
+            let (x, y) = (ix as f64 * 0.2, iy as f64 * 0.2);
+            if x.hypot(y) < 29.6 {
+                let covered = contains(&fill_flat, x, y) || dist_to_polyline(&centre, x, y) < w / 2.0 - 0.05;
+                assert!(covered, "bare spot at ({x:.1}, {y:.1})");
+            }
+        }
+    }
 }
 
 #[test]

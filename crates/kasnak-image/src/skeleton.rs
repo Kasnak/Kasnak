@@ -143,15 +143,13 @@ fn walk(
     pts
 }
 
-/// Extract centre-line polylines of a (thinned) skeleton mask, pruning spurs shorter than
-/// `spur_px`. Returns `(points in working-image pixel coordinates, closed)` per connected
-/// component, each a single continuous trail covering every branch. `None` when the skeleton
-/// is too branched to be a sensible line (more than [`MAX_ODD_NODES`] branch ends).
-pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
+/// Build the skeleton graph: node pixels (degree != 2) clustered by 8-adjacency, chains of
+/// degree-2 pixels between them as edges, pure cycles as loop edges; spurs (endpoint to
+/// junction) shorter than `spur_px` are pruned. Returns the node count and the edges.
+fn graph(m: &LocalMask, spur_px: f64) -> (usize, Vec<Edge>) {
     let (w, h) = (m.w as isize, m.h as isize);
     let idx = |x: isize, y: isize| (y * w + x) as usize;
     let deg = |x: isize, y: isize| neighbours(m, x, y).iter().filter(|&&v| v).count();
-    // Node pixels (degree != 2), clustered by 8-adjacency.
     let mut node_of = vec![usize::MAX; m.w * m.h];
     let mut nodes = 0usize;
     for y in 0..h {
@@ -220,7 +218,10 @@ pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
             visited[idx(x, y)] = true;
         }
     }
-    // Prune short spurs (endpoint ↔ junction).
+    // Tiny loops (a chain leaving a clustered junction and returning to it) are thinning
+    // artefacts, not holes worth a line.
+    edges.retain(|e| e.a != e.b || e.len >= spur_px.max(4.0));
+    // Prune short spurs (endpoint to junction).
     let mut degree = vec![0usize; nodes];
     for e in &edges {
         degree[e.a] += 1;
@@ -237,8 +238,21 @@ pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
             degree[e.b] -= 1;
         }
     }
-    let edges: Vec<Edge> = edges.into_iter().zip(alive).filter(|(_, a)| *a).map(|(e, _)| e).collect();
-    let off = |p: (isize, isize)| (m.x0 as f64 + p.0 as f64 + 0.5, m.y0 as f64 + p.1 as f64 + 0.5);
+    (nodes, edges.into_iter().zip(alive).filter(|(_, a)| *a).map(|(e, _)| e).collect())
+}
+
+/// Pixel to working-image coordinates (pixel centre).
+fn to_work(m: &LocalMask, p: (isize, isize)) -> (f64, f64) {
+    (m.x0 as f64 + p.0 as f64 + 0.5, m.y0 as f64 + p.1 as f64 + 0.5)
+}
+
+/// Extract centre-line polylines of a (thinned) skeleton mask, pruning spurs shorter than
+/// `spur_px`. Returns `(points in working-image pixel coordinates, closed)` per connected
+/// component, each a single continuous trail covering every branch (branches are retraced,
+/// which is fine for running stitches). `None` when the skeleton is too branched to be a
+/// sensible line (more than [`MAX_ODD_NODES`] branch ends).
+pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
+    let (nodes, edges) = graph(m, spur_px);
     if edges.is_empty() {
         // A blob thinned to a point or a tiny cluster: no line.
         return Some(Vec::new());
@@ -253,7 +267,7 @@ pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
                     let chain: Vec<(isize, isize)> =
                         if fwd { e.pts.clone() } else { e.pts.iter().rev().copied().collect() };
                     for p in chain {
-                        let q = off(p);
+                        let q = to_work(m, p);
                         if pts.last() != Some(&q) {
                             pts.push(q);
                         }
@@ -267,6 +281,107 @@ pub(crate) fn trails(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
             .filter(|(p, _)| p.len() >= 2)
             .collect(),
     )
+}
+
+/// Decompose a (thinned) skeleton into *strokes* without retracing: at every node the edge
+/// ends are paired by straightest continuation (most opposite directions first; at
+/// junctions only when the bend is below 60 degrees), and linked edges form one stroke. A T
+/// gives a bar and a stem, an X two crossing strokes, a ring one closed stroke. Used for
+/// satin centre lines, where retracing would double the column. `None` when too branched.
+pub(crate) fn strokes(m: &LocalMask, spur_px: f64) -> Option<Vec<Trail>> {
+    let (nodes, edges) = graph(m, spur_px);
+    if edges.is_empty() {
+        return Some(Vec::new());
+    }
+    // Edge ends at each node: (edge, end) with end 0 = first point, 1 = last point.
+    let mut ends_at: Vec<Vec<(usize, usize)>> = vec![Vec::new(); nodes];
+    for (i, e) in edges.iter().enumerate() {
+        ends_at[e.a].push((i, 0));
+        ends_at[e.b].push((i, 1));
+    }
+    if ends_at.iter().filter(|v| v.len() % 2 == 1).count() > MAX_ODD_NODES {
+        return None;
+    }
+    // Unit direction leaving the node along an edge end (over a few pixels).
+    let dir = |e: usize, end: usize| -> (f64, f64) {
+        let p = &edges[e].pts;
+        let n = p.len();
+        let k = 6.min(n - 1);
+        let (a, b) = if end == 0 { (p[0], p[k]) } else { (p[n - 1], p[n - 1 - k]) };
+        let (dx, dy) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
+        let l = dx.hypot(dy).max(1e-9);
+        (dx / l, dy / l)
+    };
+    let mut link: Vec<[Option<(usize, usize)>; 2]> = vec![[None, None]; edges.len()];
+    for ends in &ends_at {
+        if ends.len() < 2 {
+            continue;
+        }
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+        for (i, &(ea, ka)) in ends.iter().enumerate() {
+            for (j, &(eb, kb)) in ends.iter().enumerate().skip(i + 1) {
+                let (da, db) = (dir(ea, ka), dir(eb, kb));
+                pairs.push((da.0 * db.0 + da.1 * db.1, i, j));
+            }
+        }
+        pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+        let mut used = vec![false; ends.len()];
+        for (dot, i, j) in pairs {
+            if used[i] || used[j] || (ends.len() > 2 && dot > -0.5) {
+                continue;
+            }
+            used[i] = true;
+            used[j] = true;
+            let (ea, ka) = ends[i];
+            let (eb, kb) = ends[j];
+            link[ea][ka] = Some((eb, kb));
+            link[eb][kb] = Some((ea, ka));
+        }
+    }
+    let mut visited = vec![false; edges.len()];
+    let mut out = Vec::new();
+    for e0 in 0..edges.len() {
+        if visited[e0] {
+            continue;
+        }
+        // Walk backwards to the start of the chain (or once around a cycle).
+        let (mut se, mut sk) = (e0, 0usize);
+        let mut cycle = false;
+        for _ in 0..=edges.len() {
+            let Some((pe, pk)) = link[se][sk] else { break };
+            (se, sk) = (pe, 1 - pk);
+            if se == e0 && sk == 0 {
+                cycle = true;
+                break;
+            }
+        }
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        let (mut ce, mut ck) = (se, sk);
+        loop {
+            visited[ce] = true;
+            let chain = &edges[ce].pts;
+            let ordered: Vec<(isize, isize)> =
+                if ck == 0 { chain.clone() } else { chain.iter().rev().copied().collect() };
+            for p in ordered {
+                let q = to_work(m, p);
+                if pts.last() != Some(&q) {
+                    pts.push(q);
+                }
+            }
+            match link[ce][1 - ck] {
+                Some((ne, nk)) if !visited[ne] => (ce, ck) = (ne, nk),
+                _ => break,
+            }
+        }
+        if cycle && pts.len() > 2 && pts.first() == pts.last() {
+            pts.pop();
+        }
+        let closed = cycle && pts.len() >= 3;
+        if pts.len() >= 2 {
+            out.push((pts, closed));
+        }
+    }
+    Some(out)
 }
 
 /// More branch ends than this: not a line (callers fall back to a fill).
@@ -447,6 +562,31 @@ mod tests {
             pts.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
         assert!(len > 25.0 && len < 36.0, "{len}");
         assert!(pts.iter().all(|p| (p.1 - 4.5).abs() <= 1.0));
+    }
+
+    #[test]
+    fn strokes_split_at_junctions_without_retracing() {
+        // T: the straight bar stays one stroke, the stem is a second one.
+        let mut m =
+            mask(41, 30, |x, y| (y == 5 && (2..=38).contains(&x)) || (x == 20 && (5..=27).contains(&y)));
+        thin(&mut m);
+        let s = strokes(&m, 2.0).unwrap();
+        assert_eq!(s.len(), 2, "{s:?}");
+        let len =
+            |p: &Vec<(f64, f64)>| p.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum::<f64>();
+        let mut lens: Vec<f64> = s.iter().map(|(p, _)| len(p)).collect();
+        lens.sort_by(f64::total_cmp);
+        assert!((lens[1] - 36.0).abs() < 2.0 && (lens[0] - 22.0).abs() < 2.5, "{lens:?}");
+        assert!(s.iter().all(|(_, closed)| !closed));
+        // Ring: one closed stroke.
+        let mut m = mask(30, 30, |x, y| {
+            let d = ((x as f64 - 14.5).powi(2) + (y as f64 - 14.5).powi(2)).sqrt();
+            (9.0..=11.5).contains(&d)
+        });
+        thin(&mut m);
+        let s = strokes(&m, 3.0).unwrap();
+        assert_eq!(s.len(), 1);
+        assert!(s[0].1);
     }
 
     #[test]

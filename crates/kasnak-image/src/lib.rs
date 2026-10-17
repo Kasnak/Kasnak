@@ -17,8 +17,9 @@
 //!    dropped. Anti-aliased pixels are detected and take the color of a nearby pure pixel.
 //! 5. **Segmentation**: 4-connected regions; regions below `min_region_mm2` merge into the
 //!    neighbour sharing the longest border (or are dropped next to the background).
-//! 6. **Classification** from distance-transform stroke widths: very thin lines → `Run` along
-//!    the skeleton; thin elongated regions → `Satin` (closed path, auto columns); the rest →
+//! 6. **Classification** from distance-transform stroke widths: lines ≤ 1.2 mm follow
+//!    the skeleton (satin centre line of the real width from 0.8 mm, run below); thin elongated
+//!    regions → `Satin` (closed path, auto columns); the rest →
 //!    `Fill` with rows perpendicular to the principal axis (45° for roundish regions).
 //! 7. **Order**: fills, then satins, then lines, then optional outlines, constrained only
 //!    between touching objects; a greedy topological sort keeps the current thread whenever
@@ -118,6 +119,9 @@ pub const AUTO_MAX_COLORS: usize = 12;
 const MERGE_DE00: f64 = 8.0;
 /// Shortest run line kept (mm).
 const MIN_RUN_LEN_MM: f64 = 1.0;
+/// Lines at least this wide become satin centre lines of their real width (PLAN §6.3 minimum
+/// column width); thinner lines are run / bean stitches.
+const SATIN_LINE_MIN_MM: f64 = 0.8;
 
 /// Validated options plus derived tuning values.
 struct Settings {
@@ -172,6 +176,11 @@ impl Settings {
     /// How far a fill/satin extends under touching objects sewn after it (mm).
     fn overlap_mm(&self) -> f64 {
         (2.0 * self.tolerance_mm()).max(0.25)
+    }
+    /// How far a fill reaches past the centre of a line of width `w` sewn on top of it (mm):
+    /// at most a quarter of the line width, so a satin line of width `w` hides it with margin.
+    fn line_underlap_mm(&self, w: f64) -> f64 {
+        self.overlap_mm().min(0.25 * w)
     }
     /// Contour smoothing passes (more for simpler output).
     fn smooth_iterations(&self) -> usize {
@@ -437,7 +446,11 @@ fn build_objects(
                                 return None;
                             }
                             Some(if qc.class == Class::Run {
-                                ((qc.line_width_mm * 0.5 + s.overlap_mm()) / px_mm) as f32 + 1.0
+                                // Under a line: up to its centre plus a small underlap, so the
+                                // line (satin of its width, or run on the centre) covers the
+                                // fill edge and no fill shows outside it.
+                                let w = qc.line_width_mm;
+                                ((0.5 * w + s.line_underlap_mm(w)) / px_mm) as f32
                             } else {
                                 overlap_px
                             })
@@ -471,9 +484,14 @@ fn build_objects(
                     Class::Run => {
                         let mut m = LocalMask::of_region(seg, r, 1);
                         skeleton::thin(&mut m);
-                        let line_px = c.line_width_mm / px_mm;
-                        let repeats = if c.line_width_mm >= 0.9 { 3 } else { 1 };
-                        let Some(trails) = skeleton::trails(&m, (1.5 * line_px).max(2.0)) else {
+                        let lw = c.line_width_mm;
+                        let spur = (1.5 * lw / px_mm).max(2.0);
+                        // Lines wide enough for a column become satin centre lines of their
+                        // real width (they cover the fill edge underneath); hairlines are runs.
+                        let satin_line = lw >= SATIN_LINE_MIN_MM;
+                        let lines =
+                            if satin_line { skeleton::strokes(&m, spur) } else { skeleton::trails(&m, spur) };
+                        let Some(lines) = lines else {
                             // Too branched to be a line (texture, hatching): a small fill instead.
                             if let Some(path) = rings_to_path(&c.rings, &vec, to_mm) {
                                 let fill =
@@ -485,7 +503,7 @@ fn build_objects(
                             }
                             continue;
                         };
-                        for (pts, closed) in trails {
+                        for (pts, closed) in lines {
                             let len: f64 =
                                 pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum::<f64>()
                                     * px_mm;
@@ -501,13 +519,34 @@ fn build_objects(
                                 },
                                 None => continue,
                             };
+                            let (stitch, label) = if satin_line {
+                                // The ridge estimate is ½ px narrow on average (even widths lose
+                                // a pixel); correct for it and round up to 0.1 mm.
+                                let width =
+                                    (((lw + 0.5 * px_mm) * 10.0).ceil() / 10.0).max(SATIN_LINE_MIN_MM);
+                                // `centre_line`: a closed stroke (ring) is a seamless satin border
+                                // loop along the path, not an outline to fill with columns. Also
+                                // set for open strokes (always centre lines) so an open stroke
+                                // whose ends happen to meet is never taken for a shape.
+                                (
+                                    StitchKind::Satin(SatinParams {
+                                        width,
+                                        centre_line: true,
+                                        ..SatinParams::default()
+                                    }),
+                                    "satin line",
+                                )
+                            } else {
+                                let repeats = if lw >= 0.5 { 3 } else { 1 };
+                                (StitchKind::Run(RunParams { length: 2.0, repeats }), "line")
+                            };
                             objects.push(
                                 Object::new(
                                     Shape::Path { path: Path { subpaths: vec![sp] } },
-                                    StitchKind::Run(RunParams { length: 2.0, repeats }),
+                                    stitch,
                                     color as usize,
                                 )
-                                .with_name(format!("{name} line")),
+                                .with_name(format!("{name} {label}")),
                             );
                         }
                     }

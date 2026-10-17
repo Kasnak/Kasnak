@@ -240,7 +240,13 @@ fn photo_like(w: u32, h: u32) -> Canvas {
 
 fn bounds(objects: &[Object]) -> Rect {
     objects.iter().fold(Rect::EMPTY, |r, o| match &o.shape {
-        Shape::Path { path } => r.union(&path.bounds()),
+        // Open satin paths are centre lines: the column extends half its width around them.
+        Shape::Path { path } => match &o.stitch {
+            StitchKind::Satin(s) if s.centre_line || !path.is_closed() => {
+                r.union(&path.bounds().inflate(s.width / 2.0))
+            }
+            _ => r.union(&path.bounds()),
+        },
         _ => r,
     })
 }
@@ -291,7 +297,14 @@ fn svg(objects: &[Object], threads: &[Thread]) -> String {
         let Shape::Path { path } = &o.shape else { continue };
         let color = threads[o.thread].color.to_hex();
         let d = svg_path(path);
-        match o.stitch {
+        match &o.stitch {
+            StitchKind::Satin(sp) if sp.centre_line || !path.is_closed() => {
+                s += &format!(
+                    "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linejoin=\"round\"><title>{}</title></path>
+",
+                    sp.width, o.name
+                )
+            }
             StitchKind::Run(_) => {
                 s += &format!(
                     "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"0.35\"><title>{}</title></path>\n",
@@ -325,7 +338,12 @@ fn render_png(objects: &[Object], threads: &[Thread], px_per_mm: f64) -> RgbaIma
             path.flatten(0.02).into_iter().map(|pl| pl.points.into_iter().map(map).collect()).collect();
         let is_run = matches!(o.stitch, StitchKind::Run(_));
         let is_satin = matches!(o.stitch, StitchKind::Satin(_));
-        if !is_run {
+        // Open satin = centre line: draw the column as a thick line of its width.
+        let line_r = match &o.stitch {
+            StitchKind::Satin(sp) if sp.centre_line || !path.is_closed() => Some(sp.width / 2.0 * px_per_mm),
+            _ => None,
+        };
+        if !is_run && line_r.is_none() {
             for y in 0..h {
                 let fy = y as f64 + 0.5;
                 let mut xs: Vec<f64> = Vec::new();
@@ -362,7 +380,9 @@ fn render_png(objects: &[Object], threads: &[Thread], px_per_mm: f64) -> RgbaIma
                 }
             }
         }
-        let (lc, thick) = if is_run {
+        let (lc, thick) = if let Some(r) = line_r {
+            (Rgba([c.r, c.g, c.b, 255]), r)
+        } else if is_run {
             (Rgba([c.r, c.g, c.b, 255]), 1.5)
         } else {
             (Rgba([(c.r as f64 * 0.5) as u8, (c.g as f64 * 0.5) as u8, (c.b as f64 * 0.5) as u8, 255]), 0.5)
