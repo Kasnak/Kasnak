@@ -160,6 +160,12 @@ autosave `docKey`. `activate()` marks the active tab: WebMCP tool calls and thei
 `closeDocument()` frees the engine; the last open document cannot be closed. `dispose()` tears
 down the whole session (all documents, WebMCP registrations, worker).
 
+`listDocuments()` returns the documents open in **this page's worker session**, active first,
+then in opening order. A page reload starts a new worker with one empty document, so tabs of the
+previous page come back through `host.takeRecoveries()` (per-document autosaves), not through
+`listDocuments()`. `setSelection(ids)` stores the UI selection per document; WebMCP tool calls
+pass the active document's selection to kasnak-tools as `selection` ("this object").
+
 A crash kills every engine (one wasm instance): the restart recreates **every open document**
 under its id, restores each (live → its autosave → empty; the first document also accepts the
 legacy autosave) and reports per document (`onRestart` with `documentId`, `engine-restart`

@@ -98,6 +98,13 @@ export interface WasmEngineApi extends EngineApi {
   activate(): Promise<void>;
   /** Close this document and free its engine (refused for the last open document). */
   closeDocument(): Promise<void>;
+  /**
+   * Documents open in this page's worker session, active first. A page reload starts a new
+   * worker, so earlier tabs come back through host.takeRecoveries(), not here.
+   */
+  listDocuments(): Promise<WasmEngineApi[]>;
+  /** Store the UI selection of this document; WebMCP tool calls pass it as `selection`. */
+  setSelection(ids: ObjectId[]): Promise<void>;
   /** Tear everything down: unregister WebMCP tools and terminate the worker (all documents). */
   dispose(): Promise<void>;
   /**
@@ -286,6 +293,8 @@ interface DocRecord {
    */
   live: { design: Design; at: number } | null;
   listeners: Set<(event: DocumentChangedEvent) => void>;
+  /** The UI's selection (setSelection): WebMCP tools get it as "this". */
+  selection: ObjectId[];
   api: WasmEngineApi;
 }
 
@@ -339,10 +348,20 @@ class WebSession {
       host: this.host,
       definitions: (opts) => rpc.call(this.activeId(), 'toolDefinitions', opts),
       instructions: () => rpc.call(this.activeId(), 'toolInstructions'),
-      call: (name, args, opts) => rpc.call(this.activeId(), 'callTool', name, args, [], opts),
+      call: (name, args, opts) => {
+        const doc = this.activeId();
+        return rpc.call(doc, 'callTool', name, args, this.docs.get(doc)?.selection ?? [], opts);
+      },
       documentChanged: (event) => this.emit(this.activeId(), event),
       modelContext: options.modelContext,
     });
+  }
+
+  /** Open documents of this page's worker session, active first, then in opening order. */
+  listDocuments(): WasmEngineApi[] {
+    const all = [...this.docs.values()];
+    const active = this.docs.has(this.active ?? '') ? this.active : null;
+    return [...all.filter((d) => d.id === active), ...all.filter((d) => d.id !== active)].map((d) => d.api);
   }
 
   activeId(): string {
@@ -379,7 +398,7 @@ class WebSession {
   async openDocument(): Promise<WasmEngineApi> {
     const id = newDocumentId();
     await this.rpc.call(id, 'createDoc');
-    const rec: DocRecord = { id, live: null, listeners: new Set(), api: null as unknown as WasmEngineApi };
+    const rec: DocRecord = { id, live: null, selection: [], listeners: new Set(), api: null as unknown as WasmEngineApi };
     rec.api = this.makeApi(rec);
     this.docs.set(id, rec);
     return rec.api;
@@ -491,6 +510,10 @@ class WebSession {
         if (this.docs.has(doc)) this.active = doc;
       },
       closeDocument: () => this.closeDocument(doc),
+      listDocuments: async () => this.listDocuments(),
+      setSelection: async (ids: ObjectId[]) => {
+        rec.selection = [...ids];
+      },
       dispose: () => this.dispose(),
       debugCrash: () => rpc.call(doc, 'debugPanic'),
 

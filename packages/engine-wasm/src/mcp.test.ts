@@ -237,8 +237,13 @@ describe('WebMCP', () => {
     await tools.get('add_shape')!.execute({ kind: 'circle' }); // no tab activated yet: the first
     expect(ToolWorker.calls.filter((c) => c.method === 'callTool').at(-1)!.doc).toBe(a.documentId);
     await b.activate();
+    await b.setSelection(['obj-1', 'obj-2']);
+    await a.setSelection(['other']);
     await tools.get('add_shape')!.execute({ kind: 'circle' });
-    expect(ToolWorker.calls.filter((c) => c.method === 'callTool').at(-1)!.doc).toBe(b.documentId);
+    const last = ToolWorker.calls.filter((c) => c.method === 'callTool').at(-1)!;
+    expect(last.doc).toBe(b.documentId);
+    // the active document's UI selection is passed to kasnak-tools as `selection`
+    expect(last.args[2]).toEqual(['obj-1', 'obj-2']);
     expect(seen).toEqual(['a', 'b']);
     // closing the active tab falls back to the first one
     await b.closeDocument();

@@ -101,6 +101,14 @@ describe('documents (tabs)', () => {
     expect((await b.design()).meta.name).toBe('B');
     expect(w.calls.filter((c) => c.method === 'createDoc').map((c) => c.doc)).toEqual([a.documentId, b.documentId]);
 
+    // listDocuments: active first, then opening order
+    const c = await a.createDocument();
+    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([a.documentId, b.documentId, c.documentId]);
+    await c.activate();
+    expect((await b.listDocuments()).map((d) => d.documentId)).toEqual([c.documentId, a.documentId, b.documentId]);
+    await c.closeDocument();
+    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([a.documentId, b.documentId]);
+
     await b.closeDocument();
     expect(w.docs.has(b.documentId)).toBe(false);
     await expect(b.state()).rejects.toMatchObject({ name: 'InvalidInputError' });
