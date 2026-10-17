@@ -37,6 +37,7 @@ function MenuContent() {
           {item('edit.paste')}
           {item('edit.duplicate')}
           {item('edit.addBorder')}
+          {item('edit.addHole')}
           {item('edit.delete')}
           <CM.Separator className="k-menu-sep" />
           <CM.Sub>

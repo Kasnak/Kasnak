@@ -4,15 +4,19 @@
 //   view             – canvas view, render options, simulator
 //   tool             – active tool, tool options, transient tool preview
 //   ui               – prefs, panels, dialogs, toasts
+//   tabs             – open documents (D-39); the document slices above belong to the active tab,
+//                      the others are kept as snapshots by the controller (DOC_KEYS)
 
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   Affine,
   AiProvider,
+  Backdrop,
   AiTurn,
   Design,
   DesignStats,
   DocState,
+  EmbInfo,
   FabricProfile,
   FontList,
   KObject,
@@ -44,7 +48,12 @@ export type ToolId =
   | 'satin'
   | 'text'
   | 'nodes'
-  | 'measure';
+  | 'measure'
+  | 'column'
+  | 'hole'
+  | 'manual'
+  | 'applique'
+  | 'region';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type Language = 'en' | 'tr';
@@ -62,6 +71,18 @@ export type ToolPreview =
       active?: Point;
       /** Node editing (draw the path thin, nodes as squares). */
       editing?: boolean;
+      /** Satin column: rung lines between the rails. */
+      rungs?: [Point, Point][];
+      /** Rail-A / rail-B membership of `nodes` (satin column tool). */
+      nodeRails?: (0 | 1)[];
+    }
+  | {
+      kind: 'manual';
+      points: Point[];
+      cursor?: Point;
+      /** Machine stitch limits (mm) for the length warnings. */
+      min: number;
+      max: number;
     }
   | { kind: 'polyline'; points: Point[]; closed: boolean }
   | { kind: 'marquee'; rect: Rect }
@@ -78,10 +99,43 @@ export type DialogState =
   | { kind: 'aiProviders'; editId?: string }
   | { kind: 'aiConsent'; provider: AiProvider; resolve: (ok: boolean) => void }
   | { kind: 'unsaved'; resolve: (choice: ConfirmChoice) => void }
-  | { kind: 'recovery'; info: RecoveryInfo }
+  | { kind: 'recovery'; info: RecoveryInfo; items?: RecoveryItem[] }
   | { kind: 'welcome'; startAt?: 'templates' }
   | { kind: 'commandPalette' }
-  | { kind: 'shortcuts' };
+  | { kind: 'shortcuts' }
+  | { kind: 'emb'; name: string; info: EmbInfo | null }
+  | { kind: 'imageDrop'; name: string; bytes: Uint8Array }
+  | { kind: 'productPreview' };
+
+/** An autosave to restore; `docKey` identifies it with tabs (D-39). */
+export type RecoveryItem = RecoveryInfo & { docKey?: string };
+
+/** One open document in the tab bar (the active tab's live values are in the store itself). */
+export interface TabInfo {
+  id: string;
+  title: string;
+  path: string | null;
+  dirty: boolean;
+}
+
+/**
+ * Copied objects (D-39): `object.thread` indexes `threads` (only the threads they use), so a
+ * paste into any document can merge them into its palette. `bounds` is the union of the objects'
+ * bounds when copied (centring the paste in another tab's view).
+ */
+export interface ClipboardData {
+  /** Identifies one copy (system clipboard round trips: same stamp = our own copy). */
+  stamp: string;
+  objects: KObject[];
+  threads: Thread[];
+  bounds: Rect | null;
+  /** Tab the objects were copied from (null = another Kasnak window). */
+  sourceTab: string | null;
+  /** Machine of the source design (informational: coordinates are mm everywhere). */
+  machine: string | null;
+  /** Pastes into the source tab so far (each lands a little further away). */
+  pastes: number;
+}
 
 export interface Toast {
   id: number;
@@ -151,10 +205,12 @@ export interface AppState {
   dragTransform: Affine | null;
   /** Fill angle being dragged on canvas (overlay feedback). */
   dragAngle: number | null;
+  /** Select tool: edge handles scale (default) or skew. */
+  handleMode: 'scale' | 'skew';
   /** Entry/exit pin being dragged (overlay feedback). */
   dragPin: { which: 'entry' | 'exit'; p: Point } | null;
   activeThread: number;
-  clipboard: KObject[];
+  clipboard: ClipboardData | null;
   /** Saved default machine (first launch / welcome); new documents use it. */
   defaultMachine: string | null;
   /** Colour of the fabric shown inside the hoop (view setting). */
@@ -176,6 +232,49 @@ export interface AppState {
   focusField: string | null;
   /** MCP status (D-32) when the engine offers it. */
   mcp: McpStatus | null;
+  // tabs (D-39)
+  tabs: TabInfo[];
+  activeTab: string;
+  // tracing backdrop (D-36)
+  /** Loaded image of `design.backdrop.asset` (blob URL and pixel size). */
+  backdropImage: { asset: string; url: string; width: number; height: number } | null;
+  /** Backdrop placement while it is being dragged (overlay + background feedback). */
+  backdropDrag: Backdrop | null;
+  /** Colour tolerance (ΔE) of the "Digitize region" click mode. */
+  regionTolerance: number;
+}
+
+/** Store fields that belong to one document; the controller swaps them when the tab changes. */
+export const DOC_KEYS = [
+  'design',
+  'doc',
+  'stats',
+  'warnings',
+  'bounds',
+  'pattern',
+  'savedRevision',
+  'file',
+  'selection',
+  'outlines',
+  'overlayBuffer',
+  'view',
+  'simulator',
+  'activeThread',
+  'aiMessages',
+] as const satisfies readonly (keyof AppState)[];
+
+export type DocSnapshot = Pick<AppState, (typeof DOC_KEYS)[number]>;
+
+/** The document slices of `s` (a snapshot of the active tab). */
+export function docSnapshot(s: AppState): DocSnapshot {
+  const out = {} as Record<string, unknown>;
+  for (const k of DOC_KEYS) out[k] = s[k];
+  return out as DocSnapshot;
+}
+
+/** Document slices of a brand-new, empty tab. */
+export function blankDocSnapshot(): DocSnapshot {
+  return docSnapshot(initialState());
 }
 
 /** Stable empty values for selectors (avoid new references on every store read). */
@@ -230,8 +329,9 @@ export function initialState(): AppState {
     dragTransform: null,
     dragAngle: null,
     dragPin: null,
+    handleMode: 'scale',
     activeThread: 0,
-    clipboard: [],
+    clipboard: null,
     defaultMachine: null,
     fabricColor: FABRIC_COLORS[0].color,
     language: 'en',
@@ -247,6 +347,11 @@ export function initialState(): AppState {
     busy: null,
     focusField: null,
     mcp: null,
+    tabs: [],
+    activeTab: '',
+    backdropImage: null,
+    backdropDrag: null,
+    regionTolerance: 12,
   };
 }
 
@@ -258,7 +363,7 @@ export function createAppStore(): AppStore {
 
 // ----- derived selectors -------------------------------------------------------------------
 
-export function isDirty(s: AppState): boolean {
+export function isDirty(s: Pick<AppState, 'doc' | 'savedRevision'>): boolean {
   return s.doc.revision !== s.savedRevision;
 }
 
@@ -292,7 +397,7 @@ export function isGenericName(name: string | null | undefined, untitled?: string
 }
 
 /** The document's display name: its own name, else the opened file's name, else "Untitled". */
-export function documentName(s: AppState, untitled: string): string {
+export function documentName(s: Pick<AppState, 'design' | 'file'>, untitled: string): string {
   const meta = s.design?.meta.name ?? '';
   if (!isGenericName(meta, untitled)) return meta.trim();
   if (s.file.name) return fileStem(s.file.name);

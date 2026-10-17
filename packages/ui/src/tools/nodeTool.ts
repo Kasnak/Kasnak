@@ -25,18 +25,34 @@ export function createNodeTool(ctx: ToolContext): Tool {
   let active: Ref | null = null;
   let drag: Drag = null;
   let changed = false;
+  // Satin columns: both rails are edited as one path (rail A's subpaths first); rungs follow
+  // the rail nodes they were attached to.
+  let railSplit: number | null = null;
+  let rungs: [Point, Point][] = [];
+  let rungsAtDragStart: [Point, Point][] = [];
 
   const target = (): KObject | null => {
     const s = ctx.state();
     if (s.selection.length !== 1 || !s.design) return null;
     const o = s.design.objects.find((x) => x.id === s.selection[0]);
-    if (!o || o.shape.type !== 'path' || o.locked) return null;
+    if (!o || (o.shape.type !== 'path' && o.shape.type !== 'column') || o.locked) return null;
     return o;
   };
 
+  const shapeFrom = (p: Path): KObject['shape'] =>
+    railSplit === null
+      ? { type: 'path', path: deepClone(p) }
+      : {
+          type: 'column',
+          rail_a: { subpaths: deepClone(p.subpaths.slice(0, railSplit)) },
+          rail_b: { subpaths: deepClone(p.subpaths.slice(railSplit)) },
+          rungs: deepClone(rungs),
+        };
+  const near = (a: Point, b: Point) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+
   const load = () => {
     const o = target();
-    if (!o || o.shape.type !== 'path') {
+    if (!o || (o.shape.type !== 'path' && o.shape.type !== 'column')) {
       objId = null;
       path = null;
       ctx.store.setState({ toolPreview: null });
@@ -44,8 +60,16 @@ export function createNodeTool(ctx: ToolContext): Tool {
     }
     if (objId !== o.id || !drag) {
       objId = o.id;
-      path = deepClone(o.shape.path);
       transform = o.transform ?? IDENTITY_AFFINE;
+      if (o.shape.type === 'column') {
+        path = { subpaths: deepClone([...o.shape.rail_a.subpaths, ...o.shape.rail_b.subpaths]) };
+        railSplit = o.shape.rail_a.subpaths.length;
+        rungs = deepClone(o.shape.rungs);
+      } else {
+        path = deepClone(o.shape.path);
+        railSplit = null;
+        rungs = [];
+      }
     }
     publish();
   };
@@ -76,8 +100,8 @@ export function createNodeTool(ctx: ToolContext): Tool {
 
   const objectWith = (p: Path): KObject | null => {
     const o = target();
-    if (!o || o.shape.type !== 'path') return null;
-    return { ...o, shape: { type: 'path', path: deepClone(p) } };
+    if (!o) return null;
+    return { ...o, shape: shapeFrom(p) };
   };
 
   const previewNow = () => {
@@ -91,7 +115,7 @@ export function createNodeTool(ctx: ToolContext): Tool {
     if (!p || !id) return;
     await ctx.controller.updateObjects(
       [id],
-      (o) => (o.shape.type === 'path' ? { ...o, shape: { type: 'path', path: deepClone(p) } } : o),
+      (o) => (o.shape.type === 'path' || o.shape.type === 'column' ? { ...o, shape: shapeFrom(p) } : o),
       cmdLabel(labelKey),
       { endPreview: true },
     );
@@ -167,7 +191,9 @@ export function createNodeTool(ctx: ToolContext): Tool {
       ctx.controller.toast('info', ctx.t('nodes.tooFew'));
       return true;
     }
+    const removed = sp.nodes[active.i].p;
     sp.nodes.splice(active.i, 1);
+    rungs = rungs.filter((r) => !near(r[0], removed) && !near(r[1], removed));
     active = null;
     publish();
     void commit('cmd.deleteNode');
@@ -230,6 +256,7 @@ export function createNodeTool(ctx: ToolContext): Tool {
         active = h.ref;
         const node = path.subpaths[h.ref.sp].nodes[h.ref.i];
         drag = h.which ? { kind: 'handle', ref: h.ref, which: h.which } : { kind: 'node', ref: h.ref, startLocal: toLocal(e.world), orig: deepClone(node) };
+        rungsAtDragStart = deepClone(rungs);
         changed = false;
         publish();
         return;
@@ -254,6 +281,8 @@ export function createNodeTool(ctx: ToolContext): Tool {
         const dy = local.y - drag.startLocal.y;
         const o = drag.orig;
         n.p = { x: o.p.x + dx, y: o.p.y + dy };
+        // Rungs attached to this rail node move with it.
+        rungs = rungsAtDragStart.map((r) => r.map((q) => (near(q, o.p) ? { ...n.p } : q)) as [Point, Point]);
         if (o.h_in) n.h_in = { x: o.h_in.x + dx, y: o.h_in.y + dy };
         if (o.h_out) n.h_out = { x: o.h_out.x + dx, y: o.h_out.y + dy };
       } else {

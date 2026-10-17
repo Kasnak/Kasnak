@@ -10,7 +10,7 @@ import { FieldRow, Segmented } from '../common/controls';
 import { useActions } from '../../app/useActions';
 import { formatCombo } from '../../app/actions';
 import { McpSection } from './McpSection';
-import type { ConfirmChoice, Language, ThemePref } from '../../store/store';
+import { documentName, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
 
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
@@ -55,6 +55,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
 export function UnsavedDialog({ resolve }: { resolve: (c: ConfirmChoice) => void }) {
   const { t } = useTranslation();
   const c = useController();
+  const name = useApp((s) => documentName(s, t('app.untitled')));
   const done = (choice: ConfirmChoice) => {
     c.closeDialog();
     resolve(choice);
@@ -64,7 +65,7 @@ export function UnsavedDialog({ resolve }: { resolve: (c: ConfirmChoice) => void
       open
       onClose={() => done('cancel')}
       title={t('unsaved.title')}
-      description={t('unsaved.description')}
+      description={t('unsaved.descriptionNamed', { name })}
       size="sm"
       footer={
         <>
@@ -85,40 +86,58 @@ export function UnsavedDialog({ resolve }: { resolve: (c: ConfirmChoice) => void
   );
 }
 
-export function RecoveryDialog({ info }: { info: RecoveryInfo }) {
+export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: RecoveryItem[] }) {
   const { t, i18n } = useTranslation();
   const c = useController();
-  let when = info.savedAt;
-  try {
-    when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(info.savedAt));
-  } catch {
-    /* keep raw */
-  }
+  const all: RecoveryItem[] = items?.length ? items : [info];
+  const when = (at: string) => {
+    try {
+      return new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
+    } catch {
+      return at;
+    }
+  };
+  const many = all.length > 1;
   return (
     <Modal
       open
-      onClose={() => c.declineRecovery()}
+      onClose={() => c.declineRecovery(all)}
       title={t('recovery.title')}
-      description={t('recovery.description', { name: info.name || t('app.untitled'), when })}
+      description={
+        many
+          ? t('recovery.descriptionMany', { count: all.length })
+          : t('recovery.description', { name: info.name || t('app.untitled'), when: when(info.savedAt) })
+      }
       size="sm"
       footer={
         <>
-          <button type="button" className="k-btn ghost" onClick={() => c.declineRecovery()}>
+          <button type="button" className="k-btn ghost" onClick={() => c.declineRecovery(all)}>
             {t('recovery.discard')}
           </button>
-          <button type="button" className="k-btn primary" autoFocus onClick={() => void c.restoreRecovery(info)}>
-            {t('recovery.restore')}
+          <button type="button" className="k-btn primary" autoFocus onClick={() => void (many ? c.restoreRecoveries(all) : c.restoreRecovery(all[0]))}>
+            {many ? t('recovery.restoreAll') : t('recovery.restore')}
           </button>
         </>
       }
     >
-      <span />
+      {many ? (
+        <ul className="k-recovery-list">
+          {all.map((r, i) => (
+            <li key={r.docKey ?? i}>
+              <span className="k-strong">{r.name || t('app.untitled')}</span> <span className="k-muted">{when(r.savedAt)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span />
+      )}
     </Modal>
   );
 }
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  const c = useController();
   const actions = useActions().filter((a) => a.keys?.length);
   const groups = ['file', 'edit', 'view', 'tools', 'help'] as const;
   const extra: [string, string][] = [
@@ -128,6 +147,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     ['shortcuts.constrain', 'Shift'],
     ['shortcuts.finishPath', t('shortcuts.finishKeys')],
     ['shortcuts.cancel', 'Esc'],
+    ...(c.tabsSupported ? ([['shortcuts.gotoTab', t('shortcuts.gotoTabKeys')]] as [string, string][]) : []),
   ];
   return (
     <Modal open onClose={onClose} title={t('help.shortcuts')} size="lg">

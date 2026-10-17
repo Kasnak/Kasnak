@@ -29,7 +29,10 @@ import {
   type Thread,
   type Warning,
 } from '@kasnak/engine-api';
-import type { Point } from '@kasnak/engine-api';
+import type { Backdrop, EmbInfo, Point } from '@kasnak/engine-api';
+import { fitBackdrop, sameBackdrop } from '../lib/backdrop';
+import { imageMime, imageSize } from '../lib/image';
+import { centringDelta, makeClipboard, parseClipboard, pasteCommands, serializeClipboard } from '../lib/clipboard';
 import type { Tool } from '../tools/types';
 import { cmdLabel, displayLabel } from '../app/labels';
 import { baseName, errorMessage, extension, safeFileStem } from '../lib/format';
@@ -38,10 +41,17 @@ import { borderThread, canAddBorder, cloneObjects, IMPORTED_SCALE_LIMIT, importe
 import { concatBuffers } from '../lib/stitchBuffer';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
+  blankDocSnapshot,
   currentHoop,
   currentMachine,
+  docSnapshot,
   documentName,
   isDirty,
+  isGenericName,
+  type ClipboardData,
+  type DocSnapshot,
+  type RecoveryItem,
+  type TabInfo,
   type AppState,
   type AppStore,
   type ConfirmChoice,
@@ -82,9 +92,35 @@ interface ExecOptions {
   quiet?: boolean;
 }
 
+/** Where a paste lands: offset next to the copy / centred in the view ("auto") or in place. */
+export type PasteMode = 'auto' | 'inPlace';
+
+/** One open document (tab, D-39). The active one's data lives in the store; others in `snap`. */
+interface DocSession {
+  id: string;
+  engine: EngineApi;
+  /** Document slices while the tab is inactive (null while active). */
+  snap: DocSnapshot | null;
+  lastAutosaveRevision: number;
+  /** Revision whose pattern / bounds / stats are in the mirror. */
+  heavyRevision: number;
+  /** Changed while inactive (MCP, engine restart): re-read on activation. */
+  stale: boolean;
+  unsubscribe: (() => void) | null;
+}
+
 export class Controller {
-  readonly engine: EngineApi;
+  /** The engine the app was created with: host, AI, MCP and features (shared by every tab). */
+  readonly root: EngineApi;
   readonly store: AppStore;
+  private sessions: DocSession[] = [];
+  private current!: DocSession;
+  private sessionCounter = 0;
+  private unsubscribeOpenFiles: (() => void) | null = null;
+  private pasteTimer: ReturnType<typeof setTimeout> | null = null;
+  private pasteMode: PasteMode = 'auto';
+  /** Data a keyboard copy/cut put on the app clipboard; the following copy event writes it to the system clipboard. */
+  pendingSystemCopy: ClipboardData | null = null;
   private i18n: I18n;
   private queue: Promise<unknown> = Promise.resolve();
   private refreshGen = 0;
@@ -96,7 +132,6 @@ export class Controller {
   private toastId = 0;
   private aiMsgId = 0;
   private autosaveTimer: ReturnType<typeof setInterval> | null = null;
-  private lastAutosaveRevision = -1;
   private hoverGen = 0;
   private disposed = false;
   private initGen = 0;
@@ -107,12 +142,43 @@ export class Controller {
   /** Last pointer position over the canvas (world mm). */
   pointerWorld: Point | null = null;
   /** Image dropped on the canvas, picked up by the auto-digitize dialog. */
-  pendingImage: { name: string; bytes: Uint8Array } | null = null;
+  pendingImage: { name: string; bytes: Uint8Array; fromEmb?: boolean } | null = null;
 
   constructor(engine: EngineApi, store: AppStore, i18n: I18n) {
-    this.engine = engine;
+    this.root = engine;
     this.store = store;
     this.i18n = i18n;
+    const first = this.makeSession(engine);
+    this.sessions = [first];
+    this.current = first;
+    store.setState({ tabs: [this.tabInfo(first)], activeTab: first.id });
+    // The tracing image follows the document's backdrop asset (also across tabs).
+    store.subscribe((s, prev) => {
+      const asset = s.design?.backdrop?.asset ?? null;
+      if (asset !== (prev.design?.backdrop?.asset ?? null)) void this.loadBackdropImage(asset);
+    });
+    // Keep the active tab's name / dirty dot / path in the tab list current.
+    store.subscribe((s, prev) => {
+      if (s.design === prev.design && s.file === prev.file && s.doc === prev.doc && s.savedRevision === prev.savedRevision) return;
+      const i = s.tabs.findIndex((x) => x.id === this.current.id);
+      if (i < 0) return;
+      const info = this.tabInfo(this.current);
+      const old = s.tabs[i];
+      if (old.title === info.title && old.dirty === info.dirty && old.path === info.path) return;
+      const tabs = s.tabs.slice();
+      tabs[i] = info;
+      store.setState({ tabs });
+    });
+  }
+
+  /** The active document's engine. */
+  get engine(): EngineApi {
+    return this.current.engine;
+  }
+
+  /** Several documents at once (D-39): the engine can create documents. */
+  get tabsSupported(): boolean {
+    return typeof this.root.createDocument === 'function';
   }
 
   get t(): TFunction {
@@ -202,8 +268,11 @@ export class Controller {
     this.zoomToFit(true);
     void this.loadAiProviders();
     // Live document changes from outside the UI (MCP tool calls, engine restarts) — D-32.
-    this.unsubscribeDocChanges?.();
-    this.unsubscribeDocChanges = this.engine.onDocumentChanged?.((e) => void this.onExternalChange(e)) ?? null;
+    for (const session of this.sessions) this.watch(session);
+    void this.current.engine.activate?.().catch(() => undefined);
+    // Files the OS asks the running app to open (second launch, file association) — D-39.
+    this.unsubscribeOpenFiles?.();
+    this.unsubscribeOpenFiles = host.onOpenFiles?.((files) => void this.openFiles(files)) ?? null;
     void this.loadMcp();
 
     // A file the app was launched with (desktop file association / command line).
@@ -224,11 +293,11 @@ export class Controller {
     // Crash recovery, then the first-launch wizard.
     let recovered = false;
     try {
-      const info = await host.takeRecovery();
+      const items = await this.takeRecoveries();
       if (stale()) return;
-      if (info) {
+      if (items.length) {
         recovered = true;
-        this.openDialog({ kind: 'recovery', info });
+        this.openDialog({ kind: 'recovery', info: items[0], items });
       }
     } catch {
       /* no recovery available */
@@ -243,17 +312,36 @@ export class Controller {
   dispose(): void {
     this.disposed = true;
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
-    this.unsubscribeDocChanges?.();
-    this.unsubscribeDocChanges = null;
+    if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    for (const session of this.sessions) {
+      session.unsubscribe?.();
+      session.unsubscribe = null;
+    }
+    this.unsubscribeOpenFiles?.();
+    this.unsubscribeOpenFiles = null;
   }
 
-  private unsubscribeDocChanges: (() => void) | null = null;
+  /** Autosaves left by an unclean exit: one per document with tabs, else the single legacy one. */
+  private async takeRecoveries(): Promise<RecoveryItem[]> {
+    const host = this.root.host;
+    const many = host.takeRecoveries ? await host.takeRecoveries().catch(() => []) : [];
+    if (many.length) return many;
+    const one = await host.takeRecovery().catch(() => null);
+    return one ? [one] : [];
+  }
 
   /**
    * The document changed outside the UI's own commands: re-read it in place (view, file name and
    * the selection of objects that still exist are kept), mark it unsaved and tell the user.
+   * An inactive tab is only marked: it is re-read when it becomes active.
    */
-  private async onExternalChange(e: DocumentChangedEvent): Promise<void> {
+  private async onExternalChange(session: DocSession, e: DocumentChangedEvent): Promise<void> {
+    if (session !== this.current) {
+      session.stale = true;
+      if (session.snap) session.snap = { ...session.snap, savedRevision: -1 };
+      this.syncTabs();
+      return;
+    }
     await this.run(async () => {
       this.cancelPreview();
       await this.syncDocument(null);
@@ -475,7 +563,8 @@ export class Controller {
   /** Pattern, bounds, stats and warnings for `revision` (newer refreshes win). */
   private async refreshHeavy(revision: number): Promise<void> {
     const gen = ++this.refreshGen;
-    const e = this.engine;
+    const session = this.current;
+    const e = session.engine;
     const [pattern, bounds, stats, warnings] = await Promise.all([
       e.pattern().catch((err) => {
         this.toast('error', this.t('errors.engine', { message: errorMessage(err) }));
@@ -485,7 +574,8 @@ export class Controller {
       e.stats().catch(() => null),
       e.validate().catch(() => []),
     ]);
-    if (gen !== this.refreshGen || this.disposed) return;
+    if (gen !== this.refreshGen || this.disposed || session !== this.current) return;
+    session.heavyRevision = revision;
     const patch: Partial<AppState> = { bounds, stats, warnings: [...warnings, ...this.uiWarnings(bounds)] };
     if (pattern) patch.pattern = pattern;
     if (!this.previewActive) patch.previewPattern = null;
@@ -495,12 +585,12 @@ export class Controller {
       const count = Math.floor(pattern.buffer.byteLength / 12);
       if (sim.progress > count) this.set({ simulator: { ...sim, progress: count } });
     }
-    void revision;
   }
 
   /** Outlines and stitch highlight of the selected objects. */
   async loadSelectionData(): Promise<void> {
     const gen = ++this.selectionGen;
+    const session = this.current;
     const ids = this.s.selection;
     if (ids.length === 0) {
       this.set({ outlines: {}, overlayBuffer: null });
@@ -508,10 +598,10 @@ export class Controller {
     }
     try {
       const [outlines, buffers] = await Promise.all([
-        Promise.all(ids.map((id) => this.engine.objectOutlines(id).catch(() => []))),
-        Promise.all(ids.map((id) => this.engine.objectStitches(id).catch(() => new ArrayBuffer(0)))),
+        Promise.all(ids.map((id) => session.engine.objectOutlines(id).catch(() => []))),
+        Promise.all(ids.map((id) => session.engine.objectStitches(id).catch(() => new ArrayBuffer(0)))),
       ]);
-      if (gen !== this.selectionGen) return;
+      if (gen !== this.selectionGen || session !== this.current) return;
       const map: AppState['outlines'] = {};
       ids.forEach((id, i) => (map[id] = outlines[i]));
       this.set({ outlines: map, overlayBuffer: concatBuffers(buffers) });
@@ -528,8 +618,9 @@ export class Controller {
       return;
     }
     if (!this.s.outlines[id]) {
-      const lines = await this.engine.objectOutlines(id).catch(() => []);
-      if (gen !== this.hoverGen) return;
+      const session = this.current;
+      const lines = await session.engine.objectOutlines(id).catch(() => []);
+      if (gen !== this.hoverGen || session !== this.current) return;
       this.set({ hover: id, outlines: { ...this.s.outlines, [id]: lines } });
     } else this.set({ hover: id });
   }
@@ -579,9 +670,10 @@ export class Controller {
       const cmd = this.previewNext;
       this.previewNext = null;
       const gen = this.previewGen;
+      const session = this.current;
       try {
-        const p: PatternData = await this.engine.previewPattern(cmd);
-        if (gen === this.previewGen && this.previewActive) this.set({ previewPattern: p });
+        const p: PatternData = await session.engine.previewPattern(cmd);
+        if (gen === this.previewGen && this.previewActive && session === this.current) this.set({ previewPattern: p });
       } catch {
         /* invalid intermediate value: keep the last good preview */
       }
@@ -690,26 +782,88 @@ export class Controller {
     return this.addObjects(copies, cmdLabel('cmd.duplicate'), lastIndex + 1);
   }
 
-  copySelection(): void {
+  /**
+   * Copy the selected objects and the threads they use to the app clipboard (shared by all tabs).
+   * Returns the data, or null when nothing is selected.
+   */
+  copySelection(): ClipboardData | null {
     const d = this.s.design;
-    if (!d) return;
+    if (!d) return null;
     const sel = d.objects.filter((o) => this.s.selection.includes(o.id));
-    if (sel.length) this.set({ clipboard: cloneObjects(sel) });
+    if (!sel.length) return null;
+    const data = makeClipboard(d, sel, this.s.bounds, this.current.id);
+    this.set({ clipboard: data });
+    return data;
   }
 
-  cutSelection(): void {
-    this.copySelection();
-    void this.deleteSelection();
+  cutSelection(): ClipboardData | null {
+    const data = this.copySelection();
+    if (data) void this.deleteSelection();
+    return data;
   }
 
-  paste(): Promise<boolean> {
-    const clip = this.s.clipboard;
-    if (clip.length === 0) return Promise.resolve(false);
-    const palette = this.s.design?.palette.length ?? 1;
-    const copies = cloneObjects(clip, 2, 2).map((o) => ({ ...o, thread: Math.min(o.thread, palette - 1) }));
-    // Next paste lands a bit further away.
-    this.set({ clipboard: cloneObjects(clip, 2, 2) });
-    return this.addObjects(copies, cmdLabel('cmd.paste'));
+  /** Copy (menu / palette): app clipboard plus, best effort, the system clipboard. */
+  copy(cut = false): void {
+    const data = cut ? this.cutSelection() : this.copySelection();
+    if (data) void writeSystemText(serializeClipboard(data));
+  }
+
+  /**
+   * Paste from a menu (no paste event): the system clipboard when it holds objects copied in
+   * another Kasnak window, else the app clipboard. `auto`: next to the copy in the same tab, centred
+   * in the view in another tab; `inPlace`: same coordinates.
+   */
+  async paste(mode: PasteMode = 'auto'): Promise<boolean> {
+    const text = await readSystemText();
+    return this.pasteData(this.pickClipboard(parseClipboard(text)), mode);
+  }
+
+  /**
+   * Keyboard paste: the browser's paste event (which carries the system clipboard without a
+   * permission prompt) normally follows; if it does not come, paste the app clipboard.
+   */
+  armPaste(mode: PasteMode): void {
+    if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    this.pasteMode = mode;
+    this.pasteTimer = setTimeout(() => {
+      this.pasteTimer = null;
+      void this.pasteData(this.s.clipboard, mode);
+    }, 60);
+  }
+
+  /** The browser's paste event with the system clipboard text. */
+  pasteFromEvent(text: string | null): Promise<boolean> {
+    const mode = this.pasteTimer ? this.pasteMode : 'auto';
+    if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    this.pasteTimer = null;
+    return this.pasteData(this.pickClipboard(parseClipboard(text)), mode);
+  }
+
+  /** Objects copied in another window (different stamp) win over the app clipboard. */
+  private pickClipboard(external: ClipboardData | null): ClipboardData | null {
+    const own = this.s.clipboard;
+    if (external && (!own || external.stamp !== own.stamp)) return external;
+    return own;
+  }
+
+  /** Paste clipboard data as one undo step: threads merged into the palette, objects added. */
+  async pasteData(data: ClipboardData | null, mode: PasteMode = 'auto'): Promise<boolean> {
+    if (!data || data.objects.length === 0) return false;
+    const sameTab = data.sourceTab === this.current.id;
+    let delta = { x: 0, y: 0 };
+    if (mode === 'auto') {
+      if (sameTab) {
+        const k = 2 * (data.pastes + 1);
+        delta = { x: k, y: k };
+      } else delta = centringDelta(data, { x: this.s.view.centerX, y: this.s.view.centerY });
+    }
+    const objects = cloneObjects(data.objects, delta.x, delta.y);
+    const ok = await this.exec((d) => this.batch(pasteCommands(d, data.threads, objects), cmdLabel('cmd.paste')), {
+      select: objects.map((o) => o.id),
+    });
+    // The next paste into the same tab lands a bit further away.
+    if (ok && sameTab && mode === 'auto' && this.s.clipboard?.stamp === data.stamp) this.set({ clipboard: { ...data, pastes: data.pastes + 1 } });
+    return ok;
   }
 
   reorder(ids: ObjectId[]): Promise<boolean> {
@@ -812,6 +966,7 @@ export class Controller {
   async setLanguage(lang: Language): Promise<void> {
     await this.i18n.changeLanguage(lang);
     this.set({ language: lang });
+    this.syncTabs();
     void this.engine.host.saveSetting(SETTINGS.language, lang).catch(() => undefined);
   }
 
@@ -880,18 +1035,395 @@ export class Controller {
     }
   }
 
+  // ----- tracing backdrop (D-36) ------------------------------------------------------------
+
+  /** The engine can keep image assets: tracing images are offered. */
+  get backdropSupported(): boolean {
+    return typeof this.engine.putAsset === 'function' && typeof this.engine.getAsset === 'function';
+  }
+
+  /** Click-to-digitize a backdrop region (desktop). */
+  get regionSupported(): boolean {
+    return this.engine.features.autoDigitize && typeof this.engine.digitizeBackdropRegion === 'function';
+  }
+
+  private backdropCache = new Map<string, { url: string; width: number; height: number }>();
+
+  /** Load the image of `asset` (blob URL + pixel size) for the canvas. */
+  private async loadBackdropImage(asset: string | null): Promise<void> {
+    if (!asset) {
+      this.set({ backdropImage: null });
+      return;
+    }
+    const cached = this.backdropCache.get(asset);
+    if (cached) {
+      this.set({ backdropImage: { asset, ...cached } });
+      return;
+    }
+    const engine = this.engine;
+    if (!engine.getAsset) return;
+    try {
+      const bytes = await engine.getAsset(asset);
+      const size = imageSize(bytes) ?? { width: 0, height: 0 };
+      const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageMime(bytes) })) : '';
+      this.backdropCache.set(asset, { url, ...size });
+      if (this.s.design?.backdrop?.asset === asset) this.set({ backdropImage: { asset, url, ...size } });
+    } catch {
+      /* missing asset: nothing to draw */
+    }
+  }
+
+  /** File → Add tracing image…: pick an image and place it. */
+  async addBackdropFile(): Promise<void> {
+    let picked;
+    try {
+      picked = await this.root.host.openFile({
+        title: this.t('menu.addBackdrop'),
+        filters: [{ name: this.t('files.images'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }],
+      });
+    } catch (e) {
+      this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
+      return;
+    }
+    if (picked) await this.addBackdrop(picked.name, picked.bytes);
+  }
+
+  /**
+   * Put an image under the design as the tracing backdrop (replacing the current one): real
+   * proportions, fitted inside the hoop, half transparent, locked. One undo step.
+   */
+  async addBackdrop(name: string, bytes: Uint8Array): Promise<boolean> {
+    const engine = this.engine;
+    if (!engine.putAsset) return false;
+    const placement = fitBackdrop(imageSize(bytes), currentHoop(this.s));
+    let asset: string;
+    try {
+      asset = await this.run(() => engine.putAsset!(bytes, name));
+    } catch (e) {
+      this.toast('error', this.t('backdrop.failed', { message: errorMessage(e) }));
+      return false;
+    }
+    const backdrop: Backdrop = { asset, ...placement, rotation_deg: 0, opacity: 0.5, visible: true, locked: true };
+    const ok = await this.setBackdrop(backdrop, cmdLabel('cmd.addBackdrop'));
+    if (ok) this.toast('success', this.t('backdrop.added'));
+    return ok;
+  }
+
+  /** Replace the backdrop placement (null removes it). One undo step; no-op when unchanged. */
+  setBackdrop(next: Backdrop | null, label: string): Promise<boolean> {
+    return this.exec((d) => (sameBackdrop(d.backdrop, next) ? null : this.batch([{ type: 'set_backdrop', backdrop: next }], label)));
+  }
+
+  /** Change some backdrop fields (opacity, visible, locked…). */
+  patchBackdrop(patch: Partial<Backdrop>, label: string): Promise<boolean> {
+    return this.exec((d) => {
+      if (!d.backdrop) return null;
+      const next = { ...d.backdrop, ...patch };
+      return sameBackdrop(d.backdrop, next) ? null : this.batch([{ type: 'set_backdrop', backdrop: next }], label);
+    });
+  }
+
+  removeBackdrop(): Promise<boolean> {
+    return this.setBackdrop(null, cmdLabel('cmd.removeBackdrop'));
+  }
+
+  /** Fit the image inside the hoop again (keeps rotation 0, real proportions). */
+  fitBackdropToHoop(): Promise<boolean> {
+    const img = this.s.backdropImage;
+    const placement = fitBackdrop(img && img.width ? img : null, currentHoop(this.s));
+    return this.patchBackdrop({ ...placement, rotation_deg: 0 }, cmdLabel('cmd.backdrop'));
+  }
+
+  /** Digitize the backdrop region around `point` (one undo step); the new objects are selected. */
+  async digitizeRegion(point: Point): Promise<boolean> {
+    const engine = this.engine;
+    if (!engine.digitizeBackdropRegion) return false;
+    let ok = false;
+    await this.withBusy(this.t('busy.digitizing'), () =>
+      this.run(async () => {
+        try {
+          const ids = await engine.digitizeBackdropRegion!(point, { tolerance: this.s.regionTolerance });
+          await this.syncDocument(null, ids);
+          ok = ids.length > 0;
+          if (!ok) this.toast('info', this.t('backdrop.regionEmpty'));
+        } catch (e) {
+          this.toast('error', this.t('errors.digitize', { message: errorMessage(e) }));
+        }
+      }),
+    );
+    return ok;
+  }
+
+  // ----- tabs (D-39) ------------------------------------------------------------------------
+
+  private makeSession(engine: EngineApi): DocSession {
+    let id = engine.documentId ?? `doc-${++this.sessionCounter}`;
+    while (this.sessions.some((x) => x.id === id)) id = `${id}-${++this.sessionCounter}`;
+    return { id, engine, snap: null, lastAutosaveRevision: -1, heavyRevision: -1, stale: false, unsubscribe: null };
+  }
+
+  private watch(session: DocSession): void {
+    session.unsubscribe?.();
+    session.unsubscribe = session.engine.onDocumentChanged?.((e) => void this.onExternalChange(session, e)) ?? null;
+  }
+
+  /** Document slices of a tab: live from the store for the active one, else its snapshot. */
+  private stateOf(session: DocSession): DocSnapshot {
+    return session === this.current ? docSnapshot(this.s) : (session.snap ?? blankDocSnapshot());
+  }
+
+  /** Update a tab's document slices (store when active, snapshot otherwise). */
+  private patchDoc(session: DocSession, patch: Partial<DocSnapshot>): void {
+    if (session === this.current) this.set(patch);
+    else if (this.sessions.includes(session)) {
+      session.snap = { ...(session.snap ?? blankDocSnapshot()), ...patch };
+      this.syncTabs();
+    }
+  }
+
+  private tabInfo(session: DocSession): TabInfo {
+    const st = this.stateOf(session);
+    return { id: session.id, title: documentName(st, this.t('app.untitled')), path: st.file.path, dirty: isDirty(st) };
+  }
+
+  private syncTabs(): void {
+    this.set({ tabs: this.sessions.map((x) => this.tabInfo(x)), activeTab: this.current.id });
+  }
+
+  /** Is the active document an untouched, empty "Untitled" (Open may reuse its tab)? */
+  isUntouched(): boolean {
+    const s = this.s;
+    return !!s.design && s.design.objects.length === 0 && !isDirty(s) && !s.doc.canUndo && !s.doc.canRedo && !s.file.name && !s.file.path;
+  }
+
+  /** Any open document with unsaved changes (window close guard). */
+  anyDirty(): boolean {
+    return this.sessions.some((x) => isDirty(this.stateOf(x)));
+  }
+
+  /**
+   * Make `target` the active tab. Must run inside `run()`. The outgoing tab's document slices
+   * are kept as a snapshot; the target's are put back into the store as they were.
+   */
+  private switchToLocked(target: DocSession): void {
+    if (target === this.current) return;
+    this.activeTool?.cancel();
+    this.endPreviewGesture();
+    if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    this.pasteTimer = null;
+    // Late answers for the outgoing document are dropped.
+    this.refreshGen++;
+    this.selectionGen++;
+    this.hoverGen++;
+    const out = this.current;
+    out.snap = docSnapshot(this.s);
+    const snap = target.snap ?? blankDocSnapshot();
+    target.snap = null;
+    this.current = target;
+    this.set({
+      ...snap,
+      simulator: { ...snap.simulator, playing: false },
+      previewPattern: null,
+      hover: null,
+      toolPreview: null,
+      dragTransform: null,
+      dragAngle: null,
+      dragPin: null,
+      backdropDrag: null,
+      focusField: null,
+      // Node editing holds the outgoing document's path.
+      ...(this.s.tool === 'nodes' ? { tool: 'select' as const } : {}),
+    });
+    this.syncTabs();
+    void target.engine.activate?.().catch(() => undefined);
+  }
+
+  /** After a switch: re-read a tab that changed meanwhile, finish data that was still loading. */
+  private async afterSwitchLocked(target: DocSession): Promise<void> {
+    if (target.stale) {
+      target.stale = false;
+      await this.syncDocument(null);
+      return;
+    }
+    if (this.s.design && target.heavyRevision !== this.s.doc.revision) this.heavyPromise = this.refreshHeavy(this.s.doc.revision);
+    if (this.s.selection.some((id) => !this.s.outlines[id])) this.selectionPromise = this.loadSelectionData();
+  }
+
+  /** A new, empty document in a new tab (made active). Must run inside `run()`. */
+  private async newSessionLocked(): Promise<DocSession> {
+    const engine = await this.root.createDocument!();
+    const session = this.makeSession(engine);
+    this.sessions.push(session);
+    this.watch(session);
+    this.switchToLocked(session);
+    return session;
+  }
+
+  /** Where a file opens: the current tab when it is untouched (or without tabs), else a new tab. */
+  private async openTargetLocked(): Promise<{ session: DocSession; created: boolean }> {
+    if (!this.tabsSupported || this.isUntouched()) return { session: this.current, created: false };
+    return { session: await this.newSessionLocked(), created: true };
+  }
+
+  /** Close a tab that is not the last one. Must run inside `run()`. */
+  private async closeSessionLocked(session: DocSession): Promise<void> {
+    const i = this.sessions.indexOf(session);
+    if (i < 0 || this.sessions.length < 2) return;
+    if (session === this.current) {
+      const next = this.sessions[i + 1] ?? this.sessions[i - 1];
+      this.switchToLocked(next);
+      await this.afterSwitchLocked(next);
+    }
+    this.sessions.splice(this.sessions.indexOf(session), 1);
+    session.unsubscribe?.();
+    session.unsubscribe = null;
+    session.snap = null;
+    void this.root.host.clearRecovery(session.engine.documentId).catch(() => undefined);
+    await session.engine.closeDocument?.().catch(() => undefined);
+    this.syncTabs();
+  }
+
+  async activateTab(id: string): Promise<void> {
+    const target = this.sessions.find((x) => x.id === id);
+    if (!target || target === this.current) return;
+    await this.run(async () => {
+      if (!this.sessions.includes(target)) return;
+      this.switchToLocked(target);
+      await this.afterSwitchLocked(target);
+    });
+  }
+
+  /** Ctrl+Tab / Ctrl+Shift+Tab. */
+  async nextTab(delta: 1 | -1): Promise<void> {
+    const n = this.sessions.length;
+    if (n < 2) return;
+    const i = this.sessions.indexOf(this.current);
+    await this.activateTab(this.sessions[(i + delta + n) % n].id);
+  }
+
+  /** Ctrl+1…8 = that tab, Ctrl+9 = the last one (like browsers). */
+  async activateIndex(index: number): Promise<void> {
+    const n = this.sessions.length;
+    const target = index >= 8 ? this.sessions[n - 1] : this.sessions[index];
+    if (target) await this.activateTab(target.id);
+  }
+
+  /** Drag-to-reorder in the tab bar. */
+  moveTab(id: string, toIndex: number): void {
+    const from = this.sessions.findIndex((x) => x.id === id);
+    if (from < 0) return;
+    const [session] = this.sessions.splice(from, 1);
+    this.sessions.splice(Math.max(0, Math.min(this.sessions.length, toIndex)), 0, session);
+    this.syncTabs();
+  }
+
+  async newTab(): Promise<void> {
+    if (!this.tabsSupported) return this.newDocument();
+    try {
+      await this.run(async () => {
+        await this.newSessionLocked();
+        await this.setupFreshDocument();
+      });
+    } catch (e) {
+      this.toast('error', this.t('errors.engine', { message: errorMessage(e) }));
+      return;
+    }
+    this.zoomToFit(true);
+  }
+
+  /**
+   * Close a tab. Unsaved changes ask Save / Don't save / Cancel (the tab is shown first). The last
+   * tab is never closed: it becomes an empty "Untitled" document. Returns false when cancelled.
+   */
+  async closeTab(id?: string): Promise<boolean> {
+    const session = id ? this.sessions.find((x) => x.id === id) : this.current;
+    if (!session) return false;
+    if (isDirty(this.stateOf(session))) {
+      if (session !== this.current) await this.activateTab(session.id);
+      if (!(await this.guardUnsaved())) return false;
+    }
+    if (this.sessions.length > 1) {
+      await this.run(() => this.closeSessionLocked(session));
+      return true;
+    }
+    await this.run(async () => {
+      this.activeTool?.cancel();
+      this.cancelPreview();
+      await this.engine.newDesign();
+      this.set({ file: { name: null, path: null }, selection: [], aiMessages: [], simulator: { ...this.s.simulator, open: false, playing: false, progress: 0 } });
+      await this.setupFreshDocument();
+    });
+    void this.root.host.clearRecovery(session.engine.documentId).catch(() => undefined);
+    this.zoomToFit(true);
+    return true;
+  }
+
+  async closeOtherTabs(id: string): Promise<void> {
+    for (const session of this.sessions.filter((x) => x.id !== id)) {
+      if (!(await this.closeTab(session.id))) return;
+    }
+    await this.activateTab(id);
+  }
+
+  /** "Duplicate tab": an exact copy of the document (settings, palette, objects) in a new tab, unsaved. */
+  async duplicateTab(id: string): Promise<void> {
+    const src = this.sessions.find((x) => x.id === id);
+    if (!src || !this.tabsSupported) return;
+    const st = this.stateOf(src);
+    const copyName = this.t('tabs.copyName', { name: documentName(st, this.t('app.untitled')) });
+    try {
+      await this.run(async () => {
+        const bytes = await src.engine.saveKas();
+        await this.newSessionLocked();
+        await this.engine.openFile('copy.kas', bytes);
+        const d = await this.engine.design();
+        if (!isGenericName(d.meta.name, this.t('app.untitled'))) {
+          // Rename without an undo step: the copy is reloaded from its own bytes.
+          await this.engine.apply({ type: 'set_meta', meta: { ...d.meta, name: copyName } });
+          await this.engine.openFile('copy.kas', await this.engine.saveKas());
+          this.set({ file: { name: null, path: null } });
+        } else this.set({ file: { name: `${copyName}.kas`, path: null } });
+        await this.syncDocument(null, []);
+        this.set({ savedRevision: -1, view: st.view });
+      });
+    } catch (e) {
+      this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
+    }
+  }
+
+  /** "Copy whole design to new tab": every object and its threads pasted into a new document. */
+  async copyDesignToNewTab(id: string): Promise<void> {
+    const src = this.sessions.find((x) => x.id === id);
+    if (!src || !this.tabsSupported) return;
+    const st = this.stateOf(src);
+    if (!st.design || st.design.objects.length === 0) return;
+    const data = makeClipboard(st.design, st.design.objects, st.bounds, src.id);
+    await this.newTab();
+    await this.pasteData(data, 'inPlace');
+    await this.waitForBounds();
+    this.zoomToFit();
+  }
+
+  /** Files the OS asked us to open: one tab each. */
+  async openFiles(files: { name: string; bytes: Uint8Array; path?: string }[]): Promise<void> {
+    for (const f of files) await this.openPicked(f.name, f.bytes, f.path ?? null);
+  }
+
   // ----- files ---------------------------------------------------------------------------
 
   private filters(kind: 'open' | 'import'): FileFilter[] {
     const t = this.t;
-    const all = kind === 'open' ? ['kas', 'svg', ...MACHINE_EXTS] : ['svg', ...MACHINE_EXTS];
+    const all = kind === 'open' ? ['kas', 'svg', ...MACHINE_EXTS, 'emb'] : ['svg', ...MACHINE_EXTS];
     const f: FileFilter[] = [{ name: t('files.allSupported'), extensions: all }];
     if (kind === 'open') f.push({ name: t('files.kas'), extensions: ['kas'] });
     f.push({ name: t('files.svg'), extensions: ['svg'] }, { name: t('files.machine'), extensions: MACHINE_EXTS });
+    // EMB (D-34): listed so users can pick it; it only shows its preview and how to export.
+    if (kind === 'open') f.push({ name: t('files.emb'), extensions: ['emb'] });
     return f;
   }
 
   async newDocument(): Promise<void> {
+    if (this.tabsSupported) return this.newTab();
     // When the document is clean, queue the new document synchronously, so input that follows
     // (even in the same tick) lands in the new document, never in the old one.
     if (isDirty(this.s) && !(await this.guardUnsaved())) return;
@@ -962,36 +1494,65 @@ export class Controller {
   /** Open a file as the document (also used for drag & drop). */
   async openPicked(name: string, bytes: Uint8Array, path: string | null): Promise<void> {
     const ext = extension(name);
+    if (ext === 'emb') return this.showEmb(name, bytes);
     if (!['kas', 'svg', ...MACHINE_EXTS].includes(ext)) {
       this.toast('error', this.t('errors.unsupported', { name }));
       return;
     }
-    if (!(await this.guardUnsaved())) return;
+    if (this.tabsSupported) {
+      // Already open (same file): show that tab.
+      const open = path ? this.sessions.find((x) => this.stateOf(x).file.path === path) : undefined;
+      if (open) {
+        await this.activateTab(open.id);
+        return;
+      }
+    } else if (!(await this.guardUnsaved())) return;
     if (ext === 'svg') {
       this.openDialog({ kind: 'svgImport', name, text: new TextDecoder().decode(bytes), replace: true });
       return;
     }
     await this.withBusy(this.t('busy.opening'), () =>
       this.run(async () => {
+        let target: { session: DocSession; created: boolean } | null = null;
         try {
+          target = await this.openTargetLocked();
           const isKas = ext === 'kas';
           if (!isKas) {
             // A machine file opens as a new document with the user's default machine.
-            await this.engine.newDesign();
+            if (!target.created) await this.engine.newDesign();
             await this.setupFreshDocument();
           }
           const ids = await this.engine.openFile(name, bytes);
           this.set({ file: { name: isKas ? name : baseName(name), path: isKas ? path : null }, selection: [] });
           await this.syncDocument(null, isKas ? [] : ids);
           this.set({ savedRevision: this.s.doc.revision });
+          this.current.lastAutosaveRevision = this.s.doc.revision;
         } catch (e) {
           this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
+          if (target?.created) await this.closeSessionLocked(target.session);
         }
       }),
     );
     void this.engine.host.clearRecovery().catch(() => undefined);
     await this.waitForBounds();
     this.zoomToFit();
+  }
+
+  /**
+   * EMB files (D-34) are never opened: their design data is encrypted by the vendor. Show the
+   * embedded preview and metadata (when the engine can read them) and explain how to export.
+   */
+  async showEmb(name: string, bytes: Uint8Array): Promise<void> {
+    let info: EmbInfo | null = null;
+    const read = this.engine.readEmb;
+    if (read) {
+      try {
+        info = await this.withBusy(this.t('busy.opening'), () => read.call(this.engine, bytes));
+      } catch {
+        info = null;
+      }
+    }
+    this.openDialog({ kind: 'emb', name, info });
   }
 
   async importFile(): Promise<void> {
@@ -1009,6 +1570,7 @@ export class Controller {
   async importPicked(name: string, bytes: Uint8Array): Promise<void> {
     const ext = extension(name);
     if (ext === 'kas') return this.openPicked(name, bytes, null);
+    if (ext === 'emb') return this.showEmb(name, bytes);
     if (ext === 'svg') {
       this.openDialog({ kind: 'svgImport', name, text: new TextDecoder().decode(bytes), replace: false });
       return;
@@ -1041,9 +1603,11 @@ export class Controller {
     let ok = false;
     await this.withBusy(this.t('busy.importing'), () =>
       this.run(async () => {
+        let target: { session: DocSession; created: boolean } | null = null;
         try {
           if (replace) {
-            await this.engine.newDesign();
+            target = await this.openTargetLocked();
+            if (!target.created) await this.engine.newDesign();
             await this.setupFreshDocument();
             this.set({ file: { name: baseName(name), path: null }, selection: [] });
           }
@@ -1053,6 +1617,7 @@ export class Controller {
           ok = true;
         } catch (e) {
           this.toast('error', this.t('errors.svg', { message: errorMessage(e) }));
+          if (target?.created) await this.closeSessionLocked(target.session);
         }
       }),
     );
@@ -1075,12 +1640,14 @@ export class Controller {
   }
 
   private async saveTo(path: string | undefined): Promise<boolean> {
+    // The tab may change while the save dialog is open: the result goes to this document.
+    const session = this.current;
     try {
       const { bytes, revision } = await this.run(async () => ({
-        bytes: await this.engine.saveKas(),
-        revision: this.s.doc.revision,
+        bytes: await session.engine.saveKas(),
+        revision: this.stateOf(session).doc.revision,
       }));
-      const stem = safeFileStem(documentName(this.s, ''), this.t('app.untitled'));
+      const stem = safeFileStem(documentName(this.stateOf(session), ''), this.t('app.untitled'));
       const saved = await this.engine.host.saveFile({
         title: this.t('menu.saveAs'),
         defaultName: `${stem}.kas`,
@@ -1089,9 +1656,9 @@ export class Controller {
         path,
       });
       if (!saved) return false;
-      this.set({ file: { name: saved.name, path: saved.path ?? null }, savedRevision: revision });
-      this.lastAutosaveRevision = revision;
-      void this.engine.host.clearRecovery().catch(() => undefined);
+      this.patchDoc(session, { file: { name: saved.name, path: saved.path ?? null }, savedRevision: revision });
+      session.lastAutosaveRevision = revision;
+      void this.root.host.clearRecovery(session.engine.documentId).catch(() => undefined);
       this.toast('success', this.t('files.saved', { name: saved.name }));
       return true;
     } catch (e) {
@@ -1175,39 +1742,60 @@ export class Controller {
     }
   }
 
-  async restoreRecovery(info: { name: string; bytes: Uint8Array }): Promise<void> {
+  async restoreRecovery(info: RecoveryItem): Promise<void> {
     this.closeDialog();
+    await this.restoreOne(info, false);
+    await this.waitForBounds();
+    this.zoomToFit();
+  }
+
+  /** Restore every autosave, each in its own tab (the first one into the current tab when it is untouched). */
+  async restoreRecoveries(items: RecoveryItem[]): Promise<void> {
+    this.closeDialog();
+    for (let i = 0; i < items.length; i++) {
+      await this.restoreOne(items[i], i > 0 || !this.isUntouched());
+      await this.waitForBounds();
+      this.zoomToFit();
+    }
+  }
+
+  private async restoreOne(info: RecoveryItem, newTab: boolean): Promise<void> {
     await this.run(async () => {
       try {
+        if (newTab && this.tabsSupported) await this.newSessionLocked();
         const name = info.name.toLowerCase().endsWith('.kas') ? info.name : `${info.name || 'recovered'}.kas`;
         await this.engine.openFile(name, info.bytes);
         this.set({ file: { name: baseName(name), path: null } });
         await this.syncDocument(null, []);
         this.set({ savedRevision: -1 });
+        // The restored copy autosaves under this document's key from now on.
+        if (info.docKey !== undefined) void this.root.host.clearRecovery(info.docKey).catch(() => undefined);
         this.toast('success', this.t('recovery.restored'));
       } catch (e) {
         this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
       }
     });
-    await this.waitForBounds();
-    this.zoomToFit();
   }
 
-  declineRecovery(): void {
+  declineRecovery(items?: RecoveryItem[]): void {
     this.closeDialog();
-    void this.engine.host.clearRecovery().catch(() => undefined);
+    const keys = items?.length ? items.map((i) => i.docKey) : [undefined];
+    for (const key of new Set(keys)) void this.root.host.clearRecovery(key).catch(() => undefined);
   }
 
-  private async autosave(): Promise<void> {
-    const s = this.s;
-    if (!isDirty(s) || s.doc.revision === this.lastAutosaveRevision) return;
-    try {
-      const revision = s.doc.revision;
-      const bytes = await this.run(() => this.engine.saveKas());
-      await this.engine.host.autosave(documentName(s, this.t('app.untitled')), bytes);
-      this.lastAutosaveRevision = revision;
-    } catch {
-      /* autosave is best effort */
+  /** Autosave every unsaved document (each under its own key with tabs). */
+  async autosave(): Promise<void> {
+    for (const session of [...this.sessions]) {
+      const st = this.stateOf(session);
+      if (!isDirty(st) || st.doc.revision === session.lastAutosaveRevision) continue;
+      try {
+        const revision = st.doc.revision;
+        const bytes = await this.run(() => session.engine.saveKas());
+        await this.root.host.autosave(documentName(st, this.t('app.untitled')), bytes, session.engine.documentId);
+        session.lastAutosaveRevision = revision;
+      } catch {
+        /* autosave is best effort */
+      }
     }
   }
 
@@ -1287,6 +1875,8 @@ export class Controller {
     if (!ai || !providerId || !text.trim() || this.s.aiBusy) return;
     if (!(await this.ensureConsent(providerId))) return;
     const revision = this.s.doc.revision;
+    const session = this.current;
+    const append = (m: AppState['aiMessages'][number]) => this.patchDoc(session, { aiMessages: [...this.stateOf(session).aiMessages, m] });
     const userMsg = { id: ++this.aiMsgId, role: 'user' as const, content: text.trim() };
     this.set({ aiMessages: [...this.s.aiMessages, userMsg], aiBusy: true });
     const history: AiChatMessage[] = this.s.aiMessages
@@ -1302,9 +1892,9 @@ export class Controller {
         revision,
         status: turn.proposal ? ('pending' as const) : undefined,
       };
-      this.set({ aiMessages: [...this.s.aiMessages, msg] });
+      append(msg);
     } catch (e) {
-      this.set({ aiMessages: [...this.s.aiMessages, { id: ++this.aiMsgId, role: 'error', content: errorMessage(e) }] });
+      append({ id: ++this.aiMsgId, role: 'error', content: errorMessage(e) });
     } finally {
       this.set({ aiBusy: false });
     }
@@ -1367,6 +1957,27 @@ export class Controller {
     const m = currentMachine(this.s);
     const preferred = (m?.formats ?? []).filter((f): f is Format => FORMATS.some((x) => x.id === f));
     return [...preferred, ...FORMATS.map((f) => f.id).filter((f) => !preferred.includes(f))];
+  }
+}
+
+/** Best-effort write to the system clipboard (no error when the platform refuses). */
+async function writeSystemText(text: string): Promise<void> {
+  try {
+    const cb = (globalThis.navigator as Navigator | undefined)?.clipboard as Clipboard | undefined;
+    if (cb && typeof cb.writeText === 'function') await cb.writeText(text);
+  } catch {
+    /* not allowed here: the app clipboard still works */
+  }
+}
+
+/** Best-effort read of the system clipboard text (null when unavailable or not allowed in time). */
+async function readSystemText(): Promise<string | null> {
+  try {
+    const cb = (globalThis.navigator as Navigator | undefined)?.clipboard as Clipboard | undefined;
+    if (!cb || typeof cb.readText !== 'function') return null;
+    return await Promise.race([cb.readText(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
+  } catch {
+    return null;
   }
 }
 

@@ -1,13 +1,14 @@
 // Image → embroidery (desktop): pick an image, choose size / colors / detail, auto-digitize,
 // then the new objects are selected for tweaking.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ImagePlus, LoaderCircle, Wand2 } from 'lucide-react';
 import type { ImageInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
 import { Modal } from '../common/Modal';
+import { useObjectUrl } from '../common/useObjectUrl';
 import { Disclosure, FieldRow, NumberField, Select, SwitchRow } from '../common/controls';
 import { currentHoop } from '../../store/store';
 import { errorMessage } from '../../lib/format';
@@ -20,7 +21,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const machines = useApp((s) => s.machines);
   const fabrics = useApp((s) => s.fabrics);
   const settings = useApp((s) => s.design?.settings);
-  const [image, setImage] = useState<{ name: string; bytes: Uint8Array } | null>(() => {
+  const [image, setImage] = useState<{ name: string; bytes: Uint8Array; fromEmb?: boolean } | null>(() => {
     const p = c.pendingImage;
     c.pendingImage = null;
     return p;
@@ -55,15 +56,11 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   }, [image, c]);
   const heightMm = info && info.content_width_px > 0 ? (width * info.content_height_px) / info.content_width_px : null;
 
-  const url = useMemo(() => {
-    if (!image || typeof URL.createObjectURL !== 'function') return null;
-    const ext = image.name.split('.').pop()?.toLowerCase();
-    const type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : 'image/png';
-    return URL.createObjectURL(new Blob([image.bytes as BlobPart], { type }));
-  }, [image]);
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  const ext = image?.name.split('.').pop()?.toLowerCase();
+  const url = useObjectUrl(
+    image?.bytes,
+    ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : 'image/png',
+  );
 
   const pick = async () => {
     setError(null);
@@ -127,6 +124,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
               </button>
             </div>
           )}
+          {image?.fromEmb && <p className="k-note k-digitize-emb-note">{t('digitize.embNote')}</p>}
           {info && (
             <div className="k-digitize-info">
               {heightMm !== null && <div>{t('digitize.size', { w: width, h: Math.round(heightMm) })}</div>}

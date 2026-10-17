@@ -294,6 +294,11 @@ export function CanvasView() {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const ext = extension(file.name);
     if (IMAGE_EXTS.includes(ext)) {
+      // Tracing image or image → embroidery (D-36)
+      if (controller.backdropSupported) {
+        controller.openDialog({ kind: 'imageDrop', name: file.name, bytes });
+        return;
+      }
       if (controller.engine.features.autoDigitize) {
         controller.pendingImage = { name: file.name, bytes };
         controller.openDialog({ kind: 'autoDigitize' });
@@ -335,7 +340,7 @@ export function CanvasView() {
         <canvas ref={canvasRef} className="k-canvas-stitches" />
         <CanvasOverlay />
         {showRulers && <Rulers />}
-        <ToolOptionsBar hint={t(tool.hint())} />
+        <ToolOptionsBar tool={tool} />
         <EmptyState />
         {dropActive && <div className="k-drop-hint">{t('canvas.dropHint')}</div>}
       </div>

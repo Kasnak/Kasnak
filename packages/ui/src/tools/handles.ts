@@ -4,6 +4,7 @@ import type { Affine, KObject, Point, Rect } from '@kasnak/engine-api';
 import { applyAffine, rectCenter, transformRect, unionRects } from '../lib/geometry';
 import { angleKind, objectAngle } from '../lib/objects';
 import type { AppState } from '../store/store';
+import { backdropCorners, backdropRotateKnob } from '../lib/backdrop';
 
 export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate';
 
@@ -56,7 +57,9 @@ export function oppositeHandle(id: HandleId): HandleId {
   return map[id];
 }
 
-export function handleCursor(id: HandleId): string {
+export function handleCursor(id: HandleId, mode: 'scale' | 'skew' = 'scale'): string {
+  if (mode === 'skew' && (id === 'n' || id === 's')) return 'ew-resize';
+  if (mode === 'skew' && (id === 'e' || id === 'w')) return 'ns-resize';
   switch (id) {
     case 'nw':
     case 'se':
@@ -112,6 +115,16 @@ export function stateAngleHandle(s: AppState, toScreen: (p: Point) => Point) {
 }
 
 /** The single selected object if it has a pinned entry or exit point. */
+/** Screen positions of an unlocked tracing image's corner handles and rotate knob (D-36). */
+export function backdropHandles(s: Pick<AppState, 'design' | 'backdropDrag' | 'tool' | 'view'>, toScreen: (p: Point) => Point) {
+  const b = s.backdropDrag ?? s.design?.backdrop ?? null;
+  if (!b || !b.visible || b.locked || s.tool !== 'select') return null;
+  const corners = backdropCorners(b).map(toScreen);
+  const topMid = toScreen(backdropRotateKnob(b, 0));
+  const knob = toScreen(backdropRotateKnob(b, ROTATE_OFFSET_PX / s.view.zoom));
+  return { backdrop: b, corners, topMid, knob };
+}
+
 export function pinnedObject(s: Pick<AppState, 'selection' | 'design'>): KObject | null {
   if (s.selection.length !== 1 || !s.design) return null;
   const o = s.design.objects.find((x) => x.id === s.selection[0]);

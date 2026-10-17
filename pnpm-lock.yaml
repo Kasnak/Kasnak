@@ -142,6 +142,9 @@ importers:
       '@kasnak/engine-api':
         specifier: workspace:*
         version: link:../engine-api
+      '@kasnak/garments':
+        specifier: workspace:*
+        version: link:../garments
       '@kasnak/renderer':
         specifier: workspace:*
         version: link:../renderer

@@ -1,6 +1,7 @@
 // Select / move / scale / rotate tool, plus the on-canvas fill-angle handle and marquee.
 
-import type { Affine, ObjectId, Point } from '@kasnak/engine-api';
+import type { Affine, Backdrop, ObjectId, Point } from '@kasnak/engine-api';
+import { backdropContains, moveBackdrop, resizeBackdrop, rotateBackdrop } from '../lib/backdrop';
 import {
   clamp,
   dist,
@@ -15,6 +16,7 @@ import {
 import { normalizeStitchAngle, objectAngle, withAngle, withWorldTransform } from '../lib/objects';
 import { worldToScreen } from '../lib/view';
 import {
+  backdropHandles,
   pinnedObject,
   stateAngleHandle,
   angleObject,
@@ -44,8 +46,10 @@ type Mode =
   | { kind: 'marquee'; start: Point; add: boolean }
   | { kind: 'scale'; handle: HandleId; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
   | { kind: 'rotate'; center: Point; startAngle: number; ids: ObjectId[]; m: Affine }
+  | { kind: 'skew'; axis: 'x' | 'y'; start: Point; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
   | { kind: 'angle'; id: ObjectId; angle: number; moved: boolean }
-  | { kind: 'pin'; id: ObjectId; which: 'entry' | 'exit'; p: Point };
+  | { kind: 'pin'; id: ObjectId; which: 'entry' | 'exit'; p: Point }
+  | { kind: 'backdrop'; op: 'move' | 'resize' | 'rotate'; start: Point; orig: Backdrop; corner: number; startAngle: number; cur: Backdrop; moved: boolean };
 
 export function createSelectTool(ctx: ToolContext): Tool {
   let mode: Mode = { kind: 'idle' };
@@ -93,6 +97,26 @@ export function createSelectTool(ctx: ToolContext): Tool {
     return null;
   };
 
+  // ----- tracing image (D-36): unlocked → corners resize, knob rotates, empty drags inside move it
+  const editableBackdrop = (): Backdrop | null => {
+    const b = ctx.state().design?.backdrop;
+    return b && b.visible && !b.locked ? b : null;
+  };
+  const backdropHandleAt = (screen: Point): { op: 'resize' | 'rotate'; corner: number } | null => {
+    const h = backdropHandles(ctx.state(), ctx.toScreen);
+    if (!h) return null;
+    if (dist(h.knob, screen) <= HANDLE_HIT_PX + 2) return { op: 'rotate', corner: 0 };
+    const i = h.corners.findIndex((c) => dist(c, screen) <= HANDLE_HIT_PX);
+    return i >= 0 ? { op: 'resize', corner: i } : null;
+  };
+  const startBackdrop = (op: 'move' | 'resize' | 'rotate', at: Point, corner = 0) => {
+    const b = editableBackdrop();
+    if (!b) return false;
+    const startAngle = (Math.atan2(at.y - b.center.y, at.x - b.center.x) * 180) / Math.PI;
+    mode = { kind: 'backdrop', op, start: at, orig: b, corner, startAngle, cur: b, moved: false };
+    return true;
+  };
+
   const preview = (ids: ObjectId[], m: Affine) => {
     ctx.store.setState({ dragTransform: m });
     ctx.controller.previewBuild((d) => ctx.controller.buildUpdate(d, ids, (o) => withWorldTransform(o, m), ''));
@@ -116,7 +140,10 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
       mode = { kind: 'move', start: p.start.world, ids: movable(), m: translation(0, 0) };
     } else {
-      mode = { kind: 'marquee', start: p.start.world, add: p.start.shift };
+      const b = editableBackdrop();
+      if (!(b && backdropContains(b, p.start.world) && startBackdrop('move', p.start.world))) {
+        mode = { kind: 'marquee', start: p.start.world, add: p.start.shift };
+      }
     }
     dragTo(p.last);
   };
@@ -161,12 +188,44 @@ export function createSelectTool(ctx: ToolContext): Tool {
         preview(mode.ids, mode.m);
         break;
       }
+      case 'skew': {
+        const piv = e.alt ? mode.center : mode.anchor;
+        if (mode.axis === 'x') {
+          const span = mode.origin.y - piv.y;
+          const k = Math.abs(span) > 1e-6 ? (e.world.x - mode.start.x) / span : 0;
+          mode.m = [1, 0, k, 1, -k * piv.y, 0];
+        } else {
+          const span = mode.origin.x - piv.x;
+          const k = Math.abs(span) > 1e-6 ? (e.world.y - mode.start.y) / span : 0;
+          mode.m = [1, k, 0, 1, 0, -k * piv.x];
+        }
+        preview(mode.ids, mode.m);
+        break;
+      }
       case 'rotate': {
         const a = (Math.atan2(e.world.y - mode.center.y, e.world.x - mode.center.x) * 180) / Math.PI;
         let delta = normalizeDeg(a - mode.startAngle);
         if (e.shift) delta = snapAngle(delta, 15);
         mode.m = rotation(delta, mode.center);
         preview(mode.ids, mode.m);
+        break;
+      }
+      case 'backdrop': {
+        const o = mode.orig;
+        let next: Backdrop;
+        if (mode.op === 'move') {
+          let dx = e.world.x - mode.start.x;
+          let dy = e.world.y - mode.start.y;
+          if (e.shift) {
+            if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+            else dx = 0;
+          }
+          next = moveBackdrop(o, dx, dy);
+        } else if (mode.op === 'resize') next = resizeBackdrop(o, mode.corner, e.world, e.shift);
+        else next = rotateBackdrop(o, mode.startAngle, o.rotation_deg, e.world, e.shift);
+        mode.cur = next;
+        mode.moved = true;
+        ctx.store.setState({ backdropDrag: next });
         break;
       }
       case 'pin':
@@ -246,6 +305,14 @@ export function createSelectTool(ctx: ToolContext): Tool {
         if (h === 'rotate') {
           const a = (Math.atan2(e.world.y - center.y, e.world.x - center.x) * 180) / Math.PI;
           mode = { kind: 'rotate', center, startAngle: a, ids: movable(), m: translation(0, 0) };
+        } else if (s.handleMode === 'skew' && (h === 'n' || h === 's' || h === 'e' || h === 'w')) {
+          // Skew: dragging the top/bottom edge slants horizontally, left/right vertically,
+          // around the opposite edge (Alt: around the centre).
+          const b = sb.box;
+          const axis = h === 'n' || h === 's' ? 'x' : 'y';
+          const origin = { x: h === 'w' ? b.min.x : b.max.x, y: h === 'n' ? b.min.y : b.max.y };
+          const anchor = { x: h === 'w' ? b.max.x : b.min.x, y: h === 'n' ? b.max.y : b.min.y };
+          mode = { kind: 'skew', axis, start: e.world, anchor, origin, center, ids: movable(), m: translation(0, 0) };
         } else {
           const toWorld = (id: HandleId) => {
             const p = pts.find((x) => x.id === id)!.p;
@@ -264,6 +331,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
         }
         return;
       }
+      const bh = backdropHandleAt(e.screen);
+      if (bh && startBackdrop(bh.op, e.world, bh.corner)) return;
       const inside = !!sb && !e.shift && rectContainsPoint(sb.box, e.world, ctx.px(2)) && movable().length > 0;
       const pending: Extract<Mode, { kind: 'pending' }> = { kind: 'pending', start: e, inside, hit: undefined, last: e, dragging: false };
       mode = pending;
@@ -279,7 +348,20 @@ export function createSelectTool(ctx: ToolContext): Tool {
     move(e) {
       if (mode.kind === 'idle') {
         const h = handleAt(e.screen);
-        cursor = angleKnobAt(e.screen) || pinAt(e.screen) ? 'grab' : h ? handleCursor(h) : 'default';
+        const bh = h ? null : backdropHandleAt(e.screen);
+        const b = editableBackdrop();
+        cursor =
+          angleKnobAt(e.screen) || pinAt(e.screen) || bh?.op === 'rotate'
+            ? 'grab'
+            : h
+              ? handleCursor(h, ctx.state().handleMode)
+              : bh
+                ? bh.corner % 2 === 0
+                  ? 'nwse-resize'
+                  : 'nesw-resize'
+                : b && !ctx.state().hover && backdropContains(b, e.world)
+                  ? 'move'
+                  : 'default';
         queueHover(e.world);
         return;
       }
@@ -315,13 +397,14 @@ export function createSelectTool(ctx: ToolContext): Tool {
         }
         case 'move':
         case 'scale':
+        case 'skew':
         case 'rotate': {
           const moved = m.m.some((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]) > 1e-9);
           if (!moved || m.ids.length === 0) {
             ctx.controller.cancelPreview();
             break;
           }
-          const label = ctx.t(m.kind === 'move' ? 'cmd.move' : m.kind === 'scale' ? 'cmd.scale' : 'cmd.rotate');
+          const label = cmdLabel(m.kind === 'move' ? 'cmd.move' : m.kind === 'scale' ? 'cmd.scale' : m.kind === 'skew' ? 'cmd.skew' : 'cmd.rotate');
           void commitTransform(m.ids, m.m, label);
           break;
         }
@@ -336,6 +419,15 @@ export function createSelectTool(ctx: ToolContext): Tool {
               const hits = ids.filter((id) => !locked.has(id));
               ctx.controller.select(m.add ? [...ctx.state().selection, ...hits] : hits);
             });
+          break;
+        }
+        case 'backdrop': {
+          if (!m.moved) {
+            ctx.store.setState({ backdropDrag: null });
+            break;
+          }
+          const next = m.cur;
+          void ctx.controller.setBackdrop(next, cmdLabel('cmd.backdropAdjust')).then(() => ctx.store.setState({ backdropDrag: null }));
           break;
         }
         case 'pin': {
@@ -371,7 +463,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
           if (!o) return;
           ctx.controller.select([hit]);
           if (o.shape.type === 'text') ctx.store.setState({ focusField: 'text' });
-          else if (o.shape.type === 'path' && !o.locked) ctx.controller.setTool('nodes');
+          else if ((o.shape.type === 'path' || o.shape.type === 'column') && !o.locked) ctx.controller.setTool('nodes');
         });
     },
     key(e) {
@@ -392,11 +484,11 @@ export function createSelectTool(ctx: ToolContext): Tool {
       return false;
     },
     cancel() {
-      if (mode.kind === 'move' || mode.kind === 'scale' || mode.kind === 'rotate' || mode.kind === 'angle') {
+      if (mode.kind === 'move' || mode.kind === 'scale' || mode.kind === 'skew' || mode.kind === 'rotate' || mode.kind === 'angle') {
         ctx.controller.cancelPreview();
       }
       mode = { kind: 'idle' };
-      ctx.store.setState({ toolPreview: null, dragTransform: null, dragAngle: null, dragPin: null });
+      ctx.store.setState({ toolPreview: null, dragTransform: null, dragAngle: null, dragPin: null, backdropDrag: null });
     },
   };
   return tool;

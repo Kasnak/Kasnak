@@ -122,12 +122,55 @@ equality) or `useAppShallow(selector)`. **Selectors must return stable reference
 | catalogs | `machines`, `fabrics`, `charts`, `fonts` |
 | selection | `selection`, `hover`, `outlines`, `overlayBuffer` |
 | view | `view`, `viewport`, `renderMode`, `showJumps`, `showGrid`, `showRulers`, `simulator` |
-| tool | `tool`, `polygonSides`, `starPoints`, `toolPreview`, `dragTransform`, `dragAngle`, `dragPin`, `activeThread`, `clipboard` |
+| tool | `tool`, `polygonSides`, `starPoints`, `toolPreview`, `dragTransform`, `dragAngle`, `dragPin`, `handleMode` (scale/skew), `activeThread`, `clipboard` (`ClipboardData`, shared by all tabs) |
+| tabs | `tabs` (`TabInfo`: id, title, path, dirty), `activeTab` |
+| tracing image | `backdropImage` (blob URL + pixel size of `design.backdrop.asset`), `backdropDrag` (live placement while dragging / scrubbing opacity), `regionTolerance` |
 | ui | `language`, `theme`, `aiOpen`, `aiProvider*`, `aiMessages`, `sequenceOpen`, `dialog`, `toasts`, `busy`, `focusField` |
 
 `isDirty = doc.revision !== savedRevision`. Settings persisted with `host.saveSetting`
 (`ui.language`, `ui.theme`, `ui.showGrid`, `ui.showRulers`, `ui.showJumps`, `ui.renderMode`,
 `ui.sequenceOpen`, `ui.firstRunDone`, `ui.defaultMachine`, `ai.provider`).
+
+### Tabs (D-39)
+
+One controller and one store serve every open document. Each tab is a `DocSession` in the
+controller: its own `EngineApi` (`root.createDocument()`; the first tab is the engine passed to
+`<KasnakApp/>`), autosave revision, heavy-data revision and a `snap` of its document slices
+while inactive. `DOC_KEYS` lists those slices — design, doc state, stats, warnings, bounds,
+pattern, savedRevision, file, selection, outlines, highlight buffer, view, simulator, active
+thread, AI chat. Switching (inside the command queue) cancels the tool gesture and live preview,
+stores the outgoing slices, puts the target's back (instant, nothing re-fetched), calls
+`engine.activate()` (MCP and the AI act on that document) and only re-reads the document when it
+changed while in the background (`onDocumentChanged` → `stale`) or its heavy data was still
+loading. Late answers for another tab are dropped (generation counters + session check).
+`controller.engine` is the active tab's engine; `controller.root` holds host / AI / MCP / features.
+
+- **New / Ctrl+N / Ctrl+T** → new tab with the user's defaults. **Open** reuses the current tab only
+  when it is an untouched empty "Untitled", else opens a new tab; a file whose path is already open
+  just shows its tab. **Import** adds to the current tab. `host.onOpenFiles` → one tab per file.
+- **Close** (×, middle click, Ctrl+W, context menu): unsaved → the tab is shown and Save / Don't save
+  / Cancel asked (`unsaved.descriptionNamed`). The last tab is never closed — it becomes an empty
+  Untitled. `closeDocument()` frees the engine; its autosave is cleared. The window close guard
+  (`beforeunload`, also the desktop close probe) checks all tabs (`anyDirty`).
+- Tab bar (`TabBar.tsx`): name, unsaved dot, ×, path tooltip, "+", drag to reorder (live), arrow
+  keys move between tabs, Delete closes; when the tabs don't fit the strip scrolls (wheel) and a
+  ⌄ menu lists all. Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+1…8 select, Ctrl+9 = last. Context menu:
+  Close, Close other tabs, Duplicate tab (exact `.kas` copy named "X copy", unsaved, no undo
+  history), Copy whole design to new tab (all objects + threads pasted into a fresh document).
+- **Autosave / recovery** per tab: `host.autosave(name, kas, documentId)`; on start
+  `host.takeRecoveries()` (else the legacy `takeRecovery`) offers to restore every autosave, each
+  in its own tab ("Restore all"); restored / declined keys are cleared.
+- **Clipboard:** copy stores the objects plus only the threads they use (`object.thread` indexes
+  `threads`), their bounds, the source tab and machine (`lib/clipboard.ts`). Paste merges the threads
+  into the target palette (identical colour + name + brand + code reused, others appended) and adds
+  the objects with remapped indices — one undo step "Paste". **Ctrl+V** places next to the copy (+2 mm
+  per paste) in the same tab, and **centred in the view** in another tab or window; **Ctrl+Shift+V**
+  pastes in place. The text form `kasnak-objects/v1:{json}` goes to the system clipboard: keyboard
+  copy/cut writes it in the browser's `copy`/`cut` event, keyboard paste reads the `paste` event
+  (no permission prompt; if no event follows within 60 ms the app clipboard is pasted); the menu
+  items use `navigator.clipboard` best-effort. Objects from another window (different stamp) win.
+- Without `createDocument` (older adapters) there is no tab bar and New/Open replace the document
+  after the unsaved-changes guard, as before.
 
 ## 4. Tool system
 
@@ -152,16 +195,23 @@ re-activated.
 
 | Tool | Key | Notes |
 |---|---|---|
-| Select | V | click = `hitTest`; Shift toggles; drag inside the selection box or on an object = move; empty drag = marquee (`objectsInRect`); 8 scale handles (corners keep proportions, Shift frees; Alt from centre) + rotate handle (Shift = 15°); stitch-angle knob for fill, satin and text (dragging an Automatic satin/text handle makes the angle Fixed; one undo step, live preview); pinned entry/exit markers; arrows nudge 0.5 mm (Shift 5 mm) |
+| Select | V | click = `hitTest`; Shift toggles; drag inside the selection box or on an object = move; empty drag = marquee (`objectsInRect`); 8 scale handles (corners keep proportions, Shift frees; Alt from centre) + rotate handle (Shift = 15°); **Resize / Skew** toggle in the tool options bar: in Skew mode the side handles become diamonds — top/bottom slant horizontally, left/right vertically, around the opposite edge (Alt: centre), one undo step "Skew"; stitch-angle knob for fill, satin and text (dragging an Automatic satin/text handle makes the angle Fixed; one undo step, live preview); pinned entry/exit markers; arrows nudge 0.5 mm (Shift 5 mm) |
 | Edit nodes | N | drag nodes/handles (smooth/symmetric mirror, Alt breaks), click a segment to add a node, Delete removes, C toggles corner/smooth; double-click a path with Select also enters it |
 | Rectangle / Ellipse / Polygon / Star | R / E / – / – | drag (Shift = square, Alt = centre); click = 30 mm shape; sides/points in the tool bar |
 | Line | L | click points, Enter/double-click finishes (run), click the first point closes (fill) |
 | Pen | P | click = corner, drag = smooth handles, click the first node closes |
 | Freehand | F | RDP simplify + Catmull-Rom smoothing; ending near the start closes |
 | Satin line | S | open centre line with `SatinParams.width`; closing on the first point makes a closed path with `centre_line: true` (a border loop of `width`) |
+| Satin column | C | two rails: clicks alternate first side / other side (hint says which), drag = curve handles, Backspace removes the last point, Enter / double-click finishes. → `Shape::Column { rail_a, rail_b, rungs }` with satin; every left/right pair is also a rung (stitch direction). Live preview of rails (two colours), rungs and the resulting stitches (`controller.preview`). Node editing edits both rails; rungs follow their nodes |
+| Fill with holes | O | with a closed fill/satin/contour/appliqué selected: each closed path drawn becomes an extra subpath (hole, even-odd) of that object — mapped through the inverse object transform, one undo step "Add hole"; a hole outside the shape is refused with a toast. With nothing suitable selected the first closed path becomes a new fill (the outline, selected) and the following ones its holes. **Add hole** (Edit menu, context menu, object panel) selects this tool for the selected object |
+| Manual stitches | U | click each needle point; Shift = 45° steps; the overlay shows every stitch with its length, red when longer than the machine's `max_stitch`, amber when shorter than `min_stitch`; Backspace / Enter / double-click → `Shape::Points` + `StitchKind::Manual` |
+| Appliqué | A | draw a closed shape (click/drag/close like the pen) → appliqué object with defaults; with a closed shape selected the options bar offers "Make the selected shape an appliqué". The sewing-order card shows it as one object with three stage pips (placement · tack-down · cover) and a tooltip about the machine stops. Advanced-stitches feature only |
 | Text | T | click places a text object (default text) and focuses the text field |
 | Hand | H | pan |
 | Measure | M | distance and angle |
+
+The tool bar is grouped (`role="group"`, `toolGroups.*`): select & edit (select, nodes, hand, measure) · shapes · lines & satin (line, pen, freehand, satin line, satin column) · fills (holes, image → embroidery) · lettering · special (manual, appliqué). Tooltips show the tool name and shortcut. Under 820 px / 640 px window height the buttons shrink and the bar scrolls instead of clipping.
+The digitizing tools live in `tools/digitizeTools.ts` (`NodePlacer` = pen-style click/drag node placement, `columnFromClicks`, `manualSegments`, `holeTarget`).
 
 **Add a tool:** add the id to `ToolId` (store.ts), write `createXTool(ctx)` in `tools/`, register
 it in `tools/index.ts` (`createTool`, `TOOL_KEYS`), add an icon in `app/actions.ts`
@@ -177,8 +227,9 @@ normalised by `eventCombo` (`mod+shift+z`, `delete`, `+`). While typing in a fie
 shortcuts and Ctrl+K work. The active tool sees keys first (Enter/Backspace/arrows).
 
 Shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, Ctrl+N/O/I/S/Shift+S/E/Shift+E, Del/Backspace,
-Ctrl+D/C/X/V/A, Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
-(fit) / 1 (100 %), Shift+2 (selection), Ctrl+' grid, Ctrl+Shift+J jumps, Ctrl+Shift+R simulator,
+Ctrl+D/C/X/V/A, Ctrl+Shift+V (paste in place), Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab /
+Ctrl+1…9 (tabs), Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
+(fit) / 1 (100 %), C O U A (column, holes, manual, appliqué), Shift+2 (selection), Ctrl+' grid, Ctrl+Shift+J jumps, Ctrl+Shift+R simulator,
 Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
 
 ## 6. Panels and dialogs
@@ -198,6 +249,9 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
   Satin on a closed path shows "Border along the outline" (`centre_line: true`, `width` applies) /
   "Fill the shape" (auto columns); `width` is shown only for centre lines (`isCentreLine`).
   Several → `MultiPanel` (common thread/stitch type as one batch, transform of the group).
+  **Skew** (position-and-size section, −60…60°): one object → its absolute horizontal skew in its
+  own frame (`decomposeAffine` → rotation · skew · scale, recomposed about the box centre); several
+  → a world skew about the selection centre. Live preview while scrubbing, one undo step.
   **Add satin border** (panel button, Edit menu, context menu) copies a closed shape as a satin
   `centre_line` border, inserted right after it in the next palette colour that stands out from
   the shape and the fabric (CIEDE2000), one undo step, selected
@@ -215,7 +269,7 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
   optional `analyzeImage`: suggested colour count prefilled — 0 = automatic up to 12, max 32 —,
   main colours, design proportions, and the detected background colour shown next to "Remove
   background" because removal is colour-based and also drops same-coloured details), SVG import options, settings, unsaved-changes guard,
-  crash recovery, first launch (language, machine / "I don't know", three templates),
+  crash recovery, first launch (language, machine / "I don't know", three templates), EMB,
   command palette, shortcuts, AI providers, AI consent. **Add a dialog:** add a variant to
   `DialogState`, a component, a `case` in `DialogHost`, open it with `controller.openDialog`.
 
@@ -230,13 +284,71 @@ the title and the default Save/Export names come from the opened file.
 Open (`.kas` replaces the document; SVG asks for width/centre; machine files open as a new
 document named after the file, with the default machine). On start, `host.startupFile()` (when the
 host provides it) is opened through the same path, keeping the file name and path for Save, Import (adds SVG/machine files), drag & drop on the canvas
-(images go to image → embroidery). Save writes to the known path on desktop, otherwise Save As
-(`saveKas` → `host.saveFile`). New/Open ask to save unsaved work; `beforeunload` guards the
-window. Autosave every 60 s when dirty (`host.autosave`); on start `host.takeRecovery()` offers
-to restore. Clean save / new / open → `host.clearRecovery()`. The window title is
-`• name — Kasnak`.
+(images go to image → embroidery).
+**EMB (D-34)** is listed in the Open filters ("EMB (preview only)") but is never passed to
+`openFile` — open, import and drop all route `.emb` to `controller.showEmb`: if the engine has
+`readEmb`, the dialog shows the embedded preview JPEG, title/author/subject/comments, the
+explanation (vendor-encrypted; export VP3/DST/PES from the original software) and — with
+`features.autoDigitize` and a preview — "Digitize this preview", which opens image → embroidery
+with the JPEG and a note that the preview is small (~256 px). Without `readEmb` (web) only the
+explanation is shown. The current document is never touched. Save writes to the known path on desktop, otherwise Save As
+(`saveKas` → `host.saveFile`). With tabs, New/Open use a new tab (see §3 Tabs); without, they
+ask to save unsaved work first. `beforeunload` guards the window (all tabs). Autosave every 60 s for
+each unsaved tab (`host.autosave`, keyed by `documentId`); on start `host.takeRecoveries()` /
+`host.takeRecovery()` offer to restore. Clean save / close → `host.clearRecovery(docKey)`. The window
+title is `• name — Kasnak` of the active tab.
 
-## 7b. AI apps (MCP, D-32)
+## 7a. Tracing image (D-36)
+
+`design.backdrop` places one image under the design (asset name, centre, size, rotation, opacity,
+visible, locked); every change is a `set_backdrop` command (one undo step). Offered when the
+engine has `putAsset` / `getAsset` (`controller.backdropSupported`).
+
+- **Add:** File → "Add tracing image…", the Design panel's Tracing image section, or drop an image on
+  the canvas → "Use as tracing image" / "Image to embroidery" (desktop). The bytes go to `putAsset`
+  (saved inside the .kas); real proportions from the file header (`lib/image.ts`), fitted inside the
+  hoop, centred, 50 % opacity, **locked**.
+- **Drawing order:** fabric → tracing image → grid → stitches → overlay (`CanvasBackground`). The image
+  URL comes from `getAsset` (blob URL cached per asset, follows the active tab). The empty-state card
+  hides while an image is visible.
+- **Panel:** thumbnail, size, opacity (live preview via `backdropDrag`, one commit), show/hide, lock,
+  Fit to hoop, Replace…, Remove, and (desktop) Digitize region.
+- **Unlocked** (select tool): dashed frame with corner handles (resize around the opposite corner,
+  proportional; Shift = free) and a round knob (rotate; Shift = 15°); an empty-area drag inside the
+  image moves it (Shift = axis). Objects above it are still clicked and moved normally; the marquee is
+  not available inside an unlocked image. One undo step per drag ("Move tracing image").
+- **Digitize region** (`region` tool; desktop: `features.autoDigitize` + `digitizeBackdropRegion`):
+  crosshair; a click inside the image digitizes the colour area under it (`tolerance` = ΔE76, slider
+  2–60, default 12, in the tool options bar); the new objects are selected; one undo step. The tool
+  button appears in the Fills group while the design has a tracing image.
+- All drawing tools work on top of the image for manual tracing.
+
+## 7b. Product preview (D-37)
+
+View → "Preview on product" (also a top-bar button, enabled when the design has objects) opens a
+large dialog (`components/preview/ProductPreview.tsx`) built on `@kasnak/garments`:
+
+- **On a product:** item (grouped by category; product name = view name without "(front)"), view
+  (front / back when the product has both), fabric colour (the item's default colours, the 18
+  generic fabric colours, or a custom colour), placement presets with their maximum size (the
+  first placement the design fits is preselected; sizes the design exceeds are shown in red), and a
+  status line: "Fits: …" or "Too large for this placement … At N % it would fit"
+  (`placementTransform().fits / fitScale`). Drag the design or use the arrow keys (Shift = 10 mm)
+  to fine-tune its position; "Back to the placement centre" resets it.
+- **Drawing** (2D canvas, re-drawn on every change): the garment SVG (`svg(colour)`, blob URL image)
+  fitted into the stage → the stitch layer: the design rendered by `@kasnak/renderer` into an
+  offscreen canvas at the on-screen resolution (realistic when `features.realisticRender`, cached per
+  pattern / scale, capped at 4096 px), drawn with `fit × placement matrix (+ drag offset)` at true
+  size, then `shadingMask(colour)` composited `source-atop` at 85 % so folds show on the stitches
+  only → the placement outline (green / red, screen only).
+- **On my photo:** choose a photo; "Set scale": draw a line over something of known length and enter
+  it (mm) → photo px per mm (until then the photo is assumed ~40 cm wide); "Move design": drag to
+  position; rotation field.
+- **Export mock-up PNG:** the same scene without the outline into an offscreen canvas — the item at
+  up to 4 px/mm (≤ 4000 px, white background) or the photo at its own resolution (≤ 4000 px) —
+  saved with `host.saveFile` as `<design>-<item>.png`.
+
+## 7c. AI apps (MCP, D-32)
 
 When `engine.mcp` exists, Settings has an **AI apps (MCP)** section (`McpSection`): an
 off-by-default switch with a plain explanation; on the desktop the local endpoint, the bearer
@@ -299,7 +411,8 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - `pnpm --filter @kasnak/ui exec vite dev --port 5182` — the editor on the mock engine. Query
   flags: `?demo` (sample patch), `?web` (web lite features/limits), `?fresh` (first launch),
   `?recovery` (crash prompt), `?latency=50` (slow engine). `window.kasnakEngine.mock` exposes
-  test hooks (`nextOpenFile`, `saved`, `getDesign()`…).
+  test hooks (`nextOpenFile`, `saved`, `getDesign()`, `documents()` / `active()` / `openFiles()` for tabs,
+  `clearedRecoveries`…). Options: `tabs: false` (single-document adapter), `recoveries`, `emb`, `embInfo`.
 - The mock engine (`testing/mockEngine.ts`) implements the full contract with simplified stitch
   generation (run, satin zig-zag, scan-line fill, rings, a tiny stroke font for text) — it is
   for UI work only, not a stitch reference.
@@ -310,5 +423,9 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
   hole, sewn as one satin column), which works on every engine build; switching them to
   `centre_line` borders (editable width) is an option once that engine feature has shipped.
 - No UI scaling setting yet (PLAN §9.3); no rulers-to-guides, snapping, boolean ops, groups.
-- Node editing covers single path objects (not text, columns or imported stitches).
+- Node editing covers path objects and satin columns (both rails); not text or imported stitches.
+- Tab shortcuts Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+1…9 are reserved by browsers: in the web edition use
+  the tab bar (+, ×, click, context menu); they work in the desktop app.
+- Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
+  item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF / thread shopping list (desktop) are not exposed yet.

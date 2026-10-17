@@ -179,8 +179,8 @@ describe('controller', () => {
     c.dispose();
   });
 
-  it('asks before replacing unsaved work', async () => {
-    const { store, c } = await setup();
+  it('without tabs (no createDocument), New asks before replacing unsaved work', async () => {
+    const { store, c } = await setup({ tabs: false });
     await c.addObjects([square()], 'Add');
     const p = c.newDocument();
     await new Promise((r) => setTimeout(r, 0));

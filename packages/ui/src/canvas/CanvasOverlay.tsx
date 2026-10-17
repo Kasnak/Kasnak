@@ -10,7 +10,9 @@ import { formatNum } from '../lib/format';
 import { worldToScreen } from '../lib/view';
 import { decodeBuffer, positionAt } from '../lib/stitchBuffer';
 import { currentHoop } from '../store/store';
-import { angleHandle, angleObject, applyToPoint, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
+import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
+import { manualSegments } from '../tools/digitizeTools';
+import type { ToolPreview } from '../store/store';
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
 
@@ -37,8 +39,10 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const dragAngle = useApp((s) => s.dragAngle);
   const angleObj = useApp((s) => (s.tool === 'select' ? angleObject(s) : null));
   const warnings = useApp((s) => s.warnings);
+  const handleMode = useApp((s) => s.handleMode);
   const pinObj = useApp((s) => (s.tool === 'select' ? pinnedObject(s) : null));
   const dragPin = useApp((s) => s.dragPin);
+  const bdState = useAppShallow((s) => ({ design: s.design, backdropDrag: s.backdropDrag, tool: s.tool, view: s.view }));
 
   const { zoom } = view;
   const tx = viewport.width / 2 - view.centerX * zoom;
@@ -54,9 +58,20 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const smin = box ? toScreen(box.min) : null;
   const smax = box ? toScreen(box.max) : null;
   const ah = !simulatorOpen ? angleHandle(angleObj, bounds, dragTransform, dragAngle, toScreen) : null;
+  const bd = !simulatorOpen ? backdropHandles(bdState, toScreen) : null;
 
   return (
     <svg className="k-canvas-overlay" width={viewport.width} height={viewport.height} aria-hidden="true">
+      {bd && (
+        <g className="k-backdrop-frame">
+          <polygon points={bd.corners.map((p) => `${p.x},${p.y}`).join(' ')} />
+          <line x1={bd.topMid.x} y1={bd.topMid.y} x2={bd.knob.x} y2={bd.knob.y} />
+          <circle className="k-backdrop-knob" cx={bd.knob.x} cy={bd.knob.y} r={5} />
+          {bd.corners.map((p, i) => (
+            <rect key={i} className="k-backdrop-handle" x={p.x - 5} y={p.y - 5} width={10} height={10} rx={2} />
+          ))}
+        </g>
+      )}
       <g transform={world}>
         {hoop && (
           <>
@@ -134,11 +149,19 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
           );
         })}
       {preview?.kind === 'path' &&
+        preview.rungs?.map(([a, b], i) => {
+          const sa = toScreen(a);
+          const sb = toScreen(b);
+          return <line key={`r${i}`} className="k-rung" x1={sa.x} y1={sa.y} x2={sb.x} y2={sb.y} />;
+        })}
+      {preview?.kind === 'path' &&
         preview.nodes?.map((p, i) => {
           const sp = toScreen(p);
           const active = preview.active && Math.abs(preview.active.x - p.x) < 1e-9 && Math.abs(preview.active.y - p.y) < 1e-9;
-          return <rect key={`n${i}`} className={active ? 'k-node active' : 'k-node'} x={sp.x - 4} y={sp.y - 4} width={8} height={8} />;
+          const rail = preview.nodeRails ? (preview.nodeRails[i] === 1 ? ' rail-b' : ' rail-a') : '';
+          return <rect key={`n${i}`} className={`k-node${rail}${active ? ' active' : ''}`} x={sp.x - 4} y={sp.y - 4} width={8} height={8} />;
         })}
+      {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 
       {showHandles && smin && smax && (
@@ -155,7 +178,11 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
             h.id === 'rotate' ? (
               <circle key={h.id} className="k-rotate-handle" cx={h.p.x} cy={h.p.y} r={5} />
             ) : (
-              <rect key={h.id} className="k-scale-handle" x={h.p.x - 4} y={h.p.y - 4} width={8} height={8} rx={1.5} />
+              handleMode === 'skew' && ['n', 's', 'e', 'w'].includes(h.id) ? (
+                <path key={h.id} className="k-skew-handle" d={`M${h.p.x} ${h.p.y - 6}L${h.p.x + 6} ${h.p.y}L${h.p.x} ${h.p.y + 6}L${h.p.x - 6} ${h.p.y}Z`} />
+              ) : (
+                <rect key={h.id} className="k-scale-handle" x={h.p.x - 4} y={h.p.y - 4} width={8} height={8} rx={1.5} />
+              )
             ),
           )}
           {box &&
@@ -272,6 +299,53 @@ function NeedleMarker({ toScreen }: { toScreen: (p: Point) => Point }) {
     <g className="k-needle" transform={`translate(${s.x} ${s.y})`}>
       <circle r={7} />
       <path d="M-11 0H-4M4 0H11M0 -11V-4M0 4V11" />
+    </g>
+  );
+}
+
+/** Manual stitches being placed: stitch lines coloured by length check, needle points, length. */
+function ManualPreview({
+  preview,
+  toScreen,
+  locale,
+}: {
+  preview: Extract<ToolPreview, { kind: 'manual' }>;
+  toScreen: (p: Point) => Point;
+  locale: string;
+}) {
+  const { t } = useTranslation();
+  const segs = manualSegments(preview.points, preview.cursor, preview.min, preview.max);
+  const last = segs[segs.length - 1];
+  return (
+    <g className="k-manual">
+      {segs.map((s, i) => {
+        const a = toScreen(s.a);
+        const b = toScreen(s.b);
+        return <line key={i} className={`k-manual-seg ${s.status}${s.pending ? ' pending' : ''}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+      })}
+      {preview.points.map((p, i) => {
+        const s = toScreen(p);
+        return <circle key={i} className="k-manual-point" cx={s.x} cy={s.y} r={3} />;
+      })}
+      {last && (
+        <g className={`k-manual-label ${last.status}`}>
+          {(() => {
+            const b = toScreen(last.b);
+            const text =
+              `${formatNum(last.length, locale, 2)} ${t('units.mm')}` +
+              (last.status === 'long' ? ` · ${t('manual.tooLong', { max: formatNum(preview.max, locale) })}` : last.status === 'short' ? ` · ${t('manual.tooShort', { min: formatNum(preview.min, locale) })}` : '');
+            return (
+              <>
+                <rect x={b.x + 10} y={b.y + 8} width={text.length * 6.6 + 14} height={22} rx={6} />
+                <text x={b.x + 17} y={b.y + 23}>
+                  {last.status !== 'ok' ? '⚠ ' : ''}
+                  {text}
+                </text>
+              </>
+            );
+          })()}
+        </g>
+      )}
     </g>
   );
 }

@@ -11,6 +11,8 @@ import {
   createTextTool,
 } from './drawTools';
 import { createNodeTool } from './nodeTool';
+import { createAppliqueTool, createColumnTool, createHoleTool, createManualTool } from './digitizeTools';
+import { createRegionTool } from './regionTool';
 import { createSelectTool } from './selectTool';
 import type { Tool, ToolContext } from './types';
 
@@ -39,10 +41,20 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createNodeTool(ctx);
     case 'measure':
       return createMeasureTool(ctx);
+    case 'column':
+      return createColumnTool(ctx);
+    case 'hole':
+      return createHoleTool(ctx);
+    case 'manual':
+      return createManualTool(ctx);
+    case 'applique':
+      return createAppliqueTool(ctx);
+    case 'region':
+      return createRegionTool(ctx);
   }
 }
 
-/** Single-key tool shortcuts (PLAN: V R E P L T S F H; plus N nodes, M measure). */
+/** Single-key tool shortcuts (PLAN: V R E P L T S F H; plus N nodes, M measure, C column, O holes, U manual, A appliqué). */
 export const TOOL_KEYS: Partial<Record<string, ToolId>> = {
   v: 'select',
   r: 'rect',
@@ -55,6 +67,10 @@ export const TOOL_KEYS: Partial<Record<string, ToolId>> = {
   h: 'hand',
   n: 'nodes',
   m: 'measure',
+  c: 'column',
+  o: 'hole',
+  u: 'manual',
+  a: 'applique',
 };
 
 export function toolShortcut(id: ToolId): string | undefined {

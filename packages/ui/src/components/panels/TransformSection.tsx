@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlipHorizontal2, FlipVertical2, Link, Unlink } from 'lucide-react';
 import type { Affine, KObject, ObjectId, Rect } from '@kasnak/engine-api';
-import { affineRotationDeg, rectCenter, rotation, scaling, translation, unionRects } from '../../lib/geometry';
+import { affineRotationDeg, composeLinear, decomposeAffine, invert, multiply, rectCenter, rotation, scaling, skewing, translation, unionRects } from '../../lib/geometry';
 import { withWorldTransform } from '../../lib/objects';
 import { useApp } from '../../app/context';
 import { NumberField, Section } from '../common/controls';
@@ -24,6 +24,19 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
   const w = box.max.x - box.min.x;
   const h = box.max.y - box.min.y;
   const rot = objects.length === 1 ? affineRotationDeg(objects[0].transform) : 0;
+  // Skew: one object → its own horizontal skew (absolute, in its frame); several → a world skew
+  // of the whole selection around its centre (the field then starts at 0).
+  const single = objects.length === 1 ? decomposeAffine(objects[0].transform) : null;
+  const skew = single ? Math.round(single.skew * 10) / 10 : 0;
+  const skewMatrix = (deg: number): Affine => {
+    const v = Math.max(-80, Math.min(80, deg));
+    if (!single) return skewing(v, 0, c);
+    const old = objects[0].transform ?? [1, 0, 0, 1, 0, 0];
+    const next = composeLinear(single.rotation, v, single.sx, single.sy);
+    const inv = invert([old[0], old[1], old[2], old[3], 0, 0]) ?? [1, 0, 0, 1, 0, 0];
+    const lin = multiply(next, inv);
+    return multiply(translation(c.x, c.y), multiply(lin, translation(-c.x, -c.y)));
+  };
   const mm = t('units.mm');
 
   const preview = (m: Affine) => previewTransform(m, (o) => withWorldTransform(o, m));
@@ -124,6 +137,19 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           />
         </div>
       </div>
+      <NumberField
+        label={t('transform.skew')}
+        hint={t('transform.skewHint')}
+        value={skew}
+        min={-60}
+        max={60}
+        step={1}
+        decimals={1}
+        unit="°"
+        onPreview={(v) => preview(skewMatrix(v))}
+        onCommit={(v) => commit(skewMatrix(v), cmdLabel('cmd.skew'))}
+        onCancel={cancel}
+      />
     </Section>
   );
 }

@@ -15,6 +15,8 @@ import { TopBar } from './components/shell/TopBar';
 import { ToolBar } from './components/shell/ToolBar';
 import { StatusBar } from './components/shell/StatusBar';
 import { SequencePanel } from './components/shell/SequencePanel';
+import { TabBar } from './components/shell/TabBar';
+import { serializeClipboard } from './lib/clipboard';
 import { SimulatorBar } from './components/shell/SimulatorBar';
 import { BusyOverlay, Toasts } from './components/shell/Toasts';
 import { PropertiesPanel } from './components/panels/PropertiesPanel';
@@ -62,7 +64,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 /** Shortcuts that also work while typing in a field. */
-const GLOBAL_WHILE_TYPING = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+n', 'mod+e', 'mod+k', 'mod+shift+e']);
+const GLOBAL_WHILE_TYPING = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+n', 'mod+e', 'mod+k', 'mod+shift+e', 'mod+t', 'mod+w', 'mod+tab', 'mod+shift+tab']);
 
 function Shell() {
   const { t } = useTranslation();
@@ -95,10 +97,10 @@ function Shell() {
     document.title = title;
   }, [title]);
 
-  // unsaved changes guard when the page/window closes
+  // unsaved changes guard when the page/window closes (any tab; also the desktop close probe)
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty(c.store.getState())) {
+      if (c.anyDirty()) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -128,6 +130,22 @@ function Shell() {
         e.preventDefault();
         return;
       }
+      // Copy / cut / paste: the app clipboard now; the browser's copy / paste event that follows
+      // carries the system clipboard (other Kasnak windows) without a permission prompt.
+      if (!typing && (combo === 'mod+c' || combo === 'mod+x')) {
+        if (s.selection.length) c.pendingSystemCopy = combo === 'mod+c' ? c.copySelection() : c.cutSelection();
+        return;
+      }
+      if (!typing && (combo === 'mod+v' || combo === 'mod+shift+v')) {
+        c.armPaste(combo === 'mod+v' ? 'auto' : 'inPlace');
+        return;
+      }
+      // Ctrl+1…8 = tab, Ctrl+9 = last tab
+      if (/^mod\+[1-9]$/.test(combo) && c.tabsSupported) {
+        e.preventDefault();
+        void c.activateIndex(Number(combo.slice(4)) - 1);
+        return;
+      }
       if (e.key === 'Escape' && !typing) {
         if (s.toolPreview || s.dragTransform || s.dragAngle !== null) tool?.cancel();
         else if (s.simulator.open) c.store.setState({ simulator: { ...s.simulator, open: false, playing: false } });
@@ -148,11 +166,38 @@ function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, [c, actions]);
 
+  // System clipboard (D-39): objects travel as text between Kasnak windows and instances.
+  useEffect(() => {
+    const inField = (e: Event) => isTypingTarget(e.target) || isTypingTarget(document.activeElement);
+    const onCopy = (e: ClipboardEvent) => {
+      if (inField(e)) return;
+      const data = c.pendingSystemCopy;
+      c.pendingSystemCopy = null;
+      if (!data || !e.clipboardData) return;
+      e.clipboardData.setData('text/plain', serializeClipboard(data));
+      e.preventDefault();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (inField(e) || c.store.getState().dialog) return;
+      e.preventDefault();
+      void c.pasteFromEvent(e.clipboardData?.getData('text/plain') ?? null);
+    };
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('cut', onCopy);
+    document.addEventListener('paste', onPaste);
+    return () => {
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('cut', onCopy);
+      document.removeEventListener('paste', onPaste);
+    };
+  }, [c]);
+
   return (
     <div className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}`} data-platform={c.engine.platform}>
       <TopBar />
       <ToolBar />
       <main className="k-main">
+        <TabBar />
         <div className="k-canvas-wrap">
           <CanvasView />
           <SimulatorBar />

@@ -243,3 +243,36 @@ export function round(v: number, decimals = 2): number {
 export function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
+
+// ----- skew -------------------------------------------------------------------------------------
+
+/** Skew around `origin`: x' = x + tan(kx)·(y − oy), y' = y + tan(ky)·(x − ox) (degrees). */
+export function skewing(kxDeg: number, kyDeg: number, origin: Point = { x: 0, y: 0 }): Affine {
+  const tx = Math.tan((kxDeg * Math.PI) / 180);
+  const ty = Math.tan((kyDeg * Math.PI) / 180);
+  return [1, ty, tx, 1, -tx * origin.y, -ty * origin.x];
+}
+
+/**
+ * Split the linear part of `m` into rotation · horizontal skew · scale (all in the object's own
+ * frame): m = R(rotation) · [[1, tan(skew)], [0, 1]] · diag(sx, sy).
+ */
+export function decomposeAffine(m: Affine | undefined): { rotation: number; skew: number; sx: number; sy: number } {
+  const [a, b, c, d] = m ?? IDENTITY_AFFINE;
+  const sx = Math.hypot(a, b) || 1e-12;
+  const r = Math.atan2(b, a);
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  const sy = -sin * c + cos * d;
+  const t = Math.abs(sy) > 1e-12 ? (cos * c + sin * d) / sy : 0;
+  return { rotation: (r * 180) / Math.PI, skew: (Math.atan(t) * 180) / Math.PI, sx, sy };
+}
+
+/** Linear part (no translation) from rotation · skew · scale, the inverse of `decomposeAffine`. */
+export function composeLinear(rotation: number, skew: number, sx: number, sy: number): Affine {
+  const r = (rotation * Math.PI) / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  const t = Math.tan((skew * Math.PI) / 180);
+  return [cos * sx, sin * sx, (cos * t - sin) * sy, (sin * t + cos) * sy, 0, 0];
+}

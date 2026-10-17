@@ -50,6 +50,8 @@ const ENGINE_LABELS: Record<string, string> = {
   'Change threads': 'cmd.palette',
   'Change design settings': 'cmd.settings',
   'Change design info': 'cmd.renameDesign',
+  'Digitize region': 'cmd.digitizeRegion',
+  'Change backdrop': 'cmd.backdrop',
 };
 
 export function displayLabel(t: TFunction, label: string | null): string | null {

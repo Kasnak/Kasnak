@@ -152,11 +152,20 @@ export function SequencePanel() {
                           onPointerUp={(e) => onCardPointerUp(e, o)}
                           onDoubleClick={() => setRenaming(o.id)}
                           onKeyDown={(e) => onCardKey(e, o)}
-                          title={o.name}
+                          title={o.stitch.type === 'applique' ? `${o.name}
+${t('sequence.appliqueHint')}` : o.name}
                         >
                           <span className="k-seq-num">{i + 1}</span>
                           <span className="k-seq-icon">
                             <ObjectIcon obj={o} size={14} />
+                            {o.stitch.type === 'applique' && (
+                              // One object, sewn in three stages with a machine stop after the first two.
+                              <span className="k-seq-stages" role="img" aria-label={t('sequence.appliqueStages')}>
+                                <i className="placement" />
+                                <i className="tack" />
+                                <i className="cover" />
+                              </span>
+                            )}
                           </span>
                           {renaming === o.id ? (
                             <input

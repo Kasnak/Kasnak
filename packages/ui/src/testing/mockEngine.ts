@@ -15,6 +15,7 @@ import type {
   DesignStats,
   DocState,
   DocumentChangedEvent,
+  EmbInfo,
   EngineApi,
   FabricProfile,
   Features,
@@ -363,6 +364,19 @@ export function generateRuns(o: KObject): Point[][] {
     return strokes.map((pts) => (glyph === 'run' ? resample(pts, 2, false) : zigzag(pts, width, 0.45, false, s.angle_deg ?? null)));
   }
   const lines = objectPolylines(o);
+  // Satin column from two rails: stitch back and forth between points at equal arc length.
+  if (o.shape.type === 'column') {
+    const m = o.transform ?? IDENTITY_AFFINE;
+    const a = flattenPath(o.shape.rail_a, 0.1).map((l) => transformPolyline(l, m))[0]?.points ?? [];
+    const b = flattenPath(o.shape.rail_b, 0.1).map((l) => transformPolyline(l, m))[0]?.points ?? [];
+    if (a.length < 2 || b.length < 2) return [];
+    const spacing = st.type === 'satin' ? Math.max(0.3, st.spacing) : 0.4;
+    const len = Math.max(polyLen(a), polyLen(b));
+    const n = Math.max(2, Math.ceil(len / spacing));
+    const out: Point[] = [];
+    for (let i = 0; i <= n; i++) out.push(pointAt(i % 2 === 0 ? a : b, i / n));
+    return [out];
+  }
   switch (st.type) {
     case 'run': {
       const runs = lines.map((l) => resample(l.points, st.length, l.closed));
@@ -433,7 +447,19 @@ export interface MockEngineOptions {
   /** Offer MCP (D-32). Default: true. Web: WebMCP, `mcpAvailable` says whether the browser has it. */
   mcp?: boolean;
   mcpAvailable?: boolean;
+  /** Provide `readEmb` (D-34). Default: platform === 'desktop'. */
+  emb?: boolean;
+  /** What `readEmb` returns (default: a small preview with a title). */
+  embInfo?: EmbInfo;
+  /** Several documents / tabs (D-39): createDocument, activate, closeDocument. Default: true. */
+  tabs?: boolean;
+  /** Autosaves left by an unclean exit, per document (`host.takeRecoveries`, tabs only). */
+  recoveries?: (RecoveryInfo & { docKey: string })[];
 }
+
+/** A 64 px JPEG standing in for the preview embedded in an EMB file. */
+const MOCK_EMB_PREVIEW =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABAAEADASIAAhEBAxEB/8QAGgAAAgMBAQAAAAAAAAAAAAAAAAYCBAcFA//EADAQAAMAAQIDBgUEAgMAAAAAAAECAwAEEQUGMRMhUWFxsQcSIkGhMkKBkRQjM0Ry/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAMEAv/EAB8RAAICAQQDAAAAAAAAAAAAAAABAgQDERITIRQxQf/aAAwDAQACEQMRAD8A07DDIWrOEmraizmg3ZmOwA9cAnhijr+e9KjmXDNLTVuDsXP0r/H3P4zl05u5hqf9en0kR9vpJP5OdbWTlmhH2zQsMzxObuYJ/wDJp9JUDr9JBP8ARzq6DnvSUoJcT0tNGx/f+pf5+4/o42sRzQl6Y3YZCNZ3ktY0Wk2G6sp3BHrk85KHne09PCl7MEnNSzMfsBmZcX4pqeY9WXctLQzO0pA/q8z5+2NHxC1Lx4CmnQgHU2VWHio7/cDFSaCc1ReijbKQX0x28zgtqCc0mvyzUKPAZYjpb3G8pMw8egw0ke31U5Hox7/TGdFVECoAFA2AGZ7Nni0SXZKnU8jWUn0LFtLeA3rJlHj1GV6TSi/K6hh543uquhVwCpGxBxY1cew1VJDop7vTFazy6prsW6nj6Si+jy4TxXU8uatWRmpoKMO1ke/bzHn7/fNNhaeogl4uHnRQysD3EZl9EFJsjdGG2Nfw+1T24C8KHf8AxrMi+h2PuTmia+lamZzW1h8QtM9eApdP+vZWb0Pd7kYqTcUmrr0Yb5qN4y1EHjdFedB8rKw7iMzHi3C9Ty7qilA1NDRj2VR37eR88QfwW8LmtyPXSW7DVTqeinv9MZ0ZXQMhBUjcEYoTolFDIwYHwyxHVXgNpVZR4dRmezW5dGn2Sp2/H1jJdDO7KiFnICgbknFjV27fVUqOjHu9MLaq9xtWrMPDoMr0ok1+ajBR4nFatxatvsW7fkaRiugo4nNnboo3ONfw90rR4C+ocd+pszD/AMju9wcV+EcK1PMerCIGloZnelSP1eQ8/bNOhGengkYoEnNQqqOgAzRN/CtTC4LcyeQtKd5NKyK83GzKw3ByeGTNgo8Q5E0tHNeF6l9Ix/Yd2X33H5zlPyjzDMkJfSVA6fURv/YzQ8M63MnLDCXtGeJyjzDUgPfSSH3+ok/gZ1eH8iaWdO14nqqaxvsgHyL/AD37n8Y3YY3MRwwj6RCMZaeKxhNZzQbKqjYAZPDDOSh//9k=';
 
 export interface MockEngine extends EngineApi {
   /** Test hooks. */
@@ -442,7 +468,15 @@ export interface MockEngine extends EngineApi {
     nextOpenFile: PickedFile | null | undefined;
     saved: { name: string; data: Uint8Array; path?: string }[];
     settings: Map<string, unknown>;
-    autosaves: { name: string; kas: Uint8Array }[];
+    autosaves: { name: string; kas: Uint8Array; docKey?: string }[];
+    /** docKeys passed to host.clearRecovery (undefined = the legacy single autosave). */
+    clearedRecoveries: (string | undefined)[];
+    /** Every open document (tabs), in creation order; closed ones are removed. */
+    documents(): MockEngine[];
+    /** The document the UI activated last. */
+    active(): MockEngine;
+    /** Simulate the OS asking the running app to open files (second launch). */
+    openFiles(files: PickedFile[]): void;
     urls: string[];
     calls: string[];
     getDesign(): Design;
@@ -467,14 +501,14 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     maxObjects: web ? 50 : null,
     ...opts.features,
   };
-  let design: Design = opts.design ? clone(opts.design) : newDesign();
-  let revision = 1;
-  const undoStack: { design: Design; label: string }[] = [];
-  const redoStack: { design: Design; label: string }[] = [];
   const latency = opts.latencyMs ?? 0;
   const chart = mockChart();
   const settings = new Map<string, unknown>(Object.entries(opts.settings ?? {}));
   let recovery = opts.recovery ?? null;
+  let recoveries = opts.recoveries ?? [];
+  const clearedRecoveries: (string | undefined)[] = [];
+  const openFilesListeners = new Set<(files: PickedFile[]) => void>();
+  const tabs = opts.tabs ?? true;
   const saved: MockEngine['mock']['saved'] = [];
   const autosaves: MockEngine['mock']['autosaves'] = [];
   const urls: string[] = [];
@@ -485,253 +519,6 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     calls.push(name);
     if (latency) await new Promise((r) => setTimeout(r, latency));
     return v();
-  };
-
-  const docState = (): DocState => ({
-    revision,
-    canUndo: undoStack.length > 0,
-    canRedo: redoStack.length > 0,
-    undoLabel: undoStack[undoStack.length - 1]?.label ?? null,
-    redoLabel: redoStack[redoStack.length - 1]?.label ?? null,
-  });
-
-  const labelOf = (c: Command): string => {
-    switch (c.type) {
-      case 'batch':
-        return c.label;
-      case 'add_object':
-        return 'Add object';
-      case 'update_object':
-        return 'Edit object';
-      case 'remove_objects':
-        return 'Delete';
-      case 'reorder':
-        return 'Reorder';
-      case 'set_palette':
-        return 'Edit palette';
-      case 'set_settings':
-        return 'Settings';
-      case 'set_meta':
-        return 'Rename';
-    }
-  };
-
-  const applyTo = (d: Design, c: Command): void => {
-    switch (c.type) {
-      case 'add_object': {
-        if (d.objects.some((o) => o.id === c.object.id)) throw new Error('duplicate object id');
-        if (c.object.thread >= d.palette.length) throw new Error('thread index out of range');
-        const idx = c.index == null ? d.objects.length : Math.max(0, Math.min(d.objects.length, c.index));
-        d.objects.splice(idx, 0, clone(c.object));
-        break;
-      }
-      case 'update_object': {
-        const i = d.objects.findIndex((o) => o.id === c.object.id);
-        if (i < 0) throw new Error('object not found');
-        d.objects[i] = clone(c.object);
-        break;
-      }
-      case 'remove_objects':
-        d.objects = d.objects.filter((o) => !c.ids.includes(o.id));
-        break;
-      case 'reorder': {
-        const map = new Map(d.objects.map((o) => [o.id, o]));
-        if (c.ids.length !== d.objects.length || c.ids.some((id) => !map.has(id))) throw new Error('reorder: ids must be a permutation');
-        d.objects = c.ids.map((id) => map.get(id)!);
-        break;
-      }
-      case 'set_palette':
-        if (c.palette.length === 0) throw new Error('palette cannot be empty');
-        d.palette = clone(c.palette);
-        break;
-      case 'set_settings':
-        d.settings = clone(c.settings);
-        break;
-      case 'set_meta':
-        d.meta = clone(c.meta);
-        break;
-      case 'batch':
-        for (const sub of c.commands) applyTo(d, sub);
-        break;
-    }
-  };
-
-  const commit = (c: Command) => {
-    const next = clone(design);
-    applyTo(next, c);
-    if (next.objects.some((o) => o.thread >= next.palette.length)) throw new Error('thread index out of range');
-    undoStack.push({ design, label: labelOf(c) });
-    redoStack.length = 0;
-    design = next;
-    revision++;
-  };
-
-  const machineOf = (d: Design) => MOCK_MACHINES.find((m) => m.id === d.settings.machine) ?? MOCK_MACHINES[0];
-
-  const buildPattern = (d: Design): { records: StitchRecord[]; threads: Thread[] } => {
-    const records: StitchRecord[] = [];
-    const threads: Thread[] = [];
-    let block = -1;
-    let curThread = -1;
-    let last: Point | null = null;
-    const trimAt = d.settings.trim_threshold ?? machineOf(d).trim_threshold;
-    for (const o of d.objects) {
-      if (!o.visible) continue;
-      const runs = generateRuns(o).filter((r) => r.length > 0);
-      if (!runs.length) continue;
-      if (o.thread !== curThread) {
-        if (last && block >= 0) records.push({ x: last.x, y: last.y, kind: 2, block }, { x: last.x, y: last.y, kind: 3, block });
-        block++;
-        curThread = o.thread;
-        threads.push(clone(d.palette[o.thread] ?? { color: '#000000', name: '?' }));
-      }
-      for (const run of runs) {
-        const start = run[0];
-        if (last && dist(last, start) > 1) {
-          if (dist(last, start) >= trimAt) records.push({ x: last.x, y: last.y, kind: 2, block });
-          records.push({ x: start.x, y: start.y, kind: 1, block });
-        } else if (!last) records.push({ x: start.x, y: start.y, kind: 1, block });
-        for (const p of run) records.push({ x: p.x, y: p.y, kind: 0, block });
-        last = run[run.length - 1];
-      }
-    }
-    if (last) records.push({ x: last.x, y: last.y, kind: 5, block: Math.max(0, block) });
-    return { records, threads };
-  };
-
-  const patternData = (d: Design): PatternData => {
-    const { records, threads } = buildPattern(d);
-    return { revision, buffer: encodeBuffer(records), threads };
-  };
-
-  const boundsOf = (o: KObject): Rect | null => {
-    const runs = generateRuns(o);
-    const pts = runs.flat();
-    const outline = objectPolylines(o).flatMap((l) => l.points);
-    return boundsOfPoints(pts.length ? [...pts, ...outline] : outline);
-  };
-
-  const stats = (d: Design): DesignStats => {
-    const { records, threads } = buildPattern(d);
-    let stitches = 0;
-    let jumps = 0;
-    let trims = 0;
-    let colors = 0;
-    for (const r of records) {
-      if (r.kind === 0) stitches++;
-      else if (r.kind === 1) jumps++;
-      else if (r.kind === 2) trims++;
-      else if (r.kind === 3) colors++;
-    }
-    const b = boundsOfPoints(records.filter((r) => r.kind === 0));
-    return {
-      object_count: d.objects.length,
-      stitch_count: stitches,
-      jump_count: jumps,
-      trim_count: trims,
-      color_changes: colors,
-      stops: 0,
-      thread_count: threads.length,
-      width_mm: b ? b.max.x - b.min.x : 0,
-      height_mm: b ? b.max.y - b.min.y : 0,
-      estimated_seconds: (stitches / 800) * 60 + trims * 6 + colors * 30,
-    };
-  };
-
-  const validate = (d: Design): Warning[] => {
-    const out: Warning[] = [];
-    const m = machineOf(d);
-    const h = m.hoops.find((x) => x.id === d.settings.hoop) ?? m.hoops[0];
-    for (const o of d.objects) {
-      const b = boundsOf(o);
-      const center = b ? { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 } : null;
-      if (o.shape.type === 'text' && o.shape.height_mm < 4)
-        out.push({ severity: 'warning', code: 'text_too_small', message: 'Text smaller than 4 mm may not sew cleanly.', object: o.id, position: center });
-      if (o.stitch.type === 'satin' && o.shape.type === 'path' && o.stitch.width > 10)
-        out.push({ severity: 'warning', code: 'satin_too_wide', message: 'Satin wider than 10 mm will snag; use fill or split satin.', object: o.id, position: center });
-      if (o.stitch.type === 'fill' && o.stitch.spacing < 0.3)
-        out.push({ severity: 'warning', code: 'too_dense', message: 'Very dense fill: risk of puckering and thread breaks.', object: o.id, position: center });
-    }
-    const st = stats(d);
-    if (h && (st.width_mm > h.width || st.height_mm > h.height))
-      out.push({ severity: 'error', code: 'hoop_too_small', message: `The design (${st.width_mm.toFixed(0)} × ${st.height_mm.toFixed(0)} mm) is larger than the hoop.`, object: null, position: null });
-    return out;
-  };
-
-  const fakeImportedObject = (name: string): { objects: KObject[]; threads: Thread[] } => {
-    const stitches = [] as { x: number; y: number; kind: 'stitch' | 'jump' | 'trim' }[];
-    for (let i = 0; i < 900; i++) {
-      const a = i * 0.21;
-      const r = 4 + i * 0.035;
-      stitches.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, kind: 'stitch' });
-    }
-    const obj = newObject({ type: 'stitches', stitches }, { type: 'imported' }, 0, name);
-    return { objects: [obj], threads: [{ color: '#c8102e', name: 'Imported 1' }] };
-  };
-
-  const addImported = (objects: KObject[], threads: Thread[], label: string): ObjectId[] => {
-    const cmds: Command[] = [];
-    const palette = [...design.palette];
-    const map = threads.map((t) => {
-      const i = palette.findIndex((p) => p.color.toLowerCase() === t.color.toLowerCase());
-      if (i >= 0) return i;
-      palette.push(t);
-      return palette.length - 1;
-    });
-    if (palette.length !== design.palette.length) cmds.push({ type: 'set_palette', palette });
-    for (const o of objects) cmds.push({ type: 'add_object', object: { ...o, thread: map[o.thread] ?? 0 }, index: null });
-    commit({ type: 'batch', commands: cmds, label });
-    return objects.map((o) => o.id);
-  };
-
-  const importSvgText = (svg: string, options: Partial<SvgImportOptions>): ObjectId[] => {
-    const objs: KObject[] = [];
-    const threads: Thread[] = [];
-    const threadFor = (fill: string | null): number => {
-      const c = fill && /^#[0-9a-f]{6}$/i.test(fill) ? fill.toLowerCase() : '#333333';
-      let i = threads.findIndex((t) => t.color === c);
-      if (i < 0) {
-        threads.push({ color: c, name: `SVG ${threads.length + 1}` });
-        i = threads.length - 1;
-      }
-      return i;
-    };
-    if (typeof DOMParser !== 'undefined') {
-      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-      doc.querySelectorAll('rect').forEach((el) => {
-        const x = Number(el.getAttribute('x') ?? 0);
-        const y = Number(el.getAttribute('y') ?? 0);
-        const w = Number(el.getAttribute('width') ?? 0);
-        const h = Number(el.getAttribute('height') ?? 0);
-        objs.push(newObject({ type: 'path', path: rectanglePath({ x, y }, { x: x + w, y: y + h }) }, { type: 'fill', ...defaultFill() }, threadFor(el.getAttribute('fill')), 'SVG rect'));
-      });
-      doc.querySelectorAll('circle, ellipse').forEach((el) => {
-        const cx = Number(el.getAttribute('cx') ?? 0);
-        const cy = Number(el.getAttribute('cy') ?? 0);
-        const rx = Number(el.getAttribute('r') ?? el.getAttribute('rx') ?? 0);
-        const ry = Number(el.getAttribute('r') ?? el.getAttribute('ry') ?? 0);
-        objs.push(newObject({ type: 'path', path: ellipsePath({ x: cx - rx, y: cy - ry }, { x: cx + rx, y: cy + ry }) }, { type: 'fill', ...defaultFill() }, threadFor(el.getAttribute('fill')), 'SVG ellipse'));
-      });
-      doc.querySelectorAll('polygon, polyline').forEach((el) => {
-        const nums = (el.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
-        const pts: Point[] = [];
-        for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] });
-        const closed = el.tagName.toLowerCase() === 'polygon';
-        if (pts.length > 1)
-          objs.push(newObject({ type: 'path', path: polylinePath(pts, closed) }, closed ? { type: 'fill', ...defaultFill() } : { type: 'run', length: 2.5, repeats: 1 }, threadFor(el.getAttribute('fill')), 'SVG shape'));
-      });
-    }
-    if (!objs.length) throw new Error('No supported shapes found in the SVG (mock engine supports rect, circle, ellipse, polygon, polyline).');
-    // fit / centre
-    const b = boundsOfPoints(objs.flatMap((o) => objectPolylines(o).flatMap((l) => l.points)))!;
-    const w = b.max.x - b.min.x || 1;
-    const s = options.target_width_mm ? options.target_width_mm / w : 1;
-    const cx = (b.min.x + b.max.x) / 2;
-    const cy = (b.min.y + b.max.y) / 2;
-    const center = options.center !== false;
-    const m: [number, number, number, number, number, number] = [s, 0, 0, s, center ? -cx * s : 0, center ? -cy * s : 0];
-    objs.forEach((o) => (o.transform = m));
-    return addImported(objs, threads, 'Import SVG');
   };
 
   const host: HostApi = {
@@ -773,28 +560,41 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     async saveSetting<T>(key: string, value: T) {
       settings.set(key, value);
     },
-    async autosave(name, kas) {
-      autosaves.push({ name, kas });
+    async autosave(name, kas, docKey) {
+      autosaves.push({ name, kas, docKey });
     },
     async takeRecovery() {
       const r = recovery;
       recovery = null;
       return r;
     },
-    async clearRecovery() {
-      recovery = null;
+    async clearRecovery(docKey) {
+      clearedRecoveries.push(docKey);
+      if (docKey === undefined) recovery = null;
+      else recoveries = recoveries.filter((r) => r.docKey !== docKey);
     },
+    ...(tabs
+      ? {
+          async takeRecoveries() {
+            const r = recoveries;
+            recoveries = [];
+            return r;
+          },
+          onOpenFiles(listener: (files: PickedFile[]) => void) {
+            openFilesListeners.add(listener);
+            return () => void openFilesListeners.delete(listener);
+          },
+        }
+      : {}),
     async openUrl(url) {
       urls.push(url);
       if (typeof window !== 'undefined' && typeof window.open === 'function' && !/jsdom/i.test(navigator.userAgent)) window.open(url, '_blank', 'noopener');
     },
   };
 
-  const ai = (opts.ai ?? !web) ? createMockAi(() => design) : null;
+  const ai = (opts.ai ?? !web) ? createMockAi(() => (activeDoc ?? docs[0]).mock.getDesign()) : null;
 
   // ----- MCP (D-32) -----
-  const listeners = new Set<(e: DocumentChangedEvent) => void>();
-  const emit = (e: DocumentChangedEvent) => listeners.forEach((l) => l(e));
   let mcpEnabled = false;
   let token = 'mock-token-0001';
   const activity: McpActivity[] = [];
@@ -828,200 +628,543 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           },
         };
 
-  const engine: MockEngine = {
-    platform,
-    features: { ...features, ai: features.ai && !!ai },
-    host,
-    ai,
-    mcp,
-    onDocumentChanged: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    state: () => delay('state', docState),
-    design: () => delay('design', () => clone(design)),
-    newDesign: () =>
-      delay('newDesign', () => {
-        design = newDesign();
-        undoStack.length = 0;
-        redoStack.length = 0;
-        revision++;
-        return docState();
-      }),
-    apply: (c) =>
-      delay('apply', () => {
-        commit(c);
-        return docState();
-      }),
-    undo: () =>
-      delay('undo', () => {
-        const u = undoStack.pop();
-        if (u) {
-          redoStack.push({ design, label: u.label });
-          design = u.design;
-          revision++;
+  // ----- documents (one per tab, D-39) -----
+  const docs: MockEngine[] = [];
+  let activeDoc: MockEngine | null = null;
+  let docCounter = 0;
+
+  const makeDocument = (initial?: Design): MockEngine => {
+    const documentId = `mock-doc-${++docCounter}`;
+    let design: Design = initial ? clone(initial) : newDesign();
+    let revision = 1;
+    const assets = new Map<string, Uint8Array>();
+    const undoStack: { design: Design; label: string }[] = [];
+    const redoStack: { design: Design; label: string }[] = [];
+    const docState = (): DocState => ({
+      revision,
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0,
+      undoLabel: undoStack[undoStack.length - 1]?.label ?? null,
+      redoLabel: redoStack[redoStack.length - 1]?.label ?? null,
+    });
+
+    const labelOf = (c: Command): string => {
+      switch (c.type) {
+        case 'batch':
+          return c.label;
+        case 'add_object':
+          return 'Add object';
+        case 'update_object':
+          return 'Edit object';
+        case 'remove_objects':
+          return 'Delete';
+        case 'reorder':
+          return 'Reorder';
+        case 'set_palette':
+          return 'Edit palette';
+        case 'set_settings':
+          return 'Settings';
+        case 'set_meta':
+          return 'Rename';
+        case 'set_backdrop':
+          return 'Tracing image';
+      }
+    };
+
+    const applyTo = (d: Design, c: Command): void => {
+      switch (c.type) {
+        case 'add_object': {
+          if (d.objects.some((o) => o.id === c.object.id)) throw new Error('duplicate object id');
+          if (c.object.thread >= d.palette.length) throw new Error('thread index out of range');
+          const idx = c.index == null ? d.objects.length : Math.max(0, Math.min(d.objects.length, c.index));
+          d.objects.splice(idx, 0, clone(c.object));
+          break;
         }
-        return docState();
-      }),
-    redo: () =>
-      delay('redo', () => {
-        const r = redoStack.pop();
-        if (r) {
-          undoStack.push({ design, label: r.label });
-          design = r.design;
-          revision++;
+        case 'update_object': {
+          const i = d.objects.findIndex((o) => o.id === c.object.id);
+          if (i < 0) throw new Error('object not found');
+          d.objects[i] = clone(c.object);
+          break;
         }
-        return docState();
-      }),
-    autoSequence: () =>
-      delay('autoSequence', () => {
-        const ids = [...design.objects].sort((a, b) => a.thread - b.thread).map((o) => o.id);
-        commit({ type: 'batch', commands: [{ type: 'reorder', ids }], label: 'Auto-sequence' });
-        return docState();
-      }),
-    pattern: () => delay('pattern', () => patternData(design)),
-    previewPattern: (c) =>
-      delay('previewPattern', () => {
-        const d = clone(design);
-        applyTo(d, c);
-        return patternData(d);
-      }),
-    objectStitches: (id) =>
-      delay('objectStitches', () => {
-        const o = design.objects.find((x) => x.id === id);
-        if (!o) throw new Error('object not found');
-        const recs: StitchRecord[] = [];
-        for (const run of generateRuns(o)) {
-          if (!run.length) continue;
-          recs.push({ x: run[0].x, y: run[0].y, kind: 1, block: 0 });
-          for (const p of run) recs.push({ x: p.x, y: p.y, kind: 0, block: 0 });
+        case 'remove_objects':
+          d.objects = d.objects.filter((o) => !c.ids.includes(o.id));
+          break;
+        case 'reorder': {
+          const map = new Map(d.objects.map((o) => [o.id, o]));
+          if (c.ids.length !== d.objects.length || c.ids.some((id) => !map.has(id))) throw new Error('reorder: ids must be a permutation');
+          d.objects = c.ids.map((id) => map.get(id)!);
+          break;
         }
-        return encodeBuffer(recs);
-      }),
-    objectOutlines: (id) =>
-      delay('objectOutlines', () => {
-        const o = design.objects.find((x) => x.id === id);
-        if (!o) throw new Error('object not found');
-        return objectPolylines(o);
-      }),
-    objectBounds: () =>
-      delay('objectBounds', () => {
-        const out: Record<ObjectId, Rect> = {};
-        for (const o of design.objects) {
-          const b = boundsOf(o);
-          if (b) out[o.id] = b;
+        case 'set_palette':
+          if (c.palette.length === 0) throw new Error('palette cannot be empty');
+          d.palette = clone(c.palette);
+          break;
+        case 'set_settings':
+          d.settings = clone(c.settings);
+          break;
+        case 'set_meta':
+          d.meta = clone(c.meta);
+          break;
+        case 'set_backdrop':
+          if (c.backdrop && !assets.has(c.backdrop.asset)) throw new Error('unknown asset');
+          d.backdrop = c.backdrop ? clone(c.backdrop) : null;
+          break;
+        case 'batch':
+          for (const sub of c.commands) applyTo(d, sub);
+          break;
+      }
+    };
+
+    const commit = (c: Command) => {
+      const next = clone(design);
+      applyTo(next, c);
+      if (next.objects.some((o) => o.thread >= next.palette.length)) throw new Error('thread index out of range');
+      undoStack.push({ design, label: labelOf(c) });
+      redoStack.length = 0;
+      design = next;
+      revision++;
+    };
+
+    const machineOf = (d: Design) => MOCK_MACHINES.find((m) => m.id === d.settings.machine) ?? MOCK_MACHINES[0];
+
+    const buildPattern = (d: Design): { records: StitchRecord[]; threads: Thread[] } => {
+      const records: StitchRecord[] = [];
+      const threads: Thread[] = [];
+      let block = -1;
+      let curThread = -1;
+      let last: Point | null = null;
+      const trimAt = d.settings.trim_threshold ?? machineOf(d).trim_threshold;
+      for (const o of d.objects) {
+        if (!o.visible) continue;
+        const runs = generateRuns(o).filter((r) => r.length > 0);
+        if (!runs.length) continue;
+        if (o.thread !== curThread) {
+          if (last && block >= 0) records.push({ x: last.x, y: last.y, kind: 2, block }, { x: last.x, y: last.y, kind: 3, block });
+          block++;
+          curThread = o.thread;
+          threads.push(clone(d.palette[o.thread] ?? { color: '#000000', name: '?' }));
         }
-        return out;
-      }),
-    hitTest: (p, tol) =>
-      delay('hitTest', () => {
-        for (let i = design.objects.length - 1; i >= 0; i--) {
-          const o = design.objects[i];
-          if (!o.visible) continue;
-          const lines = objectPolylines(o);
-          const half = o.stitch.type === 'satin' && o.shape.type === 'path' ? o.stitch.width / 2 : o.shape.type === 'text' ? o.shape.height_mm * 0.15 : 0;
-          // even-odd over all closed rings, so holes (e.g. a satin border ring) are not hits
-          const inside = lines.filter((l) => l.closed && pointInPolygon(p, l.points)).length % 2 === 1;
-          const hollow = o.stitch.type === 'run' || (o.stitch.type === 'satin' && o.stitch.centre_line);
-          if (!hollow && inside) return o.id;
-          if (lines.some((l) => distToPolyline(p, l) <= tol + half)) return o.id;
+        for (const run of runs) {
+          const start = run[0];
+          if (last && dist(last, start) > 1) {
+            if (dist(last, start) >= trimAt) records.push({ x: last.x, y: last.y, kind: 2, block });
+            records.push({ x: start.x, y: start.y, kind: 1, block });
+          } else if (!last) records.push({ x: start.x, y: start.y, kind: 1, block });
+          for (const p of run) records.push({ x: p.x, y: p.y, kind: 0, block });
+          last = run[run.length - 1];
         }
-        return null;
-      }),
-    objectsInRect: (r) =>
-      delay('objectsInRect', () => design.objects.filter((o) => o.visible && (() => { const b = boundsOf(o); return !!b && rectsIntersect(b, r); })()).map((o) => o.id)),
-    stats: () => delay('stats', () => stats(design)),
-    validate: () => delay('validate', () => validate(design)),
-    machines: () => delay('machines', () => clone(MOCK_MACHINES)),
-    fabrics: () => delay('fabrics', () => clone(MOCK_FABRICS)),
-    threadCharts: () => delay('threadCharts', () => [clone(chart)]),
-    fonts: () => delay('fonts', (): FontList => ({ builtin: ['kasnak-sans', 'kasnak-script'], system: features.systemFonts ? ['Arial', 'Georgia', 'Segoe UI'] : [] })),
-    openFile: (name, bytes) =>
-      delay('openFile', () => {
-        const ext = name.split('.').pop()?.toLowerCase();
-        if (ext === 'kas') {
-          const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Design;
-          design = parsed;
+      }
+      if (last) records.push({ x: last.x, y: last.y, kind: 5, block: Math.max(0, block) });
+      return { records, threads };
+    };
+
+    const patternData = (d: Design): PatternData => {
+      const { records, threads } = buildPattern(d);
+      return { revision, buffer: encodeBuffer(records), threads };
+    };
+
+    const boundsOf = (o: KObject): Rect | null => {
+      const runs = generateRuns(o);
+      const pts = runs.flat();
+      const outline = objectPolylines(o).flatMap((l) => l.points);
+      return boundsOfPoints(pts.length ? [...pts, ...outline] : outline);
+    };
+
+    const stats = (d: Design): DesignStats => {
+      const { records, threads } = buildPattern(d);
+      let stitches = 0;
+      let jumps = 0;
+      let trims = 0;
+      let colors = 0;
+      for (const r of records) {
+        if (r.kind === 0) stitches++;
+        else if (r.kind === 1) jumps++;
+        else if (r.kind === 2) trims++;
+        else if (r.kind === 3) colors++;
+      }
+      const b = boundsOfPoints(records.filter((r) => r.kind === 0));
+      return {
+        object_count: d.objects.length,
+        stitch_count: stitches,
+        jump_count: jumps,
+        trim_count: trims,
+        color_changes: colors,
+        stops: 0,
+        thread_count: threads.length,
+        width_mm: b ? b.max.x - b.min.x : 0,
+        height_mm: b ? b.max.y - b.min.y : 0,
+        estimated_seconds: (stitches / 800) * 60 + trims * 6 + colors * 30,
+      };
+    };
+
+    const validate = (d: Design): Warning[] => {
+      const out: Warning[] = [];
+      const m = machineOf(d);
+      const h = m.hoops.find((x) => x.id === d.settings.hoop) ?? m.hoops[0];
+      for (const o of d.objects) {
+        const b = boundsOf(o);
+        const center = b ? { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 } : null;
+        if (o.shape.type === 'text' && o.shape.height_mm < 4)
+          out.push({ severity: 'warning', code: 'text_too_small', message: 'Text smaller than 4 mm may not sew cleanly.', object: o.id, position: center });
+        if (o.stitch.type === 'satin' && o.shape.type === 'path' && o.stitch.width > 10)
+          out.push({ severity: 'warning', code: 'satin_too_wide', message: 'Satin wider than 10 mm will snag; use fill or split satin.', object: o.id, position: center });
+        if (o.stitch.type === 'fill' && o.stitch.spacing < 0.3)
+          out.push({ severity: 'warning', code: 'too_dense', message: 'Very dense fill: risk of puckering and thread breaks.', object: o.id, position: center });
+      }
+      const st = stats(d);
+      if (h && (st.width_mm > h.width || st.height_mm > h.height))
+        out.push({ severity: 'error', code: 'hoop_too_small', message: `The design (${st.width_mm.toFixed(0)} × ${st.height_mm.toFixed(0)} mm) is larger than the hoop.`, object: null, position: null });
+      return out;
+    };
+
+    const fakeImportedObject = (name: string): { objects: KObject[]; threads: Thread[] } => {
+      const stitches = [] as { x: number; y: number; kind: 'stitch' | 'jump' | 'trim' }[];
+      for (let i = 0; i < 900; i++) {
+        const a = i * 0.21;
+        const r = 4 + i * 0.035;
+        stitches.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, kind: 'stitch' });
+      }
+      const obj = newObject({ type: 'stitches', stitches }, { type: 'imported' }, 0, name);
+      return { objects: [obj], threads: [{ color: '#c8102e', name: 'Imported 1' }] };
+    };
+
+    const addImported = (objects: KObject[], threads: Thread[], label: string): ObjectId[] => {
+      const cmds: Command[] = [];
+      const palette = [...design.palette];
+      const map = threads.map((t) => {
+        const i = palette.findIndex((p) => p.color.toLowerCase() === t.color.toLowerCase());
+        if (i >= 0) return i;
+        palette.push(t);
+        return palette.length - 1;
+      });
+      if (palette.length !== design.palette.length) cmds.push({ type: 'set_palette', palette });
+      for (const o of objects) cmds.push({ type: 'add_object', object: { ...o, thread: map[o.thread] ?? 0 }, index: null });
+      commit({ type: 'batch', commands: cmds, label });
+      return objects.map((o) => o.id);
+    };
+
+    const importSvgText = (svg: string, options: Partial<SvgImportOptions>): ObjectId[] => {
+      const objs: KObject[] = [];
+      const threads: Thread[] = [];
+      const threadFor = (fill: string | null): number => {
+        const c = fill && /^#[0-9a-f]{6}$/i.test(fill) ? fill.toLowerCase() : '#333333';
+        let i = threads.findIndex((t) => t.color === c);
+        if (i < 0) {
+          threads.push({ color: c, name: `SVG ${threads.length + 1}` });
+          i = threads.length - 1;
+        }
+        return i;
+      };
+      if (typeof DOMParser !== 'undefined') {
+        const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        doc.querySelectorAll('rect').forEach((el) => {
+          const x = Number(el.getAttribute('x') ?? 0);
+          const y = Number(el.getAttribute('y') ?? 0);
+          const w = Number(el.getAttribute('width') ?? 0);
+          const h = Number(el.getAttribute('height') ?? 0);
+          objs.push(newObject({ type: 'path', path: rectanglePath({ x, y }, { x: x + w, y: y + h }) }, { type: 'fill', ...defaultFill() }, threadFor(el.getAttribute('fill')), 'SVG rect'));
+        });
+        doc.querySelectorAll('circle, ellipse').forEach((el) => {
+          const cx = Number(el.getAttribute('cx') ?? 0);
+          const cy = Number(el.getAttribute('cy') ?? 0);
+          const rx = Number(el.getAttribute('r') ?? el.getAttribute('rx') ?? 0);
+          const ry = Number(el.getAttribute('r') ?? el.getAttribute('ry') ?? 0);
+          objs.push(newObject({ type: 'path', path: ellipsePath({ x: cx - rx, y: cy - ry }, { x: cx + rx, y: cy + ry }) }, { type: 'fill', ...defaultFill() }, threadFor(el.getAttribute('fill')), 'SVG ellipse'));
+        });
+        doc.querySelectorAll('polygon, polyline').forEach((el) => {
+          const nums = (el.getAttribute('points') ?? '').trim().split(/[\s,]+/).map(Number);
+          const pts: Point[] = [];
+          for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] });
+          const closed = el.tagName.toLowerCase() === 'polygon';
+          if (pts.length > 1)
+            objs.push(newObject({ type: 'path', path: polylinePath(pts, closed) }, closed ? { type: 'fill', ...defaultFill() } : { type: 'run', length: 2.5, repeats: 1 }, threadFor(el.getAttribute('fill')), 'SVG shape'));
+        });
+      }
+      if (!objs.length) throw new Error('No supported shapes found in the SVG (mock engine supports rect, circle, ellipse, polygon, polyline).');
+      // fit / centre
+      const b = boundsOfPoints(objs.flatMap((o) => objectPolylines(o).flatMap((l) => l.points)))!;
+      const w = b.max.x - b.min.x || 1;
+      const s = options.target_width_mm ? options.target_width_mm / w : 1;
+      const cx = (b.min.x + b.max.x) / 2;
+      const cy = (b.min.y + b.max.y) / 2;
+      const center = options.center !== false;
+      const m: [number, number, number, number, number, number] = [s, 0, 0, s, center ? -cx * s : 0, center ? -cy * s : 0];
+      objs.forEach((o) => (o.transform = m));
+      return addImported(objs, threads, 'Import SVG');
+    };
+
+    const listeners = new Set<(e: DocumentChangedEvent) => void>();
+    const emit = (e: DocumentChangedEvent) => listeners.forEach((l) => l(e));
+    const engine: MockEngine = {
+      platform,
+      features: { ...features, ai: features.ai && !!ai },
+      host,
+      ai,
+      mcp,
+      ...(tabs
+        ? {
+            documentId,
+            createDocument: () => delay('createDocument', () => makeDocument()),
+            activate: () =>
+              delay('activate', () => {
+                activeDoc = engine;
+              }),
+            closeDocument: () =>
+              delay('closeDocument', () => {
+                if (docs.length <= 1) throw new Error('cannot close the last document');
+                docs.splice(docs.indexOf(engine), 1);
+                if (activeDoc === engine) activeDoc = docs[0];
+              }),
+          }
+        : {}),
+      onDocumentChanged: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      state: () => delay('state', docState),
+      design: () => delay('design', () => clone(design)),
+      newDesign: () =>
+        delay('newDesign', () => {
+          design = newDesign();
           undoStack.length = 0;
           redoStack.length = 0;
           revision++;
-          return [];
-        }
-        if (ext === 'svg') return importSvgText(new TextDecoder().decode(bytes), { center: true });
-        if (['dst', 'vp3', 'pes', 'jef', 'exp'].includes(ext ?? '')) {
-          const { objects, threads } = fakeImportedObject(name.replace(/\.[^.]+$/, ''));
-          return addImported(objects, threads, 'Import');
-        }
-        throw new Error(`Unsupported file: ${name}`);
-      }),
-    saveKas: () => delay('saveKas', () => new TextEncoder().encode(JSON.stringify(design))),
-    exportMachine: (format: Format) =>
-      delay('exportMachine', () => {
-        const st = stats(design);
-        if (features.maxStitches != null && st.stitch_count > features.maxStitches) throw new Error('Design exceeds the web edition stitch limit.');
-        return new TextEncoder().encode(`MOCK ${format.toUpperCase()} ${st.stitch_count}`);
-      }),
-    renderPng: (o: Partial<RenderOptions>) =>
-      delay('renderPng', () => {
-        void o;
-        // 1×1 transparent PNG
-        return Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
-      }),
-    importSvg: (svg, o) => delay('importSvg', () => importSvgText(svg, o)),
-    analyzeImage: (image: Uint8Array) =>
-      delay('analyzeImage', () => ({
-        width_px: 240,
-        height_px: 240,
-        has_transparency: false,
-        background: '#ffffff',
-        content_width_px: 200 + (image.length % 7),
-        content_height_px: 200,
-        suggested_colors: 3,
-        palette: ['#2a9d8f', '#e9c46a', '#264653'],
-      })),
-    autoDigitize: (image: Uint8Array, o: Partial<AutoDigitizeOptions>) =>
-      delay('autoDigitize', () => {
-        if (!features.autoDigitize) throw new Error('Auto-digitize is not available in this edition.');
-        void image;
-        const w = o.width_mm ?? 80;
-        const r = w / 2;
-        const outer = ellipsePath({ x: -r, y: -r * 0.8 }, { x: r, y: r * 0.8 });
-        const inner = ellipsePath({ x: -r * 0.45, y: -r * 0.45 }, { x: r * 0.45, y: r * 0.45 });
-        const objs = [
-          newObject({ type: 'path', path: outer }, { type: 'fill', ...defaultFill(), angle_deg: 30 }, 0, 'Region 1'),
-          newObject({ type: 'path', path: inner }, { type: 'fill', ...defaultFill(), angle_deg: 120 }, 1, 'Region 2'),
-        ];
-        if (o.outlines) objs.push(newObject({ type: 'path', path: outer }, { type: 'run', length: 2, repeats: 3 }, 2, 'Outline'));
-        return addImported(objs, [{ color: '#2a9d8f', name: 'Teal' }, { color: '#e9c46a', name: 'Sand' }, { color: '#264653', name: 'Ink' }], 'Auto-digitize');
-      }),
-    mock: {
-      get nextOpenFile() {
-        return hooks.nextOpenFile;
+          return docState();
+        }),
+      apply: (c) =>
+        delay('apply', () => {
+          commit(c);
+          return docState();
+        }),
+      undo: () =>
+        delay('undo', () => {
+          const u = undoStack.pop();
+          if (u) {
+            redoStack.push({ design, label: u.label });
+            design = u.design;
+            revision++;
+          }
+          return docState();
+        }),
+      redo: () =>
+        delay('redo', () => {
+          const r = redoStack.pop();
+          if (r) {
+            undoStack.push({ design, label: r.label });
+            design = r.design;
+            revision++;
+          }
+          return docState();
+        }),
+      autoSequence: () =>
+        delay('autoSequence', () => {
+          const ids = [...design.objects].sort((a, b) => a.thread - b.thread).map((o) => o.id);
+          commit({ type: 'batch', commands: [{ type: 'reorder', ids }], label: 'Auto-sequence' });
+          return docState();
+        }),
+      pattern: () => delay('pattern', () => patternData(design)),
+      previewPattern: (c) =>
+        delay('previewPattern', () => {
+          const d = clone(design);
+          applyTo(d, c);
+          return patternData(d);
+        }),
+      objectStitches: (id) =>
+        delay('objectStitches', () => {
+          const o = design.objects.find((x) => x.id === id);
+          if (!o) throw new Error('object not found');
+          const recs: StitchRecord[] = [];
+          for (const run of generateRuns(o)) {
+            if (!run.length) continue;
+            recs.push({ x: run[0].x, y: run[0].y, kind: 1, block: 0 });
+            for (const p of run) recs.push({ x: p.x, y: p.y, kind: 0, block: 0 });
+          }
+          return encodeBuffer(recs);
+        }),
+      objectOutlines: (id) =>
+        delay('objectOutlines', () => {
+          const o = design.objects.find((x) => x.id === id);
+          if (!o) throw new Error('object not found');
+          return objectPolylines(o);
+        }),
+      objectBounds: () =>
+        delay('objectBounds', () => {
+          const out: Record<ObjectId, Rect> = {};
+          for (const o of design.objects) {
+            const b = boundsOf(o);
+            if (b) out[o.id] = b;
+          }
+          return out;
+        }),
+      hitTest: (p, tol) =>
+        delay('hitTest', () => {
+          for (let i = design.objects.length - 1; i >= 0; i--) {
+            const o = design.objects[i];
+            if (!o.visible) continue;
+            const lines = objectPolylines(o);
+            const half = o.stitch.type === 'satin' && o.shape.type === 'path' ? o.stitch.width / 2 : o.shape.type === 'text' ? o.shape.height_mm * 0.15 : 0;
+            // even-odd over all closed rings, so holes (e.g. a satin border ring) are not hits
+            const inside = lines.filter((l) => l.closed && pointInPolygon(p, l.points)).length % 2 === 1;
+            const hollow = o.stitch.type === 'run' || (o.stitch.type === 'satin' && o.stitch.centre_line);
+            if (!hollow && inside) return o.id;
+            if (lines.some((l) => distToPolyline(p, l) <= tol + half)) return o.id;
+          }
+          return null;
+        }),
+      objectsInRect: (r) =>
+        delay('objectsInRect', () => design.objects.filter((o) => o.visible && (() => { const b = boundsOf(o); return !!b && rectsIntersect(b, r); })()).map((o) => o.id)),
+      stats: () => delay('stats', () => stats(design)),
+      validate: () => delay('validate', () => validate(design)),
+      machines: () => delay('machines', () => clone(MOCK_MACHINES)),
+      fabrics: () => delay('fabrics', () => clone(MOCK_FABRICS)),
+      threadCharts: () => delay('threadCharts', () => [clone(chart)]),
+      fonts: () => delay('fonts', (): FontList => ({ builtin: ['kasnak-sans', 'kasnak-script'], system: features.systemFonts ? ['Arial', 'Georgia', 'Segoe UI'] : [] })),
+      openFile: (name, bytes) =>
+        delay('openFile', () => {
+          const ext = name.split('.').pop()?.toLowerCase();
+          if (ext === 'kas') {
+            const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Design & { __assets?: Record<string, string> };
+            for (const [k, v] of Object.entries(parsed.__assets ?? {})) assets.set(k, Uint8Array.from(atob(v), (c) => c.charCodeAt(0)));
+            delete parsed.__assets;
+            design = parsed;
+            undoStack.length = 0;
+            redoStack.length = 0;
+            revision++;
+            return [];
+          }
+          if (ext === 'svg') return importSvgText(new TextDecoder().decode(bytes), { center: true });
+          if (['dst', 'vp3', 'pes', 'jef', 'exp'].includes(ext ?? '')) {
+            const { objects, threads } = fakeImportedObject(name.replace(/\.[^.]+$/, ''));
+            return addImported(objects, threads, 'Import');
+          }
+          throw new Error(`Unsupported file: ${name}`);
+        }),
+      saveKas: () =>
+        delay('saveKas', () => {
+          // Like a real .kas, the backdrop image travels inside the file.
+          const a = design.backdrop ? assets.get(design.backdrop.asset) : undefined;
+          const out = a ? { ...design, __assets: { [design.backdrop!.asset]: toBase64(a) } } : design;
+          return new TextEncoder().encode(JSON.stringify(out));
+        }),
+      putAsset: (bytes: Uint8Array, fileName: string) =>
+        delay('putAsset', () => {
+          // Content-addressed like the engine (a cheap FNV-1a hash is enough for the mock).
+          let h = 0x811c9dc5;
+          for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+          const ext = fileName.split('.').pop()?.toLowerCase() ?? 'bin';
+          const name = `${h.toString(16).padStart(8, '0')}-${bytes.length}.${ext}`;
+          assets.set(name, bytes.slice());
+          return name;
+        }),
+      getAsset: (name: string) =>
+        delay('getAsset', () => {
+          const a = assets.get(name);
+          if (!a) throw new Error(`unknown asset ${name}`);
+          return a.slice();
+        }),
+      digitizeBackdropRegion: features.autoDigitize
+        ? (point: Point, o: Partial<AutoDigitizeOptions> & { tolerance?: number }) =>
+            delay('digitizeBackdropRegion', () => {
+              if (!design.backdrop) throw new Error('No tracing image.');
+              // ΔE tolerance like the engine (default 12): a wider tolerance grabs a bigger region.
+            const r = 4 + (o.tolerance ?? 12) / 2;
+              const path = ellipsePath({ x: point.x - r, y: point.y - r }, { x: point.x + r, y: point.y + r });
+              return addImported([newObject({ type: 'path', path }, { type: 'fill', ...defaultFill() }, 0, 'Region')], [{ color: '#2a9d8f', name: 'Teal' }], 'Digitize region');
+            })
+        : undefined,
+      exportMachine: (format: Format) =>
+        delay('exportMachine', () => {
+          const st = stats(design);
+          if (features.maxStitches != null && st.stitch_count > features.maxStitches) throw new Error('Design exceeds the web edition stitch limit.');
+          return new TextEncoder().encode(`MOCK ${format.toUpperCase()} ${st.stitch_count}`);
+        }),
+      renderPng: (o: Partial<RenderOptions>) =>
+        delay('renderPng', () => {
+          void o;
+          // 1×1 transparent PNG
+          return Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+        }),
+      importSvg: (svg, o) => delay('importSvg', () => importSvgText(svg, o)),
+      analyzeImage: (image: Uint8Array) =>
+        delay('analyzeImage', () => ({
+          width_px: 240,
+          height_px: 240,
+          has_transparency: false,
+          background: '#ffffff',
+          content_width_px: 200 + (image.length % 7),
+          content_height_px: 200,
+          suggested_colors: 3,
+          palette: ['#2a9d8f', '#e9c46a', '#264653'],
+        })),
+      readEmb:
+        (opts.emb ?? platform === 'desktop')
+          ? (bytes: Uint8Array) =>
+              delay('readEmb', () => {
+                void bytes;
+                return (
+                  opts.embInfo ?? {
+                    title: 'Rose badge',
+                    author: 'Mock Studio',
+                    subject: null,
+                    comments: null,
+                    previewJpeg: Uint8Array.from(atob(MOCK_EMB_PREVIEW), (c) => c.charCodeAt(0)),
+                  }
+                );
+              })
+          : undefined,
+      autoDigitize: (image: Uint8Array, o: Partial<AutoDigitizeOptions>) =>
+        delay('autoDigitize', () => {
+          if (!features.autoDigitize) throw new Error('Auto-digitize is not available in this edition.');
+          void image;
+          const w = o.width_mm ?? 80;
+          const r = w / 2;
+          const outer = ellipsePath({ x: -r, y: -r * 0.8 }, { x: r, y: r * 0.8 });
+          const inner = ellipsePath({ x: -r * 0.45, y: -r * 0.45 }, { x: r * 0.45, y: r * 0.45 });
+          const objs = [
+            newObject({ type: 'path', path: outer }, { type: 'fill', ...defaultFill(), angle_deg: 30 }, 0, 'Region 1'),
+            newObject({ type: 'path', path: inner }, { type: 'fill', ...defaultFill(), angle_deg: 120 }, 1, 'Region 2'),
+          ];
+          if (o.outlines) objs.push(newObject({ type: 'path', path: outer }, { type: 'run', length: 2, repeats: 3 }, 2, 'Outline'));
+          return addImported(objs, [{ color: '#2a9d8f', name: 'Teal' }, { color: '#e9c46a', name: 'Sand' }, { color: '#264653', name: 'Ink' }], 'Auto-digitize');
+        }),
+      mock: {
+        get nextOpenFile() {
+          return hooks.nextOpenFile;
+        },
+        set nextOpenFile(v) {
+          hooks.nextOpenFile = v;
+        },
+        saved,
+        settings,
+        autosaves,
+        clearedRecoveries,
+        urls,
+        calls,
+        documents: () => docs.slice(),
+        active: () => activeDoc ?? docs[0],
+        openFiles: (files) => openFilesListeners.forEach((l) => l(files)),
+        getDesign: () => clone(design),
+        externalChange: (command, label) => {
+          commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
+          activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });
+          emit({ revision, source: 'mcp', label });
+        },
+        restart: (d) => {
+          if (d) design = clone(d);
+          undoStack.length = 0;
+          redoStack.length = 0;
+          revision = 1;
+          emit({ revision, source: 'engine-restart', label: null });
+        },
       },
-      set nextOpenFile(v) {
-        hooks.nextOpenFile = v;
-      },
-      saved,
-      settings,
-      autosaves,
-      urls,
-      calls,
-      getDesign: () => clone(design),
-      externalChange: (command, label) => {
-        commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
-        activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });
-        emit({ revision, source: 'mcp', label });
-      },
-      restart: (d) => {
-        if (d) design = clone(d);
-        undoStack.length = 0;
-        redoStack.length = 0;
-        revision = 1;
-        emit({ revision, source: 'engine-restart', label: null });
-      },
-    },
+    };
+    docs.push(engine);
+    return engine;
   };
-  return engine;
+
+  const first = makeDocument(opts.design);
+  activeDoc = first;
+  return first;
 }
 
 // ----- AI -----------------------------------------------------------------------------------------
@@ -1100,4 +1243,31 @@ function createMockAi(getDesign: () => Design): AiApi {
       };
     },
   };
+}
+
+function polyLen(p: Point[]): number {
+  let l = 0;
+  for (let i = 1; i < p.length; i++) l += dist(p[i - 1], p[i]);
+  return l;
+}
+
+/** Point at normalised arc length `t` (0..1) along a polyline. */
+function pointAt(p: Point[], t: number): Point {
+  const total = polyLen(p);
+  let target = Math.max(0, Math.min(1, t)) * total;
+  for (let i = 1; i < p.length; i++) {
+    const d = dist(p[i - 1], p[i]);
+    if (target <= d || i === p.length - 1) {
+      const k = d > 0 ? Math.min(1, target / d) : 0;
+      return { x: p[i - 1].x + (p[i].x - p[i - 1].x) * k, y: p[i - 1].y + (p[i].y - p[i - 1].y) * k };
+    }
+    target -= d;
+  }
+  return p[p.length - 1];
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }

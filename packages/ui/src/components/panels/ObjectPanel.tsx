@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, Lock, LockOpen, Trash2, CopyPlus, SquareDashed, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, Lock, LockOpen, Trash2, CopyPlus, Donut, SquareDashed, TriangleAlert } from 'lucide-react';
 import type { KObject, StitchKindName } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
-import { angleKind, availableStitchKinds, canAddBorder, IMPORTED_SCALE_LIMIT, importedScaleChange, objectAngle, switchStitch, withAngle } from '../../lib/objects';
+import { angleKind, availableStitchKinds, canAddBorder, canAddHole, IMPORTED_SCALE_LIMIT, importedScaleChange, objectAngle, switchStitch, withAngle } from '../../lib/objects';
 import { AngleControl } from './AngleControl';
 import { Section, Segmented } from '../common/controls';
 import { EntryExitSection, LocksSection, StitchParams, UnderlaySection } from './StitchParams';
@@ -106,6 +106,11 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
         {canAddBorder(obj) && (
           <button type="button" className="k-btn small" onClick={() => void c.addSatinBorder()} title={t('menu.addBorderHint')}>
             <SquareDashed size={14} aria-hidden /> {t('menu.addBorder')}
+          </button>
+        )}
+        {canAddHole(obj) && (
+          <button type="button" className="k-btn small" onClick={() => c.setTool('hole')} title={t('menu.addHoleHint')}>
+            <Donut size={14} aria-hidden /> {t('menu.addHole')}
           </button>
         )}
         <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>

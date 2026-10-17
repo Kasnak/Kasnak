@@ -5,6 +5,9 @@ import { AiConsentDialog, AiProvidersDialog } from '../ai/AiDialogs';
 import { AutoDigitizeDialog } from './AutoDigitizeDialog';
 import { CommandPalette } from './CommandPalette';
 import { ExportDialog } from './ExportDialog';
+import { EmbDialog } from './EmbDialog';
+import { ImageDropDialog } from './ImageDropDialog';
+import { ProductPreview } from '../preview/ProductPreview';
 import { ExportPngDialog } from './ExportPngDialog';
 import { RecoveryDialog, SettingsDialog, ShortcutsDialog, UnsavedDialog } from './SimpleDialogs';
 import { SvgImportDialog } from './SvgImportDialog';
@@ -33,12 +36,18 @@ export function DialogHost() {
     case 'unsaved':
       return <UnsavedDialog resolve={dialog.resolve} />;
     case 'recovery':
-      return <RecoveryDialog info={dialog.info} />;
+      return <RecoveryDialog info={dialog.info} items={dialog.items} />;
     case 'welcome':
       return <WelcomeDialog startAt={dialog.startAt} />;
     case 'commandPalette':
       return <CommandPalette onClose={close} />;
     case 'shortcuts':
       return <ShortcutsDialog onClose={close} />;
+    case 'emb':
+      return <EmbDialog name={dialog.name} info={dialog.info} onClose={close} />;
+    case 'productPreview':
+      return <ProductPreview onClose={close} />;
+    case 'imageDrop':
+      return <ImageDropDialog name={dialog.name} bytes={dialog.bytes} onClose={close} />;
   }
 }

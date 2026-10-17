@@ -50,12 +50,21 @@ import {
   Slash,
   Route,
   SquareDashed,
+  Ribbon,
+  Donut,
+  Crosshair,
+  Sticker,
+  SquarePlus,
+  X,
+  Pipette,
+  ImageUp,
+  ScanEye,
 } from 'lucide-react';
 import type { Controller } from '../store/controller';
 import type { AppState, ToolId } from '../store/store';
 import { alignSelection, distributeSelection } from './arrange';
 import { displayLabel } from './labels';
-import { canAddBorder } from '../lib/objects';
+import { canAddBorder, canAddHole } from '../lib/objects';
 
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'view' | 'tools' | 'help';
 
@@ -92,6 +101,11 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   text: Type,
   nodes: Waypoints,
   measure: Ruler,
+  column: Ribbon,
+  hole: Donut,
+  manual: Crosshair,
+  applique: Sticker,
+  region: Pipette,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -108,6 +122,7 @@ export function createActions(c: Controller): Action[] {
   const list: Action[] = [
     // file
     { id: 'file.new', group: 'file', label: 'menu.new', icon: FilePlus, keys: ['mod+n'], run: () => void c.newDocument() },
+    { id: 'file.newTab', group: 'file', label: 'menu.newTab', icon: SquarePlus, keys: ['mod+t'], available: c.tabsSupported, run: () => void c.newTab() },
     { id: 'file.open', group: 'file', label: 'menu.open', icon: FolderOpen, keys: ['mod+o'], run: () => void c.open() },
     { id: 'file.import', group: 'file', label: 'menu.import', icon: Import, keys: ['mod+i'], run: () => void c.importFile() },
     {
@@ -118,8 +133,17 @@ export function createActions(c: Controller): Action[] {
       available: f.autoDigitize,
       run: () => c.openDialog({ kind: 'autoDigitize' }),
     },
+    {
+      id: 'file.addBackdrop',
+      group: 'file',
+      label: 'menu.addBackdrop',
+      icon: ImageUp,
+      available: c.backdropSupported,
+      run: () => void c.addBackdropFile(),
+    },
     { id: 'file.save', group: 'file', label: 'menu.save', icon: Save, keys: ['mod+s'], run: () => void c.save() },
     { id: 'file.saveAs', group: 'file', label: 'menu.saveAs', keys: ['mod+shift+s'], run: () => void c.saveAs() },
+    { id: 'file.closeTab', group: 'file', label: 'menu.closeTab', icon: X, keys: ['mod+w'], available: c.tabsSupported, run: () => void c.closeTab() },
     {
       id: 'file.export',
       group: 'file',
@@ -159,17 +183,11 @@ export function createActions(c: Controller): Action[] {
       dynamicLabel: (s) => (s.doc.redoLabel ? t('menu.redoX', { label: displayLabel(t, s.doc.redoLabel) }) : t('menu.redo')),
       run: () => void c.redo(),
     },
-    { id: 'edit.cut', group: 'edit', label: 'menu.cut', icon: Scissors, keys: ['mod+x'], enabled: hasSel, run: () => c.cutSelection() },
-    { id: 'edit.copy', group: 'edit', label: 'menu.copy', icon: Copy, keys: ['mod+c'], enabled: hasSel, run: () => c.copySelection() },
-    {
-      id: 'edit.paste',
-      group: 'edit',
-      label: 'menu.paste',
-      icon: ClipboardPaste,
-      keys: ['mod+v'],
-      enabled: (s) => s.clipboard.length > 0,
-      run: () => void c.paste(),
-    },
+    { id: 'edit.cut', group: 'edit', label: 'menu.cut', icon: Scissors, keys: ['mod+x'], enabled: hasSel, run: () => c.copy(true) },
+    { id: 'edit.copy', group: 'edit', label: 'menu.copy', icon: Copy, keys: ['mod+c'], enabled: hasSel, run: () => c.copy() },
+    // Paste may come from another Kasnak window (system clipboard), so it stays enabled.
+    { id: 'edit.paste', group: 'edit', label: 'menu.paste', icon: ClipboardPaste, keys: ['mod+v'], run: () => void c.paste('auto') },
+    { id: 'edit.pasteInPlace', group: 'edit', label: 'menu.pasteInPlace', keys: ['mod+shift+v'], run: () => void c.paste('inPlace') },
     {
       id: 'edit.duplicate',
       group: 'edit',
@@ -195,6 +213,14 @@ export function createActions(c: Controller): Action[] {
       icon: SquareDashed,
       enabled: (s) => !!s.design?.objects.some((o) => s.selection.includes(o.id) && canAddBorder(o)),
       run: () => void c.addSatinBorder(),
+    },
+    {
+      id: 'edit.addHole',
+      group: 'edit',
+      label: 'menu.addHole',
+      icon: Donut,
+      enabled: (s) => s.selection.length === 1 && !!s.design?.objects.some((o) => o.id === s.selection[0] && canAddHole(o)),
+      run: () => c.setTool('hole'),
     },
     { id: 'edit.selectAll', group: 'edit', label: 'menu.selectAll', keys: ['mod+a'], enabled: hasObjects, run: () => c.selectAll() },
     { id: 'edit.deselect', group: 'edit', label: 'menu.deselect', enabled: hasSel, run: () => c.select([]) },
@@ -251,6 +277,16 @@ export function createActions(c: Controller): Action[] {
       run: () => distributeSelection(c, 'y'),
     },
     // view
+    {
+      id: 'view.productPreview',
+      group: 'view',
+      label: 'preview.open',
+      icon: ScanEye,
+      enabled: hasObjects,
+      run: () => c.openDialog({ kind: 'productPreview' }),
+    },
+    { id: 'view.nextTab', group: 'view', label: 'tabs.next', keys: ['mod+tab'], available: c.tabsSupported, run: () => void c.nextTab(1) },
+    { id: 'view.prevTab', group: 'view', label: 'tabs.prev', keys: ['mod+shift+tab'], available: c.tabsSupported, run: () => void c.nextTab(-1) },
     { id: 'view.zoomIn', group: 'view', label: 'view.zoomIn', icon: ZoomIn, keys: ['+', '=', 'mod+='], run: () => c.zoomBy(1.25) },
     { id: 'view.zoomOut', group: 'view', label: 'view.zoomOut', icon: ZoomOut, keys: ['-', 'mod+-'], run: () => c.zoomBy(0.8) },
     { id: 'view.fit', group: 'view', label: 'view.fit', icon: Maximize, keys: ['0', 'shift+1'], run: () => c.zoomToFit() },
@@ -303,6 +339,11 @@ export function createActions(c: Controller): Action[] {
     tool('text', 't'),
     tool('nodes', 'n'),
     tool('measure', 'm'),
+    tool('column', 'c'),
+    tool('hole', 'o'),
+    tool('manual', 'u'),
+    { ...tool('applique', 'a'), available: f.advancedStitches },
+    { ...tool('region'), available: c.regionSupported, enabled: (s) => !!s.design?.backdrop },
     // help
     { id: 'help.palette', group: 'help', label: 'help.commandPalette', icon: CommandIcon, keys: ['mod+k'], run: () => c.openDialog({ kind: 'commandPalette' }) },
     { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },

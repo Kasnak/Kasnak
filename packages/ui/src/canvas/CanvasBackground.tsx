@@ -1,4 +1,4 @@
-// Below the stitches: fabric inside the hoop and the adaptive grid.
+// Below the stitches: fabric inside the hoop, the tracing image (D-36) and the adaptive grid.
 
 import { memo } from 'react';
 import { useApp } from '../app/context';
@@ -11,6 +11,8 @@ export const CanvasBackground = memo(function CanvasBackground() {
   const showGrid = useApp((s) => s.showGrid);
   const fabricColor = useApp((s) => s.fabricColor);
   const hoop = useApp(currentHoop);
+  const backdrop = useApp((s) => s.backdropDrag ?? s.design?.backdrop ?? null);
+  const image = useApp((s) => s.backdropImage);
   const { zoom } = view;
   const tx = viewport.width / 2 - view.centerX * zoom;
   const ty = viewport.height / 2 - view.centerY * zoom;
@@ -55,6 +57,19 @@ export const CanvasBackground = memo(function CanvasBackground() {
           height={hoop.height * zoom}
           rx={r}
           ry={r}
+        />
+      )}
+      {backdrop && backdrop.visible && image && image.asset === backdrop.asset && image.url && (
+        <image
+          className="k-backdrop"
+          href={image.url}
+          x={-backdrop.width / 2}
+          y={-backdrop.height / 2}
+          width={backdrop.width}
+          height={backdrop.height}
+          preserveAspectRatio="none"
+          opacity={backdrop.opacity}
+          transform={`translate(${sx(backdrop.center.x)} ${sy(backdrop.center.y)}) scale(${zoom}) rotate(${backdrop.rotation_deg})`}
         />
       )}
       {showGrid && <path className="k-grid-minor" d={minor} />}

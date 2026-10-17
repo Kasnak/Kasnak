@@ -7,7 +7,8 @@ import { useApp, useController } from '../app/context';
 export function EmptyState() {
   const { t } = useTranslation();
   const c = useController();
-  const empty = useApp((s) => s.ready && (s.design?.objects.length ?? 0) === 0);
+  // Hidden while a tracing image is shown: the user is about to trace it.
+  const empty = useApp((s) => s.ready && (s.design?.objects.length ?? 0) === 0 && !s.design?.backdrop?.visible);
   const tool = useApp((s) => s.tool);
   const dialog = useApp((s) => s.dialog);
   if (!empty || tool !== 'select' || dialog) return null;

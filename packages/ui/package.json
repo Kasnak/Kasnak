@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@kasnak/engine-api": "workspace:*",
+    "@kasnak/garments": "workspace:*",
     "@kasnak/renderer": "workspace:*",
     "@radix-ui/react-context-menu": "^2.4.1",
     "@radix-ui/react-dialog": "^1.1.0",

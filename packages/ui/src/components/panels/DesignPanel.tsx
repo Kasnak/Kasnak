@@ -7,6 +7,7 @@ import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
 import { currentFabric, currentMachine, documentName, isGenericName } from '../../store/store';
 import { Disclosure, FieldRow, NumberField, Section, Select, SwitchRow } from '../common/controls';
 import { PaletteEditor } from './PaletteEditor';
+import { BackdropSection } from './BackdropSection';
 import { formatInt, formatNum } from '../../lib/format';
 import { durationText } from '../../app/time';
 
@@ -149,6 +150,7 @@ export function DesignPanel() {
           )}
         </Disclosure>
       </Section>
+      <BackdropSection />
       <PaletteEditor />
     </div>
   );

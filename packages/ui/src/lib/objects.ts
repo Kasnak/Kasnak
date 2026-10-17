@@ -154,6 +154,24 @@ export function canAddBorder(obj: KObject): boolean {
   return !(obj.stitch.type === 'satin' && obj.stitch.centre_line);
 }
 
+/**
+ * Can "Add hole" be used on this object: an unlocked closed path sewn as an area (fill, satin
+ * filling the shape, contour or appliqué)? Holes become extra subpaths (even-odd).
+ */
+export function canAddHole(obj: KObject): boolean {
+  if (obj.locked || obj.shape.type !== 'path' || !isClosedPath(obj.shape.path)) return false;
+  switch (obj.stitch.type) {
+    case 'fill':
+    case 'contour':
+    case 'applique':
+      return true;
+    case 'satin':
+      return !obj.stitch.centre_line;
+    default:
+      return false;
+  }
+}
+
 /** Largest size change of a stitch-only (imported) object, e.g. 0.85 = +85 %; null otherwise. */
 export function importedScaleChange(obj: KObject): number | null {
   if (obj.shape.type !== 'stitches') return null;

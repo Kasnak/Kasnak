@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, ScanEye, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
 import { useActions } from '../../app/useActions';
@@ -59,8 +59,8 @@ function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; l
   );
 }
 
-const FILE_IDS = ['file.new', 'file.open', 'file.import', 'file.importImage', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng'];
-const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
+const FILE_IDS = ['file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng', '-', 'file.closeTab'];
+const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
 const HELP_IDS = ['help.palette', 'help.shortcuts', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
 
 /** Items of the View menu (also used inside the compact ☰ menu). */
@@ -121,6 +121,8 @@ function ViewItems({ actions }: { actions: Action[] }) {
           </Menu.SubContent>
         </Menu.Portal>
       </Menu.Sub>
+      <Menu.Separator className="k-menu-sep" />
+      <MenuItems actions={actions} ids={['view.productPreview']} />
       <Menu.Separator className="k-menu-sep" />
       <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection']} />
     </>
@@ -296,6 +298,11 @@ export function TopBar() {
         )}
         {level < 8 && <MachinePicker sub={level < 2} text={level < 3} />}
         {level < 7 && <FabricPicker text={level < 3} />}
+        {level < 7 && (
+          <IconButton label={t('preview.open')} disabled={!hasObjects} onClick={() => c.openDialog({ kind: 'productPreview' })}>
+            <ScanEye size={17} />
+          </IconButton>
+        )}
         {c.engine.ai && (
           <IconButton label={t('ai.title')} shortcut={formatCombo('mod+shift+a')} active={aiOpen} onClick={() => c.store.setState({ aiOpen: !aiOpen })}>
             <Sparkles size={17} />

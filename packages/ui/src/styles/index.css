@@ -219,6 +219,145 @@
   min-height: 0;
 }
 
+/* ----- tab bar (D-39) ------------------------------------------------------------------------ */
+
+.k-tabbar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 34px;
+  padding: 0 6px 0 4px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.k-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.k-tabs::-webkit-scrollbar {
+  display: none;
+}
+.k-tab {
+  position: relative;
+  flex: 0 1 200px;
+  min-width: 96px;
+  max-width: 220px;
+  height: 29px;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-2);
+}
+.k-tab:hover {
+  background: var(--panel-3);
+}
+.k-tab.active {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+  /* covers the bar's bottom border so the tab joins the canvas */
+  margin-bottom: -1px;
+  height: 30px;
+}
+.k-tab.active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: -1px;
+  height: 2px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--accent);
+}
+.k-tab.dragging {
+  opacity: 0.75;
+  z-index: 1;
+}
+.k-tab-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: default;
+  touch-action: none;
+}
+.k-tab-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.k-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-tab.active .k-tab-title {
+  font-weight: 600;
+}
+.k-tab-dirty {
+  flex: none;
+  color: var(--warning, #d97706);
+  font-size: 18px;
+  line-height: 1;
+}
+.k-tab-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-3);
+  opacity: 0;
+}
+.k-tab:hover .k-tab-close,
+.k-tab.active .k-tab-close,
+.k-tab-close:focus-visible {
+  opacity: 1;
+}
+.k-tab-close:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.k-tab-new,
+.k-tabs-all {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+}
+.k-strong {
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .k-tab-close {
+    opacity: 1;
+  }
+}
+
 .k-right {
   grid-area: right;
   display: flex;
@@ -1483,6 +1622,24 @@ p.k-empty-drop {
   color: var(--text-2);
   display: flex;
 }
+.k-seq-stages {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 5px;
+}
+.k-seq-stages i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-2);
+}
+.k-seq-stages i.placement {
+  border-style: dashed;
+}
+.k-seq-stages i.cover {
+  background: var(--text-2);
+}
 .k-seq-name {
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -2711,6 +2868,59 @@ p.k-field-hint {
   border: 1px solid var(--border);
   background: repeating-conic-gradient(var(--panel-3) 0 25%, var(--panel) 0 50%) 0 0 / 16px 16px;
 }
+/* EMB preview dialog (D-34) */
+.k-emb {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.k-emb-preview {
+  flex: none;
+  width: 128px;
+  height: 128px;
+  object-fit: contain;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  image-rendering: auto;
+}
+.k-emb-preview.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.k-emb-text {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.k-emb-text p {
+  margin: 0 0 8px;
+}
+.k-emb-meta {
+  margin: 0 0 10px;
+  display: grid;
+  gap: 2px;
+}
+.k-emb-meta div {
+  display: flex;
+  gap: 6px;
+}
+.k-emb-meta dt {
+  color: var(--text-3);
+}
+.k-emb-meta dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .k-emb {
+    flex-direction: column;
+    align-items: center;
+  }
+}
 .k-dropzone {
   display: flex;
   flex-direction: column;
@@ -3304,4 +3514,322 @@ p.k-field-hint {
 .k-mcp-time {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+/* tool bar at small window heights: tighter buttons, the bar scrolls */
+@media (max-height: 820px) {
+  .k-tool-btn {
+    height: 32px;
+  }
+  .k-tool-group {
+    padding: 4px 0;
+  }
+}
+@media (max-height: 640px) {
+  .k-tool-btn {
+    height: 28px;
+    width: 34px;
+  }
+  .k-tool-group {
+    padding: 3px 0;
+    gap: 1px;
+  }
+}
+.k-toolbar {
+  scrollbar-width: thin;
+}
+
+/* satin column tool */
+.k-rung {
+  stroke: var(--selection);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+.k-node.rail-a {
+  fill: var(--panel);
+  stroke: var(--selection);
+}
+.k-node.rail-b {
+  fill: var(--selection);
+  stroke: var(--panel);
+}
+
+/* manual stitches tool */
+.k-manual-seg {
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-manual-seg.pending {
+  stroke-dasharray: 4 3;
+}
+.k-manual-seg.long,
+.k-manual-seg.short {
+  stroke: var(--danger);
+  stroke-width: 2;
+}
+.k-manual-point {
+  fill: var(--panel);
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-manual-label rect {
+  fill: var(--panel);
+  stroke: var(--border-strong);
+}
+.k-manual-label.long rect,
+.k-manual-label.short rect {
+  stroke: var(--danger);
+}
+.k-manual-label text {
+  fill: var(--text);
+  font-size: 12px;
+  font-family: var(--font);
+}
+.k-manual-label.long text,
+.k-manual-label.short text {
+  fill: var(--danger);
+}
+.k-skew-handle {
+  fill: var(--warning);
+  stroke: var(--panel);
+  stroke-width: 1.5;
+}
+
+.k-recovery-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+
+/* ----- tracing backdrop (D-36) ----------------------------------------------------------------- */
+
+.k-backdrop {
+  pointer-events: none;
+}
+.k-backdrop-frame polygon {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.k-backdrop-frame line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.k-backdrop-handle {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.k-backdrop-knob {
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 1.5;
+}
+.k-backdrop-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.k-backdrop-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: repeating-conic-gradient(var(--panel-3) 0 25%, var(--panel) 0 50%) 0 0 / 10px 10px;
+}
+.k-backdrop-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.k-backdrop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.k-image-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.k-image-drop .k-emb-preview {
+  width: 160px;
+  height: 120px;
+}
+.k-inline-slider {
+  width: 110px;
+}
+
+/* ----- product preview (D-37) ------------------------------------------------------------------ */
+
+.k-modal.k-preview-modal {
+  width: calc(100vw - 48px);
+  height: calc(100vh - 48px);
+  max-width: 1500px;
+}
+.k-preview-modal .k-modal-body {
+  flex: 1;
+  padding: 10px 16px 16px;
+  overflow: hidden;
+}
+.k-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+}
+.k-preview-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.k-preview-stage.calibrate .k-preview-canvas {
+  cursor: crosshair;
+}
+.k-preview-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: move;
+  touch-action: none;
+}
+.k-preview-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.k-preview-empty {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.k-preview-photo-pick {
+  position: absolute;
+  inset: 24px;
+}
+.k-preview-side {
+  flex: none;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.k-preview-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  margin-top: 4px;
+}
+.k-preview-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k-preview-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+.k-preview-swatch.selected {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+}
+.k-preview-swatch.custom {
+  position: relative;
+  overflow: hidden;
+  background: conic-gradient(#e63946, #f4a261, #e9c46a, #2a9d8f, #457b9d, #8d5ab8, #e63946);
+}
+.k-preview-swatch.custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.k-preview-placements {
+  display: grid;
+  gap: 4px;
+}
+.k-preview-placement {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.k-preview-placement:hover {
+  border-color: var(--border-strong);
+}
+.k-preview-placement.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.k-preview-warn {
+  color: var(--danger, #d63c3c);
+}
+.k-preview-fit {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.k-preview-fit.ok {
+  background: var(--accent-soft);
+}
+.k-preview-fit.warn {
+  background: rgba(214, 60, 60, 0.12);
+  color: var(--text);
+}
+.k-preview-calibrate {
+  display: grid;
+  gap: 8px;
+}
+.k-preview-actions {
+  margin-top: auto;
+  display: flex;
+  gap: 8px;
+}
+.k-preview-note {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .k-preview {
+    flex-direction: column;
+  }
+  .k-preview-stage {
+    min-height: 300px;
+  }
+  .k-preview-side {
+    width: auto;
+  }
 }

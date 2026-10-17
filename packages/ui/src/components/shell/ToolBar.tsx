@@ -11,24 +11,29 @@ import { IconButton, Tip } from '../common/controls';
 import { contrastText } from '../../lib/color';
 import { cmdLabel } from '../../app/labels';
 
-const GROUPS: ToolId[][] = [
-  ['select', 'nodes', 'hand'],
-  ['rect', 'ellipse', 'polygon', 'star'],
-  ['line', 'pen', 'freehand', 'satin'],
-  ['text'],
-  ['measure'],
+/** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
+const GROUPS: { id: string; tools: ToolId[] }[] = [
+  { id: 'select', tools: ['select', 'nodes', 'hand', 'measure'] },
+  { id: 'shapes', tools: ['rect', 'ellipse', 'polygon', 'star'] },
+  { id: 'lines', tools: ['line', 'pen', 'freehand', 'satin', 'column'] },
+  { id: 'fills', tools: ['hole', 'region'] },
+  { id: 'lettering', tools: ['text'] },
+  { id: 'special', tools: ['manual', 'applique'] },
 ];
 
 export function ToolBar() {
   const { t } = useTranslation();
   const c = useController();
   const tool = useApp((s) => s.tool);
+  const hasBackdrop = useApp((s) => !!s.design?.backdrop);
+  const shown = (id: ToolId) =>
+    (id !== 'applique' || c.engine.features.advancedStitches) && (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region')));
   return (
     <aside className="k-toolbar" aria-label={t('tools.title')}>
       <div className="k-toolbar-tools" role="toolbar" aria-orientation="vertical" aria-label={t('tools.title')}>
-        {GROUPS.map((g, gi) => (
-          <div className="k-tool-group" key={gi}>
-            {g.map((id) => {
+        {GROUPS.map((g) => (
+          <div className="k-tool-group" key={g.id} role="group" aria-label={t(`toolGroups.${g.id}`)}>
+            {g.tools.filter(shown).map((id) => {
               const Icon = TOOL_ICONS[id];
               return (
                 <IconButton
@@ -44,15 +49,13 @@ export function ToolBar() {
                 </IconButton>
               );
             })}
+            {g.id === 'fills' && c.engine.features.autoDigitize && (
+              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
+                <ImagePlus size={19} strokeWidth={1.8} />
+              </IconButton>
+            )}
           </div>
         ))}
-        {c.engine.features.autoDigitize && (
-          <div className="k-tool-group">
-            <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
-              <ImagePlus size={19} strokeWidth={1.8} />
-            </IconButton>
-          </div>
-        )}
       </div>
       <ThreadSwatch />
     </aside>
