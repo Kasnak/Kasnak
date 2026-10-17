@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.2 |
+| Plan version | 0.3 |
 | Last updated | 2026-10-17 |
 | Project folder | `D:\KasnakDev` |
 
@@ -862,3 +862,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 |---|---|---|
 | 2026-10-17 | 0.1 | Initial master plan: decisions D-01…D-14, architecture, algorithms, formats, AI, roadmap. |
 | 2026-10-17 | 0.2 | PM kickoff of the full build: D-15…D-25 added; Q-01, Q-02, Q-08 closed; contracts extended (EngineApi TS, AI API, built-in font, satin line). |
+| 2026-10-17 | 0.3 | First working build. Owner requests added during the build: angle control for all area stitches (D-28), reverse-engineering material handled clean-room (D-29, D-34), MCP (D-32), density convention from a professional reference (D-33), OS thumbnails (D-35), tracing image (D-36), product preview (D-37), UX team (D-38), tabs (D-39); requirements from the industry-workflow review (§4.1b); tool-parity plan (docs/tools-parity.md). |

@@ -193,3 +193,25 @@ proposed `Command::Batch`), `list_models`, `test_connection`, `store_api_key`, `
 - Web adapter: `@kasnak/engine-wasm` exports `createWasmEngine(): Promise<EngineApi>` (engine in a
   Web Worker). Web lite features: no AI, no auto-digitize, no system fonts, flat rendering only,
   no advanced stitches; limits 30,000 stitches / 50 objects (PLAN.md Q-08).
+
+---
+
+## Later additions (2026-10-17, after wave 1)
+
+All additive and documented at their definition; decisions in PLAN.md §2.
+- **core:** `SatinParams::{centre_line, angle_deg}`, `TextSpec::angle_deg` (D-28),
+  `DesignSettings::defaults_version` (D-31), `Design::backdrop` + `Command::SetBackdrop` (D-36);
+  density convention (D-33).
+- **kasnak-tools** (D-32): `ToolDef`, `ToolOptions`, `ToolOutput`, `definitions`, `call`,
+  `instructions`, `design_context` — one tool set for the assistant, MCP and WebMCP.
+- **kasnak-mcp** (D-32): `EngineAccess`, `SharedEngine`, `start_http`, `serve_stdio`,
+  `bridge_stdio_to_app`, connection file helpers, `client_snippets` (see `docs/mcp.md`).
+- **kasnak-file:** `read_emb`/`EmbInfo` (D-34), `thumbnail.jpg` + `read_thumbnail_jpeg` (D-35),
+  `KasSave`/`save_kas_with`, `read_metadata`.
+- **kasnak-image:** `analyze_image`, `digitize_region`.
+- **kasnak-engine:** `read_emb`, `put_asset`/`asset`, `digitize_backdrop_region`,
+  `DesignStats::distinct_threads`.
+- **@kasnak/engine-api:** optional `analyzeImage`, `readEmb`, `putAsset`, `getAsset`,
+  `digitizeBackdropRegion`, `mcp`, `onDocumentChanged`, `documentId`, `createDocument`,
+  `activate`, `closeDocument`, `listDocuments`, `setSelection`; HostApi `startupFile`,
+  per-document `autosave`/`clearRecovery`, `takeRecoveries`, `onOpenFiles`.
