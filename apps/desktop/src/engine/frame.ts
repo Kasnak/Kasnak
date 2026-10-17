@@ -1,0 +1,104 @@
+// Binary IPC helpers for the desktop adapter (pure: no Tauri imports, unit-tested).
+//
+// Frame layout (see apps/desktop/src-tauri/src/framing.rs and docs/desktop.md):
+//   offset 0   'KSF1' magic
+//   offset 4   u32 LE  N = header length (multiple of 4)
+//   offset 8   N bytes UTF-8 JSON header (space padded)
+//   offset 8+N payload (stitch records: 12 bytes each, 4-byte aligned)
+
+import type { PatternData, Thread } from '@kasnak/engine-api';
+
+/** 'KSF1' read as a little-endian u32. */
+export const FRAME_MAGIC = 0x3146534b;
+export const STITCH_RECORD_BYTES = 12;
+
+/** Request header carrying a percent-encoded file name or path. */
+export const NAME_HEADER = 'x-kasnak-name';
+/** Request header carrying percent-encoded JSON options. */
+export const OPTIONS_HEADER = 'x-kasnak-options';
+
+export interface Frame<H> {
+  header: H;
+  /** Byte offset of the payload inside the frame buffer. */
+  payloadOffset: number;
+  payloadLength: number;
+}
+
+const textDecoder = new TextDecoder();
+
+/** Parse a frame produced by the Rust side. Throws on malformed input. */
+export function decodeFrame<H>(buffer: ArrayBuffer): Frame<H> {
+  if (buffer.byteLength < 8) {
+    throw new Error(`invalid IPC frame: ${buffer.byteLength} bytes`);
+  }
+  const view = new DataView(buffer);
+  if (view.getUint32(0, true) !== FRAME_MAGIC) {
+    throw new Error('invalid IPC frame: bad magic');
+  }
+  const headerLength = view.getUint32(4, true);
+  const payloadOffset = 8 + headerLength;
+  if (payloadOffset > buffer.byteLength) {
+    throw new Error('invalid IPC frame: header exceeds buffer');
+  }
+  const header = JSON.parse(textDecoder.decode(new Uint8Array(buffer, 8, headerLength))) as H;
+  return { header, payloadOffset, payloadLength: buffer.byteLength - payloadOffset };
+}
+
+/** Copy of a frame's payload as a standalone Uint8Array (no header bytes reachable via .buffer). */
+export function framePayload(buffer: ArrayBuffer, frame: Frame<unknown>): Uint8Array {
+  return new Uint8Array(buffer.slice(frame.payloadOffset));
+}
+
+interface PatternHeader {
+  revision: number;
+  threads: Thread[];
+  commands?: number;
+}
+
+/** Decode a `pattern` / `preview_pattern` response into the EngineApi `PatternData`. */
+export function decodePattern(buffer: ArrayBuffer): PatternData {
+  const frame = decodeFrame<PatternHeader>(buffer);
+  if (frame.payloadLength % STITCH_RECORD_BYTES !== 0) {
+    throw new Error(`invalid stitch buffer: ${frame.payloadLength} bytes is not a multiple of 12`);
+  }
+  const count = frame.payloadLength / STITCH_RECORD_BYTES;
+  if (frame.header.commands !== undefined && frame.header.commands !== count) {
+    throw new Error(`invalid stitch buffer: expected ${frame.header.commands} commands, got ${count}`);
+  }
+  return {
+    revision: frame.header.revision,
+    threads: frame.header.threads ?? [],
+    buffer: buffer.slice(frame.payloadOffset),
+  };
+}
+
+/**
+ * Normalise a binary IPC result to an ArrayBuffer. Tauri delivers raw responses as
+ * ArrayBuffer; the postMessage fallback may deliver a typed array or a number array.
+ */
+export function toArrayBuffer(value: unknown): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return bytes.slice().buffer;
+  }
+  if (Array.isArray(value)) return Uint8Array.from(value as number[]).buffer;
+  throw new Error(`expected binary IPC response, got ${value === null ? 'null' : typeof value}`);
+}
+
+/** Header-safe (ASCII) encoding of any string; decoded by `percent_decode` in Rust. */
+export function encodeHeaderValue(value: string): string {
+  return encodeURIComponent(value);
+}
+
+/** Last path component of a Windows or POSIX path. */
+export function baseName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** Append `.ext` when the chosen file name has no extension. */
+export function ensureExtension(path: string, extension: string | undefined): string {
+  if (!extension || extension === '*') return path;
+  return /\.[^\\/.]+$/.test(baseName(path)) ? path : `${path}.${extension}`;
+}

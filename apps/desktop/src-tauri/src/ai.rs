@@ -1,0 +1,236 @@
+//! AI commands (`AiApi`): provider configs, keychain, assistant turns.
+//!
+//! Provider configs are persisted as JSON in `<app config>/ai-providers.json` and **never**
+//! contain API keys; keys live in the OS keychain through `kasnak_ai::{store,load,delete}_api_key`
+//! (account = provider id). Chat turns work on a clone of the current design; the engine lock
+//! is held only while cloning, never across network I/O. Cloud providers require the one-time
+//! consent flag (`consented`) before any design data is sent (PLAN.md §11.4).
+//!
+//! Network futures run via `block_on` on a blocking worker thread, so this crate does not
+//! depend on `kasnak-ai` futures being `Send`.
+
+use crate::host::{HostState, write_atomic};
+use crate::session::{CmdResult, DocHandle, blocking, log_call};
+use kasnak_ai::{AssistantTurn, ChatMessage, ProviderConfig};
+use kasnak_core::ObjectId;
+use serde::Serialize;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
+use tauri::{AppHandle, Manager};
+
+/// Serialises read-modify-write of the provider file.
+static PROVIDERS_LOCK: Mutex<()> = Mutex::new(());
+
+/// `AiProvider` in `@kasnak/engine-api`: config plus whether a key is stored.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderView {
+    #[serde(flatten)]
+    pub config: ProviderConfig,
+    pub has_key: bool,
+}
+
+/// `{ ok, message }` result of a connection test.
+#[derive(Debug, Clone, Serialize)]
+pub struct TestResult {
+    pub ok: bool,
+    pub message: String,
+}
+
+fn providers_path(app: &AppHandle) -> PathBuf {
+    app.state::<HostState>().config_dir().join("ai-providers.json")
+}
+
+fn read_configs(app: &AppHandle) -> Vec<ProviderConfig> {
+    fs::read(providers_path(app)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write_configs(app: &AppHandle, configs: &[ProviderConfig]) -> CmdResult<()> {
+    let json = serde_json::to_vec_pretty(configs).map_err(|e| e.to_string())?;
+    write_atomic(&providers_path(app), &json).map_err(|e| format!("cannot save AI providers: {e}"))
+}
+
+fn views(configs: Vec<ProviderConfig>) -> Vec<ProviderView> {
+    configs
+        .into_iter()
+        .map(|config| {
+            let has_key = matches!(kasnak_ai::load_api_key(&config.id), Ok(Some(k)) if !k.is_empty());
+            ProviderView { config, has_key }
+        })
+        .collect()
+}
+
+fn find(app: &AppHandle, id: &str) -> CmdResult<ProviderConfig> {
+    read_configs(app).into_iter().find(|c| c.id == id).ok_or_else(|| format!("unknown AI provider '{id}'"))
+}
+
+fn validate_config(c: &ProviderConfig) -> CmdResult<()> {
+    let id_ok = !c.id.is_empty()
+        && c.id.len() <= 64
+        && c.id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'));
+    if !id_ok {
+        return Err("provider id must be 1–64 characters of letters, digits, '-', '_' or '.'".into());
+    }
+    let url = c.base_url.to_ascii_lowercase();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("the provider URL must start with http:// or https://".into());
+    }
+    if c.name.trim().is_empty() {
+        return Err("the provider needs a name".into());
+    }
+    Ok(())
+}
+
+/// Key from the keychain (`None` when absent or unavailable).
+fn key_of(id: &str) -> Option<String> {
+    kasnak_ai::load_api_key(id).ok().flatten().filter(|k| !k.is_empty())
+}
+
+/// Run an async `kasnak-ai` call to completion on a blocking worker thread.
+async fn run_ai<R, Fut, F>(name: &'static str, make: F) -> CmdResult<R>
+where
+    R: Send + 'static,
+    Fut: std::future::Future<Output = CmdResult<R>>,
+    F: FnOnce() -> Fut + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let result = tauri::async_runtime::block_on(make());
+        log_call(name, started, result.as_ref().err());
+        result
+    })
+    .await
+    .map_err(|e| format!("internal error: {e}"))?
+}
+
+// ----- commands --------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn ai_presets() -> CmdResult<Vec<ProviderConfig>> {
+    Ok(kasnak_ai::default_providers())
+}
+
+#[tauri::command]
+pub async fn ai_providers(app: AppHandle) -> CmdResult<Vec<ProviderView>> {
+    blocking("ai_providers", move || Ok(views(read_configs(&app)))).await
+}
+
+/// Create or update a provider. `api_key`: non-empty = store, `""` = delete, `null` = keep.
+#[tauri::command]
+pub async fn ai_save_provider(
+    app: AppHandle,
+    config: ProviderConfig,
+    api_key: Option<String>,
+) -> CmdResult<Vec<ProviderView>> {
+    validate_config(&config)?;
+    blocking("ai_save_provider", move || {
+        let _guard = PROVIDERS_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        match api_key.as_deref().map(str::trim) {
+            Some("") => kasnak_ai::delete_api_key(&config.id).map_err(|e| e.to_string())?,
+            Some(key) => kasnak_ai::store_api_key(&config.id, key).map_err(|e| e.to_string())?,
+            None => {}
+        }
+        let mut configs = read_configs(&app);
+        match configs.iter_mut().find(|c| c.id == config.id) {
+            Some(slot) => *slot = config,
+            None => configs.push(config),
+        }
+        write_configs(&app, &configs)?;
+        Ok(views(configs))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<Vec<ProviderView>> {
+    blocking("ai_remove_provider", move || {
+        let _guard = PROVIDERS_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut configs = read_configs(&app);
+        configs.retain(|c| c.id != id);
+        write_configs(&app, &configs)?;
+        // The key goes with the provider; a missing keychain entry is not an error.
+        let _ = kasnak_ai::delete_api_key(&id);
+        Ok(views(configs))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ai_test_provider(app: AppHandle, id: String) -> CmdResult<TestResult> {
+    let config = find(&app, &id)?;
+    run_ai("ai_test_provider", move || async move {
+        let key = key_of(&config.id);
+        Ok(match kasnak_ai::test_connection(&config, key.as_deref()).await {
+            Ok(message) => TestResult { ok: true, message },
+            Err(e) => TestResult { ok: false, message: e.to_string() },
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ai_list_models(app: AppHandle, id: String) -> CmdResult<Vec<String>> {
+    let config = find(&app, &id)?;
+    run_ai("ai_list_models", move || async move {
+        let key = key_of(&config.id);
+        kasnak_ai::list_models(&config, key.as_deref()).await.map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// One assistant turn on a copy of the current design (the document is not modified).
+#[tauri::command]
+pub async fn ai_chat(
+    app: AppHandle,
+    provider_id: String,
+    messages: Vec<ChatMessage>,
+    selection: Vec<ObjectId>,
+) -> CmdResult<AssistantTurn> {
+    let config = find(&app, &provider_id)?;
+    if !config.local && !config.consented {
+        return Err(format!(
+            "'{}' is a cloud provider: accept the one-time consent before sending your design to it.",
+            config.name
+        ));
+    }
+    if messages.is_empty() {
+        return Err("the conversation is empty".into());
+    }
+    let session = app.state::<DocHandle>().session.clone();
+    run_ai("ai_chat", move || async move {
+        // Snapshot under the lock, release it before any network I/O.
+        let design = session.lock().unwrap_or_else(PoisonError::into_inner).engine.design_arc();
+        let key = key_of(&config.id);
+        kasnak_ai::assistant_turn(&config, key.as_deref(), &messages, &design, &selection)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_view_flattens_config() {
+        let config = kasnak_ai::default_providers().remove(0);
+        let v = serde_json::to_value(ProviderView { config, has_key: true }).unwrap();
+        assert_eq!(v["has_key"], true);
+        assert!(v.get("base_url").is_some());
+        assert!(v.get("kind").is_some());
+        assert!(v.get("config").is_none());
+    }
+
+    #[test]
+    fn config_validation() {
+        let mut c = kasnak_ai::default_providers().remove(0);
+        assert!(validate_config(&c).is_ok());
+        c.id = "bad id!".into();
+        assert!(validate_config(&c).is_err());
+        c.id = "ok".into();
+        c.base_url = "file:///etc/passwd".into();
+        assert!(validate_config(&c).is_err());
+    }
+}

@@ -23,6 +23,7 @@ kasnak-svg = { path = "crates/kasnak-svg" }
 kasnak-render = { path = "crates/kasnak-render" }
 kasnak-text = { path = "crates/kasnak-text" }
 kasnak-image = { path = "crates/kasnak-image" }
+kasnak-ai = { path = "crates/kasnak-ai" }
 kasnak-engine = { path = "crates/kasnak-engine" }
 
 [profile.dev]
