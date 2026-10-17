@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kasnak renderer demo</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #20232a;
+        color: #e8e8e8;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+      }
+      #toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        align-items: center;
+        padding: 8px 12px;
+        background: #2b2f38;
+        border-bottom: 1px solid #3a3f4b;
+      }
+      #toolbar label {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        white-space: nowrap;
+      }
+      #toolbar button,
+      #toolbar select {
+        font: inherit;
+      }
+      #progress {
+        width: 220px;
+      }
+      #stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+      }
+      #canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+        touch-action: none;
+      }
+      #status {
+        position: absolute;
+        left: 8px;
+        bottom: 6px;
+        padding: 2px 6px;
+        background: rgb(0 0 0 / 0.55);
+        border-radius: 4px;
+        font: 12px ui-monospace, monospace;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="toolbar">
+      <label><input type="radio" name="mode" value="flat" /> Flat</label>
+      <label><input type="radio" name="mode" value="realistic" checked /> Realistic</label>
+      <label><input type="checkbox" id="jumps" /> Jumps</label>
+      <label><input type="checkbox" id="dimmed" /> Dimmed</label>
+      <label
+        >Overlay
+        <select id="overlay"></select>
+      </label>
+      <label
+        >Background
+        <select id="background">
+          <option value="#efe9dc">Linen</option>
+          <option value="#ffffff">White</option>
+          <option value="#1d2b45">Denim</option>
+          <option value="#111111">Black</option>
+          <option value="">Transparent</option>
+        </select>
+      </label>
+      <label>Progress <input type="range" id="progress" min="0" max="1" value="1" /></label>
+      <button id="play">Play</button>
+      <button id="fit">Fit</button>
+      <button id="stress">300k stitches</button>
+      <label><input type="checkbox" id="bench" /> Benchmark loop</label>
+      <label
+        >Backend
+        <select id="backend">
+          <option value="webgl2">WebGL2</option>
+          <option value="canvas2d">Canvas2D</option>
+        </select>
+      </label>
+    </div>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="status"></div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

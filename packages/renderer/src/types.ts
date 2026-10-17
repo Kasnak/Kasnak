@@ -1,0 +1,90 @@
+// Public types of @kasnak/renderer.
+//
+// The first block mirrors the frozen contract in docs/contracts.md exactly. Everything after
+// "Additions" is extra API (allowed by the contract rules: additions only).
+
+export type RenderMode = 'flat' | 'realistic';
+
+/** World mm (Y down); zoom = CSS px per mm. */
+export interface ViewState {
+  centerX: number;
+  centerY: number;
+  zoom: number;
+}
+
+export interface RenderOptions {
+  mode: RenderMode;
+  showJumps: boolean;
+  /** Draw only the first N commands (simulator); undefined = all. */
+  progress?: number;
+  /** CSS hex; undefined = transparent. */
+  background?: string;
+  /** Draw the main pattern faded (e.g. while editing). */
+  dimmed?: boolean;
+}
+
+export interface StitchRenderer {
+  /** `threadColors`: '#rrggbb' per color block. */
+  setPattern(buffer: ArrayBuffer, threadColors: string[]): void;
+  /** Highlight (selected object); `null` clears it. */
+  setOverlay(buffer: ArrayBuffer | null, color: string): void;
+  setView(view: ViewState): void;
+  setOptions(options: Partial<RenderOptions>): void;
+  resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
+  render(): void;
+  dispose(): void;
+  readonly commandCount: number;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Additions (not part of the frozen contract)
+// ---------------------------------------------------------------------------------------------
+
+/** Decoded binary stitch buffer (structure of arrays, one entry per command). */
+export interface DecodedStitches {
+  x: Float32Array;
+  y: Float32Array;
+  /** 0 stitch, 1 jump, 2 trim, 3 color change, 4 stop, 5 end (other values are ignored). */
+  kind: Uint8Array;
+  /** Color block index (indexes the thread list). */
+  block: Uint32Array;
+}
+
+/** Anything that holds the 12-byte-per-command stitch buffer. */
+export type StitchBufferSource = ArrayBuffer | ArrayBufferView;
+
+/** A stitch buffer, raw or already decoded. Accepted by the helper functions. */
+export type StitchData = StitchBufferSource | DecodedStitches;
+
+/** Axis-aligned rectangle in world mm. */
+export interface Bounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Which implementation `createStitchRenderer` picked. */
+export type RendererBackend = 'webgl2' | 'canvas2d' | 'none';
+
+/** Extra options understood by the Kasnak renderer on top of the contract's `RenderOptions`. */
+export interface ExtendedRenderOptions extends RenderOptions {
+  /** Visual thread diameter in mm (default 0.4 = 40 wt thread). Clamped to [0.05, 3]. */
+  threadWidthMm?: number;
+}
+
+/**
+ * The object actually returned by `createStitchRenderer`. It is a `StitchRenderer` (the frozen
+ * contract) plus a few additions.
+ */
+export interface KasnakStitchRenderer extends StitchRenderer {
+  setOptions(options: Partial<ExtendedRenderOptions>): void;
+  /** Implementation in use. Canvas2D only supports flat mode. */
+  readonly backend: RendererBackend;
+  /** Number of `stitch` commands in the main pattern. */
+  readonly stitchCount: number;
+  /** True while the WebGL context is lost (rendering is a no-op until it is restored). */
+  readonly contextLost: boolean;
+  /** Schedule one `render()` on the next animation frame; multiple calls coalesce. */
+  requestRender(): void;
+}
