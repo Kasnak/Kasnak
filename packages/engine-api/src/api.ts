@@ -245,7 +245,7 @@ export interface EngineApi {
   /** Optional: this document became the active tab (MCP acts on it; window title). */
   activate?(): Promise<void>;
   /** Optional: close this document and free its engine. Never called on the last open one. */
-  dispose?(): Promise<void>;
+  closeDocument?(): Promise<void>;
 
   // document
   state(): Promise<DocState>;
