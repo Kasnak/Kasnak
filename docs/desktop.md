@@ -22,7 +22,7 @@ apps/desktop/
    ├─ capabilities/          core + dialog permissions for the main window
    ├─ icons/                 kasnak-icon.svg (source) → kasnak-icon-1024.png → `tauri icon`
    └─ src/
-      ├─ lib.rs              builder, plugins, window events, startup file, command list
+      ├─ lib.rs              builder, plugins, window events, command list
       ├─ session.rs          Mutex<Session{Engine, file name, saved snapshot}>, title, workers
       ├─ engine_cmds.rs      EngineApi commands
       ├─ host.rs             HostApi commands, autosave/recovery sessions
@@ -84,6 +84,7 @@ JSON argument names are camelCase on the JS side (Tauri convention).
 | `host.takeRecovery()` | `take_recovery` | → **frame** `{savedAt, name}` + `.kas`, or empty body = none |
 | `host.clearRecovery()` | `clear_recovery` | |
 | `host.openUrl(url)` | `open_url` | `http(s)`/`mailto` only, via `tauri-plugin-opener` |
+| `host.startupFile()` | `startup_file` | → **frame** `{name, path}` + file bytes once; then empty body = none |
 | `ai.presets()` / `providers()` | `ai_presets` / `ai_providers` | |
 | `ai.saveProvider(config, apiKey)` | `ai_save_provider` | `apiKey`: string = store, `''` = delete, `null` = keep |
 | `ai.removeProvider(id)` / `testProvider` / `listModels` | `ai_remove_provider` / `ai_test_provider` / `ai_list_models` | `{id}` |
@@ -96,7 +97,7 @@ in JS); requests with bytes send a raw body (`invoke(cmd, uint8Array, { headers 
 parameters in headers.
 
 **Frame** — used when bytes need metadata (`pattern`, `preview_pattern`, `save_kas`,
-`take_recovery`):
+`take_recovery`, `startup_file`):
 
 ```
 offset 0    4 bytes  magic "KSF1"
@@ -120,8 +121,8 @@ with `framing::percent_decode` (UTF-8 checked).
 - **Files:** dialogs come from `@tauri-apps/plugin-dialog` in the webview; Rust only reads and
   writes the chosen absolute paths. Writes are atomic (temporary sibling + rename). When the
   save dialog returns a name without an extension, the first filter's extension is appended.
-- **Settings:** one JSON object in `<app config>/settings.json` (`%APPDATA%\org.kasnak.app` on
-  Windows); keys 1–128 chars; `null` removes a key.
+- **Settings:** one JSON object in `<app config>/settings.json` (`%APPDATA%\org.kasnak.desktop` on
+  Windows; bundle identifier `org.kasnak.desktop`, decision D-27); keys 1–128 chars; `null` removes a key.
 - **Autosave / crash recovery:** each running instance owns `<app data>/sessions/<id>.lock`
   (held with an exclusive OS file lock for the life of the process) and its autosave
   `<id>.kas` + `<id>.json` (`{savedAt, name}`). Clean exit deletes all three. At startup, every
@@ -158,8 +159,9 @@ with `framing::percent_decode` (UTF-8 checked).
   Cancel" dialog appears. If the page does not answer within 2 s (hung webview), the Rust-side
   dirty flag decides, so the window can always be closed.
 - `.kas` file association (installer). The OS passes the document path as the first argument
-  (Windows, Linux); it is loaded into the engine before the UI starts, so the UI simply shows
-  the current document. Any `.svg`/machine file argument is imported the same way.
+  (Windows, Linux). The first argument that names an existing file is kept and handed to the
+  UI once through `HostApi.startupFile()` (`startup_file`); the UI opens it through its normal
+  open path, so file name and path are kept for Save. The engine is not touched at startup.
 - `dragDropEnabled: false`: OS file drops reach the webview as normal HTML5 drop events, so
   the shared UI handles drag & drop identically on desktop and web.
 - Release builds suppress the WebView's own context menu outside text fields.
@@ -210,6 +212,10 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   English + Turkish installer languages, `.kas` association. Output:
   `target-desktop/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
   an MSI (needs WiX, downloaded by the Tauri CLI).
+- A running `target-desktop/release/kasnak-desktop.exe` is locked by Windows, so the release
+  link step fails while someone uses that build. Build into another directory instead (for
+  example `CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-release`); never close someone else's
+  instance to free the file.
 - macOS / Linux: `targets: "all"` (DMG/app, AppImage/deb/rpm) — not built or tested yet.
 - WebView2 is bootstrapped by the installer when missing (Tauri default `downloadBootstrapper`).
 - Icons: edit `src-tauri/icons/kasnak-icon.svg`, then
@@ -219,10 +225,6 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
 
 ## Known gaps
 
-- A startup file (command line / file association) is loaded into the engine before the UI
-  starts, so the UI shows it but does not know its file name or path: the first "Save" asks
-  for a location, and the UI's first-launch default machine may be applied to it. A
-  `HostApi.startupFile()` (or similar) would let the UI open it through its normal path.
 - macOS "open document" events (`RunEvent::Opened`) are not handled yet: on macOS a `.kas`
   double-click starts the app without opening the file.
 - A second launch (double-clicking another `.kas` while Kasnak runs) opens a second window

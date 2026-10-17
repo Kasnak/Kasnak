@@ -39,6 +39,8 @@ pub struct HostState {
     marker: Mutex<Option<File>>,
     /// Serialises read-modify-write of `settings.json`.
     settings_lock: Mutex<()>,
+    /// File the app was launched with; handed out once by `startup_file`.
+    startup: Mutex<Option<PathBuf>>,
 }
 
 impl HostState {
@@ -72,6 +74,7 @@ impl HostState {
             session_id,
             marker: Mutex::new(marker),
             settings_lock: Mutex::new(()),
+            startup: Mutex::new(startup_file_arg(std::env::args_os().skip(1))),
         })
     }
 
@@ -95,6 +98,12 @@ impl HostState {
     pub fn config_dir(&self) -> &Path {
         &self.config_dir
     }
+}
+
+/// First argument that names an existing file (file associations pass the document path as
+/// an argument on Windows and Linux); options starting with `-` are ignored.
+pub fn startup_file_arg(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<PathBuf> {
+    args.into_iter().map(PathBuf::from).find(|p| !p.to_string_lossy().starts_with('-') && p.is_file())
 }
 
 /// Move autosaves of instances that did not exit cleanly into the recovery folder.
@@ -343,6 +352,32 @@ pub async fn clear_recovery(app: AppHandle) -> CmdResult<()> {
     .await
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct StartupHeader {
+    name: String,
+    path: String,
+}
+
+/// The file the app was launched with (`HostApi.startupFile`), handed out **once**: a frame
+/// `{name, path}` + file bytes, then an empty response. The UI opens it through its normal
+/// open path, so name and path are kept for Save.
+#[tauri::command]
+pub async fn startup_file(app: AppHandle) -> CmdResult<Response> {
+    let path = app.state::<HostState>().startup.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let Some(path) = path else { return Ok(Response::new(Vec::new())) };
+    blocking("startup_file", move || {
+        let shown = path.display().to_string();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = fs::metadata(&path).map_err(|e| format!("cannot open {name}: {e}"))?.len();
+        if size > MAX_READ_BYTES {
+            return Err(format!("{name} is too large ({} MB)", size / 1_048_576));
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("cannot read {name}: {e}"))?;
+        frame(&StartupHeader { name, path: shown }, &bytes).map(Response::new)
+    })
+    .await
+}
+
 /// Open an external `http(s)` or `mailto` URL in the system browser / mail client.
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
@@ -405,6 +440,20 @@ mod tests {
         assert!(!sessions.join("dead.lock").exists());
         assert!(sessions.join("live.kas").is_file(), "live sessions are untouched");
         drop(live);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn startup_argument_is_the_first_existing_file() {
+        let d = temp_dir("startup");
+        let kas = d.join("gül.kas");
+        fs::write(&kas, b"PK").unwrap();
+        let args = |v: &[&std::path::Path]| v.iter().map(|p| p.as_os_str().to_owned()).collect::<Vec<_>>();
+        let missing = d.join("missing.kas");
+        let flag = std::path::Path::new("--flag");
+        assert_eq!(startup_file_arg(args(&[flag, &missing, &kas])), Some(kas.clone()));
+        assert_eq!(startup_file_arg(args(&[&d])), None, "directories are not documents");
+        assert_eq!(startup_file_arg(Vec::new()), None);
         let _ = fs::remove_dir_all(&d);
     }
 

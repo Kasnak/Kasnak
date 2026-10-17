@@ -3,7 +3,7 @@
   "productName": "Kasnak",
   "mainBinaryName": "kasnak-desktop",
   "version": "0.1.0",
-  "identifier": "org.kasnak.app",
+  "identifier": "org.kasnak.desktop",
   "build": {
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist",

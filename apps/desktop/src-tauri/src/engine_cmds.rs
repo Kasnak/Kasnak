@@ -219,7 +219,7 @@ pub async fn open_file(app: AppHandle, request: Request<'_>) -> CmdResult<Vec<Ob
     with_session(&app, "open_file", move |s| open_bytes(s, &name, &bytes)).await
 }
 
-/// Shared by `open_file` and the startup file (command line / file association).
+/// Open or import `bytes` named `name` (`.kas` replaces the document and resets the saved state).
 pub fn open_bytes(s: &mut crate::session::Session, name: &str, bytes: &[u8]) -> CmdResult<Vec<ObjectId>> {
     let file_name = base_name(name).to_string();
     let ids = s.engine.import_file(&file_name, bytes).map_err(err)?;

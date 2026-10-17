@@ -59,5 +59,12 @@ export function createDesktopHost(kasRevisions: KasRevisions): HostApi {
     async openUrl(url: string): Promise<void> {
       await call<void>('open_url', { url });
     },
+
+    async startupFile(): Promise<PickedFile | null> {
+      const buffer = await callBinary('startup_file');
+      if (buffer.byteLength === 0) return null;
+      const frame = decodeFrame<{ name: string; path: string }>(buffer);
+      return { name: frame.header.name, path: frame.header.path, bytes: framePayload(buffer, frame) };
+    },
   };
 }
