@@ -478,32 +478,47 @@ fn bounds_and_marquee() {
 
 #[test]
 fn validate_hoop_rules() {
+    // UX F1: with no hoop chosen, the machine's first (default) hoop is checked — the hoop the
+    // UI shows. generic-vp3's default hoop is 100 × 100 mm.
+    let mut e = Engine::new();
+    add(&mut e, rect_fill(-45.0, -45.0, 90.0, 90.0, 0));
+    assert!(!codes(&e.validate().unwrap()).contains(&"hoop_too_small"), "90 mm fits the default hoop");
+    let mut big = Engine::new();
+    add(&mut big, rect_fill(-50.5, -10.0, 101.0, 20.0, 0));
+    let w = big.validate().unwrap();
+    let h = w.iter().find(|w| w.code == "hoop_too_small").expect("101 mm is too wide for 100 × 100");
+    assert_eq!(h.severity, Severity::Error);
+    assert!(h.message.contains("default hoop") && h.message.contains("no hoop chosen"), "{}", h.message);
+    assert!(h.message.contains("120 × 115"), "suggests a hoop that fits: {}", h.message);
+
     let mut e = Engine::new();
     add(&mut e, rect_fill(-75.0, -10.0, 150.0, 20.0, 0));
-    assert!(!codes(&e.validate().unwrap()).contains(&"hoop_too_small"), "fits the 240x150 hoop");
     let mut s = e.design().settings.clone();
     s.hoop = Some("100x100".into());
     e.apply(Command::SetSettings { settings: s.clone() }).unwrap();
     let w = e.validate().unwrap();
     let h = w.iter().find(|w| w.code == "hoop_too_small").expect("too small");
     assert_eq!(h.severity, Severity::Error);
+    assert!(!h.message.contains("no hoop chosen"));
     s.hoop = Some("240x150".into());
     e.apply(Command::SetSettings { settings: s.clone() }).unwrap();
     assert!(!codes(&e.validate().unwrap()).contains(&"hoop_too_small"));
     // Off-centre design inside a big enough hoop.
     add(&mut e, rect_fill(100.0, 0.0, 30.0, 10.0, 0));
     assert!(codes(&e.validate().unwrap()).contains(&"outside_hoop"));
-    // Larger than every hoop.
-    s.hoop = None;
-    e.apply(Command::SetSettings { settings: s.clone() }).unwrap();
-    add(&mut e, rect_fill(-200.0, -150.0, 400.0, 300.0, 0));
-    assert!(codes(&e.validate().unwrap()).contains(&"hoop_too_small"));
+    // Off-centre in the default hoop (no hoop chosen).
+    let mut off = Engine::new();
+    add(&mut off, rect_fill(30.0, 0.0, 40.0, 10.0, 0));
+    let w = off.validate().unwrap();
+    let o = w.iter().find(|w| w.code == "outside_hoop").expect("outside the default hoop");
+    assert!(o.message.contains("default hoop"), "{}", o.message);
+    // Unknown ids fall back to the defaults.
     s.hoop = Some("nope".into());
     s.machine = "no-such-machine".into();
     s.fabric = "no-such-fabric".into();
     e.apply(Command::SetSettings { settings: s }).unwrap();
     let c = e.validate().unwrap();
-    for code in ["unknown_hoop", "unknown_machine", "unknown_fabric"] {
+    for code in ["unknown_hoop", "unknown_machine", "unknown_fabric", "hoop_too_small"] {
         assert!(codes(&c).contains(&code), "{code}");
     }
 }
@@ -1128,4 +1143,21 @@ fn saved_kas_has_os_thumbnail() {
     f.load_kas(&bytes).unwrap();
     assert_eq!(f.design().objects.len(), 1);
     assert!(Engine::new().save_kas().is_ok());
+}
+
+#[test]
+fn stats_distinguish_threads_from_color_blocks() {
+    let mut e = Engine::new();
+    // Red, blue, red, kept in this order by layering (each overlaps the previous one).
+    add(&mut e, rect_fill(0.0, 0.0, 20.0, 20.0, 2));
+    add(&mut e, rect_fill(5.0, 5.0, 10.0, 10.0, 3));
+    add(&mut e, rect_fill(8.0, 8.0, 4.0, 4.0, 2));
+    let s = e.stats().unwrap();
+    assert_eq!(s.thread_count, 3, "color blocks");
+    assert_eq!(s.color_changes, 2);
+    assert_eq!(s.distinct_threads, 2, "spools");
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["distinct_threads"], 2);
+    let empty = Engine::new().stats().unwrap();
+    assert_eq!((empty.thread_count, empty.distinct_threads), (0, 0));
 }

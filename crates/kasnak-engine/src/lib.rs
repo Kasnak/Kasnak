@@ -54,13 +54,22 @@ pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
 /// Summary numbers for the status bar and production sheet.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct DesignStats {
+    /// All objects of the design (visible or not).
     pub object_count: usize,
+    /// Needle penetrations of the planned stream.
     pub stitch_count: usize,
     pub jump_count: usize,
     pub trim_count: usize,
+    /// Thread changes (`ColorChange` commands) = `thread_count - 1` for a non-empty design.
     pub color_changes: usize,
+    /// Pauses without thread change (applique).
     pub stops: usize,
+    /// Number of **color blocks** in sewing order (`StitchPattern::threads.len()`): a thread
+    /// sewn twice (red, blue, red) counts twice. See `distinct_threads` for spools.
     pub thread_count: usize,
+    /// Number of **different threads** (spools) the design needs: red, blue, red = 2.
+    #[serde(default)]
+    pub distinct_threads: usize,
     pub width_mm: f64,
     pub height_mm: f64,
     /// Sewing time estimate in seconds (see [`TimeModel`]).
@@ -440,6 +449,15 @@ impl Engine {
             color_changes: p.color_change_count(),
             stops: p.stop_count(),
             thread_count: p.threads.len(),
+            distinct_threads: {
+                let mut seen: Vec<&Thread> = Vec::new();
+                for t in &p.threads {
+                    if !seen.contains(&t) {
+                        seen.push(t);
+                    }
+                }
+                seen.len()
+            },
             width_mm: b.width(),
             height_mm: b.height(),
             estimated_seconds: TimeModel::for_machine(&self.machine()).estimate(&p),

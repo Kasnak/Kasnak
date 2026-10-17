@@ -153,77 +153,68 @@ fn hoop_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
     let (w, h) = (b.width(), b.height());
     let machine = input.machine;
     let selected = input.design.settings.hoop.as_ref();
-    let hoop = selected.and_then(|id| machine.hoops.iter().find(|h| &h.id == id));
-    if let (Some(id), None) = (selected, hoop) {
+    let found = selected.and_then(|id| machine.hoops.iter().find(|h| &h.id == id));
+    if let (Some(id), None) = (selected, found) {
         out.push(warn(
             Severity::Warning,
             "unknown_hoop",
-            format!("Hoop \"{id}\" is not available for {} {}.", machine.brand, machine.model),
+            format!(
+                "Hoop \"{id}\" is not available for {} {}; checking against its default hoop.",
+                machine.brand, machine.model
+            ),
             None,
             None,
         ));
     }
-    match hoop {
-        Some(hp) => {
-            if !fits(w, h, hp.width, hp.height) {
-                let rotate =
-                    if fits(h, w, hp.width, hp.height) { " It fits if rotated by 90°." } else { "" };
-                out.push(warn(
-                    Severity::Error,
-                    "hoop_too_small",
-                    format!(
-                        "Design is {w:.1} × {h:.1} mm but hoop \"{}\" sews at most {:.0} × {:.0} mm.{rotate}",
-                        hp.name, hp.width, hp.height
-                    ),
-                    None,
-                    Some(b.center()),
-                ));
-            } else {
-                // Origin = hoop centre: does the design leave the sewing field?
-                let field = Rect::new(
-                    Point::new(-hp.width / 2.0, -hp.height / 2.0),
-                    Point::new(hp.width / 2.0, hp.height / 2.0),
-                )
-                .inflate(1e-6);
-                if !(field.contains(b.min) && field.contains(b.max)) {
-                    out.push(warn(
-                        Severity::Warning,
-                        "outside_hoop",
-                        format!(
-                            "Design extends beyond the {} sewing field around the hoop centre; move it towards the centre.",
-                            hp.name
-                        ),
-                        None,
-                        Some(b.center()),
-                    ));
-                }
-            }
-        }
-        None => {
-            if !machine.hoops.is_empty()
-                && !machine
-                    .hoops
-                    .iter()
-                    .any(|hp| fits(w, h, hp.width, hp.height) || fits(h, w, hp.width, hp.height))
-            {
-                let largest = machine
-                    .hoops
-                    .iter()
-                    .max_by(|a, b| (a.width * a.height).total_cmp(&(b.width * b.height)))
-                    .map(|hp| format!(" (largest hoop: {:.0} × {:.0} mm)", hp.width, hp.height))
-                    .unwrap_or_default();
-                out.push(warn(
-                    Severity::Error,
-                    "hoop_too_small",
-                    format!(
-                        "Design is {w:.1} × {h:.1} mm, larger than every hoop of {} {}{largest}.",
-                        machine.brand, machine.model
-                    ),
-                    None,
-                    Some(b.center()),
-                ));
-            }
-        }
+    // The hoop the user sees: the chosen one, else the machine's first (default) hoop.
+    let (hp, chosen) = match found {
+        Some(hp) => (hp, true),
+        None => match machine.hoops.first() {
+            Some(hp) => (hp, false),
+            None => return,
+        },
+    };
+    let which = if chosen {
+        format!("hoop \"{}\"", hp.name)
+    } else {
+        format!("the default hoop \"{}\" (no hoop chosen)", hp.name)
+    };
+    if !fits(w, h, hp.width, hp.height) {
+        let rotate = if fits(h, w, hp.width, hp.height) { " It fits if rotated by 90°." } else { "" };
+        let larger = machine
+            .hoops
+            .iter()
+            .filter(|x| fits(w, h, x.width, x.height))
+            .min_by(|a, b| (a.width * a.height).total_cmp(&(b.width * b.height)))
+            .map(|x| format!(" Hoop \"{}\" of this machine is large enough.", x.name))
+            .unwrap_or_default();
+        out.push(warn(
+            Severity::Error,
+            "hoop_too_small",
+            format!(
+                "Design is {w:.1} × {h:.1} mm but {which} sews at most {:.0} × {:.0} mm.{rotate}{larger}",
+                hp.width, hp.height
+            ),
+            None,
+            Some(b.center()),
+        ));
+        return;
+    }
+    // Origin = hoop centre: does the design leave the sewing field?
+    let field =
+        Rect::new(Point::new(-hp.width / 2.0, -hp.height / 2.0), Point::new(hp.width / 2.0, hp.height / 2.0))
+            .inflate(1e-6);
+    if !(field.contains(b.min) && field.contains(b.max)) {
+        out.push(warn(
+            Severity::Warning,
+            "outside_hoop",
+            format!(
+                "Design extends beyond the sewing field of {which} around the hoop centre; move it \
+                 towards the centre."
+            ),
+            None,
+            Some(b.center()),
+        ));
     }
 }
 

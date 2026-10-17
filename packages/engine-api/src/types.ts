@@ -326,7 +326,10 @@ export interface DesignStats {
   trim_count: number;
   color_changes: number;
   stops: number;
+  /** Colour blocks in sewing order (= color_changes + 1). */
   thread_count: number;
+  /** Number of different threads (spools) used. */
+  distinct_threads: number;
   width_mm: number;
   height_mm: number;
   estimated_seconds: number;

@@ -68,7 +68,9 @@ back to the defaults).
 ## 6. Statistics and time estimate
 
 `stats()` counts commands of the planned pattern; `object_count` counts all objects of the
-design (visible or not). `estimated_seconds` uses [`TimeModel`]:
+design (visible or not). `thread_count` is the number of **color blocks** in sewing order
+(`StitchPattern::threads.len()`, = `color_changes + 1`; red, blue, red = 3) and `distinct_threads`
+the number of **different threads** (spools) needed (red, blue, red = 2). `estimated_seconds` uses [`TimeModel`]:
 
 | | home (1 needle) | multi-needle (`needles > 1`) |
 |---|---|---|
@@ -89,8 +91,8 @@ messages are English.
 | Code | Severity | Rule |
 |---|---|---|
 | `object_failed` | Error | A visible object failed to generate (it is left out). Object + outline centre. |
-| `hoop_too_small` | Error | Design larger than the selected hoop (message says if a 90° rotation fits), or — with no hoop selected — larger than every hoop of the machine in both orientations. |
-| `outside_hoop` | Warning | Fits the selected hoop but extends beyond its sewing field around the origin (hoop centre). |
+| `hoop_too_small` | Error | Design larger than the selected hoop — or, with no hoop selected (or an unknown hoop id), the machine's **default hoop** (`hoops[0]`, the one the UI shows; the message says no hoop was chosen). The message says if a 90° rotation fits and names the smallest hoop of the machine that is large enough. |
+| `outside_hoop` | Warning | Fits the same hoop (selected or default) but extends beyond its sewing field around the origin (hoop centre). |
 | `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist; defaults are used. |
 | `satin_too_wide` | Warning | Satin wider than its `split_width`: columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
 | `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |

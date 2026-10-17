@@ -572,8 +572,10 @@ fn write_output(
 
 fn summary(s: &kasnak_engine::DesignStats) -> String {
     format!(
-        "{} stitches, {} color{}, {} trim{}, {:.1} × {:.1} mm, about {}",
+        "{} stitches, {} thread{} in {} color block{}, {} trim{}, {:.1} × {:.1} mm, about {}",
         group(s.stitch_count),
+        s.distinct_threads,
+        if s.distinct_threads == 1 { "" } else { "s" },
         s.thread_count,
         if s.thread_count == 1 { "" } else { "s" },
         s.trim_count,
@@ -770,7 +772,12 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
         machine.brand,
         machine.model
     ));
-    out.line(format!("  Threads:       {}", stats.thread_count));
+    out.line(format!(
+        "  Threads:       {} ({} color block{} in sewing order)",
+        stats.distinct_threads,
+        stats.thread_count,
+        if stats.thread_count == 1 { "" } else { "s" }
+    ));
     for (i, t) in pattern.threads.iter().enumerate() {
         let code = match (&t.brand, &t.code) {
             (Some(b), Some(c)) => format!(" ({b} {c})"),
