@@ -17,6 +17,8 @@ pub enum Shape {
     Path { path: Path },
     /// Satin column defined by two rails. Rails run in the same direction.
     /// Optional rungs pair a point on rail A with a point on rail B to control stitch angles.
+    /// Two **closed** rails (one inside the other) describe a satin **ring** (e.g. a circle
+    /// border); this is the way to get a ring, since a closed satin `Path` means auto columns.
     Column {
         rail_a: Path,
         rail_b: Path,

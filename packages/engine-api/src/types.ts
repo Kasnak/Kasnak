@@ -344,6 +344,22 @@ export interface AutoDigitizeOptions {
   outlines: boolean;
 }
 
+/** Result of analysing an image before auto-digitizing (kasnak_image::ImageInfo). */
+export interface ImageInfo {
+  width_px: number;
+  height_px: number;
+  has_transparency: boolean;
+  /** Detected background color ('#rrggbb'), removed when remove_background is on. */
+  background: string | null;
+  /** Content size after background removal (px); design height = width_mm × h / w. */
+  content_width_px: number;
+  content_height_px: number;
+  /** Suggested max_colors. */
+  suggested_colors: number;
+  /** Main colors, most frequent first. */
+  palette: string[];
+}
+
 export interface SvgImportOptions {
   target_width_mm: number | null;
   center: boolean;

@@ -10,6 +10,7 @@ import type {
   DesignStats,
   FabricProfile,
   FontList,
+  ImageInfo,
   Format,
   MachineProfile,
   ObjectId,
@@ -204,4 +205,9 @@ export interface EngineApi {
   importSvg(svg: string, options: Partial<SvgImportOptions>): Promise<ObjectId[]>;
   /** Desktop only (features.autoDigitize). */
   autoDigitize(image: Uint8Array, options: Partial<AutoDigitizeOptions>): Promise<ObjectId[]>;
+  /**
+   * Optional (added wave 1): analyse an image for the digitize dialog — detected background,
+   * suggested color count, main colors. Undefined when the adapter does not provide it.
+   */
+  analyzeImage?(image: Uint8Array): Promise<ImageInfo>;
 }
