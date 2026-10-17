@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kasnak garments check</title>
+    <style>
+      :root {
+        font: 13px/1.4 system-ui, sans-serif;
+        --bg: #e9e7e2;
+        --card: #f6f5f2;
+        --text: #23252b;
+        --muted: #6b6f78;
+      }
+      body.dark {
+        --bg: #1d2026;
+        --card: #272b33;
+        --text: #e6e7ea;
+        --muted: #9aa0ab;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+      }
+      #toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        align-items: center;
+        padding: 8px 14px;
+        background: var(--card);
+        border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+      }
+      #toolbar label {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+      }
+      #grid {
+        display: grid;
+        gap: 14px;
+        padding: 14px;
+      }
+      .card {
+        background: var(--card);
+        border-radius: 10px;
+        padding: 10px 12px 12px;
+      }
+      .card h2 {
+        margin: 0 0 2px;
+        font-size: 14px;
+      }
+      .card .meta {
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 8px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        align-items: end;
+      }
+      .stage {
+        position: relative;
+      }
+      .stage > svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .stage > svg + svg {
+        position: absolute;
+        inset: 0;
+      }
+      .swatch {
+        text-align: center;
+        color: var(--muted);
+        font-size: 11px;
+        margin-top: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="toolbar">
+      <strong>@kasnak/garments</strong>
+      <label>Item <select id="item"></select></label>
+      <label>Custom colour <input id="custom" type="color" value="#2353b8" /></label>
+      <label><input id="placements" type="checkbox" checked /> placements</label>
+      <label><input id="mask" type="checkbox" /> shading mask on sample</label>
+      <label><input id="dark" type="checkbox" /> dark page</label>
+      <span id="status"></span>
+    </div>
+    <div id="grid"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
