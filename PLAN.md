@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.1 |
+| Plan version | 0.2 |
 | Last updated | 2026-10-17 |
 | Project folder | `D:\KasnakDev` |
 
@@ -58,10 +58,10 @@ A free embroidery design tool that is:
 | ID | Topic | Decision | Notes / History |
 |---|---|---|---|
 | D-01 | Name | **Kasnak** | crates.io, npm and the GitHub org name were free on 2026-10-17. `kasnak.com` is taken; `.org/.app/.dev/.io` appeared free. |
-| D-02 | License | **GPL-3.0** | Keeps every fork open, so nobody can turn it into a paywalled product. "Or later" clause still open (Q-01). |
+| D-02 | License | **GPL-3.0-or-later** | Keeps every fork open, so nobody can turn it into a paywalled product. "Or later" settled 2026-10-17 (Q-01). |
 | D-03 | Engine language | **Rust** | Speed, safety, parallelism, compiles to WebAssembly. |
 | D-04 | Desktop shell | **Tauri 2** | Real installable desktop app (Windows, macOS, Linux) with a web-technology UI. |
-| D-05 | Frontend | **TypeScript + React + Vite** | Default chosen; revisit before Phase 4 if needed (Q-02). |
+| D-05 | Frontend | **TypeScript + React + Vite** | Confirmed 2026-10-17 (Q-02, D-24). |
 | D-06 | Web version | **"Kasnak Web" lite editor**, 100% in the browser (WASM), no server, no accounts | Deliberately limited feature set ([§10](#10-kasnak-web-lite-edition)). |
 | D-07 | Native design file | **`.kas`**: zip container with JSON + assets | `.ksn` rejected because it is too close to Pfaff's `.ksm`. `.kas` was used only by a long-dead karaoke tool. |
 | D-08 | AI providers | Cloud with the user's API key **and** local (Ollama, LM Studio, any OpenAI-compatible URL) | Keys stored in the OS keychain ([§11](#11-ai-subsystem)). |
@@ -71,6 +71,17 @@ A free embroidery design tool that is:
 | D-12 | Code origin | **Clean room / from scratch.** Ink/Stitch is studied for concepts only. | See [§15.4](#154-clean-room-rules). |
 | D-13 | Audience priority | Home hobbyists first, small shops second | |
 | D-14 | Development test machine | **Pfaff Creative 1.5** (VP3 format) | Maintainer's machine. Sew-out tuning is planned for the end (Phase 9). |
+| D-15 | Team model | PM + 11 parallel developer teams (formats, stitch, engine, io, text, image, ai, renderer, ui, desktop, web), path ownership per `docs/TEAM.md`, per-team cargo target dirs | 2026-10-17, PM. Wave 2 = QA + integration fixes. |
+| D-16 | UI styling | **Plain CSS with custom properties** (light/dark tokens) + Radix primitives + lucide icons | Was "Radix + Tailwind" (§5.8 candidates). Changed: one shared UI package consumed by two apps needs zero build config. |
+| D-17 | Default lettering font | Original built-in single-line font **"kasnak-sans"** (`FontRef::Builtin`), satin along centre lines; system TTF/OTF on desktop | Works on every platform incl. web, no font licensing issues. Replaces "starter .kasfont set" for now. |
+| D-18 | Thread charts shipped | Original generic charts (`kasnak-basic`, `kasnak-extended`) + format palettes needed for interoperability (Brother PEC, Janome JEF) | Brand charts (Madeira, Isacord…) only from public color cards / community data later (clean room). |
+| D-19 | Thread change encoding | Planner always emits `ColorChange` for a thread change; `Stop` is only a pause without thread change (applique); writers map both per format + machine profile | Clarifies §6.10 wording. |
+| D-20 | Design origin | `(0,0)` = hoop centre | Machine formats store designs centred on the origin. |
+| D-21 | Satin on open paths | Open path + satin = "satin line" (centre line, `SatinParams::width`) | Used by the satin-line tool, SVG strokes and stroke fonts. |
+| D-22 | AI edit flow | Assistant runs tools on a scratch copy and returns **one proposed batch command** → preview → apply = one undo step | Implements §11.2 "preview diff, one undo step". |
+| D-23 | Web lite limits | 30,000 stitches / 50 objects; no AI, auto-digitize, system fonts, realistic render, advanced stitches | Closes Q-08. |
+| D-24 | Frontend versions | React 19, Vite 7, TypeScript 5.9, Vitest 3, Tauri 2.12 | Newer majors (TS 7, Vite 8, Tauri 3 alpha) exist; chosen for stability. |
+| D-25 | Engine error policy | One object that fails to generate never fails the whole design; it is skipped and reported by validation | Robustness for imported/odd shapes. |
 
 ---
 
@@ -780,14 +791,14 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q-01 | License text: "GPL-3.0-only" or "GPL-3.0-or-later"? | Phase 0 |
-| Q-02 | Confirm React for the frontend (vs. Svelte/Solid)? | Phase 4 |
+| Q-01 | ~~License text~~ **Closed 2026-10-17: GPL-3.0-or-later** (as in Cargo.toml, package.json, README). | Phase 0 |
+| Q-02 | ~~Confirm React~~ **Closed 2026-10-17: React** (D-24). | Phase 4 |
 | Q-03 | Register `kasnak.org` (and/or `.app`) and create the GitHub org `kasnak` | Soon (names can be taken) |
 | Q-04 | Code signing for Windows/macOS: which route and budget? | Phase 11 |
 | Q-05 | Pfaff Creative 1.5: exact hoop list/sizes and confirmation that VP3 is accepted (from its manual) | Phase 1 |
 | Q-06 | Opt-in crash reporting: yes/no, and which service (self-hosted?) | Phase 11 |
 | Q-07 | Which open ML segmentation model (license must be GPL-compatible), and how it is downloaded | Phase 7 |
-| Q-08 | Exact web lite limits (stitches/objects) | Phase 10 |
+| Q-08 | ~~Web lite limits~~ **Closed 2026-10-17** (D-23). | Phase 10 |
 | Q-09 | Logo and visual identity | Phase 4 |
 | Q-10 | Optional trademark check for "Kasnak" (TÜRKPATENT / EUIPO) | Before 1.0 |
 
@@ -827,3 +838,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | Date | Version | Change |
 |---|---|---|
 | 2026-10-17 | 0.1 | Initial master plan: decisions D-01…D-14, architecture, algorithms, formats, AI, roadmap. |
+| 2026-10-17 | 0.2 | PM kickoff of the full build: D-15…D-25 added; Q-01, Q-02, Q-08 closed; contracts extended (EngineApi TS, AI API, built-in font, satin line). |
