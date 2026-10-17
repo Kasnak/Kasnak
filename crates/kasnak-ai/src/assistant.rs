@@ -4,7 +4,7 @@ use crate::fallback;
 use crate::http::Http;
 use crate::prompt::assistant_system_prompt;
 use crate::provider;
-use crate::tools::{MAX_CALLS_PER_ROUND, ToolSession, tool_specs};
+use crate::session::{MAX_CALLS_PER_ROUND, NOT_FOR_ASSISTANT, ToolSession, tool_specs};
 use crate::wire::{ChatRequest, Msg, ToolOutput, add_usage, normalize_history};
 use crate::{AssistantTurn, ChatMessage, ProviderConfig, Role, Usage};
 use kasnak_core::{Command, Design, Error, ObjectId, Result};
@@ -41,7 +41,10 @@ pub(crate) async fn run(
     let errors = provider::error_context(config, &model, api_key);
     let vision = provider::supports_vision(config);
     let tools = tool_specs(vision);
-    let tool_names: Vec<&str> = tools.iter().map(|t| t.name).collect();
+    // Text-protocol parsing also recognises the tools the assistant does not offer, so that a
+    // model calling one gets a clear error instead of having its JSON shown as the answer.
+    let mut tool_names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+    tool_names.extend(NOT_FOR_ASSISTANT);
     let mut session = ToolSession::new(design, selection, vision);
     let mut native = !provider::known_without_tools(config, &model);
 

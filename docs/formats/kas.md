@@ -1,7 +1,7 @@
 # `.kas` — Kasnak design file
 
 Owner: **io team** (`crates/kasnak-file`). Schema of `design.json`: [`kas.schema.json`](kas.schema.json).
-Decisions: PLAN.md D-07 (name), §8.1 (container).
+Decisions: PLAN.md D-07 (name), §8.1 (container), D-35 (OS thumbnail).
 
 A `.kas` file stores the **editable design** (objects + stitch settings), never the stitches
 themselves: stitches are always regenerated from objects. It is a zip archive:
@@ -9,8 +9,9 @@ themselves: stitches are always regenerated from objects. It is a zip archive:
 ```text
 design.kas
 ├─ manifest.json     first entry, stored (uncompressed)
+├─ thumbnail.jpg     OS thumbnail: 512 × 512 JPEG, second entry, stored (D-35)
 ├─ design.json       deflated; serde JSON of kasnak_core::Design
-├─ preview.png       optional thumbnail, stored (PNG is already compressed)
+├─ preview.png       optional transparent preview, stored (PNG is already compressed)
 ├─ assets/…          reserved: images (by content hash), embedded font subsets
 └─ cache/…           reserved for caches; never read, never written back
 ```
@@ -132,9 +133,27 @@ validates serialised designs against it in strict mode, so a field added to `kas
 without a schema update fails CI. `packages/engine-api/src/types.ts` mirrors the same JSON
 for the front ends.
 
+## `thumbnail.jpg` (OS thumbnail, PLAN.md D-35)
+
+Every `.kas` written by Kasnak carries a thumbnail for Windows Explorer, macOS Finder / Quick
+Look and freedesktop thumbnailers:
+
+- **Image:** 512 × 512 px baseline JPEG (JFIF, YCbCr 4:2:0, quality 85), realistic render on
+  an opaque light fabric background `#f4f1ea` with a 20 px margin
+  (`kasnak_render::render_thumbnail_jpeg`).
+- **Placement:** the **second** zip entry, right after `manifest.json`, **stored**
+  (compression method 0, sizes in the local header). A shell extension can find it in the
+  central directory (or as the second local header) and copy the bytes out without
+  inflating anything; `design.json` never needs to be read.
+- **Reading in Kasnak:** `read_thumbnail_jpeg(bytes)` reads only the central directory and
+  this entry (≈ 0.5 ms on a 2 MB file whose full load takes ≈ 400 ms in a debug build).
+- **Optional for readers:** older files have none; readers fall back to `preview.png` or a
+  generic icon. Data that is not a JPEG is never written. The thumbnail is not carried over
+  from a loaded file: the writer passes a fresh one on every save (an old one would be stale).
+
 ## `preview.png`
 
-Optional thumbnail written by the engine on save (currently 256 × 256, realistic render,
+Optional transparent preview written by the engine on save (currently 256 × 256, realistic render,
 white background). The writer only stores data that starts with the PNG signature and is at
 most 16 MB; an invalid preview is silently left out, because a thumbnail must never prevent
 saving a design. `kas_thumbnail()` returns it only if the `IHDR` chunk has sane dimensions
@@ -204,7 +223,7 @@ them only if it uses the `*_file` / `*_with_extras` functions (requested from th
 | Zip entries | 4 096 |
 | `manifest.json` | 1 MB |
 | `design.json` | 256 MB |
-| `preview.png` | 16 MB |
+| `preview.png`, `thumbnail.jpg` | 16 MB each |
 | Any other entry | 64 MB |
 | Total decompressed | 512 MB |
 
@@ -225,6 +244,8 @@ pub fn load_kas_file_with_limits(bytes: &[u8], limits: &Limits) -> Result<KasFil
 pub fn save_kas_with_extras(design: &Design, preview_png: Option<&[u8]>, extras: &KasExtras) -> Result<Vec<u8>>;
 pub fn save_kas_with_metadata(design: &Design, preview_png: Option<&[u8]>, extras: &KasExtras,
                               metadata: &KasMetadata) -> Result<Vec<u8>>;
+pub fn save_kas_with(design: &Design, options: &KasSave) -> Result<Vec<u8>>;  // all options
+pub fn read_thumbnail_jpeg(bytes: &[u8]) -> Option<Vec<u8>>;          // central directory + entry only
 pub fn read_manifest(bytes: &[u8]) -> Result<Manifest>;
 pub fn read_metadata(bytes: &[u8]) -> Result<KasMetadata>;            // manifest.json only
 pub fn read_preview(bytes: &[u8]) -> Option<Vec<u8>>;
@@ -233,7 +254,8 @@ pub fn kas_thumbnail(bytes: &[u8]) -> Option<Vec<u8>>;
 
 Helpers: `KasMetadata::from_pattern(&StitchPattern)`, `KasFile::metadata()`,
 `KasFile::defaults_version()`.
-Constants: `FORMAT_ID`, `KAS_VERSION`, `DEFAULTS_VERSION`, `MANIFEST_ENTRY`, `DESIGN_ENTRY`, `PREVIEW_ENTRY`,
+`KasSave { preview_png, thumbnail_jpeg, extras, metadata }` (all optional).
+Constants: `FORMAT_ID`, `KAS_VERSION`, `DEFAULTS_VERSION`, `MANIFEST_ENTRY`, `THUMBNAIL_ENTRY`, `DESIGN_ENTRY`, `PREVIEW_ENTRY`,
 `ASSETS_DIR`, `CACHE_DIR`. The crate builds for `wasm32-unknown-unknown` (pure-Rust deflate,
 no wall clock on the web).
 

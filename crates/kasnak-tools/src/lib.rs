@@ -12,14 +12,38 @@
 //!
 //! ## Semantics
 //! - Every **mutating** tool applies exactly **one** command to the engine (`Engine::apply`),
-//!   i.e. one undo step, and returns that command in [`ToolOutput::command`].
+//!   i.e. one undo step, and returns that command in [`ToolOutput::command`]. A call that
+//!   turns out to change nothing applies nothing (`command: None`). Exceptions: `undo` and
+//!   `redo` move through the engine's history and return `command: None`.
+//! - Operations the engine performs internally (open a `.kas`, import SVG / machine files, new
+//!   design) run on a scratch engine; the difference is applied as one exact command.
 //! - Invalid arguments return `Err(Error::Invalid(msg))` with a message written for the model
-//!   (what was wrong and what is accepted). Nothing is applied on error.
+//!   (what was wrong and what is accepted). Nothing is applied on error. Panics inside engine
+//!   code are caught and reported the same way.
 //! - Coordinates are millimetres, Y down, origin = hoop centre (PLAN.md D-11, D-20).
+//! - [`ToolOutput::text`] is compact JSON for the model; `render_preview` adds a PNG.
+//!
+//! ## Tools
+//! Read-only: `list_objects`, `get_object`, `get_design`, `get_stats`, `run_validation`,
+//! `list_catalog`, `render_preview` (vision), `export_design` (when not writing files).
+//! Editing: `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`,
+//! `transform`, `delete_objects`, `auto_sequence`, `set_design_settings`, `import_svg`,
+//! `apply_command`, `new_design`, `undo`, `redo`. Files (native + `files`): `open_file`,
+//! `save_design`, and `export_design` with `path`.
 //!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
 //! [`design_context`].
+//!
+//! Additions: the [`summary`] helpers (short ids, bounds, compact object records) used by
+//! `kasnak-ai`.
+
+mod defs;
+mod diff;
+mod exec;
+mod guide;
+mod params;
+pub mod summary;
 
 use kasnak_core::{Command, Design, Error, ObjectId, Result};
 use kasnak_engine::Engine;
@@ -70,8 +94,7 @@ pub struct ToolOutput {
 
 /// All tools available with `options`.
 pub fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
-    let _ = options;
-    Vec::new()
+    defs::definitions(options)
 }
 
 /// Run tool `name` with JSON `args` on `engine`. `selection` = ids selected in the UI (context
@@ -83,18 +106,27 @@ pub fn call(
     args: &Value,
     options: &ToolOptions,
 ) -> Result<ToolOutput> {
-    let _ = (engine, selection, name, args, options);
-    Err(Error::NotImplemented("kasnak-tools::call"))
+    let mut ctx = exec::Ctx::new(engine, selection, *options, name);
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.dispatch(args)));
+    match outcome {
+        Ok(Ok((value, image_png))) => Ok(ToolOutput {
+            text: serde_json::to_string(&value).unwrap_or_else(|_| "{}".into()),
+            image_png,
+            command: ctx.applied,
+            changes: ctx.changes,
+        }),
+        Ok(Err(message)) => Err(Error::Invalid(message)),
+        Err(_) => Err(Error::Invalid(format!("internal error while running {name}; try something else"))),
+    }
 }
 
 /// Guide for agents: what Kasnak is, units, coordinates, stitch types and safe parameter
 /// ranges, how to use the tools. Used as MCP server instructions and in the assistant prompt.
 pub fn instructions() -> String {
-    String::new()
+    guide::INSTRUCTIONS.to_string()
 }
 
 /// Compact description of the design (objects, threads, settings, selection) for the model.
 pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
-    let _ = (design, selection);
-    String::new()
+    summary::design_context(design, selection)
 }

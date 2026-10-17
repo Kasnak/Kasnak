@@ -290,14 +290,14 @@ mod tests {
             ],
             tools: vec![
                 ToolSpec {
-                    name: "t",
-                    description: "d",
+                    name: "t".into(),
+                    description: "d".into(),
                     parameters: json!({"type":"object","additionalProperties":false,
                         "properties":{"a":{"type":"integer","default":3,"minimum":0}}}),
                 },
                 ToolSpec {
-                    name: "u",
-                    description: "e",
+                    name: "u".into(),
+                    description: "e".into(),
                     parameters: json!({"type":"object","properties":{}}),
                 },
             ],

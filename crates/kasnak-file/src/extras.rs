@@ -150,8 +150,6 @@ pub(crate) fn paths(tree: &UnknownTree, prefix: &str, out: &mut Vec<String>) {
 pub struct KasExtras {
     pub(crate) unknown_design: Option<UnknownTree>,
     pub(crate) manifest_extra: Map<String, Value>,
-    /// Defaults generation of the loaded file (kept on save unless the caller overrides it).
-    pub(crate) defaults_version: Option<u32>,
     /// Other zip entries (e.g. `assets/...` or entries added by newer versions), kept verbatim
     /// as `(name, bytes)`. `cache/` entries are never kept (they would be stale).
     pub entries: Vec<(String, Vec<u8>)>,
@@ -176,11 +174,6 @@ impl KasExtras {
             paths(t, "", &mut out);
         }
         out
-    }
-
-    /// Generation of stitch defaults recorded in the loaded file (`None` for a new design).
-    pub fn defaults_version(&self) -> Option<u32> {
-        self.defaults_version
     }
 
     /// Unknown members of `manifest.json`.

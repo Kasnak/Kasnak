@@ -691,3 +691,50 @@ fn locks_respect_min_stitch() {
         }
     }
 }
+
+#[test]
+fn text_glyphs_join_without_jumps_when_close() {
+    let text_obj = |gap: f64| {
+        let mut o = Object::new(
+            Shape::Text(kasnak_core::TextSpec { text: "A".into(), ..Default::default() }),
+            StitchKind::Satin(Default::default()),
+            0,
+        );
+        o.locks = LockSettings::default();
+        let mut cmds = line(p(0.0, 0.0), p(10.0, 0.0), 2.5);
+        cmds.push(StitchCmd::jump(p(10.0 + gap, 0.0)));
+        cmds.extend(line(p(10.0 + gap, 0.0), p(10.0 + gap, 10.0), 2.5));
+        (o, cmds)
+    };
+    // 1.8 mm (≤ travel threshold): one direct stitch, no jump, no trim inside the letter.
+    let (o, cmds) = text_obj(1.8);
+    let mut d = Design::new();
+    let s = vec![ObjectStitches::new(o.id, cmds)];
+    d.objects = vec![o];
+    let pat = run_plan(&d, &s, &machine());
+    check_invariants(&pat);
+    assert_eq!(pat.jump_count(), 0);
+    assert_eq!(pat.trim_count(), 1, "only the final trim");
+    // A larger travel threshold gives a travel run (stitches ≤ 3 mm) instead of a trim.
+    let (o, cmds) = text_obj(5.0);
+    let mut d = Design::new();
+    d.settings.travel_threshold = 6.0;
+    let s = vec![ObjectStitches::new(o.id, cmds)];
+    d.objects = vec![o];
+    let pat = run_plan(&d, &s, &machine());
+    check_invariants(&pat);
+    assert_eq!(pat.jump_count(), 0);
+    assert_eq!(pat.trim_count(), 1);
+    // Between letters (gap above the threshold): jump + trim as before.
+    d.settings.travel_threshold = 2.0;
+    let pat = run_plan(&d, &s, &machine());
+    assert_eq!(pat.jump_count(), 1);
+    assert_eq!(pat.trim_count(), 2);
+    // Other objects keep generator jumps.
+    let mut d = Design::new();
+    let o = fill(0);
+    let (_, cmds) = text_obj(1.8);
+    let s = vec![ObjectStitches::new(o.id, cmds)];
+    d.objects = vec![o];
+    assert_eq!(run_plan(&d, &s, &machine()).jump_count(), 1);
+}

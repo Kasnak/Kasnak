@@ -10,13 +10,14 @@ use kasnak_core::{
 use std::sync::Arc;
 
 /// Thread coverage limit for the density check: mm of thread per mm² averaged over a 2 × 2 mm
-/// window. One normal layer (0.4 mm spacing) is about 2.5 plus underlay; a tatami fill with a satin
-/// border on top measures about 8 along the border, so the limit is set at roughly four layers.
-pub const DENSITY_LIMIT: f64 = 10.0;
+/// window. One layer at the PLAN D-33 spacing (0.2 mm between rows) is about 5 plus underlay;
+/// professionally digitized designs measure 14–17 where layers overlap and sew fine, so the limit
+/// is set at roughly four layers.
+pub const DENSITY_LIMIT: f64 = 20.0;
 /// Objects whose stitches fit inside this size (mm) are "tiny".
 pub const TINY_OBJECT_MM: f64 = 1.0;
-/// At most this many density warnings are reported.
-const MAX_DENSITY_WARNINGS: usize = 10;
+/// At most this many dense areas are reported individually (after one summary warning).
+const MAX_DENSITY_AREAS: usize = 3;
 
 /// One visible object with its generation result.
 pub(crate) struct ObjectResult<'a> {
@@ -33,6 +34,8 @@ pub(crate) struct ValidateInput<'a> {
     pub objects: Vec<ObjectResult<'a>>,
     /// The pattern planned in the auto-sequence order, when that order differs.
     pub resequenced: Option<StitchPattern>,
+    /// Asset name of a backdrop image the engine does not have.
+    pub backdrop_missing: Option<String>,
 }
 
 fn warn(
@@ -77,6 +80,15 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
     }
 
     hoop_checks(input, &mut out);
+    if let Some(name) = &input.backdrop_missing {
+        out.push(warn(
+            Severity::Warning,
+            "backdrop_missing",
+            format!("The backdrop image \"{name}\" is missing; add the image again or remove the backdrop."),
+            None,
+            None,
+        ));
+    }
 
     // ---- per object ---------------------------------------------------------------------
     for r in &input.objects {
@@ -432,7 +444,7 @@ fn density_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
     }
     clusters.sort_by(|a, b| b.1.total_cmp(&a.1));
     let total = clusters.len();
-    for (n, (i, d)) in clusters.into_iter().enumerate().take(MAX_DENSITY_WARNINGS) {
+    let area = |(i, d): (usize, f64)| -> (Point, f64, Option<ObjectId>) {
         let (ix, iy) = (i % nx, i / nx);
         let pos = Point::new(b.min.x + (ix as f64 + 1.0) * cell, b.min.y + (iy as f64 + 1.0) * cell);
         // Topmost object contributing to the window.
@@ -443,17 +455,31 @@ fn density_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
             .max()
             .and_then(|k| input.objects.get(k as usize))
             .map(|r| r.object.id);
-        let more = if n == MAX_DENSITY_WARNINGS - 1 && total > MAX_DENSITY_WARNINGS {
-            format!(" ({} more dense areas not listed.)", total - MAX_DENSITY_WARNINGS)
-        } else {
-            String::new()
-        };
+        (pos, d, object)
+    };
+    // One summary when several areas are too dense, then the worst few areas.
+    if total > 1 {
+        let (pos, d, _) = area(clusters[0]);
+        out.push(warn(
+            Severity::Warning,
+            "density_too_high",
+            format!(
+                "Stitches are very dense in {total} areas (up to {d:.1} mm of thread per mm², limit \
+                 {DENSITY_LIMIT:.0}). Remove overlapping layers or increase the spacing; the worst \
+                 areas are listed below."
+            ),
+            None,
+            Some(pos),
+        ));
+    }
+    for &c in clusters.iter().take(MAX_DENSITY_AREAS) {
+        let (pos, d, object) = area(c);
         out.push(warn(
             Severity::Warning,
             "density_too_high",
             format!(
                 "Stitches are very dense near ({:.1}, {:.1}) mm: about {d:.1} mm of thread per mm² \
-                 (limit {DENSITY_LIMIT:.0}). Remove overlapping layers or increase the spacing.{more}",
+                 (limit {DENSITY_LIMIT:.0}). Remove overlapping layers or increase the spacing.",
                 pos.x, pos.y
             ),
             object,

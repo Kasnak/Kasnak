@@ -8,8 +8,9 @@
 //!
 //! ```text
 //! manifest.json   {"format":"kasnak-design","version":1,"min_reader_version":1,"app":…,"created":…,"metadata":{…}}
+//! thumbnail.jpg   512 × 512 JPEG for OS shell extensions (stored, second entry; D-35)
 //! design.json     serde JSON of kasnak_core::Design (deflated)
-//! preview.png     optional thumbnail (stored)
+//! preview.png     optional transparent preview (stored)
 //! assets/…        reserved (images, embedded fonts); kept verbatim on load → save
 //! cache/…         reserved for caches; never read, dropped on save
 //! ```
@@ -33,6 +34,11 @@
 //! [`save_kas_with_extras`] writes them back, so a newer file survives load → save in an older
 //! Kasnak. The frozen pair [`load_kas`] / [`save_kas`] has nowhere to keep them and drops them.
 //!
+//! ## EMB (read-only preview and metadata, PLAN.md D-34)
+//! [`read_emb`] / [`is_emb`] read the document properties and the embedded JPEG preview of an
+//! EMB file with a small OLE2 compound-file reader (`cfb` module) and an OLE property-set
+//! parser (`propset` module). The vendor-encrypted design stream is never read or decrypted.
+//!
 //! ## Untrusted input
 //! Files come from the internet. Reading enforces [`Limits`] on the file size, the number of
 //! entries and the *actually decompressed* size of every entry (zip-bomb protection); JSON
@@ -44,17 +50,22 @@
 
 #![warn(missing_docs)]
 
+mod cfb;
 mod container;
+mod emb;
 mod extras;
 mod manifest;
 mod metadata;
 mod migrate;
+mod propset;
 mod timestamp;
 
 pub use container::Limits;
+pub use emb::{EmbInfo, MAX_EMB_BYTES, is_emb, read_emb};
 pub use extras::KasExtras;
+pub use kasnak_core::defaults::DEFAULTS_VERSION;
 pub use manifest::Manifest;
-pub use metadata::{DEFAULTS_VERSION, KasMetadata};
+pub use metadata::KasMetadata;
 
 use container::{RawKas, Want};
 use kasnak_core::{Design, Error, Result};
@@ -71,6 +82,8 @@ pub const MANIFEST_ENTRY: &str = "manifest.json";
 pub const DESIGN_ENTRY: &str = "design.json";
 /// Name of the preview image entry.
 pub const PREVIEW_ENTRY: &str = "preview.png";
+/// Name of the OS thumbnail entry (JPEG, stored, right after the manifest; PLAN.md D-35).
+pub const THUMBNAIL_ENTRY: &str = "thumbnail.jpg";
 /// Folder for embedded assets (reserved).
 pub const ASSETS_DIR: &str = "assets/";
 /// Folder for caches (reserved; never read, never preserved).
@@ -85,6 +98,9 @@ pub struct KasFile {
     pub design: Design,
     /// The manifest as stored in the file (a synthetic one for legacy JSON files).
     pub manifest: Manifest,
+    /// `thumbnail.jpg` (OS thumbnail), if present. Not written back automatically: pass a
+    /// fresh one when saving (an old one would be stale after editing).
+    pub thumbnail_jpeg: Option<Vec<u8>>,
     /// `preview.png`, if present.
     pub preview_png: Option<Vec<u8>>,
     /// Data this version does not understand; pass to [`save_kas_with_extras`] to keep it.
@@ -99,10 +115,11 @@ impl KasFile {
         self.manifest.metadata.clone().unwrap_or_default()
     }
 
-    /// Generation of stitch defaults the design was made with. Files written before
-    /// `defaults_version` existed count as generation 1.
+    /// Generation of stitch defaults the design was made with
+    /// (`design.settings.defaults_version`; files written before the field existed count as
+    /// generation 1).
     pub fn defaults_version(&self) -> u32 {
-        self.extras.defaults_version.unwrap_or(1)
+        self.design.settings.defaults_version
     }
 }
 
@@ -133,16 +150,44 @@ pub fn save_kas_with_extras(
 ///
 /// The caller supplies what only the planned stitch pattern knows — typically
 /// [`KasMetadata::from_pattern`]: `width_mm`, `height_mm`, `stitch_count`, `color_count`,
-/// `trim_count`, `threads` — and optionally `defaults_version`. Title, author, machine,
-/// hoop, fabric and app version are always taken from `design` and this build. If
-/// `defaults_version` is `None`, the value of the loaded file (`extras`) is kept, or
-/// [`DEFAULTS_VERSION`] for a new design.
+/// `trim_count`, `threads`. Title, author, machine, hoop, fabric and `defaults_version`
+/// are always taken from `design` (`design.settings.defaults_version` is the source of
+/// truth) and `app_version` from this build.
 pub fn save_kas_with_metadata(
     design: &Design,
     preview_png: Option<&[u8]>,
     extras: &KasExtras,
     metadata: &KasMetadata,
 ) -> Result<Vec<u8>> {
+    save_kas_with(
+        design,
+        &KasSave { preview_png, extras: Some(extras), metadata: Some(metadata), ..KasSave::default() },
+    )
+}
+
+/// Everything that can go into a `.kas` file besides the design (see [`save_kas_with`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KasSave<'a> {
+    /// `preview.png`: transparent PNG preview (left out if not a PNG or > 16 MB).
+    pub preview_png: Option<&'a [u8]>,
+    /// `thumbnail.jpg`: the 512 × 512 OS thumbnail as JPEG bytes (PLAN.md D-35; e.g.
+    /// `kasnak_render::render_thumbnail_jpeg`). Left out if not a JPEG or > 16 MB.
+    pub thumbnail_jpeg: Option<&'a [u8]>,
+    /// Unknown data of the loaded file to write back.
+    pub extras: Option<&'a KasExtras>,
+    /// Design summary for the manifest (stitch statistics; see [`save_kas_with_metadata`]).
+    pub metadata: Option<&'a KasMetadata>,
+}
+
+/// Save with every option ([`KasSave`]); the other `save_kas*` functions call this.
+///
+/// Zip entry order: `manifest.json` (stored), `thumbnail.jpg` (stored), `design.json`
+/// (deflated), `preview.png` (stored), other entries.
+pub fn save_kas_with(design: &Design, options: &KasSave) -> Result<Vec<u8>> {
+    let no_extras = KasExtras::default();
+    let extras = options.extras.unwrap_or(&no_extras);
+    let no_metadata = KasMetadata::default();
+    let metadata = options.metadata.unwrap_or(&no_metadata);
     let design_json = if extras.has_unknown_fields() {
         let mut value = serde_json::to_value(design)?;
         extras.apply_to_design(&mut value);
@@ -162,17 +207,18 @@ pub fn save_kas_with_metadata(
     let now = timestamp::now_utc();
     let created = now.map(|t| t.rfc3339()).or_else(|| design.meta.modified.clone());
     let mut manifest = Manifest::current(created);
-    let defaults = extras.defaults_version.unwrap_or(DEFAULTS_VERSION);
-    manifest.metadata = Some(metadata.clone().complete(design, defaults));
+    manifest.metadata = Some(metadata.clone().complete(design));
     for (k, v) in extras.manifest_extra() {
         manifest.extra.entry(k.clone()).or_insert_with(|| v.clone());
     }
     let manifest_json = serde_json::to_vec_pretty(&manifest)?;
 
     let limit = Limits::default().max_preview_bytes;
-    let preview = preview_png.filter(|p| p.starts_with(PNG_SIGNATURE) && p.len() as u64 <= limit);
+    let preview = options.preview_png.filter(|p| p.starts_with(PNG_SIGNATURE) && p.len() as u64 <= limit);
+    let thumbnail = options.thumbnail_jpeg.filter(|j| is_jpeg(j) && j.len() as u64 <= limit);
     container::write_zip(
         &manifest_json,
+        thumbnail,
         &design_json,
         preview,
         &extras.entries,
@@ -229,6 +275,21 @@ pub fn kas_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(png)
 }
 
+/// The stored `thumbnail.jpg` (512 × 512 JPEG for OS shell extensions, PLAN.md D-35), if
+/// present and plausible. Fast: only the zip central directory and that (uncompressed)
+/// entry are read; `design.json` is never touched.
+pub fn read_thumbnail_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !container::is_zip(bytes) || bytes.len() as u64 > Limits::default().max_file_bytes {
+        return None;
+    }
+    let jpeg = container::read_entry(bytes, THUMBNAIL_ENTRY, Limits::default().max_preview_bytes).ok()??;
+    is_jpeg(&jpeg).then_some(jpeg)
+}
+
+fn is_jpeg(b: &[u8]) -> bool {
+    b.len() > 4 && b.starts_with(&[0xFF, 0xD8, 0xFF])
+}
+
 /// Width and height from a PNG's `IHDR` chunk.
 fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
     if !png.starts_with(PNG_SIGNATURE) || png.len() < 24 || &png[12..16] != b"IHDR" {
@@ -261,18 +322,21 @@ fn load(bytes: &[u8], limits: &Limits, want_extras: bool) -> Result<KasFile> {
         let b = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         let mut value: Value = parse_json(b)?;
         migrate::migrate(&mut value, 0)?;
-        let (design, unknown) = design_from_value(&value, want_extras)?;
+        let (mut design, unknown) = design_from_value(&value, want_extras)?;
+        if !value.get("settings").is_some_and(|s| s.get("defaults_version").is_some()) {
+            design.settings.defaults_version = 1;
+        }
         let manifest =
             Manifest { version: 0, min_reader_version: None, app: String::new(), ..Manifest::current(None) };
-        let extras = KasExtras { unknown_design: unknown, defaults_version: Some(1), ..KasExtras::default() };
-        Ok(KasFile { design, manifest, preview_png: None, extras, legacy_json: true })
+        let extras = KasExtras { unknown_design: unknown, ..KasExtras::default() };
+        Ok(KasFile { design, manifest, thumbnail_jpeg: None, preview_png: None, extras, legacy_json: true })
     } else {
         Err(not_kas())
     }
 }
 
 fn load_container(raw: RawKas, want_extras: bool) -> Result<KasFile> {
-    let RawKas { manifest, design, preview, others } = raw;
+    let RawKas { manifest, design, preview, thumbnail, others } = raw;
     let manifest = match manifest {
         Some(m) => Manifest::parse(&m)?,
         // Lenient: a re-zipped file without manifest is read as the current version.
@@ -281,23 +345,33 @@ fn load_container(raw: RawKas, want_extras: bool) -> Result<KasFile> {
     let from = manifest.readable_version()?;
     let design_bytes = design.ok_or_else(|| Error::Parse("the .kas file has no design.json".into()))?;
 
-    let (design, unknown) = if from == KAS_VERSION && !want_extras {
+    let (mut design, unknown, has_generation) = if from == KAS_VERSION && !want_extras {
         // Fast path: no migration and nothing to preserve.
-        (parse_json::<Design>(&design_bytes)?, None)
+        let has = contains(&design_bytes, b"\"defaults_version\"");
+        (parse_json::<Design>(&design_bytes)?, None, has)
     } else {
         let mut value: Value = parse_json(&design_bytes)?;
         migrate::migrate(&mut value, from)?;
-        design_from_value(&value, want_extras)?
+        let has = value.get("settings").is_some_and(|s| s.get("defaults_version").is_some());
+        let (d, u) = design_from_value(&value, want_extras)?;
+        (d, u, has)
     };
+    if !has_generation {
+        // Written before `DesignSettings::defaults_version` existed: take the manifest
+        // summary's value, else generation 1 (serde would otherwise give the *current* one).
+        design.settings.defaults_version =
+            manifest.metadata.as_ref().and_then(|m| m.defaults_version).unwrap_or(1);
+    }
 
-    let extras = KasExtras {
-        unknown_design: unknown,
-        manifest_extra: manifest.extra.clone(),
-        // Files written before the field existed were made with generation 1.
-        defaults_version: Some(manifest.metadata.as_ref().and_then(|m| m.defaults_version).unwrap_or(1)),
-        entries: others,
-    };
-    Ok(KasFile { design, manifest, preview_png: preview, extras, legacy_json: false })
+    let extras =
+        KasExtras { unknown_design: unknown, manifest_extra: manifest.extra.clone(), entries: others };
+    let thumbnail_jpeg = thumbnail.filter(|j| is_jpeg(j));
+    Ok(KasFile { design, manifest, thumbnail_jpeg, preview_png: preview, extras, legacy_json: false })
+}
+
+/// True if `needle` occurs in `haystack`.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 fn parse_json<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {

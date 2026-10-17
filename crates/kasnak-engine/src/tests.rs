@@ -552,21 +552,37 @@ fn validate_object_rules() {
 #[test]
 fn validate_density() {
     let mut e = Engine::new();
-    // One normal layer (0.4 mm rows) is fine.
-    add(&mut e, imported(rows(0.0, 0.0, 10.0, 10.0, 0.4), 0));
+    // Three stacked layers at the D-33 spacing (0.2 mm rows, ~15 mm/mm², like a professional
+    // design where layers overlap) are fine.
+    for _ in 0..3 {
+        add(&mut e, imported(rows(0.0, 0.0, 10.0, 10.0, 0.2), 0));
+    }
     assert!(!codes(&e.validate().unwrap()).contains(&"density_too_high"));
-    // Five stacked layers are too dense.
+    // Five stacked layers are too dense: one area, one warning naming the topmost object.
     let mut top = ObjectId::nil();
-    for _ in 0..4 {
-        top = add(&mut e, imported(rows(0.0, 0.0, 10.0, 10.0, 0.4), 0));
+    for _ in 0..2 {
+        top = add(&mut e, imported(rows(0.0, 0.0, 10.0, 10.0, 0.2), 0));
     }
     let w = e.validate().unwrap();
     let d: Vec<&Warning> = w.iter().filter(|w| w.code == "density_too_high").collect();
-    assert!(!d.is_empty());
-    assert_eq!(d.len(), 1, "one cluster");
+    assert_eq!(d.len(), 1, "one area: {d:#?}");
     assert_eq!(d[0].object, Some(top));
     let p = d[0].position.unwrap();
     assert!(p.x >= 0.0 && p.x <= 10.0 && p.y >= 0.0 && p.y <= 10.0);
+
+    // Many dense areas: one summary plus the worst three.
+    let mut e = Engine::new();
+    for k in 0..6 {
+        let x = k as f64 * 30.0;
+        for _ in 0..(5 + k % 2) {
+            add(&mut e, imported(rows(x, 0.0, 8.0, 8.0, 0.2), 0));
+        }
+    }
+    let w = e.validate().unwrap();
+    let d: Vec<&Warning> = w.iter().filter(|w| w.code == "density_too_high").collect();
+    assert_eq!(d.len(), 4, "{d:#?}");
+    assert!(d[0].object.is_none() && d[0].message.contains("6 areas"), "{}", d[0].message);
+    assert!(d[1..].iter().all(|w| w.object.is_some() && w.position.is_some()));
 }
 
 #[test]
@@ -687,6 +703,7 @@ fn validate_stitch_lengths_directly() {
         pattern: &pattern,
         objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s) }],
         resequenced: None,
+        backdrop_missing: None,
     };
     let w = validate::validate(&input);
     let long = w.iter().find(|w| w.code == "stitch_too_long").expect("long");
@@ -708,6 +725,7 @@ fn validate_stitch_lengths_directly() {
             stitches: Ok(Arc::new(ObjectStitches::new(empty.id, vec![]))),
         }],
         resequenced: None,
+        backdrop_missing: None,
     };
     let w = validate::validate(&input);
     assert_eq!(codes(&w), vec!["empty_object"]);
@@ -842,6 +860,7 @@ fn validate_checks_the_planned_stream() {
             pattern: &pattern,
             objects,
             resequenced: None,
+            backdrop_missing: None,
         })
     };
     // Stitches added by planning (no object has them): design-level warnings.
@@ -894,4 +913,140 @@ fn machine_file_threads_replace_palette_of_empty_design() {
     e.import_machine_file("other.vp3", &vp3).unwrap();
     assert_eq!(&e.design().palette[..before.len()], &before[..]);
     assert!(["Badge", "badge"].contains(&e.design().meta.name.as_str()));
+}
+
+#[test]
+fn kas_metadata_and_defaults_version_round_trip() {
+    let mut e = Engine::new();
+    assert_eq!(e.design().settings.defaults_version, kasnak_core::defaults::DEFAULTS_VERSION);
+    add(&mut e, rect_fill(0.0, 0.0, 20.0, 10.0, 0));
+    add(&mut e, rect_fill(30.0, 0.0, 10.0, 10.0, 2));
+    let mut settings = e.design().settings.clone();
+    settings.defaults_version = 7; // e.g. a design made with other defaults
+    e.apply(Command::SetSettings { settings }).unwrap();
+    let mut meta = e.design().meta.clone();
+    meta.name = "Badge".into();
+    e.apply(Command::SetMeta { meta }).unwrap();
+    let pattern = e.stitch_pattern().unwrap();
+
+    let bytes = e.save_kas().unwrap();
+    let m = kasnak_file::read_metadata(&bytes).unwrap();
+    assert_eq!(m.title.as_deref(), Some("Badge"));
+    assert_eq!(m.stitch_count, Some(pattern.stitch_count() as u64));
+    assert_eq!(m.color_count, Some(2));
+    assert_eq!(m.trim_count, Some(pattern.trim_count() as u64));
+    assert_eq!(m.defaults_version, Some(7));
+    assert_eq!(m.threads.as_ref().map(|t| t.len()), Some(2));
+
+    let mut loaded = Engine::new();
+    loaded.load_kas(&bytes).unwrap();
+    assert_eq!(loaded.design().settings.defaults_version, 7, "loaded designs keep their version");
+    loaded.new_design();
+    assert_eq!(loaded.design().settings.defaults_version, kasnak_core::defaults::DEFAULTS_VERSION);
+
+    // A design that fails to plan still saves (summary without counts).
+    let mut broken = Engine::new();
+    add(&mut broken, rect_fill(0.0, 0.0, 5.0, 5.0, 0).with_name("__panic__"));
+    let bytes = broken.save_kas().unwrap();
+    assert!(kasnak_file::read_metadata(&bytes).is_ok());
+}
+
+#[test]
+fn emb_files_are_refused_clearly() {
+    let mut e = Engine::new();
+    let rev = e.revision();
+    match e.import_file("Logo.EMB", b"\x00\x01not really emb") {
+        Err(Error::Unsupported(msg)) => {
+            assert_eq!(msg, EMB_UNSUPPORTED);
+            assert_eq!(
+                msg,
+                "EMB design data is encrypted by its vendor and can't be opened. In your embroidery software, \
+                 export the design as VP3, DST or PES and open that file here. Kasnak can show the EMB preview."
+            );
+            assert!(msg.contains("export the design as VP3, DST or PES"));
+            assert!(msg.contains("can't be opened"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(e.revision(), rev);
+}
+
+#[test]
+fn read_emb_rejects_non_emb_data() {
+    assert!(Engine::read_emb(b"definitely not an OLE2 compound file").is_err());
+}
+
+#[test]
+fn backdrop_assets_store_undo_and_kas() {
+    let png = crate::assets::tests::tiny_png();
+    let mut e = Engine::new();
+    assert!(e.put_asset(b"nope", "x.txt").is_err());
+    assert!(e.put_asset(&vec![0u8; MAX_ASSET_BYTES + 1], "big.png").is_err());
+    let name = e.put_asset(&png, "photo.png").unwrap();
+    assert!(name.starts_with("backdrop-") && name.ends_with(".png"));
+    assert_eq!(e.put_asset(&png, "again.png").unwrap(), name, "content-addressed");
+    assert_eq!(e.asset(&name).unwrap().as_slice(), png.as_slice());
+    assert!(!e.can_undo(), "storing an asset is not an undo step");
+
+    let backdrop =
+        kasnak_core::Backdrop { asset: name.clone(), width: 80.0, height: 40.0, ..Default::default() };
+    e.apply(Command::SetBackdrop { backdrop: Some(backdrop.clone()) }).unwrap();
+    assert_eq!(e.undo_label(), Some("Change backdrop"));
+    add(&mut e, rect_fill(0.0, 0.0, 10.0, 10.0, 0));
+    assert!(!codes(&e.validate().unwrap()).contains(&"backdrop_missing"));
+
+    // .kas round trip: the asset is saved under assets/ and loaded back.
+    let bytes = e.save_kas().unwrap();
+    let mut f = Engine::new();
+    f.load_kas(&bytes).unwrap();
+    assert_eq!(f.design().backdrop, Some(backdrop.clone()));
+    assert_eq!(f.asset(&name).unwrap().as_slice(), png.as_slice());
+    assert_eq!(f.asset_names(), vec![name.clone()]);
+    let file = kasnak_file::load_kas_file(&bytes).unwrap();
+    assert!(file.extras.entries.iter().any(|(p, _)| p == &format!("assets/{name}")));
+    // Saving again does not duplicate the entry.
+    let again = kasnak_file::load_kas_file(&f.save_kas().unwrap()).unwrap();
+    assert_eq!(again.extras.entries.iter().filter(|(p, _)| p.starts_with("assets/")).count(), 1);
+
+    // Removing the backdrop: the asset survives undo / redo, and is still saved while an undo
+    // step uses it; a new document forgets it.
+    f.apply(Command::SetBackdrop { backdrop: None }).unwrap();
+    let saved = kasnak_file::load_kas_file(&f.save_kas().unwrap()).unwrap();
+    assert!(
+        !saved.extras.entries.iter().any(|(p, _)| p.starts_with("assets/")),
+        "unused assets are not saved"
+    );
+    assert!(f.asset(&name).is_some(), "kept for undo");
+    assert!(f.undo());
+    assert_eq!(f.design().backdrop, Some(backdrop.clone()));
+    assert!(f.asset(&name).is_some());
+    f.new_design();
+    assert!(f.asset(&name).is_none());
+
+    // A backdrop whose image is missing is reported.
+    let mut g = Engine::new();
+    g.apply(Command::SetBackdrop { backdrop: Some(backdrop) }).unwrap();
+    let w = g.validate().unwrap();
+    assert!(codes(&w).contains(&"backdrop_missing"), "{w:?}");
+}
+
+#[test]
+fn digitize_backdrop_region_checks_placement() {
+    let png = crate::assets::tests::tiny_png();
+    let mut e = Engine::new();
+    let opts = AutoDigitizeOptions::default();
+    assert!(matches!(e.digitize_backdrop_region(Point::ZERO, &opts, 10.0), Err(Error::Invalid(_))));
+    let name = e.put_asset(&png, "p.png").unwrap();
+    let backdrop = kasnak_core::Backdrop { asset: name, width: 20.0, height: 10.0, ..Default::default() };
+    e.apply(Command::SetBackdrop { backdrop: Some(backdrop) }).unwrap();
+    // Off the image.
+    assert!(matches!(e.digitize_backdrop_region(Point::new(50.0, 0.0), &opts, 10.0), Err(Error::Invalid(_))));
+    // On the image: the region API of kasnak-image is pending.
+    let rev = e.revision();
+    match e.digitize_backdrop_region(Point::new(1.0, 1.0), &opts, 10.0) {
+        Err(Error::NotImplemented(_)) => {}
+        Ok(ids) => assert!(!ids.is_empty()),
+        Err(other) => panic!("{other}"),
+    }
+    let _ = rev;
 }

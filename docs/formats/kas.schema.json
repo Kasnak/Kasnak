@@ -6,7 +6,7 @@
   "$ref": "#/$defs/Design",
   "$defs": {
     "Manifest": {
-      "description": "manifest.json (the first entry of the .kas zip). Not part of design.json; listed here for reference.",
+      "description": "manifest.json (the first entry of the .kas zip, stored). Not part of design.json; listed here for reference. The zip may also hold thumbnail.jpg (512x512 JPEG OS thumbnail, stored, second entry) and preview.png; see kas.md.",
       "type": "object",
       "required": ["format", "version"],
       "properties": {

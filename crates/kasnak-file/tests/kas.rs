@@ -507,34 +507,142 @@ fn metadata_is_optional_and_lenient() {
     use kasnak_file::{KasMetadata, read_metadata, save_kas_with_metadata};
     let d = sample_design();
     let design = serde_json::to_vec(&d).unwrap();
-    // Older file: no metadata.
-    let old = make_zip(&[("manifest.json", &manifest(1, None)), ("design.json", &design)]);
+    // design.json written before `settings.defaults_version` existed.
+    let mut old_json: Value = serde_json::to_value(&d).unwrap();
+    old_json["settings"].as_object_mut().unwrap().remove("defaults_version");
+    let old_design = serde_json::to_vec(&old_json).unwrap();
+
+    // Older file: no metadata, no generation in the design → generation 1, for both loaders.
+    let old = make_zip(&[("manifest.json", &manifest(1, None)), ("design.json", &old_design)]);
     assert_eq!(read_metadata(&old).unwrap(), KasMetadata::default());
     let f = load_kas_file(&old).unwrap();
     assert_eq!(f.defaults_version(), 1, "files without the field are generation 1");
+    assert_eq!(load_kas(&old).unwrap().settings.defaults_version, 1);
+    assert_eq!(load_kas(&old_design).unwrap().settings.defaults_version, 1, "legacy JSON");
     let resaved = save_kas_with_extras(&f.design, None, &f.extras).unwrap();
     assert_eq!(read_metadata(&resaved).unwrap().defaults_version, Some(1));
 
-    // A file made with another defaults generation keeps it through load → save.
+    // No generation in the design but one in the manifest summary: the summary's is used.
     let mut m: Value = serde_json::from_slice(&manifest(1, None)).unwrap();
     m["metadata"] = json!({ "defaults_version": 3, "stitch_count": "lots", "future_member": [1] });
-    let gen3 = make_zip(&[("manifest.json", &serde_json::to_vec(&m).unwrap()), ("design.json", &design)]);
+    let gen3 = make_zip(&[("manifest.json", &serde_json::to_vec(&m).unwrap()), ("design.json", &old_design)]);
     let f = load_kas_file(&gen3).unwrap();
     assert_eq!(f.defaults_version(), 3);
+    assert_eq!(load_kas(&gen3).unwrap().settings.defaults_version, 3);
     let meta = f.metadata();
     assert_eq!(meta.stitch_count, None, "malformed member ignored");
     assert!(meta.extra.contains_key("future_member"));
     let resaved = read_metadata(&save_kas_with_extras(&f.design, None, &f.extras).unwrap()).unwrap();
-    assert_eq!(resaved.defaults_version, Some(3));
+    assert_eq!(resaved.defaults_version, Some(3), "kept through load → save");
     assert!(resaved.extra.is_empty(), "stale unknown summary members are not written back");
-    // An explicit value wins.
-    let explicit = KasMetadata { defaults_version: Some(2), ..Default::default() };
-    let b = save_kas_with_metadata(&f.design, None, &f.extras, &explicit).unwrap();
-    assert_eq!(read_metadata(&b).unwrap().defaults_version, Some(2));
+
+    // The design's own value is the source of truth (the summary only mirrors it).
+    let mut d5 = d.clone();
+    d5.settings.defaults_version = 5;
+    let stale = KasMetadata { defaults_version: Some(2), ..Default::default() };
+    let b = save_kas_with_metadata(&d5, None, &f.extras, &stale).unwrap();
+    assert_eq!(read_metadata(&b).unwrap().defaults_version, Some(5));
+    assert_eq!(load_kas(&b).unwrap().settings.defaults_version, 5);
 
     // A metadata section of the wrong type does not prevent opening the design.
     m["metadata"] = json!("garbage");
     let odd = make_zip(&[("manifest.json", &serde_json::to_vec(&m).unwrap()), ("design.json", &design)]);
     assert_eq!(load_kas(&odd).unwrap(), d);
     assert_eq!(read_metadata(&odd).unwrap(), KasMetadata::default());
+}
+
+/// Width and height from a baseline JPEG's SOF0 segment.
+fn jpeg_size(jpeg: &[u8]) -> Option<(u16, u16)> {
+    let mut i = 2;
+    while i + 9 < jpeg.len() {
+        if jpeg[i] != 0xFF {
+            return None;
+        }
+        let marker = jpeg[i + 1];
+        let len = u16::from_be_bytes([jpeg[i + 2], jpeg[i + 3]]) as usize;
+        if marker == 0xC0 {
+            let h = u16::from_be_bytes([jpeg[i + 5], jpeg[i + 6]]);
+            let w = u16::from_be_bytes([jpeg[i + 7], jpeg[i + 8]]);
+            return Some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
+}
+
+#[test]
+fn thumbnail_jpeg_is_stored_after_the_manifest() {
+    use kasnak_core::{Rgb, StitchPattern};
+    use kasnak_file::{KasSave, THUMBNAIL_ENTRY, read_thumbnail_jpeg, save_kas_with};
+    let d = sample_design();
+    let pattern = StitchPattern {
+        commands: (0..200)
+            .map(|i| StitchCmd::new((i % 20) as f64, (i / 20) as f64 * 0.4, CmdKind::Stitch))
+            .collect(),
+        threads: vec![Thread::new(Rgb::new(0, 71, 171), "Blue")],
+        name: String::new(),
+    };
+    let jpeg = kasnak_render::render_thumbnail_jpeg(&pattern).unwrap();
+    let bytes = save_kas_with(
+        &d,
+        &KasSave { thumbnail_jpeg: Some(&jpeg), preview_png: Some(PNG_1X1), ..KasSave::default() },
+    )
+    .unwrap();
+
+    let thumb = read_thumbnail_jpeg(&bytes).unwrap();
+    assert_eq!(thumb, jpeg);
+    assert!(thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+    assert_eq!(jpeg_size(&thumb), Some((512, 512)));
+
+    // Second entry, stored (uncompressed), so shell extensions can copy it out directly.
+    let mut z = zip::ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+    let name = |i| z.name_for_index(i).unwrap().unwrap().into_owned();
+    assert_eq!(name(0), "manifest.json");
+    assert_eq!(name(1), THUMBNAIL_ENTRY);
+    let entry = z.by_name(THUMBNAIL_ENTRY).unwrap();
+    assert_eq!(entry.compression(), CompressionMethod::Stored);
+    assert_eq!(entry.compressed_size(), jpeg.len() as u64);
+    drop(entry);
+    let pos = bytes.windows(jpeg.len().min(64)).position(|w| w == &jpeg[..64]).unwrap();
+    assert!(pos < 4096, "right after the small manifest (offset {pos})");
+
+    let f = load_kas_file(&bytes).unwrap();
+    assert_eq!(f.thumbnail_jpeg.as_deref(), Some(jpeg.as_slice()));
+    assert_eq!(f.preview_png.as_deref(), Some(PNG_1X1), "preview.png is kept as is");
+    assert_eq!(f.design, d);
+    assert!(f.extras.entries.is_empty(), "the thumbnail is not an unknown entry");
+    // Not carried over implicitly: a re-save without a fresh thumbnail has none.
+    let resaved = save_kas_with_extras(&f.design, None, &f.extras).unwrap();
+    assert_eq!(read_thumbnail_jpeg(&resaved), None);
+
+    // Not a JPEG: left out. Files without one / garbage: None.
+    let bad = save_kas_with(&d, &KasSave { thumbnail_jpeg: Some(b"nope"), ..KasSave::default() }).unwrap();
+    assert_eq!(read_thumbnail_jpeg(&bad), None);
+    assert_eq!(read_thumbnail_jpeg(&save_kas(&d, None).unwrap()), None);
+    assert_eq!(read_thumbnail_jpeg(b"garbage"), None);
+    assert_eq!(read_thumbnail_jpeg(&serde_json::to_vec(&d).unwrap()), None);
+}
+
+#[test]
+fn read_thumbnail_jpeg_is_fast_on_large_files() {
+    use kasnak_file::{KasSave, read_thumbnail_jpeg, save_kas_with};
+    let mut d = sample_design();
+    let points: Vec<Point> =
+        (0..400_000).map(|i| Point::new(i as f64 * 0.001, (i % 997) as f64 * 0.013)).collect();
+    d.objects.push(Object::new(Shape::Points { points }, StitchKind::Manual, 0));
+    let jpeg = kasnak_render::render_thumbnail_jpeg(&kasnak_core::StitchPattern::default()).unwrap();
+    let bytes = save_kas_with(&d, &KasSave { thumbnail_jpeg: Some(&jpeg), ..KasSave::default() }).unwrap();
+    assert!(bytes.len() > 2_000_000, "{}", bytes.len());
+
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        assert_eq!(read_thumbnail_jpeg(&bytes).as_deref(), Some(jpeg.as_slice()));
+    }
+    let per_call = start.elapsed().as_secs_f64() / 10.0;
+    let start = std::time::Instant::now();
+    load_kas(&bytes).unwrap();
+    let load = start.elapsed().as_secs_f64();
+    eprintln!("read_thumbnail_jpeg {:.2} ms, load_kas {:.1} ms", per_call * 1000.0, load * 1000.0);
+    assert!(per_call < 0.05, "{per_call} s");
+    assert!(per_call * 20.0 < load, "much faster than loading the design");
 }

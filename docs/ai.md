@@ -1,12 +1,15 @@
-# AI subsystem (`kasnak-ai`)
+# AI subsystem (`kasnak-ai`, `kasnak-tools`)
 
-Owner: **ai team**. Desktop only (never compiled to WebAssembly). Plan: `PLAN.md` §11, journey 5
-in §9.2 ("make the leaves satin and the text bolder" → preview → apply as one undo step).
+Owner: **ai team**. Plan: `PLAN.md` §11, D-32 (MCP), journey 5 in §9.2 ("make the leaves satin
+and the text bolder" → preview → apply as one undo step).
 
-The crate talks to AI providers, keeps API keys in the OS keychain and runs the **assistant**: a
-chat whose tool calls edit a *scratch copy* of the design. The result is a **proposal** — one
-`Command::Batch` — that the app previews and applies. The assistant never touches the user's
-document itself.
+- `kasnak-ai` (desktop only, never compiled to WebAssembly) talks to AI providers, keeps API keys
+  in the OS keychain and runs the **assistant**: a chat whose tool calls edit a *scratch copy* of
+  the design. The result is a **proposal** — one `Command::Batch` — that the app previews and
+  applies. The assistant never touches the user's document itself.
+- `kasnak-tools` (also wasm32) is the **one tool set** shared by the assistant, the MCP server and
+  WebMCP (§5): definitions with JSON schemas and MCP hints, execution on an `Engine` (one undo step
+  per mutating call), the agent guide and the compact design context.
 
 ## 1. How the desktop app calls it
 
@@ -116,20 +119,22 @@ Provider text is truncated to 400 characters and any occurrence of the API key i
 1. Checks: cloud provider without `consented` → error (nothing sent); missing key; empty model;
    the last message must be a non-empty user message. Empty messages are dropped, consecutive
    same-role messages merged, leading assistant messages dropped (APIs require user-first).
-2. A `ToolSession` wraps `kasnak_engine::Engine::with_design(design.clone())`.
+2. A `ToolSession` wraps `kasnak_engine::Engine::with_design(design.clone())` and runs the shared
+   `kasnak_tools::call` on it (the tools marked ✱ in §5 are not offered).
 3. Up to `MAX_TOOL_ROUNDS` (8) requests: system prompt + history + tools. Tool calls are
    executed in order (max 24 per round; extra calls get an error result) and their results sent
    back. A plain-text answer ends the loop. If the limit is hit, the reply says so and the changes
    made so far are still proposed.
 4. Result: `proposal = Command::Batch { commands, label }` with the commands applied to the
-   scratch engine, in order (consecutive `UpdateObject`s of the same object are collapsed);
+   scratch engine, in order (each tool call returns its one command; batches are flattened and
+   consecutive `UpdateObject`s of the same object collapsed);
    label `"AI: <single change>"` or `"AI: N changes"`. `None` (and no changes) if nothing changed
    or the final design equals the original. `changes` = one English line per change, e.g.
    `'Leaf 1': fill → satin`, `'Leaf 1': fill spacing 0.4 → 0.3`, `Added thread Navy (#123456) to the palette`.
    Replaying the batch on the original design reproduces the scratch design exactly (tested).
 5. Tool failures never abort the turn and never panic: arguments are validated, errors go back
    to the model as `{"error": "…"}` (Anthropic `is_error: true`), and a panic inside engine code
-   is caught (`catch_unwind`), reported as an error and the scratch engine rebuilt.
+   is caught by `kasnak_tools::call` and reported as an error.
 
 ### JSON-in-text fallback (models without native tool calling)
 
@@ -146,58 +151,109 @@ whenever a model answers with tool calls written as text instead of native calls
   commas. Only names of offered tools count, so JSON the user asked to *see* is not executed. The
   JSON is removed from the visible reply.
 
-## 5. Tools
+## 5. Shared tools (`kasnak-tools`)
 
-Ids: the design summary shows each object's shortest unique UUID prefix (≥ 8 hex digits).
-Tools accept that prefix, the full UUID, or an exact object name. `ids` may be omitted (or
-`"selection"`) to use the UI selection. **Locked objects are never edited** (error asks the user
-to unlock).
+One tool set for every agent (PLAN.md D-32): the in-app assistant, the MCP server (`kasnak-mcp`,
+desktop live document or headless) and WebMCP in the browser (`kasnak-wasm`). The crate depends
+only on `kasnak-core` + `kasnak-engine` (+ `serde_json`, `base64`) and compiles for
+`wasm32-unknown-unknown`.
 
-| Tool | Arguments | Effect |
-|---|---|---|
-| `list_objects` | `offset`, `limit` | Objects in sewing order (id, name, stitch + key params, thread, shape kind, bounds/size mm). |
-| `get_object` | `id` | All stitch params, underlay, thread, shape summary, text spec, transform, bounds. |
-| `set_stitch_type` | `ids`, `type` (run, bean, satin, fill, contour, applique), `params` | New type with defaults (+ params). Closed shapes: all; open lines: run/bean/satin; columns: satin; text: run/satin/fill (sets `glyph_stitch` too); manual/imported: not changeable. |
-| `set_params` | `ids`, `params` (partial) | Changes keys of the current type (+ text keys, `underlay` auto/none). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle/satin_angle/stitch_angle→angle_deg, length↔stitch_length, height→height_mm, center_line→centre_line… Numbers as strings are accepted. On text objects `angle_deg` sets the glyph angle (`TextSpec::angle_deg`), not the satin params. |
-| `set_thread` | `ids`, `palette_index` or `color` (`#rrggbb`, or a palette thread name), `name` | Reuses a palette entry with the same color, else appends one (`SetPalette`). |
-| `reorder` | `order` (all ids) or `id` + `position` (1 = first) | `Reorder`. |
-| `add_text` | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `angle_deg` (glyph angle, 0–180, null = automatic), `align`, `baseline` (straight/arc/circle), `radius`, thread, `name` | Text object, transform = translate(x, y). Unknown font → error listing built-in fonts. |
-| `add_shape` | `shape` (rect, ellipse, polygon, star, line), `width`, `height`, `x`, `y` (centre), `rotation_deg`, `sides`, `star_points`, `inner_ratio`, `points` (custom vertices), `stitch`, `params`, thread, `name` | Path object (rotation baked into the path). Default stitch fill (closed) / run (line). |
-| `transform` | `ids`, `dx`, `dy`, `scale`/`scale_x`/`scale_y` (0.05–20), `rotate_deg` (clockwise), `mirror` (horizontal/vertical), `pivot` (each/group) | Composes onto `Object::transform` about each object's centre (or the group centre); pinned entry/exit points move along. |
-| `delete_objects` | `ids` | `RemoveObjects` (prompt: only when clearly asked). |
-| `auto_sequence` | – | `Engine::auto_sequence` on the scratch copy; recorded as `Reorder`. |
-| `run_validation` | – | `Engine::validate` warnings (max 50). |
-| `get_stats` | – | Stitches, jumps, trims, color changes, size, estimated minutes. |
-| `render_preview` | `size_px` (256–1024) | PNG via `Engine::render_png`, returned as an image. **Only offered when `supports_vision`.** |
+```rust
+pub fn definitions(options: &ToolOptions) -> Vec<ToolDef>;   // name, title, description, input_schema, read_only, destructive
+pub fn call(engine: &mut Engine, selection: &[ObjectId], name: &str, args: &Value, options: &ToolOptions) -> Result<ToolOutput>;
+pub fn instructions() -> String;                              // agent guide (MCP instructions, assistant prompt)
+pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
+// ToolOptions { vision, files }  ·  ToolOutput { text, image_png, command, changes }
+// pub mod summary: short ids, resolve_object, object_bounds, object_record, key_params … (used by kasnak-ai)
+```
 
-`select` from PLAN §11.3 is not a tool: a turn returns no selection; the UI selection is input only.
+**Semantics.**
+- Every mutating call applies exactly **one** command with `Engine::apply` (one undo step), labelled
+  with the change line (e.g. `'Leaf 1': fill → satin`) or `"<Tool> (n changes)"`, and returns it in
+  `ToolOutput::command`. A call that changes nothing applies nothing (`command: None`).
+- `undo` / `redo` move through the engine history and return `command: None`.
+- Operations the engine does internally (open a `.kas`, import SVG/machine files, new design) run
+  on a scratch engine and the difference is applied as **one exact command** (`diff.rs`). So
+  `new_design` and opening a `.kas` are undoable here, unlike `Engine::new_design`/`load_kas`
+  (unknown data a newer Kasnak stored in a `.kas` is not kept by `open_file`).
+- Invalid arguments → `Err(Error::Invalid(message for the model))`, nothing applied. Panics in
+  engine code are caught and reported the same way.
+- `ToolOutput::text` is compact JSON; `render_preview` sets `image_png`.
+- Ids: tools accept the short id (shortest unique UUID prefix, ≥ 8 hex digits, as shown by
+  `list_objects`), the full UUID, an exact object name, or a sewing position number. `ids` may be
+  omitted (or `"selection"`) to use the selection. **Locked objects are never edited.**
+
+**Tools** (R = read-only, D = destructive hint; ✱ = not offered by the in-app assistant):
+
+| Tool | | Arguments | Effect |
+|---|---|---|---|
+| `list_objects` | R | `offset`, `limit` | Objects in sewing order (id, name, stitch + key params, thread, shape kind, bounds/size mm). |
+| `get_object` | R | `id` | All stitch params, underlay, thread, shape summary, text spec, transform, bounds. |
+| `get_design` ✱ | R | `id`? | Full design JSON (≤ 1 MB, else asks for `id`), or one object's JSON. |
+| `set_stitch_type` | | `ids`, `type` (run, bean, satin, fill, contour, applique), `params` | New type with defaults (+ params). Closed shapes: all; open lines: run/bean/satin; columns: satin; text: run/satin/fill (sets `glyph_stitch` too); manual/imported: not changeable. |
+| `set_params` | | `ids`, `params` (partial; flat keys accepted) | Changes keys of the current type (+ text keys, `underlay` auto/none). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle/satin_angle/stitch_angle→angle_deg, length↔stitch_length, height→height_mm, center_line→centre_line… Numbers as strings are accepted. On text objects `angle_deg` is the glyph angle (`TextSpec::angle_deg`). |
+| `set_thread` | | `ids`, `palette_index` or `color` (`#rrggbb` or a palette thread name), `name` | Reuses a palette entry with the same color, else appends one. |
+| `reorder` | | `order` (all ids) or `id` + `position` (1 = first) | `Reorder`. |
+| `add_text` | | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `angle_deg`, `align`, `baseline` (straight/arc/circle), `radius`, thread, `name` | Text object at translate(x, y). Unknown font → error listing built-in fonts. |
+| `add_shape` | | `shape` (rect, ellipse, polygon, star, line), `width`, `height`, `x`, `y`, `rotation_deg`, `sides`, `star_points`, `inner_ratio`, `points`, `stitch`, `params`, thread, `name` | Path object (rotation baked in). Default stitch fill (closed) / run (line). |
+| `transform` | | `ids`, `dx`, `dy`, `scale`/`scale_x`/`scale_y` (0.05–20), `rotate_deg`, `mirror`, `pivot` (each/group) | Composes onto `Object::transform`; pinned entry/exit points move along. |
+| `delete_objects` | D | `ids` | `RemoveObjects`. |
+| `auto_sequence` | | – | `Engine::auto_sequence`; returns the `Reorder` it applied. |
+| `set_design_settings` | | `name`, `machine`, `hoop` (null = none), `fabric`, `thread_chart`, `travel_threshold` (0–10), `trim_threshold` (0.5–50, null = machine default) | `SetMeta`/`SetSettings`; ids validated against the catalog; a hoop missing on the new machine is cleared. |
+| `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, formats), `chart` | Machines with hoops and formats, fabrics, fonts (built-in + system), thread charts (or one chart's threads), export formats, plus the current choice. |
+| `import_svg` | | `svg` (text), `width_mm`, `center` | SVG shapes as objects (`Engine::import_svg` on a scratch copy → one command). |
+| `apply_command` ✱ | D | `command` (Command JSON object or string) | Raw command for power users; the result is validated (thread indices, unique ids, finite geometry) before the command is applied as given. |
+| `new_design` | D | `name`, `keep_settings` (default true) | Empty design, undoable. |
+| `undo`, `redo` ✱ | D | – | Engine history; `command: None`. |
+| `run_validation` | R | – | `Engine::validate` warnings (max 50). |
+| `get_stats` | R | – | Stitches, jumps, trims, color changes, size, estimated minutes. |
+| `export_design` ✱ | R (D with files) | `format` (dst, pes, jef, exp, vp3, kas); with `files`: `path`, `overwrite` | Base64 bytes + size + suggested file name, or writes `path` (refuses to replace a file unless `overwrite`). |
+| `render_preview` | R | `size_px` (256–1024) | PNG via `Engine::render_png`. Only with `options.vision`. |
+| `open_file` ✱ | D | `path` | Native + `options.files` only. `.kas` replaces the document (undoable); `.svg`/machine files are imported. Max 64 MB. |
+| `save_design` ✱ | D | `path` (.kas), `overwrite` | Native + `options.files` only. |
+
+The in-app assistant offers everything except the ✱ tools (history, raw JSON and file/export tools:
+its changes are a proposal the user applies or discards). `select` from PLAN §11.3 is not a tool.
 
 ### Safe parameter ranges (clamped; clamping is reported to the model in `notes`)
+
+Density (`spacing`) follows PLAN D-33: measured between needle points on the same satin rail /
+fill rows sewn in the same direction, so neighbouring stitches/rows are half the spacing apart.
 
 | Type | Ranges |
 |---|---|
 | run | length 1.0–6.0, repeats odd 1–9 (3 = bean) |
 | satin | spacing 0.25–0.8, pull_comp 0–1.0, pull_comp_percent 0–0.5, split_width 5–12, width 0.8–12, short_stitches bool, centre_line bool, **angle_deg**: `null`/`"auto"` = automatic (stitches turn with the shape, default) or a number = fixed angle normalised to [0, 180) (0 = horizontal, clockwise positive) |
-| fill | angle_deg any (→ 0–360), spacing 0.25–1.0, stitch_length 2.0–7.0, stagger 2–5, pull_comp 0–1.0, min_segment 0.2–2.0, travel_inset 0–2.0 |
+| fill | angle_deg any (→ 0–360), spacing 0.25–1.0, stitch_length 2.0–7.0 (default 4.0), stagger 2–5, pull_comp 0–1.0, min_segment 0.2–2.0, travel_inset 0–2.0 |
 | contour | spacing 0.25–1.0, stitch_length 1.0–6.0, spiral, inward |
 | applique | tack_down_width 0.5–4.0, cover_width 1.0–10.0, cover_spacing 0.25–0.8, stops |
 | text | text 1–500 chars, height_mm 2–300, letter_spacing −5–20, line_spacing 0.5–3, weight 0.5–3.0, align, glyph_stitch, angle_deg (optional, [0, 180), null = automatic) |
+| shapes / moves | sizes 0.5–1000 mm, positions ±2000 mm |
 
 Angle changes appear in the change lines with degrees, e.g. `'Border': satin angle_deg automatic → 30°`,
 `'Border': satin angle_deg 0° → automatic`. The design context shows satin `"angle_deg": "auto"` or the
 fixed angle, `centre_line`/`width` for border loops, and `glyph_angle_deg` for text. The `angle_deg`
 schema is `{"type": "number", "nullable": true}` so Gemini can emit `null`.
-| shapes / moves | sizes 0.5–1000 mm, positions ±2000 mm |
+
+**Schemas** use only `type, description, properties, required, items, enum, minimum, maximum,
+nullable`; every object schema has `properties` (the MCP, OpenAI, Anthropic and Gemini subset;
+checked by a test).
 
 ## 6. Prompts
 
-The system prompt (`src/prompt.rs`) explains: what Kasnak is; that changes are a previewed
-proposal (one undo step); *make minimal changes, never invent ids, ask when unclear, explain in
-1–3 sentences*; **reply in the language of the user's last message** (Turkish → Turkish); units
+The assistant's system prompt (`kasnak-ai/src/prompt.rs`) = its own rules + `kasnak_tools::instructions()`
+(the agent guide that MCP clients also get as server instructions) + the text protocol (if needed) +
+`kasnak_tools::design_context()`. The rules: changes are a previewed proposal (one undo step; undo,
+export and file tools are not available in chat); *make minimal changes, never invent ids, ask when
+unclear, explain in 1–3 sentences*; **reply in the language of the user's last message** (Turkish →
+Turkish). The guide covers what Kasnak is; units
 (mm, origin = hoop centre, Y down, clockwise angles); sewing order = object order; stitch types
 with parameter ranges and defaults (PLAN §6), including **fixed vs automatic satin angle**
 ("make the satin stitches horizontal" → `angle_deg 0`, "vertical" → 90, "back to turning satin" →
-`null`) and satin border loops (`centre_line`); text weight and glyph angle; threads; density vs. fabric.
+`null`) and satin border loops (`centre_line`); the D-33 density convention; text weight and glyph
+angle; threads; density vs. fabric; and a workflow (look first with list_objects/get_design and
+list_catalog, make small changes, check get_stats/run_validation/render_preview, undo mistakes,
+export at the end in the machine's format).
 
 The **design context** follows: name, machine, fabric, hoop, overall size, the palette (index,
 name, hex; max 64), every object as one compact JSON line (max 150; more via `list_objects`):
@@ -238,10 +294,24 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
 
 ## 10. Tests
 
+`cargo test -p kasnak-tools` (`tests/tools.rs` on a real `Engine`):
+- every tool's schema uses only the shared JSON-schema subset, names are unique snake_case,
+  read-only/destructive hints are set; file tools exist only with `files` (and cannot be called
+  without it); `render_preview` only with `vision`;
+- **each mutating tool is exactly one undo step**: revision +1, the returned command replayed on
+  the original reproduces the result, one `undo` restores the original and nothing more is left
+  to undo; `auto_sequence` is at most one step; `undo`/`redo` tools;
+- **read-only tools change nothing** (revision, design and history unchanged);
+- invalid arguments for every tool → `Error::Invalid`, document untouched; clamping/aliases,
+  threads, shapes/text/transform/reorder/delete replay, locked objects, satin/text angles,
+  settings + catalog, raw-command validation, `get_design` round trip, export as base64, file
+  tools round trip (save → overwrite refusal → open as one undo step → SVG import → export to path);
+- `cargo check -p kasnak-tools --target wasm32-unknown-unknown`.
+
 `cargo test -p kasnak-ai` (no network, no real keys):
 - unit tests per module: request bodies and response parsing for each protocol, schema
-  sanitising, base-URL normalisation, error mapping, fallback parser, every tool (incl. invalid
-  arguments, clamping, locked objects, replay of the recorded batch);
+  sanitising, base-URL normalisation, error mapping, fallback parser, the tool session
+  (flattened commands replay exactly, tools not for the assistant are refused);
 - `tests/mock_providers.rs`: a `std::net::TcpListener` mock server records requests (method,
   path, headers, JSON body) and replays scripted answers: full tool loops for OpenAI, Anthropic and
   Gemini ("make the selected object satin" → proposal → `Engine::apply` → one undo step),

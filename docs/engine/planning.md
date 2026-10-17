@@ -46,7 +46,10 @@ tie-off/tie-in because the jump thread is cut by hand after sewing.
 
 Inside an object, plain jumps (no trim from the generator) of at least the trim threshold get
 the same treatment (locks + trim), except for `StitchKind::Imported` objects, which are sewn
-exactly as imported. Generator trims are kept and get locks around them.
+exactly as imported. Inside **text** objects (`Shape::Text`; the engine joins the glyph objects with
+plain jumps), a plain jump no longer than `max(1 mm, travel_threshold)` is sewn instead — a direct
+stitch, or a travel run of stitches ≤ 3 mm — because it lies over the just-sewn satin of the same
+letter; so letters get no trims inside, only between letters. Generator trims are kept and get locks around them.
 
 Long jumps are **not** split here; format writers split them by `MachineProfile::max_jump`.
 

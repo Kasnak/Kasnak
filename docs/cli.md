@@ -8,7 +8,8 @@ kasnak [--quiet] <command> [options]
 
 Output formats are chosen by the **file extension**: `.vp3 .dst .pes .jef .exp` (machine files),
 `.kas` (Kasnak design), `.png` (preview image). Inputs: `.kas`, `.svg` and the machine formats
-(detected by content and extension). Every command has `--help`.
+(detected by content and extension). `.emb` files are refused with a message explaining
+how to export them from the vendor software (their design data is encrypted). Every command has `--help`.
 
 ## Commands
 
@@ -57,11 +58,18 @@ kasnak text "Ayşe\nKasnak" -o name.vp3 --height 15
 ### `info <file> [--json] [--machine ID] [--fabric ID] [--hoop ID]`
 Print size, object / stitch / jump / trim / color-change / stop counts, the estimated sewing
 time, the threads and all validation findings (see `docs/engine/engine.md` §7). `--json`
-prints `{ file, kind, title, machine, machine_name, hoop, size_mm, bounds, stats, threads,
+prints `{ file, kind, title, machine, machine_name, hoop, defaults_version, size_mm, bounds, stats, threads,
 warnings }` using the engine's JSON shapes (`stats` has the stitch, jump, trim, color-change and
 stop counts and the time estimate). Opening a machine file uses its label (or file name) as the
 title.
 Machine / fabric / hoop options validate the design against another setup (e.g. hoop size).
+
+### `thumbnail <in> <out.png> [size]`
+Write a PNG thumbnail of at most `size` × `size` pixels (default 256), following the
+freedesktop thumbnailer contract (input path, output path, size); the Linux `.thumbnailer`
+entry of the desktop app calls it. For `.kas` files the image stored in the file is scaled
+without generating stitches; other files, and `.kas` files without a stored image, are rendered.
+Exits with 1 on failure.
 
 ### `list machines|fabrics|formats|fonts|charts`
 List built-in machine profiles (with hoops), fabric profiles, file formats, fonts and thread

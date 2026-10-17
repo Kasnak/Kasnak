@@ -10,3 +10,6 @@ authors.workspace = true
 kasnak-core.workspace = true
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+jpeg-decoder = { version = "0.3", default-features = false }

@@ -438,3 +438,69 @@ fn tiny_extents_are_not_magnified_without_bound() {
     let img = render_rgba(&one, &RenderOptions::default()).unwrap();
     assert_eq!(img.px_per_mm, kasnak_render::MAX_PX_PER_MM);
 }
+
+#[test]
+fn thumbnail_is_a_512_jpeg_on_fabric() {
+    use kasnak_render::{
+        THUMBNAIL_BACKGROUND, THUMBNAIL_SIZE_PX, render_thumbnail_jpeg, render_thumbnail_rgba,
+    };
+    let p = sample_pattern();
+    let img = render_thumbnail_rgba(&p);
+    assert_eq!((img.width, img.height), (THUMBNAIL_SIZE_PX, THUMBNAIL_SIZE_PX));
+    let bg = THUMBNAIL_BACKGROUND;
+    assert_eq!(img.pixel(1, 1), Some([bg.r, bg.g, bg.b, 255]), "opaque fabric background");
+    assert!(img.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+
+    let jpeg = render_thumbnail_jpeg(&p).unwrap();
+    assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]) && jpeg.ends_with(&[0xFF, 0xD9]));
+    assert!(jpeg.len() < 200_000, "{} bytes", jpeg.len());
+    maybe_write("thumbnail.jpg", &jpeg);
+
+    // Decodes with an independent decoder, at the right size and close to the source pixels.
+    let mut dec = jpeg_decoder::Decoder::new(&jpeg[..]);
+    let pixels = dec.decode().unwrap();
+    let info = dec.info().unwrap();
+    assert_eq!((info.width, info.height), (512, 512));
+    assert_eq!(info.pixel_format, jpeg_decoder::PixelFormat::RGB24);
+    let mut err = 0u64;
+    for (i, src) in img.data.as_chunks::<4>().0.iter().enumerate() {
+        for c in 0..3 {
+            err += (i64::from(src[c]) - i64::from(pixels[i * 3 + c])).unsigned_abs();
+        }
+    }
+    let mean = err as f64 / (512.0 * 512.0 * 3.0);
+    assert!(mean < 4.0, "mean absolute error {mean}");
+
+    // Empty pattern: plain fabric, still a valid JPEG.
+    let empty = render_thumbnail_jpeg(&StitchPattern::default()).unwrap();
+    let px = jpeg_decoder::Decoder::new(&empty[..]).decode().unwrap();
+    assert!((i32::from(px[0]) - i32::from(bg.r)).abs() <= 2);
+}
+
+#[test]
+fn jpeg_encoder_handles_odd_sizes_and_qualities() {
+    use kasnak_render::{RgbaImage, encode_jpeg};
+    for (w, h) in [(1u32, 1u32), (7, 13), (17, 16), (33, 9), (100, 1)] {
+        let data: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                [
+                    (i * 7 % 256) as u8,
+                    (i * 13 % 256) as u8,
+                    (i * 29 % 256) as u8,
+                    if i % 3 == 0 { 0 } else { 255 },
+                ]
+            })
+            .collect();
+        let img = RgbaImage { width: w, height: h, data, px_per_mm: 1.0, origin_px: (0.0, 0.0) };
+        for q in [1u8, 50, 85, 100] {
+            let jpeg = encode_jpeg(&img, q).unwrap();
+            let mut dec = jpeg_decoder::Decoder::new(&jpeg[..]);
+            let px = dec.decode().unwrap();
+            let info = dec.info().unwrap();
+            assert_eq!((u32::from(info.width), u32::from(info.height)), (w, h), "q={q}");
+            assert_eq!(px.len(), (w * h * 3) as usize);
+        }
+    }
+    let bad = RgbaImage { width: 2, height: 2, data: vec![0; 3], px_per_mm: 1.0, origin_px: (0.0, 0.0) };
+    assert!(encode_jpeg(&bad, 85).is_err());
+}

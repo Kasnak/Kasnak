@@ -5,13 +5,6 @@ use kasnak_core::{CmdKind, Design, Rect, StitchPattern, Thread};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-/// Generation of stitch-parameter defaults this version of Kasnak creates designs with.
-///
-/// Recorded per file in [`KasMetadata::defaults_version`] so that tuning the defaults later
-/// can be applied to new designs only, never silently to old ones. Files written before the
-/// field existed count as generation 1.
-pub const DEFAULTS_VERSION: u32 = 1;
-
 /// Design summary stored in `manifest.json` under `"metadata"`.
 ///
 /// Every member is optional: older files have no metadata at all, and readers must treat
@@ -56,7 +49,7 @@ pub struct KasMetadata {
     /// Version of the Kasnak that wrote the file, e.g. `"0.1.0"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_version: Option<String>,
-    /// Generation of stitch defaults the design was made with (see [`DEFAULTS_VERSION`]).
+    /// Generation of stitch defaults the design was made with (see [`DEFAULTS_VERSION`](crate::DEFAULTS_VERSION)).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub defaults_version: Option<u32>,
     /// Members this version does not know (read only; not written back because a summary
@@ -90,9 +83,9 @@ impl KasMetadata {
     }
 
     /// Fill the members that come from the design itself and from this build: title,
-    /// author, machine, hoop, fabric and app version (always overwritten so they cannot
-    /// disagree with `design.json`), and `defaults_version` if unset.
-    pub(crate) fn complete(mut self, design: &Design, defaults_version: u32) -> KasMetadata {
+    /// author, machine, hoop, fabric, `defaults_version` and app version (always
+    /// overwritten so they cannot disagree with `design.json`).
+    pub(crate) fn complete(mut self, design: &Design) -> KasMetadata {
         let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.to_string());
         self.title = non_empty(&design.meta.name);
         self.author = non_empty(&design.meta.author);
@@ -100,7 +93,7 @@ impl KasMetadata {
         self.hoop = design.settings.hoop.clone();
         self.fabric = non_empty(&design.settings.fabric);
         self.app_version = Some(env!("CARGO_PKG_VERSION").to_string());
-        self.defaults_version.get_or_insert(defaults_version);
+        self.defaults_version = Some(design.settings.defaults_version);
         // Unknown members of an older summary would be stale: not written back.
         self.extra.clear();
         self.width_mm = self.width_mm.filter(|v| v.is_finite());
@@ -200,14 +193,15 @@ mod tests {
         let mut d = Design::new();
         d.meta.name = "Rose".into();
         d.settings.hoop = Some("100x100".into());
-        let m = KasMetadata { title: Some("stale".into()), ..Default::default() }.complete(&d, 7);
+        d.settings.defaults_version = 7;
+        let stale =
+            KasMetadata { title: Some("stale".into()), defaults_version: Some(1), ..Default::default() };
+        let m = stale.complete(&d);
         assert_eq!(m.title.as_deref(), Some("Rose"));
         assert_eq!(m.author, None, "empty author is unknown");
         assert_eq!(m.machine.as_deref(), Some("generic-vp3"));
         assert_eq!(m.hoop.as_deref(), Some("100x100"));
-        assert_eq!(m.defaults_version, Some(7));
-        let kept = KasMetadata { defaults_version: Some(1), ..Default::default() }.complete(&d, 7);
-        assert_eq!(kept.defaults_version, Some(1), "an explicit generation is kept");
+        assert_eq!(m.defaults_version, Some(7), "the design's generation is the source of truth");
     }
 
     #[test]

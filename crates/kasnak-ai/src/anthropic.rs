@@ -236,7 +236,11 @@ mod tests {
                     image: None,
                 }]),
             ],
-            tools: vec![ToolSpec { name: "t", description: "d", parameters: json!({"type":"object"}) }],
+            tools: vec![ToolSpec {
+                name: "t".into(),
+                description: "d".into(),
+                parameters: json!({"type":"object"}),
+            }],
             max_tokens: 1000,
             json_output: false,
         };

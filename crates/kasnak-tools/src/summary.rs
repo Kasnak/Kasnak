@@ -9,13 +9,24 @@ use kasnak_core::{
 };
 use serde_json::{Value, json};
 
+/// Truncate to `max_chars` characters, adding `…` when shortened.
+pub fn truncate(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max_chars).collect();
+        t.push('…');
+        t
+    }
+}
+
 /// Maximum objects listed in the system prompt (the rest via `list_objects`).
-pub(crate) const MAX_CONTEXT_OBJECTS: usize = 150;
+pub const MAX_CONTEXT_OBJECTS: usize = 150;
 /// Maximum palette entries listed in the system prompt.
 const MAX_CONTEXT_THREADS: usize = 64;
 
 /// Length of the displayed id prefix: the smallest `n ≥ 8` making all prefixes unique.
-pub(crate) fn id_prefix_len(design: &Design) -> usize {
+pub fn id_prefix_len(design: &Design) -> usize {
     let mut ids: Vec<String> = design.objects.iter().map(|o| o.id.simple().to_string()).collect();
     ids.sort_unstable();
     let mut n = 8;
@@ -26,14 +37,14 @@ pub(crate) fn id_prefix_len(design: &Design) -> usize {
     n.min(32)
 }
 
-pub(crate) fn short_id(id: ObjectId, len: usize) -> String {
+pub fn short_id(id: ObjectId, len: usize) -> String {
     let s = id.simple().to_string();
     s[..len.min(s.len())].to_string()
 }
 
 /// Resolve an object reference given by the model: full UUID, unique id prefix (≥ 4 hex
 /// digits) or exact (case-insensitive) object name.
-pub(crate) fn resolve_object(design: &Design, reference: &str) -> Result<ObjectId, String> {
+pub fn resolve_object(design: &Design, reference: &str) -> Result<ObjectId, String> {
     let t = reference.trim();
     if t.is_empty() {
         return Err("empty object id".into());
@@ -69,12 +80,12 @@ pub(crate) fn resolve_object(design: &Design, reference: &str) -> Result<ObjectI
 }
 
 /// Human label for change lines: `'Leaf 1'`, `text 'Hello'` or `object #3 (fill)`.
-pub(crate) fn label(design: &Design, o: &Object) -> String {
+pub fn label(design: &Design, o: &Object) -> String {
     if !o.name.trim().is_empty() {
         return format!("'{}'", o.name.trim());
     }
     if let Shape::Text(t) = &o.shape {
-        return format!("text '{}'", crate::http::truncate(&t.text.replace('\n', " "), 24));
+        return format!("text '{}'", truncate(&t.text.replace('\n', " "), 24));
     }
     let n = design.object_index(o.id).map(|i| i + 1).unwrap_or(0);
     format!("object #{n} ({})", o.stitch.name())
@@ -82,7 +93,7 @@ pub(crate) fn label(design: &Design, o: &Object) -> String {
 
 /// Approximate bounds of an object in design coordinates (transform applied), computed from
 /// its geometry (no stitch generation). Text bounds are an estimate from the text metrics.
-pub(crate) fn object_bounds(o: &Object) -> Rect {
+pub fn object_bounds(o: &Object) -> Rect {
     let t = &o.transform;
     match &o.shape {
         Shape::Path { path } => path.transform(t).bounds(),
@@ -126,22 +137,22 @@ fn text_bounds(spec: &TextSpec, t: &Affine) -> Rect {
     ])
 }
 
-pub(crate) fn round1(x: f64) -> f64 {
+pub fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
-pub(crate) fn round2(x: f64) -> f64 {
+pub fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
 /// Number formatted with at most 2 decimals and no trailing zeros.
-pub(crate) fn fmt_num(x: f64) -> String {
+pub fn fmt_num(x: f64) -> String {
     let s = format!("{:.2}", round2(x));
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.to_string() }
 }
 
-pub(crate) fn bounds_json(r: &Rect) -> Value {
+pub fn bounds_json(r: &Rect) -> Value {
     if r.is_empty() {
         return Value::Null;
     }
@@ -149,7 +160,7 @@ pub(crate) fn bounds_json(r: &Rect) -> Value {
 }
 
 /// Short description of the shape kind.
-pub(crate) fn shape_kind(o: &Object) -> &'static str {
+pub fn shape_kind(o: &Object) -> &'static str {
     match &o.shape {
         Shape::Path { path } if path.is_closed() => "closed shape",
         Shape::Path { .. } => "open line",
@@ -161,7 +172,7 @@ pub(crate) fn shape_kind(o: &Object) -> &'static str {
 }
 
 /// Key parameters of the stitch type as JSON (compact).
-pub(crate) fn key_params(o: &Object) -> Value {
+pub fn key_params(o: &Object) -> Value {
     match &o.stitch {
         StitchKind::Run(p) => json!({"length": round2(p.length), "repeats": p.repeats}),
         StitchKind::Satin(p) => {
@@ -194,7 +205,7 @@ pub(crate) fn key_params(o: &Object) -> Value {
 }
 
 /// Stitch type name as shown to the model ("bean" for a triple run).
-pub(crate) fn stitch_name(o: &Object) -> String {
+pub fn stitch_name(o: &Object) -> String {
     match (&o.shape, &o.stitch) {
         (Shape::Text(t), _) => format!("text ({})", glyph_name(t)),
         (_, StitchKind::Run(p)) if p.repeats >= 3 => "bean".into(),
@@ -212,7 +223,7 @@ fn glyph_name(t: &TextSpec) -> &'static str {
 }
 
 /// One object as a compact JSON record (list_objects / context).
-pub(crate) fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -> Value {
+pub fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -> Value {
     let thread = design.thread_of(o);
     let b = object_bounds(o);
     let mut v = json!({
@@ -231,7 +242,7 @@ pub(crate) fn object_record(design: &Design, o: &Object, index: usize, id_len: u
         v["size"] = json!([round1(b.width()), round1(b.height())]);
     }
     if let Shape::Text(t) = &o.shape {
-        v["text"] = json!(crate::http::truncate(&t.text, 60));
+        v["text"] = json!(truncate(&t.text, 60));
         v["height_mm"] = json!(round2(t.height_mm));
         v["weight"] = json!(round2(t.weight));
         if let Some(a) = t.angle_deg {
@@ -248,13 +259,13 @@ pub(crate) fn object_record(design: &Design, o: &Object, index: usize, id_len: u
 }
 
 /// Design context for the system prompt.
-pub(crate) fn design_context(design: &Design, selection: &[ObjectId]) -> String {
+pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
     let id_len = id_prefix_len(design);
     let mut s = String::new();
     let name = if design.meta.name.trim().is_empty() { "Untitled" } else { design.meta.name.trim() };
     s.push_str(&format!(
         "Design \"{}\": machine profile {}, fabric {}{}.\n",
-        crate::http::truncate(name, 60),
+        truncate(name, 60),
         design.settings.machine,
         design.settings.fabric,
         match &design.settings.hoop {

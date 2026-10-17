@@ -36,8 +36,15 @@ pub struct DesignSettings {
     pub trim_threshold: Option<f64>,
     /// Preferred thread chart id for color matching (see `kasnak-threads`).
     pub thread_chart: Option<String>,
-    /// Generation defaults this design was made with (`defaults::DEFAULTS_VERSION`).
+    /// Generation defaults this design was made with (`defaults::DEFAULTS_VERSION`). Files
+    /// written before the field existed load as version 1 (the first defaults), not the
+    /// current version.
+    #[serde(default = "first_defaults_version")]
     pub defaults_version: u32,
+}
+
+fn first_defaults_version() -> u32 {
+    1
 }
 
 impl Default for DesignSettings {

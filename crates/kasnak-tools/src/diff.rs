@@ -1,0 +1,85 @@
+//! Turn the difference between two designs into commands.
+//!
+//! Used for operations the engine performs internally (opening a `.kas`, importing SVG or
+//! machine files, a new design): they run on a scratch engine, and the resulting change is
+//! applied to the real engine as exactly one command that the caller gets back.
+
+use kasnak_core::{Command, Design, ObjectId};
+use std::collections::HashSet;
+
+/// Commands that turn `before` into `after` (empty if equal). Applying them in order to
+/// `before` yields exactly `after`.
+pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
+    let mut out = Vec::new();
+    if before.meta != after.meta {
+        out.push(Command::SetMeta { meta: after.meta.clone() });
+    }
+    if before.settings != after.settings {
+        out.push(Command::SetSettings { settings: after.settings.clone() });
+    }
+    if before.palette != after.palette {
+        out.push(Command::SetPalette { palette: after.palette.clone() });
+    }
+    if before.backdrop != after.backdrop {
+        out.push(Command::SetBackdrop { backdrop: after.backdrop.clone() });
+    }
+    let after_ids: HashSet<ObjectId> = after.objects.iter().map(|o| o.id).collect();
+    let removed: Vec<ObjectId> =
+        before.objects.iter().map(|o| o.id).filter(|id| !after_ids.contains(id)).collect();
+    if !removed.is_empty() {
+        out.push(Command::RemoveObjects { ids: removed });
+    }
+    // Order after updates/adds: surviving objects in their old order, new ones appended.
+    let mut order: Vec<ObjectId> =
+        before.objects.iter().map(|o| o.id).filter(|id| after_ids.contains(id)).collect();
+    for o in &after.objects {
+        match before.object(o.id) {
+            None => {
+                out.push(Command::AddObject { object: o.clone(), index: None });
+                order.push(o.id);
+            }
+            Some(old) if old != o => out.push(Command::UpdateObject { object: o.clone() }),
+            Some(_) => {}
+        }
+    }
+    let target: Vec<ObjectId> = after.objects.iter().map(|o| o.id).collect();
+    if order != target {
+        out.push(Command::Reorder { ids: target });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kasnak_core::{FillParams, Object, Path, Shape, StitchKind};
+
+    fn obj(name: &str) -> Object {
+        Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 5.0, 5.0) },
+            StitchKind::Fill(FillParams::default()),
+            0,
+        )
+        .with_name(name)
+    }
+
+    #[test]
+    fn diff_replays_exactly() {
+        let mut a = Design::new();
+        a.objects = vec![obj("a"), obj("b"), obj("c")];
+        let mut b = a.clone();
+        b.meta.name = "New".into();
+        b.objects.remove(1);
+        b.objects[0].name = "a2".into();
+        b.objects.insert(0, obj("d"));
+        b.palette.pop();
+        b.settings.travel_threshold = 3.0;
+        b.backdrop = Some(kasnak_core::Backdrop { asset: "backdrop-x.png".into(), ..Default::default() });
+        let cmds = diff_commands(&a, &b);
+        let mut replay = a.clone();
+        kasnak_engine::apply_command(&mut replay, Command::Batch { commands: cmds, label: String::new() })
+            .unwrap();
+        assert_eq!(replay, b);
+        assert!(diff_commands(&a, &a).is_empty());
+    }
+}

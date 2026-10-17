@@ -8,13 +8,13 @@
 use crate::http::{Http, QUICK_TIMEOUT, truncate};
 use crate::prompt::SUGGEST_GUIDE;
 use crate::provider;
-use crate::summary::{
-    bounds_json, id_prefix_len, key_params, object_bounds, resolve_object, round1, short_id, stitch_name,
-};
-use crate::tools::ToolSession;
+use crate::session::ToolSession;
 use crate::wire::{ChatRequest, ImageData, Msg, Part, ToolCall};
 use crate::{ProviderConfig, Usage};
 use kasnak_core::{Command, Design, Error, ObjectId, Result, Shape};
+use kasnak_tools::summary::{
+    bounds_json, id_prefix_len, key_params, object_bounds, resolve_object, round1, short_id, stitch_name,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

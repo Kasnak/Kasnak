@@ -1,6 +1,6 @@
 //! The zip container: reading with hard limits (zip-bomb protection) and writing.
 
-use crate::{CACHE_DIR, DESIGN_ENTRY, MANIFEST_ENTRY, PREVIEW_ENTRY};
+use crate::{CACHE_DIR, DESIGN_ENTRY, MANIFEST_ENTRY, PREVIEW_ENTRY, THUMBNAIL_ENTRY};
 use kasnak_core::{Error, Result};
 use std::io::{Cursor, Read, Write};
 use zip::write::SimpleFileOptions;
@@ -63,6 +63,7 @@ pub(crate) struct RawKas {
     pub manifest: Option<Vec<u8>>,
     pub design: Option<Vec<u8>>,
     pub preview: Option<Vec<u8>>,
+    pub thumbnail: Option<Vec<u8>>,
     pub others: Vec<(String, Vec<u8>)>,
 }
 
@@ -141,6 +142,10 @@ pub(crate) fn read_zip(bytes: &[u8], limits: &Limits, want: Want) -> Result<RawK
                 limits.max_preview_bytes,
                 raw.preview.is_none() && matches!(want, Want::All | Want::Design | Want::Preview),
             ),
+            THUMBNAIL_ENTRY => (
+                limits.max_preview_bytes,
+                raw.thumbnail.is_none() && matches!(want, Want::All | Want::Design),
+            ),
             n if n.starts_with(CACHE_DIR) => (0, false),
             n => (
                 limits.max_entry_bytes,
@@ -163,19 +168,35 @@ pub(crate) fn read_zip(bytes: &[u8], limits: &Limits, want: Want) -> Result<RawK
             MANIFEST_ENTRY => raw.manifest = Some(data),
             DESIGN_ENTRY => raw.design = Some(data),
             PREVIEW_ENTRY => raw.preview = Some(data),
+            THUMBNAIL_ENTRY => raw.thumbnail = Some(data),
             _ => raw.others.push((name, data)),
         }
     }
     Ok(raw)
 }
 
+/// Read one entry by name, touching only the central directory and that entry (no other
+/// entry is decompressed). `Ok(None)` if the entry does not exist.
+pub(crate) fn read_entry(bytes: &[u8], name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
+    let Some(i) = zip.index_for_name(name) else { return Ok(None) };
+    let file = zip.by_index(i).map_err(zip_err)?;
+    if file.encrypted() {
+        return Err(Error::Unsupported(format!("encrypted entry {name} in .kas file")));
+    }
+    let declared = file.size();
+    read_limited(file, declared, limit, name).map(Some)
+}
+
 /// Write a `.kas` zip container.
 ///
 /// `manifest.json` is the first entry and stored uncompressed so file-type sniffers can find
-/// `"format": "kasnak-design"` near the start of the file. `preview.png` is stored (PNG data is
+/// `"format": "kasnak-design"` near the start of the file. `thumbnail.jpg` follows, stored so
+/// OS shell extensions can copy it out without inflating; `preview.png` is stored (PNG data is
 /// already compressed); everything else is deflated.
 pub(crate) fn write_zip(
     manifest_json: &[u8],
+    thumbnail_jpeg: Option<&[u8]>,
     design_json: &[u8],
     preview_png: Option<&[u8]>,
     others: &[(String, Vec<u8>)],
@@ -193,6 +214,11 @@ pub(crate) fn write_zip(
     let mut zw = ZipWriter::new(Cursor::new(Vec::new()));
     zw.start_file(MANIFEST_ENTRY, stored).map_err(zerr)?;
     zw.write_all(manifest_json).map_err(io)?;
+    if let Some(jpeg) = thumbnail_jpeg {
+        // Stored, right after the manifest: OS shell extensions read it without inflating.
+        zw.start_file(THUMBNAIL_ENTRY, stored).map_err(zerr)?;
+        zw.write_all(jpeg).map_err(io)?;
+    }
     zw.start_file(DESIGN_ENTRY, deflated).map_err(zerr)?;
     zw.write_all(design_json).map_err(io)?;
     if let Some(png) = preview_png {
@@ -200,7 +226,7 @@ pub(crate) fn write_zip(
         zw.write_all(png).map_err(io)?;
     }
     for (name, data) in others {
-        if matches!(name.as_str(), MANIFEST_ENTRY | DESIGN_ENTRY | PREVIEW_ENTRY)
+        if matches!(name.as_str(), MANIFEST_ENTRY | DESIGN_ENTRY | PREVIEW_ENTRY | THUMBNAIL_ENTRY)
             || name.starts_with(CACHE_DIR)
             || !is_safe_name(name)
             || name.ends_with('/')
@@ -231,10 +257,14 @@ mod tests {
     fn write_then_read() {
         let others =
             vec![("assets/x.bin".to_string(), vec![7u8; 100]), ("cache/stitches.bin".into(), vec![1])];
-        let z = write_zip(b"{}", b"{\"objects\":[]}", Some(b"\x89PNG"), &others, None).unwrap();
+        let z = write_zip(b"{}", Some(b"\xFF\xD8\xFF"), b"{\"objects\":[]}", Some(b"\x89PNG"), &others, None)
+            .unwrap();
         assert!(is_zip(&z));
         let raw = read_zip(&z, &Limits::default(), Want::All).unwrap();
         assert_eq!(raw.manifest.as_deref(), Some(&b"{}"[..]));
+        assert_eq!(raw.thumbnail.as_deref(), Some(&b"\xFF\xD8\xFF"[..]));
+        assert_eq!(read_entry(&z, "thumbnail.jpg", 100).unwrap().as_deref(), Some(&b"\xFF\xD8\xFF"[..]));
+        assert_eq!(read_entry(&z, "missing", 100).unwrap(), None);
         assert_eq!(raw.design.as_deref(), Some(&b"{\"objects\":[]}"[..]));
         assert_eq!(raw.preview.as_deref(), Some(&b"\x89PNG"[..]));
         assert_eq!(raw.others, vec![("assets/x.bin".to_string(), vec![7u8; 100])]);
@@ -246,7 +276,7 @@ mod tests {
 
     #[test]
     fn limits_apply_to_real_sizes() {
-        let z = write_zip(b"{}", &vec![b' '; 10_000], None, &[], None).unwrap();
+        let z = write_zip(b"{}", None, &vec![b' '; 10_000], None, &[], None).unwrap();
         let tight = Limits { max_design_bytes: 1000, ..Limits::default() };
         let err = read_zip(&z, &tight, Want::All).unwrap_err();
         assert!(err.to_string().contains("limit"), "{err}");

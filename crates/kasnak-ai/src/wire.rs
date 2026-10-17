@@ -84,8 +84,8 @@ impl Msg {
 /// A tool offered to the model.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ToolSpec {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     /// JSON schema of the arguments (`{"type":"object", ...}`).
     pub parameters: Value,
 }

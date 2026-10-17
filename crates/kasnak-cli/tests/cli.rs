@@ -200,7 +200,17 @@ fn text_is_centred_and_info_has_design_fields() {
     let cx = (b["min"]["x"].as_f64().unwrap() + b["max"]["x"].as_f64().unwrap()) / 2.0;
     let cy = (b["min"]["y"].as_f64().unwrap() + b["max"]["y"].as_f64().unwrap()) / 2.0;
     assert!(cx.abs() < 0.5 && cy.abs() < 0.5, "lettering centred on the hoop: ({cx}, {cy})");
-    for key in ["title", "machine", "machine_name", "hoop", "size_mm", "stats", "threads", "warnings"] {
+    for key in [
+        "title",
+        "machine",
+        "machine_name",
+        "hoop",
+        "defaults_version",
+        "size_mm",
+        "stats",
+        "threads",
+        "warnings",
+    ] {
         assert!(v.get(key).is_some(), "info --json has {key}");
     }
     assert!(v["stats"]["stitch_count"].as_u64().unwrap() > 0);
@@ -218,4 +228,49 @@ fn text_is_centred_and_info_has_design_fields() {
             v["warnings"].as_array().unwrap().iter().filter(|w| w["code"] == "stitch_too_short").collect();
         assert!(short.is_empty(), "{short:?}");
     }
+}
+
+#[test]
+fn emb_files_get_a_clear_message() {
+    let emb = tmp("logo.emb");
+    std::fs::write(&emb, b"\x00\x01encrypted").unwrap();
+    for args in [vec!["info", emb.to_str().unwrap()], vec!["preview", emb.to_str().unwrap(), "-o", "x.png"]] {
+        let o = kasnak(&args);
+        assert_eq!(o.status.code(), Some(1));
+        let (_, err) = text(&o);
+        assert!(err.contains("EMB design data is encrypted") && err.contains("VP3, DST or PES"), "{err}");
+    }
+}
+
+/// Width and height from a PNG header.
+fn png_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    (w, h)
+}
+
+#[test]
+fn thumbnail_for_kas_and_machine_files() {
+    let kas = tmp("thumb.kas").display().to_string();
+    if !ok_or_pending("text → kas", &kasnak(&["text", "Thumb", "-o", &kas, "--height", "15"])) {
+        return;
+    }
+    // .kas: the stored preview, scaled (positional size as in the freedesktop contract).
+    let out = tmp("thumb_kas.png").display().to_string();
+    let o = kasnak(&["thumbnail", &kas, &out, "64"]);
+    assert!(o.status.success(), "{}", text(&o).1);
+    let (w, h) = png_size(&std::fs::read(&out).unwrap());
+    assert!(w <= 64 && h <= 64 && w.max(h) >= 32, "{w}×{h}");
+    // Machine file: rendered; default size 256.
+    let vp3 = tmp("thumb.vp3").display().to_string();
+    assert!(ok_or_pending("kas → vp3", &kasnak(&["stitch", &kas, "-o", &vp3])));
+    let out = tmp("thumb_vp3.png").display().to_string();
+    let o = kasnak(&["thumbnail", &vp3, &out]);
+    if ok_or_pending("thumbnail vp3", &o) {
+        let (w, h) = png_size(&std::fs::read(&out).unwrap());
+        assert!(w <= 256 && h <= 256 && w.max(h) >= 128, "{w}×{h}");
+    }
+    // Failures exit with 1.
+    assert_eq!(kasnak(&["thumbnail", "missing.kas", &out]).status.code(), Some(1));
 }

@@ -93,13 +93,14 @@ messages are English.
 | `outside_hoop` | Warning | Fits the selected hoop but extends beyond its sewing field around the origin (hoop centre). |
 | `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist; defaults are used. |
 | `satin_too_wide` | Warning | Satin wider than its `split_width`: columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
-| `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 10 mm of thread per mm² (about four layers), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One normal layer ≈ 2.5 + underlay; a tatami fill under a satin border measures ≈ 8 along the border and is not flagged. One warning per 8-connected dense cluster (max 10), at the densest window, naming the topmost contributing object. |
+| `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |
 | `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position. |
 | `stitch_too_long` | Warning | Stitch segments longer than `machine.max_stitch` + 0.1 mm. One per object. |
 | `stitch_too_short` / `stitch_too_long` (no object) | Warning | The same rules on the **planned stream** for stitches added by planning (lock stitches, travel runs, direct connections) and not already reported for an object, so a design and its exported file report the same. |
 | `tiny_object` | Warning | Stitches fit inside 1 × 1 mm (`TINY_OBJECT_MM`); not for imported stitches. |
 | `empty_object` | Warning | Generation succeeded but produced no stitches. |
 | `thread_out_of_range` | Warning | `Object::thread` ≥ palette length (sewn in black). Checked for all objects. |
+| `backdrop_missing` | Warning | The design's backdrop refers to an asset the engine does not have (e.g. a file saved without it). |
 | `too_many_color_changes` | Warning | Auto-sequence would give fewer color changes (message gives both counts). |
 | `too_many_trims` | Info | Auto-sequence would save at least 3 trims and ≥ 20 % of them. |
 
@@ -111,7 +112,8 @@ messages are English.
   another document.
 - `import_file(name, bytes)`: `.kas` opens the file (replaces the document, clears history);
   `.svg` imports with default options; anything `kasnak_formats::detect` recognises is imported
-  as a machine file. One undo step per import.
+  as a machine file. One undo step per import. `.emb` files are refused with
+  `Error::Unsupported(EMB_UNSUPPORTED)` (PLAN D-34: vendor-encrypted; export VP3, DST or PES instead).
 - `import_machine_file`: reads the file and converts it with `pattern_to_objects`: one
   `Shape::Stitches` / `StitchKind::Imported` object per color block (blocks are also split at
   `Stop`s) named `"<file stem> #n"`, with **lock stitches disabled** (the file has its own).
@@ -127,6 +129,27 @@ messages are English.
   `render_png` renders the planned pattern with `kasnak-render`.
 - Binary buffers for the front ends: `pattern_buffer()`, `object_buffer(id)`,
   `encode_commands` (12 bytes per command, see contracts).
+
+## 8b. Assets and tracing backdrop (PLAN D-36)
+
+- `put_asset(bytes, file_name) -> name`: accepts PNG, JPEG, WebP, BMP and GIF up to
+  `MAX_ASSET_BYTES` (25 MB). The image header is checked (format and size after EXIF
+  orientation, without decoding the pixels). The name is content-addressed:
+  `backdrop-<16 hex digits of FNV-1a 64>.<ext>`, so the same bytes always get the same name.
+  Storing is not an undo step; the store sits outside the document history, so assets survive
+  undo / redo. `asset(name)` returns the bytes and `asset_names()` lists the store.
+- The backdrop itself (`Design::backdrop`: asset, centre, size, rotation, opacity, visible,
+  locked) is part of the design and changes through `Command::SetBackdrop` (undoable).
+- `.kas`: on load, `assets/<name>` entries go to the store; other unknown entries stay in
+  `KasExtras`. On save, only assets the design uses are written to `assets/`. Assets that
+  neither the design nor any undo / redo step uses are dropped from the store. `new_design` and
+  opening another document clear the store.
+- `digitize_backdrop_region(point, options, tolerance)` maps the design point to backdrop pixels
+  (inverse of: pixels → centred → scaled to `width × height` → rotated clockwise by
+  `rotation_deg` → moved to `center`) and rejects points off the image. It is one undo step.
+  It returns `Error::NotImplemented` until `kasnak-image` provides region digitizing.
+- `read_emb(bytes)` (associated function) returns an EMB file's properties and preview JPEG
+  through `kasnak_file::read_emb`. EMB design data cannot be opened (D-34).
 
 ## 9. Performance
 

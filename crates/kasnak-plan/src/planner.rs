@@ -136,6 +136,8 @@ struct Item {
     thread: Thread,
     locks: LockSettings,
     imported: bool,
+    /// A text object (glyph objects joined by jumps by the engine).
+    text: bool,
     reversible: bool,
 }
 
@@ -193,6 +195,7 @@ pub(crate) fn plan_impl(
             thread: thread_for(design, object),
             locks: object.map(|o| o.locks.clone()).unwrap_or_default(),
             imported: object.is_some_and(|o| matches!(o.stitch, StitchKind::Imported)),
+            text: object.is_some_and(|o| matches!(o.shape, kasnak_core::Shape::Text(_))),
         });
     }
 
@@ -283,16 +286,27 @@ pub(crate) fn plan_impl(
         // ---- object body ----------------------------------------------------------------
         let start = em.out.len();
         for (ci, chunk) in s.chunks.iter().enumerate() {
+            let mut skip_first = ci == 0 && skip_entry;
             if ci > 0 {
                 let ops = &s.connectors[ci - 1];
-                if ops.is_empty() {
+                let gap = em.pos.dist(chunk[0]);
+                if ops.is_empty() && item.text && em.live && gap <= DIRECT_STITCH_MAX.max(travel_thr) {
+                    // Joining glyph objects of one text: the connection lies over the just-sewn
+                    // stitches, so sew it (direct stitch or travel run) instead of jumping.
+                    let n = (gap / TRAVEL_STITCH_MAX).ceil().max(1.0) as usize;
+                    let from = em.pos;
+                    for k in 1..n {
+                        em.stitch(from.lerp(chunk[0], k as f64 / n as f64));
+                    }
+                    skip_first = gap >= EPS && gap < min_stitch && chunk.len() > 1;
+                } else if ops.is_empty() {
                     // Plain jump inside the object: long jumps get a trim (except imported
                     // stitches, which are sewn as-is).
-                    let gap = em.pos.dist(chunk[0]);
                     if !item.imported && gap >= trim_thr && em.live {
                         em.cut(&item.locks, start, trimmer);
                         pending_tie_in = true;
                     }
+                    em.jump(chunk[0]);
                 } else {
                     let mut trimmed = false;
                     for op in ops {
@@ -311,14 +325,14 @@ pub(crate) fn plan_impl(
                         }
                     }
                     pending_tie_in = true;
+                    em.jump(chunk[0]);
                 }
-                em.jump(chunk[0]);
             }
             let rest = if pending_tie_in {
                 let resume = em.tie_in(&item.locks, chunk);
                 pending_tie_in = false;
                 &chunk[resume.min(chunk.len())..]
-            } else if ci == 0 && skip_entry {
+            } else if skip_first {
                 &chunk[1..]
             } else {
                 &chunk[..]

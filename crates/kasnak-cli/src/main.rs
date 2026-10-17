@@ -146,6 +146,19 @@ enum Cmd {
         #[command(flatten)]
         design: DesignOpts,
     },
+    /// Write a PNG thumbnail (freedesktop thumbnailer contract: input, output, size).
+    ///
+    /// For `.kas` files the image stored in the file is scaled (fast, no stitch generation);
+    /// other files, and `.kas` files without a stored image, are rendered.
+    Thumbnail {
+        /// Input file (.kas, .svg or a machine file).
+        input: PathBuf,
+        /// Output PNG file.
+        output: PathBuf,
+        /// Maximum width and height in pixels.
+        #[arg(default_value_t = 256)]
+        size: u32,
+    },
     /// List machines, fabrics, formats, fonts or thread charts.
     List {
         #[arg(value_enum)]
@@ -278,6 +291,7 @@ fn run(cli: Cli) -> Result<()> {
             write_output(&out, &mut engine, &output, &design, PngOpts::default())
         }
         Cmd::Info { file, json, design } => info(&out, &file, json, &design),
+        Cmd::Thumbnail { input, output, size } => thumbnail(&input, &output, size),
         Cmd::List { what } => {
             list(what);
             Ok(())
@@ -327,6 +341,9 @@ fn load_input(engine: &mut Engine, path: &Path, svg_width: Option<f64>) -> Resul
     let bytes = read_file(path)?;
     let name = file_name(path);
     match ext_of(path).as_str() {
+        "emb" => {
+            engine.import_file(&name, &bytes).map_err(engine_error)?;
+        }
         "kas" => engine
             .load_kas(&bytes)
             .map_err(engine_error)
@@ -658,6 +675,42 @@ fn convert(out: &Out, input: &Path, output: &Path, machine: Option<&str>) -> Res
     Ok(())
 }
 
+/// Scale an encoded image (PNG or JPEG) to fit `size` × `size` and encode it as PNG.
+fn scale_to_png(encoded: &[u8], size: u32) -> Result<Vec<u8>> {
+    let img = image::load_from_memory(encoded).context("the stored preview image is damaged")?;
+    let img = if img.width() > size || img.height() > size {
+        img.resize(size, size, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).context("could not encode the thumbnail")?;
+    Ok(out.into_inner())
+}
+
+/// `kasnak thumbnail`: stored image of a `.kas` file (scaled), otherwise a rendering.
+fn thumbnail(input: &Path, output: &Path, size: u32) -> Result<()> {
+    let size = size.clamp(16, 4096);
+    if ext_of(input) == "kas" {
+        let bytes = read_file(input)?;
+        if let Some(stored) = kasnak_file::kas_thumbnail(&bytes)
+            && let Ok(png) = scale_to_png(&stored, size)
+        {
+            return write_file(output, &png);
+        }
+    }
+    let mut engine = Engine::new();
+    load_input(&mut engine, input, None)?;
+    let options = RenderOptions {
+        width_px: size,
+        height_px: size,
+        padding_px: (size / 32).max(2),
+        ..Default::default()
+    };
+    let png = engine.render_png(&options).map_err(engine_error).context("could not render the thumbnail")?;
+    write_file(output, &png)
+}
+
 fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
     let mut engine = Engine::new();
     load_input(&mut engine, file, None)?;
@@ -682,6 +735,7 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
             "machine": machine.id,
             "machine_name": format!("{} {}", machine.brand, machine.model),
             "hoop": engine.design().settings.hoop,
+            "defaults_version": engine.design().settings.defaults_version,
             "size_mm": [stats.width_mm, stats.height_mm],
             "bounds": pattern.bounds(),
             "stats": stats,

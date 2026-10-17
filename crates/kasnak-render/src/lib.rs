@@ -24,7 +24,11 @@
 //!   and the end break the thread, so the next stitch starts a new run. Stops do not break it.
 //!   Commands with non-finite or absurd coordinates (|v| > 10 m) are skipped.
 //! - **Output:** PNG via the `png` crate; RGB when the image is fully opaque, RGBA otherwise.
-//!   Rendering is deterministic for a given input.
+//!   Rendering is deterministic for a given input. [`encode_jpeg`] is a small built-in
+//!   baseline JPEG encoder (written from ITU-T T.81; the available crates carry the IJG
+//!   license, which is not on our license allow-list).
+//! - **OS thumbnail** (PLAN.md D-35): [`render_thumbnail_rgba`] / [`render_thumbnail_jpeg`]
+//!   draw 512 × 512 px, realistic, on an opaque light fabric background with a small margin.
 //!
 //! Limits: each side ≤ [`MAX_SIDE_PX`], total ≤ [`MAX_PIXELS`]; larger requests are errors.
 //!
@@ -34,7 +38,10 @@
 #![warn(missing_docs)]
 
 mod canvas;
+mod jpeg;
 mod shade;
+
+pub use jpeg::encode_jpeg;
 
 use canvas::Canvas;
 use kasnak_core::{CmdKind, Error, Point, Rect, Result, Rgb, StitchPattern};
@@ -148,7 +155,46 @@ pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<R
             MAX_PIXELS / (1024 * 1024)
         )));
     }
+    Ok(draw(pattern, options))
+}
 
+/// Side of the square OS thumbnail stored in `.kas` files (PLAN.md D-35).
+pub const THUMBNAIL_SIZE_PX: u32 = 512;
+/// Light fabric color behind thumbnails (`#f4f1ea`).
+pub const THUMBNAIL_BACKGROUND: Rgb = Rgb::new(0xf4, 0xf1, 0xea);
+/// Margin around the design in thumbnails (pixels).
+pub const THUMBNAIL_PADDING_PX: u32 = 20;
+/// JPEG quality of thumbnails.
+pub const THUMBNAIL_JPEG_QUALITY: u8 = 85;
+
+/// Options of the OS thumbnail: 512 × 512, realistic, opaque light fabric background, small
+/// margin, no jumps.
+pub fn thumbnail_options() -> RenderOptions {
+    RenderOptions {
+        width_px: THUMBNAIL_SIZE_PX,
+        height_px: THUMBNAIL_SIZE_PX,
+        background: Some(THUMBNAIL_BACKGROUND),
+        realistic: true,
+        show_jumps: false,
+        padding_px: THUMBNAIL_PADDING_PX,
+    }
+}
+
+/// Render the OS thumbnail (see [`thumbnail_options`]). An empty pattern gives a plain
+/// fabric-colored image.
+pub fn render_thumbnail_rgba(pattern: &StitchPattern) -> RgbaImage {
+    draw(pattern, &thumbnail_options())
+}
+
+/// Render the OS thumbnail and encode it as JPEG (quality [`THUMBNAIL_JPEG_QUALITY`]): the
+/// bytes for the `thumbnail.jpg` entry of a `.kas` file.
+pub fn render_thumbnail_jpeg(pattern: &StitchPattern) -> Result<Vec<u8>> {
+    encode_jpeg(&render_thumbnail_rgba(pattern), THUMBNAIL_JPEG_QUALITY)
+}
+
+/// Draw with already validated options.
+fn draw(pattern: &StitchPattern, options: &RenderOptions) -> RgbaImage {
+    let (w, h) = (options.width_px, options.height_px);
     let thread_mm = if options.realistic { REALISTIC_THREAD_WIDTH_MM } else { FLAT_THREAD_WIDTH_MM };
     let bounds = drawn_bounds(pattern, options.show_jumps);
     let (scale, origin) = fit(bounds, thread_mm, w, h, options.padding_px);
@@ -169,13 +215,7 @@ pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<R
         Event::Break => painter.reset_dash(),
     });
 
-    Ok(RgbaImage {
-        width: w,
-        height: h,
-        data: canvas.into_straight_rgba(),
-        px_per_mm: scale,
-        origin_px: origin,
-    })
+    RgbaImage { width: w, height: h, data: canvas.into_straight_rgba(), px_per_mm: scale, origin_px: origin }
 }
 
 /// Encode an [`RgbaImage`] as PNG (RGB if every pixel is opaque, RGBA otherwise).

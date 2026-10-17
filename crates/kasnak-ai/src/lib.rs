@@ -20,11 +20,12 @@
 //!   wire protocols (request building + response parsing, unit-tested without network);
 //!   `http`: reqwest client, timeouts and the mapping of failures to human-readable
 //!   messages ("API key rejected", "Is Ollama running?", rate limits, unknown model …).
-//! - `tools`: the assistant tools (JSON schemas + execution on a scratch
-//!   `kasnak_engine::Engine`); every applied command is recorded and replayed as the proposal.
+//! - `session`: the shared `kasnak-tools` set (the same tools MCP and WebMCP agents use) run on
+//!   a scratch `kasnak_engine::Engine`; every applied command is recorded and replayed as the
+//!   proposal. History, raw-JSON and file/export tools are not offered in chat.
 //! - `fallback`: a JSON-in-text tool protocol for models without native tool calling
 //!   (used automatically when a server rejects `tools`, or when a model writes calls as text).
-//! - `summary`/`prompt`: the compact design context and system prompts.
+//! - `prompt`: the assistant rules + `kasnak_tools::instructions()` + design context.
 //! - All async functions are `Send` and need a Tokio runtime (Tauri provides one).
 //!
 //! ## Privacy (PLAN.md §11.4)
@@ -51,8 +52,8 @@ mod openai;
 mod prompt;
 mod provider;
 mod suggest;
-mod summary;
-mod tools;
+
+mod session;
 mod wire;
 
 use kasnak_core::{Command, Design, Error, ObjectId, Result};

@@ -25,6 +25,7 @@
 //!   main cache if the command is later applied) and never touches history or the pattern
 //!   cache.
 
+mod assets;
 mod geometry;
 mod stats;
 mod validate;
@@ -39,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub use assets::MAX_ASSET_BYTES;
 pub use kasnak_core as core;
 pub use kasnak_file::EmbInfo;
 pub use kasnak_formats::Format;
@@ -164,6 +166,8 @@ pub struct Engine {
     revision: u64,
     /// Unknown data of the loaded `.kas` file (newer versions), written back by `save_kas`.
     kas_extras: kasnak_file::KasExtras,
+    /// Content-addressed assets (backdrop images), outside the design and its history.
+    assets: HashMap<String, Arc<Vec<u8>>>,
 }
 
 impl Default for Engine {
@@ -202,6 +206,7 @@ impl Engine {
             pattern: None,
             revision: 1,
             kas_extras: kasnak_file::KasExtras::default(),
+            assets: HashMap::new(),
         }
     }
 
@@ -235,6 +240,7 @@ impl Engine {
         self.outline_cache.clear();
         self.pattern = None;
         self.kas_extras = kasnak_file::KasExtras::default();
+        self.assets.clear();
         self.revision += 1;
     }
 
@@ -476,6 +482,11 @@ impl Engine {
                 .map(|(o, r)| validate::ObjectResult { object: o, stitches: r.map_err(|e| e.message()) })
                 .collect(),
             resequenced,
+            backdrop_missing: design
+                .backdrop
+                .as_ref()
+                .filter(|b| !b.asset.is_empty() && !self.assets.contains_key(&b.asset))
+                .map(|b| b.asset.clone()),
         };
         Ok(validate::validate(&input))
     }
@@ -489,6 +500,16 @@ impl Engine {
         let file = kasnak_file::load_kas_file(bytes)?;
         self.replace_document(file.design);
         self.kas_extras = file.extras;
+        // Assets (`assets/<name>`) go to the asset store; other unknown entries stay extras.
+        let entries = std::mem::take(&mut self.kas_extras.entries);
+        for (path, bytes) in entries {
+            match path.strip_prefix(assets::KAS_ASSET_PREFIX) {
+                Some(name) if assets::is_safe_name(name) && bytes.len() <= MAX_ASSET_BYTES => {
+                    self.assets.insert(name.to_string(), Arc::new(bytes));
+                }
+                _ => self.kas_extras.entries.push((path, bytes)),
+            }
+        }
         Ok(())
     }
 
@@ -503,7 +524,17 @@ impl Engine {
             .map(|p| kasnak_file::KasMetadata::from_pattern(&p))
             .unwrap_or_default();
         metadata.defaults_version = Some(self.design.settings.defaults_version);
-        kasnak_file::save_kas_with_metadata(&self.design, preview.as_deref(), &self.kas_extras, &metadata)
+        // Only assets the design uses are written; unused ones are dropped from the store too
+        // (unless an undo step still refers to them).
+        self.prune_assets();
+        let mut extras = self.kas_extras.clone();
+        extras.entries.retain(|(path, _)| !path.starts_with(assets::KAS_ASSET_PREFIX));
+        for name in referenced_assets(&self.design) {
+            if let Some(bytes) = self.assets.get(&name) {
+                extras.entries.push((format!("{}{name}", assets::KAS_ASSET_PREFIX), bytes.to_vec()));
+            }
+        }
+        kasnak_file::save_kas_with_metadata(&self.design, preview.as_deref(), &extras, &metadata)
     }
 
     /// Import any supported file by name: `.kas` is *opened* (replacing the document);
@@ -802,10 +833,87 @@ impl Engine {
         kasnak_file::read_emb(bytes)
     }
 
+    // ----- assets and tracing backdrop (PLAN D-36) -------------------------------------
+
+    /// Store an image (PNG, JPEG, WebP, BMP or GIF, at most [`MAX_ASSET_BYTES`]) as an asset
+    /// and return its content-addressed name (`backdrop-<hash>.<ext>`), for
+    /// `Command::SetBackdrop`. Storing is not an undo step; assets survive undo / redo and are
+    /// saved in `.kas` files while the design (or an undo step) uses them. `file_name` is only
+    /// used for error messages.
+    pub fn put_asset(&mut self, bytes: &[u8], file_name: &str) -> Result<String> {
+        if bytes.len() > MAX_ASSET_BYTES {
+            return Err(Error::Invalid(format!(
+                "{file_name} is too large ({} MB; the limit is {} MB)",
+                bytes.len().div_ceil(1024 * 1024),
+                MAX_ASSET_BYTES / (1024 * 1024)
+            )));
+        }
+        let probe = assets::probe_image(bytes).map_err(|e| Error::Invalid(format!("{file_name}: {e}")))?;
+        let name = assets::content_name(bytes, probe.ext);
+        self.assets.entry(name.clone()).or_insert_with(|| Arc::new(bytes.to_vec()));
+        Ok(name)
+    }
+
+    /// Bytes of a stored asset.
+    pub fn asset(&self, name: &str) -> Option<Arc<Vec<u8>>> {
+        self.assets.get(name).cloned()
+    }
+
+    /// Names of all stored assets (sorted).
+    pub fn asset_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.assets.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// Drop assets used neither by the design nor by any undo / redo step.
+    fn prune_assets(&mut self) {
+        let mut used: HashSet<String> = referenced_assets(&self.design).into_iter().collect();
+        for e in self.undo.iter().chain(&self.redo) {
+            used.extend(referenced_assets(&e.design));
+        }
+        self.assets.retain(|name, _| used.contains(name));
+    }
+
+    /// Auto-digitize the region of the backdrop image under the design point `point` (click to
+    /// digitize). The point is mapped to backdrop pixels through the backdrop placement
+    /// (centre, size, rotation); the resulting objects are placed back in design coordinates
+    /// and added as one undo step.
+    ///
+    /// Returns `Error::NotImplemented` until `kasnak-image` provides region digitizing.
+    pub fn digitize_backdrop_region(
+        &mut self,
+        point: Point,
+        options: &AutoDigitizeOptions,
+        tolerance: f64,
+    ) -> Result<Vec<ObjectId>> {
+        let backdrop = self
+            .design
+            .backdrop
+            .clone()
+            .ok_or_else(|| Error::Invalid("the design has no backdrop image".into()))?;
+        let bytes = self
+            .asset(&backdrop.asset)
+            .ok_or_else(|| Error::Invalid(format!("backdrop image \"{}\" is missing", backdrop.asset)))?;
+        let probe = assets::probe_image(&bytes)?;
+        let px = (probe.width, probe.height);
+        let pixel = assets::design_to_pixel(&backdrop, px, point)
+            .ok_or_else(|| Error::Invalid("the point is not on the backdrop image".into()))?;
+        let to_design = assets::pixel_to_design(&backdrop, px)
+            .ok_or_else(|| Error::Invalid("the backdrop has an invalid size".into()))?;
+        let _ = (pixel, to_design, options, tolerance);
+        Err(Error::NotImplemented("kasnak-image::digitize_region"))
+    }
+
     /// Fonts usable in text objects.
     pub fn fonts() -> FontList {
         FontList { builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }
     }
+}
+
+/// Asset names a design refers to.
+fn referenced_assets(design: &Design) -> Vec<String> {
+    design.backdrop.iter().map(|b| b.asset.clone()).filter(|a| !a.is_empty()).collect()
 }
 
 fn closed_only(polys: &[Polyline]) -> Vec<Polyline> {
