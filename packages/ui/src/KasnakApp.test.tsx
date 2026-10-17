@@ -220,6 +220,36 @@ describe('<KasnakApp/>', () => {
     expect(engine.mock.settings.has(SETTINGS.machine)).toBe(false);
   });
 
+  it('MCP: settings toggle shows endpoint, masked token and copyable snippets; status bar indicator', async () => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s: string) => void writes.push(s) } });
+    await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const section = await screen.findByRole('region', { name: 'AI apps (MCP)' });
+    expect(within(section).getByText(/read and edit the open design/)).toBeTruthy();
+    expect(within(section).queryByText('Address')).toBeNull();
+    fireEvent.click(within(section).getByRole('switch', { name: 'Allow AI apps' }));
+    await within(section).findByText('http://127.0.0.1:47123/mcp');
+    expect(within(section).queryByText('mock-token-0001')).toBeNull(); // masked
+    fireEvent.click(within(section).getByRole('button', { name: 'Show the token' }));
+    expect(within(section).getByText('mock-token-0001')).toBeTruthy();
+    fireEvent.click(within(section).getByRole('button', { name: 'Copy the Claude Code setup' }));
+    await waitFor(() => expect(writes.at(-1)).toMatch(/claude mcp add/));
+    expect(within(section).getByText('No AI app has used Kasnak yet.')).toBeTruthy();
+    // status bar: indicator while enabled; it opens the section
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
+    const indicator = await screen.findByRole('button', { name: 'AI apps on' });
+    fireEvent.click(indicator);
+    await screen.findByRole('region', { name: 'AI apps (MCP)' });
+  });
+
+  it('MCP web: explains that the browser lacks WebMCP', async () => {
+    await renderApp({ platform: 'web', mcpAvailable: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByText(/doesn’t support WebMCP yet/);
+    expect(screen.getByRole('switch', { name: 'Allow AI apps' }).hasAttribute('disabled')).toBe(true);
+  });
+
   it('opens the AI panel and the provider dialog', async () => {
     await renderApp();
     fireEvent.click(screen.getByRole('button', { name: 'AI assistant' }));

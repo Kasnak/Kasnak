@@ -14,6 +14,7 @@ import {
   type AiProviderConfig,
   type AutoDigitizeOptions,
   type Command,
+  type DocumentChangedEvent,
   type Design,
   type DesignSettings,
   type EngineApi,
@@ -30,7 +31,7 @@ import {
 } from '@kasnak/engine-api';
 import type { Point } from '@kasnak/engine-api';
 import type { Tool } from '../tools/types';
-import { cmdLabel } from '../app/labels';
+import { cmdLabel, displayLabel } from '../app/labels';
 import { baseName, errorMessage, extension, safeFileStem } from '../lib/format';
 import { rectCenter, unionRects } from '../lib/geometry';
 import { borderThread, canAddBorder, cloneObjects, IMPORTED_SCALE_LIMIT, importedScaleChange, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
@@ -200,6 +201,10 @@ export class Controller {
     this.set({ ready: true });
     this.zoomToFit(true);
     void this.loadAiProviders();
+    // Live document changes from outside the UI (MCP tool calls, engine restarts) — D-32.
+    this.unsubscribeDocChanges?.();
+    this.unsubscribeDocChanges = this.engine.onDocumentChanged?.((e) => void this.onExternalChange(e)) ?? null;
+    void this.loadMcp();
 
     // A file the app was launched with (desktop file association / command line).
     let opened = false;
@@ -238,6 +243,92 @@ export class Controller {
   dispose(): void {
     this.disposed = true;
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
+    this.unsubscribeDocChanges?.();
+    this.unsubscribeDocChanges = null;
+  }
+
+  private unsubscribeDocChanges: (() => void) | null = null;
+
+  /**
+   * The document changed outside the UI's own commands: re-read it in place (view, file name and
+   * the selection of objects that still exist are kept), mark it unsaved and tell the user.
+   */
+  private async onExternalChange(e: DocumentChangedEvent): Promise<void> {
+    await this.run(async () => {
+      this.cancelPreview();
+      await this.syncDocument(null);
+      // Changed by someone else: not what is on disk any more.
+      this.set({ savedRevision: -1 });
+    });
+    if (e.source === 'mcp') {
+      const what = displayLabel(this.t, e.label) ?? this.t('mcp.someChange');
+      this.toast('info', this.t('mcp.changed', { label: what }), { label: this.t('menu.undo'), run: () => void this.undo() });
+    } else if (e.source === 'engine-restart') {
+      this.toast('warning', this.t('mcp.restarted'));
+    } else {
+      this.toast('info', this.t('mcp.external'));
+    }
+    if (this.s.mcp?.enabled) void this.loadMcp();
+  }
+
+  // ----- MCP (D-32) ------------------------------------------------------------------------
+
+  async loadMcp(): Promise<void> {
+    const mcp = this.engine.mcp;
+    if (!mcp) return;
+    try {
+      this.set({ mcp: await mcp.status() });
+    } catch {
+      /* not available right now */
+    }
+  }
+
+  async setMcpEnabled(on: boolean): Promise<void> {
+    const mcp = this.engine.mcp;
+    if (!mcp) return;
+    try {
+      const st = await mcp.setEnabled(on);
+      this.set({ mcp: st });
+      if (on && !st.enabled) this.toast('warning', this.t(st.available ? 'mcp.enableFailed' : 'mcp.unavailable'));
+    } catch (err) {
+      this.toast('error', this.t('mcp.error', { message: errorMessage(err) }));
+    }
+  }
+
+  async regenerateMcpToken(): Promise<void> {
+    const mcp = this.engine.mcp;
+    if (!mcp) return;
+    try {
+      this.set({ mcp: await mcp.regenerateToken() });
+      this.toast('success', this.t('mcp.tokenRegenerated'));
+    } catch (err) {
+      this.toast('error', this.t('mcp.error', { message: errorMessage(err) }));
+    }
+  }
+
+  /** Copy text to the clipboard (with a fallback for older webviews). */
+  async copyText(text: string): Promise<boolean> {
+    try {
+      const clipboard = (globalThis.navigator as Navigator | undefined)?.clipboard as Clipboard | undefined;
+      if (clipboard && typeof clipboard.writeText === 'function') {
+        await clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand?.('copy') ?? false;
+        ta.remove();
+        if (!ok) throw new Error('copy failed');
+      }
+      this.toast('success', this.t('common.copied'));
+      return true;
+    } catch {
+      this.toast('error', this.t('common.copyFailed'));
+      return false;
+    }
   }
 
   // ----- command queue -------------------------------------------------------------------

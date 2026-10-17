@@ -25,7 +25,7 @@ export function DialogHost() {
     case 'svgImport':
       return <SvgImportDialog name={dialog.name} text={dialog.text} replace={dialog.replace} onClose={close} />;
     case 'settings':
-      return <SettingsDialog onClose={close} />;
+      return <SettingsDialog onClose={close} section={dialog.section} />;
     case 'aiProviders':
       return <AiProvidersDialog editId={dialog.editId} onClose={close} />;
     case 'aiConsent':

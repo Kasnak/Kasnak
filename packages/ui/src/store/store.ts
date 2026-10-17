@@ -17,6 +17,7 @@ import type {
   FontList,
   KObject,
   MachineProfile,
+  McpStatus,
   ObjectId,
   PatternData,
   Path,
@@ -73,7 +74,7 @@ export type DialogState =
   | { kind: 'exportPng' }
   | { kind: 'autoDigitize' }
   | { kind: 'svgImport'; name: string; text: string; replace: boolean }
-  | { kind: 'settings' }
+  | { kind: 'settings'; section?: 'mcp' }
   | { kind: 'aiProviders'; editId?: string }
   | { kind: 'aiConsent'; provider: AiProvider; resolve: (ok: boolean) => void }
   | { kind: 'unsaved'; resolve: (choice: ConfirmChoice) => void }
@@ -173,6 +174,8 @@ export interface AppState {
   busy: string | null;
   /** Object to focus in the properties panel (e.g. text field after placing text). */
   focusField: string | null;
+  /** MCP status (D-32) when the engine offers it. */
+  mcp: McpStatus | null;
 }
 
 /** Stable empty values for selectors (avoid new references on every store read). */
@@ -243,6 +246,7 @@ export function initialState(): AppState {
     toasts: [],
     busy: null,
     focusField: null,
+    mcp: null,
   };
 }
 

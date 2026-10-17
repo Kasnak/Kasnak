@@ -8,7 +8,7 @@ export function buildDemoDesign(): Design {
   text.transform = [1, 0, 0, 1, 0, -6];
   return {
     meta: { name: 'Demo patch', author: '', notes: '', created: null, modified: null },
-    settings: { machine: 'generic-vp3', hoop: '120x115', fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null },
+    settings: { machine: 'generic-vp3', hoop: '120x115', fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null, defaults_version: 1 },
     palette: [
       { color: '#1f3a93', name: 'Navy' },
       { color: '#f5f5f0', name: 'White' },

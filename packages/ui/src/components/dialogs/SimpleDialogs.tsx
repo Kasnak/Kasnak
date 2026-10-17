@@ -9,15 +9,16 @@ import { Modal } from '../common/Modal';
 import { FieldRow, Segmented } from '../common/controls';
 import { useActions } from '../../app/useActions';
 import { formatCombo } from '../../app/actions';
+import { McpSection } from './McpSection';
 import type { ConfirmChoice, Language, ThemePref } from '../../store/store';
 
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
   const c = useController();
   const language = useApp((s) => s.language);
   const theme = useApp((s) => s.theme);
   return (
-    <Modal open onClose={onClose} title={t('settings.title')} size="sm">
+    <Modal open onClose={onClose} title={t('settings.title')} size={c.engine.mcp ? 'md' : 'sm'}>
       <FieldRow label={t('settings.language')}>
         <Segmented<Language>
           ariaLabel={t('settings.language')}
@@ -45,6 +46,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </button>
         </FieldRow>
       )}
+      <McpSection focus={section === 'mcp'} />
       <p className="k-muted k-settings-about">{t('settings.about')}</p>
     </Modal>
   );

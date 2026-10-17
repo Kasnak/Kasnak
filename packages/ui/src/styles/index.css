@@ -3175,3 +3175,133 @@ p.k-field-hint {
 .k-angle-none {
   font-style: italic;
 }
+
+/* MCP (AI apps) */
+.k-status-mcp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.k-status-mcp:hover {
+  border-color: var(--accent);
+}
+@container (max-width: 560px) {
+  .k-status-mcp span {
+    display: none;
+  }
+}
+.k-mcp {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.k-mcp-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.k-mcp-header h3 {
+  margin: 0;
+  font-size: var(--fs);
+}
+.k-mcp-intro {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.k-mcp-privacy {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+.k-mcp-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.k-mcp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.k-mcp-row .k-field-label {
+  flex: 0 0 80px;
+}
+.k-mcp-code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  user-select: all;
+}
+.k-mcp-h {
+  margin: 8px 0 4px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.k-mcp-snippet {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+.k-mcp-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 2px 10px;
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.k-mcp-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 140px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.k-mcp-activity ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-xs);
+}
+.k-mcp-activity li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.k-mcp-time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

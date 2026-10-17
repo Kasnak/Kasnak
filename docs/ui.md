@@ -236,6 +236,21 @@ window. Autosave every 60 s when dirty (`host.autosave`); on start `host.takeRec
 to restore. Clean save / new / open → `host.clearRecovery()`. The window title is
 `• name — Kasnak`.
 
+## 7b. AI apps (MCP, D-32)
+
+When `engine.mcp` exists, Settings has an **AI apps (MCP)** section (`McpSection`): an
+off-by-default switch with a plain explanation; on the desktop the local endpoint, the bearer
+token (masked; show, copy, regenerate) and each client snippet with a copy button; on the web the
+WebMCP availability ("your browser doesn't support WebMCP yet" when missing); and the recent
+tool calls (refreshed every few seconds while open). The status bar shows an **AI apps on** pill
+while MCP is enabled; clicking it opens that section.
+
+The controller subscribes to `engine.onDocumentChanged`: on an event it re-reads design and state
+*in place* (view, file name and the selection of objects that still exist are kept, a running
+preview is cancelled), marks the document unsaved and shows a toast — "Changed by an AI app:
+<label>" with an **Undo** action (`mcp`), the restart notice (`engine-restart`), or a generic
+notice (`external`).
+
 ## 8. AI assistant (desktop, `engine.ai`)
 
 Provider picker (local/cloud badge), provider settings (presets, base URL, model list,

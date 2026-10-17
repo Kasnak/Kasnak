@@ -2,7 +2,7 @@
 
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
-import { Info, Maximize, Minus, OctagonAlert, Plus, TriangleAlert, CheckCircle2 } from 'lucide-react';
+import { Info, Maximize, Minus, OctagonAlert, Plug, Plus, TriangleAlert, CheckCircle2 } from 'lucide-react';
 import type { Warning } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { formatInt, formatNum } from '../../lib/format';
@@ -29,6 +29,7 @@ export function StatusBar() {
   const maxObj = c.engine.features.maxObjects;
   const objects = useApp((s) => s.design?.objects.length ?? 0);
   const overLimit = max != null && (stats?.stitch_count ?? 0) > max;
+  const mcpOn = useApp((s) => !!s.mcp?.enabled);
 
   const errors = warnings.filter((w) => w.severity === 'error').length;
   const warns = warnings.filter((w) => w.severity === 'warning').length;
@@ -107,6 +108,17 @@ export function StatusBar() {
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
+      {mcpOn && (
+        <button
+          type="button"
+          className="k-status-mcp"
+          title={t('mcp.statusTip')}
+          onClick={() => c.openDialog({ kind: 'settings', section: 'mcp' })}
+        >
+          <Plug size={13} aria-hidden />
+          <span>{t('mcp.statusOn')}</span>
+        </button>
+      )}
       <div className="k-status-zoom">
         <button type="button" className="k-icon-btn small" aria-label={t('view.zoomOut')} title={t('view.zoomOut')} onClick={() => c.zoomBy(0.8)}>
           <Minus size={14} />

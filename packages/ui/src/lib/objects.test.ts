@@ -40,7 +40,7 @@ const line = () =>
 function design(objects = [rect(), line()]): Design {
   return {
     meta: { name: '', author: '', notes: '', created: null, modified: null },
-    settings: { machine: 'm', hoop: null, fabric: 'f', travel_threshold: 2, trim_threshold: null, thread_chart: null },
+    settings: { machine: 'm', hoop: null, fabric: 'f', travel_threshold: 2, trim_threshold: null, thread_chart: null, defaults_version: 1 },
     palette: [
       { color: '#000000', name: 'A' },
       { color: '#ff0000', name: 'B' },

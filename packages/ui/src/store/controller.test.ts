@@ -407,6 +407,86 @@ describe('QA fix round (docs/qa-app.md)', () => {
   });
 });
 
+describe('MCP and external changes (D-32)', () => {
+  it('re-syncs in place after an AI app change: keeps view and selection, marks unsaved, offers Undo', async () => {
+    const { store, c, engine } = await setup();
+    const a = square(0);
+    const b = square(40);
+    await c.addObjects([a, b], 'Add');
+    await c.save();
+    c.select([a.id]);
+    const view = { centerX: 12, centerY: -7, zoom: 6 };
+    c.setView(view);
+    expect(isDirty(store.getState())).toBe(false);
+    // the AI app recolours b and deletes nothing
+    const bObj = engine.mock.getDesign().objects[1];
+    engine.mock.externalChange({ type: 'update_object', object: { ...bObj, thread: 4 } }, cmdLabel('cmd.thread'));
+    await new Promise((r) => setTimeout(r, 10));
+    await c.settled();
+    const s = store.getState();
+    expect(s.design?.objects[1].thread).toBe(4);
+    expect(s.view).toEqual(view);
+    expect(s.selection).toEqual([a.id]);
+    expect(isDirty(s)).toBe(true);
+    const toast = s.toasts.at(-1)!;
+    expect(toast.message).toBe('Changed by an AI app: Change thread');
+    expect(toast.action?.label).toBe('Undo');
+    toast.action!.run();
+    await new Promise((r) => setTimeout(r, 10));
+    await c.settled();
+    expect(store.getState().design?.objects[1].thread).toBe(0);
+    c.dispose();
+  });
+
+  it('drops the selection of objects an AI app removed', async () => {
+    const { store, c, engine } = await setup();
+    const a = square(0);
+    await c.addObjects([a], 'Add');
+    c.select([a.id]);
+    engine.mock.externalChange({ type: 'remove_objects', ids: [a.id] }, 'Delete');
+    await new Promise((r) => setTimeout(r, 10));
+    await c.settled();
+    expect(store.getState().selection).toEqual([]);
+    c.dispose();
+  });
+
+  it('tells the user about an engine restart', async () => {
+    const { store, c, engine } = await setup();
+    await c.addObjects([square()], 'Add');
+    engine.mock.restart(createMockEngine().mock.getDesign());
+    await new Promise((r) => setTimeout(r, 10));
+    await c.settled();
+    expect(store.getState().design?.objects).toHaveLength(0);
+    expect(store.getState().doc.canUndo).toBe(false);
+    expect(isDirty(store.getState())).toBe(true);
+    expect(store.getState().toasts.at(-1)?.message).toMatch(/engine restarted/);
+    c.dispose();
+  });
+
+  it('turns MCP on and off and makes a new token', async () => {
+    const { store, c } = await setup();
+    expect(store.getState().mcp?.enabled).toBe(false);
+    await c.setMcpEnabled(true);
+    const st = store.getState().mcp!;
+    expect(st.enabled).toBe(true);
+    expect(st.url).toMatch(/^http:\/\/127\.0\.0\.1/);
+    const before = st.token;
+    await c.regenerateMcpToken();
+    expect(store.getState().mcp?.token).not.toBe(before);
+    await c.setMcpEnabled(false);
+    expect(store.getState().mcp?.enabled).toBe(false);
+    c.dispose();
+  });
+
+  it('web: WebMCP unavailable stays off with a clear message', async () => {
+    const { store, c } = await setup({ platform: 'web', mcpAvailable: false });
+    await c.setMcpEnabled(true);
+    expect(store.getState().mcp?.enabled).toBe(false);
+    expect(store.getState().toasts.at(-1)?.message).toMatch(/isn’t available/);
+    c.dispose();
+  });
+});
+
 describe('tools', () => {
   async function toolSetup() {
     const env = await setup();

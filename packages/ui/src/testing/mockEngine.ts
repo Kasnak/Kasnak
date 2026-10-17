@@ -14,6 +14,7 @@ import type {
   Design,
   DesignStats,
   DocState,
+  DocumentChangedEvent,
   EngineApi,
   FabricProfile,
   Features,
@@ -22,6 +23,9 @@ import type {
   HostApi,
   KObject,
   MachineProfile,
+  McpActivity,
+  McpApi,
+  McpStatus,
   ObjectId,
   PatternData,
   PickedFile,
@@ -186,7 +190,7 @@ function mockChart(): ThreadChart {
 function newDesign(): Design {
   return {
     meta: { name: 'Untitled', author: '', notes: '', created: null, modified: null },
-    settings: { machine: 'generic-vp3', hoop: null, fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null },
+    settings: { machine: 'generic-vp3', hoop: null, fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null, defaults_version: 1 },
     palette: DEFAULT_PALETTE.map((t) => ({ ...t })),
     objects: [],
   };
@@ -426,6 +430,9 @@ export interface MockEngineOptions {
   /** Initial host settings. */
   settings?: Record<string, unknown>;
   recovery?: RecoveryInfo | null;
+  /** Offer MCP (D-32). Default: true. Web: WebMCP, `mcpAvailable` says whether the browser has it. */
+  mcp?: boolean;
+  mcpAvailable?: boolean;
 }
 
 export interface MockEngine extends EngineApi {
@@ -439,6 +446,10 @@ export interface MockEngine extends EngineApi {
     urls: string[];
     calls: string[];
     getDesign(): Design;
+    /** Apply `command` as an external AI app would (one undo step) and emit the event. */
+    externalChange(command: Command, label: string): void;
+    /** Simulate an engine restart that reloads `design` (history lost) and emit the event. */
+    restart(design?: Design): void;
   };
 }
 
@@ -781,11 +792,52 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
 
   const ai = (opts.ai ?? !web) ? createMockAi(() => design) : null;
 
+  // ----- MCP (D-32) -----
+  const listeners = new Set<(e: DocumentChangedEvent) => void>();
+  const emit = (e: DocumentChangedEvent) => listeners.forEach((l) => l(e));
+  let mcpEnabled = false;
+  let token = 'mock-token-0001';
+  const activity: McpActivity[] = [];
+  const mcpStatus = (): McpStatus => ({
+    transport: web ? 'webmcp' : 'http',
+    enabled: mcpEnabled,
+    available: web ? (opts.mcpAvailable ?? false) : true,
+    url: web ? null : 'http://127.0.0.1:47123/mcp',
+    token: web ? null : token,
+    snippets: web
+      ? []
+      : [
+          { client: 'Claude Desktop', text: JSON.stringify({ mcpServers: { kasnak: { command: 'kasnak-mcp', args: ['--app'] } } }, null, 2) },
+          { client: 'Claude Code', text: `claude mcp add --transport http kasnak http://127.0.0.1:47123/mcp --header "Authorization: Bearer ${token}"` },
+        ],
+    activity: activity.slice(0, 50),
+  });
+  const mcp: McpApi | null =
+    opts.mcp === false
+      ? null
+      : {
+          status: async () => mcpStatus(),
+          setEnabled: async (on) => {
+            if (web && !(opts.mcpAvailable ?? false) && on) return mcpStatus();
+            mcpEnabled = on;
+            return mcpStatus();
+          },
+          regenerateToken: async () => {
+            token = `mock-token-${Math.random().toString(16).slice(2, 10)}`;
+            return mcpStatus();
+          },
+        };
+
   const engine: MockEngine = {
     platform,
     features: { ...features, ai: features.ai && !!ai },
     host,
     ai,
+    mcp,
+    onDocumentChanged: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     state: () => delay('state', docState),
     design: () => delay('design', () => clone(design)),
     newDesign: () =>
@@ -955,6 +1007,18 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       urls,
       calls,
       getDesign: () => clone(design),
+      externalChange: (command, label) => {
+        commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
+        activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });
+        emit({ revision, source: 'mcp', label });
+      },
+      restart: (d) => {
+        if (d) design = clone(d);
+        undoStack.length = 0;
+        redoStack.length = 0;
+        revision = 1;
+        emit({ revision, source: 'engine-restart', label: null });
+      },
     },
   };
   return engine;
