@@ -270,6 +270,11 @@ fn run(cli: Cli) -> Result<()> {
             let object = Object::new(Shape::Text(spec), StitchKind::Satin(SatinParams::default()), 0)
                 .with_name("Text");
             engine.apply(Command::AddObject { object, index: None }).map_err(engine_error)?;
+            center_on_hoop(&mut engine)?;
+            let title: String = text.replace("\\n", " ").chars().take(40).collect();
+            let mut meta = engine.design().meta.clone();
+            meta.name = title.trim().to_string();
+            engine.apply(Command::SetMeta { meta }).map_err(engine_error)?;
             write_output(&out, &mut engine, &output, &design, PngOpts::default())
         }
         Cmd::Info { file, json, design } => info(&out, &file, json, &design),
@@ -400,6 +405,31 @@ fn apply_design_opts(engine: &mut Engine, opts: &DesignOpts, output: Option<&Pat
     if settings != engine.design().settings {
         engine.apply(Command::SetSettings { settings }).map_err(engine_error)?;
     }
+    Ok(())
+}
+
+/// Move every object so the stitched design is centred on the origin (the hoop centre).
+fn center_on_hoop(engine: &mut Engine) -> Result<()> {
+    let b = engine.stitch_pattern().map_err(engine_error)?.bounds();
+    if b.is_empty() {
+        return Ok(());
+    }
+    let c = b.center();
+    if c.length() < 0.05 {
+        return Ok(());
+    }
+    let t = kasnak_engine::core::Affine::translate(-c.x, -c.y);
+    let commands = engine
+        .design()
+        .objects
+        .iter()
+        .map(|o| {
+            let mut o = o.clone();
+            o.transform = o.transform.then(&t);
+            Command::UpdateObject { object: o }
+        })
+        .collect();
+    engine.apply(Command::Batch { commands, label: "Center".into() }).map_err(engine_error)?;
     Ok(())
 }
 
@@ -648,7 +678,12 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
         let v = serde_json::json!({
             "file": file.display().to_string(),
             "kind": kind,
+            "title": engine.design().meta.name,
             "machine": machine.id,
+            "machine_name": format!("{} {}", machine.brand, machine.model),
+            "hoop": engine.design().settings.hoop,
+            "size_mm": [stats.width_mm, stats.height_mm],
+            "bounds": pattern.bounds(),
             "stats": stats,
             "threads": pattern.threads,
             "warnings": warnings,
@@ -657,6 +692,12 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
         return Ok(());
     }
     out.line(format!("{} — {kind}", file.display()));
+    out.line(format!("  Title:         {}", engine.design().meta.name));
+    let hoop = match &engine.design().settings.hoop {
+        Some(id) => machine.hoops.iter().find(|h| &h.id == id).map_or(id.clone(), |h| h.name.clone()),
+        None => "not selected".to_string(),
+    };
+    out.line(format!("  Hoop:          {hoop}"));
     out.line(format!("  Size:          {:.1} × {:.1} mm", stats.width_mm, stats.height_mm));
     out.line(format!("  Objects:       {}", stats.object_count));
     out.line(format!("  Stitches:      {}", group(stats.stitch_count)));

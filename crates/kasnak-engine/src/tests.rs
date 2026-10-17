@@ -820,3 +820,78 @@ fn centre_line_satin_loops_are_hollow() {
     let sw = w.iter().find(|w| w.code == "satin_too_wide").expect("9 mm loop is too wide");
     assert!(sw.message.contains("9.0"), "{}", sw.message);
 }
+
+#[test]
+fn validate_checks_the_planned_stream() {
+    let design = Design::new();
+    let machine = kasnak_core::defaults::machine_by_id("generic-vp3").unwrap();
+    let cmds = vec![
+        StitchCmd::stitch(Point::new(0.0, 0.0)),
+        StitchCmd::stitch(Point::new(5.0, 0.0)),
+        StitchCmd::stitch(Point::new(5.1, 0.0)),
+        StitchCmd::stitch(Point::new(14.0, 0.0)),
+        StitchCmd::new(14.0, 0.0, CmdKind::End),
+    ];
+    let pattern = StitchPattern { commands: cmds.clone(), ..Default::default() };
+    let run = |objects: Vec<validate::ObjectResult>| {
+        validate::validate(&validate::ValidateInput {
+            design: &design,
+            machine: &machine,
+            machine_known: true,
+            fabric_known: true,
+            pattern: &pattern,
+            objects,
+            resequenced: None,
+        })
+    };
+    // Stitches added by planning (no object has them): design-level warnings.
+    let w = run(vec![]);
+    let short = w.iter().find(|w| w.code == "stitch_too_short").expect("short");
+    assert_eq!(short.object, None);
+    assert_eq!(short.position, Some(Point::new(5.1, 0.0)));
+    assert!(short.message.contains("planning"));
+    assert!(w.iter().any(|w| w.code == "stitch_too_long" && w.object.is_none()));
+    // The same stitches reported for their object are not repeated.
+    let o = imported(vec![], 0);
+    let s = Arc::new(ObjectStitches::new(o.id, cmds[..4].to_vec()));
+    let w = run(vec![validate::ObjectResult { object: &o, stitches: Ok(s) }]);
+    assert_eq!(w.iter().filter(|w| w.code == "stitch_too_short").count(), 1);
+    assert_eq!(w.iter().filter(|w| w.code == "stitch_too_long").count(), 1);
+    assert!(w.iter().all(|w| w.object == Some(o.id) || !w.code.starts_with("stitch_too")));
+}
+
+#[test]
+fn machine_file_threads_replace_palette_of_empty_design() {
+    let thread = |hex: &str, name: &str, code: &str| Thread {
+        color: kasnak_core::Rgb::from_hex(hex).unwrap(),
+        name: name.into(),
+        brand: Some("Isacord".into()),
+        code: Some(code.into()),
+    };
+    // "Poppy" has the same color as the default palette's "Red": it must keep its own data.
+    let poppy = thread("#c8102e", "Poppy", "1902");
+    let navy = thread("#0a1a4a", "Navy", "3644");
+    let mut src = Engine::new();
+    src.apply(Command::SetPalette { palette: vec![poppy.clone(), navy.clone()] }).unwrap();
+    add(&mut src, rect_fill(0.0, 0.0, 10.0, 10.0, 0));
+    add(&mut src, rect_fill(20.0, 0.0, 10.0, 10.0, 1));
+    let mut meta = src.design().meta.clone();
+    meta.name = "Badge".into();
+    src.apply(Command::SetMeta { meta }).unwrap();
+    let vp3 = src.export(Format::Vp3).unwrap();
+
+    let mut e = Engine::new();
+    e.import_machine_file("badge.vp3", &vp3).unwrap();
+    assert_eq!(e.design().palette, vec![poppy.clone(), navy.clone()], "no default threads left");
+    assert!(["Badge", "badge"].contains(&e.design().meta.name.as_str()), "{}", e.design().meta.name);
+    assert_eq!(e.undo_label(), Some("Import machine file"));
+    // Brand and code survive import → export.
+    let again = kasnak_formats::read(Format::Vp3, &e.export(Format::Vp3).unwrap()).unwrap();
+    assert_eq!(again.threads, vec![poppy.clone(), navy.clone()]);
+
+    // Importing into a design that already has objects keeps its palette and title.
+    let before = e.design().palette.clone();
+    e.import_machine_file("other.vp3", &vp3).unwrap();
+    assert_eq!(&e.design().palette[..before.len()], &before[..]);
+    assert!(["Badge", "badge"].contains(&e.design().meta.name.as_str()));
+}

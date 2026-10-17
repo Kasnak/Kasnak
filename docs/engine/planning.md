@@ -90,7 +90,13 @@ even when the first segment is shorter than the lock.
   used (so locks never leave a running stitch line).
 - `none`: no locks.
 
-`length` is clamped to 0.1–5 mm (non-finite → 0.7). Paths shorter than 0.05 mm get no locks.
+`length` is clamped to 0.1–5 mm (non-finite → 0.7) and raised to the machine's `min_stitch`
+(triangle: `min_stitch / 0.7`, the length of its sides). Every lock stitch is at least
+`min_stitch` long: the lock point moves further along the path when a sharp turn brings it
+closer than that to the anchor, and a tie-in that ends on the lock point continues with the
+first path point ahead of it that is at least `min_stitch` away (points covered by the lock are
+skipped — no short or backward stitch after the lock). Paths that cannot hold such a lock get
+none.
 
 ## 6. Entry / exit
 

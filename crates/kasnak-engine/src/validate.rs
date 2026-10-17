@@ -109,6 +109,7 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
         }
     }
 
+    planned_stream_checks(input, &mut out);
     density_checks(input, &mut out);
     sequence_checks(input, &mut out);
 
@@ -482,6 +483,77 @@ fn sequence_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
             format!("The design has {ct} trims; auto-sequence can reduce this to {at}."),
             None,
             None,
+        ));
+    }
+}
+
+/// Stitch lengths of the planned stream: lock stitches, travel runs and direct connections are
+/// added by the planner, so a design's warnings match those of its exported file. Only
+/// stitches not already reported for an object are counted (one design-level warning per rule).
+fn planned_stream_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
+    let (min, max) = (input.machine.min_stitch, input.machine.max_stitch);
+    let is_short = |len: f64| len >= 0.01 && len + 1e-6 < min;
+    let is_long = |len: f64| len > max + 0.1;
+    let key = |p: Point| ((p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64);
+    // Segment ends already reported per object.
+    let mut known: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
+    for r in &input.objects {
+        let Ok(s) = &r.stitches else { continue };
+        for w in s.stitches.windows(2) {
+            if w[0].kind == CmdKind::Stitch && w[1].kind == CmdKind::Stitch {
+                let len = w[0].pos().dist(w[1].pos());
+                if is_short(len) || is_long(len) {
+                    known.insert(key(w[1].pos()));
+                }
+            }
+        }
+    }
+    let (mut short, mut long) = (Vec::new(), Vec::new());
+    for w in input.pattern.commands.windows(2) {
+        if w[0].kind != CmdKind::Stitch || w[1].kind != CmdKind::Stitch {
+            continue;
+        }
+        let (a, b) = (w[0].pos(), w[1].pos());
+        let len = a.dist(b);
+        if known.contains(&key(b)) {
+            continue;
+        }
+        if is_short(len) {
+            short.push((len, b));
+        } else if is_long(len) {
+            long.push((len, b));
+        }
+    }
+    let plural = |n: usize| if n == 1 { "" } else { "es" };
+    if let Some(&(_, at)) = short.first() {
+        let shortest = short.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
+        out.push(warn(
+            Severity::Warning,
+            "stitch_too_short",
+            format!(
+                "{} stitch{} added while planning (lock stitches or connections) {} shorter than \
+                 {min:.1} mm (shortest {shortest:.2} mm).",
+                short.len(),
+                plural(short.len()),
+                if short.len() == 1 { "is" } else { "are" }
+            ),
+            None,
+            Some(at),
+        ));
+    }
+    if let Some(&(_, at)) = long.first() {
+        let longest = long.iter().map(|s| s.0).fold(0.0, f64::max);
+        out.push(warn(
+            Severity::Warning,
+            "stitch_too_long",
+            format!(
+                "{} stitch{} added while planning {} longer than {max:.1} mm (longest {longest:.1} mm).",
+                long.len(),
+                plural(long.len()),
+                if long.len() == 1 { "is" } else { "are" }
+            ),
+            None,
+            Some(at),
         ));
     }
 }

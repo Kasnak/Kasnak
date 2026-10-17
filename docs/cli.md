@@ -45,7 +45,8 @@ Auto-digitize a PNG / JPEG / WebP / BMP image (default width 80 mm, 6 colors, de
 Also accepts `--machine`, `--fabric`, `--hoop`.
 
 ### `text "<text>" -o <out> [--height MM] [--font NAME] [--stitch auto|satin|fill|run]`
-Create lettering. `\n` in the text starts a new line. `--font` is a built-in font name
+Create lettering, centred on the hoop centre (origin); the text becomes the design title (the
+label stored by DST / PES). `\n` in the text starts a new line. `--font` is a built-in font name
 (default `kasnak-sans`, see `kasnak list fonts`) or an installed system font family.
 Also accepts `--machine`, `--fabric`, `--hoop`.
 
@@ -56,7 +57,10 @@ kasnak text "Ayşe\nKasnak" -o name.vp3 --height 15
 ### `info <file> [--json] [--machine ID] [--fabric ID] [--hoop ID]`
 Print size, object / stitch / jump / trim / color-change / stop counts, the estimated sewing
 time, the threads and all validation findings (see `docs/engine/engine.md` §7). `--json`
-prints `{ file, kind, machine, stats, threads, warnings }` using the engine's JSON shapes.
+prints `{ file, kind, title, machine, machine_name, hoop, size_mm, bounds, stats, threads,
+warnings }` using the engine's JSON shapes (`stats` has the stitch, jump, trim, color-change and
+stop counts and the time estimate). Opening a machine file uses its label (or file name) as the
+title.
 Machine / fabric / hoop options validate the design against another setup (e.g. hoop size).
 
 ### `list machines|fabrics|formats|fonts|charts`

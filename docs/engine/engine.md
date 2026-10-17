@@ -96,6 +96,7 @@ messages are English.
 | `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 10 mm of thread per mm² (about four layers), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One normal layer ≈ 2.5 + underlay; a tatami fill under a satin border measures ≈ 8 along the border and is not flagged. One warning per 8-connected dense cluster (max 10), at the densest window, naming the topmost contributing object. |
 | `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position. |
 | `stitch_too_long` | Warning | Stitch segments longer than `machine.max_stitch` + 0.1 mm. One per object. |
+| `stitch_too_short` / `stitch_too_long` (no object) | Warning | The same rules on the **planned stream** for stitches added by planning (lock stitches, travel runs, direct connections) and not already reported for an object, so a design and its exported file report the same. |
 | `tiny_object` | Warning | Stitches fit inside 1 × 1 mm (`TINY_OBJECT_MM`); not for imported stitches. |
 | `empty_object` | Warning | Generation succeeded but produced no stitches. |
 | `thread_out_of_range` | Warning | `Object::thread` ≥ palette length (sewn in black). Checked for all objects. |
@@ -114,8 +115,10 @@ messages are English.
 - `import_machine_file`: reads the file and converts it with `pattern_to_objects`: one
   `Shape::Stitches` / `StitchKind::Imported` object per color block (blocks are also split at
   `Stop`s) named `"<file stem> #n"`, with **lock stitches disabled** (the file has its own).
-  Missing threads (formats without colors) are filled from the default palette. Threads are
-  merged into the palette by color, but consecutive objects never share a palette entry: the
+  Missing threads (formats without colors) are filled from the default palette. Opening a file
+  into an **empty** design (no objects) replaces the starter palette with the file's threads and
+  sets the design title from the file's label (or its file name). Threads are
+  merged into the palette (identical threads only: color, name, brand and code), but consecutive objects never share a palette entry: the
   later one gets a renamed copy (`"Black (block 4)"`), so every color change and stop of the
   file survives as a color change (a pause on single-needle machines).
 - `export(format)` writes the planned pattern with `kasnak_formats::write_with_options` and the

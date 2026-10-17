@@ -635,3 +635,59 @@ fn generator_trims_get_locks_on_both_sides() {
     assert_eq!(pat.stop_count(), 2);
     assert_eq!(pat.color_change_count(), 0);
 }
+
+/// Shortest thread segment between consecutive needle drops.
+fn shortest_stitch(cmds: &[StitchCmd]) -> f64 {
+    let mut best = f64::INFINITY;
+    for w in cmds.windows(2) {
+        if w[0].kind == CmdKind::Stitch && w[1].kind == CmdKind::Stitch {
+            best = best.min(w[0].pos().dist(w[1].pos()));
+        }
+    }
+    best
+}
+
+#[test]
+fn locks_respect_min_stitch() {
+    // QA B8: a first segment shorter than the lock, then a turn.
+    let b8 = vec![
+        StitchCmd::stitch(p(10.0, -0.4)),
+        StitchCmd::stitch(p(10.0, 0.2)),
+        StitchCmd::stitch(p(7.5, 0.2)),
+        StitchCmd::stitch(p(7.5, 2.7)),
+    ];
+    let m = machine();
+    let mut paths = vec![b8];
+    // Zig-zags whose segment lengths sweep around the lock length, plus folded paths.
+    for k in 0..30 {
+        let first = 0.3 + k as f64 * 0.05;
+        let mut v = vec![StitchCmd::stitch(p(0.0, 0.0)), StitchCmd::stitch(p(first, 0.0))];
+        for i in 0..8 {
+            let y = if i % 2 == 0 { 0.4 + 0.1 * (k % 4) as f64 } else { 0.0 };
+            v.push(StitchCmd::stitch(p(first - 0.35 * (i + 1) as f64, y)));
+        }
+        paths.push(v);
+    }
+    for style in [LockStyle::BackAndForth, LockStyle::Triangle] {
+        for count in 1..=5u8 {
+            for length in [0.3, 0.5, 0.7, 1.0, 1.5] {
+                for cmds in &paths {
+                    assert!(shortest_stitch(cmds) >= m.min_stitch - 1e-9);
+                    let mut d = Design::new();
+                    let mut o = fill(0);
+                    o.locks = LockSettings { tie_in: true, tie_off: true, style, length, count };
+                    let s = vec![ObjectStitches::new(o.id, cmds.clone())];
+                    d.objects = vec![o];
+                    let pat = run_plan(&d, &s, &m);
+                    check_invariants(&pat);
+                    let short = shortest_stitch(&pat.commands);
+                    assert!(
+                        short >= m.min_stitch - 1e-9,
+                        "{style:?} count {count} length {length}: {short} mm stitch in {:?}",
+                        pat.commands.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
+    }
+}

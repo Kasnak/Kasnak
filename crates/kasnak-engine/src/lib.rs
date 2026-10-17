@@ -518,7 +518,9 @@ impl Engine {
         self.add_imported(objects, &threads, "Import SVG")
     }
 
-    /// Import a machine file as stitch-only objects, one per color block (one undo step).
+    /// Import a machine file as stitch-only objects, one per color block (one undo step). Into an
+    /// empty design, the file's threads replace the palette and its label or file name becomes the
+    /// title.
     pub fn import_machine_file(&mut self, file_name: &str, bytes: &[u8]) -> Result<Vec<ObjectId>> {
         let format = kasnak_formats::detect(bytes, Some(file_name))
             .ok_or_else(|| Error::Unsupported(format!("unknown machine format: {file_name}")))?;
@@ -530,7 +532,13 @@ impl Engine {
         // Map threads into the palette (identical colors reuse entries), but keep every color
         // change of the file: consecutive blocks that end up on the same palette thread get a
         // renamed copy of it, so the planner still emits the color change between them.
+        // Opening a file into an empty design: the file's threads replace the starter palette and its
+        // label (or file name) becomes the design title.
         let mut design = (*self.design).clone();
+        let empty = design.objects.is_empty();
+        if empty {
+            design.palette.clear();
+        }
         let mapping = design.merge_threads(&threads);
         let mut prev: Option<usize> = None;
         for (k, o) in objects.iter_mut().enumerate() {
@@ -547,6 +555,12 @@ impl Engine {
         }
         let ids = objects.iter().map(|o| o.id).collect();
         let mut commands = vec![Command::SetPalette { palette: design.palette }];
+        if empty && (design.meta.name.trim().is_empty() || design.meta.name == Design::new().meta.name) {
+            let mut meta = design.meta.clone();
+            let label = pattern.name.trim();
+            meta.name = if label.is_empty() { file_stem(file_name).to_string() } else { label.to_string() };
+            commands.push(Command::SetMeta { meta });
+        }
         commands.extend(objects.into_iter().map(|object| Command::AddObject { object, index: None }));
         self.apply(Command::Batch { commands, label: "Import machine file".into() })?;
         Ok(ids)

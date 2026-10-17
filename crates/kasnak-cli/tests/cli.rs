@@ -185,3 +185,37 @@ fn digitize_image() {
         assert!(std::fs::metadata(&jef).unwrap().len() > 0);
     }
 }
+
+#[test]
+fn text_is_centred_and_info_has_design_fields() {
+    let dst = tmp("anna.dst").display().to_string();
+    let o = kasnak(&["text", "Anna", "-o", &dst, "--height", "20"]);
+    if !ok_or_pending("text → dst", &o) {
+        return;
+    }
+    let o = kasnak(&["info", &dst, "--json"]);
+    assert!(o.status.success(), "{}", text(&o).1);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let b = &v["bounds"];
+    let cx = (b["min"]["x"].as_f64().unwrap() + b["max"]["x"].as_f64().unwrap()) / 2.0;
+    let cy = (b["min"]["y"].as_f64().unwrap() + b["max"]["y"].as_f64().unwrap()) / 2.0;
+    assert!(cx.abs() < 0.5 && cy.abs() < 0.5, "lettering centred on the hoop: ({cx}, {cy})");
+    for key in ["title", "machine", "machine_name", "hoop", "size_mm", "stats", "threads", "warnings"] {
+        assert!(v.get(key).is_some(), "info --json has {key}");
+    }
+    assert!(v["stats"]["stitch_count"].as_u64().unwrap() > 0);
+    assert!(v["stats"]["color_changes"].is_u64() && v["stats"]["trim_count"].is_u64());
+    // The DST label carries the design title (the text).
+    assert!(v["title"].as_str().unwrap().to_ascii_lowercase().contains("anna"), "{}", v["title"]);
+    let (out, _) = text(&kasnak(&["info", &dst]));
+    assert!(out.contains("Title:") && out.contains("Hoop:"), "{out}");
+    // Small lettering: no too-short stitches from lock stitches (QA B8).
+    let jef = tmp("t5.jef").display().to_string();
+    if ok_or_pending("text → jef", &kasnak(&["text", "Kasnak Ağaç 2026", "-o", &jef, "--height", "5"])) {
+        let o = kasnak(&["info", &jef, "--json"]);
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        let short: Vec<&serde_json::Value> =
+            v["warnings"].as_array().unwrap().iter().filter(|w| w["code"] == "stitch_too_short").collect();
+        assert!(short.is_empty(), "{short:?}");
+    }
+}

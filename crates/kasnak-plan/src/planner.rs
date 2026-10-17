@@ -35,11 +35,13 @@ struct Emitter {
     pos: Point,
     /// Thread is anchored in the fabric and was sewn since the last cut.
     live: bool,
+    /// Shortest stitch the machine sews well (lock stitches respect it).
+    min_stitch: f64,
 }
 
 impl Emitter {
-    fn new(capacity: usize) -> Self {
-        Emitter { out: Vec::with_capacity(capacity), pos: Point::ZERO, live: false }
+    fn new(capacity: usize, min_stitch: f64) -> Self {
+        Emitter { out: Vec::with_capacity(capacity), pos: Point::ZERO, live: false, min_stitch }
     }
 
     fn last_kind(&self) -> Option<CmdKind> {
@@ -99,20 +101,23 @@ impl Emitter {
                 break;
             }
         }
-        for p in lock_points(&path, locks) {
+        for p in lock_points(&path, locks, self.min_stitch).points {
             self.stitch(p);
         }
     }
 
-    /// Needle drop at `chunk[0]` followed by tie-in stitches along the chunk.
-    fn tie_in(&mut self, locks: &LockSettings, chunk: &[Point]) {
+    /// Needle drop at `chunk[0]` followed by tie-in stitches along the chunk. Returns the index
+    /// of the chunk point to continue with (points covered by the lock are skipped).
+    fn tie_in(&mut self, locks: &LockSettings, chunk: &[Point]) -> usize {
         self.stitch(chunk[0]);
         if !locks.tie_in {
-            return;
+            return 1;
         }
-        for p in lock_points(chunk, locks) {
-            self.stitch(p);
+        let lock = lock_points(chunk, locks, self.min_stitch);
+        for p in &lock.points {
+            self.stitch(*p);
         }
+        lock.resume
     }
 
     /// Cut the thread: tie-off (with `locks`, along stitches since `since`), then trim when
@@ -191,7 +196,7 @@ pub(crate) fn plan_impl(
         });
     }
 
-    let mut em = Emitter::new(total + total / 8 + 16);
+    let mut em = Emitter::new(total + total / 8 + 16, min_stitch);
     let mut threads: Vec<Thread> = Vec::new();
     // Index into `em.out` where the previous object's body started, and its lock settings.
     let mut prev: Option<(usize, LockSettings)> = None;
@@ -310,9 +315,9 @@ pub(crate) fn plan_impl(
                 em.jump(chunk[0]);
             }
             let rest = if pending_tie_in {
-                em.tie_in(&item.locks, chunk);
+                let resume = em.tie_in(&item.locks, chunk);
                 pending_tie_in = false;
-                &chunk[1..]
+                &chunk[resume.min(chunk.len())..]
             } else if ci == 0 && skip_entry {
                 &chunk[1..]
             } else {
