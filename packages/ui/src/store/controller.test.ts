@@ -3,7 +3,8 @@ import { defaultFill, newObject } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { rectanglePath } from '../lib/shapes';
-import { makePathObject } from '../lib/objects';
+import { makePathObject, switchStitch } from '../lib/objects';
+import { stateAngleHandle } from '../tools/handles';
 import { translation } from '../lib/geometry';
 import { Controller, SETTINGS } from './controller';
 import { createAppStore, documentName, isDirty } from './store';
@@ -533,6 +534,34 @@ describe('tools', () => {
     expect(tool.key!(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true }))).toBe(true);
     await c.settled();
     expect(engine.mock.getDesign().objects[0].transform).toEqual([1, 0, 0, 1, 15, 2]);
+    c.dispose();
+  });
+
+  it('the angle handle switches an automatic satin to a fixed angle (one undo step)', async () => {
+    const { store, c, ctx, at } = await toolSetup();
+    const satin = switchStitch(square(0, 20), 'satin');
+    await c.addObjects([satin], 'Add');
+    await c.settled();
+    expect(store.getState().design!.objects[0].stitch).toMatchObject({ type: 'satin', angle_deg: null });
+    const h = stateAngleHandle(store.getState(), ctx.toScreen)!;
+    expect(h.auto).toBe(true);
+    const tool = createTool('select', ctx);
+    const toWorld = (p: { x: number; y: number }) => ({ x: (p.x - 400) / 4, y: (p.y - 300) / 4 });
+    // a click on the knob without dragging keeps it automatic
+    tool.down!({ ...at(0, 0), screen: h.knob, world: toWorld(h.knob) });
+    tool.up!({ ...at(0, 0), screen: h.knob, world: toWorld(h.knob) });
+    await c.settled();
+    expect(store.getState().design!.objects[0].stitch).toMatchObject({ angle_deg: null });
+    // dragging it down (90° clockwise from the centre) sets a fixed angle with live preview
+    tool.down!({ ...at(0, 0), screen: h.knob, world: toWorld(h.knob) });
+    tool.move!(at(h.center.x, h.center.y + 10));
+    expect(store.getState().dragAngle).toBe(90);
+    tool.up!(at(h.center.x, h.center.y + 10));
+    await new Promise((r) => setTimeout(r, 10));
+    await c.settled();
+    expect(store.getState().design!.objects[0].stitch).toMatchObject({ type: 'satin', angle_deg: 90 });
+    expect(displayLabel(c.t, store.getState().doc.undoLabel)).toBe('Stitch angle');
+    expect(store.getState().dragAngle).toBeNull();
     c.dispose();
   });
 

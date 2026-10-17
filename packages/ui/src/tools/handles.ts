@@ -2,6 +2,7 @@
 
 import type { Affine, KObject, Point, Rect } from '@kasnak/engine-api';
 import { applyAffine, rectCenter, transformRect, unionRects } from '../lib/geometry';
+import { angleKind, objectAngle } from '../lib/objects';
 import type { AppState } from '../store/store';
 
 export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate';
@@ -78,26 +79,32 @@ export function handleCursor(id: HandleId): string {
 export function angleObject(s: Pick<AppState, 'selection' | 'design'>): KObject | null {
   if (s.selection.length !== 1 || !s.design) return null;
   const o = s.design.objects.find((x) => x.id === s.selection[0]);
-  if (!o || o.stitch.type !== 'fill' || o.locked || !o.visible) return null;
+  if (!o || angleKind(o) === null || o.locked || !o.visible) return null;
   return o;
 }
 
-/** Centre (world) and knob (screen) of the fill-angle handle. */
+/**
+ * Centre (world) and knob (screen) of the stitch-angle handle (fill, satin, text). `auto` = the
+ * object has an automatic angle: the handle is drawn at 0° and dragging it makes the angle fixed.
+ */
 export function angleHandle(
   o: KObject | null,
   bounds: Record<string, Rect>,
   drag: Affine | null,
   dragAngle: number | null,
   toScreen: (p: Point) => Point,
-): { center: Point; knob: Point; angle: number } | null {
-  if (!o || o.stitch.type !== 'fill') return null;
+): { center: Point; knob: Point; angle: number; auto: boolean } | null {
+  if (!o) return null;
+  const current = objectAngle(o);
+  if (current === undefined) return null;
   const box = bounds[o.id];
   if (!box) return null;
   const c = rectCenter(drag ? transformRect(drag, box) : box);
-  const angle = dragAngle ?? o.stitch.angle_deg;
+  const auto = dragAngle === null && current === null;
+  const angle = dragAngle ?? current ?? 0;
   const sc = toScreen(c);
   const r = (angle * Math.PI) / 180;
-  return { center: c, knob: { x: sc.x + Math.cos(r) * ANGLE_HANDLE_PX, y: sc.y + Math.sin(r) * ANGLE_HANDLE_PX }, angle };
+  return { center: c, knob: { x: sc.x + Math.cos(r) * ANGLE_HANDLE_PX, y: sc.y + Math.sin(r) * ANGLE_HANDLE_PX }, angle, auto };
 }
 
 export function stateAngleHandle(s: AppState, toScreen: (p: Point) => Point) {

@@ -81,6 +81,52 @@ describe('<KasnakApp/>', () => {
     await screen.findByLabelText('Width', { selector: 'input[type=text]' });
   });
 
+  it('stitch angle: satin switches Automatic ↔ Fixed; quick angles; contour explains it has none', async () => {
+    const { engine } = await renderApp({ design: demoDesign() });
+    const card = within(screen.getByRole('listbox', { name: 'Sewing order' })).getAllByRole('option')[0];
+    fireEvent.pointerDown(card, { button: 0 });
+    fireEvent.pointerUp(card, { button: 0 });
+    // fill: fixed angle only (no toggle), quick buttons
+    await screen.findByRole('group', { name: 'Quick angles' });
+    expect(screen.queryByRole('radiogroup', { name: 'Stitch angle' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '90°' }));
+    await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch).toMatchObject({ type: 'fill', angle_deg: 90 }));
+    // satin: automatic by default
+    fireEvent.click(screen.getByRole('radio', { name: 'Satin' }));
+    const mode = await screen.findByRole('radiogroup', { name: 'Stitch angle' });
+    await waitFor(() => expect(within(mode).getByRole('radio', { name: 'Automatic' }).getAttribute('aria-checked')).toBe('true'));
+    expect(screen.queryByRole('group', { name: 'Quick angles' })).toBeNull();
+    fireEvent.click(within(mode).getByRole('radio', { name: 'Fixed' }));
+    await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch).toMatchObject({ type: 'satin', angle_deg: 0 }));
+    fireEvent.click(await screen.findByRole('button', { name: '135°' }));
+    await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch).toMatchObject({ angle_deg: 135 }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Stitch angle' })).getByRole('radio', { name: 'Automatic' }));
+    await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch).toMatchObject({ angle_deg: null }));
+    // contour: no angle, but a hint saying so
+    fireEvent.click(screen.getByRole('radio', { name: 'Contour' }));
+    await screen.findByText(/Contour rows follow the outline/);
+  });
+
+  it('stitch angle: one value applies to every selected fill, satin and text as one batch', async () => {
+    const d = demoDesign();
+    d.objects.push({ ...makePathObject(rectanglePath({ x: 30, y: 0 }, { x: 40, y: 10 }), 0, 'Satin square'), stitch: { ...defaultSatin(), type: 'satin' } });
+    const { engine } = await renderApp({ design: d });
+    fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
+    await screen.findByText('3 objects selected');
+    const quick = await screen.findByRole('group', { name: 'Quick angles' });
+    fireEvent.click(within(quick).getByRole('button', { name: '45°' }));
+    await waitFor(() => {
+      const objs = engine.mock.getDesign().objects;
+      expect(objs[0].stitch).toMatchObject({ type: 'fill', angle_deg: 45 });
+      expect(objs[1].shape).toMatchObject({ type: 'text', angle_deg: 45 });
+      expect(objs[2].stitch).toMatchObject({ type: 'satin', angle_deg: 45 });
+    });
+    // one undo step reverts all three
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(engine.mock.getDesign().objects[2].stitch).toMatchObject({ angle_deg: null }));
+    expect(engine.mock.getDesign().objects[1].shape).toMatchObject({ angle_deg: null });
+  });
+
   it('shows text properties for text objects', async () => {
     await renderApp({ design: demoDesign() });
     const list = screen.getByRole('listbox', { name: 'Sewing order' });
@@ -90,6 +136,8 @@ describe('<KasnakApp/>', () => {
     const area = (await screen.findByLabelText('Text', { selector: 'textarea' })) as HTMLTextAreaElement;
     expect(area.value).toBe('HELLO');
     expect(screen.getByRole('radiogroup', { name: 'Baseline' })).toBeTruthy();
+    // text has the same Automatic / Fixed stitch angle control
+    expect(within(screen.getByRole('radiogroup', { name: 'Stitch angle' })).getByRole('radio', { name: 'Automatic' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('switches the whole UI to Turkish', async () => {

@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Lock, LockOpen, Trash2, CopyPlus, SquareDashed, TriangleAlert } from 'lucide-react';
 import type { KObject, StitchKindName } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
-import { availableStitchKinds, canAddBorder, IMPORTED_SCALE_LIMIT, importedScaleChange, switchStitch } from '../../lib/objects';
+import { angleKind, availableStitchKinds, canAddBorder, IMPORTED_SCALE_LIMIT, importedScaleChange, objectAngle, switchStitch, withAngle } from '../../lib/objects';
+import { AngleControl } from './AngleControl';
 import { Section, Segmented } from '../common/controls';
 import { EntryExitSection, LocksSection, StitchParams, UnderlaySection } from './StitchParams';
 import { TextSection } from './TextSection';
@@ -123,7 +124,11 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
   const c = useController();
   const adv = c.engine.features.advancedStitches;
   const ids = objects.map((o) => o.id);
-  const { commit } = useObjectEdit(ids);
+  const { commit, preview, cancel } = useObjectEdit(ids);
+  // Stitch angle of every fill / satin / text object in the selection, edited as one batch.
+  const angled = objects.filter((o) => angleKind(o) !== null);
+  const angleValues = new Set(angled.map((o) => objectAngle(o) ?? null));
+  const multiAngle: number | null | 'mixed' = angleValues.size === 1 ? ([...angleValues][0] as number | null) : 'mixed';
   const threads = new Set(objects.map((o) => o.thread));
   const commonThread = threads.size === 1 ? objects[0].thread : -1;
   // Stitch types every selected object supports.
@@ -169,6 +174,19 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
             onChange={(k) => commit((o) => switchStitch(o, k), cmdLabel('cmd.stitchType', { type: `$t:stitch.${k}` }))}
           />
           {!curType && <p className="k-field-hint">{t('props.mixedTypes')}</p>}
+        </Section>
+      )}
+      {angled.length > 0 && (
+        <Section title={t('angle.label')}>
+          <AngleControl
+            angle={multiAngle}
+            hideLabel
+            allowAuto={angled.some((o) => angleKind(o) !== 'fill')}
+            hint={t('angle.multiHint', { count: angled.length })}
+            onPreview={(a) => preview((o) => withAngle(o, a))}
+            onCommit={(a) => commit((o) => withAngle(o, a), cmdLabel('cmd.stitchAngle'))}
+            onCancel={cancel}
+          />
         </Section>
       )}
       <TransformSection objects={objects} />

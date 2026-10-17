@@ -152,7 +152,7 @@ re-activated.
 
 | Tool | Key | Notes |
 |---|---|---|
-| Select | V | click = `hitTest`; Shift toggles; drag inside the selection box or on an object = move; empty drag = marquee (`objectsInRect`); 8 scale handles (corners keep proportions, Shift frees; Alt from centre) + rotate handle (Shift = 15°); fill-angle knob; pinned entry/exit markers; arrows nudge 0.5 mm (Shift 5 mm) |
+| Select | V | click = `hitTest`; Shift toggles; drag inside the selection box or on an object = move; empty drag = marquee (`objectsInRect`); 8 scale handles (corners keep proportions, Shift frees; Alt from centre) + rotate handle (Shift = 15°); stitch-angle knob for fill, satin and text (dragging an Automatic satin/text handle makes the angle Fixed; one undo step, live preview); pinned entry/exit markers; arrows nudge 0.5 mm (Shift 5 mm) |
 | Edit nodes | N | drag nodes/handles (smooth/symmetric mirror, Alt breaks), click a segment to add a node, Delete removes, C toggles corner/smooth; double-click a path with Select also enters it |
 | Rectangle / Ellipse / Polygon / Star | R / E / – / – | drag (Shift = square, Alt = centre); click = 30 mm shape; sides/points in the tool bar |
 | Line | L | click points, Enter/double-click finishes (run), click the first point closes (fill) |
@@ -189,6 +189,12 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
   CIEDE2000). One object → `ObjectPanel` (name, visible/locked, thread, text section, stitch type,
   parameters from `paramDefs.ts` with common ones first and an **Advanced** disclosure, underlay
   auto/none/custom layers, lock stitches, position/size/rotation/flip, entry/exit pins).
+  **Stitch angle** (`AngleControl`, identical for fill, satin and text): fill has a fixed angle;
+  satin and text have Automatic (`angle_deg: null`, stitches turn with the shape / each glyph) or
+  Fixed. Fixed shows a draggable dial, the number with a slider and quick buttons 0/45/90/135
+  (0° = horizontal, clockwise positive, stored in [0, 180)). Contour shows a hint that it has no
+  angle. In a multi-selection the angle applies to every fill / satin / text object as one batch
+  (`withAngle`; fills ignore Automatic).
   Satin on a closed path shows "Border along the outline" (`centre_line: true`, `width` applies) /
   "Fill the shape" (auto columns); `width` is shown only for centre lines (`isCentreLine`).
   Several → `MultiPanel` (common thread/stitch type as one batch, transform of the group).

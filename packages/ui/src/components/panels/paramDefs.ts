@@ -57,7 +57,6 @@ export const PARAMS: Partial<Record<StitchKindName, ParamDef[]>> = {
     n('split_width', 'mm', 5, 12, 0.5, 1, { advanced: true, pro: true }),
   ],
   fill: [
-    n('angle_deg', 'deg', 0, 180, 1, 0, { slider: true }),
     n('spacing', 'mm', 0.25, 1, 0.01, 2, { slider: true }),
     n('stitch_length', 'mm', 2, 7, 0.1, 1, { slider: true }),
     { kind: 'choice', key: 'stagger', options: [2, 3, 4, 5], advanced: true },

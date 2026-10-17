@@ -12,7 +12,8 @@ import {
   type UnderlayLayer,
 } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
-import { isCentreLine, isClosedShape } from '../../lib/objects';
+import { isCentreLine, isClosedShape, objectAngle, withAngle } from '../../lib/objects';
+import { AngleControl } from './AngleControl';
 import { CMD_STITCH, decodeBuffer } from '../../lib/stitchBuffer';
 import { Disclosure, FieldRow, NumberField, Section, Segmented, Select, SwitchRow } from '../common/controls';
 import { LOCK_STYLES, PARAMS, UNDERLAY_KINDS, type ParamDef } from './paramDefs';
@@ -86,7 +87,9 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
   // Satin on a closed path: a border along the outline (centre line) or auto columns filling it.
   const satinMode =
     obj.stitch.type === 'satin' && obj.shape.type === 'path' && isClosedShape(obj.shape) ? (obj.stitch.centre_line ? 'border' : 'fill') : null;
-  if (!defs.length && !satinMode) return null;
+  const hasAngle = obj.stitch.type === 'fill' || obj.stitch.type === 'satin';
+  const angle = objectAngle(obj);
+  if (!defs.length && !satinMode && !hasAngle && obj.stitch.type !== 'contour') return null;
   const common = defs.filter((d) => !d.advanced);
   const advanced = defs.filter((d) => d.advanced);
   return (
@@ -110,6 +113,19 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
         </FieldRow>
       )}
       {satinMode && <p className="k-field-hint">{t(satinMode === 'border' ? 'satinMode.borderHint' : 'satinMode.fillHint')}</p>}
+      {hasAngle && (
+        <AngleControl
+          angle={angle ?? null}
+          allowAuto={obj.stitch.type === 'satin'}
+          hint={
+            obj.stitch.type === 'fill' ? t('paramHints.angle_deg') : angle === null ? t('angle.autoHintSatin') : t('angle.handleHint')
+          }
+          onPreview={(a) => props.preview((o) => withAngle(o, a))}
+          onCommit={(a) => props.commit((o) => withAngle(o, a), cmdLabel('cmd.stitchAngle'))}
+          onCancel={props.cancel}
+        />
+      )}
+      {obj.stitch.type === 'contour' && <p className="k-field-hint k-angle-none">{t('angle.contourHint')}</p>}
       {common.map((d) => (
         <ParamField key={d.key} def={d} {...props} />
       ))}

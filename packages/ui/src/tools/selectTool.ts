@@ -12,7 +12,7 @@ import {
   snapAngle,
   translation,
 } from '../lib/geometry';
-import { withWorldTransform } from '../lib/objects';
+import { normalizeStitchAngle, objectAngle, withAngle, withWorldTransform } from '../lib/objects';
 import { worldToScreen } from '../lib/view';
 import {
   pinnedObject,
@@ -44,7 +44,7 @@ type Mode =
   | { kind: 'marquee'; start: Point; add: boolean }
   | { kind: 'scale'; handle: HandleId; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
   | { kind: 'rotate'; center: Point; startAngle: number; ids: ObjectId[]; m: Affine }
-  | { kind: 'angle'; id: ObjectId; angle: number }
+  | { kind: 'angle'; id: ObjectId; angle: number; moved: boolean }
   | { kind: 'pin'; id: ObjectId; which: 'entry' | 'exit'; p: Point };
 
 export function createSelectTool(ctx: ToolContext): Tool {
@@ -179,19 +179,13 @@ export function createSelectTool(ctx: ToolContext): Tool {
         if (!h) break;
         let a = (Math.atan2(e.world.y - h.center.y, e.world.x - h.center.x) * 180) / Math.PI;
         a = e.shift ? snapAngle(a, 15) : Math.round(a);
-        // Fill rows are symmetric: keep the angle in [0, 180).
-        a = ((a % 180) + 180) % 180;
+        // Stitch rows / columns are symmetric: keep the angle in [0, 180).
+        a = normalizeStitchAngle(a);
         mode.angle = a;
+        mode.moved = true;
         const id = mode.id;
         ctx.store.setState({ dragAngle: a });
-        ctx.controller.previewBuild((d) =>
-          ctx.controller.buildUpdate(
-            d,
-            [id],
-            (o) => (o.stitch.type === 'fill' ? { ...o, stitch: { ...o.stitch, angle_deg: a } } : o),
-            '',
-          ),
-        );
+        ctx.controller.previewBuild((d) => ctx.controller.buildUpdate(d, [id], (o) => withAngle(o, a), ''));
         break;
       }
       default:
@@ -238,8 +232,9 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
       if (angleKnobAt(e.screen)) {
         const o = angleObject(s);
-        if (o && o.stitch.type === 'fill') {
-          mode = { kind: 'angle', id: o.id, angle: o.stitch.angle_deg };
+        if (o) {
+          // Automatic satin / text: dragging the handle switches to a fixed angle.
+          mode = { kind: 'angle', id: o.id, angle: objectAngle(o) ?? 0, moved: false };
           return;
         }
       }
@@ -352,13 +347,12 @@ export function createSelectTool(ctx: ToolContext): Tool {
         case 'angle': {
           const id = m.id;
           const a = m.angle;
+          if (!m.moved) {
+            ctx.store.setState({ dragAngle: null });
+            break;
+          }
           void (async () => {
-            await ctx.controller.updateObjects(
-              [id],
-              (o) => (o.stitch.type === 'fill' ? { ...o, stitch: { ...o.stitch, angle_deg: a } } : o),
-              cmdLabel('cmd.fillAngle'),
-              { endPreview: true },
-            );
+            await ctx.controller.updateObjects([id], (o) => withAngle(o, a), cmdLabel('cmd.stitchAngle'), { endPreview: true });
             ctx.store.setState({ dragAngle: null });
           })();
           break;

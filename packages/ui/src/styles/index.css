@@ -3106,3 +3106,72 @@ p.k-field-hint {
 .k-bg-note .k-swatch {
   margin-top: 1px;
 }
+
+/* stitch angle handle in automatic mode: dashed, muted until dragged */
+.k-angle-handle.auto .k-angle-line {
+  stroke: var(--text-3);
+  stroke-dasharray: 2 4;
+}
+.k-angle-handle.auto .k-angle-knob {
+  stroke: var(--text-3);
+}
+.k-angle-handle.auto .k-angle-label {
+  fill: var(--text-2);
+}
+
+/* stitch angle control */
+.k-angle-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+.k-angle-control .k-field-row .k-segmented {
+  width: auto;
+}
+.k-angle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.k-angle-number {
+  flex: 1;
+  min-width: 0;
+}
+.k-angle-dial {
+  flex-shrink: 0;
+  margin-top: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.k-angle-dial:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.k-angle-dial-face {
+  fill: var(--panel-2);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.k-angle-dial-line {
+  stroke: var(--warning);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.k-angle-dial-knob {
+  fill: var(--warning);
+}
+.k-angle-quick {
+  display: flex;
+  gap: 4px;
+  padding-left: 42px;
+}
+.k-chip.small {
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.k-angle-none {
+  font-style: italic;
+}

@@ -176,7 +176,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
         </g>
       )}
       {ah && (
-        <g className="k-angle-handle">
+        <g className={`k-angle-handle${ah.auto ? " auto" : ""}`}>
           {(() => {
             const c = toScreen(ah.center);
             return (
@@ -185,7 +185,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
                 <circle className="k-angle-center" cx={c.x} cy={c.y} r={3} />
                 <circle className="k-angle-knob" cx={ah.knob.x} cy={ah.knob.y} r={6} />
                 <text className="k-angle-label" x={ah.knob.x + 10} y={ah.knob.y - 8}>
-                  {Math.round(ah.angle)}°
+                  {ah.auto ? t('angle.auto') : `${Math.round(ah.angle)}°`}
                 </text>
               </>
             );

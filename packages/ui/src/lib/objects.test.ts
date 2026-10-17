@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { defaultFill, defaultSatin, newObject, type Design } from '@kasnak/engine-api';
+import { defaultFill, defaultSatin, defaultTextSpec, newObject, type Design } from '@kasnak/engine-api';
 import {
+  angleKind,
   availableStitchKinds,
+  normalizeStitchAngle,
+  objectAngle,
+  withAngle,
   borderThread,
   cloneObjects,
   isCentreLine,
@@ -77,6 +81,7 @@ describe('objects', () => {
         align: 'center',
         glyph_stitch: 'auto',
         weight: 1,
+        angle_deg: null,
       },
       { type: 'fill', ...defaultFill() },
       0,
@@ -89,6 +94,25 @@ describe('objects', () => {
     expect(borderThread(pal, 0, '#f4f1ea')).toBe(2);
     expect(borderThread(pal, 0, '#26282c')).toBe(1);
     expect(borderThread([{ color: '#000000' }], 0, '#ffffff')).toBe(0);
+  });
+
+  it('reads and writes the stitch angle of fill, satin and text', () => {
+    const fill = rect();
+    const satin = switchStitch(rect(), 'satin');
+    const run = line();
+    const text = newObject({ type: 'text', ...defaultTextSpec(), text: 'A' }, { ...defaultSatin(), type: 'satin' }, 0);
+    expect([fill, satin, run, text].map(angleKind)).toEqual(['fill', 'satin', null, 'text']);
+    expect(objectAngle(fill)).toBe(45);
+    expect(objectAngle(satin)).toBeNull(); // automatic by default
+    expect(objectAngle(text)).toBeNull();
+    expect(objectAngle(run)).toBeUndefined();
+    expect(objectAngle(withAngle(satin, 200))).toBe(20);
+    expect(objectAngle(withAngle(text, 90))).toBe(90);
+    expect(withAngle(text, 90).stitch).toEqual(text.stitch); // text angle lives in the TextSpec
+    expect(objectAngle(withAngle(withAngle(satin, 30), null))).toBeNull();
+    expect(withAngle(fill, null)).toBe(fill); // fills have no automatic mode
+    expect(withAngle(run, 10)).toBe(run);
+    expect(normalizeStitchAngle(-30)).toBe(150);
   });
 
   it('knows when a path is sewn along its centre line', () => {

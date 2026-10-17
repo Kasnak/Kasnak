@@ -282,7 +282,8 @@ function resample(points: Point[], step: number, closed: boolean): Point[] {
   return out;
 }
 
-function zigzag(points: Point[], width: number, spacing: number, closed: boolean): Point[] {
+/** Zig-zag along `points`; with a fixed `angleDeg` every stitch runs in that direction. */
+function zigzag(points: Point[], width: number, spacing: number, closed: boolean, angleDeg: number | null = null): Point[] {
   const c = resample(points, Math.max(0.2, spacing), closed);
   const out: Point[] = [];
   for (let i = 0; i < c.length; i++) {
@@ -291,8 +292,9 @@ function zigzag(points: Point[], width: number, spacing: number, closed: boolean
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const l = Math.hypot(dx, dy) || 1;
-    const nx = -dy / l;
-    const ny = dx / l;
+    const fixed = angleDeg === null ? null : (angleDeg * Math.PI) / 180;
+    const nx = fixed === null ? -dy / l : Math.cos(fixed);
+    const ny = fixed === null ? dx / l : Math.sin(fixed);
     const side = i % 2 === 0 ? 1 : -1;
     out.push({ x: c[i].x + (nx * width * side) / 2, y: c[i].y + (ny * width * side) / 2 });
   }
@@ -354,7 +356,7 @@ export function generateRuns(o: KObject): Point[][] {
     const s = o.shape;
     const glyph = s.glyph_stitch === 'auto' ? (s.height_mm < 5 ? 'run' : 'satin') : s.glyph_stitch;
     const width = Math.max(0.6, s.height_mm * 0.11 * s.weight);
-    return strokes.map((pts) => (glyph === 'run' ? resample(pts, 2, false) : zigzag(pts, width, 0.45, false)));
+    return strokes.map((pts) => (glyph === 'run' ? resample(pts, 2, false) : zigzag(pts, width, 0.45, false, s.angle_deg ?? null)));
   }
   const lines = objectPolylines(o);
   switch (st.type) {
@@ -366,15 +368,21 @@ export function generateRuns(o: KObject): Point[][] {
     case 'satin': {
       const closed = lines.every((l) => l.closed);
       // Closed path with centre_line: a border of `width` along each outline.
-      if (closed && st.centre_line) return lines.map((l) => zigzag(l.points, st.width, st.spacing, true));
+      const fixed = st.angle_deg ?? null;
+      if (closed && st.centre_line) return lines.map((l) => zigzag(l.points, st.width, st.spacing, true, fixed));
       // A ring with one hole (border): zig-zag between the two rings along their midline.
       if (closed && lines.length === 2 && lines[0].points.length === lines[1].points.length) {
         const [a, c] = lines;
         const mid = a.points.map((p, i) => ({ x: (p.x + c.points[i].x) / 2, y: (p.y + c.points[i].y) / 2 }));
         const w = dist(a.points[0], c.points[0]);
-        return [zigzag(mid, w, st.spacing, true)];
+        return [zigzag(mid, w, st.spacing, true, fixed)];
       }
-      return lines.map((l) => zigzag(l.points, closed ? 3 : st.width, st.spacing, l.closed));
+      // Satin filling a closed shape at a fixed angle: long stitches across the shape.
+      if (closed && fixed !== null) {
+        const rows = scanFill(lines.map((l) => l.points), fixed, st.spacing, 1e6);
+        return [rows.flatMap((r) => [r[0], r[r.length - 1]])];
+      }
+      return lines.map((l) => zigzag(l.points, closed ? 3 : st.width, st.spacing, l.closed, fixed));
     }
     case 'fill':
       return scanFill(

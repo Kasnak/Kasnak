@@ -180,3 +180,40 @@ export function borderThread(palette: { color: string }[], thread: number, fabri
   }
   return thread;
 }
+
+// ----- stitch angle (fill, satin, text) ------------------------------------------------------------
+// Fill: always a fixed angle. Satin and text: `null` = automatic (stitches turn with the shape /
+// each glyph), a number = fixed angle in degrees (0 = horizontal, clockwise positive on screen).
+
+export type AngleKind = 'fill' | 'satin' | 'text';
+
+/** Which angle the object has (text objects: their TextSpec angle), or null when none (run, contour…). */
+export function angleKind(obj: KObject): AngleKind | null {
+  if (obj.shape.type === 'text') return 'text';
+  if (obj.stitch.type === 'fill') return 'fill';
+  if (obj.stitch.type === 'satin') return 'satin';
+  return null;
+}
+
+/** The object's stitch angle: a number (fixed), null (automatic) or undefined (no angle). */
+export function objectAngle(obj: KObject): number | null | undefined {
+  if (obj.shape.type === 'text') return obj.shape.angle_deg ?? null;
+  if (obj.stitch.type === 'fill') return obj.stitch.angle_deg;
+  if (obj.stitch.type === 'satin') return obj.stitch.angle_deg ?? null;
+  return undefined;
+}
+
+/** Normalise an angle to [0, 180): stitch rows and columns are symmetric. */
+export function normalizeStitchAngle(deg: number): number {
+  const a = ((deg % 180) + 180) % 180;
+  return Math.round(a * 10) / 10;
+}
+
+/** Object with the given stitch angle (null = automatic; fills have no automatic mode). */
+export function withAngle(obj: KObject, angle: number | null): KObject {
+  const a = angle === null ? null : normalizeStitchAngle(angle);
+  if (obj.shape.type === 'text') return { ...obj, shape: { ...obj.shape, angle_deg: a } };
+  if (obj.stitch.type === 'fill') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
+  if (obj.stitch.type === 'satin') return { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
+  return obj;
+}

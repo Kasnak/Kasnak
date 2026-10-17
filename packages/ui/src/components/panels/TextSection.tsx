@@ -8,6 +8,8 @@ import { useApp, useController } from '../../app/context';
 import { FieldRow, NumberField, Section, Segmented, Select } from '../common/controls';
 import type { Mutator } from './useObjectEdit';
 import { cmdLabel } from '../../app/labels';
+import { withAngle } from '../../lib/objects';
+import { AngleControl } from './AngleControl';
 
 export function prettyFontName(name: string): string {
   return name
@@ -257,6 +259,14 @@ export function TextSection({
           onChange={(v) => commit(set({ glyph_stitch: v }), label)}
         />
       </FieldRow>
+      <AngleControl
+        angle={spec.angle_deg ?? null}
+        allowAuto
+        hint={spec.angle_deg == null ? t('angle.autoHintText') : t('angle.handleHint')}
+        onPreview={(a) => preview((o) => withAngle(o, a))}
+        onCommit={(a) => commit((o) => withAngle(o, a), cmdLabel('cmd.stitchAngle'))}
+        onCancel={cancel}
+      />
       <NumberField
         label={t('text.weight')}
         hint={t('text.weightHint')}
