@@ -7,8 +7,23 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc -p tsconfig.json" },
-  "dependencies": { "@kasnak/engine-api": "workspace:*" },
-  "devDependencies": { "typescript": "~5.9.2", "vite": "^7.1.0" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:wasm:dev": "node scripts/build-wasm.mjs --dev",
+    "ensure:wasm": "node scripts/build-wasm.mjs --if-stale",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kasnak/engine-api": "workspace:*"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.7"
+  }
 }

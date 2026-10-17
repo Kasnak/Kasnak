@@ -1,0 +1,54 @@
+// Decoder of the pattern frame produced by crates/kasnak-wasm (`frame_pattern`):
+//
+//   0   u32  magic "KPAT"          (little-endian throughout)
+//   4   u32  frame version (1)
+//   8   u32  revision, low 32 bits
+//   12  u32  revision, high 32 bits
+//   16  u32  command count N
+//   20  u32  byte length T of the threads JSON
+//   24  N*12 stitch buffer ([f32 x, f32 y, u32 kind | block << 8], docs/contracts.md)
+//   ..  T    UTF-8 JSON array of Thread
+
+import type { PatternData, Thread } from '@kasnak/engine-api';
+
+export const PATTERN_MAGIC = 0x5441504b; // "KPAT" as a little-endian u32
+export const PATTERN_FRAME_VERSION = 1;
+export const PATTERN_HEADER_LEN = 24;
+export const BYTES_PER_COMMAND = 12;
+
+const utf8 = new TextDecoder();
+
+/** Decode a frame into `PatternData` (the stitch buffer is copied into its own ArrayBuffer). */
+export function decodePatternFrame(bytes: Uint8Array): PatternData {
+  if (bytes.byteLength < PATTERN_HEADER_LEN) throw new Error('bad pattern frame: too short');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== PATTERN_MAGIC) throw new Error('bad pattern frame: magic');
+  const version = view.getUint32(4, true);
+  if (version !== PATTERN_FRAME_VERSION) throw new Error(`bad pattern frame: version ${version}`);
+  const revision = view.getUint32(8, true) + view.getUint32(12, true) * 2 ** 32;
+  const count = view.getUint32(16, true);
+  const threadsLen = view.getUint32(20, true);
+  const cmdEnd = PATTERN_HEADER_LEN + count * BYTES_PER_COMMAND;
+  if (cmdEnd + threadsLen !== bytes.byteLength) throw new Error('bad pattern frame: length mismatch');
+  const buffer = bytes.slice(PATTERN_HEADER_LEN, cmdEnd).buffer;
+  const threads = JSON.parse(utf8.decode(bytes.subarray(cmdEnd))) as Thread[];
+  return { revision, buffer, threads };
+}
+
+/** Build a frame (the inverse of `decodePatternFrame`; used by tests and tools). */
+export function encodePatternFrame(data: PatternData): Uint8Array {
+  const threads = new TextEncoder().encode(JSON.stringify(data.threads));
+  const cmd = new Uint8Array(data.buffer);
+  if (cmd.byteLength % BYTES_PER_COMMAND !== 0) throw new Error('stitch buffer is not 12 bytes/command');
+  const out = new Uint8Array(PATTERN_HEADER_LEN + cmd.byteLength + threads.byteLength);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, PATTERN_MAGIC, true);
+  view.setUint32(4, PATTERN_FRAME_VERSION, true);
+  view.setUint32(8, data.revision % 2 ** 32, true);
+  view.setUint32(12, Math.floor(data.revision / 2 ** 32), true);
+  view.setUint32(16, cmd.byteLength / BYTES_PER_COMMAND, true);
+  view.setUint32(20, threads.byteLength, true);
+  out.set(cmd, PATTERN_HEADER_LEN);
+  out.set(threads, PATTERN_HEADER_LEN + cmd.byteLength);
+  return out;
+}

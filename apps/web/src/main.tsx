@@ -1,0 +1,62 @@
+import { createRoot } from 'react-dom/client';
+import { createWasmEngine, DESKTOP_APP_URL, type WasmEngineApi } from '@kasnak/engine-wasm';
+import { App } from './App';
+import { registerServiceWorker } from './pwa';
+
+declare global {
+  interface Window {
+    /** Dev builds only: the engine, for debugging from the console and browser tests. */
+    __kasnak?: WasmEngineApi;
+  }
+}
+
+function StartupError({ error }: { error: unknown }) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    <div className="kasnak-boot" role="alert">
+      <img src="./icons/icon.svg" alt="" />
+      <p>
+        <strong>Kasnak could not start.</strong>
+      </p>
+      <p>{message}</p>
+      <p>
+        Kasnak Web needs a current browser with WebAssembly and module workers (Chrome, Edge, Firefox 115+ or
+        Safari 16+). You can also <a href={DESKTOP_APP_URL}>get the free desktop app</a>.
+      </p>
+      {import.meta.env.DEV && (
+        <p>
+          Dev hint: build the engine with <code>pnpm --filter @kasnak/engine-wasm build:wasm</code>.
+        </p>
+      )}
+    </div>
+  );
+}
+
+async function boot(): Promise<void> {
+  const container = document.getElementById('root');
+  if (!container) throw new Error('missing #root element');
+  const root = createRoot(container);
+  let engine: WasmEngineApi | null = null;
+  // Dev: when HMR re-runs this module, unmount and stop the old worker first.
+  import.meta.hot?.dispose(() => {
+    root.unmount();
+    engine?.dispose();
+  });
+  try {
+    engine = await createWasmEngine({
+      onRestart: ({ restored, error }) =>
+        console.error(`[kasnak] engine restarted after a crash (document ${restored ? 'restored' : 'lost'})`, error),
+    });
+    if (import.meta.env.DEV) {
+      window.__kasnak = engine;
+      console.info(`[kasnak] wasm engine ${engine.version} ready`);
+    }
+    root.render(<App engine={engine} />);
+  } catch (error) {
+    console.error('[kasnak] engine failed to start', error);
+    root.render(<StartupError error={error} />);
+  }
+}
+
+registerServiceWorker();
+void boot();

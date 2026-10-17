@@ -1,0 +1,267 @@
+//! # kasnak-wasm
+//!
+//! WebAssembly bindings of the Kasnak engine for **Kasnak Web** (the lite edition, PLAN.md §10),
+//! owned by the **web team**. The `.wasm` built from this crate runs inside a Web Worker; the
+//! TypeScript adapter `@kasnak/engine-wasm` turns it into the shared `EngineApi`.
+//!
+//! ## Design
+//! - One [`WasmEngine`] handle wraps a [`kasnak_engine::Engine`]. Each `EngineApi` engine call
+//!   has one method (camelCase in JS).
+//! - Structured data crosses the boundary as **JSON strings** (the serde JSON of the Rust types,
+//!   which `packages/engine-api/src/types.ts` mirrors); binary data as `Uint8Array`.
+//! - Planned patterns use one framed buffer (see [`frame_pattern`]): header + the 12-byte/command
+//!   stitch buffer of `docs/contracts.md` + the threads JSON, so a pattern is one copy out of
+//!   wasm memory and one transfer to the main thread.
+//! - Errors become JS `Error` exceptions whose `name` tells the kind (`LimitError`,
+//!   `ParseError`, `InvalidInputError`, `UnsupportedError`, ...) and whose `message` is readable.
+//! - Web lite limits (objects/stitches) are enforced on `apply` only for changes that *grow* a
+//!   design beyond a limit; opening files is never limited (see [`EngineCore::apply_json`]).
+//! - A panic aborts the wasm instance (wasm32 has no unwinding). The panic message is kept for
+//!   [`last_panic`] and logged with `console.error`; the worker then reports a fatal error and
+//!   the adapter restarts the worker.
+//!
+//! Everything except the thin wasm-bindgen layer lives in [`EngineCore`] and is unit-tested
+//! natively (`cargo test -p kasnak-wasm`).
+//!
+//! ## Limits / known gaps
+//! - Auto-digitize is not exported (desktop only; keeps the image pipeline out of the `.wasm`).
+
+mod core;
+#[cfg(test)]
+mod tests;
+
+pub use crate::core::{
+    DocState, EngineCore, Limits, PATTERN_FRAME_VERSION, PATTERN_HEADER_LEN, PATTERN_MAGIC, WebError,
+    WebResult, decode_frame, frame_pattern,
+};
+
+use std::sync::Mutex;
+use wasm_bindgen::prelude::*;
+
+type JsResult<T> = Result<T, JsValue>;
+
+/// Convert a [`WebError`] into a JS `Error` with `name` set.
+fn js_error(e: WebError) -> JsValue {
+    let err = js_sys::Error::new(&e.message);
+    err.set_name(e.name);
+    err.into()
+}
+
+fn js<T>(r: WebResult<T>) -> JsResult<T> {
+    r.map_err(js_error)
+}
+
+static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
+
+/// Message of the last Rust panic in this instance, if any (the instance is unusable after it).
+#[wasm_bindgen(js_name = lastPanic)]
+pub fn last_panic() -> Option<String> {
+    LAST_PANIC.lock().ok().and_then(|g| g.clone())
+}
+
+/// Testing only: panic inside the module, to exercise the worker's crash recovery.
+#[wasm_bindgen(js_name = debugPanic)]
+pub fn debug_panic() {
+    panic!("debug panic requested (crash-recovery test)");
+}
+
+/// Version of this crate (the Kasnak version).
+#[wasm_bindgen(js_name = engineVersion)]
+pub fn engine_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(s: &str);
+}
+
+/// Runs once when the module is instantiated: install a panic hook that records the message
+/// for [`last_panic`] and logs it (wasm32 aborts on panic, so this is all we get).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(start)]
+fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = info.to_string();
+        if let Ok(mut g) = LAST_PANIC.lock() {
+            *g = Some(msg.clone());
+        }
+        console_error(&format!("kasnak-wasm panicked: {msg}"));
+    }));
+}
+
+/// The engine handle exported to JS.
+#[wasm_bindgen]
+pub struct WasmEngine {
+    core: EngineCore,
+}
+
+impl Default for WasmEngine {
+    fn default() -> Self {
+        WasmEngine::new()
+    }
+}
+
+#[wasm_bindgen]
+impl WasmEngine {
+    /// Engine with an empty design and no limits.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> WasmEngine {
+        WasmEngine { core: EngineCore::new() }
+    }
+
+    /// Web lite limits; `undefined` = unlimited.
+    #[wasm_bindgen(js_name = setLimits)]
+    pub fn set_limits(&mut self, max_stitches: Option<u32>, max_objects: Option<u32>) {
+        self.core.set_limits(Limits {
+            max_stitches: max_stitches.map(|n| n as usize),
+            max_objects: max_objects.map(|n| n as usize),
+        });
+    }
+
+    // ----- document --------------------------------------------------------------------
+
+    /// `DocState` JSON.
+    pub fn state(&self) -> JsResult<String> {
+        js(self.core.state_json())
+    }
+
+    /// `Design` JSON.
+    pub fn design(&self) -> JsResult<String> {
+        js(self.core.design_json())
+    }
+
+    /// New empty design; `DocState` JSON.
+    #[wasm_bindgen(js_name = newDesign)]
+    pub fn new_design(&mut self) -> JsResult<String> {
+        js(self.core.new_design())
+    }
+
+    /// Apply a `Command` (JSON) as one undo step; `DocState` JSON.
+    pub fn apply(&mut self, command: &str) -> JsResult<String> {
+        js(self.core.apply_json(command))
+    }
+
+    pub fn undo(&mut self) -> JsResult<String> {
+        js(self.core.undo())
+    }
+
+    pub fn redo(&mut self) -> JsResult<String> {
+        js(self.core.redo())
+    }
+
+    #[wasm_bindgen(js_name = autoSequence)]
+    pub fn auto_sequence(&mut self) -> JsResult<String> {
+        js(self.core.auto_sequence())
+    }
+
+    // ----- stitches & analysis ---------------------------------------------------------
+
+    /// Planned pattern as a frame (see [`frame_pattern`]).
+    pub fn pattern(&mut self) -> JsResult<Vec<u8>> {
+        js(self.core.pattern_frame())
+    }
+
+    /// Pattern after `command` (JSON) without changing the document, as a frame.
+    #[wasm_bindgen(js_name = previewPattern)]
+    pub fn preview_pattern(&mut self, command: &str) -> JsResult<Vec<u8>> {
+        js(self.core.preview_pattern_frame(command))
+    }
+
+    /// One object's stitch buffer (12 bytes/command, color block 0).
+    #[wasm_bindgen(js_name = objectStitches)]
+    pub fn object_stitches(&mut self, id: &str) -> JsResult<Vec<u8>> {
+        js(self.core.object_stitches(id))
+    }
+
+    /// `Polyline[]` JSON.
+    #[wasm_bindgen(js_name = objectOutlines)]
+    pub fn object_outlines(&mut self, id: &str) -> JsResult<String> {
+        js(self.core.object_outlines_json(id))
+    }
+
+    /// `Record<ObjectId, Rect>` JSON.
+    #[wasm_bindgen(js_name = objectBounds)]
+    pub fn object_bounds(&mut self) -> JsResult<String> {
+        js(self.core.object_bounds_json())
+    }
+
+    /// `ObjectId | null` JSON.
+    #[wasm_bindgen(js_name = hitTest)]
+    pub fn hit_test(&mut self, x: f64, y: f64, tolerance: f64) -> JsResult<String> {
+        js(self.core.hit_test_json(x, y, tolerance))
+    }
+
+    /// `ObjectId[]` JSON.
+    #[wasm_bindgen(js_name = objectsInRect)]
+    pub fn objects_in_rect(&mut self, min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> JsResult<String> {
+        js(self.core.objects_in_rect_json(min_x, min_y, max_x, max_y))
+    }
+
+    /// `DesignStats` JSON.
+    pub fn stats(&mut self) -> JsResult<String> {
+        js(self.core.stats_json())
+    }
+
+    /// `Warning[]` JSON.
+    pub fn validate(&mut self) -> JsResult<String> {
+        js(self.core.validate_json())
+    }
+
+    // ----- catalogs --------------------------------------------------------------------
+
+    /// `MachineProfile[]` JSON.
+    pub fn machines(&self) -> JsResult<String> {
+        js(EngineCore::machines_json())
+    }
+
+    /// `FabricProfile[]` JSON.
+    pub fn fabrics(&self) -> JsResult<String> {
+        js(EngineCore::fabrics_json())
+    }
+
+    /// `ThreadChart[]` JSON.
+    #[wasm_bindgen(js_name = threadCharts)]
+    pub fn thread_charts(&self) -> JsResult<String> {
+        js(EngineCore::thread_charts_json())
+    }
+
+    /// `FontList` JSON (no system fonts on the web).
+    pub fn fonts(&self) -> JsResult<String> {
+        js(self.core.fonts_json())
+    }
+
+    // ----- files -----------------------------------------------------------------------
+
+    /// Open/import a file by name; `ObjectId[]` JSON of the new objects.
+    #[wasm_bindgen(js_name = openFile)]
+    pub fn open_file(&mut self, file_name: &str, bytes: &[u8]) -> JsResult<String> {
+        js(self.core.open_file(file_name, bytes))
+    }
+
+    /// The design as `.kas` bytes.
+    #[wasm_bindgen(js_name = saveKas)]
+    pub fn save_kas(&mut self) -> JsResult<Vec<u8>> {
+        js(self.core.save_kas())
+    }
+
+    /// Machine file bytes; `format` is an extension such as `"dst"`.
+    #[wasm_bindgen(js_name = exportMachine)]
+    pub fn export_machine(&mut self, format: &str) -> JsResult<Vec<u8>> {
+        js(self.core.export_machine(format))
+    }
+
+    /// PNG bytes; `options` is (partial) `RenderOptions` JSON.
+    #[wasm_bindgen(js_name = renderPng)]
+    pub fn render_png(&mut self, options: &str) -> JsResult<Vec<u8>> {
+        js(self.core.render_png(options))
+    }
+
+    /// Import SVG text; `options` is (partial) `SvgImportOptions` JSON. `ObjectId[]` JSON.
+    #[wasm_bindgen(js_name = importSvg)]
+    pub fn import_svg(&mut self, svg: &str, options: &str) -> JsResult<String> {
+        js(self.core.import_svg(svg, options))
+    }
+}

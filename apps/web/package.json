@@ -6,8 +6,10 @@
   "description": "Kasnak Web lite edition (WASM engine, no server).",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
+    "dev": "node ../../packages/engine-wasm/scripts/build-wasm.mjs --if-stale && vite",
+    "dev:vite": "vite",
+    "build": "node ../../packages/engine-wasm/scripts/build-wasm.mjs && tsc -p tsconfig.json && vite build",
+    "build:vite": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json"
   },

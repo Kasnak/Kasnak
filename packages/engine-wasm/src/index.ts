@@ -1,0 +1,12 @@
+// @kasnak/engine-wasm — the web EngineApi adapter (engine = WebAssembly in a module Web Worker).
+//
+//   import { createWasmEngine } from '@kasnak/engine-wasm';
+//   const engine = await createWasmEngine();   // EngineApi (platform 'web')
+//
+// Build the wasm first: `pnpm --filter @kasnak/engine-wasm build:wasm` (see docs/web.md).
+
+export { createWasmEngine, type WasmEngineApi, type WasmEngineOptions } from './client';
+export { WEB_FEATURES, DESKTOP_APP_URL } from './features';
+export { createWebHost, downloadBytes, type AutosaveSnapshot, type WebHost, type WebHostOptions } from './host';
+export { decodePatternFrame, encodePatternFrame } from './frame';
+export { ERROR_NAMES, isLimitError, namedError, type EngineLimits, type WireError } from './protocol';

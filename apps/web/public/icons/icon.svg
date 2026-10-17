@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Kasnak app icon (original artwork, GPL-3.0-or-later): an embroidery hoop with a satin leaf. -->
+  <defs>
+    <pattern id="satin" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">
+      <rect width="24" height="24" fill="#E4572E"/>
+      <rect y="15" width="24" height="9" fill="#BF3E1A"/>
+    </pattern>
+    <radialGradient id="fabric" cx="0.42" cy="0.38" r="0.75">
+      <stop offset="0" stop-color="#FFFDF8"/>
+      <stop offset="1" stop-color="#EFE5D2"/>
+    </radialGradient>
+  </defs>
+  <!-- outer hoop -->
+  <circle cx="512" cy="556" r="402" fill="none" stroke="#B87A3F" stroke-width="76"/>
+  <circle cx="512" cy="556" r="430" fill="none" stroke="#D69A5C" stroke-width="18"/>
+  <!-- fabric -->
+  <circle cx="512" cy="556" r="364" fill="url(#fabric)"/>
+  <!-- inner hoop edge -->
+  <circle cx="512" cy="556" r="366" fill="none" stroke="#8E5626" stroke-width="22"/>
+  <!-- tension screw -->
+  <rect x="458" y="62" width="40" height="96" rx="12" fill="#8E5626"/>
+  <rect x="526" y="62" width="40" height="96" rx="12" fill="#8E5626"/>
+  <rect x="400" y="88" width="224" height="40" rx="20" fill="#C3CBD4" stroke="#6F7A86" stroke-width="10"/>
+  <!-- satin leaf -->
+  <path d="M318 760 C 318 540 500 384 728 384 C 728 610 546 760 318 760 Z" fill="url(#satin)" stroke="#9E3214" stroke-width="10"/>
+  <!-- running-stitch vein -->
+  <path d="M352 726 L 690 420" fill="none" stroke="#FFF4E6" stroke-width="16" stroke-linecap="round" stroke-dasharray="38 24"/>
+  <!-- running-stitch stem -->
+  <path d="M318 760 C 380 830 520 846 650 790" fill="none" stroke="#0E7C86" stroke-width="24" stroke-linecap="round" stroke-dasharray="46 28"/>
+</svg>

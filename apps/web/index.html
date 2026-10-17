@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Kasnak Web: free, open-source machine-embroidery design in your browser. Open, view and convert DST, PES, JEF, VP3 and EXP files; draw shapes and lettering." />
+    <meta name="theme-color" content="#b87a3f" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <title>Kasnak Web</title>
+    <style>
+      /* Startup screen, shown until the engine is ready (no external CSS needed). */
+      html, body, #root { height: 100%; margin: 0; }
+      body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f7f3ec; color: #2b2622; }
+      @media (prefers-color-scheme: dark) { body { background: #1d1b19; color: #ece6dd; } }
+      .kasnak-boot { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+      .kasnak-boot img { width: 96px; height: 96px; }
+      .kasnak-boot p { margin: 0; opacity: 0.75; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="kasnak-boot">
+        <img src="./icons/icon.svg" alt="" />
+        <p>Starting Kasnak…</p>
+      </div>
+    </div>
+    <noscript>Kasnak Web needs JavaScript and WebAssembly.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
