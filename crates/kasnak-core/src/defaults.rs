@@ -6,6 +6,11 @@
 use crate::profile::{ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength};
 use crate::thread::{Rgb, Thread};
 
+/// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
+/// designs would sew; designs record the version they were made with
+/// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
+pub const DEFAULTS_VERSION: u32 = 1;
+
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {
     [

@@ -36,6 +36,8 @@ pub struct DesignSettings {
     pub trim_threshold: Option<f64>,
     /// Preferred thread chart id for color matching (see `kasnak-threads`).
     pub thread_chart: Option<String>,
+    /// Generation defaults this design was made with (`defaults::DEFAULTS_VERSION`).
+    pub defaults_version: u32,
 }
 
 impl Default for DesignSettings {
@@ -47,6 +49,7 @@ impl Default for DesignSettings {
             travel_threshold: 2.0,
             trim_threshold: None,
             thread_chart: None,
+            defaults_version: crate::defaults::DEFAULTS_VERSION,
         }
     }
 }

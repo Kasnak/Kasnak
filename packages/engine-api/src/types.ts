@@ -233,6 +233,8 @@ export interface DesignSettings {
   travel_threshold: number;
   trim_threshold: number | null;
   thread_chart: string | null;
+  /** Generation defaults version the design was made with (D-31). */
+  defaults_version: number;
 }
 
 /** Design origin (0,0) is the hoop centre. */

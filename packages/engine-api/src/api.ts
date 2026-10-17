@@ -163,6 +163,51 @@ export interface AiApi {
   chat(providerId: string, messages: AiChatMessage[], selection: ObjectId[]): Promise<AiTurn>;
 }
 
+// ----- MCP: let external AI apps use Kasnak (D-32) ---------------------------------------
+
+/** One recent tool call made by an external AI app. */
+export interface McpActivity {
+  /** RFC 3339 time. */
+  at: string;
+  tool: string;
+  ok: boolean;
+  /** Undo label of the change, if the tool changed the design. */
+  change: string | null;
+}
+
+export interface McpStatus {
+  /** Desktop: local MCP server (Streamable HTTP + stdio bridge). Web: WebMCP in the page. */
+  transport: 'http' | 'webmcp';
+  /** Server running / tools registered. */
+  enabled: boolean;
+  /** Desktop: always true. Web: the browser exposes navigator.modelContext. */
+  available: boolean;
+  /** Desktop: endpoint, e.g. "http://127.0.0.1:47123/mcp". */
+  url: string | null;
+  /** Desktop: bearer token AI apps must send. */
+  token: string | null;
+  /** Ready-to-paste client configurations (e.g. Claude Desktop, Claude Code, generic). */
+  snippets: { client: string; text: string }[];
+  /** Most recent tool calls, newest first (max ~50). */
+  activity: McpActivity[];
+}
+
+export interface McpApi {
+  status(): Promise<McpStatus>;
+  /** Off by default; the user turns it on in Settings. */
+  setEnabled(enabled: boolean): Promise<McpStatus>;
+  /** Desktop: new token (disconnects clients using the old one). Web: no-op. */
+  regenerateToken(): Promise<McpStatus>;
+}
+
+/** The document changed outside the UI's own commands (MCP tool call, engine restart…). */
+export interface DocumentChangedEvent {
+  revision: number;
+  source: 'mcp' | 'engine-restart' | 'external';
+  /** Short description, e.g. the undo label or tool name. */
+  label: string | null;
+}
+
 // ----- engine ----------------------------------------------------------------------------
 
 export interface EngineApi {
@@ -171,6 +216,13 @@ export interface EngineApi {
   readonly host: HostApi;
   /** null when features.ai is false. */
   readonly ai: AiApi | null;
+  /** Optional (D-32): MCP access for external AI apps; undefined/null = not offered. */
+  readonly mcp?: McpApi | null;
+  /**
+   * Optional (D-32): subscribe to document changes made outside the UI's own commands. The UI
+   * re-reads design()/state() and refreshes. Returns an unsubscribe function.
+   */
+  onDocumentChanged?(listener: (event: DocumentChangedEvent) => void): () => void;
 
   // document
   state(): Promise<DocState>;

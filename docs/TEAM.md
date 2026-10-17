@@ -14,11 +14,12 @@ Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build;
 | **io** | `crates/kasnak-file`, `crates/kasnak-svg`, `crates/kasnak-render`, `docs/formats/kas.md`, `docs/formats/kas.schema.json`, `tests/samples/svg/` | `.kas` files, SVG import, PNG rendering |
 | **text** | `crates/kasnak-text`, `docs/engine/lettering.md` | Lettering / fonts |
 | **image** | `crates/kasnak-image`, `docs/engine/auto-digitize.md`, `tests/samples/images/` | Auto-digitizing |
-| **ai** | `crates/kasnak-ai`, `docs/ai.md` | AI providers, keychain, assistant tools |
+| **ai** | `crates/kasnak-ai`, `crates/kasnak-tools`, `docs/ai.md` | AI providers, keychain, assistant tools |
 | **renderer** | `packages/renderer`, `docs/renderer.md` | WebGL2 stitch renderer (flat + realistic) |
 | **ui** | `packages/ui`, `docs/ui.md` | Shared React UI used by desktop and web |
 | **desktop** | `apps/desktop/**` (incl. `src-tauri`), `docs/desktop.md` | Tauri desktop app: IPC adapter, host services, AI wiring, packaging |
 | **web** | `crates/kasnak-wasm`, `packages/engine-wasm`, `apps/web/**`, `docs/web.md` | WASM bindings, worker adapter, web lite app |
+| **mcp** | `crates/kasnak-mcp`, `docs/mcp.md` | MCP server library + `kasnak-mcp` binary (stdio, local HTTP, app bridge) |
 | **qa** (wave 2) | `tests/**` not owned above, `docs/qa.md` | Cross-team testing and bug reports |
 
 **Never edit files outside your paths.** If you need something from another team's crate or a
