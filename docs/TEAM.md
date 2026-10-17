@@ -51,7 +51,9 @@ Exception: the **desktop** team may add `"apps/desktop/src-tauri"` to `members` 
 5. Do **not** run: `cargo clean`, `cargo update` (workspace-wide), `cargo fmt --all`, `git commit`,
    `git checkout`, `git stash`, `git reset`, or anything that deletes files outside your paths.
    `git status` / `git diff` are fine. Format only your crates: `cargo fmt -p <crate>`.
-6. Build/test only your crates: `cargo test -p <crate>`, `cargo clippy -p <crate> -- -D warnings`.
+6. Build/test only your crates: `cargo test -p <crate>`, `cargo clippy -p <crate> --all-targets --no-deps -- -D warnings`
+   (`--no-deps` so other teams' mid-edit crates don't fail your lint run; the PM runs the full
+   workspace clippy at integration).
 7. Adding dependencies: use `cargo add -p <your-crate> <dep>`. Allowed licenses: MIT, Apache-2.0,
    BSD, Zlib, ISC, MPL-2.0, Unicode, CC0, GPL-3.0-compatible. No GPL-incompatible or proprietary
    dependencies. Prefer few, well-maintained crates.
