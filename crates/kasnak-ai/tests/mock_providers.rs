@@ -358,6 +358,42 @@ async fn anthropic_tool_loop() {
     assert!(msgs[2]["content"][0].get("is_error").is_none());
 }
 
+#[tokio::test]
+async fn scripted_turn_sets_satin_to_fixed_30_degrees() {
+    let mut d = Design::new();
+    let border = Object::new(
+        Shape::Path { path: Path::rect(-20.0, -3.0, 40.0, 6.0) },
+        StitchKind::Satin(kasnak_core::SatinParams::default()),
+        0,
+    )
+    .with_name("Border");
+    let id = border.id;
+    d.objects.push(border);
+    let first = json!({"content": [
+        {"type": "tool_use", "id": "toolu_a", "name": "set_params", "input": {"params": {"angle_deg": 30}}}
+    ], "stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5}});
+    let second = json!({"content": [{"type": "text", "text": "The satin now uses a fixed 30° angle."}],
+        "usage": {"input_tokens": 12, "output_tokens": 6}});
+    let mock = Mock::start(vec![(200, first), (200, second)]);
+    let cfg = config(ProviderKind::Anthropic, &mock.url, "claude-test", false);
+    let turn =
+        assistant_turn(&cfg, Some("k"), &ask("set the satin to a fixed 30° angle"), &d, &[id]).await.unwrap();
+    assert_eq!(turn.changes, vec!["'Border': satin angle_deg automatic → 30°".to_string()]);
+    let mut after = d.clone();
+    kasnak_engine::apply_command(&mut after, turn.proposal.unwrap()).unwrap();
+    let StitchKind::Satin(p) = &after.object(id).unwrap().stitch else { panic!() };
+    assert_eq!(p.angle_deg, Some(30.0));
+
+    let reqs = mock.requests();
+    let system = reqs[0].body["system"].as_str().unwrap();
+    assert!(system.contains("FIXED angle") && system.contains("\"angle_deg\":\"auto\""), "{system}");
+    let tool = reqs[0].body["tools"].as_array().unwrap().iter().find(|t| t["name"] == "set_params").unwrap();
+    assert_eq!(tool["input_schema"]["properties"]["params"]["properties"]["angle_deg"]["nullable"], true);
+    let result = &reqs[1].body["messages"][2]["content"][0];
+    assert_eq!(result["tool_use_id"], "toolu_a");
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("automatic → 30°"));
+}
+
 // ----- Gemini -----------------------------------------------------------------------------
 
 #[tokio::test]

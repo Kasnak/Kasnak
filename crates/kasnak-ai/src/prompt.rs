@@ -31,13 +31,19 @@ y grows DOWN. Angles are in degrees; positive rotation is clockwise on screen.
   - run: running stitch along a line, for outlines and details. length 1.0–6.0 mm [2.5]; repeats 1 or 3 (3 = bean / triple run, bolder line).
   - satin: zig-zag column, shiny, for borders, narrow shapes and lettering, best 1–7 mm wide \
 (wider columns are split automatically; use fill for wide areas). spacing 0.25–0.8 mm [0.4, smaller = denser]; \
-pull_comp 0–1.0 mm [0.2]; width 0.8–12 mm [3] for open lines (satin line).
+pull_comp 0–1.0 mm [0.2]; width 0.8–12 mm [3] for open lines (satin line); centre_line true = sew a closed \
+shape's outline as a satin border loop of `width` instead of filling it.
+    Satin stitch angle (angle_deg): null / \"auto\" = AUTOMATIC [default]: every stitch runs straight across \
+the column and the stitches turn with the shape. A number = FIXED angle: all stitches parallel at that angle \
+(0 = horizontal, 90 = vertical, 45 = diagonal, clockwise positive; 0–180). Examples: \"make the satin \
+stitches horizontal\" → set_params angle_deg 0; \"vertical satin\" → 90; \"back to normal / turning satin\" → angle_deg null.
   - fill (tatami): parallel rows for large areas. angle_deg any [45]; spacing 0.25–1.0 mm [0.4]; stitch_length 2.0–7.0 mm [3.5].
   - contour: rings following the outline. spacing 0.25–1.0 [0.4]; stitch_length 1.0–6.0 [2.5]; spiral true/false.
   - applique: placement line, stop, tack-down, cover satin (closed shapes only).
   - Closed shapes can be fill, satin, contour, applique or run (outline). Open lines can be run, bean or satin.
 - Text objects: height_mm is the capital letter height (at least about 5 mm for clean letters); \
-weight 1.0 = normal, larger = bolder (e.g. 1.3 for \"bolder\"); glyph_stitch auto/satin/fill/run.
+weight 1.0 = normal, larger = bolder (e.g. 1.3 for \"bolder\"); glyph_stitch auto/satin/fill/run; \
+angle_deg = stitch angle of the letters in each letter's own frame (null = automatic).
 - Threads: each object uses a thread from the design palette (by index). To recolor, use set_thread \
 with a palette_index or a #rrggbb color.
 - Denser stitching (smaller spacing) gives better coverage but more stitches; on stretchy or thin \

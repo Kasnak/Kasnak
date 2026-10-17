@@ -158,10 +158,10 @@ to unlock).
 | `list_objects` | `offset`, `limit` | Objects in sewing order (id, name, stitch + key params, thread, shape kind, bounds/size mm). |
 | `get_object` | `id` | All stitch params, underlay, thread, shape summary, text spec, transform, bounds. |
 | `set_stitch_type` | `ids`, `type` (run, bean, satin, fill, contour, applique), `params` | New type with defaults (+ params). Closed shapes: all; open lines: run/bean/satin; columns: satin; text: run/satin/fill (sets `glyph_stitch` too); manual/imported: not changeable. |
-| `set_params` | `ids`, `params` (partial) | Changes keys of the current type (+ text keys, `underlay` auto/none). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle→angle_deg, length↔stitch_length, height→height_mm… Numbers as strings are accepted. |
+| `set_params` | `ids`, `params` (partial) | Changes keys of the current type (+ text keys, `underlay` auto/none). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle/satin_angle/stitch_angle→angle_deg, length↔stitch_length, height→height_mm, center_line→centre_line… Numbers as strings are accepted. On text objects `angle_deg` sets the glyph angle (`TextSpec::angle_deg`), not the satin params. |
 | `set_thread` | `ids`, `palette_index` or `color` (`#rrggbb`, or a palette thread name), `name` | Reuses a palette entry with the same color, else appends one (`SetPalette`). |
 | `reorder` | `order` (all ids) or `id` + `position` (1 = first) | `Reorder`. |
-| `add_text` | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `align`, `baseline` (straight/arc/circle), `radius`, thread, `name` | Text object, transform = translate(x, y). Unknown font → error listing built-in fonts. |
+| `add_text` | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `angle_deg` (glyph angle, 0–180, null = automatic), `align`, `baseline` (straight/arc/circle), `radius`, thread, `name` | Text object, transform = translate(x, y). Unknown font → error listing built-in fonts. |
 | `add_shape` | `shape` (rect, ellipse, polygon, star, line), `width`, `height`, `x`, `y` (centre), `rotation_deg`, `sides`, `star_points`, `inner_ratio`, `points` (custom vertices), `stitch`, `params`, thread, `name` | Path object (rotation baked into the path). Default stitch fill (closed) / run (line). |
 | `transform` | `ids`, `dx`, `dy`, `scale`/`scale_x`/`scale_y` (0.05–20), `rotate_deg` (clockwise), `mirror` (horizontal/vertical), `pivot` (each/group) | Composes onto `Object::transform` about each object's centre (or the group centre); pinned entry/exit points move along. |
 | `delete_objects` | `ids` | `RemoveObjects` (prompt: only when clearly asked). |
@@ -177,11 +177,16 @@ to unlock).
 | Type | Ranges |
 |---|---|
 | run | length 1.0–6.0, repeats odd 1–9 (3 = bean) |
-| satin | spacing 0.25–0.8, pull_comp 0–1.0, pull_comp_percent 0–0.5, split_width 5–12, width 0.8–12, short_stitches bool |
+| satin | spacing 0.25–0.8, pull_comp 0–1.0, pull_comp_percent 0–0.5, split_width 5–12, width 0.8–12, short_stitches bool, centre_line bool, **angle_deg**: `null`/`"auto"` = automatic (stitches turn with the shape, default) or a number = fixed angle normalised to [0, 180) (0 = horizontal, clockwise positive) |
 | fill | angle_deg any (→ 0–360), spacing 0.25–1.0, stitch_length 2.0–7.0, stagger 2–5, pull_comp 0–1.0, min_segment 0.2–2.0, travel_inset 0–2.0 |
 | contour | spacing 0.25–1.0, stitch_length 1.0–6.0, spiral, inward |
 | applique | tack_down_width 0.5–4.0, cover_width 1.0–10.0, cover_spacing 0.25–0.8, stops |
-| text | text 1–500 chars, height_mm 2–300, letter_spacing −5–20, line_spacing 0.5–3, weight 0.5–3.0, align, glyph_stitch |
+| text | text 1–500 chars, height_mm 2–300, letter_spacing −5–20, line_spacing 0.5–3, weight 0.5–3.0, align, glyph_stitch, angle_deg (optional, [0, 180), null = automatic) |
+
+Angle changes appear in the change lines with degrees, e.g. `'Border': satin angle_deg automatic → 30°`,
+`'Border': satin angle_deg 0° → automatic`. The design context shows satin `"angle_deg": "auto"` or the
+fixed angle, `centre_line`/`width` for border loops, and `glyph_angle_deg` for text. The `angle_deg`
+schema is `{"type": "number", "nullable": true}` so Gemini can emit `null`.
 | shapes / moves | sizes 0.5–1000 mm, positions ±2000 mm |
 
 ## 6. Prompts
@@ -190,7 +195,9 @@ The system prompt (`src/prompt.rs`) explains: what Kasnak is; that changes are a
 proposal (one undo step); *make minimal changes, never invent ids, ask when unclear, explain in
 1–3 sentences*; **reply in the language of the user's last message** (Turkish → Turkish); units
 (mm, origin = hoop centre, Y down, clockwise angles); sewing order = object order; stitch types
-with parameter ranges and defaults (PLAN §6); text weight; threads; density vs. fabric.
+with parameter ranges and defaults (PLAN §6), including **fixed vs automatic satin angle**
+("make the satin stitches horizontal" → `angle_deg 0`, "vertical" → 90, "back to turning satin" →
+`null`) and satin border loops (`centre_line`); text weight and glyph angle; threads; density vs. fabric.
 
 The **design context** follows: name, machine, fabric, hoop, overall size, the palette (index,
 name, hex; max 64), every object as one compact JSON line (max 150; more via `list_objects`):

@@ -35,6 +35,8 @@ enum PKind {
     Bool,
     /// Angle in degrees, normalized to [0, 360).
     Angle,
+    /// Optional line angle in degrees, normalized to [0, 180); `null` / "auto" = automatic.
+    OptAngle180,
     Enum(&'static [&'static str]),
     /// Non-empty string with a maximum number of characters.
     Str(usize),
@@ -50,6 +52,8 @@ const SATIN_SPEC: &[PSpec] = &[
     ("short_stitches", PKind::Bool),
     ("split_width", PKind::F(5.0, 12.0)),
     ("width", PKind::F(0.8, 12.0)),
+    ("centre_line", PKind::Bool),
+    ("angle_deg", PKind::OptAngle180),
 ];
 const FILL_SPEC: &[PSpec] = &[
     ("angle_deg", PKind::Angle),
@@ -80,6 +84,7 @@ const TEXT_SPEC: &[PSpec] = &[
     ("weight", PKind::F(0.5, 3.0)),
     ("align", PKind::Enum(&["left", "center", "right"])),
     ("glyph_stitch", PKind::Enum(&["auto", "satin", "fill", "run"])),
+    ("angle_deg", PKind::OptAngle180),
 ];
 const UNDERLAY_VALUES: &[&str] = &["auto", "none"];
 
@@ -99,7 +104,8 @@ fn canonical_key(key: &str, kind: &StitchKind) -> String {
     let k = key.trim().to_ascii_lowercase().replace([' ', '-'], "_");
     let k = match k.as_str() {
         "density" | "row_spacing" => "spacing",
-        "angle" | "stitch_angle" | "fill_angle" => "angle_deg",
+        "angle" | "stitch_angle" | "fill_angle" | "satin_angle" | "glyph_angle" => "angle_deg",
+        "center_line" => "centre_line",
         "pull_compensation" | "pullcomp" => "pull_comp",
         "height" | "size" | "text_height" => "height_mm",
         "font_weight" | "boldness" => "weight",
@@ -173,6 +179,25 @@ fn coerce(key: &str, kind: PKind, v: &Value, notes: &mut Vec<String>) -> Result<
             let x = number(v).ok_or_else(|| format!("{key} must be a number of degrees"))?;
             Ok(json!(round1(x.rem_euclid(360.0))))
         }
+        PKind::OptAngle180 => {
+            let automatic = match v {
+                Value::Null => true,
+                Value::String(s) => {
+                    matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "auto" | "automatic" | "none" | "null" | "turning"
+                    )
+                }
+                _ => false,
+            };
+            if automatic {
+                return Ok(Value::Null);
+            }
+            let x = number(v)
+                .ok_or_else(|| format!("{key} must be a number of degrees, or null for automatic"))?;
+            let a = round1(x.rem_euclid(180.0));
+            Ok(json!(if a >= 180.0 { 0.0 } else { a }))
+        }
         PKind::Enum(values) => {
             let s = v.as_str().map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
             let s = if s == "centre" { "center".to_string() } else { s };
@@ -195,9 +220,14 @@ fn coerce(key: &str, kind: PKind, v: &Value, notes: &mut Vec<String>) -> Result<
     }
 }
 
-fn value_text(v: &Value) -> String {
+fn value_text(key: &str, v: &Value) -> String {
+    let degrees = key.ends_with("angle_deg");
     match v {
-        Value::Number(n) => n.as_f64().map(fmt_num).unwrap_or_else(|| n.to_string()),
+        Value::Null if degrees => "automatic".into(),
+        Value::Number(n) => {
+            let s = n.as_f64().map(fmt_num).unwrap_or_else(|| n.to_string());
+            if degrees { format!("{s}°") } else { s }
+        }
         Value::String(s) => format!("'{}'", crate::http::truncate(s, 30)),
         other => other.to_string(),
     }
@@ -236,21 +266,22 @@ fn apply_params(
             }
             continue;
         }
-        if let Some((_, kind)) = spec.iter().find(|(k, _)| *k == key) {
-            let new = coerce(&key, *kind, v, notes)?;
-            let old = stitch_json.get(&key).cloned().unwrap_or(Value::Null);
-            if !same_value(&old, &new) {
-                diffs.push(format!("{key} {} → {}", value_text(&old), value_text(&new)));
-                stitch_json[&key] = new;
-            }
-            continue;
-        }
+        // Text objects: text properties first (`angle_deg` is the glyph angle of the text).
         if let (Some(tj), Some((_, kind))) = (text_json.as_mut(), TEXT_SPEC.iter().find(|(k, _)| *k == key)) {
             let new = coerce(&key, *kind, v, notes)?;
             let old = tj.get(&key).cloned().unwrap_or(Value::Null);
             if !same_value(&old, &new) {
-                diffs.push(format!("{key} {} → {}", value_text(&old), value_text(&new)));
+                diffs.push(format!("{key} {} → {}", value_text(&key, &old), value_text(&key, &new)));
                 tj[&key] = new;
+            }
+            continue;
+        }
+        if let Some((_, kind)) = spec.iter().find(|(k, _)| *k == key) {
+            let new = coerce(&key, *kind, v, notes)?;
+            let old = stitch_json.get(&key).cloned().unwrap_or(Value::Null);
+            if !same_value(&old, &new) {
+                diffs.push(format!("{key} {} → {}", value_text(&key, &old), value_text(&key, &new)));
+                stitch_json[&key] = new;
             }
             continue;
         }
@@ -259,7 +290,11 @@ fn apply_params(
     if !unknown.is_empty() {
         let mut allowed: Vec<&str> = spec.iter().map(|(k, _)| *k).collect();
         if text_json.is_some() {
-            allowed.extend(TEXT_SPEC.iter().map(|(k, _)| *k));
+            for (k, _) in TEXT_SPEC {
+                if !allowed.contains(k) {
+                    allowed.push(k);
+                }
+            }
         }
         allowed.push("underlay");
         return Err(format!(
@@ -362,10 +397,10 @@ fn params_schema() -> Value {
     json!({
         "type": "object",
         "description": "Partial stitch parameters for the object's stitch type (values are clamped to safe ranges). \
-            run: length, repeats. satin: spacing, pull_comp, pull_comp_percent, short_stitches, split_width, width. \
+            run: length, repeats. satin: spacing, pull_comp, pull_comp_percent, short_stitches, split_width, width, centre_line, angle_deg. \
             fill: angle_deg, spacing, stitch_length, stagger, pull_comp, min_segment, travel_inset. \
             contour: spacing, stitch_length, spiral, inward. applique: tack_down_width, cover_width, cover_spacing, stops. \
-            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch. All: underlay.",
+            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle). All: underlay.",
         "properties": {
             "length": num("run stitch length mm (1.0–6.0, default 2.5)"),
             "repeats": {"type": "integer", "description": "run passes: 1 = single, 3 = bean/triple run"},
@@ -374,8 +409,9 @@ fn params_schema() -> Value {
             "pull_comp_percent": num("satin extra pull compensation as a fraction of width (0–0.5)"),
             "short_stitches": {"type": "boolean", "description": "satin: shorten inner stitches on tight curves"},
             "split_width": num("satin wider than this (mm, 5–12, default 7) becomes split satin"),
-            "width": num("satin column width for open lines, mm (0.8–12, default 3)"),
-            "angle_deg": num("fill row angle in degrees (0 = horizontal, positive = clockwise; default 45)"),
+            "width": num("satin column width for open lines and centre-line loops, mm (0.8–12, default 3)"),
+            "centre_line": {"type": "boolean", "description": "satin on a closed shape: true = sew the outline as a satin border loop of `width`; false (default) = fill the shape with satin columns"},
+            "angle_deg": {"type": "number", "nullable": true, "description": "degrees, 0 = horizontal, positive = clockwise. fill: row angle (default 45). satin: null = automatic (default; stitches turn with the shape), a number = fixed angle, all stitches parallel (0 = horizontal, 90 = vertical; 0–180). text: glyph stitch angle (null = automatic)"},
             "stitch_length": num("fill stitch length mm (2.0–7.0, default 3.5) / contour (1.0–6.0, default 2.5)"),
             "stagger": {"type": "integer", "description": "fill stagger pattern rows (2–5, default 4)"},
             "min_segment": num("fill: drop row segments shorter than this, mm (0.2–2.0)"),
@@ -489,6 +525,7 @@ pub(crate) fn tool_specs(vision: bool) -> Vec<ToolSpec> {
                     "weight": {"type": "number", "description": "1.0 = normal, >1 bolder (0.5–3.0)"},
                     "letter_spacing": {"type": "number", "description": "extra letter spacing mm"},
                     "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run"]},
+                    "angle_deg": {"type": "number", "nullable": true, "description": "stitch angle of the letters in degrees (0–180, 0 = horizontal, in each letter's frame); omit or null = automatic"},
                     "align": {"type": "string", "enum": ["left", "center", "right"]},
                     "baseline": {"type": "string", "enum": ["straight", "arc", "circle"]},
                     "radius": {"type": "number", "description": "arc/circle baseline radius mm"},
@@ -1298,6 +1335,10 @@ impl ToolSession {
                 }
             }
         };
+        let angle_deg = match args.get("angle_deg").or_else(|| args.get("angle")) {
+            None => None,
+            Some(v) => coerce("angle_deg", PKind::OptAngle180, v, &mut notes)?.as_f64(),
+        };
         let thread = self.thread_arg(args)?;
         let spec = TextSpec {
             text: text.clone(),
@@ -1308,6 +1349,7 @@ impl ToolSession {
             align,
             glyph_stitch: glyph,
             weight,
+            angle_deg,
             ..Default::default()
         };
         let stitch = match glyph {
@@ -1337,9 +1379,10 @@ impl ToolSession {
             .unwrap_or_else(|| format!("Text {}", crate::http::truncate(&text.replace('\n', " "), 24)));
         let id = o.id;
         changes.push(format!(
-            "Added text '{}' ({} mm high) at ({}, {})",
+            "Added text '{}' ({} mm high{}) at ({}, {})",
             crate::http::truncate(&text.replace('\n', " "), 40),
             fmt_num(height),
+            angle_deg.map(|a| format!(", stitch angle {}°", fmt_num(a))).unwrap_or_default(),
             fmt_num(x),
             fmt_num(y)
         ));
@@ -1572,6 +1615,73 @@ mod tests {
         let mut replay = d.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands, label: String::new() }).unwrap();
         assert_eq!(replay, final_design);
+    }
+
+    #[test]
+    fn satin_angle_fixed_and_automatic() {
+        let mut d = Design::new();
+        let border = Object::new(
+            Shape::Path { path: Path::rect(-20.0, -3.0, 40.0, 6.0) },
+            StitchKind::Satin(SatinParams::default()),
+            0,
+        )
+        .with_name("Border");
+        let id = border.id;
+        d.objects.push(border);
+        let mut s = ToolSession::new(&d, &[id], false);
+        let angle = |s: &ToolSession| match &s.design().object(id).unwrap().stitch {
+            StitchKind::Satin(p) => p.angle_deg,
+            other => panic!("{other:?}"),
+        };
+        let out = s.execute(&call("set_params", json!({"params": {"angle_deg": 210}})));
+        assert!(!out.is_error, "{:?}", out.content);
+        assert_eq!(angle(&s), Some(30.0), "normalised to [0, 180)");
+        assert_eq!(s.changes(), ["'Border': satin angle_deg automatic → 30°"]);
+        s.execute(&call("set_params", json!({"params": {"satin_angle": 179.97}})));
+        assert_eq!(angle(&s), Some(0.0));
+        let out = s.execute(&call("set_params", json!({"params": {"angle_deg": null}})));
+        assert!(!out.is_error, "{:?}", out.content);
+        assert_eq!(angle(&s), None);
+        assert_eq!(s.changes().last().unwrap(), "'Border': satin angle_deg 0° → automatic");
+        let out = s.execute(&call("set_params", json!({"params": {"angle": "auto"}})));
+        assert_eq!(out.content["changed"], json!([]), "already automatic");
+        let out = s.execute(&call("set_params", json!({"params": {"angle_deg": "steep"}})));
+        assert!(out.is_error);
+        let out = s.execute(&call("set_params", json!({"params": {"centre_line": true, "width": 2.5}})));
+        assert!(!out.is_error, "{:?}", out.content);
+        let StitchKind::Satin(p) = &s.design().object(id).unwrap().stitch else { panic!() };
+        assert!(p.centre_line && p.width == 2.5);
+        // Fill angles keep the full circle; satin via set_stitch_type takes a fixed angle too.
+        let (d2, leaf, _) = design();
+        let mut s2 = ToolSession::new(&d2, &[leaf], false);
+        let out = s2.execute(&call("set_stitch_type", json!({"type": "satin", "params": {"angle_deg": 90}})));
+        assert!(!out.is_error, "{:?}", out.content);
+        let StitchKind::Satin(p) = &s2.design().object(leaf).unwrap().stitch else { panic!() };
+        assert_eq!(p.angle_deg, Some(90.0));
+        assert!(s2.changes()[0].contains("fill → satin (angle_deg automatic → 90°)"), "{:?}", s2.changes());
+    }
+
+    #[test]
+    fn text_glyph_angle() {
+        let d = Design::new();
+        let mut s = ToolSession::new(&d, &[], false);
+        let out =
+            s.execute(&call("add_text", json!({"text": "Ali", "angle_deg": 100, "glyph_stitch": "satin"})));
+        assert!(!out.is_error, "{:?}", out.content);
+        assert!(s.changes()[0].contains("stitch angle 100°"), "{:?}", s.changes());
+        let id = out.content["id"].as_str().unwrap().to_string();
+        let text_angle = |s: &ToolSession| {
+            let o = s.design().object(resolve_object(s.design(), &id).unwrap()).unwrap();
+            let Shape::Text(t) = &o.shape else { panic!() };
+            let StitchKind::Satin(p) = &o.stitch else { panic!() };
+            assert_eq!(p.angle_deg, None, "text angle lives in the TextSpec");
+            t.angle_deg
+        };
+        assert_eq!(text_angle(&s), Some(100.0));
+        let out = s.execute(&call("set_params", json!({"ids": [id.clone()], "params": {"angle_deg": null}})));
+        assert!(!out.is_error, "{:?}", out.content);
+        assert_eq!(text_angle(&s), None);
+        assert!(s.changes().last().unwrap().contains("angle_deg 100° → automatic"));
     }
 
     #[test]

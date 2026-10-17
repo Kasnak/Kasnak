@@ -166,8 +166,17 @@ pub(crate) fn key_params(o: &Object) -> Value {
         StitchKind::Run(p) => json!({"length": round2(p.length), "repeats": p.repeats}),
         StitchKind::Satin(p) => {
             let mut v = json!({"spacing": round2(p.spacing), "pull_comp": round2(p.pull_comp)});
-            if matches!(&o.shape, Shape::Path { path } if !path.is_closed()) {
+            // Fixed stitch angle in degrees, or "auto" (stitches turn with the shape).
+            v["angle_deg"] = match p.angle_deg {
+                Some(a) => json!(round1(a)),
+                None => json!("auto"),
+            };
+            let open = matches!(&o.shape, Shape::Path { path } if !path.is_closed());
+            if open || p.centre_line {
                 v["width"] = json!(round2(p.width));
+            }
+            if p.centre_line {
+                v["centre_line"] = json!(true);
             }
             v
         }
@@ -225,6 +234,9 @@ pub(crate) fn object_record(design: &Design, o: &Object, index: usize, id_len: u
         v["text"] = json!(crate::http::truncate(&t.text, 60));
         v["height_mm"] = json!(round2(t.height_mm));
         v["weight"] = json!(round2(t.weight));
+        if let Some(a) = t.angle_deg {
+            v["glyph_angle_deg"] = json!(round1(a));
+        }
     }
     if !o.visible {
         v["hidden"] = json!(true);
