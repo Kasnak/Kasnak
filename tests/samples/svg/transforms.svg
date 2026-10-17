@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): transforms, viewBox and <use>.
+     400 x 200 px canvas showing a 200 x 100 viewBox: 1 user unit = 2 px = 0.5291667 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="400" height="200" viewBox="0 0 200 100">
+  <defs>
+    <path id="star" d="M 0 -8 L 2 -2 L 8 -2 L 3 2 L 5 8 L 0 4 L -5 8 L -3 2 L -8 -2 L -2 -2 Z"/>
+  </defs>
+  <g transform="translate(20 20)">
+    <rect id="moved" width="40" height="20" fill="#0047ab"/>
+  </g>
+  <rect id="rotated" x="100" y="15" width="60" height="20" fill="#00843d" transform="rotate(30 130 25)"/>
+  <g transform="scale(2)">
+    <circle id="scaled" cx="20" cy="40" r="5" fill="#c8102e"/>
+    <line id="thick" x1="40" y1="45" x2="90" y2="45" stroke="#1b1b1b" stroke-width="1.5"/>
+  </g>
+  <g transform="matrix(1 0 0.5 1 0 0)">
+    <rect id="skewed" x="60" y="60" width="20" height="20" fill="#6d2077"/>
+  </g>
+  <use id="star-a" xlink:href="#star" x="170" y="20" fill="#ff8200"/>
+  <use id="star-b" href="#star" x="185" y="40" fill="#ff8200" transform="rotate(10 185 40)"/>
+</svg>

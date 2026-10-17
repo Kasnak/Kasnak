@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): gradients, patterns and repeated
+     colors. 1 user unit = 1 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+  <defs>
+    <linearGradient id="grey">
+      <stop offset="0" stop-color="#000000"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <radialGradient id="sun-gradient">
+      <stop offset="0" stop-color="#ffff00"/>
+      <stop offset="1" stop-color="#ff0000"/>
+    </radialGradient>
+    <pattern id="checks" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="2" height="2" fill="#6d2077"/>
+    </pattern>
+  </defs>
+  <rect id="grey-box" x="0" y="0" width="40" height="25" fill="url(#grey)"/>
+  <ellipse id="sun" cx="70" cy="15" rx="15" ry="12" fill="url(#sun-gradient)"/>
+  <rect id="checked" x="0" y="30" width="40" height="25" fill="url(#checks)"/>
+  <rect id="red-a" x="50" y="35" width="20" height="20" fill="#c8102e"/>
+  <rect id="red-b" x="75" y="35" width="20" height="20" fill="rgb(200, 16, 46)" fill-opacity="0.5"/>
+  <!-- A gradient in user space: a bounding-box gradient on a zero-height line would not paint. -->
+  <linearGradient id="line-gradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
+    <stop offset="0" stop-color="#0047ab"/>
+    <stop offset="1" stop-color="#00843d"/>
+  </linearGradient>
+  <path id="gradient-line" d="M 0 58 H 100" stroke="url(#line-gradient)" stroke-width="2" fill="none"/>
+</svg>

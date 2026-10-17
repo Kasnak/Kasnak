@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): polyline / polygon / line edge
+     cases and paint order. 1 user unit = 1 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+  <!-- A polyline is filled by default (implicitly closed) and has no stroke. -->
+  <polyline id="filled-polyline" points="5,5 35,5 35,25 5,25"/>
+  <!-- Same polyline with fill="none": only the open stroke. -->
+  <polyline id="open-polyline" points="45,5 75,5 75,25 45,25" fill="none" stroke="#c8102e" stroke-width="2"/>
+  <polygon id="triangle" points="5,35 45,35 25,55" fill="#00843d" stroke="#1b1b1b" stroke-width="0.8"/>
+  <!-- A line has no area: its fill is ignored, only the stroke is sewn. -->
+  <line id="line" x1="55" y1="35" x2="95" y2="55" stroke="#0047ab" stroke-width="1.2" fill="#ff0000"/>
+  <!-- Stroke painted below the fill. -->
+  <rect id="stroke-first" x="80" y="5" width="15" height="20" fill="#ffcd00" stroke="#6d2077"
+        stroke-width="1.5" paint-order="stroke"/>
+  <!-- Degenerate shapes: nothing to import. -->
+  <polyline id="single-point" points="50,50" stroke="#000000"/>
+  <rect id="zero-size" x="10" y="10" width="0" height="10" fill="#000000"/>
+</svg>

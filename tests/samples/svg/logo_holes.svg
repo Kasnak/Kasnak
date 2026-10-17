@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): filled shapes with holes.
+     1 user unit = 1 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="80mm" viewBox="0 0 160 80">
+  <title>Logo with holes</title>
+  <!-- Even-odd ring: both circles drawn in the same direction; the inner one is a hole. -->
+  <path id="ring" fill="#c8102e" fill-rule="evenodd"
+        d="M 5 30 A 25 25 0 1 0 55 30 A 25 25 0 1 0 5 30 Z
+           M 15 30 A 15 15 0 1 0 45 30 A 15 15 0 1 0 15 30 Z"/>
+  <!-- Nonzero "O": inner contour drawn the other way round, so it is a hole. -->
+  <path id="letter-o" fill="#0047ab"
+        d="M 60 5 H 95 V 55 H 60 Z M 70 15 V 45 H 85 V 15 Z"/>
+  <!-- Nonzero badge: inner circle drawn in the same direction, so it is NOT a hole. -->
+  <path id="badge" fill="#00843d"
+        d="M 105 30 A 20 20 0 1 0 145 30 A 20 20 0 1 0 105 30 Z
+           M 117 30 A 8 8 0 1 0 133 30 A 8 8 0 1 0 117 30 Z"/>
+  <!-- A narrow curved band: becomes satin. -->
+  <path id="swoosh" fill="#ffcd00"
+        d="M 10 65 Q 80 55 150 65 L 150 68 Q 80 58 10 68 Z"/>
+  <!-- Figure eight: one outline, two holes (even-odd). -->
+  <path id="eight" fill="#c8102e" fill-rule="evenodd"
+        d="M 152 2 H 158 V 20 H 152 Z M 153 4 H 157 V 10 H 153 Z M 153 12 H 157 V 18 H 153 Z"/>
+</svg>

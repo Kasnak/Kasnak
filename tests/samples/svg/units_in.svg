@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): inch units with a viewBox.
+     The rectangle covers the whole 4 x 2 inch canvas (101.6 x 50.8 mm). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="2in" viewBox="0 0 400 200">
+  <rect id="canvas" x="0" y="0" width="400" height="200" fill="#8a8d8f"/>
+</svg>

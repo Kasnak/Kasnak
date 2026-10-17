@@ -8,4 +8,5 @@ authors.workspace = true
 
 [dependencies]
 kasnak-core.workspace = true
+png = "0.18"
 serde = { version = "1", features = ["derive"] }

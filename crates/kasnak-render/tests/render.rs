@@ -1,0 +1,400 @@
+//! Integration tests for PNG rendering.
+//!
+//! Set `KASNAK_RENDER_OUT=<dir>` to also write the rendered images for visual inspection.
+
+use kasnak_core::{CmdKind, Rgb, StitchCmd, StitchPattern, Thread};
+use kasnak_render::{RenderOptions, encode_png, render_png, render_rgba};
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn cmd(x: f64, y: f64, kind: CmdKind) -> StitchCmd {
+    StitchCmd::new(x, y, kind)
+}
+
+/// A satin column along an arc (zig-zag between an inner and an outer rail).
+fn satin_arc(out: &mut Vec<StitchCmd>, cx: f64, cy: f64, r_in: f64, r_out: f64, a0: f64, a1: f64) {
+    let mid = (r_in + r_out) / 2.0;
+    let steps = ((a1 - a0).abs() * mid / 0.4).ceil() as usize;
+    for i in 0..=steps {
+        let a = a0 + (a1 - a0) * i as f64 / steps as f64;
+        let r = if i % 2 == 0 { r_in } else { r_out };
+        out.push(cmd(cx + r * a.cos(), cy + r * a.sin(), CmdKind::Stitch));
+    }
+}
+
+/// Tatami-like fill of a rectangle with rows at `angle` (radians), 0.4 mm apart.
+fn fill_rect(out: &mut Vec<StitchCmd>, x0: f64, y0: f64, w: f64, h: f64, angle: f64) {
+    let (s, c) = angle.sin_cos();
+    let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0);
+    let half = (w * w + h * h).sqrt() / 2.0;
+    let mut row = 0;
+    let mut v = -half;
+    while v <= half {
+        // Points along the row direction, clipped to the rectangle.
+        let mut pts = Vec::new();
+        let mut u = -half;
+        let offset = (row % 4) as f64 * 0.9;
+        u += offset;
+        while u <= half {
+            let x = cx + u * c - v * s;
+            let y = cy + u * s + v * c;
+            if x >= x0 && x <= x0 + w && y >= y0 && y <= y0 + h {
+                pts.push((x, y));
+            }
+            u += 3.5;
+        }
+        if row % 2 == 1 {
+            pts.reverse();
+        }
+        for (x, y) in pts {
+            out.push(cmd(x, y, CmdKind::Stitch));
+        }
+        v += 0.4;
+        row += 1;
+    }
+}
+
+fn sample_pattern() -> StitchPattern {
+    let mut c = Vec::new();
+    c.push(cmd(-20.0, -10.0, CmdKind::Jump));
+    fill_rect(&mut c, -20.0, -10.0, 25.0, 18.0, 0.6);
+    c.push(cmd(0.0, 0.0, CmdKind::Trim));
+    c.push(cmd(0.0, 0.0, CmdKind::ColorChange));
+    c.push(cmd(15.0, 0.0, CmdKind::Jump));
+    satin_arc(&mut c, 15.0, 5.0, 6.0, 10.0, -1.4, 2.6);
+    c.push(cmd(0.0, 0.0, CmdKind::Trim));
+    c.push(cmd(0.0, 0.0, CmdKind::ColorChange));
+    c.push(cmd(-15.0, 12.0, CmdKind::Jump));
+    for i in 0..=120 {
+        let a = i as f64 / 120.0 * std::f64::consts::TAU;
+        c.push(cmd(-15.0 + 8.0 * a.cos(), 12.0 + 4.0 * a.sin(), CmdKind::Stitch));
+    }
+    c.push(cmd(-5.0, 18.0, CmdKind::Stitch));
+    c.push(cmd(0.0, 0.0, CmdKind::End));
+    StitchPattern {
+        commands: c,
+        threads: vec![
+            Thread::new(Rgb::new(0x00, 0x47, 0xab), "Blue"),
+            Thread::new(Rgb::new(0xff, 0xcd, 0x00), "Yellow"),
+            Thread::new(Rgb::new(0xc8, 0x10, 0x2e), "Red"),
+        ],
+        name: "sample".into(),
+    }
+}
+
+fn maybe_write(name: &str, png: &[u8]) {
+    if let Ok(dir) = std::env::var("KASNAK_RENDER_OUT") {
+        let _ = std::fs::write(std::path::Path::new(&dir).join(name), png);
+    }
+}
+
+/// Width and height from the IHDR chunk, plus the PNG color type.
+fn png_info(png: &[u8]) -> (u32, u32, u8) {
+    assert!(png.starts_with(PNG_SIGNATURE));
+    assert_eq!(&png[12..16], b"IHDR");
+    let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    (w, h, png[25])
+}
+
+#[test]
+fn png_has_signature_and_requested_size() {
+    let p = sample_pattern();
+    for (w, h) in [(800, 800), (320, 200), (64, 300), (1, 1)] {
+        for realistic in [false, true] {
+            let opts = RenderOptions { width_px: w, height_px: h, realistic, ..Default::default() };
+            let png = render_png(&p, &opts).unwrap();
+            let (pw, ph, color_type) = png_info(&png);
+            assert_eq!((pw, ph), (w, h));
+            assert_eq!(color_type, 2, "opaque background → RGB");
+            maybe_write(&format!("sample_{w}x{h}_{}.png", if realistic { "real" } else { "flat" }), &png);
+        }
+    }
+    let opts = RenderOptions { show_jumps: true, realistic: false, ..Default::default() };
+    maybe_write("sample_jumps_flat.png", &render_png(&p, &opts).unwrap());
+    let opts = RenderOptions { width_px: 1600, height_px: 1000, show_jumps: true, ..Default::default() };
+    maybe_write("sample_jumps_real.png", &render_png(&p, &opts).unwrap());
+}
+
+#[test]
+fn transparent_vs_background() {
+    let p = sample_pattern();
+    let transparent = RenderOptions { background: None, ..Default::default() };
+    let img = render_rgba(&p, &transparent).unwrap();
+    assert_eq!(img.pixel(0, 0), Some([0, 0, 0, 0]));
+    assert!(img.data.chunks(4).any(|px| px[3] == 255), "stitches are opaque");
+    let png = render_png(&p, &transparent).unwrap();
+    assert_eq!(png_info(&png).2, 6, "RGBA");
+    maybe_write("sample_transparent.png", &png);
+
+    let bg = RenderOptions { background: Some(Rgb::new(10, 200, 30)), ..Default::default() };
+    let img = render_rgba(&p, &bg).unwrap();
+    assert_eq!(img.pixel(0, 0), Some([10, 200, 30, 255]));
+    assert_eq!(img.pixel(799, 799), Some([10, 200, 30, 255]));
+    assert!(img.data.chunks(4).all(|px| px[3] == 255));
+}
+
+#[test]
+fn flat_colors_follow_color_blocks() {
+    let p = sample_pattern();
+    let opts = RenderOptions { realistic: false, background: None, padding_px: 0, ..Default::default() };
+    let img = render_rgba(&p, &opts).unwrap();
+    // The centre of the fill rectangle (blue) and a point of the satin arc (yellow).
+    let at = |x: f64, y: f64| {
+        let (px, py) = img.to_px(kasnak_core::Point::new(x, y));
+        img.pixel(px as u32, py as u32).unwrap()
+    };
+    // Midpoint of a stitch in the middle of the fill.
+    let fill: Vec<_> = p.commands.iter().take_while(|c| c.kind != CmdKind::Trim).skip(1).collect();
+    let (s0, s1) = (fill[fill.len() / 2], fill[fill.len() / 2 + 1]);
+    assert_eq!(at((s0.x + s1.x) / 2.0, (s0.y + s1.y) / 2.0), [0x00, 0x47, 0xab, 255]);
+    // Midpoint of a satin stitch (second color block).
+    let satin: Vec<_> = p
+        .commands
+        .iter()
+        .skip_while(|c| c.kind != CmdKind::ColorChange)
+        .skip(2)
+        .take_while(|c| c.kind == CmdKind::Stitch)
+        .collect();
+    let (s0, s1) = (satin[10], satin[11]);
+    assert_eq!(at((s0.x + s1.x) / 2.0, (s0.y + s1.y) / 2.0), [0xff, 0xcd, 0x00, 255]);
+    // Outside everything.
+    assert_eq!(at(25.0, -10.0)[3], 0);
+}
+
+#[test]
+fn deterministic_output() {
+    let p = sample_pattern();
+    for realistic in [false, true] {
+        let opts = RenderOptions { realistic, show_jumps: true, ..Default::default() };
+        assert_eq!(render_png(&p, &opts).unwrap(), render_png(&p, &opts).unwrap());
+    }
+}
+
+#[test]
+fn jumps_are_hidden_unless_requested() {
+    // Two stitches far apart connected by a jump.
+    let p = StitchPattern {
+        commands: vec![
+            cmd(0.0, 0.0, CmdKind::Stitch),
+            cmd(2.0, 0.0, CmdKind::Stitch),
+            cmd(50.0, 0.0, CmdKind::Jump),
+            cmd(50.0, 0.0, CmdKind::Stitch),
+            cmd(52.0, 0.0, CmdKind::Stitch),
+        ],
+        threads: vec![Thread::new(Rgb::new(0, 0, 0), "Black")],
+        name: String::new(),
+    };
+    let mk = |show_jumps| RenderOptions {
+        show_jumps,
+        realistic: false,
+        background: None,
+        width_px: 520,
+        height_px: 100,
+        padding_px: 0,
+    };
+    let hidden = render_rgba(&p, &mk(false)).unwrap();
+    let shown = render_rgba(&p, &mk(true)).unwrap();
+    let mid = |img: &kasnak_render::RgbaImage| {
+        let (x, y) = img.to_px(kasnak_core::Point::new(26.0, 0.0));
+        (x as i64 - 30..x as i64 + 30).filter(|&px| img.pixel(px as u32, y as u32).unwrap()[3] > 0).count()
+    };
+    assert_eq!(mid(&hidden), 0, "jump is not drawn");
+    let n = mid(&shown);
+    assert!(n > 10 && n < 60, "dashed: some pixels on, some off ({n})");
+}
+
+#[test]
+fn trims_and_color_changes_break_the_line() {
+    let p = StitchPattern {
+        commands: vec![
+            cmd(0.0, 0.0, CmdKind::Stitch),
+            cmd(10.0, 0.0, CmdKind::Stitch),
+            cmd(10.0, 0.0, CmdKind::Trim),
+            cmd(10.0, 20.0, CmdKind::Stitch),
+            cmd(20.0, 20.0, CmdKind::Stitch),
+            cmd(20.0, 20.0, CmdKind::ColorChange),
+            cmd(20.0, 0.0, CmdKind::Stitch),
+            cmd(30.0, 0.0, CmdKind::Stitch),
+        ],
+        threads: vec![Thread::new(Rgb::new(0, 0, 0), "a"), Thread::new(Rgb::new(255, 0, 0), "b")],
+        name: String::new(),
+    };
+    let opts = RenderOptions { realistic: false, background: None, padding_px: 10, ..Default::default() };
+    let img = render_rgba(&p, &opts).unwrap();
+    let at = |x: f64, y: f64| {
+        let (px, py) = img.to_px(kasnak_core::Point::new(x, y));
+        img.pixel(px as u32, py as u32).unwrap()
+    };
+    assert_eq!(at(10.0, 10.0)[3], 0, "no thread across the trim");
+    assert_eq!(at(20.0, 10.0)[3], 0, "no thread across the color change");
+    assert_eq!(at(5.0, 0.0), [0, 0, 0, 255]);
+    assert_eq!(at(25.0, 0.0), [255, 0, 0, 255]);
+}
+
+#[test]
+fn empty_and_degenerate_patterns_do_not_panic() {
+    let opts = RenderOptions::default();
+    let empty = StitchPattern::default();
+    let png = render_png(&empty, &opts).unwrap();
+    assert_eq!(png_info(&png).0, 800);
+    let img = render_rgba(&empty, &RenderOptions { background: None, ..opts.clone() }).unwrap();
+    assert!(img.data.iter().all(|&b| b == 0));
+
+    let cases = vec![
+        vec![cmd(1.0, 1.0, CmdKind::Stitch)],
+        vec![cmd(1.0, 1.0, CmdKind::Stitch), cmd(1.0, 1.0, CmdKind::Stitch)],
+        vec![cmd(0.0, 0.0, CmdKind::Stitch), cmd(0.0, 50.0, CmdKind::Stitch)],
+        vec![cmd(f64::NAN, 0.0, CmdKind::Stitch), cmd(f64::INFINITY, 1.0, CmdKind::Stitch)],
+        vec![
+            cmd(1e300, -1e300, CmdKind::Stitch),
+            cmd(0.0, 0.0, CmdKind::Stitch),
+            cmd(1.0, 0.0, CmdKind::Stitch),
+        ],
+        vec![cmd(0.0, 0.0, CmdKind::ColorChange); 20],
+        vec![cmd(0.0, 0.0, CmdKind::Jump), cmd(5.0, 5.0, CmdKind::Jump), cmd(0.0, 0.0, CmdKind::End)],
+    ];
+    for commands in cases {
+        let p = StitchPattern { commands, threads: vec![], name: String::new() };
+        for realistic in [false, true] {
+            for show_jumps in [false, true] {
+                let o = RenderOptions {
+                    realistic,
+                    show_jumps,
+                    width_px: 64,
+                    height_px: 48,
+                    ..Default::default()
+                };
+                let png = render_png(&p, &o).unwrap();
+                assert_eq!(png_info(&png).0, 64);
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_sizes_are_errors() {
+    let p = sample_pattern();
+    for (w, h) in [(0, 10), (10, 0), (20_000, 10), (10_000, 10_000)] {
+        let o = RenderOptions { width_px: w, height_px: h, ..Default::default() };
+        assert!(render_png(&p, &o).is_err(), "{w}x{h}");
+    }
+    // Padding larger than the image still renders.
+    let o = RenderOptions { width_px: 50, height_px: 50, padding_px: 100, ..Default::default() };
+    assert_eq!(png_info(&render_png(&p, &o).unwrap()).0, 50);
+}
+
+#[test]
+fn encode_png_validates_buffer() {
+    let img = kasnak_render::RgbaImage {
+        width: 2,
+        height: 2,
+        data: vec![0; 15],
+        px_per_mm: 1.0,
+        origin_px: (0.0, 0.0),
+    };
+    assert!(encode_png(&img).is_err());
+}
+
+#[test]
+fn large_pattern_renders_in_reasonable_time() {
+    // 300k stitches of fill (release builds must stay well under 1 s; debug builds are slower).
+    let mut c = Vec::with_capacity(300_000);
+    let mut row = 0;
+    while c.len() < 300_000 {
+        let y = row as f64 * 0.4;
+        for i in 0..100 {
+            let x = if row % 2 == 0 { i as f64 * 3.0 } else { 297.0 - i as f64 * 3.0 };
+            c.push(cmd(x, y, CmdKind::Stitch));
+        }
+        row += 1;
+    }
+    let p = StitchPattern {
+        commands: c,
+        threads: vec![Thread::new(Rgb::new(30, 120, 200), "x")],
+        name: String::new(),
+    };
+    let start = std::time::Instant::now();
+    let png = render_png(&p, &RenderOptions::default()).unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(png_info(&png).0, 800);
+    eprintln!("300k stitches realistic 800x800: {elapsed:?}");
+    assert!(elapsed.as_secs_f64() < 20.0, "{elapsed:?}");
+
+    // Large output (≈ 8 px/mm): far more pixels per stitch.
+    let opts = RenderOptions { width_px: 2400, height_px: 2400, ..Default::default() };
+    let start = std::time::Instant::now();
+    render_png(&p, &opts).unwrap();
+    eprintln!("300k stitches realistic 2400x2400: {:?}", start.elapsed());
+    let flat = RenderOptions { realistic: false, ..opts };
+    let start = std::time::Instant::now();
+    render_png(&p, &flat).unwrap();
+    eprintln!("300k stitches flat 2400x2400: {:?}", start.elapsed());
+}
+
+/// Horizontal tatami rows (stitch length 3.5 mm, spacing 0.4 mm, staggered).
+fn tatami(out: &mut Vec<StitchCmd>, x0: f64, y0: f64, w: f64, h: f64) {
+    let rows = (h / 0.4) as usize;
+    for r in 0..=rows {
+        let y = y0 + r as f64 * 0.4;
+        let mut xs = vec![x0];
+        let mut x = x0 + 0.875 * (r % 4) as f64 + 0.5;
+        while x < x0 + w {
+            xs.push(x);
+            x += 3.5;
+        }
+        xs.push(x0 + w);
+        if r % 2 == 1 {
+            xs.reverse();
+        }
+        out.extend(xs.into_iter().map(|x| cmd(x, y, CmdKind::Stitch)));
+    }
+}
+
+/// Satin column along a sine wave.
+fn satin_wave(out: &mut Vec<StitchCmd>, x0: f64, y0: f64, len: f64, width: f64) {
+    let n = (len / 0.2) as usize;
+    for i in 0..=n {
+        let t = i as f64 * 0.2;
+        let (cx, cy) = (x0 + t, y0 + 4.0 * (t / 8.0).sin());
+        let slope = 0.5 * (t / 8.0).cos();
+        let norm = (1.0 + slope * slope).sqrt();
+        let (nx, ny) = (-slope / norm, 1.0 / norm);
+        let side = if i % 2 == 0 { -0.5 } else { 0.5 };
+        out.push(cmd(cx + nx * width * side, cy + ny * width * side, CmdKind::Stitch));
+    }
+}
+
+#[test]
+fn visual_samples() {
+    let mut c = vec![cmd(0.0, 0.0, CmdKind::Jump)];
+    tatami(&mut c, 0.0, 0.0, 30.0, 20.0);
+    c.push(cmd(30.0, 20.0, CmdKind::Trim));
+    c.push(cmd(30.0, 20.0, CmdKind::ColorChange));
+    c.push(cmd(-5.0, 10.0, CmdKind::Jump));
+    satin_wave(&mut c, -5.0, 10.0, 40.0, 5.0);
+    c.push(cmd(0.0, 0.0, CmdKind::End));
+    let p = StitchPattern {
+        commands: c,
+        threads: vec![
+            Thread::new(Rgb::new(0x00, 0x84, 0x3d), "Green"),
+            Thread::new(Rgb::new(0xf5, 0xf5, 0xf0), "White"),
+        ],
+        name: String::new(),
+    };
+    let opts = RenderOptions {
+        width_px: 1200,
+        height_px: 900,
+        background: Some(Rgb::new(60, 60, 70)),
+        ..Default::default()
+    };
+    let png = render_png(&p, &opts).unwrap();
+    assert_eq!(png_info(&png).0, 1200);
+    maybe_write("visual_realistic.png", &png);
+    maybe_write(
+        "visual_flat.png",
+        &render_png(&p, &RenderOptions { realistic: false, ..opts.clone() }).unwrap(),
+    );
+    let small = RenderOptions { width_px: 128, height_px: 128, padding_px: 4, ..opts };
+    maybe_write("visual_thumb.png", &render_png(&p, &small).unwrap());
+}

@@ -1,5 +1,6 @@
 [package]
 name = "kasnak-svg"
+description = "Kasnak SVG import: SVG shapes to embroidery objects (fill, satin, run) and threads."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,5 +9,6 @@ authors.workspace = true
 
 [dependencies]
 kasnak-core.workspace = true
-kasnak-threads.workspace = true
 serde = { version = "1", features = ["derive"] }
+# No default features: no text/fonts (system fonts, memmap), no svgz, no writer.
+usvg = { version = "0.48", default-features = false }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak test sample (original work, GPL-3.0-or-later): mm size without a viewBox, so user
+     units are CSS pixels (96 dpi). The rectangle is 30 x 20 mm, the circle 10 mm across. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm">
+  <rect id="box" x="0" y="0" width="113.385826772" height="75.590551181" fill="#0047ab"/>
+  <circle id="dot" cx="150" cy="56.692913386" r="18.897637795" fill="#ffcd00"/>
+  <rect id="mm-units" x="2mm" y="25mm" width="40mm" height="2mm" fill="#c8102e"/>
+</svg>

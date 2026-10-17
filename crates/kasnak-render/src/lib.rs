@@ -4,19 +4,48 @@
 //! preview, `.kas` thumbnails, production sheets and AI vision prompts. Flat mode draws
 //! colored lines; realistic mode draws shaded thread.
 //!
+//! ## Design
+//! - **Fit:** the image is exactly `width_px × height_px`. The drawn geometry (stitches, plus
+//!   jumps when shown) is scaled uniformly to fit inside the area left by `padding_px` and
+//!   centred. [`RgbaImage::px_per_mm`] / [`RgbaImage::origin_px`] report the mapping.
+//! - **Stitches:** every stitch is an anti-aliased capsule (line with round caps) of thread
+//!   width ([`FLAT_THREAD_WIDTH_MM`] / [`REALISTIC_THREAD_WIDTH_MM`], at least 1 px), drawn in
+//!   command order so later stitches cover earlier ones. Colors follow
+//!   `StitchPattern::threads` per color block (falls back to a fixed palette when the pattern
+//!   has fewer threads than color blocks).
+//! - **Realistic mode:** per stitch a soft drop shadow (offset away from the light), then the
+//!   thread with cylinder shading: darker flanks, a diffuse gradient and a sheen highlight
+//!   from one fixed light at the top-left (see the `shade` module), plus a faint twist
+//!   texture when stitches are large enough on screen.
+//! - **Command semantics:** a stitch draws thread from the previous needle penetration. Jumps
+//!   move without thread (shown as thin dashed lines when `show_jumps`); trims, color changes
+//!   and the end break the thread, so the next stitch starts a new run. Stops do not break it.
+//!   Commands with non-finite or absurd coordinates (|v| > 10 m) are skipped.
+//! - **Output:** PNG via the `png` crate; RGB when the image is fully opaque, RGBA otherwise.
+//!   Rendering is deterministic for a given input.
+//!
+//! Limits: each side ≤ [`MAX_SIDE_PX`], total ≤ [`MAX_PIXELS`]; larger requests are errors.
+//!
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`RenderOptions`], [`render_png`]
 
-use kasnak_core::{Error, Result, Rgb, StitchPattern};
+#![warn(missing_docs)]
+
+mod canvas;
+mod shade;
+
+use canvas::Canvas;
+use kasnak_core::{CmdKind, Error, Point, Rect, Result, Rgb, StitchPattern};
 use serde::{Deserialize, Serialize};
+use shade::ThreadShade;
 
 /// Options for PNG rendering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RenderOptions {
-    /// Maximum image width in pixels (aspect ratio is kept).
+    /// Image width in pixels. The design is scaled to fit, keeping its aspect ratio.
     pub width_px: u32,
-    /// Maximum image height in pixels.
+    /// Image height in pixels.
     pub height_px: u32,
     /// Background color; `None` = transparent.
     pub background: Option<Rgb>,
@@ -41,8 +70,459 @@ impl Default for RenderOptions {
     }
 }
 
+/// Thread width in flat mode (mm).
+pub const FLAT_THREAD_WIDTH_MM: f64 = 0.35;
+/// Thread width in realistic mode (mm).
+pub const REALISTIC_THREAD_WIDTH_MM: f64 = 0.4;
+/// Maximum image side (pixels).
+pub const MAX_SIDE_PX: u32 = 16_384;
+/// Maximum number of pixels of one image.
+pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+
+/// Coordinates beyond this (mm) are treated as corrupt and skipped.
+const MAX_COORD_MM: f64 = 10_000.0;
+
+/// Colors used when a pattern has fewer threads than color blocks.
+const FALLBACK_COLORS: [Rgb; 8] = [
+    Rgb::new(0x1b, 0x1b, 0x1b),
+    Rgb::new(0xc8, 0x10, 0x2e),
+    Rgb::new(0x00, 0x47, 0xab),
+    Rgb::new(0x00, 0x84, 0x3d),
+    Rgb::new(0xff, 0x82, 0x00),
+    Rgb::new(0x6d, 0x20, 0x77),
+    Rgb::new(0xff, 0xcd, 0x00),
+    Rgb::new(0x8b, 0x5a, 0x2b),
+];
+
+/// A rendered image: straight (non-premultiplied) RGBA, 8 bits per channel, row-major.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RgbaImage {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// `width * height * 4` bytes.
+    pub data: Vec<u8>,
+    /// Scale used: pixels per millimetre.
+    pub px_per_mm: f64,
+    /// Pixel position of the design origin `(0, 0)`: `px = origin + mm * px_per_mm`.
+    pub origin_px: (f64, f64),
+}
+
+impl RgbaImage {
+    /// RGBA of the pixel at `(x, y)`, if inside the image.
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let i = (y as usize * self.width as usize + x as usize) * 4;
+        self.data.get(i..i + 4).map(|p| [p[0], p[1], p[2], p[3]])
+    }
+
+    /// Map a design point (mm) to pixel coordinates.
+    pub fn to_px(&self, p: Point) -> (f64, f64) {
+        (self.origin_px.0 + p.x * self.px_per_mm, self.origin_px.1 + p.y * self.px_per_mm)
+    }
+}
+
 /// Render a pattern to PNG bytes.
 pub fn render_png(pattern: &StitchPattern, options: &RenderOptions) -> Result<Vec<u8>> {
-    let _ = (pattern, options);
-    Err(Error::NotImplemented("kasnak-render::render_png"))
+    encode_png(&render_rgba(pattern, options)?)
+}
+
+/// Render a pattern to an RGBA image (e.g. for production sheets or further compositing).
+pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<RgbaImage> {
+    let (w, h) = (options.width_px, options.height_px);
+    if w == 0 || h == 0 {
+        return Err(Error::Invalid(format!("render size must not be zero ({w}×{h})")));
+    }
+    if w > MAX_SIDE_PX || h > MAX_SIDE_PX || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(Error::Invalid(format!(
+            "render size {w}×{h} is too large (max {MAX_SIDE_PX} px per side, {} Mpx)",
+            MAX_PIXELS / (1024 * 1024)
+        )));
+    }
+
+    let thread_mm = if options.realistic { REALISTIC_THREAD_WIDTH_MM } else { FLAT_THREAD_WIDTH_MM };
+    let bounds = drawn_bounds(pattern, options.show_jumps);
+    let (scale, origin) = fit(bounds, thread_mm, w, h, options.padding_px);
+
+    let bg = match options.background {
+        Some(c) => [c.r, c.g, c.b, 255],
+        None => [0, 0, 0, 0],
+    };
+    let mut canvas = Canvas::new(w as usize, h as usize, bg);
+    let mut painter = Painter::new(&mut canvas, scale, origin, thread_mm, options.realistic);
+    walk(pattern, |event| match event {
+        Event::Stitch { from, to, thread } => painter.stitch(from, to, thread_color(pattern, thread)),
+        Event::Jump { from, to, thread } => {
+            if options.show_jumps {
+                painter.jump(from, to, thread_color(pattern, thread));
+            }
+        }
+        Event::Break => painter.reset_dash(),
+    });
+
+    Ok(RgbaImage {
+        width: w,
+        height: h,
+        data: canvas.into_straight_rgba(),
+        px_per_mm: scale,
+        origin_px: origin,
+    })
+}
+
+/// Encode an [`RgbaImage`] as PNG (RGB if every pixel is opaque, RGBA otherwise).
+pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
+    let expected = image.width as usize * image.height as usize * 4;
+    if image.width == 0 || image.height == 0 || image.data.len() != expected {
+        return Err(Error::Invalid("image buffer does not match its size".into()));
+    }
+    let pixels = image.data.as_chunks::<4>().0;
+    let opaque = pixels.iter().all(|p| p[3] == 255);
+    let rgb: Vec<u8>;
+    let (color, data) = if opaque {
+        rgb = pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+        (png::ColorType::Rgb, &rgb[..])
+    } else {
+        (png::ColorType::Rgba, &image.data[..])
+    };
+    let err = |e: png::EncodingError| Error::Other(format!("PNG encoding failed: {e}"));
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, image.width, image.height);
+        enc.set_color(color);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        let mut writer = enc.write_header().map_err(err)?;
+        writer.write_image_data(data).map_err(err)?;
+        writer.finish().map_err(err)?;
+    }
+    Ok(out)
+}
+
+fn thread_color(pattern: &StitchPattern, block: usize) -> Rgb {
+    pattern.threads.get(block).map(|t| t.color).unwrap_or(FALLBACK_COLORS[block % FALLBACK_COLORS.len()])
+}
+
+/// Scale (px/mm) and pixel position of the design origin that fit `bounds` into the image.
+fn fit(bounds: Rect, thread_mm: f64, w: u32, h: u32, padding: u32) -> (f64, (f64, f64)) {
+    let (w, h) = (f64::from(w), f64::from(h));
+    let pad = f64::from(padding);
+    let avail_w = (w - 2.0 * pad).max(1.0);
+    let avail_h = (h - 2.0 * pad).max(1.0);
+    if bounds.is_empty() {
+        return (1.0, (w / 2.0, h / 2.0));
+    }
+    // Include the thread itself so edge stitches are not clipped.
+    let bw = bounds.width() + thread_mm;
+    let bh = bounds.height() + thread_mm;
+    let scale = (avail_w / bw).min(avail_h / bh);
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let c = bounds.center();
+    (scale, (w / 2.0 - c.x * scale, h / 2.0 - c.y * scale))
+}
+
+fn valid(x: f64, y: f64) -> bool {
+    x.is_finite() && y.is_finite() && x.abs() <= MAX_COORD_MM && y.abs() <= MAX_COORD_MM
+}
+
+/// Bounds of everything that will be drawn.
+fn drawn_bounds(pattern: &StitchPattern, with_jumps: bool) -> Rect {
+    let mut r = Rect::EMPTY;
+    walk(pattern, |e| match e {
+        Event::Stitch { from, to, .. } => {
+            r.include(from);
+            r.include(to);
+        }
+        Event::Jump { from, to, .. } if with_jumps => {
+            r.include(from);
+            r.include(to);
+        }
+        _ => {}
+    });
+    // Lone penetrations (a single stitch) still deserve a frame.
+    if r.is_empty() {
+        for c in &pattern.commands {
+            if c.kind == CmdKind::Stitch && valid(c.x, c.y) {
+                r.include(c.pos());
+            }
+        }
+    }
+    r
+}
+
+/// Geometry produced by walking the command stream.
+enum Event {
+    /// Thread from `from` to `to` (two consecutive needle penetrations).
+    Stitch { from: Point, to: Point, thread: usize },
+    /// Frame movement without stitching.
+    Jump { from: Point, to: Point, thread: usize },
+    /// The thread was cut or changed (trim, color change, end, invalid command).
+    Break,
+}
+
+/// Walk the commands and report stitches and jumps (see the crate docs for the semantics).
+fn walk(pattern: &StitchPattern, mut f: impl FnMut(Event)) {
+    let mut thread = 0usize;
+    // Last needle penetration with the thread still attached.
+    let mut pen: Option<Point> = None;
+    // Current frame position.
+    let mut pos: Option<Point> = None;
+    let mut jumped = false;
+    for c in &pattern.commands {
+        match c.kind {
+            CmdKind::Stitch | CmdKind::Jump if !valid(c.x, c.y) => {
+                pen = None;
+                pos = None;
+                f(Event::Break);
+            }
+            CmdKind::Stitch => {
+                let p = c.pos();
+                if jumped {
+                    if let Some(from) = pos.filter(|q| *q != p) {
+                        f(Event::Jump { from, to: p, thread });
+                    }
+                    jumped = false;
+                } else if let Some(from) = pen {
+                    f(Event::Stitch { from, to: p, thread });
+                }
+                pen = Some(p);
+                pos = Some(p);
+            }
+            CmdKind::Jump => {
+                let p = c.pos();
+                if let Some(from) = pos.filter(|q| *q != p) {
+                    f(Event::Jump { from, to: p, thread });
+                }
+                jumped = true;
+                pos = Some(p);
+            }
+            CmdKind::Trim => {
+                pen = None;
+                f(Event::Break);
+            }
+            CmdKind::ColorChange => {
+                pen = None;
+                thread += 1;
+                f(Event::Break);
+            }
+            CmdKind::Stop => {}
+            CmdKind::End => {
+                f(Event::Break);
+                break;
+            }
+        }
+    }
+}
+
+/// Draws stitches and jumps onto a canvas.
+struct Painter<'a> {
+    canvas: &'a mut Canvas,
+    scale: f64,
+    origin: (f64, f64),
+    realistic: bool,
+    /// Thread radius in pixels.
+    radius: f32,
+    /// Cached shading tables per thread color.
+    shades: Vec<(Rgb, ThreadShade)>,
+    /// Dash state for jump lines: distance into the current dash period.
+    dash_phase: f32,
+    /// Stitches shorter than this (pixels) are not drawn (needle in the same hole).
+    min_len: f32,
+}
+
+impl<'a> Painter<'a> {
+    fn new(canvas: &'a mut Canvas, scale: f64, origin: (f64, f64), thread_mm: f64, realistic: bool) -> Self {
+        let radius = ((thread_mm * scale).max(1.0) * 0.5) as f32;
+        Painter {
+            canvas,
+            scale,
+            origin,
+            realistic,
+            radius,
+            shades: Vec::new(),
+            dash_phase: 0.0,
+            min_len: (0.01 * scale) as f32,
+        }
+    }
+
+    fn px(&self, p: Point) -> [f32; 2] {
+        [(self.origin.0 + p.x * self.scale) as f32, (self.origin.1 + p.y * self.scale) as f32]
+    }
+
+    fn shade(&mut self, color: Rgb) -> usize {
+        // Consecutive stitches almost always share the color: check the last one first.
+        if self.shades.last().is_some_and(|(c, _)| *c == color) {
+            return self.shades.len() - 1;
+        }
+        if let Some(i) = self.shades.iter().position(|(c, _)| *c == color) {
+            let entry = self.shades.remove(i);
+            self.shades.push(entry);
+            return self.shades.len() - 1;
+        }
+        self.shades.push((color, ThreadShade::new(color)));
+        self.shades.len() - 1
+    }
+
+    fn stitch(&mut self, from: Point, to: Point, color: Rgb) {
+        let (a, b) = (self.px(from), self.px(to));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < self.min_len {
+            return;
+        }
+        let r = self.radius;
+        if !self.realistic {
+            let rgb = [color.r, color.g, color.b].map(|c| c as f32 / 255.0);
+            self.canvas.capsule(a, b, r, 1.0, |_, _| (rgb, 1.0));
+            return;
+        }
+        let (ux, uy) = if len > 1e-6 { (dx / len, dy / len) } else { (1.0, 0.0) };
+        let scale = self.scale as f32;
+
+        // Soft drop shadow, offset away from the light (towards the bottom-right).
+        let off = [(0.07 * scale).max(0.35), (0.1 * scale).max(0.5)];
+        let soft = (0.12 * scale).max(1.0);
+        self.canvas.capsule(
+            [a[0] + off[0], a[1] + off[1]],
+            [b[0] + off[0], b[1] + off[1]],
+            r,
+            soft,
+            |_, _| ([0.0; 3], 0.28),
+        );
+
+        // Thread body with cylinder shading and a faint twist texture.
+        let si = self.shade(color);
+        let row = self.shades[si].1.row(ux, uy);
+        let twist_period = 0.45 * scale;
+        let twist = twist_period >= 3.0;
+        let inv_period = 1.0 / twist_period;
+        let canvas = &mut *self.canvas;
+        canvas.capsule(a, b, r, 1.0, |u, s| {
+            let mut c = shade::sample(row, u);
+            if twist {
+                // Triangle wave along a diagonal: fibres twisted around the thread axis.
+                let t = (s + u * r * 1.2) * inv_period;
+                let tri = (t - t.floor() - 0.5).abs() * 2.0; // 0..1
+                let k = 0.93 + 0.07 * tri;
+                c = c.map(|v| v * k);
+            }
+            (c, 1.0)
+        });
+    }
+
+    fn jump(&mut self, from: Point, to: Point, color: Rgb) {
+        let (a, b) = (self.px(from), self.px(to));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-3 {
+            return;
+        }
+        let scale = self.scale as f32;
+        let r = (0.12 * scale).max(1.0) * 0.5;
+        let on = (1.0 * scale).max(4.0);
+        let off = on * 0.75;
+        let period = on + off;
+        let rgb = [color.r, color.g, color.b].map(|c| c as f32 / 255.0 * 0.7);
+        let (ux, uy) = (dx / len, dy / len);
+        // Dashes are the intervals [k·period − phase, k·period − phase + on] along the segment;
+        // the phase carries over to the next jump segment so dashes stay regular.
+        let phase = self.dash_phase;
+        let max_dashes = 100_000.0f32;
+        let first = (phase / period).floor();
+        let last = ((phase + len) / period).ceil().min(first + max_dashes);
+        let mut k = first;
+        while k <= last {
+            let start = (k * period - phase).max(0.0);
+            let end = (k * period - phase + on).min(len);
+            if end > start {
+                let p0 = [a[0] + ux * start, a[1] + uy * start];
+                let p1 = [a[0] + ux * end, a[1] + uy * end];
+                self.canvas.capsule(p0, p1, r, 1.0, |_, _| (rgb, 0.85));
+            }
+            k += 1.0;
+        }
+        self.dash_phase = (phase + len).rem_euclid(period);
+    }
+
+    fn reset_dash(&mut self) {
+        self.dash_phase = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kasnak_core::{StitchCmd, Thread};
+
+    fn collect(p: &StitchPattern) -> Vec<String> {
+        let mut out = Vec::new();
+        walk(p, |e| {
+            out.push(match e {
+                Event::Stitch { from, to, thread } => {
+                    format!("S{thread} {},{} {},{}", from.x, from.y, to.x, to.y)
+                }
+                Event::Jump { from, to, thread } => {
+                    format!("J{thread} {},{} {},{}", from.x, from.y, to.x, to.y)
+                }
+                Event::Break => "B".into(),
+            })
+        });
+        out
+    }
+
+    #[test]
+    fn walk_semantics() {
+        let p = StitchPattern {
+            commands: vec![
+                StitchCmd::new(0.0, 0.0, CmdKind::Jump),
+                StitchCmd::new(0.0, 0.0, CmdKind::Stitch),
+                StitchCmd::new(1.0, 0.0, CmdKind::Stitch),
+                StitchCmd::new(1.0, 0.0, CmdKind::Trim),
+                StitchCmd::new(5.0, 0.0, CmdKind::Jump),
+                StitchCmd::new(5.0, 1.0, CmdKind::Stitch),
+                StitchCmd::new(6.0, 1.0, CmdKind::Stitch),
+                StitchCmd::new(6.0, 1.0, CmdKind::ColorChange),
+                StitchCmd::new(7.0, 1.0, CmdKind::Stitch),
+                StitchCmd::new(f64::NAN, 1.0, CmdKind::Stitch),
+                StitchCmd::new(8.0, 1.0, CmdKind::Stitch),
+                StitchCmd::new(8.0, 1.0, CmdKind::Stop),
+                StitchCmd::new(9.0, 1.0, CmdKind::Stitch),
+                StitchCmd::new(9.0, 1.0, CmdKind::End),
+                StitchCmd::new(10.0, 1.0, CmdKind::Stitch),
+            ],
+            threads: vec![Thread::default(), Thread::default()],
+            name: String::new(),
+        };
+        assert_eq!(
+            collect(&p),
+            vec![
+                "S0 0,0 1,0", // the jump at the very start has no origin; first stitch is a penetration
+                "B",
+                "J0 1,0 5,0",
+                "J0 5,0 5,1", // first stitch after a jump: frame move, no thread
+                "S0 5,1 6,1",
+                "B",
+                "B", // NaN breaks
+                "S1 8,1 9,1",
+                "B",
+            ]
+        );
+    }
+
+    #[test]
+    fn fit_keeps_aspect_and_centres() {
+        let b = Rect::from_xywh(-10.0, -5.0, 20.0, 10.0);
+        let (s, o) = fit(b, 0.0, 200, 200, 0);
+        assert!((s - 10.0).abs() < 1e-9);
+        assert_eq!(o, (100.0, 100.0));
+        let (s, _) = fit(b, 0.0, 200, 200, 50);
+        assert!((s - 5.0).abs() < 1e-9);
+        // Degenerate: a single point.
+        let (s, _) = fit(Rect::from_xywh(3.0, 3.0, 0.0, 0.0), 0.4, 100, 100, 10);
+        assert!(s.is_finite() && s > 0.0);
+        let (s, o) = fit(Rect::EMPTY, 0.4, 100, 50, 10);
+        assert_eq!((s, o), (1.0, (50.0, 25.0)));
+    }
 }

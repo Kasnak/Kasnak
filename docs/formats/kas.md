@@ -79,6 +79,10 @@ variants) has a default, so old or hand-written files may omit them.
 }
 ```
 
+Numbers are always finite: JSON has no NaN/infinity (serde writes them as `null`, which
+cannot be read back), so `save_kas` refuses a design containing them instead of writing a
+file that would not open.
+
 The full structure (every shape, stitch type, parameter and default) is in
 [`kas.schema.json`](kas.schema.json) (JSON Schema 2020-12; `$defs/Manifest` describes the
 manifest). The schema allows unknown members. A test in `crates/kasnak-file/tests/schema.rs`
