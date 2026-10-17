@@ -78,9 +78,14 @@ pub struct SatinParams {
     pub short_stitches: bool,
     /// Columns wider than this (mm) are sewn as split satin.
     pub split_width: f64,
-    /// Column width (mm) when the shape is an **open** path: the path is the column's centre
-    /// line ("satin line"). Ignored for `Shape::Column` and closed paths.
+    /// Column width (mm) when the path is used as the column's centre line ("satin line"):
+    /// always for **open** paths, and for closed paths when `centre_line` is true.
+    /// Ignored for `Shape::Column`.
     pub width: f64,
+    /// Treat a **closed** path as a centre line too (a satin border loop of `width`), instead
+    /// of filling the closed shape with automatic satin columns. Open paths are always
+    /// centre lines. Default `false`.
+    pub centre_line: bool,
 }
 
 impl Default for SatinParams {
@@ -92,6 +97,7 @@ impl Default for SatinParams {
             short_stitches: true,
             split_width: 7.0,
             width: 3.0,
+            centre_line: false,
         }
     }
 }

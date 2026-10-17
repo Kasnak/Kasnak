@@ -1,0 +1,368 @@
+// Action registry: one place for every user command. Menus, the command palette and keyboard
+// shortcuts all read from here, so labels, shortcuts and enabled-state stay consistent.
+
+import type { LucideIcon } from 'lucide-react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Download,
+  FilePlus,
+  FolderOpen,
+  Grid3x3,
+  Hand,
+  ImagePlus,
+  Import,
+  Keyboard,
+  ListOrdered,
+  Maximize,
+  MousePointer2,
+  PenTool,
+  Pencil,
+  Play,
+  Redo2,
+  Ruler,
+  Save,
+  Scissors,
+  Settings,
+  Sparkles,
+  Spline,
+  Square,
+  Circle,
+  Hexagon,
+  Star,
+  Trash2,
+  Type,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+  Image,
+  Waypoints,
+  Command as CommandIcon,
+  AlignHorizontalDistributeCenter,
+  AlignVerticalDistributeCenter,
+  Slash,
+  Route,
+} from 'lucide-react';
+import type { Controller } from '../store/controller';
+import type { AppState, ToolId } from '../store/store';
+import { alignSelection, distributeSelection } from './arrange';
+
+export type ActionGroup = 'file' | 'edit' | 'arrange' | 'view' | 'tools' | 'help';
+
+export interface Action {
+  id: string;
+  group: ActionGroup;
+  /** i18n key */
+  label: string;
+  icon?: LucideIcon;
+  /** Key combos: 'mod+z', 'mod+shift+z', 'delete', 'v', '+'. First one is shown. */
+  keys?: string[];
+  run: () => void;
+  enabled?: (s: AppState) => boolean;
+  /** false = hidden in this edition. */
+  available?: boolean;
+  /** Dynamic label (e.g. "Undo Move"); returns translated text. */
+  dynamicLabel?: (s: AppState) => string;
+}
+
+const hasSel = (s: AppState) => s.selection.length > 0;
+const hasObjects = (s: AppState) => (s.design?.objects.length ?? 0) > 0;
+
+export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
+  select: MousePointer2,
+  hand: Hand,
+  rect: Square,
+  ellipse: Circle,
+  polygon: Hexagon,
+  star: Star,
+  line: Slash,
+  pen: PenTool,
+  freehand: Pencil,
+  satin: Route,
+  text: Type,
+  nodes: Waypoints,
+  measure: Ruler,
+};
+
+export function createActions(c: Controller): Action[] {
+  const f = c.engine.features;
+  const t = c.t;
+  const tool = (id: ToolId, key?: string): Action => ({
+    id: `tool.${id}`,
+    group: 'tools',
+    label: `tools.${id}`,
+    icon: TOOL_ICONS[id],
+    keys: key ? [key] : undefined,
+    run: () => c.setTool(id),
+  });
+  const list: Action[] = [
+    // file
+    { id: 'file.new', group: 'file', label: 'menu.new', icon: FilePlus, keys: ['mod+n'], run: () => void c.newDocument() },
+    { id: 'file.open', group: 'file', label: 'menu.open', icon: FolderOpen, keys: ['mod+o'], run: () => void c.open() },
+    { id: 'file.import', group: 'file', label: 'menu.import', icon: Import, keys: ['mod+i'], run: () => void c.importFile() },
+    {
+      id: 'file.importImage',
+      group: 'file',
+      label: 'menu.importImage',
+      icon: ImagePlus,
+      available: f.autoDigitize,
+      run: () => c.openDialog({ kind: 'autoDigitize' }),
+    },
+    { id: 'file.save', group: 'file', label: 'menu.save', icon: Save, keys: ['mod+s'], run: () => void c.save() },
+    { id: 'file.saveAs', group: 'file', label: 'menu.saveAs', keys: ['mod+shift+s'], run: () => void c.saveAs() },
+    {
+      id: 'file.export',
+      group: 'file',
+      label: 'menu.export',
+      icon: Download,
+      keys: ['mod+e'],
+      enabled: hasObjects,
+      run: () => c.openDialog({ kind: 'export' }),
+    },
+    {
+      id: 'file.exportPng',
+      group: 'file',
+      label: 'menu.exportPng',
+      icon: Image,
+      keys: ['mod+shift+e'],
+      enabled: hasObjects,
+      run: () => c.openDialog({ kind: 'exportPng' }),
+    },
+    // edit
+    {
+      id: 'edit.undo',
+      group: 'edit',
+      label: 'menu.undo',
+      icon: Undo2,
+      keys: ['mod+z'],
+      enabled: (s) => s.doc.canUndo,
+      dynamicLabel: (s) => (s.doc.undoLabel ? t('menu.undoX', { label: s.doc.undoLabel }) : t('menu.undo')),
+      run: () => void c.undo(),
+    },
+    {
+      id: 'edit.redo',
+      group: 'edit',
+      label: 'menu.redo',
+      icon: Redo2,
+      keys: ['mod+y', 'mod+shift+z'],
+      enabled: (s) => s.doc.canRedo,
+      dynamicLabel: (s) => (s.doc.redoLabel ? t('menu.redoX', { label: s.doc.redoLabel }) : t('menu.redo')),
+      run: () => void c.redo(),
+    },
+    { id: 'edit.cut', group: 'edit', label: 'menu.cut', icon: Scissors, keys: ['mod+x'], enabled: hasSel, run: () => c.cutSelection() },
+    { id: 'edit.copy', group: 'edit', label: 'menu.copy', icon: Copy, keys: ['mod+c'], enabled: hasSel, run: () => c.copySelection() },
+    {
+      id: 'edit.paste',
+      group: 'edit',
+      label: 'menu.paste',
+      icon: ClipboardPaste,
+      keys: ['mod+v'],
+      enabled: (s) => s.clipboard.length > 0,
+      run: () => void c.paste(),
+    },
+    {
+      id: 'edit.duplicate',
+      group: 'edit',
+      label: 'menu.duplicate',
+      icon: CopyPlus,
+      keys: ['mod+d'],
+      enabled: hasSel,
+      run: () => void c.duplicateSelection(),
+    },
+    {
+      id: 'edit.delete',
+      group: 'edit',
+      label: 'menu.delete',
+      icon: Trash2,
+      keys: ['delete', 'backspace'],
+      enabled: hasSel,
+      run: () => void c.deleteSelection(),
+    },
+    { id: 'edit.selectAll', group: 'edit', label: 'menu.selectAll', keys: ['mod+a'], enabled: hasObjects, run: () => c.selectAll() },
+    { id: 'edit.deselect', group: 'edit', label: 'menu.deselect', enabled: hasSel, run: () => c.select([]) },
+    {
+      id: 'edit.autoSequence',
+      group: 'edit',
+      label: 'sequence.auto',
+      icon: ListOrdered,
+      enabled: (s) => (s.design?.objects.length ?? 0) > 1,
+      run: () => void c.autoSequence(),
+    },
+    // arrange
+    { id: 'arrange.left', group: 'arrange', label: 'arrange.left', icon: AlignStartVertical, enabled: hasSel, run: () => alignSelection(c, 'left') },
+    {
+      id: 'arrange.hcenter',
+      group: 'arrange',
+      label: 'arrange.hcenter',
+      icon: AlignCenterVertical,
+      enabled: hasSel,
+      run: () => alignSelection(c, 'hcenter'),
+    },
+    { id: 'arrange.right', group: 'arrange', label: 'arrange.right', icon: AlignEndVertical, enabled: hasSel, run: () => alignSelection(c, 'right') },
+    { id: 'arrange.top', group: 'arrange', label: 'arrange.top', icon: AlignStartHorizontal, enabled: hasSel, run: () => alignSelection(c, 'top') },
+    {
+      id: 'arrange.vcenter',
+      group: 'arrange',
+      label: 'arrange.vcenter',
+      icon: AlignCenterHorizontal,
+      enabled: hasSel,
+      run: () => alignSelection(c, 'vcenter'),
+    },
+    {
+      id: 'arrange.bottom',
+      group: 'arrange',
+      label: 'arrange.bottom',
+      icon: AlignEndHorizontal,
+      enabled: hasSel,
+      run: () => alignSelection(c, 'bottom'),
+    },
+    {
+      id: 'arrange.distributeH',
+      group: 'arrange',
+      label: 'arrange.distributeH',
+      icon: AlignHorizontalDistributeCenter,
+      enabled: (s) => s.selection.length > 2,
+      run: () => distributeSelection(c, 'x'),
+    },
+    {
+      id: 'arrange.distributeV',
+      group: 'arrange',
+      label: 'arrange.distributeV',
+      icon: AlignVerticalDistributeCenter,
+      enabled: (s) => s.selection.length > 2,
+      run: () => distributeSelection(c, 'y'),
+    },
+    // view
+    { id: 'view.zoomIn', group: 'view', label: 'view.zoomIn', icon: ZoomIn, keys: ['+', '=', 'mod+='], run: () => c.zoomBy(1.25) },
+    { id: 'view.zoomOut', group: 'view', label: 'view.zoomOut', icon: ZoomOut, keys: ['-', 'mod+-'], run: () => c.zoomBy(0.8) },
+    { id: 'view.fit', group: 'view', label: 'view.fit', icon: Maximize, keys: ['0', 'shift+1'], run: () => c.zoomToFit() },
+    { id: 'view.zoom100', group: 'view', label: 'view.zoom100', keys: ['1'], run: () => c.zoom100() },
+    { id: 'view.zoomSelection', group: 'view', label: 'view.zoomSelection', keys: ['shift+2'], enabled: hasSel, run: () => c.zoomToSelection() },
+    {
+      id: 'view.simulator',
+      group: 'view',
+      label: 'view.simulator',
+      icon: Play,
+      keys: ['mod+shift+r'],
+      enabled: hasObjects,
+      run: () => {
+        const s = c.store.getState();
+        c.store.setState({ simulator: { ...s.simulator, open: !s.simulator.open, playing: false, progress: s.simulator.open ? s.simulator.progress : 0 } });
+      },
+    },
+    { id: 'view.grid', group: 'view', label: 'view.grid', icon: Grid3x3, keys: ["mod+'"], run: () => c.setPref('showGrid', !c.store.getState().showGrid) },
+    { id: 'view.rulers', group: 'view', label: 'view.rulers', icon: Ruler, keys: ['mod+shift+u'], run: () => c.setPref('showRulers', !c.store.getState().showRulers) },
+    { id: 'view.jumps', group: 'view', label: 'view.jumps', icon: Spline, keys: ['mod+shift+j'], run: () => c.setPref('showJumps', !c.store.getState().showJumps) },
+    {
+      id: 'view.realistic',
+      group: 'view',
+      label: 'view.realistic',
+      available: f.realisticRender,
+      keys: ['mod+shift+t'],
+      run: () => c.setRenderMode(c.store.getState().renderMode === 'flat' ? 'realistic' : 'flat'),
+    },
+    { id: 'view.sequence', group: 'view', label: 'view.sequence', icon: ListOrdered, run: () => c.setPref('sequenceOpen', !c.store.getState().sequenceOpen) },
+    {
+      id: 'view.ai',
+      group: 'view',
+      label: 'ai.title',
+      icon: Sparkles,
+      available: !!c.engine.ai,
+      keys: ['mod+shift+a'],
+      run: () => c.store.setState({ aiOpen: !c.store.getState().aiOpen }),
+    },
+    // tools
+    tool('select', 'v'),
+    tool('hand', 'h'),
+    tool('rect', 'r'),
+    tool('ellipse', 'e'),
+    tool('polygon'),
+    tool('star'),
+    tool('line', 'l'),
+    tool('pen', 'p'),
+    tool('freehand', 'f'),
+    tool('satin', 's'),
+    tool('text', 't'),
+    tool('nodes', 'n'),
+    tool('measure', 'm'),
+    // help
+    { id: 'help.palette', group: 'help', label: 'help.commandPalette', icon: CommandIcon, keys: ['mod+k'], run: () => c.openDialog({ kind: 'commandPalette' }) },
+    { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },
+    { id: 'help.settings', group: 'help', label: 'menu.settings', icon: Settings, keys: ['mod+,'], run: () => c.openDialog({ kind: 'settings' }) },
+    { id: 'help.welcome', group: 'help', label: 'help.welcome', run: () => c.openDialog({ kind: 'welcome' }) },
+    {
+      id: 'help.website',
+      group: 'help',
+      label: 'help.website',
+      run: () => void c.engine.host.openUrl('https://kasnak.org').catch(() => undefined),
+    },
+  ];
+  return list.filter((a) => a.available !== false);
+}
+
+// ----- keyboard matching -----------------------------------------------------------------------
+
+export function isMac(): boolean {
+  try {
+    return /mac|iphone|ipad/i.test(globalThis.navigator?.platform ?? '');
+  } catch {
+    return false;
+  }
+}
+
+/** Normalised combo of a keyboard event: 'mod+shift+z', 'delete', '+', 'v'. */
+export function eventCombo(e: KeyboardEvent): string {
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('mod');
+  if (e.altKey) parts.push('alt');
+  let key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
+  // Shift is implied by symbols like '+', '?' – keep it only for letters/digits/named keys.
+  const symbol = e.key.length === 1 && !/[a-z0-9]/i.test(e.key);
+  if (e.shiftKey && !symbol) parts.push('shift');
+  if (key === ' ') key = 'space';
+  if (key === 'del') key = 'delete';
+  // Shift+digit on some layouts produces symbols; use the code to recover the digit.
+  if (e.shiftKey && /^Digit\d$/.test(e.code) && !/[0-9]/.test(key)) key = e.code.slice(5);
+  parts.push(key);
+  return parts.join('+');
+}
+
+/** Human-readable shortcut for display ("Ctrl+Shift+S", "⌘⇧S"). */
+export function formatCombo(combo: string): string {
+  const mac = isMac();
+  if (combo === '+') return '+';
+  return combo
+    .split('+')
+    .filter(Boolean)
+    .map((p) => {
+      switch (p) {
+        case 'mod':
+          return mac ? '⌘' : 'Ctrl';
+        case 'shift':
+          return mac ? '⇧' : 'Shift';
+        case 'alt':
+          return mac ? '⌥' : 'Alt';
+        case 'delete':
+          return 'Del';
+        case 'backspace':
+          return '⌫';
+        case 'escape':
+          return 'Esc';
+        default:
+          return p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1);
+      }
+    })
+    .join(mac ? '' : '+')
+    .replace(/\+\+$/, '++');
+}
+
+export function findAction(actions: Action[], combo: string): Action | undefined {
+  return actions.find((a) => a.keys?.includes(combo));
+}

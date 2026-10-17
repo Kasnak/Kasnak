@@ -1,0 +1,150 @@
+// First launch: language, machine ("I don't know" → generic) and three starter templates.
+
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, ArrowRight, CircleHelp, FilePlus } from 'lucide-react';
+import type { KObject, Thread } from '@kasnak/engine-api';
+import { useApp, useController } from '../../app/context';
+import { LANGUAGES } from '../../i18n';
+import { Modal } from '../common/Modal';
+import { Segmented } from '../common/controls';
+import { buildTemplates, type Template } from '../../app/templates';
+import { pathToSvg } from '../../lib/bezier';
+import { machineLabel } from '../../app/labels';
+import type { Language } from '../../store/store';
+
+function TemplatePreview({ tpl }: { tpl: Template }) {
+  return (
+    <svg viewBox="-50 -50 100 100" className="k-template-svg" aria-hidden="true">
+      {tpl.objects.map((o) => {
+        const color = tpl.palette[o.thread]?.color ?? '#888';
+        if (o.shape.type === 'path') {
+          const d = pathToSvg(o.shape.path);
+          const closed = o.shape.path.subpaths.every((s) => s.closed);
+          if (o.stitch.type === 'fill' || (o.stitch.type === 'satin' && closed)) return <path key={o.id} d={d} fill={color} fillRule="evenodd" />;
+          const w = o.stitch.type === 'satin' ? o.stitch.width : 0.8;
+          return <path key={o.id} d={d} fill="none" stroke={color} strokeWidth={w} strokeLinejoin="round" />;
+        }
+        if (o.shape.type === 'text') {
+          return (
+            <g key={o.id}>
+              <defs>
+                <path id={`arc-${o.id}`} d="M -42 6 A 45 45 0 0 1 42 6" />
+              </defs>
+              <text fontSize={14} fontWeight={700} fill={color} textAnchor="middle" fontFamily="system-ui, sans-serif">
+                <textPath href={`#arc-${o.id}`} startOffset="50%">
+                  {o.shape.text}
+                </textPath>
+              </text>
+            </g>
+          );
+        }
+        return null;
+      })}
+    </svg>
+  );
+}
+
+export function WelcomeDialog() {
+  const { t } = useTranslation();
+  const c = useController();
+  const language = useApp((s) => s.language);
+  const machines = useApp((s) => s.machines);
+  const current = useApp((s) => s.design?.settings.machine ?? null);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [machine, setMachine] = useState<string | null>(current);
+  const [unknown, setUnknown] = useState(false);
+  const templates = useMemo(() => buildTemplates(t), [t, language]);
+  const empty = useApp((s) => (s.design?.objects.length ?? 0) === 0);
+
+  const machineId = unknown ? (machines[0]?.id ?? null) : machine;
+  const finish = (tpl: { objects: KObject[]; palette: Thread[] } | null) => void c.finishWelcome(machineId, tpl?.objects ?? null, tpl?.palette ?? null);
+
+  return (
+    <Modal
+      open
+      onClose={() => finish(null)}
+      title={step === 1 ? t('welcome.title') : t('welcome.startTitle')}
+      description={step === 1 ? t('welcome.subtitle') : t('welcome.startSubtitle')}
+      size="lg"
+      className="k-welcome"
+      footer={
+        step === 1 ? (
+          <button type="button" className="k-btn primary" onClick={() => setStep(2)}>
+            {t('common.next')} <ArrowRight size={15} aria-hidden />
+          </button>
+        ) : (
+          <button type="button" className="k-btn ghost" onClick={() => setStep(1)}>
+            <ArrowLeft size={15} aria-hidden /> {t('common.back')}
+          </button>
+        )
+      }
+    >
+      {step === 1 && (
+        <>
+          <div className="k-welcome-row">
+            <span className="k-field-label">{t('settings.language')}</span>
+            <Segmented<Language>
+              ariaLabel={t('settings.language')}
+              value={language}
+              options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))}
+              onChange={(v) => void c.setLanguage(v)}
+            />
+          </div>
+          <h4 className="k-welcome-h">{t('welcome.machineQuestion')}</h4>
+          <div className="k-machine-grid" role="radiogroup" aria-label={t('machine.machine')}>
+            {machines.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={!unknown && machine === m.id}
+                className={`k-machine-card${!unknown && machine === m.id ? ' selected' : ''}`}
+                onClick={() => {
+                  setMachine(m.id);
+                  setUnknown(false);
+                }}
+              >
+                <span className="k-machine-name">{machineLabel(t, m)}</span>
+                <span className="k-machine-sub">
+                  {m.formats.map((f) => f.toUpperCase()).join(', ')} · {t('machine.needles', { count: m.needles })}
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={unknown}
+              className={`k-machine-card unknown${unknown ? ' selected' : ''}`}
+              onClick={() => setUnknown(true)}
+            >
+              <span className="k-machine-name">
+                <CircleHelp size={15} aria-hidden /> {t('welcome.dontKnow')}
+              </span>
+              <span className="k-machine-sub">{t('welcome.dontKnowSub')}</span>
+            </button>
+          </div>
+        </>
+      )}
+      {step === 2 && (
+        <div className="k-template-grid">
+          {templates.map((tpl) => (
+            <button key={tpl.id} type="button" className="k-template-card" disabled={!empty} onClick={() => finish(tpl)}>
+              <TemplatePreview tpl={tpl} />
+              <span className="k-template-title">{t(`templates.${tpl.id}`)}</span>
+              <span className="k-template-sub">{t(`templates.${tpl.id}Sub`)}</span>
+            </button>
+          ))}
+          <button type="button" className="k-template-card blank" onClick={() => finish(null)}>
+            <span className="k-template-blank">
+              <FilePlus size={30} aria-hidden />
+            </span>
+            <span className="k-template-title">{t('templates.blank')}</span>
+            <span className="k-template-sub">{t('templates.blankSub')}</span>
+          </button>
+          {!empty && <p className="k-muted k-span-all">{t('templates.notEmpty')}</p>}
+        </div>
+      )}
+    </Modal>
+  );
+}

@@ -27,6 +27,7 @@ export const defaultSatin = (): SatinParams => ({
   short_stitches: true,
   split_width: 7,
   width: 3,
+  centre_line: false,
 });
 
 export const defaultFill = (): FillParams => ({

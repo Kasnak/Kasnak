@@ -1,0 +1,346 @@
+// The design canvas: background (fabric, hoop, grid) → WebGL stitch layer → SVG overlay
+// (hoop outline, selection, handles, tool previews). Owns pan/zoom and feeds pointer events to
+// the active tool.
+
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useAppStore, useApp, useController } from '../app/context';
+import { screenToWorld, worldToScreen, zoomAt, panBy, isMouseWheel } from '../lib/view';
+import { createTool, type CanvasPointer, type Tool, type ToolContext } from '../tools';
+import { createRenderer, type StitchRenderer } from './renderer';
+import { transformBuffer } from '../lib/stitchBuffer';
+import { CanvasBackground } from './CanvasBackground';
+import { CanvasOverlay } from './CanvasOverlay';
+import { Rulers, RULER_SIZE } from './Rulers';
+import { ToolOptionsBar } from './ToolOptionsBar';
+import { EmptyState } from './EmptyState';
+import { CanvasContextMenu } from './CanvasContextMenu';
+import { extension } from '../lib/format';
+
+const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+
+export function CanvasView() {
+  const { t } = useTranslation();
+  const controller = useController();
+  const store = useAppStore();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<StitchRenderer | null>(null);
+  const toolId = useApp((s) => s.tool);
+  const showRulers = useApp((s) => s.showRulers);
+  const [cursor, setCursor] = useState('default');
+  const [panning, setPanning] = useState(false);
+  const spaceDown = useRef(false);
+  const panLast = useRef<{ x: number; y: number } | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+
+  const toolCtx: ToolContext = useMemo(
+    () => ({
+      controller,
+      store,
+      t: controller.t,
+      state: () => store.getState(),
+      px: (n: number) => n / store.getState().view.zoom,
+      toScreen: (p) => {
+        const s = store.getState();
+        return worldToScreen(s.view, s.viewport, p);
+      },
+    }),
+    [controller, store],
+  );
+
+  const tool: Tool = useMemo(() => createTool(toolId, toolCtx), [toolId, toolCtx]);
+  useEffect(() => {
+    controller.activeTool = tool;
+    tool.activate?.();
+    setCursor(tool.cursor);
+    return () => {
+      tool.cancel();
+      tool.dispose?.();
+      if (controller.activeTool === tool) controller.activeTool = null;
+    };
+  }, [tool, controller]);
+
+  // ----- renderer ------------------------------------------------------------------------
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const r = createRenderer(canvas);
+    rendererRef.current = r;
+
+    const pushPattern = () => {
+      const s = store.getState();
+      const p = s.previewPattern ?? s.pattern;
+      if (p) r.setPattern(p.buffer, p.threads.map((th) => th.color));
+      else r.setPattern(new ArrayBuffer(0), []);
+    };
+    const pushOverlay = () => {
+      const s = store.getState();
+      // The selected objects' stitches are drawn on top only while they are being moved /
+      // scaled / rotated: the buffer is transformed here, so feedback is immediate even before
+      // the engine's preview pattern arrives. At rest the selection is shown by the SVG outline
+      // and box, so thread colours and layering stay true.
+      let buf = s.dragTransform && !s.simulator.open ? s.overlayBuffer : null;
+      if (buf && s.dragTransform) buf = transformBuffer(buf, s.dragTransform);
+      const first = s.design?.objects.find((o) => o.id === s.selection[0]);
+      const color = (first && s.design?.palette[first.thread]?.color) || '#888888';
+      r.setOverlay(buf && buf.byteLength ? buf : null, color);
+    };
+    const pushOptions = () => {
+      const s = store.getState();
+      r.setOptions({
+        mode: s.renderMode,
+        showJumps: s.showJumps,
+        progress: s.simulator.open ? s.simulator.progress : undefined,
+        dimmed: s.tool === 'nodes',
+      });
+    };
+    const schedule = () => r.requestRender();
+
+    const s0 = store.getState();
+    r.resize(s0.viewport.width, s0.viewport.height, window.devicePixelRatio || 1);
+    r.setView(s0.view);
+    pushPattern();
+    pushOverlay();
+    pushOptions();
+    schedule();
+
+    const unsub = store.subscribe((s, prev) => {
+      let dirty = false;
+      if (s.pattern !== prev.pattern || s.previewPattern !== prev.previewPattern) {
+        pushPattern();
+        dirty = true;
+      }
+      if (
+        s.overlayBuffer !== prev.overlayBuffer ||
+        s.dragTransform !== prev.dragTransform ||
+        s.previewPattern !== prev.previewPattern ||
+        s.simulator.open !== prev.simulator.open
+      ) {
+        pushOverlay();
+        dirty = true;
+      }
+      if (s.viewport !== prev.viewport) {
+        r.resize(s.viewport.width, s.viewport.height, window.devicePixelRatio || 1);
+        dirty = true;
+      }
+      if (s.view !== prev.view || s.viewport !== prev.viewport) {
+        r.setView(s.view);
+        dirty = true;
+      }
+      if (
+        s.renderMode !== prev.renderMode ||
+        s.showJumps !== prev.showJumps ||
+        s.simulator !== prev.simulator ||
+        s.tool !== prev.tool
+      ) {
+        pushOptions();
+        dirty = true;
+      }
+      if (s.theme !== prev.theme) {
+        pushOverlay();
+        dirty = true;
+      }
+      if (dirty) schedule();
+    });
+    controller.rendererCommandCount = () => r.commandCount;
+    return () => {
+      unsub();
+      r.dispose();
+      rendererRef.current = null;
+      controller.rendererCommandCount = null;
+    };
+  }, [store, controller]);
+
+  // ----- size ------------------------------------------------------------------------------
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = Math.max(1, Math.round(el.clientWidth));
+      const h = Math.max(1, Math.round(el.clientHeight));
+      const cur = store.getState().viewport;
+      if (cur.width !== w || cur.height !== h) {
+        const first = cur.width === 800 && cur.height === 600 && !store.getState().ready;
+        store.setState({ viewport: { width: w, height: h } });
+        if (first) controller.zoomToFit(true);
+      }
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [store, controller]);
+
+  // ----- wheel (non-passive) ----------------------------------------------------------------
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const s = store.getState();
+      const lineScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      const dx = e.deltaX * lineScale;
+      const dy = e.deltaY * lineScale;
+      if (e.ctrlKey || e.metaKey || (isMouseWheel(e) && !e.shiftKey && !e.altKey)) {
+        const factor = Math.exp(-dy * (e.ctrlKey && !isMouseWheel(e) ? 0.01 : 0.0015));
+        controller.setView(zoomAt(s.view, s.viewport, screen, factor));
+      } else if (e.shiftKey && dx === 0) {
+        controller.setView(panBy(s.view, -dy, 0));
+      } else {
+        controller.setView(panBy(s.view, -dx, -dy));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [store, controller]);
+
+  // ----- space = temporary hand ------------------------------------------------------------
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !typing(e) && !e.repeat) {
+        spaceDown.current = true;
+        setCursor('grab');
+        e.preventDefault();
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spaceDown.current = false;
+        setCursor(controller.activeTool?.cursor ?? 'default');
+      }
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [controller]);
+
+  // ----- pointer ---------------------------------------------------------------------------
+  const toPointer = (e: RPointerEvent | React.MouseEvent): CanvasPointer => {
+    const rect = containerRef.current!.getBoundingClientRect();
+    const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const s = store.getState();
+    return {
+      screen,
+      world: screenToWorld(s.view, s.viewport, screen),
+      button: e.button,
+      buttons: e.buttons,
+      shift: e.shiftKey,
+      alt: e.altKey,
+      mod: e.ctrlKey || e.metaKey,
+    };
+  };
+
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (e.button === 2) return; // context menu
+    containerRef.current?.focus({ preventScroll: true });
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    if (e.button === 1 || (e.button === 0 && spaceDown.current)) {
+      e.preventDefault();
+      panLast.current = { x: e.clientX, y: e.clientY };
+      setPanning(true);
+      return;
+    }
+    tool.down?.(toPointer(e));
+    setCursor(tool.cursor);
+  };
+
+  const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (panLast.current) {
+      const s = store.getState();
+      controller.setView(panBy(s.view, e.clientX - panLast.current.x, e.clientY - panLast.current.y));
+      panLast.current = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    const p = toPointer(e);
+    controller.pointerWorld = p.world;
+    tool.move?.(p);
+    if (!spaceDown.current) setCursor(tool.cursor);
+  };
+
+  const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    if (panLast.current) {
+      panLast.current = null;
+      setPanning(false);
+      return;
+    }
+    if (e.button === 2) return;
+    tool.up?.(toPointer(e));
+    setCursor(tool.cursor);
+  };
+
+  const onPointerLeave = () => {
+    controller.pointerWorld = null;
+    if (toolId === 'select') void controller.setHover(null);
+  };
+
+  // ----- drag & drop files ----------------------------------------------------------------------
+  const onDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDropActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const ext = extension(file.name);
+    if (IMAGE_EXTS.includes(ext)) {
+      if (controller.engine.features.autoDigitize) {
+        controller.pendingImage = { name: file.name, bytes };
+        controller.openDialog({ kind: 'autoDigitize' });
+      } else controller.toast('info', t('digitize.desktopOnly'));
+      return;
+    }
+    const empty = (store.getState().design?.objects.length ?? 0) === 0;
+    if (ext === 'kas' || empty) await controller.openPicked(file.name, bytes, null);
+    else await controller.importPicked(file.name, bytes);
+  };
+
+  const effectiveCursor = panning ? 'grabbing' : cursor;
+
+  return (
+    <CanvasContextMenu toPointer={(e) => toPointer(e).world}>
+      <div
+        ref={containerRef}
+        className={`k-canvas${showRulers ? ' with-rulers' : ''}${dropActive ? ' drop-active' : ''}`}
+        style={{ cursor: effectiveCursor }}
+        tabIndex={0}
+        role="application"
+        aria-label={t('canvas.label')}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onPointerLeave={onPointerLeave}
+        onDoubleClick={(e) => tool.doubleClick?.(toPointer(e))}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            setDropActive(true);
+          }
+        }}
+        onDragLeave={() => setDropActive(false)}
+        onDrop={(e) => void onDrop(e)}
+      >
+        <CanvasBackground />
+        <canvas ref={canvasRef} className="k-canvas-stitches" />
+        <CanvasOverlay />
+        {showRulers && <Rulers />}
+        <ToolOptionsBar hint={t(tool.hint())} />
+        <EmptyState />
+        {dropActive && <div className="k-drop-hint">{t('canvas.dropHint')}</div>}
+      </div>
+    </CanvasContextMenu>
+  );
+}
+
+export { RULER_SIZE };

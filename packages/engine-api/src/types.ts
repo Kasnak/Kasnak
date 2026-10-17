@@ -131,8 +131,10 @@ export interface SatinParams {
   pull_comp_percent: number;
   short_stitches: boolean;
   split_width: number;
-  /** Column width for open paths (satin line). */
+  /** Column width when the path is a centre line (open paths, or closed with centre_line). */
   width: number;
+  /** Closed path = satin border loop along it (true) instead of auto columns filling it. */
+  centre_line: boolean;
 }
 
 export interface FillParams {

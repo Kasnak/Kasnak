@@ -1,0 +1,148 @@
+// Helpers for working with design objects (pure, no engine calls).
+
+import {
+  defaultStitch,
+  newId,
+  newObject,
+  type Affine,
+  type Design,
+  type KObject,
+  type ObjectId,
+  type Path,
+  type Shape,
+  type StitchKind,
+  type StitchKindName,
+} from '@kasnak/engine-api';
+import { isClosedPath } from './bezier';
+import { IDENTITY_AFFINE, isIdentity, multiply, translation } from './geometry';
+
+export function deepClone<T>(v: T): T {
+  return structuredClone(v);
+}
+
+/** Object with `m` applied after its current transform (world-space edit). */
+export function withWorldTransform(obj: KObject, m: Affine): KObject {
+  const t = multiply(m, obj.transform ?? IDENTITY_AFFINE);
+  const out: KObject = { ...obj, transform: t };
+  if (isIdentity(t)) delete out.transform;
+  // Pinned entry/exit points are design coordinates: move them along.
+  if (obj.entry) out.entry = applyPt(m, obj.entry);
+  if (obj.exit) out.exit = applyPt(m, obj.exit);
+  return out;
+}
+
+function applyPt(m: Affine, p: { x: number; y: number }) {
+  return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
+}
+
+export function isClosedShape(shape: Shape): boolean {
+  switch (shape.type) {
+    case 'path':
+      return isClosedPath(shape.path);
+    case 'column':
+    case 'text':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Default stitch type for a freshly drawn path: closed → fill, open → run. */
+export function defaultStitchForPath(path: Path): StitchKind {
+  return defaultStitch(isClosedPath(path) ? 'fill' : 'run');
+}
+
+export function makePathObject(path: Path, thread: number, name: string, stitch?: StitchKind): KObject {
+  return newObject({ type: 'path', path }, stitch ?? defaultStitchForPath(path), thread, name);
+}
+
+/** Stitch types offered for an object, given the edition's features. */
+export function availableStitchKinds(obj: KObject, advanced: boolean): StitchKindName[] {
+  const s = obj.shape;
+  if (s.type === 'stitches') return ['imported'];
+  if (s.type === 'text') return [];
+  if (s.type === 'points') return ['manual'];
+  if (s.type === 'column') return ['satin'];
+  const closed = isClosedPath(s.path);
+  const kinds: StitchKindName[] = closed ? ['fill', 'satin', 'run'] : ['run', 'satin'];
+  if (advanced && closed) kinds.push('contour', 'applique');
+  return kinds;
+}
+
+/** Switch stitch type, keeping the old parameters when the type does not change. */
+export function switchStitch(obj: KObject, kind: StitchKindName): KObject {
+  if (obj.stitch.type === kind) return obj;
+  return { ...obj, stitch: defaultStitch(kind) };
+}
+
+/** Copies of objects with fresh ids, optionally offset (mm). */
+export function cloneObjects(objs: KObject[], dx = 0, dy = 0): KObject[] {
+  return objs.map((o) => {
+    const c = deepClone(o);
+    c.id = newId();
+    return dx || dy ? withWorldTransform(c, translation(dx, dy)) : c;
+  });
+}
+
+export function objectById(design: Design | null, id: ObjectId): KObject | undefined {
+  return design?.objects.find((o) => o.id === id);
+}
+
+export function indexOfObject(design: Design, id: ObjectId): number {
+  return design.objects.findIndex((o) => o.id === id);
+}
+
+/** Group consecutive objects with the same thread (the "color film" blocks). */
+export function colorBlocks(objects: KObject[]): { thread: number; objects: KObject[]; start: number }[] {
+  const blocks: { thread: number; objects: KObject[]; start: number }[] = [];
+  objects.forEach((o, i) => {
+    const last = blocks[blocks.length - 1];
+    if (last && last.thread === o.thread) last.objects.push(o);
+    else blocks.push({ thread: o.thread, objects: [o], start: i });
+  });
+  return blocks;
+}
+
+/** New order of ids after moving `moving` so they sit before index `target` of the old order. */
+export function reorderIds(ids: ObjectId[], moving: ObjectId[], target: number): ObjectId[] {
+  const set = new Set(moving);
+  const before = ids.slice(0, target).filter((id) => !set.has(id));
+  const after = ids.slice(target).filter((id) => !set.has(id));
+  const moved = ids.filter((id) => set.has(id));
+  return [...before, ...moved, ...after];
+}
+
+/** Next free numbered name, e.g. "Rectangle 3". */
+export function nextName(design: Design | null, base: string): string {
+  const names = new Set(design?.objects.map((o) => o.name) ?? []);
+  for (let i = 1; i < 10000; i++) {
+    const n = `${base} ${i}`;
+    if (!names.has(n)) return n;
+  }
+  return base;
+}
+
+/**
+ * Remove palette entry `index`: objects using it move to `replacement` (an index in the old
+ * palette); later indices shift down. Returns the commands in a safe order (objects first, so
+ * every intermediate state has valid thread indices).
+ */
+export function removeThreadPlan(design: Design, index: number, replacement: number) {
+  const remap = (t: number) => {
+    const v = t === index ? replacement : t;
+    return v > index ? v - 1 : v;
+  };
+  const updates = design.objects.filter((o) => remap(o.thread) !== o.thread).map((o) => ({ ...o, thread: remap(o.thread) }));
+  const palette = design.palette.filter((_, i) => i !== index);
+  return { updates, palette };
+}
+
+/**
+ * Is the object's path sewn along its centre line? Open paths always are; a closed path is when
+ * it is a satin border (`centre_line`). Only then does `SatinParams.width` apply.
+ */
+export function isCentreLine(obj: KObject): boolean {
+  if (obj.shape.type !== 'path') return false;
+  if (!isClosedPath(obj.shape.path)) return true;
+  return obj.stitch.type === 'satin' && obj.stitch.centre_line;
+}

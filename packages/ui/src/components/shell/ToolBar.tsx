@@ -1,0 +1,118 @@
+// Left tool bar: tools grouped by purpose, image import, and the active thread swatch.
+
+import { useTranslation } from 'react-i18next';
+import * as Popover from '@radix-ui/react-popover';
+import { ImagePlus, Plus } from 'lucide-react';
+import { useApp, useController } from '../../app/context';
+import { TOOL_ICONS } from '../../app/actions';
+import { toolShortcut } from '../../tools';
+import { EMPTY_THREADS, type ToolId } from '../../store/store';
+import { IconButton, Tip } from '../common/controls';
+import { contrastText } from '../../lib/color';
+
+const GROUPS: ToolId[][] = [
+  ['select', 'nodes', 'hand'],
+  ['rect', 'ellipse', 'polygon', 'star'],
+  ['line', 'pen', 'freehand', 'satin'],
+  ['text'],
+  ['measure'],
+];
+
+export function ToolBar() {
+  const { t } = useTranslation();
+  const c = useController();
+  const tool = useApp((s) => s.tool);
+  return (
+    <aside className="k-toolbar" aria-label={t('tools.title')}>
+      <div className="k-toolbar-tools" role="toolbar" aria-orientation="vertical" aria-label={t('tools.title')}>
+        {GROUPS.map((g, gi) => (
+          <div className="k-tool-group" key={gi}>
+            {g.map((id) => {
+              const Icon = TOOL_ICONS[id];
+              return (
+                <IconButton
+                  key={id}
+                  label={t(`tools.${id}`)}
+                  shortcut={toolShortcut(id)}
+                  active={tool === id}
+                  tipSide="right"
+                  className="k-tool-btn"
+                  onClick={() => c.setTool(id)}
+                >
+                  <Icon size={19} strokeWidth={1.8} />
+                </IconButton>
+              );
+            })}
+          </div>
+        ))}
+        {c.engine.features.autoDigitize && (
+          <div className="k-tool-group">
+            <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
+              <ImagePlus size={19} strokeWidth={1.8} />
+            </IconButton>
+          </div>
+        )}
+      </div>
+      <ThreadSwatch />
+    </aside>
+  );
+}
+
+/** The thread new objects get; click to pick another palette thread (or recolor the selection). */
+function ThreadSwatch() {
+  const { t } = useTranslation();
+  const c = useController();
+  const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
+  const active = useApp((s) => s.activeThread);
+  const selection = useApp((s) => s.selection);
+  const thread = palette[active];
+  if (!thread) return null;
+  return (
+    <Popover.Root>
+      <Tip label={t('palette.activeTip', { name: thread.name })} side="right">
+        <Popover.Trigger className="k-thread-swatch" aria-label={t('palette.activeTip', { name: thread.name })}>
+          <span className="k-thread-swatch-color" style={{ background: thread.color, color: contrastText(thread.color) }}>
+            {active + 1}
+          </span>
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content className="k-popover k-palette-popover" side="right" align="end" sideOffset={8} collisionPadding={8}>
+          <h4 className="k-popover-title">{t('palette.title')}</h4>
+          <p className="k-popover-hint">{selection.length ? t('palette.applyHint') : t('palette.newHint')}</p>
+          <div className="k-swatch-grid">
+            {palette.map((th, i) => (
+              <Popover.Close asChild key={i}>
+                <button
+                  type="button"
+                  className={`k-swatch${i === active ? ' selected' : ''}`}
+                  style={{ background: th.color }}
+                  title={`${i + 1}. ${th.name}${th.code ? ` (${th.code})` : ''}`}
+                  aria-label={`${i + 1}. ${th.name}`}
+                  onClick={() => {
+                    c.store.setState({ activeThread: i });
+                    if (selection.length) void c.updateObjects(selection, (o) => ({ ...o, thread: i }), t('cmd.thread'));
+                  }}
+                />
+              </Popover.Close>
+            ))}
+            <Popover.Close asChild>
+              <button
+                type="button"
+                className="k-swatch add"
+                aria-label={t('palette.add')}
+                title={t('palette.add')}
+                onClick={() => {
+                  c.select([]);
+                  c.store.setState({ focusField: 'palette' });
+                }}
+              >
+                <Plus size={14} />
+              </button>
+            </Popover.Close>
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

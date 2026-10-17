@@ -1,0 +1,173 @@
+// Properties of one selected object, and the common fields of a multi-selection.
+
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Eye, EyeOff, Lock, LockOpen, Trash2, CopyPlus } from 'lucide-react';
+import type { KObject, StitchKindName } from '@kasnak/engine-api';
+import { useController } from '../../app/context';
+import { availableStitchKinds, switchStitch } from '../../lib/objects';
+import { Section, Segmented } from '../common/controls';
+import { EntryExitSection, LocksSection, StitchParams, UnderlaySection } from './StitchParams';
+import { TextSection } from './TextSection';
+import { TransformSection } from './TransformSection';
+import { useObjectEdit } from './useObjectEdit';
+import { ObjectIcon } from '../common/ObjectIcon';
+import { ThreadPicker } from './ThreadPicker';
+
+export function ObjectPanel({ obj }: { obj: KObject }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const adv = c.engine.features.advancedStitches;
+  const { preview, commit, cancel } = useObjectEdit([obj.id]);
+  const [name, setName] = useState(obj.name);
+  useEffect(() => setName(obj.name), [obj.name, obj.id]);
+  const kinds = availableStitchKinds(obj, adv);
+  const edit = { obj, preview, commit, cancel };
+
+  return (
+    <div className="k-panel-scroll">
+      <div className="k-object-header">
+        <span className="k-object-icon">
+          <ObjectIcon obj={obj} size={18} />
+        </span>
+        <input
+          className="k-name-input"
+          aria-label={t('props.name')}
+          value={name}
+          placeholder={t('props.unnamed')}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name !== obj.name && commit((o) => ({ ...o, name }), t('cmd.rename'))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') setName(obj.name);
+          }}
+        />
+        <button
+          type="button"
+          className="k-icon-btn small"
+          aria-pressed={!obj.visible}
+          aria-label={obj.visible ? t('props.hide') : t('props.show')}
+          title={obj.visible ? t('props.hide') : t('props.show')}
+          onClick={() => commit((o) => ({ ...o, visible: !o.visible }), t('cmd.visibility'))}
+        >
+          {obj.visible ? <Eye size={15} /> : <EyeOff size={15} />}
+        </button>
+        <button
+          type="button"
+          className={`k-icon-btn small${obj.locked ? ' active' : ''}`}
+          aria-pressed={obj.locked}
+          aria-label={obj.locked ? t('props.unlock') : t('props.lock')}
+          title={obj.locked ? t('props.unlock') : t('props.lock')}
+          onClick={() => commit((o) => ({ ...o, locked: !o.locked }), t('cmd.lock'))}
+        >
+          {obj.locked ? <Lock size={15} /> : <LockOpen size={15} />}
+        </button>
+      </div>
+      {obj.locked && <p className="k-banner info">{t('props.lockedHint')}</p>}
+
+      <Section title={t('props.thread')}>
+        <ThreadPicker value={obj.thread} onChange={(i) => commit((o) => ({ ...o, thread: i }), t('cmd.thread'))} />
+      </Section>
+
+      {obj.shape.type === 'text' && <TextSection {...edit} />}
+
+      {kinds.length > 1 && (
+        <Section title={t('props.stitchType')}>
+          <Segmented<StitchKindName>
+            ariaLabel={t('props.stitchType')}
+            value={obj.stitch.type}
+            options={kinds.map((k) => ({ value: k, label: t(`stitch.${k}`), title: t(`stitchHint.${k}`) }))}
+            onChange={(k) => commit((o) => switchStitch(o, k), t('cmd.stitchType', { type: t(`stitch.${k}`) }))}
+          />
+          <p className="k-field-hint">{t(`stitchHint.${obj.stitch.type}`)}</p>
+          <StitchParams {...edit} advancedFeature={adv} />
+        </Section>
+      )}
+      {kinds.length === 1 && obj.shape.type !== 'text' && (
+        <Section title={t(`stitch.${obj.stitch.type}`)}>
+          <p className="k-field-hint">{t(`stitchHint.${obj.stitch.type}`)}</p>
+          <StitchParams {...edit} advancedFeature={adv} />
+        </Section>
+      )}
+
+      <UnderlaySection {...edit} advancedFeature={adv} />
+      {obj.shape.type !== 'stitches' && <LocksSection {...edit} />}
+      <TransformSection objects={[obj]} />
+      <EntryExitSection {...edit} />
+      <div className="k-panel-actions">
+        <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
+          <CopyPlus size={14} aria-hidden /> {t('menu.duplicate')}
+        </button>
+        <button type="button" className="k-btn ghost small danger" onClick={() => void c.deleteObjects([obj.id])}>
+          <Trash2 size={14} aria-hidden /> {t('menu.delete')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function MultiPanel({ objects }: { objects: KObject[] }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const adv = c.engine.features.advancedStitches;
+  const ids = objects.map((o) => o.id);
+  const { commit } = useObjectEdit(ids);
+  const threads = new Set(objects.map((o) => o.thread));
+  const commonThread = threads.size === 1 ? objects[0].thread : -1;
+  // Stitch types every selected object supports.
+  const kindSets = objects.map((o) => new Set(availableStitchKinds(o, adv)));
+  const common = [...(kindSets[0] ?? [])].filter((k) => kindSets.every((s) => s.has(k)));
+  const types = new Set(objects.map((o) => o.stitch.type));
+  const curType = types.size === 1 ? objects[0].stitch.type : null;
+  const allVisible = objects.every((o) => o.visible);
+  const allLocked = objects.every((o) => o.locked);
+
+  return (
+    <div className="k-panel-scroll">
+      <div className="k-object-header">
+        <span className="k-multi-count">{t('props.multi', { count: objects.length })}</span>
+        <button
+          type="button"
+          className="k-icon-btn small"
+          aria-label={allVisible ? t('props.hide') : t('props.show')}
+          title={allVisible ? t('props.hide') : t('props.show')}
+          onClick={() => commit((o) => ({ ...o, visible: !allVisible }), t('cmd.visibility'))}
+        >
+          {allVisible ? <Eye size={15} /> : <EyeOff size={15} />}
+        </button>
+        <button
+          type="button"
+          className={`k-icon-btn small${allLocked ? ' active' : ''}`}
+          aria-label={allLocked ? t('props.unlock') : t('props.lock')}
+          title={allLocked ? t('props.unlock') : t('props.lock')}
+          onClick={() => commit((o) => ({ ...o, locked: !allLocked }), t('cmd.lock'))}
+        >
+          {allLocked ? <Lock size={15} /> : <LockOpen size={15} />}
+        </button>
+      </div>
+      <Section title={t('props.thread')}>
+        <ThreadPicker value={commonThread} onChange={(i) => commit((o) => ({ ...o, thread: i }), t('cmd.thread'))} />
+      </Section>
+      {common.length > 1 && (
+        <Section title={t('props.stitchType')}>
+          <Segmented<StitchKindName>
+            ariaLabel={t('props.stitchType')}
+            value={(curType ?? '') as StitchKindName}
+            options={common.map((k) => ({ value: k, label: t(`stitch.${k}`), title: t(`stitchHint.${k}`) }))}
+            onChange={(k) => commit((o) => switchStitch(o, k), t('cmd.stitchType', { type: t(`stitch.${k}`) }))}
+          />
+          {!curType && <p className="k-field-hint">{t('props.mixedTypes')}</p>}
+        </Section>
+      )}
+      <TransformSection objects={objects} />
+      <div className="k-panel-actions">
+        <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
+          <CopyPlus size={14} aria-hidden /> {t('menu.duplicate')}
+        </button>
+        <button type="button" className="k-btn ghost small danger" onClick={() => void c.deleteSelection()}>
+          <Trash2 size={14} aria-hidden /> {t('menu.delete')}
+        </button>
+      </div>
+    </div>
+  );
+}
