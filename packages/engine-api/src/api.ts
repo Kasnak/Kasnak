@@ -107,6 +107,12 @@ export interface HostApi {
   clearRecovery(): Promise<void>;
   /** Open an external URL in the system browser. */
   openUrl(url: string): Promise<void>;
+  /**
+   * Optional (added wave 2): the file the app was launched with (command line / file
+   * association), returned once and then null. The UI opens it through its normal open path
+   * so the file name and path are kept for Save.
+   */
+  startupFile?(): Promise<PickedFile | null>;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------
