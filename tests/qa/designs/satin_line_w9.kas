@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "name": "satin_line_w9",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "8aeae7a3-a198-4502-bd19-7b5eb36acacf",
+   "name": "w9",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -40,
+          "y": 0
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 40,
+          "y": 0
+         },
+         "kind": "corner"
+        }
+       ],
+       "closed": false
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "satin",
+    "spacing": 0.4,
+    "pull_comp": 0.2,
+    "pull_comp_percent": 0,
+    "short_stitches": true,
+    "split_width": 7,
+    "width": 9,
+    "centre_line": false
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

@@ -1,0 +1,135 @@
+{
+ "meta": {
+  "name": "applique_star",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "fad22976-d8f1-4e7a-97b8-f75b8d7bf591",
+   "name": "applique star",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": 0,
+          "y": -30
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 8.229,
+          "y": -11.3262
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 28.5317,
+          "y": -9.2705
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 13.3148,
+          "y": 4.3262
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 17.6336,
+          "y": 24.2705
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": 14
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -17.6336,
+          "y": 24.2705
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -13.3148,
+          "y": 4.3262
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -28.5317,
+          "y": -9.2705
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -8.229,
+          "y": -11.3262
+         },
+         "kind": "corner"
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "applique",
+    "tack_down_width": 1.5,
+    "cover_width": 3,
+    "cover_spacing": 0.4,
+    "stops": true
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

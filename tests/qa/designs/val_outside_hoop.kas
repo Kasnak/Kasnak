@@ -1,0 +1,65 @@
+{
+ "meta": {
+  "name": "val_outside_hoop"
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "hoop": "100x100"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "32ab9e05-26f4-4c8e-9682-01907a06f1c4",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": 20,
+          "y": 20
+         }
+        },
+        {
+         "p": {
+          "x": 70,
+          "y": 20
+         }
+        },
+        {
+         "p": {
+          "x": 70,
+          "y": 70
+         }
+        },
+        {
+         "p": {
+          "x": 20,
+          "y": 70
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  }
+ ]
+}

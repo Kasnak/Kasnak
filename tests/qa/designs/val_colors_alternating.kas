@@ -1,0 +1,196 @@
+{
+ "meta": {
+  "name": "val_colors_alternating"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "46d97e06-becb-42d1-bdcc-fcabd5d60b97",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -40,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": -30,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": -30,
+          "y": 5
+         }
+        },
+        {
+         "p": {
+          "x": -40,
+          "y": 5
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  },
+  {
+   "id": "625a5f47-43a3-4dde-a9ea-2d313cbd4c16",
+   "name": "fill",
+   "thread": 1,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -20,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 5
+         }
+        },
+        {
+         "p": {
+          "x": -20,
+          "y": 5
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  },
+  {
+   "id": "b47d29f9-43d8-464e-b688-fb91fc8dc7d2",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": 0,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 5
+         }
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": 5
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  },
+  {
+   "id": "7b69807f-3d60-4c68-ac4c-cd1431ef375f",
+   "name": "fill",
+   "thread": 1,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": 20,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": 30,
+          "y": -5
+         }
+        },
+        {
+         "p": {
+          "x": 30,
+          "y": 5
+         }
+        },
+        {
+         "p": {
+          "x": 20,
+          "y": 5
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  }
+ ]
+}

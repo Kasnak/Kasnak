@@ -84,6 +84,10 @@ A free embroidery design tool that is:
 | D-25 | Engine error policy | One object that fails to generate never fails the whole design; it is skipped and reported by validation | Robustness for imported/odd shapes. |
 | D-26 | Satin spacing semantics | `SatinParams::spacing` = distance between **consecutive** stitches along the centre line (zig to zag), so same-side needle points are 2 × spacing apart; same meaning as fill row spacing | 2026-10-17, asked by the stitch team. Tuned in Phase 9 sew-outs; switching to peak-to-peak is a one-line change. |
 | D-27 | Desktop bundle identifier | `org.kasnak.desktop` | Was `org.kasnak.app`; Tauri warns that a `.app` suffix conflicts with macOS bundles. Changed before any release. |
+| D-28 | Stitch angle for every area stitch | Fill: `FillParams::angle_deg` (existing). Satin: `SatinParams::angle_deg` (`None` = automatic, stitches turn with the shape; `Some(a)` = fixed, all stitches parallel) for closed shapes, satin lines, border loops and columns. Lettering: `TextSpec::angle_deg` in each glyph's frame. One on-canvas angle handle for all. Contour has no angle (follows the outline). | 2026-10-17, owner request "angle control for all fill operations, even satin". |
+| D-29 | Reverse-engineering material (`docs/wilcom/`) | Reviewed **only** by one isolated clean-room analyst who passes on high-level functional observations; developers never see it; no code/data/layouts/values cross over; the PM turns anything useful into original requirements. The folder stays git-ignored. | 2026-10-17, owner asked whether anything in it is useful. Keeps D-12 intact. |
+| D-30 | Proprietary design formats | Kasnak does **not** read or write proprietary native design formats of commercial digitizing suites (e.g. EMB and its template/asset/roster companions). Users export DST/EXP/PES from their own software. | 2026-10-17. Their content is undocumented; no clean-room path. |
+| D-31 | Design files remember how they were made | `.kas` manifest gets a metadata section (title, machine, hoop, fabric, size, counts, threads) and a `defaults_version`, so later tuning of defaults (Phase 9) never silently changes how existing designs sew, and file browsers can read designs without regenerating them. | 2026-10-17, before `.kas` v1 is frozen. |
 
 ---
 
@@ -135,6 +139,15 @@ Each feature is tagged with its target release: **[1.0]**, **[Post]** (after 1.0
 - [1.0][Web] Sequence list: objects in sewing order; drag to reorder; color blocks.
 - [1.0][Web] Undo/redo (unlimited within session); [1.0] autosave and crash recovery.
 - [1.0] Templates (starter designs, design presets).
+
+### 4.1b Requirements added 2026-10-17 (PM review of common industry workflows)
+- [1.0] **Colorways:** several alternative thread sets per design, switchable (objects keep palette indices; a colorway is an alternative palette of the same length).
+- [1.0] **Design library browser:** folder view of `.kas` and machine files with thumbnails, size, stitch count, colours and search (reads the `.kas` metadata, D-31).
+- [1.0] **Stitch style presets:** named, reusable parameter sets (e.g. "small lettering satin"); fabric and stabiliser recorded in the design and printed on the production sheet.
+- [1.0] **Machine-file import options:** drop tiny stitches, merge same-colour blocks, map colours to a chart; lenient readers that accept slightly broken files with a warning.
+- [1.0] **Needle assignment** for multi-needle export (which needle holds which thread).
+- [1.0, moved up from Post] **Multi-hooping / split designs** for small home hoops.
+- [Post] Team names from a CSV roster; one design exported in several sizes with density recalculated; garment placement preview.
 
 ### 4.2 Stitch types
 | Stitch type | Release |

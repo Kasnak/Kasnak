@@ -1,0 +1,53 @@
+{
+ "meta": {
+  "name": "val_satin_wide"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "c7874abe-5e65-4b28-aefe-d41cd97abafa",
+   "name": "satin",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -20,
+          "y": 0
+         }
+        },
+        {
+         "p": {
+          "x": 20,
+          "y": 0
+         }
+        }
+       ],
+       "closed": false
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "satin",
+    "width": 9
+   }
+  }
+ ]
+}

@@ -1,0 +1,49 @@
+{
+ "meta": {
+  "name": "val_manual_short"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "f898d862-57a2-48fc-a8e2-bab25739507a",
+   "name": "manual",
+   "thread": 0,
+   "shape": {
+    "type": "points",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0.1,
+      "y": 0
+     },
+     {
+      "x": 0.2,
+      "y": 0
+     },
+     {
+      "x": 5,
+      "y": 0
+     }
+    ]
+   },
+   "stitch": {
+    "type": "manual"
+   }
+  }
+ ]
+}

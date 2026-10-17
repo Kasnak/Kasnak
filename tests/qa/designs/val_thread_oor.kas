@@ -1,0 +1,64 @@
+{
+ "meta": {
+  "name": "val_thread_oor"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "42241720-6de1-4ea6-a6f4-0abe11d13ebd",
+   "name": "fill",
+   "thread": 7,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 10
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 10
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  }
+ ]
+}

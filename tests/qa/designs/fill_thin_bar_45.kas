@@ -1,0 +1,96 @@
+{
+ "meta": {
+  "name": "fill_thin_bar_45",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "8b0a2590-26ce-4234-8ce3-6c27087ebd30",
+   "name": "bar 100x3 @45",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -50,
+          "y": -1.5
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 50,
+          "y": -1.5
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 50,
+          "y": 1.5
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -50,
+          "y": 1.5
+         },
+         "kind": "corner"
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 45,
+    "spacing": 0.4,
+    "stitch_length": 3.5,
+    "stagger": 4,
+    "pull_comp": 0.2,
+    "min_segment": 0.5,
+    "travel_inset": 0.4
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

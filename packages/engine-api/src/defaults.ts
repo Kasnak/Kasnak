@@ -28,6 +28,7 @@ export const defaultSatin = (): SatinParams => ({
   split_width: 7,
   width: 3,
   centre_line: false,
+  angle_deg: null,
 });
 
 export const defaultFill = (): FillParams => ({
@@ -80,6 +81,7 @@ export const defaultTextSpec = (): TextSpec => ({
   align: 'center',
   glyph_stitch: 'auto',
   weight: 1,
+  angle_deg: null,
 });
 
 /** Default parameters for a stitch type. */

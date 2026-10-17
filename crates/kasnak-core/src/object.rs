@@ -59,6 +59,11 @@ pub struct TextSpec {
     pub glyph_stitch: GlyphStitch,
     /// Stroke weight multiplier: 1.0 = normal, > 1.0 = bolder (wider satin / more pull comp).
     pub weight: f64,
+    /// Stitch angle for the glyphs (degrees, same convention as `FillParams::angle_deg`),
+    /// measured in each glyph's own frame so it follows arc/circle/path baselines.
+    /// `None` = automatic (fill glyphs at the default angle, satin glyphs turn with the
+    /// strokes). `Some(a)` = fill glyphs use rows at `a`; satin glyphs use fixed-angle satin.
+    pub angle_deg: Option<f64>,
 }
 
 impl Default for TextSpec {
@@ -73,6 +78,7 @@ impl Default for TextSpec {
             align: TextAlign::Center,
             glyph_stitch: GlyphStitch::Auto,
             weight: 1.0,
+            angle_deg: None,
         }
     }
 }

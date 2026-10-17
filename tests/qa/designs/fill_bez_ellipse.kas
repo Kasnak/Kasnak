@@ -1,0 +1,128 @@
+{
+ "meta": {
+  "name": "fill_bez_ellipse",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "9be0a909-846e-4575-a153-af0e8d6a0c00",
+   "name": "bezier ellipse",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "closed": true,
+       "nodes": [
+        {
+         "p": {
+          "x": 30,
+          "y": 0
+         },
+         "h_in": {
+          "x": 30,
+          "y": -9.9411
+         },
+         "h_out": {
+          "x": 30,
+          "y": 9.9411
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": 18
+         },
+         "h_in": {
+          "x": 16.5685,
+          "y": 18
+         },
+         "h_out": {
+          "x": -16.5685,
+          "y": 18
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": -30,
+          "y": 0
+         },
+         "h_in": {
+          "x": -30,
+          "y": 9.9411
+         },
+         "h_out": {
+          "x": -30,
+          "y": -9.9411
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": -18
+         },
+         "h_in": {
+          "x": -16.5685,
+          "y": -18
+         },
+         "h_out": {
+          "x": 16.5685,
+          "y": -18
+         },
+         "kind": "symmetric"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 20,
+    "spacing": 0.4,
+    "stitch_length": 3.5,
+    "stagger": 4,
+    "pull_comp": 0.2,
+    "min_segment": 0.5,
+    "travel_inset": 0.4
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

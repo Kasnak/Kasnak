@@ -107,12 +107,14 @@ impl Design {
     }
 
     /// Append `threads` to the palette and return the index mapping
-    /// (`mapping[i]` = new palette index of `threads[i]`). Identical colors are reused.
+    /// (`mapping[i]` = new palette index of `threads[i]`). Identical threads (same color,
+    /// name, brand and code) are reused; a thread that only shares the color with an existing
+    /// entry is added, so brand/catalogue information is never lost.
     pub fn merge_threads(&mut self, threads: &[Thread]) -> Vec<usize> {
         threads
             .iter()
             .map(|t| {
-                if let Some(i) = self.palette.iter().position(|p| p.color == t.color) {
+                if let Some(i) = self.palette.iter().position(|p| p == t) {
                     i
                 } else {
                     self.palette.push(t.clone());
@@ -142,6 +144,19 @@ mod tests {
         let back: Design = serde_json::from_str(&json).unwrap();
         assert_eq!(d, back);
         assert!(json.contains("\"type\": \"fill\""));
+    }
+
+    #[test]
+    fn merge_threads_keeps_brand_information() {
+        let mut d = Design::new();
+        let red = d.palette[2].clone();
+        let mut poppy = Thread::new(red.color, "Poppy");
+        poppy.brand = Some("Isacord 40".into());
+        poppy.code = Some("1902".into());
+        let map = d.merge_threads(&[red.clone(), poppy.clone(), poppy.clone()]);
+        assert_eq!(map[0], 2, "identical thread reused");
+        assert_eq!(map[1], map[2]);
+        assert_eq!(d.palette[map[1]], poppy, "same color, different thread: kept");
     }
 
     #[test]

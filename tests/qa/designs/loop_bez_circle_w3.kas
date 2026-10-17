@@ -1,0 +1,128 @@
+{
+ "meta": {
+  "name": "loop_bez_circle_w3",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "8302b508-0fc6-4ebc-b90a-2746e94ed717",
+   "name": "bez circle loop",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "closed": true,
+       "nodes": [
+        {
+         "p": {
+          "x": 20,
+          "y": 0
+         },
+         "h_in": {
+          "x": 20,
+          "y": -11.0457
+         },
+         "h_out": {
+          "x": 20,
+          "y": 11.0457
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": 20
+         },
+         "h_in": {
+          "x": 11.0457,
+          "y": 20
+         },
+         "h_out": {
+          "x": -11.0457,
+          "y": 20
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": -20,
+          "y": 0
+         },
+         "h_in": {
+          "x": -20,
+          "y": 11.0457
+         },
+         "h_out": {
+          "x": -20,
+          "y": -11.0457
+         },
+         "kind": "symmetric"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": -20
+         },
+         "h_in": {
+          "x": -11.0457,
+          "y": -20
+         },
+         "h_out": {
+          "x": 11.0457,
+          "y": -20
+         },
+         "kind": "symmetric"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "satin",
+    "spacing": 0.4,
+    "pull_comp": 0.2,
+    "pull_comp_percent": 0,
+    "short_stitches": true,
+    "split_width": 7,
+    "width": 3,
+    "centre_line": true
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

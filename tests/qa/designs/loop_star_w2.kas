@@ -1,0 +1,138 @@
+{
+ "meta": {
+  "name": "loop_star_w2",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "06acd1df-180c-44c0-8304-baec1da9cbbc",
+   "name": "star loop",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": 0,
+          "y": -25
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 6.4656,
+          "y": -8.8992
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 23.7764,
+          "y": -7.7254
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 10.4616,
+          "y": 3.3992
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 14.6946,
+          "y": 20.2254
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 0,
+          "y": 11
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -14.6946,
+          "y": 20.2254
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -10.4616,
+          "y": 3.3992
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -23.7764,
+          "y": -7.7254
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -6.4656,
+          "y": -8.8992
+         },
+         "kind": "corner"
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "satin",
+    "spacing": 0.4,
+    "pull_comp": 0.2,
+    "pull_comp_percent": 0,
+    "short_stitches": true,
+    "split_width": 7,
+    "width": 2,
+    "centre_line": true
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

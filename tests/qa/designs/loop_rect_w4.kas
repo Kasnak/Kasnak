@@ -1,0 +1,96 @@
+{
+ "meta": {
+  "name": "loop_rect_w4",
+  "author": "qa",
+  "notes": ""
+ },
+ "settings": {
+  "machine": "generic-vp3",
+  "fabric": "woven-cotton",
+  "travel_threshold": 2
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  },
+  {
+   "color": "#1b1b1b",
+   "name": "Black"
+  },
+  {
+   "color": "#ffcd00",
+   "name": "Yellow"
+  },
+  {
+   "color": "#009b48",
+   "name": "Green"
+  }
+ ],
+ "objects": [
+  {
+   "id": "ff7e1272-cb18-4b7e-afc8-2ab0cb2a7a11",
+   "name": "rect loop",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -20,
+          "y": -15
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 20,
+          "y": -15
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": 20,
+          "y": 15
+         },
+         "kind": "corner"
+        },
+        {
+         "p": {
+          "x": -20,
+          "y": 15
+         },
+         "kind": "corner"
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "satin",
+    "spacing": 0.4,
+    "pull_comp": 0.2,
+    "pull_comp_percent": 0,
+    "short_stitches": true,
+    "split_width": 7,
+    "width": 4,
+    "centre_line": true
+   },
+   "underlay": {
+    "mode": "auto"
+   },
+   "visible": true,
+   "locked": false
+  }
+ ]
+}

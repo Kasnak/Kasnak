@@ -106,6 +106,8 @@ export interface TextSpec {
   glyph_stitch: GlyphStitch;
   /** 1.0 = normal, > 1 bolder. */
   weight: number;
+  /** null = automatic; number = stitch angle (degrees) for fill and satin glyphs, in the glyph frame. */
+  angle_deg: number | null;
 }
 
 // ----- shapes ----------------------------------------------------------------------------
@@ -135,6 +137,8 @@ export interface SatinParams {
   width: number;
   /** Closed path = satin border loop along it (true) instead of auto columns filling it. */
   centre_line: boolean;
+  /** null = automatic (stitches turn with the shape); number = fixed stitch angle in degrees (0 = horizontal, clockwise positive). */
+  angle_deg: number | null;
 }
 
 export interface FillParams {

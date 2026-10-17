@@ -1,0 +1,200 @@
+{
+ "meta": {
+  "name": "val_density_4_layers"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "fb913d50-a4ec-4fac-9da1-4af8a8a4064c",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 10
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 10
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "126d9a5c-9071-465f-910d-ddd5532e6c6b",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 10
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 10
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 45
+   }
+  },
+  {
+   "id": "003c2473-d6a6-4616-8dc0-80021e586fa9",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 10
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 10
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 90
+   }
+  },
+  {
+   "id": "ced362aa-a805-4ebd-881c-d89c6f59d38a",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": -10
+         }
+        },
+        {
+         "p": {
+          "x": 10,
+          "y": 10
+         }
+        },
+        {
+         "p": {
+          "x": -10,
+          "y": 10
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill",
+    "angle_deg": 135
+   }
+  }
+ ]
+}

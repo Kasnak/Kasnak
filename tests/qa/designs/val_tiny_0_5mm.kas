@@ -1,0 +1,64 @@
+{
+ "meta": {
+  "name": "val_tiny_0_5mm"
+ },
+ "settings": {
+  "machine": "generic-vp3"
+ },
+ "palette": [
+  {
+   "color": "#c8102e",
+   "name": "Red"
+  },
+  {
+   "color": "#0047ab",
+   "name": "Blue"
+  }
+ ],
+ "objects": [
+  {
+   "id": "e3bd4380-5aa8-447d-a8fc-3f698df23cc8",
+   "name": "fill",
+   "thread": 0,
+   "shape": {
+    "type": "path",
+    "path": {
+     "subpaths": [
+      {
+       "nodes": [
+        {
+         "p": {
+          "x": -0.25,
+          "y": -0.25
+         }
+        },
+        {
+         "p": {
+          "x": 0.25,
+          "y": -0.25
+         }
+        },
+        {
+         "p": {
+          "x": 0.25,
+          "y": 0.25
+         }
+        },
+        {
+         "p": {
+          "x": -0.25,
+          "y": 0.25
+         }
+        }
+       ],
+       "closed": true
+      }
+     ]
+    }
+   },
+   "stitch": {
+    "type": "fill"
+   }
+  }
+ ]
+}

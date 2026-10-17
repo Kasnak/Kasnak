@@ -86,6 +86,12 @@ pub struct SatinParams {
     /// of filling the closed shape with automatic satin columns. Open paths are always
     /// centre lines. Default `false`.
     pub centre_line: bool,
+    /// Stitch angle mode. `None` = **automatic**: each stitch runs across the column and the
+    /// stitches turn with the shape. `Some(a)` = **fixed angle**: every top stitch is parallel,
+    /// at `a` degrees (direction of the stitch line itself; 0 = horizontal, positive =
+    /// clockwise on screen — the same convention as `FillParams::angle_deg`). Applies to every
+    /// satin source: closed shapes, centre lines / border loops and `Shape::Column` rails.
+    pub angle_deg: Option<f64>,
 }
 
 impl Default for SatinParams {
@@ -98,6 +104,7 @@ impl Default for SatinParams {
             split_width: 7.0,
             width: 3.0,
             centre_line: false,
+            angle_deg: None,
         }
     }
 }
