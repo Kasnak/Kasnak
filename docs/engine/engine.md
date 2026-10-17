@@ -150,8 +150,12 @@ messages are English.
   opening another document clear the store.
 - `digitize_backdrop_region(point, options, tolerance)` maps the design point to backdrop pixels
   (inverse of: pixels → centred → scaled to `width × height` → rotated clockwise by
-  `rotation_deg` → moved to `center`) and rejects points off the image. It is one undo step.
-  It returns `Error::NotImplemented` until `kasnak-image` provides region digitizing.
+  `rotation_deg` → moved to `center`) and rejects points off the image. It calls
+  `kasnak_image::digitize_region` with the seed pixel and `mm_per_px` = the mean displayed scale
+  (√(width·height / (w_px·h_px))); the returned objects (image pixels × mm_per_px, top-left
+  origin) get the transform `scale(1 / mm_per_px)` then the backdrop placement, so they land
+  exactly on the drawn region (also for rotated or stretched backdrops). The region's thread is
+  merged into the palette; everything is one undo step labelled "Digitize region".
 - `read_emb(bytes)` (associated function) returns an EMB file's properties and preview JPEG
   through `kasnak_file::read_emb`. EMB design data cannot be opened (D-34).
 

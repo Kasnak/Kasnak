@@ -1041,14 +1041,77 @@ fn digitize_backdrop_region_checks_placement() {
     e.apply(Command::SetBackdrop { backdrop: Some(backdrop) }).unwrap();
     // Off the image.
     assert!(matches!(e.digitize_backdrop_region(Point::new(50.0, 0.0), &opts, 10.0), Err(Error::Invalid(_))));
-    // On the image: the region API of kasnak-image is pending.
-    let rev = e.revision();
-    match e.digitize_backdrop_region(Point::new(1.0, 1.0), &opts, 10.0) {
-        Err(Error::NotImplemented(_)) => {}
-        Ok(ids) => assert!(!ids.is_empty()),
-        Err(other) => panic!("{other}"),
+}
+
+#[test]
+fn digitize_backdrop_region_on_rotated_backdrop() {
+    // 200 × 120 px: white, a red rectangle (x 110..170, y 30..90) and a blue disc.
+    let png = crate::assets::tests::png_rgb(200, 120, |x, y| {
+        let (fx, fy) = (x as f64, y as f64);
+        if (110.0..170.0).contains(&fx) && (30.0..90.0).contains(&fy) {
+            [220, 30, 30]
+        } else if (fx - 50.0).powi(2) + (fy - 60.0).powi(2) < 25.0f64.powi(2) {
+            [20, 40, 200]
+        } else {
+            [255, 255, 255]
+        }
+    });
+    let mut e = Engine::new();
+    let name = e.put_asset(&png, "art.png").unwrap();
+    // 0.5 mm per pixel, rotated 30° clockwise, off-centre.
+    let backdrop = kasnak_core::Backdrop {
+        asset: name,
+        center: Point::new(15.0, -10.0),
+        width: 100.0,
+        height: 60.0,
+        rotation_deg: 30.0,
+        ..Default::default()
+    };
+    e.apply(Command::SetBackdrop { backdrop: Some(backdrop.clone()) }).unwrap();
+    let to_design = crate::assets::pixel_to_design(&backdrop, (200, 120)).unwrap();
+    let click = to_design.apply(Point::new(140.0, 60.0));
+    let palette_before = e.design().palette.len();
+    let ids = e.digitize_backdrop_region(click, &AutoDigitizeOptions::default(), 0.0).unwrap();
+    assert!(!ids.is_empty());
+    assert_eq!(e.undo_label(), Some("Digitize region"));
+    // The region's red thread was merged into the palette.
+    let t = e.design().thread_of(e.design().object(ids[0]).unwrap());
+    assert!(t.color.r > 150 && t.color.g < 90 && t.color.b < 90, "{t:?}");
+    assert!(e.design().palette.len() >= palette_before);
+    // The objects lie where the red rectangle is drawn: every outline point maps back into it.
+    let mut sum = Point::ZERO;
+    let mut n = 0.0;
+    for id in &ids {
+        for poly in e.object_outlines(*id).unwrap() {
+            for p in poly.points {
+                let q = crate::assets::design_to_pixel(&backdrop, (200, 120), p).expect("on the image");
+                assert!(
+                    q.x > 107.0 && q.x < 173.0 && q.y > 27.0 && q.y < 93.0,
+                    "outline point at pixel {q:?}"
+                );
+                sum += q;
+                n += 1.0;
+            }
+        }
     }
-    let _ = rev;
+    let centre = sum * (1.0 / n);
+    assert!(centre.dist(Point::new(140.0, 60.0)) < 4.0, "centre at pixel {centre:?}");
+    // Stitches are generated, inside the rotated rectangle.
+    let s = e.object_stitches(ids[0]).unwrap();
+    assert!(s.stitch_count() > 50);
+    for c in s.stitches.iter().filter(|c| c.kind == CmdKind::Stitch) {
+        let q = crate::assets::design_to_pixel(&backdrop, (200, 120), c.pos()).expect("stitch on the image");
+        assert!(q.x > 104.0 && q.x < 176.0 && q.y > 24.0 && q.y < 96.0, "stitch at pixel {q:?}");
+    }
+    // One undo removes the whole region.
+    assert!(e.undo());
+    assert!(ids.iter().all(|id| e.design().object(*id).is_none()));
+    // Clicking the white background is refused cleanly or gives a region; never panics.
+    let _ = e.digitize_backdrop_region(
+        to_design.apply(Point::new(5.0, 5.0)),
+        &AutoDigitizeOptions::default(),
+        0.0,
+    );
 }
 
 #[test]

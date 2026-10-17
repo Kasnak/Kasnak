@@ -99,43 +99,17 @@ pub(crate) fn design_to_pixel(b: &Backdrop, px: (u32, u32), p: Point) -> Option<
 pub(crate) mod tests {
     use super::*;
 
-    /// 2 × 1 RGB PNG (stored deflate), built by hand.
+    /// PNG of `w` × `h` pixels colored by `f(x, y)`.
+    pub fn png_rgb(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb(f(x, y)));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// 2 × 1 RGB PNG.
     pub fn tiny_png() -> Vec<u8> {
-        fn crc(data: &[u8]) -> u32 {
-            let mut c = 0xFFFF_FFFFu32;
-            for &b in data {
-                c ^= b as u32;
-                for _ in 0..8 {
-                    c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
-                }
-            }
-            !c
-        }
-        fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-            let mut c = kind.to_vec();
-            c.extend_from_slice(data);
-            out.extend_from_slice(&c);
-            out.extend_from_slice(&crc(&c).to_be_bytes());
-        }
-        let raw = [0u8, 255, 0, 0, 0, 0, 255];
-        let mut z = vec![0x78, 0x01, 1, raw.len() as u8, 0, !(raw.len() as u8), 0xFF];
-        z.extend_from_slice(&raw);
-        let (mut a, mut s) = (1u32, 0u32);
-        for &b in &raw {
-            a = (a + b as u32) % 65_521;
-            s = (s + a) % 65_521;
-        }
-        z.extend_from_slice(&((s << 16) | a).to_be_bytes());
-        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&2u32.to_be_bytes());
-        ihdr.extend_from_slice(&1u32.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-        chunk(&mut png, b"IHDR", &ihdr);
-        chunk(&mut png, b"IDAT", &z);
-        chunk(&mut png, b"IEND", &[]);
-        png
+        png_rgb(2, 1, |x, _| if x == 0 { [255, 0, 0] } else { [0, 0, 255] })
     }
 
     #[test]

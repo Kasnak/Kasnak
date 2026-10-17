@@ -889,9 +889,9 @@ impl Engine {
     /// Auto-digitize the region of the backdrop image under the design point `point` (click to
     /// digitize). The point is mapped to backdrop pixels through the backdrop placement
     /// (centre, size, rotation); the resulting objects are placed back in design coordinates
-    /// and added as one undo step.
-    ///
-    /// Returns `Error::NotImplemented` until `kasnak-image` provides region digitizing.
+    /// and added as one undo step ("Digitize region"); the region's thread is merged into the
+    /// palette. `tolerance` is the ΔE76 color tolerance of the flood selection (≤ 0 =
+    /// `kasnak_image::DEFAULT_REGION_TOLERANCE`). Returns the new object ids.
     pub fn digitize_backdrop_region(
         &mut self,
         point: Point,
@@ -912,8 +912,23 @@ impl Engine {
             .ok_or_else(|| Error::Invalid("the point is not on the backdrop image".into()))?;
         let to_design = assets::pixel_to_design(&backdrop, px)
             .ok_or_else(|| Error::Invalid("the backdrop has an invalid size".into()))?;
-        let _ = (pixel, to_design, options, tolerance);
-        Err(Error::NotImplemented("kasnak-image::digitize_region"))
+        // Region coordinates are image pixels × mm_per_px; the backdrop may be stretched, so use
+        // the mean scale for the digitizing parameters and the exact mapping for placement.
+        let mm_per_px = (backdrop.width * backdrop.height / (px.0 as f64 * px.1 as f64)).sqrt();
+        let seed = (
+            (pixel.x.floor() as u32).min(px.0.saturating_sub(1)),
+            (pixel.y.floor() as u32).min(px.1.saturating_sub(1)),
+        );
+        let (mut objects, threads) =
+            kasnak_image::digitize_region(&bytes, seed, mm_per_px, options, tolerance)?;
+        if objects.is_empty() {
+            return Err(Error::Invalid("no region found under the point".into()));
+        }
+        let place = kasnak_core::Affine::scale(1.0 / mm_per_px, 1.0 / mm_per_px).then(&to_design);
+        for o in &mut objects {
+            o.transform = o.transform.then(&place);
+        }
+        self.add_imported(objects, &threads, "Digitize region")
     }
 
     /// Fonts usable in text objects.
