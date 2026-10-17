@@ -6,7 +6,8 @@ import { rectanglePath } from '../lib/shapes';
 import { makePathObject } from '../lib/objects';
 import { translation } from '../lib/geometry';
 import { Controller, SETTINGS } from './controller';
-import { createAppStore, isDirty } from './store';
+import { createAppStore, documentName, isDirty } from './store';
+import { cmdLabel, displayLabel } from '../app/labels';
 import { createTool, type CanvasPointer, type ToolContext } from '../tools';
 import { worldToScreen } from '../lib/view';
 
@@ -274,6 +275,133 @@ describe('controller', () => {
     expect(engine.mock.settings.get(SETTINGS.language)).toBe('tr');
     expect(engine.mock.settings.get(SETTINGS.theme)).toBe('dark');
     expect(c.t('menu.file')).toBe('Dosya');
+    c.dispose();
+  });
+});
+
+describe('QA fix round (docs/qa-app.md)', () => {
+  it('B1: an edit right after New is not marked saved, and New leaves no undo step', async () => {
+    const { store, c, engine } = await setup({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.machine]: 'generic-pes' } });
+    expect(engine.mock.getDesign().settings.machine).toBe('generic-pes'); // default applied at start…
+    expect(store.getState().doc.canUndo).toBe(false); // …without an undo step
+    const newing = c.newDocument();
+    const adding = c.addObjects([square()], 'Add square'); // input while New is running
+    await Promise.all([newing, adding]);
+    await c.settled();
+    const s = store.getState();
+    expect(s.design?.objects).toHaveLength(1);
+    expect(isDirty(s)).toBe(true);
+    expect(s.doc.undoLabel).toBe('Add square');
+    await c.undo();
+    expect(store.getState().doc.canUndo).toBe(false); // no "Design settings" step behind it
+    expect(engine.mock.getDesign().settings.machine).toBe('generic-pes');
+    c.dispose();
+  });
+
+  it('B4: opened files are named after the file and get the default machine', async () => {
+    const { store, c, engine } = await setup({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.machine]: 'generic-jef' } });
+    await c.openPicked('kasnak-sample.dst', new Uint8Array([1]), 'C:/x/kasnak-sample.dst');
+    await c.settled();
+    expect(engine.mock.getDesign().meta.name).toBe('Untitled');
+    expect(documentName(store.getState(), 'Untitled design')).toBe('kasnak-sample');
+    expect(engine.mock.getDesign().settings.machine).toBe('generic-jef');
+    expect(c.machineFormats()[0]).toBe('jef');
+    expect(await c.saveAs()).toBe(true);
+    expect(engine.mock.saved.at(-1)?.name).toBe('kasnak-sample.kas');
+    c.dispose();
+  });
+
+  it('B5: the saved default machine survives a recovery start and the template shortcut', async () => {
+    const design = createMockEngine().mock.getDesign();
+    design.objects.push(square());
+    const { store, c, engine } = await setup({
+      settings: { [SETTINGS.firstRun]: true, [SETTINGS.machine]: 'generic-jef' },
+      recovery: { savedAt: new Date().toISOString(), name: 'x', bytes: new TextEncoder().encode(JSON.stringify(design)) },
+    });
+    expect(store.getState().dialog?.kind).toBe('recovery');
+    c.declineRecovery();
+    expect(engine.mock.getDesign().settings.machine).toBe('generic-jef');
+    // "Start from a template" skips the machine step → machineId null → setting untouched
+    await c.finishWelcome(null, [square()], null);
+    expect(engine.mock.settings.get(SETTINGS.machine)).toBe('generic-jef');
+    c.dispose();
+  });
+
+  it('opens HostApi.startupFile through the normal open path', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    let given = false;
+    engine.host.startupFile = async () => {
+      if (given) return null;
+      given = true;
+      return { name: 'flower.dst', path: 'C:/designs/flower.dst', bytes: new Uint8Array([1, 2]) };
+    };
+    const store = createAppStore();
+    const c = new Controller(engine, store, createI18n('en'));
+    await c.init();
+    await c.settled();
+    expect(store.getState().design?.objects[0]?.shape.type).toBe('stitches');
+    expect(documentName(store.getState(), 'Untitled design')).toBe('flower');
+    expect(store.getState().dialog).toBeNull();
+    c.dispose();
+  });
+
+  it('B7: resizing stitch-only objects beyond ±10 % warns', async () => {
+    const { store, c } = await setup();
+    await c.openPicked('a.dst', new Uint8Array([1]), null);
+    await c.settled();
+    const id = store.getState().design!.objects[0].id;
+    await c.updateObjects([id], (o) => ({ ...o, transform: [1.05, 0, 0, 1.05, 0, 0] }), 'small');
+    await c.settled();
+    expect(store.getState().warnings.some((w) => w.code === 'imported_scaled')).toBe(false);
+    await c.updateObjects([id], (o) => ({ ...o, transform: [1.85, 0, 0, 1, 0, 0] }), 'big');
+    await c.settled();
+    expect(store.getState().warnings.find((w) => w.code === 'imported_scaled')?.object).toBe(id);
+    expect(store.getState().toasts.some((t) => t.kind === 'warning' && /10 %/.test(t.message))).toBe(true);
+    c.dispose();
+  });
+
+  it('B10: undo labels follow the current language; new documents get localised thread names', async () => {
+    const { store, c } = await setup();
+    await c.addObjects([square()], cmdLabel('cmd.template'));
+    expect(displayLabel(c.t, store.getState().doc.undoLabel)).toBe('Starter template');
+    await c.setLanguage('tr');
+    expect(displayLabel(c.t, store.getState().doc.undoLabel)).toBe('Başlangıç şablonu');
+    expect(displayLabel(c.t, cmdLabel('cmd.stitchType', { type: '$t:stitch.fill' }))).toBe('Dikiş türü: Dolgu');
+    expect(displayLabel(c.t, 'Auto-sequence')).toBe('Otomatik sırala');
+    expect(c.t('counts.colors', { count: 1 })).toBe('1 renk');
+    await c.setLanguage('en');
+    expect(c.t('counts.colors', { count: 1 })).toBe('1 color');
+    expect(c.t('counts.colors', { count: 3 })).toBe('3 colors');
+    c.dispose();
+  });
+
+  it('B10: a new Turkish document has Turkish thread names (no undo step)', async () => {
+    const { store, c } = await setup({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'tr' } });
+    expect(store.getState().design?.palette[0].name).toBe('Siyah');
+    expect(store.getState().doc.canUndo).toBe(false);
+    expect(isDirty(store.getState())).toBe(false);
+    c.dispose();
+  });
+
+  it('B12: Add satin border creates a centre-line border after the shape, selected, one undo step', async () => {
+    const { store, c } = await setup();
+    const a = square(0);
+    const b = square(40);
+    await c.addObjects([a, b], 'Add');
+    c.select([a.id]);
+    expect(await c.addSatinBorder()).toBe(true);
+    await c.settled();
+    const s = store.getState();
+    const objs = s.design!.objects;
+    expect(objs.map((o) => o.id)[0]).toBe(a.id);
+    const border = objs[1];
+    expect(border.stitch).toMatchObject({ type: 'satin', centre_line: true });
+    expect(border.thread).toBe(2); // next colour that stands out: White is skipped on natural fabric → Red
+    expect(border.name).toBe('Square 0 border');
+    expect(s.selection).toEqual([border.id]);
+    expect(displayLabel(c.t, s.doc.undoLabel)).toBe('Add satin border');
+    // a border itself can't get another border
+    expect(await c.addSatinBorder()).toBe(false);
     c.dispose();
   });
 });

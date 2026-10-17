@@ -126,26 +126,41 @@ export function Segmented<T extends string>({
   ariaLabel,
 }: {
   value: T;
-  options: { value: T; label: ReactNode; title?: string }[];
+  /** label: visible content (text = accessible name); title: tooltip (and the name of an
+   *  icon-only option); description: longer help announced as the description. */
+  options: { value: T; label: ReactNode; title?: string; description?: string }[];
   onChange: (v: T) => void;
   ariaLabel: string;
 }) {
+  const base = useId();
   return (
     <div className="k-segmented" role="radiogroup" aria-label={ariaLabel}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          title={o.title}
-          aria-label={o.title}
-          className={value === o.value ? 'on' : ''}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
+      {options.map((o, i) => {
+        const textLabel = typeof o.label === 'string';
+        const descId = o.description ? `${base}-d${i}` : undefined;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            title={o.title ?? o.description}
+            aria-label={textLabel ? undefined : o.title}
+            aria-describedby={descId}
+            className={value === o.value ? 'on' : ''}
+            onClick={() => onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+      {options.map((o, i) =>
+        o.description ? (
+          <span key={`d${i}`} id={`${base}-d${i}`} className="k-sr-only">
+            {o.description}
+          </span>
+        ) : null,
+      )}
     </div>
   );
 }

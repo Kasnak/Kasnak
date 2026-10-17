@@ -19,6 +19,7 @@ import { freehandToPath } from '../lib/simplify';
 import { panBy } from '../lib/view';
 import type { ToolId } from '../store/store';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { cmdLabel } from '../app/labels';
 
 const DEFAULT_SIZE_MM = 30;
 const CLOSE_PX = 9;
@@ -29,7 +30,7 @@ async function commitPath(ctx: ToolContext, path: Path, nameKey: string, stitch?
   const thread = Math.min(s.activeThread, Math.max(0, (s.design?.palette.length ?? 1) - 1));
   const obj = makePathObject(path, thread, nextName(s.design, ctx.t(nameKey)), stitch);
   ctx.store.setState({ toolPreview: null });
-  const ok = await ctx.controller.addObjects([obj], ctx.t('cmd.add', { name: obj.name }));
+  const ok = await ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
   if (ok) ctx.controller.setTool('select');
 }
 
@@ -321,7 +322,7 @@ export function createTextTool(ctx: ToolContext): Tool {
       const spec = { ...defaultTextSpec(), text: ctx.t('tools.defaultText') };
       const obj = newObject({ type: 'text', ...spec }, defaultStitch('satin'), thread, nextName(s.design, ctx.t('shapes.text')));
       obj.transform = translation(e.world.x, e.world.y);
-      void ctx.controller.addObjects([obj], ctx.t('cmd.add', { name: obj.name })).then((ok) => {
+      void ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name })).then((ok) => {
         if (!ok) return;
         ctx.controller.setTool('select');
         ctx.store.setState({ focusField: 'text' });

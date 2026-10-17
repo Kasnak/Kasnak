@@ -40,7 +40,7 @@ export function EmptyState() {
           </button>
         )}
       </div>
-      <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'welcome' })}>
+      <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'welcome', startAt: 'templates' })}>
         <LayoutTemplate size={14} aria-hidden /> {t('empty.templates')}
       </button>
       <p className="k-empty-drop">{t('empty.drop')}</p>

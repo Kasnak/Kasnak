@@ -55,7 +55,10 @@ describe('<KasnakApp/>', () => {
     fireEvent.pointerDown(card, { button: 0, clientX: 0 });
     fireEvent.pointerUp(card, { button: 0, clientX: 0 });
     await screen.findByRole('radiogroup', { name: 'Stitch type' });
-    const satin = screen.getByRole('radio', { name: /Shiny zig-zag/ });
+    const satin = screen.getByRole('radio', { name: 'Satin' });
+    // short label as the accessible name, the hint as its description (QA B8)
+    expect(satin.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(satin.getAttribute('aria-describedby')!)?.textContent).toMatch(/Shiny zig-zag/);
     fireEvent.click(satin);
     await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch.type).toBe('satin'));
     // one undo step with a readable label
@@ -69,11 +72,11 @@ describe('<KasnakApp/>', () => {
     const card = within(screen.getByRole('listbox', { name: 'Sewing order' })).getAllByRole('option')[0];
     fireEvent.pointerDown(card, { button: 0 });
     fireEvent.pointerUp(card, { button: 0 });
-    fireEvent.click(await screen.findByRole('radio', { name: /Shiny zig-zag/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Satin' }));
     const mode = await screen.findByRole('radiogroup', { name: 'Satin on this shape' });
-    expect(within(mode).getByRole('radio', { name: /fill the whole shape/ }).getAttribute('aria-checked')).toBe('true');
+    expect(within(mode).getByRole('radio', { name: 'Fill the shape' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByLabelText('Width', { selector: 'input[type=text]' })).toBeNull();
-    fireEvent.click(within(mode).getByRole('radio', { name: /along the outline/ }));
+    fireEvent.click(within(mode).getByRole('radio', { name: 'Border along the outline' }));
     await waitFor(() => expect(engine.mock.getDesign().objects[0].stitch).toMatchObject({ type: 'satin', centre_line: true }));
     await screen.findByLabelText('Width', { selector: 'input[type=text]' });
   });
@@ -127,6 +130,46 @@ describe('<KasnakApp/>', () => {
     expect(formats[0].textContent).toContain('.vp3');
     fireEvent.click(within(dialog).getByRole('button', { name: /Export VP3/ }));
     await waitFor(() => expect(engine.mock.saved.at(-1)?.name).toMatch(/\.vp3$/));
+  });
+
+  it('B3: the top bar folds into compact levels instead of overlapping', async () => {
+    // jsdom has no layout: make the top bar report overflow until it is compact enough.
+    const sw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('k-topbar') ? 1000 - Number(this.dataset.compact ?? 0) * 100 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('k-topbar') ? 620 : 0;
+      },
+    });
+    try {
+      await renderApp({ platform: 'web' });
+      const bar = document.querySelector('.k-topbar') as HTMLElement;
+      await waitFor(() => expect(bar.dataset.compact).toBe('4'));
+      expect(screen.queryByRole('navigation', { name: 'Main menu' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Main menu' })).toBeTruthy(); // ☰
+      expect(screen.getByRole('button', { name: 'Get the desktop app (free)' })).toBeTruthy(); // icon form
+      expect(screen.getByRole('button', { name: 'Fabric' })).toBeTruthy(); // icon-only picker keeps a name
+    } finally {
+      if (sw) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', sw);
+      if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw);
+    }
+  });
+
+  it('B12: "Start from a template" in the empty state goes straight to the templates', async () => {
+    const { engine } = await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: /Start from a template/ }));
+    await screen.findByRole('button', { name: /Heart with border/ });
+    expect(screen.queryByText('Which machine do you sew on?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Heart with border/ }));
+    await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
+    expect(engine.mock.settings.has(SETTINGS.machine)).toBe(false);
   });
 
   it('opens the AI panel and the provider dialog', async () => {

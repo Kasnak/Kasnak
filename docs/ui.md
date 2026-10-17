@@ -28,7 +28,14 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ```
 
 CSS grid in `styles/index.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
-under the canvas).
+under the canvas). The **top bar** adapts by measurement rather than breakpoints (text widths
+differ per language): it renders at compact level 0 and, while its content overflows, steps up —
+1 desktop link → icon, 2 pickers lose their sub-line, 3 pickers icon-only, 4 menus fold into one
+☰ menu (File/Edit/Arrange/View/Help submenus), 5 no logo text / desktop link (moves into ☰),
+6 icon-only Export, 7 no fabric picker / settings button, 8 no machine picker (both stay in the
+Design panel and ☰ ▸ Help). Any width change resets to level 0. The document name keeps ≥ 64 px
+and truncates with an ellipsis. The **status bar** uses container queries: low-priority items
+hide first; the warnings button and zoom controls never shrink or overlap.
 
 ## 2. Architecture
 
@@ -67,7 +74,10 @@ the next queued command sees fresh data) and then refreshes the heavy data — `
 
 - `controller.exec(build)` runs `build(design)` **when its turn in the queue comes**, so quick
   successive edits never overwrite each other. Every user command is wrapped in a labelled
-  `batch` → one undo step with a translated label ("Undo Move", "Geri al: Taşı").
+  `batch` → one undo step. The label is stored as a **key** (`cmdLabel('cmd.move')` →
+  `k:cmd.move`, with JSON arguments; `$t:<key>` arguments are translated too) and translated when
+  shown (`displayLabel`), so "Undo …" follows the current language. The engine's own fixed
+  labels ("Auto-sequence", "Import SVG", …) are mapped to keys as well.
 - `controller.updateObjects(ids, mutate, label)` is the common case (one batch of
   `update_object`).
 - Web limits: `exec` refuses commands that would exceed `features.maxObjects` with a clear toast;
@@ -182,6 +192,11 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
   Satin on a closed path shows "Border along the outline" (`centre_line: true`, `width` applies) /
   "Fill the shape" (auto columns); `width` is shown only for centre lines (`isCentreLine`).
   Several → `MultiPanel` (common thread/stitch type as one batch, transform of the group).
+  **Add satin border** (panel button, Edit menu, context menu) copies a closed shape as a satin
+  `centre_line` border, inserted right after it in the next palette colour that stands out from
+  the shape and the fabric (CIEDE2000), one undo step, selected
+  afterwards. Stitch-only (imported) objects resized beyond ±10 % show a warning banner, a toast
+  when the limit is crossed, and an `imported_scaled` check in the status bar (PLAN §9.3).
 - **Add a parameter:** add a `ParamDef` in `paramDefs.ts` (unit, range, step, slider, advanced,
   `pro` = advanced-stitches only, `centreLineOnly`), and `params.<key>` (+ optional `paramHints.<key>`)
   strings. `NumberField` previews while scrubbing (drag the label), sliding or arrow-keying and
@@ -200,8 +215,15 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
 
 ## 7. Files, autosave, recovery
 
+**New** runs as one queued operation (input that arrives meanwhile is applied afterwards) and
+gives the fresh document the user's defaults — saved default machine, thread names in the UI
+language — *without* an undo step: the defaults are applied, then the document is reloaded from
+`.kas` bytes, which clears the history (`setupFreshDocument`; also used at start and when a
+machine file / SVG opens as a new document). Placeholder names ("Untitled") count as no name:
+the title and the default Save/Export names come from the opened file.
 Open (`.kas` replaces the document; SVG asks for width/centre; machine files open as a new
-document named after the file), Import (adds SVG/machine files), drag & drop on the canvas
+document named after the file, with the default machine). On start, `host.startupFile()` (when the
+host provides it) is opened through the same path, keeping the file name and path for Save, Import (adds SVG/machine files), drag & drop on the canvas
 (images go to image → embroidery). Save writes to the known path on desktop, otherwise Save As
 (`saveKas` → `host.saveFile`). New/Open ask to save unsaved work; `beforeunload` guards the
 window. Autosave every 60 s when dirty (`host.autosave`); on start `host.takeRecovery()` offers
@@ -227,7 +249,9 @@ Language: saved setting, else the system language (`tr*` → Turkish), else Engl
 fabric names/notes and generic machine names are translated by id with the engine's text as
 fallback; engine warnings show the engine's detailed English message in English and a
 translated summary per `code` in other languages. The test `i18n.test.ts` checks key parity,
-interpolation variables and that every literal key used in the source exists.
+interpolation variables and that every literal key used in the source exists. Counts use i18next
+plurals (`counts.colors`, …). New documents in Turkish get Turkish names for the engine's default
+threads (`defaultThreads.*`).
 
 **Add a language:** add `xx.ts` typed as `Translation`, register it in `i18n/index.ts`
 (`resources`, `LANGUAGES`) and extend `Language` in the store.
@@ -235,10 +259,13 @@ interpolation variables and that every literal key used in the source exists.
 ## 10. Styling and accessibility
 
 Plain CSS with custom properties on `:root` (light) and `:root[data-theme='dark']`; the theme
-follows the system unless chosen in Settings. All classes are `k-` prefixed. Radix provides
+follows the system unless chosen in Settings. The hoop fabric is a view setting (View ▸ Fabric colour, saved as
+`ui.fabricColor`) with a light natural default in both themes, so the default black thread is
+clearly visible (≈ 15:1); darker fabrics are for light threads. All classes are `k-` prefixed. Radix provides
 dialogs, menus, context menu, popovers and tooltips (focus management, Esc, aria). Every icon
 button has an `aria-label` + tooltip with its shortcut; switches/segmented controls use proper
-roles; warnings use icons (triangle / octagon / info) plus text, never colour alone; toasts are
+roles; segmented options use their short label as the accessible name and the hint as
+`aria-describedby`; roles; warnings use icons (triangle / octagon / info) plus text, never colour alone; toasts are
 an `aria-live` region; the canvas is focusable (`role="application"`).
 
 ## 11. Testing and the dev harness

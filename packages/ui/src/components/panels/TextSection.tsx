@@ -7,6 +7,7 @@ import type { Baseline, FontRef, KObject, TextAlign, TextSpec } from '@kasnak/en
 import { useApp, useController } from '../../app/context';
 import { FieldRow, NumberField, Section, Segmented, Select } from '../common/controls';
 import type { Mutator } from './useObjectEdit';
+import { cmdLabel } from '../../app/labels';
 
 export function prettyFontName(name: string): string {
   return name
@@ -60,7 +61,7 @@ export function TextSection({
 
   if (!spec) return null;
   const set = (patch: Partial<TextSpec>): Mutator => (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, ...patch } } : o);
-  const label = t('cmd.text');
+  const label = cmdLabel('cmd.text');
   const baseline = spec.baseline;
   const radius = baseline.type === 'arc' || baseline.type === 'circle' ? baseline.radius : 40;
 

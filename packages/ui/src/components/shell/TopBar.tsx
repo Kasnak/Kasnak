@@ -1,17 +1,30 @@
 // Top bar: app menus, document name, undo/redo, machine + hoop, fabric, AI, export, settings.
+//
+// Responsive by measurement, not breakpoints: the bar renders at "compact level" 0 and, while
+// its content overflows, steps up a level (desktop link → icon, pickers lose their sub-line,
+// then their text, menus fold into one ☰ menu, …). Text widths differ per language, so this
+// never overlaps at any width ≥ 375 px in English or Turkish.
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, Cpu, Download, ExternalLink, Frame, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
 import { useActions } from '../../app/useActions';
-import { currentFabric, currentHoop, currentMachine, documentName, isDirty } from '../../store/store';
+import { currentFabric, currentHoop, currentMachine, documentName, FABRIC_COLORS, isDirty } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { Logo } from './Logo';
-import { fabricLabel } from '../../app/labels';
+import { cmdLabel, displayLabel, fabricLabel, machineLabel } from '../../app/labels';
+
+/**
+ * Compact levels (each includes the previous ones):
+ * 1 desktop link as icon · 2 pickers without sub-line · 3 pickers icon-only · 4 menus in one ☰ ·
+ * 5 no logo text, no desktop link · 6 icon-only Export · 7 no fabric picker / settings button ·
+ * 8 no machine picker (both stay reachable in the Design panel and the ☰ menu).
+ */
+export const MAX_COMPACT = 8;
 
 function MenuItems({ actions, ids }: { actions: Action[]; ids: (string | '-')[] }) {
   const { t } = useTranslation();
@@ -36,7 +49,85 @@ function MenuItems({ actions, ids }: { actions: Action[]; ids: (string | '-')[] 
   );
 }
 
-function AppMenu({ label, children }: { label: string; children: React.ReactNode }) {
+function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; label: string; shortcut?: string; onChange: () => void }) {
+  return (
+    <Menu.CheckboxItem className="k-menu-item" checked={checked} onCheckedChange={onChange} onSelect={(e) => e.preventDefault()}>
+      <span className="k-menu-icon">{checked && <Check size={15} aria-hidden />}</span>
+      <span className="k-menu-label">{label}</span>
+      {shortcut && <span className="k-menu-shortcut">{formatCombo(shortcut)}</span>}
+    </Menu.CheckboxItem>
+  );
+}
+
+const FILE_IDS = ['file.new', 'file.open', 'file.import', 'file.importImage', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng'];
+const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
+const HELP_IDS = ['help.palette', 'help.shortcuts', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
+
+/** Items of the View menu (also used inside the compact ☰ menu). */
+function ViewItems({ actions }: { actions: Action[] }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const showGrid = useApp((s) => s.showGrid);
+  const showRulers = useApp((s) => s.showRulers);
+  const showJumps = useApp((s) => s.showJumps);
+  const sequenceOpen = useApp((s) => s.sequenceOpen);
+  const renderMode = useApp((s) => s.renderMode);
+  const simOpen = useApp((s) => s.simulator.open);
+  const hasObjects = useApp((s) => (s.design?.objects.length ?? 0) > 0);
+  const fabricColor = useApp((s) => s.fabricColor);
+  const find = (id: string) => actions.find((a) => a.id === id);
+  return (
+    <>
+      {c.engine.features.realisticRender && (
+        <>
+          <Menu.RadioGroup value={renderMode} onValueChange={(v) => c.setRenderMode(v as 'flat' | 'realistic')}>
+            <Menu.RadioItem className="k-menu-item" value="flat" onSelect={(e) => e.preventDefault()}>
+              <span className="k-menu-icon">{renderMode === 'flat' && <Check size={15} aria-hidden />}</span>
+              <span className="k-menu-label">{t('view.flat')}</span>
+            </Menu.RadioItem>
+            <Menu.RadioItem className="k-menu-item" value="realistic" onSelect={(e) => e.preventDefault()}>
+              <span className="k-menu-icon">{renderMode === 'realistic' && <Check size={15} aria-hidden />}</span>
+              <span className="k-menu-label">{t('view.realistic')}</span>
+              <span className="k-menu-shortcut">{formatCombo('mod+shift+t')}</span>
+            </Menu.RadioItem>
+          </Menu.RadioGroup>
+          <Menu.Separator className="k-menu-sep" />
+        </>
+      )}
+      <CheckItem checked={showJumps} label={t('view.jumps')} shortcut="mod+shift+j" onChange={() => find('view.jumps')?.run()} />
+      <CheckItem checked={showGrid} label={t('view.grid')} shortcut="mod+'" onChange={() => find('view.grid')?.run()} />
+      <CheckItem checked={showRulers} label={t('view.rulers')} shortcut="mod+shift+u" onChange={() => find('view.rulers')?.run()} />
+      <CheckItem checked={sequenceOpen} label={t('view.sequence')} onChange={() => find('view.sequence')?.run()} />
+      <CheckItem checked={simOpen} label={t('view.simulator')} shortcut="mod+shift+r" onChange={() => hasObjects && find('view.simulator')?.run()} />
+      <Menu.Sub>
+        <Menu.SubTrigger className="k-menu-item">
+          <span className="k-menu-icon">
+            <span className="k-fabric-dot" style={{ background: fabricColor }} />
+          </span>
+          <span className="k-menu-label">{t('view.fabricColor')}</span>
+          <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
+        </Menu.SubTrigger>
+        <Menu.Portal>
+          <Menu.SubContent className="k-menu" collisionPadding={8}>
+            <Menu.RadioGroup value={fabricColor} onValueChange={(v) => c.setFabricColor(v)}>
+              {FABRIC_COLORS.map((f) => (
+                <Menu.RadioItem key={f.id} className="k-menu-item" value={f.color} onSelect={(e) => e.preventDefault()}>
+                  <span className="k-menu-icon">{fabricColor === f.color ? <Check size={15} aria-hidden /> : null}</span>
+                  <span className="k-fabric-dot" style={{ background: f.color }} aria-hidden />
+                  <span className="k-menu-label">{t(`fabricColors.${f.id}`)}</span>
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+          </Menu.SubContent>
+        </Menu.Portal>
+      </Menu.Sub>
+      <Menu.Separator className="k-menu-sep" />
+      <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection']} />
+    </>
+  );
+}
+
+function AppMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger className="k-menubar-trigger">{label}</Menu.Trigger>
@@ -49,86 +140,132 @@ function AppMenu({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; label: string; shortcut?: string; onChange: () => void }) {
+function SubMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Menu.CheckboxItem className="k-menu-item" checked={checked} onCheckedChange={onChange} onSelect={(e) => e.preventDefault()}>
-      <span className="k-menu-icon">{checked && <Check size={15} aria-hidden />}</span>
-      <span className="k-menu-label">{label}</span>
-      {shortcut && <span className="k-menu-shortcut">{formatCombo(shortcut)}</span>}
-    </Menu.CheckboxItem>
+    <Menu.Sub>
+      <Menu.SubTrigger className="k-menu-item">
+        <span className="k-menu-icon" />
+        <span className="k-menu-label">{label}</span>
+        <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
+      </Menu.SubTrigger>
+      <Menu.Portal>
+        <Menu.SubContent className="k-menu" collisionPadding={8}>
+          {children}
+        </Menu.SubContent>
+      </Menu.Portal>
+    </Menu.Sub>
   );
 }
 
 export function TopBar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useController();
   const actions = useActions();
   const group = (g: ActionGroup) => actions.filter((a) => a.group === g).map((a) => a.id);
+  const arrangeIds = [...group('arrange').slice(0, 6), '-', ...group('arrange').slice(6)];
   const doc = useApp((s) => s.doc);
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
-  const showGrid = useApp((s) => s.showGrid);
-  const showRulers = useApp((s) => s.showRulers);
-  const showJumps = useApp((s) => s.showJumps);
-  const sequenceOpen = useApp((s) => s.sequenceOpen);
-  const renderMode = useApp((s) => s.renderMode);
   const aiOpen = useApp((s) => s.aiOpen);
-  const simOpen = useApp((s) => s.simulator.open);
   const hasObjects = useApp((s) => (s.design?.objects.length ?? 0) > 0);
-  const features = c.engine.features;
+  const machineId = useApp((s) => s.design?.settings.machine ?? '');
+  const fabricId = useApp((s) => s.design?.settings.fabric ?? '');
+  const hoopId = useApp((s) => s.design?.settings.hoop ?? '');
   const web = c.engine.platform === 'web';
-  const find = (id: string) => actions.find((a) => a.id === id);
+  const openDesktopSite = () => void c.engine.host.openUrl('https://kasnak.org');
+
+  // ----- adaptive compact level -----
+  const barRef = useRef<HTMLElement>(null);
+  const [level, setLevel] = useState(0);
+  const [width, setWidth] = useState(0);
+  const measureKey = `${width}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}`;
+  const lastKey = useRef('');
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    if (lastKey.current !== measureKey) {
+      // Something that changes widths: start again from the roomiest layout.
+      lastKey.current = measureKey;
+      if (level !== 0) {
+        setLevel(0);
+        return;
+      }
+    }
+    if (el.scrollWidth > el.clientWidth + 1 && level < MAX_COMPACT) setLevel(level + 1);
+  }, [measureKey, level]);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setWidth(Math.round(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   return (
-    <header className="k-topbar">
+    <header className="k-topbar" ref={barRef} data-compact={level}>
       <div className="k-topbar-left">
-        <Logo />
-        <nav className="k-menubar" aria-label={t('menu.menubar')}>
-          <AppMenu label={t('menu.file')}>
-            <MenuItems actions={actions} ids={['file.new', 'file.open', 'file.import', 'file.importImage', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng']} />
-          </AppMenu>
-          <AppMenu label={t('menu.edit')}>
-            <MenuItems
-              actions={actions}
-              ids={['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence']}
-            />
-          </AppMenu>
-          <AppMenu label={t('menu.arrange')}>
-            <MenuItems actions={actions} ids={[...group('arrange').slice(0, 6), '-', ...group('arrange').slice(6)]} />
-          </AppMenu>
-          <AppMenu label={t('menu.view')}>
-            {features.realisticRender && (
-              <>
-                <Menu.RadioGroup value={renderMode} onValueChange={(v) => c.setRenderMode(v as 'flat' | 'realistic')}>
-                  <Menu.RadioItem className="k-menu-item" value="flat" onSelect={(e) => e.preventDefault()}>
-                    <span className="k-menu-icon">{renderMode === 'flat' && <Check size={15} aria-hidden />}</span>
-                    <span className="k-menu-label">{t('view.flat')}</span>
-                  </Menu.RadioItem>
-                  <Menu.RadioItem className="k-menu-item" value="realistic" onSelect={(e) => e.preventDefault()}>
-                    <span className="k-menu-icon">{renderMode === 'realistic' && <Check size={15} aria-hidden />}</span>
-                    <span className="k-menu-label">{t('view.realistic')}</span>
-                    <span className="k-menu-shortcut">{formatCombo('mod+shift+t')}</span>
-                  </Menu.RadioItem>
-                </Menu.RadioGroup>
-                <Menu.Separator className="k-menu-sep" />
-              </>
-            )}
-            <CheckItem checked={showJumps} label={t('view.jumps')} shortcut="mod+shift+j" onChange={() => find('view.jumps')?.run()} />
-            <CheckItem checked={showGrid} label={t('view.grid')} shortcut="mod+'" onChange={() => find('view.grid')?.run()} />
-            <CheckItem checked={showRulers} label={t('view.rulers')} shortcut="mod+shift+u" onChange={() => find('view.rulers')?.run()} />
-            <CheckItem checked={sequenceOpen} label={t('view.sequence')} onChange={() => find('view.sequence')?.run()} />
-            <CheckItem checked={simOpen} label={t('view.simulator')} shortcut="mod+shift+r" onChange={() => hasObjects && find('view.simulator')?.run()} />
-            <Menu.Separator className="k-menu-sep" />
-            <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection']} />
-          </AppMenu>
-          <AppMenu label={t('menu.help')}>
-            <MenuItems actions={actions} ids={['help.palette', 'help.shortcuts', '-', 'help.welcome', 'help.settings', '-', 'help.website']} />
-          </AppMenu>
-        </nav>
+        <Logo compact={level >= 5} />
+        {level < 4 ? (
+          <nav className="k-menubar" aria-label={t('menu.menubar')}>
+            <AppMenu label={t('menu.file')}>
+              <MenuItems actions={actions} ids={FILE_IDS} />
+            </AppMenu>
+            <AppMenu label={t('menu.edit')}>
+              <MenuItems actions={actions} ids={EDIT_IDS} />
+            </AppMenu>
+            <AppMenu label={t('menu.arrange')}>
+              <MenuItems actions={actions} ids={arrangeIds} />
+            </AppMenu>
+            <AppMenu label={t('menu.view')}>
+              <ViewItems actions={actions} />
+            </AppMenu>
+            <AppMenu label={t('menu.help')}>
+              <MenuItems actions={actions} ids={HELP_IDS} />
+            </AppMenu>
+          </nav>
+        ) : (
+          <Menu.Root modal={false}>
+            <Tip label={t('menu.menubar')}>
+              <Menu.Trigger className="k-icon-btn k-hamburger" aria-label={t('menu.menubar')}>
+                <MenuIcon size={18} />
+              </Menu.Trigger>
+            </Tip>
+            <Menu.Portal>
+              <Menu.Content className="k-menu" align="start" sideOffset={4} collisionPadding={8}>
+                <SubMenu label={t('menu.file')}>
+                  <MenuItems actions={actions} ids={FILE_IDS} />
+                </SubMenu>
+                <SubMenu label={t('menu.edit')}>
+                  <MenuItems actions={actions} ids={EDIT_IDS} />
+                </SubMenu>
+                <SubMenu label={t('menu.arrange')}>
+                  <MenuItems actions={actions} ids={arrangeIds} />
+                </SubMenu>
+                <SubMenu label={t('menu.view')}>
+                  <ViewItems actions={actions} />
+                </SubMenu>
+                <SubMenu label={t('menu.help')}>
+                  <MenuItems actions={actions} ids={HELP_IDS} />
+                </SubMenu>
+                {web && level >= 5 && (
+                  <>
+                    <Menu.Separator className="k-menu-sep" />
+                    <Menu.Item className="k-menu-item" onSelect={openDesktopSite}>
+                      <span className="k-menu-icon">
+                        <Laptop size={15} aria-hidden />
+                      </span>
+                      <span className="k-menu-label">{t('web.getDesktop')}</span>
+                    </Menu.Item>
+                  </>
+                )}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+        )}
         <DocName name={name} dirty={dirty} />
         <div className="k-topbar-group">
           <IconButton
-            label={doc.undoLabel ? t('menu.undoX', { label: doc.undoLabel }) : t('menu.undo')}
+            label={doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, doc.undoLabel) }) : t('menu.undo')}
             shortcut={formatCombo('mod+z')}
             disabled={!doc.canUndo}
             onClick={() => void c.undo()}
@@ -136,7 +273,7 @@ export function TopBar() {
             <Undo2 size={17} />
           </IconButton>
           <IconButton
-            label={doc.redoLabel ? t('menu.redoX', { label: doc.redoLabel }) : t('menu.redo')}
+            label={doc.redoLabel ? t('menu.redoX', { label: displayLabel(t, doc.redoLabel) }) : t('menu.redo')}
             shortcut={formatCombo('mod+y')}
             disabled={!doc.canRedo}
             onClick={() => void c.redo()}
@@ -146,26 +283,39 @@ export function TopBar() {
         </div>
       </div>
       <div className="k-topbar-right">
-        {web && (
-          <button type="button" className="k-desktop-link" onClick={() => void c.engine.host.openUrl('https://kasnak.org')}>
+        {web && level < 1 && (
+          <button type="button" className="k-desktop-link" onClick={openDesktopSite}>
             {t('web.getDesktop')}
             <ExternalLink size={13} aria-hidden />
           </button>
         )}
-        <MachinePicker />
-        <FabricPicker />
+        {web && level >= 1 && level < 5 && (
+          <IconButton label={t('web.getDesktop')} className="k-desktop-icon" onClick={openDesktopSite}>
+            <Laptop size={17} />
+          </IconButton>
+        )}
+        {level < 8 && <MachinePicker sub={level < 2} text={level < 3} />}
+        {level < 7 && <FabricPicker text={level < 3} />}
         {c.engine.ai && (
           <IconButton label={t('ai.title')} shortcut={formatCombo('mod+shift+a')} active={aiOpen} onClick={() => c.store.setState({ aiOpen: !aiOpen })}>
             <Sparkles size={17} />
           </IconButton>
         )}
-        <IconButton label={t('menu.settings')} shortcut={formatCombo('mod+,')} onClick={() => c.openDialog({ kind: 'settings' })}>
-          <Settings size={17} />
-        </IconButton>
+        {level < 7 && (
+          <IconButton label={t('menu.settings')} shortcut={formatCombo('mod+,')} onClick={() => c.openDialog({ kind: 'settings' })}>
+            <Settings size={17} />
+          </IconButton>
+        )}
         <Tip label={t('menu.export')} shortcut={formatCombo('mod+e')}>
-          <button type="button" className="k-btn primary" disabled={!hasObjects} onClick={() => c.openDialog({ kind: 'export' })}>
+          <button
+            type="button"
+            className={`k-btn primary${level >= 6 ? ' icon' : ''}`}
+            disabled={!hasObjects}
+            aria-label={t('export.button')}
+            onClick={() => c.openDialog({ kind: 'export' })}
+          >
             <Download size={16} aria-hidden />
-            {t('export.button')}
+            {level < 6 && t('export.button')}
           </button>
         </Tip>
       </div>
@@ -204,7 +354,7 @@ function DocName({ name, dirty }: { name: string; dirty: boolean }) {
     <button
       type="button"
       className="k-docname"
-      title={t('design.rename')}
+      title={`${name} — ${t('design.rename')}`}
       onClick={() => {
         setValue(name);
         setEditing(true);
@@ -216,7 +366,7 @@ function DocName({ name, dirty }: { name: string; dirty: boolean }) {
   );
 }
 
-function MachinePicker() {
+function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
   const { t } = useTranslation();
   const c = useController();
   const machines = useApp((s) => s.machines);
@@ -224,20 +374,23 @@ function MachinePicker() {
   const hoop = useApp(currentHoop);
   const hoopId = useApp((s) => s.design?.settings.hoop ?? null);
   if (!machine) return null;
+  const label = machineLabel(t, machine);
   return (
     <Popover.Root>
-      <Tip label={t('machine.pickerTip')}>
-        <Popover.Trigger className="k-picker">
+      <Tip label={`${t('machine.pickerTip')}: ${label}${hoop ? ` · ${hoop.width} × ${hoop.height} ${t('units.mm')}` : ''}`}>
+        <Popover.Trigger className={`k-picker${text ? '' : ' icon-only'}`} aria-label={t('machine.pickerTip')}>
           <Cpu size={15} aria-hidden />
-          <span className="k-picker-text">
-            <span className="k-picker-main">{machine.brand === 'Generic' ? machine.model : `${machine.brand} ${machine.model}`}</span>
-            {hoop && (
-              <span className="k-picker-sub">
-                <Frame size={11} aria-hidden /> {hoop.width} × {hoop.height} {t('units.mm')}
-              </span>
-            )}
-          </span>
-          <ChevronDown size={14} aria-hidden />
+          {text && (
+            <span className="k-picker-text">
+              <span className="k-picker-main">{label}</span>
+              {hoop && sub && (
+                <span className="k-picker-sub">
+                  <Frame size={11} aria-hidden /> {hoop.width} × {hoop.height} {t('units.mm')}
+                </span>
+              )}
+            </span>
+          )}
+          {text && <ChevronDown size={14} aria-hidden />}
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
@@ -251,9 +404,9 @@ function MachinePicker() {
                 role="option"
                 aria-selected={m.id === machine.id}
                 className={`k-option${m.id === machine.id ? ' selected' : ''}`}
-                onClick={() => void c.setSettings({ machine: m.id, hoop: null }, t('cmd.machine'))}
+                onClick={() => void c.setSettings({ machine: m.id, hoop: null }, cmdLabel('cmd.machine'))}
               >
-                <span className="k-option-main">{m.brand === 'Generic' ? m.model : `${m.brand} ${m.model}`}</span>
+                <span className="k-option-main">{machineLabel(t, m)}</span>
                 <span className="k-option-sub">
                   {m.formats.map((f) => f.toUpperCase()).join(', ')} · {t('machine.needles', { count: m.needles })}
                 </span>
@@ -270,7 +423,7 @@ function MachinePicker() {
                   type="button"
                   aria-pressed={selected}
                   className={`k-chip${selected ? ' selected' : ''}`}
-                  onClick={() => void c.setSettings({ hoop: h.id }, t('cmd.hoop'))}
+                  onClick={() => void c.setSettings({ hoop: h.id }, cmdLabel('cmd.hoop'))}
                 >
                   {h.name}
                 </button>
@@ -284,21 +437,24 @@ function MachinePicker() {
   );
 }
 
-function FabricPicker() {
+function FabricPicker({ text }: { text: boolean }) {
   const { t } = useTranslation();
   const c = useController();
   const fabrics = useApp((s) => s.fabrics);
   const fabric = useApp(currentFabric);
   if (!fabric) return null;
+  const name = fabricLabel(t, fabric).name;
   return (
     <Menu.Root modal={false}>
-      <Tip label={t('fabric.pickerTip')}>
-        <Menu.Trigger className="k-picker">
+      <Tip label={`${t('fabric.pickerTip')}: ${name}`}>
+        <Menu.Trigger className={`k-picker${text ? '' : ' icon-only'}`} aria-label={t('fabric.title')}>
           <Shirt size={15} aria-hidden />
-          <span className="k-picker-text">
-            <span className="k-picker-main">{fabricLabel(t, fabric).name}</span>
-          </span>
-          <ChevronDown size={14} aria-hidden />
+          {text && (
+            <span className="k-picker-text">
+              <span className="k-picker-main">{name}</span>
+            </span>
+          )}
+          {text && <ChevronDown size={14} aria-hidden />}
         </Menu.Trigger>
       </Tip>
       <Menu.Portal>
@@ -307,7 +463,7 @@ function FabricPicker() {
           {fabrics.map((f) => {
             const l = fabricLabel(t, f);
             return (
-              <Menu.Item key={f.id} className="k-menu-item tall" onSelect={() => void c.setSettings({ fabric: f.id }, t('cmd.fabric'))}>
+              <Menu.Item key={f.id} className="k-menu-item tall" onSelect={() => void c.setSettings({ fabric: f.id }, cmdLabel('cmd.fabric'))}>
                 <span className="k-menu-icon">{f.id === fabric.id && <Check size={15} aria-hidden />}</span>
                 <span className="k-menu-label">
                   {l.name}

@@ -39,30 +39,30 @@ export function StatusBar() {
       <div className="k-status-items">
         {stats && stats.object_count > 0 ? (
           <>
-            <span className="k-status-item" title={t('status.size')}>
+            <span className="k-status-item s-size" title={t('status.size')}>
               <span className="k-status-label">{t('status.size')}</span>
               {formatNum(stats.width_mm, lang)} × {formatNum(stats.height_mm, lang)} {t('units.mm')}
             </span>
-            <span className={`k-status-item${overLimit ? ' over' : ''}`} title={overLimit ? t('limits.stitches', { max }) : t('status.stitches')}>
+            <span className={`k-status-item s-stitches${overLimit ? ' over' : ''}`} title={overLimit ? t('limits.stitches', { max }) : t('status.stitches')}>
               <span className="k-status-label">{t('status.stitches')}</span>
               {formatInt(stats.stitch_count, lang)}
               {max != null && <span className="k-muted"> / {formatInt(max, lang)}</span>}
               {overLimit && <TriangleAlert size={13} className="sev-warning" aria-hidden />}
             </span>
-            <span className="k-status-item">
+            <span className="k-status-item s-colors">
               <span className="k-status-label">{t('status.colors')}</span>
               {stats.thread_count}
             </span>
-            <span className="k-status-item">
+            <span className="k-status-item s-trims">
               <span className="k-status-label">{t('status.trims')}</span>
               {stats.trim_count}
             </span>
-            <span className="k-status-item">
+            <span className="k-status-item s-time">
               <span className="k-status-label">{t('status.time')}</span>
               {durationText(t, stats.estimated_seconds)}
             </span>
             {maxObj != null && (
-              <span className={`k-status-item${objects >= maxObj ? ' over' : ''}`}>
+              <span className={`k-status-item s-objects${objects >= maxObj ? ' over' : ''}`}>
                 <span className="k-status-label">{t('status.objects')}</span>
                 {objects} / {maxObj}
               </span>
@@ -71,7 +71,8 @@ export function StatusBar() {
         ) : (
           <span className="k-status-item k-muted">{t('status.empty')}</span>
         )}
-        <Popover.Root>
+      </div>
+      <Popover.Root>
           <Popover.Trigger className={`k-status-warnings ${worst ?? 'ok'}`} aria-label={t('warnings.button', { count: warnings.length })}>
             {worst ? <SeverityIcon severity={worst} size={14} /> : <CheckCircle2 size={14} className="sev-ok" aria-hidden />}
             {warnings.length ? t('warnings.count', { count: warnings.length }) : t('warnings.none')}
@@ -106,7 +107,6 @@ export function StatusBar() {
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
-      </div>
       <div className="k-status-zoom">
         <button type="button" className="k-icon-btn small" aria-label={t('view.zoomOut')} title={t('view.zoomOut')} onClick={() => c.zoomBy(0.8)}>
           <Minus size={14} />

@@ -49,10 +49,13 @@ import {
   AlignVerticalDistributeCenter,
   Slash,
   Route,
+  SquareDashed,
 } from 'lucide-react';
 import type { Controller } from '../store/controller';
 import type { AppState, ToolId } from '../store/store';
 import { alignSelection, distributeSelection } from './arrange';
+import { displayLabel } from './labels';
+import { canAddBorder } from '../lib/objects';
 
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'view' | 'tools' | 'help';
 
@@ -143,7 +146,7 @@ export function createActions(c: Controller): Action[] {
       icon: Undo2,
       keys: ['mod+z'],
       enabled: (s) => s.doc.canUndo,
-      dynamicLabel: (s) => (s.doc.undoLabel ? t('menu.undoX', { label: s.doc.undoLabel }) : t('menu.undo')),
+      dynamicLabel: (s) => (s.doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, s.doc.undoLabel) }) : t('menu.undo')),
       run: () => void c.undo(),
     },
     {
@@ -153,7 +156,7 @@ export function createActions(c: Controller): Action[] {
       icon: Redo2,
       keys: ['mod+y', 'mod+shift+z'],
       enabled: (s) => s.doc.canRedo,
-      dynamicLabel: (s) => (s.doc.redoLabel ? t('menu.redoX', { label: s.doc.redoLabel }) : t('menu.redo')),
+      dynamicLabel: (s) => (s.doc.redoLabel ? t('menu.redoX', { label: displayLabel(t, s.doc.redoLabel) }) : t('menu.redo')),
       run: () => void c.redo(),
     },
     { id: 'edit.cut', group: 'edit', label: 'menu.cut', icon: Scissors, keys: ['mod+x'], enabled: hasSel, run: () => c.cutSelection() },
@@ -184,6 +187,14 @@ export function createActions(c: Controller): Action[] {
       keys: ['delete', 'backspace'],
       enabled: hasSel,
       run: () => void c.deleteSelection(),
+    },
+    {
+      id: 'edit.addBorder',
+      group: 'edit',
+      label: 'menu.addBorder',
+      icon: SquareDashed,
+      enabled: (s) => !!s.design?.objects.some((o) => s.selection.includes(o.id) && canAddBorder(o)),
+      run: () => void c.addSatinBorder(),
     },
     { id: 'edit.selectAll', group: 'edit', label: 'menu.selectAll', keys: ['mod+a'], enabled: hasObjects, run: () => c.selectAll() },
     { id: 'edit.deselect', group: 'edit', label: 'menu.deselect', enabled: hasSel, run: () => c.select([]) },

@@ -83,8 +83,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       {stats && (
         <p className="k-muted">
           {t('export.summary', {
-            stitches: formatInt(stats.stitch_count, i18n.language),
-            colors: stats.thread_count,
+            stitches: t('counts.stitches', { count: stats.stitch_count, n: formatInt(stats.stitch_count, i18n.language) }),
+            colors: t('counts.colors', { count: stats.thread_count }),
             time: durationText(t, stats.estimated_seconds),
           })}
         </p>

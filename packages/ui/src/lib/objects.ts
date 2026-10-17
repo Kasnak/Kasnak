@@ -14,6 +14,7 @@ import {
   type StitchKindName,
 } from '@kasnak/engine-api';
 import { isClosedPath } from './bezier';
+import { hexDistance } from './color';
 import { IDENTITY_AFFINE, isIdentity, multiply, translation } from './geometry';
 
 export function deepClone<T>(v: T): T {
@@ -145,4 +146,37 @@ export function isCentreLine(obj: KObject): boolean {
   if (obj.shape.type !== 'path') return false;
   if (!isClosedPath(obj.shape.path)) return true;
   return obj.stitch.type === 'satin' && obj.stitch.centre_line;
+}
+
+/** Can "Add satin border" be used on this object (a closed path that is not a border itself)? */
+export function canAddBorder(obj: KObject): boolean {
+  if (obj.shape.type !== 'path' || !isClosedPath(obj.shape.path)) return false;
+  return !(obj.stitch.type === 'satin' && obj.stitch.centre_line);
+}
+
+/** Largest size change of a stitch-only (imported) object, e.g. 0.85 = +85 %; null otherwise. */
+export function importedScaleChange(obj: KObject): number | null {
+  if (obj.shape.type !== 'stitches') return null;
+  const m = obj.transform;
+  if (!m) return 0;
+  const sx = Math.hypot(m[0], m[1]);
+  const sy = Math.hypot(m[2], m[3]);
+  return Math.max(Math.abs(sx - 1), Math.abs(sy - 1));
+}
+
+/** PLAN §9.3: scaling stitch-only designs by more than ±10 % lowers stitch quality. */
+export const IMPORTED_SCALE_LIMIT = 0.1;
+
+/**
+ * Thread for an added border: the next palette colour that stands out from both the shape's
+ * thread and the fabric (CIEDE2000), else the shape's own thread.
+ */
+export function borderThread(palette: { color: string }[], thread: number, fabric: string): number {
+  const own = palette[thread]?.color ?? '#000000';
+  for (let k = 1; k < palette.length; k++) {
+    const i = (thread + k) % palette.length;
+    const c = palette[i].color;
+    if (hexDistance(c, own) >= 15 && hexDistance(c, fabric) >= 20) return i;
+  }
+  return thread;
 }

@@ -5,6 +5,7 @@ import { translation, unionRects } from '../lib/geometry';
 import { withWorldTransform } from '../lib/objects';
 import type { Controller } from '../store/controller';
 import { currentHoop } from '../store/store';
+import { cmdLabel } from './labels';
 
 export type AlignKind = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
 
@@ -79,9 +80,9 @@ export function alignSelection(c: Controller, kind: AlignKind): void {
     target = hoop ? { min: { x: -hoop.width / 2, y: -hoop.height / 2 }, max: { x: hoop.width / 2, y: hoop.height / 2 } } : null;
   } else target = unionRects(Object.values(rects));
   if (!target) return;
-  applyOffsets(c, planAlign(rects, target, kind), c.t('cmd.align'));
+  applyOffsets(c, planAlign(rects, target, kind), cmdLabel('cmd.align'));
 }
 
 export function distributeSelection(c: Controller, axis: 'x' | 'y'): void {
-  applyOffsets(c, planDistribute(selectedRects(c), axis), c.t('cmd.distribute'));
+  applyOffsets(c, planDistribute(selectedRects(c), axis), cmdLabel('cmd.distribute'));
 }

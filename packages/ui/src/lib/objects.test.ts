@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultFill, defaultSatin, newObject, type Design } from '@kasnak/engine-api';
 import {
   availableStitchKinds,
+  borderThread,
   cloneObjects,
   isCentreLine,
   colorBlocks,
@@ -81,6 +82,13 @@ describe('objects', () => {
       0,
     );
     expect(availableStitchKinds(text, true)).toEqual([]);
+  });
+
+  it('picks a border thread that stands out from the shape and the fabric', () => {
+    const pal = [{ color: '#1b1b1b' }, { color: '#f5f5f0' }, { color: '#c8102e' }];
+    expect(borderThread(pal, 0, '#f4f1ea')).toBe(2);
+    expect(borderThread(pal, 0, '#26282c')).toBe(1);
+    expect(borderThread([{ color: '#000000' }], 0, '#ffffff')).toBe(0);
   });
 
   it('knows when a path is sewn along its centre line', () => {

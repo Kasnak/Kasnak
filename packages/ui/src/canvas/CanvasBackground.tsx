@@ -9,6 +9,7 @@ export const CanvasBackground = memo(function CanvasBackground() {
   const view = useApp((s) => s.view);
   const viewport = useApp((s) => s.viewport);
   const showGrid = useApp((s) => s.showGrid);
+  const fabricColor = useApp((s) => s.fabricColor);
   const hoop = useApp(currentHoop);
   const { zoom } = view;
   const tx = viewport.width / 2 - view.centerX * zoom;
@@ -47,6 +48,7 @@ export const CanvasBackground = memo(function CanvasBackground() {
       {hoop && (
         <rect
           className="k-hoop-fabric"
+          style={{ fill: fabricColor }}
           x={sx(-hw)}
           y={sy(-hh)}
           width={hoop.width * zoom}

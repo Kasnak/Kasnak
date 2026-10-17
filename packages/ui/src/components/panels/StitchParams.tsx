@@ -17,6 +17,7 @@ import { CMD_STITCH, decodeBuffer } from '../../lib/stitchBuffer';
 import { Disclosure, FieldRow, NumberField, Section, Segmented, Select, SwitchRow } from '../common/controls';
 import { LOCK_STYLES, PARAMS, UNDERLAY_KINDS, type ParamDef } from './paramDefs';
 import type { Mutator } from './useObjectEdit';
+import { cmdLabel } from '../../app/labels';
 
 interface EditProps {
   obj: KObject;
@@ -37,9 +38,9 @@ function ParamField({ def, obj, preview, commit, cancel }: EditProps & { def: Pa
   const params = obj.stitch as unknown as Record<string, number | boolean>;
   const label = t(`params.${obj.stitch.type}.${def.key}`, { defaultValue: t(`params.${def.key}`) });
   const hint = t(`paramHints.${def.key}`, { defaultValue: '' }) || undefined;
-  const cmdLabel = t('cmd.param', { name: label });
+  const undoLabel = cmdLabel('cmd.param', { name: `$t:params.${def.key}` });
   if (def.kind === 'bool') {
-    return <SwitchRow label={label} hint={hint} checked={!!params[def.key]} onChange={(v) => commit((o) => withParam(o, def.key, v), cmdLabel)} />;
+    return <SwitchRow label={label} hint={hint} checked={!!params[def.key]} onChange={(v) => commit((o) => withParam(o, def.key, v), undoLabel)} />;
   }
   if (def.kind === 'choice') {
     const cur = Number(params[def.key]);
@@ -49,7 +50,7 @@ function ParamField({ def, obj, preview, commit, cancel }: EditProps & { def: Pa
           ariaLabel={label}
           value={String(cur)}
           options={def.options.map((v) => ({ value: String(v), label: t(`choices.${def.key}.${v}`, { defaultValue: String(v) }) }))}
-          onChange={(v) => commit((o) => withParam(o, def.key, Number(v)), cmdLabel)}
+          onChange={(v) => commit((o) => withParam(o, def.key, Number(v)), undoLabel)}
         />
       </FieldRow>
     );
@@ -68,7 +69,7 @@ function ParamField({ def, obj, preview, commit, cancel }: EditProps & { def: Pa
       hardMin={def.unit === 'deg' ? -360 : def.min}
       hardMax={def.unit === 'deg' ? 360 : def.max}
       onPreview={(v) => preview((o) => withParam(o, def.key, v))}
-      onCommit={(v) => commit((o) => withParam(o, def.key, v), cmdLabel)}
+      onCommit={(v) => commit((o) => withParam(o, def.key, v), undoLabel)}
       onCancel={cancel}
     />
   );
@@ -96,13 +97,13 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
             ariaLabel={t('satinMode.label')}
             value={satinMode}
             options={[
-              { value: 'border', label: t('satinMode.border'), title: t('satinMode.borderHint') },
-              { value: 'fill', label: t('satinMode.fill'), title: t('satinMode.fillHint') },
+              { value: 'border', label: t('satinMode.border'), description: t('satinMode.borderHint') },
+              { value: 'fill', label: t('satinMode.fill'), description: t('satinMode.fillHint') },
             ]}
             onChange={(m) =>
               props.commit(
                 (o) => (o.stitch.type === 'satin' ? { ...o, stitch: { ...o.stitch, centre_line: m === 'border' } } : o),
-                t('cmd.param', { name: t('satinMode.label') }),
+                cmdLabel(m === 'border' ? 'cmd.satinBorder' : 'cmd.satinFill'),
               )
             }
           />
@@ -130,7 +131,7 @@ export function UnderlaySection(props: EditProps & { advancedFeature: boolean })
   const { obj, commit, preview, cancel, advancedFeature } = props;
   if (!['satin', 'fill', 'contour', 'applique'].includes(obj.stitch.type) && obj.shape.type !== 'text') return null;
   const u = obj.underlay;
-  const label = t('cmd.underlay');
+  const label = cmdLabel('cmd.underlay');
   const setUnderlay = (n: Underlay) => (o: KObject): KObject => ({ ...o, underlay: n });
   const modes: { value: Underlay['mode']; label: string }[] = [
     { value: 'auto', label: t('underlay.auto') },
@@ -242,7 +243,7 @@ export function LocksSection(props: EditProps) {
   const { t } = useTranslation();
   const { obj, commit, preview, cancel } = props;
   const l = obj.locks;
-  const label = t('cmd.locks');
+  const label = cmdLabel('cmd.locks');
   const set = (patch: Partial<LockSettings>) => (o: KObject): KObject => ({ ...o, locks: { ...o.locks, ...patch } });
   return (
     <Section title={t('locks.title')}>
@@ -305,7 +306,7 @@ export function EntryExitSection({ obj, commit }: EditProps) {
     }
     if (idx < 0) return;
     const p = { x: d.x[idx], y: d.y[idx] };
-    commit((o) => ({ ...o, [which]: p }), t('cmd.entry'));
+    commit((o) => ({ ...o, [which]: p }), cmdLabel('cmd.entry'));
   };
   const row = (which: 'entry' | 'exit') => {
     const pinned = !!obj[which];
@@ -315,7 +316,7 @@ export function EntryExitSection({ obj, commit }: EditProps) {
         <span className="k-pin-label">{t(`entry.${which}`)}</span>
         <span className="k-pin-state">{pinned ? t('entry.pinned') : t('entry.automatic')}</span>
         {pinned ? (
-          <button type="button" className="k-btn ghost small" onClick={() => commit((o) => ({ ...o, [which]: undefined }), t('cmd.entry'))}>
+          <button type="button" className="k-btn ghost small" onClick={() => commit((o) => ({ ...o, [which]: undefined }), cmdLabel('cmd.entry'))}>
             {t('entry.unpin')}
           </button>
         ) : (

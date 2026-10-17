@@ -7,6 +7,7 @@ import { cubicAt, segmentCubic, splitCubic, transformPath } from '../lib/bezier'
 import { applyAffine, dist, IDENTITY_AFFINE, invert } from '../lib/geometry';
 import { deepClone } from '../lib/objects';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { cmdLabel } from '../app/labels';
 
 const HIT_PX = 8;
 
@@ -91,7 +92,7 @@ export function createNodeTool(ctx: ToolContext): Tool {
     await ctx.controller.updateObjects(
       [id],
       (o) => (o.shape.type === 'path' ? { ...o, shape: { type: 'path', path: deepClone(p) } } : o),
-      ctx.t(labelKey),
+      cmdLabel(labelKey),
       { endPreview: true },
     );
   };

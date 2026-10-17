@@ -9,6 +9,7 @@ import { useApp, useController } from '../../app/context';
 import { hexDistance, nearestThreads, normalizeHex } from '../../lib/color';
 import { EMPTY_THREADS } from '../../store/store';
 import { FieldRow, Section, Select } from '../common/controls';
+import { cmdLabel } from '../../app/labels';
 
 export function PaletteEditor() {
   const { t } = useTranslation();
@@ -35,13 +36,13 @@ export function PaletteEditor() {
 
   const updateThread = (i: number, th: Thread, label?: string) => {
     const next = palette.map((p, j) => (j === i ? th : p));
-    void c.setPalette(next, label ?? t('cmd.editThread'));
+    void c.setPalette(next, label ?? cmdLabel('cmd.editThread'));
   };
 
   const addThread = () => {
     const color = '#3b82f6';
     const th: Thread = { color, name: t('palette.newThread', { n: palette.length + 1 }) };
-    void c.setPalette([...palette, th], t('cmd.addThread')).then(() => c.store.setState({ activeThread: palette.length }));
+    void c.setPalette([...palette, th], cmdLabel('cmd.addThread')).then(() => c.store.setState({ activeThread: palette.length }));
   };
 
   const matchAll = () => {
@@ -50,7 +51,7 @@ export function PaletteEditor() {
       const m = nearestThreads(p.color, chart.threads, 1)[0];
       return m ? { ...m.thread } : p;
     });
-    void c.setPalette(next, t('cmd.matchChart'));
+    void c.setPalette(next, cmdLabel('cmd.matchChart'));
   };
 
   const removeThread = (i: number) => {
@@ -83,7 +84,7 @@ export function PaletteEditor() {
           ariaLabel={t('palette.chart')}
           value={chartId ?? ''}
           options={[{ value: '', label: t('palette.noChart') }, ...charts.map((ch) => ({ value: ch.id, label: ch.name }))]}
-          onChange={(v) => void c.setSettings({ thread_chart: v || null }, t('cmd.chart'))}
+          onChange={(v) => void c.setSettings({ thread_chart: v || null }, cmdLabel('cmd.chart'))}
         />
       </FieldRow>
       {chart && (
@@ -187,7 +188,7 @@ function ThreadRow({
               <h4 className="k-popover-title">{t('palette.nearest')}</h4>
               {matches.map((m) => (
                 <Popover.Close asChild key={m.index}>
-                  <button type="button" className="k-match-row" onClick={() => onChange({ ...m.thread }, t('cmd.matchChart'))}>
+                  <button type="button" className="k-match-row" onClick={() => onChange({ ...m.thread }, cmdLabel('cmd.matchChart'))}>
                     <span className="k-swatch small" style={{ background: m.thread.color }} />
                     <span className="k-match-name">
                       {m.thread.name}

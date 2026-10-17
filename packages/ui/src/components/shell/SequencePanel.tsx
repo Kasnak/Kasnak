@@ -10,6 +10,7 @@ import { colorBlocks } from '../../lib/objects';
 import { EMPTY_OBJECTS, EMPTY_THREADS } from '../../store/store';
 import { ObjectIcon } from '../common/ObjectIcon';
 import { contrastText } from '../../lib/color';
+import { cmdLabel } from '../../app/labels';
 
 interface DragState {
   ids: ObjectId[];
@@ -172,7 +173,7 @@ export function SequencePanel() {
                               onBlur={(e) => {
                                 const name = e.target.value.trim();
                                 setRenaming(null);
-                                if (name && name !== o.name) void c.updateObjects([o.id], (x) => ({ ...x, name }), t('cmd.rename'));
+                                if (name && name !== o.name) void c.updateObjects([o.id], (x) => ({ ...x, name }), cmdLabel('cmd.rename'));
                               }}
                             />
                           ) : (

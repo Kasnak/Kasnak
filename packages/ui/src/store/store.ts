@@ -78,7 +78,7 @@ export type DialogState =
   | { kind: 'aiConsent'; provider: AiProvider; resolve: (ok: boolean) => void }
   | { kind: 'unsaved'; resolve: (choice: ConfirmChoice) => void }
   | { kind: 'recovery'; info: RecoveryInfo }
-  | { kind: 'welcome' }
+  | { kind: 'welcome'; startAt?: 'templates' }
   | { kind: 'commandPalette' }
   | { kind: 'shortcuts' };
 
@@ -154,6 +154,10 @@ export interface AppState {
   dragPin: { which: 'entry' | 'exit'; p: Point } | null;
   activeThread: number;
   clipboard: KObject[];
+  /** Saved default machine (first launch / welcome); new documents use it. */
+  defaultMachine: string | null;
+  /** Colour of the fabric shown inside the hoop (view setting). */
+  fabricColor: string;
   // ui
   language: Language;
   theme: ThemePref;
@@ -175,6 +179,17 @@ export interface AppState {
 export const EMPTY_THREADS: Thread[] = [];
 export const EMPTY_OBJECTS: KObject[] = [];
 export const EMPTY_IDS: ObjectId[] = [];
+
+/**
+ * Fabric colours for the hoop area (view setting). The light natural default keeps every dark
+ * thread clearly visible in both themes (black thread ≈ 15:1); darker fabrics are for light threads.
+ */
+export const FABRIC_COLORS = [
+  { id: 'natural', color: '#f4f1ea' },
+  { id: 'grey', color: '#a7a9ad' },
+  { id: 'denim', color: '#3e5c86' },
+  { id: 'black', color: '#26282c' },
+] as const;
 
 export const initialDocState: DocState = { revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 
@@ -214,6 +229,8 @@ export function initialState(): AppState {
     dragPin: null,
     activeThread: 0,
     clipboard: [],
+    defaultMachine: null,
+    fabricColor: FABRIC_COLORS[0].color,
     language: 'en',
     theme: 'system',
     aiOpen: false,
@@ -264,6 +281,22 @@ export function currentFabric(s: AppState): FabricProfile | undefined {
   return s.fabrics.find((f) => f.id === id) ?? s.fabrics[0];
 }
 
+/** Is this the engine's or the UI's placeholder name rather than a name the user chose? */
+export function isGenericName(name: string | null | undefined, untitled?: string): boolean {
+  const n = (name ?? '').trim();
+  return !n || /^untitled( design)?$/i.test(n) || (!!untitled && n === untitled);
+}
+
+/** The document's display name: its own name, else the opened file's name, else "Untitled". */
 export function documentName(s: AppState, untitled: string): string {
-  return s.design?.meta.name || s.file.name || untitled;
+  const meta = s.design?.meta.name ?? '';
+  if (!isGenericName(meta, untitled)) return meta.trim();
+  if (s.file.name) return fileStem(s.file.name);
+  return untitled;
+}
+
+function fileStem(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? name;
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(0, dot) : base;
 }

@@ -6,6 +6,10 @@
 import type { i18n as I18n, TFunction } from 'i18next';
 import {
   FORMATS,
+  defaultStitch,
+  newId,
+  newObject,
+  type StitchKind,
   type AiChatMessage,
   type AiProviderConfig,
   type AutoDigitizeOptions,
@@ -22,12 +26,14 @@ import {
   type RenderOptions,
   type SvgImportOptions,
   type Thread,
+  type Warning,
 } from '@kasnak/engine-api';
 import type { Point } from '@kasnak/engine-api';
 import type { Tool } from '../tools/types';
+import { cmdLabel } from '../app/labels';
 import { baseName, errorMessage, extension, safeFileStem } from '../lib/format';
 import { rectCenter, unionRects } from '../lib/geometry';
-import { cloneObjects, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
+import { borderThread, canAddBorder, cloneObjects, IMPORTED_SCALE_LIMIT, importedScaleChange, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
 import { concatBuffers } from '../lib/stitchBuffer';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
@@ -43,6 +49,7 @@ import {
   type ThemePref,
   type Toast,
   type ToolId,
+  FABRIC_COLORS,
 } from './store';
 
 export const SETTINGS = {
@@ -56,7 +63,11 @@ export const SETTINGS = {
   renderMode: 'ui.renderMode',
   aiProvider: 'ai.provider',
   sequenceOpen: 'ui.sequenceOpen',
+  fabricColor: 'ui.fabricColor',
 } as const;
+
+/** English names of the engine's default palette (kasnak-core defaults), localised for new documents. */
+export const DEFAULT_THREAD_NAMES = ['Black', 'White', 'Red', 'Royal Blue', 'Green', 'Yellow', 'Orange', 'Purple', 'Brown', 'Grey'];
 
 const AUTOSAVE_MS = 60_000;
 const MACHINE_EXTS = ['dst', 'vp3', 'pes', 'jef', 'exp'];
@@ -130,7 +141,7 @@ export class Controller {
         return null;
       }
     };
-    const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen] = await Promise.all([
+    const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen, defaultMachine, fabricColor] = await Promise.all([
       load<Language>(SETTINGS.language),
       load<ThemePref>(SETTINGS.theme),
       load<boolean>(SETTINGS.grid),
@@ -140,6 +151,8 @@ export class Controller {
       load<boolean>(SETTINGS.firstRun),
       load<string>(SETTINGS.aiProvider),
       load<boolean>(SETTINGS.sequenceOpen),
+      load<string>(SETTINGS.machine),
+      load<string>(SETTINGS.fabricColor),
     ]);
     if (stale()) return;
     const lang: Language = language ?? (navigatorLanguage().startsWith('tr') ? 'tr' : 'en');
@@ -153,6 +166,8 @@ export class Controller {
       renderMode: renderMode === 'realistic' && this.engine.features.realisticRender ? 'realistic' : 'flat',
       aiProviderId: aiProvider,
       sequenceOpen: seqOpen ?? true,
+      defaultMachine,
+      fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
     });
 
     try {
@@ -173,14 +188,35 @@ export class Controller {
     }
 
     if (stale()) return;
-    const doc = await this.engine.state();
-    await this.syncDocument(doc);
+    // The engine's initial document gets the user's defaults (no undo step), then input is on.
+    const fresh = await this.run(() => this.setupFreshDocument());
+    if (!fresh) {
+      // The engine already holds a document (e.g. reloaded host): mirror it as saved.
+      const doc = await this.engine.state();
+      await this.syncDocument(doc);
+      this.set({ savedRevision: doc.revision });
+    }
     if (stale()) return;
-    this.set({ savedRevision: doc.revision, ready: true });
+    this.set({ ready: true });
     this.zoomToFit(true);
     void this.loadAiProviders();
 
-    // Crash recovery first, then the first-launch wizard.
+    // A file the app was launched with (desktop file association / command line).
+    let opened = false;
+    if (host.startupFile) {
+      try {
+        const f = await host.startupFile();
+        if (stale()) return;
+        if (f) {
+          opened = true;
+          await this.openPicked(f.name, f.bytes, f.path ?? null);
+        }
+      } catch (e) {
+        this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
+      }
+    }
+
+    // Crash recovery, then the first-launch wizard.
     let recovered = false;
     try {
       const info = await host.takeRecovery();
@@ -192,8 +228,7 @@ export class Controller {
     } catch {
       /* no recovery available */
     }
-    if (!recovered && !firstRun) this.openDialog({ kind: 'welcome' });
-    else if (!recovered) await this.applyDefaultMachine();
+    if (!recovered && !firstRun && !opened) this.openDialog({ kind: 'welcome' });
 
     if (stale()) return;
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
@@ -299,10 +334,42 @@ export class Controller {
     const ids = new Set(design.objects.map((o) => o.id));
     const selection = (select ?? this.s.selection).filter((id) => ids.has(id));
     const activeThread = Math.min(this.s.activeThread, Math.max(0, design.palette.length - 1));
+    const prev = this.s.design;
     this.set({ doc: state, design, selection, activeThread, hover: null });
     void doc;
+    // PLAN §9.3: warn once when a stitch-only object gets scaled beyond ±10 %.
+    if (prev) {
+      const before = new Map(prev.objects.map((o) => [o.id, importedScaleChange(o)]));
+      const crossed = design.objects.some((o) => {
+        const now = importedScaleChange(o);
+        const was = before.get(o.id);
+        return now !== null && was !== undefined && was !== null && now > IMPORTED_SCALE_LIMIT && was <= IMPORTED_SCALE_LIMIT;
+      });
+      if (crossed) this.toast('warning', this.t('canvas.scaleImportedWarning'));
+    }
     this.heavyPromise = this.refreshHeavy(state.revision);
     this.selectionPromise = this.loadSelectionData();
+  }
+
+  /** Checks the UI adds to the engine's validation (over-scaled stitch-only objects). */
+  private uiWarnings(bounds: Record<ObjectId, Rect>): Warning[] {
+    const d = this.s.design;
+    if (!d) return [];
+    return d.objects.flatMap((o) => {
+      const change = importedScaleChange(o);
+      if (change === null || change <= IMPORTED_SCALE_LIMIT) return [];
+      const b = bounds[o.id];
+      const percent = Math.round(change * 100);
+      return [
+        {
+          severity: 'warning' as const,
+          code: 'imported_scaled',
+          message: `${o.name || 'Imported stitches'} is resized by ${percent} %: stitch-only designs lose quality beyond 10 %.`,
+          object: o.id,
+          position: b ? rectCenter(b) : null,
+        },
+      ];
+    });
   }
 
   private heavyPromise: Promise<void> = Promise.resolve();
@@ -328,7 +395,7 @@ export class Controller {
       e.validate().catch(() => []),
     ]);
     if (gen !== this.refreshGen || this.disposed) return;
-    const patch: Partial<AppState> = { bounds, stats, warnings };
+    const patch: Partial<AppState> = { bounds, stats, warnings: [...warnings, ...this.uiWarnings(bounds)] };
     if (pattern) patch.pattern = pattern;
     if (!this.previewActive) patch.previewPattern = null;
     this.set(patch);
@@ -480,13 +547,47 @@ export class Controller {
   deleteSelection(): Promise<boolean> {
     const ids = this.s.selection;
     if (ids.length === 0) return Promise.resolve(false);
-    return this.exec(() => this.batch([{ type: 'remove_objects', ids }], this.t('cmd.delete')), { select: [] });
+    return this.exec(() => this.batch([{ type: 'remove_objects', ids }], cmdLabel('cmd.delete')), { select: [] });
   }
 
   deleteObjects(ids: ObjectId[]): Promise<boolean> {
-    return this.exec(() => this.batch([{ type: 'remove_objects', ids }], this.t('cmd.delete')), {
+    return this.exec(() => this.batch([{ type: 'remove_objects', ids }], cmdLabel('cmd.delete')), {
       select: this.s.selection.filter((id) => !ids.includes(id)),
     });
+  }
+
+  /**
+   * Add a satin border along the outline of every selected closed shape: a copy of the shape
+   * sewn as a satin centre line (`centre_line`) right after it, in the next palette colour.
+   * One undo step; the new borders are selected.
+   */
+  addSatinBorder(): Promise<boolean> {
+    const d0 = this.s.design;
+    if (!d0) return Promise.resolve(false);
+    const targets = d0.objects.filter((o) => this.s.selection.includes(o.id) && canAddBorder(o));
+    if (!targets.length) return Promise.resolve(false);
+    const newIds = new Map(targets.map((o) => [o.id, newId()]));
+    return this.exec(
+      (d) => {
+        const cmds: Command[] = [];
+        const items = d.objects
+          .map((o, index) => ({ o, index }))
+          .filter(({ o }) => newIds.has(o.id) && canAddBorder(o))
+          .sort((a, b) => b.index - a.index); // insert from the end so indices stay valid
+        for (const { o, index } of items) {
+          const thread = borderThread(d.palette, o.thread, this.s.fabricColor);
+          const border: KObject = {
+            ...newObject(structuredClone(o.shape), { ...defaultStitch('satin'), centre_line: true } as StitchKind, thread),
+            id: newIds.get(o.id)!,
+            name: this.t('shapes.border', { name: o.name || this.t('shapes.shape') }),
+          };
+          if (o.transform) border.transform = [...o.transform] as KObject['transform'];
+          cmds.push({ type: 'add_object', object: border, index: index + 1 });
+        }
+        return this.batch(cmds, cmdLabel('cmd.addBorder'));
+      },
+      { select: [...newIds.values()] },
+    );
   }
 
   duplicateSelection(): Promise<boolean> {
@@ -495,7 +596,7 @@ export class Controller {
     const sel = d.objects.filter((o) => this.s.selection.includes(o.id));
     const copies = cloneObjects(sel, 3, 3);
     const lastIndex = Math.max(...sel.map((o) => indexOfObject(d, o.id)));
-    return this.addObjects(copies, this.t('cmd.duplicate'), lastIndex + 1);
+    return this.addObjects(copies, cmdLabel('cmd.duplicate'), lastIndex + 1);
   }
 
   copySelection(): void {
@@ -517,11 +618,11 @@ export class Controller {
     const copies = cloneObjects(clip, 2, 2).map((o) => ({ ...o, thread: Math.min(o.thread, palette - 1) }));
     // Next paste lands a bit further away.
     this.set({ clipboard: cloneObjects(clip, 2, 2) });
-    return this.addObjects(copies, this.t('cmd.paste'));
+    return this.addObjects(copies, cmdLabel('cmd.paste'));
   }
 
   reorder(ids: ObjectId[]): Promise<boolean> {
-    return this.exec(() => this.batch([{ type: 'reorder', ids }], this.t('cmd.reorder')));
+    return this.exec(() => this.batch([{ type: 'reorder', ids }], cmdLabel('cmd.reorder')));
   }
 
   moveInSequence(moving: ObjectId[], target: number): Promise<boolean> {
@@ -529,7 +630,7 @@ export class Controller {
       const ids = d.objects.map((o) => o.id);
       const next = reorderIds(ids, moving, target);
       if (next.every((id, i) => id === ids[i])) return null;
-      return this.batch([{ type: 'reorder', ids: next }], this.t('cmd.reorder'));
+      return this.batch([{ type: 'reorder', ids: next }], cmdLabel('cmd.reorder'));
     });
   }
 
@@ -549,19 +650,19 @@ export class Controller {
     return this.exec((d) => {
       const settings = { ...d.settings, ...patch };
       if (JSON.stringify(settings) === JSON.stringify(d.settings)) return null;
-      return this.batch([{ type: 'set_settings', settings }], label ?? this.t('cmd.settings'));
+      return this.batch([{ type: 'set_settings', settings }], label ?? cmdLabel('cmd.settings'));
     });
   }
 
   rename(name: string): Promise<boolean> {
     return this.exec((d) => {
       if (d.meta.name === name) return null;
-      return this.batch([{ type: 'set_meta', meta: { ...d.meta, name } }], this.t('cmd.renameDesign'));
+      return this.batch([{ type: 'set_meta', meta: { ...d.meta, name } }], cmdLabel('cmd.renameDesign'));
     });
   }
 
   setPalette(palette: Thread[], label?: string): Promise<boolean> {
-    return this.exec(() => this.batch([{ type: 'set_palette', palette }], label ?? this.t('cmd.palette')));
+    return this.exec(() => this.batch([{ type: 'set_palette', palette }], label ?? cmdLabel('cmd.palette')));
   }
 
   removeThread(index: number, replacement: number): Promise<boolean> {
@@ -570,7 +671,7 @@ export class Controller {
       const plan = removeThreadPlan(d, index, replacement);
       const cmds: Command[] = plan.updates.map((object) => ({ type: 'update_object', object }));
       cmds.push({ type: 'set_palette', palette: plan.palette });
-      return this.batch(cmds, this.t('cmd.removeThread'));
+      return this.batch(cmds, cmdLabel('cmd.removeThread'));
     });
   }
 
@@ -634,6 +735,11 @@ export class Controller {
     void this.engine.host.saveSetting(map[key], value).catch(() => undefined);
   }
 
+  setFabricColor(color: string): void {
+    this.set({ fabricColor: color });
+    void this.engine.host.saveSetting(SETTINGS.fabricColor, color).catch(() => undefined);
+  }
+
   setRenderMode(mode: 'flat' | 'realistic'): void {
     if (mode === 'realistic' && !this.engine.features.realisticRender) return;
     this.set({ renderMode: mode });
@@ -695,26 +801,59 @@ export class Controller {
   }
 
   async newDocument(): Promise<void> {
-    if (!(await this.guardUnsaved())) return;
+    // When the document is clean, queue the new document synchronously, so input that follows
+    // (even in the same tick) lands in the new document, never in the old one.
+    if (isDirty(this.s) && !(await this.guardUnsaved())) return;
+    // Everything happens inside one queued operation: input that arrives meanwhile (a click with
+    // the Text tool…) is applied only after the new document is set up and marked saved.
     await this.run(async () => {
-      const doc = await this.engine.newDesign();
+      await this.engine.newDesign();
       this.set({ file: { name: null, path: null }, selection: [] });
-      await this.syncDocument(doc, []);
+      await this.setupFreshDocument();
     });
-    await this.applyDefaultMachine();
-    this.set({ savedRevision: this.s.doc.revision });
     void this.engine.host.clearRecovery().catch(() => undefined);
     this.zoomToFit(true);
   }
 
-  /** Apply the machine chosen at first launch to a fresh document (kept clean). */
-  async applyDefaultMachine(): Promise<void> {
-    const id = await this.engine.host.loadSetting<string>(SETTINGS.machine).catch(() => null);
-    const d = this.s.design;
-    if (!id || !d || d.settings.machine === id || !this.s.machines.some((m) => m.id === id)) return;
-    const clean = !isDirty(this.s);
-    await this.setSettings({ machine: id, hoop: null });
-    if (clean) this.set({ savedRevision: this.s.doc.revision });
+  /**
+   * Give a brand-new (empty, no history) engine document the user's defaults — saved default
+   * machine, thread names in the UI language — **without** an undo step: the defaults are
+   * applied, then the document is reloaded from `.kas` bytes, which clears the history.
+   * Marks the result as saved. Must run inside `run()`.
+   */
+  private async setupFreshDocument(): Promise<boolean> {
+    const [d, st] = await Promise.all([this.engine.design(), this.engine.state()]);
+    if (d.objects.length > 0 || st.canUndo || st.canRedo) return false;
+    {
+      const cmds: Command[] = [];
+      const machine = this.s.defaultMachine;
+      if (machine && machine !== d.settings.machine && this.s.machines.some((m) => m.id === machine)) {
+        cmds.push({ type: 'set_settings', settings: { ...d.settings, machine, hoop: null } });
+      }
+      const palette = this.localizedDefaultPalette(d.palette);
+      if (palette) cmds.push({ type: 'set_palette', palette });
+      if (cmds.length) {
+        try {
+          await this.engine.apply({ type: 'batch', commands: cmds, label: '' });
+          const bytes = await this.engine.saveKas();
+          await this.engine.openFile('untitled.kas', bytes);
+        } catch {
+          /* keep the engine defaults rather than fail New */
+        }
+      }
+    }
+    const doc = await this.engine.state();
+    await this.syncDocument(doc, []);
+    this.set({ savedRevision: doc.revision });
+    return true;
+  }
+
+  /** The engine's default palette with thread names in the UI language (null = unchanged). */
+  private localizedDefaultPalette(palette: Thread[]): Thread[] | null {
+    if (this.i18n.language.startsWith('en')) return null;
+    if (!palette.length || !palette.every((p) => DEFAULT_THREAD_NAMES.includes(p.name))) return null;
+    const next = palette.map((p) => ({ ...p, name: this.t(`defaultThreads.${p.name.replace(/\s+/g, '')}`, { defaultValue: p.name }) }));
+    return next.some((p, i) => p.name !== palette[i].name) ? next : null;
   }
 
   async open(): Promise<void> {
@@ -744,9 +883,13 @@ export class Controller {
     await this.withBusy(this.t('busy.opening'), () =>
       this.run(async () => {
         try {
-          if (ext !== 'kas') await this.engine.newDesign();
-          const ids = await this.engine.openFile(name, bytes);
           const isKas = ext === 'kas';
+          if (!isKas) {
+            // A machine file opens as a new document with the user's default machine.
+            await this.engine.newDesign();
+            await this.setupFreshDocument();
+          }
+          const ids = await this.engine.openFile(name, bytes);
           this.set({ file: { name: isKas ? name : baseName(name), path: isKas ? path : null }, selection: [] });
           await this.syncDocument(null, isKas ? [] : ids);
           this.set({ savedRevision: this.s.doc.revision });
@@ -810,6 +953,7 @@ export class Controller {
         try {
           if (replace) {
             await this.engine.newDesign();
+            await this.setupFreshDocument();
             this.set({ file: { name: baseName(name), path: null }, selection: [] });
           }
           const ids = await this.engine.importSvg(text, options);
@@ -980,16 +1124,19 @@ export class Controller {
     this.closeDialog();
     void this.engine.host.saveSetting(SETTINGS.firstRun, true).catch(() => undefined);
     if (machineId) {
+      // An explicit choice becomes the saved default; an empty document adopts it right away
+      // (without an undo step). A design with objects keeps its own machine.
+      this.set({ defaultMachine: machineId });
       void this.engine.host.saveSetting(SETTINGS.machine, machineId).catch(() => undefined);
-      await this.setSettings({ machine: machineId, hoop: null });
+      await this.run(() => this.setupFreshDocument());
     }
     if (template && template.length) {
       const cmds: Command[] = [];
       if (palette) cmds.push({ type: 'set_palette', palette });
       template.forEach((object) => cmds.push({ type: 'add_object', object, index: null }));
-      await this.exec(() => this.batch(cmds, this.t('cmd.template')), { select: [] });
+      await this.exec(() => this.batch(cmds, cmdLabel('cmd.template')), { select: [] });
+      this.set({ savedRevision: this.s.doc.revision });
     }
-    this.set({ savedRevision: this.s.doc.revision });
     await this.waitForBounds();
     this.zoomToFit(!template);
   }
@@ -1107,7 +1254,7 @@ export class Controller {
       return;
     }
     const proposal = m.turn.proposal;
-    const cmd: Command = proposal.type === 'batch' ? proposal : this.batch([proposal], this.t('ai.applyLabel'))!;
+    const cmd: Command = proposal.type === 'batch' ? proposal : this.batch([proposal], cmdLabel('ai.applyLabel'))!;
     const ok = await this.exec(() => cmd, { endPreview: true });
     if (ok) this.setAiStatus(id, 'applied');
   }

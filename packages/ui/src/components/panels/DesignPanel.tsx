@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../../app/context';
-import { fabricLabel, machineLabel } from '../../app/labels';
-import { currentFabric, currentMachine } from '../../store/store';
+import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
+import { currentFabric, currentMachine, documentName, isGenericName } from '../../store/store';
 import { Disclosure, FieldRow, NumberField, Section, Select, SwitchRow } from '../common/controls';
 import { PaletteEditor } from './PaletteEditor';
 import { formatInt, formatNum } from '../../lib/format';
@@ -19,8 +19,11 @@ export function DesignPanel() {
   const machine = useApp(currentMachine);
   const fabric = useApp(currentFabric);
   const stats = useApp((s) => s.stats);
-  const [name, setName] = useState(design?.meta.name ?? '');
-  useEffect(() => setName(design?.meta.name ?? ''), [design?.meta.name]);
+  // Placeholder names ("Untitled") show as an empty field with the display name as hint.
+  const ownName = isGenericName(design?.meta.name, t('app.untitled')) ? '' : (design?.meta.name ?? '');
+  const displayName = useApp((s) => documentName(s, t('app.untitled')));
+  const [name, setName] = useState(ownName);
+  useEffect(() => setName(ownName), [ownName]);
   if (!design) return null;
   const st = design.settings;
   const machineDefaultTrim = machine?.trim_threshold ?? 2;
@@ -40,9 +43,9 @@ export function DesignPanel() {
             id="k-design-name"
             className="k-input"
             value={name}
-            placeholder={t('app.untitled')}
+            placeholder={displayName}
             onChange={(e) => setName(e.target.value)}
-            onBlur={() => name !== design.meta.name && void c.rename(name)}
+            onBlur={() => name.trim() !== ownName && void c.rename(name.trim())}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
         </div>
@@ -68,7 +71,7 @@ export function DesignPanel() {
             ariaLabel={t('machine.machine')}
             value={st.machine}
             options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
-            onChange={(v) => void c.setSettings({ machine: v, hoop: null }, t('cmd.machine'))}
+            onChange={(v) => void c.setSettings({ machine: v, hoop: null }, cmdLabel('cmd.machine'))}
           />
         </FieldRow>
         {machine && (
@@ -78,7 +81,7 @@ export function DesignPanel() {
               ariaLabel={t('machine.hoop')}
               value={st.hoop ?? machine.hoops[0]?.id ?? ''}
               options={machine.hoops.map((h) => ({ value: h.id, label: h.name }))}
-              onChange={(v) => void c.setSettings({ hoop: v }, t('cmd.hoop'))}
+              onChange={(v) => void c.setSettings({ hoop: v }, cmdLabel('cmd.hoop'))}
             />
           </FieldRow>
         )}
@@ -99,7 +102,7 @@ export function DesignPanel() {
             ariaLabel={t('fabric.fabric')}
             value={st.fabric}
             options={fabrics.map((f) => ({ value: f.id, label: fabricLabel(t, f).name }))}
-            onChange={(v) => void c.setSettings({ fabric: v }, t('cmd.fabric'))}
+            onChange={(v) => void c.setSettings({ fabric: v }, cmdLabel('cmd.fabric'))}
           />
         </FieldRow>
         {fabric && (

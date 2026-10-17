@@ -18,6 +18,7 @@ export function createI18n(lng: 'en' | 'tr' = 'en'): I18n {
     fallbackLng: 'en',
     interpolation: { escapeValue: false },
     initAsync: false,
+    showSupportNotice: false,
     returnNull: false,
   });
   return inst;

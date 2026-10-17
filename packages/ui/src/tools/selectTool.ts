@@ -26,6 +26,7 @@ import {
   type HandleId,
 } from './handles';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { cmdLabel } from '../app/labels';
 
 const DRAG_THRESHOLD_PX = 3;
 
@@ -98,13 +99,6 @@ export function createSelectTool(ctx: ToolContext): Tool {
   };
 
   const commitTransform = async (ids: ObjectId[], m: Affine, label: string) => {
-    const s = ctx.state();
-    const imported = s.design?.objects.filter((o) => ids.includes(o.id) && o.shape.type === 'stitches') ?? [];
-    const sx = Math.hypot(m[0], m[1]);
-    const sy = Math.hypot(m[2], m[3]);
-    if (imported.length && (Math.abs(sx - 1) > 0.1 || Math.abs(sy - 1) > 0.1)) {
-      ctx.controller.toast('warning', ctx.t('canvas.scaleImportedWarning'));
-    }
     await ctx.controller.updateObjects(ids, (o) => withWorldTransform(o, m), label, { endPreview: true });
     await ctx.controller.settled();
     ctx.store.setState({ dragTransform: null });
@@ -352,7 +346,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
         case 'pin': {
           const { id, which, p } = m;
           ctx.store.setState({ dragPin: null });
-          void ctx.controller.updateObjects([id], (o) => ({ ...o, [which]: p }), ctx.t('cmd.entry'));
+          void ctx.controller.updateObjects([id], (o) => ({ ...o, [which]: p }), cmdLabel('cmd.entry'));
           break;
         }
         case 'angle': {
@@ -362,7 +356,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
             await ctx.controller.updateObjects(
               [id],
               (o) => (o.stitch.type === 'fill' ? { ...o, stitch: { ...o.stitch, angle_deg: a } } : o),
-              ctx.t('cmd.fillAngle'),
+              cmdLabel('cmd.fillAngle'),
               { endPreview: true },
             );
             ctx.store.setState({ dragAngle: null });
@@ -398,7 +392,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
       if (dir && ids.length && !e.ctrlKey && !e.metaKey) {
         const step = e.shiftKey ? 5 : 0.5;
         const m = translation(dir[0] * step, dir[1] * step);
-        void ctx.controller.updateObjects(ids, (o) => withWorldTransform(o, m), ctx.t('cmd.nudge'));
+        void ctx.controller.updateObjects(ids, (o) => withWorldTransform(o, m), cmdLabel('cmd.nudge'));
         return true;
       }
       return false;

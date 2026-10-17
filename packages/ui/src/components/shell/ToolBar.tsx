@@ -9,6 +9,7 @@ import { toolShortcut } from '../../tools';
 import { EMPTY_THREADS, type ToolId } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { contrastText } from '../../lib/color';
+import { cmdLabel } from '../../app/labels';
 
 const GROUPS: ToolId[][] = [
   ['select', 'nodes', 'hand'],
@@ -91,7 +92,7 @@ function ThreadSwatch() {
                   aria-label={`${i + 1}. ${th.name}`}
                   onClick={() => {
                     c.store.setState({ activeThread: i });
-                    if (selection.length) void c.updateObjects(selection, (o) => ({ ...o, thread: i }), t('cmd.thread'));
+                    if (selection.length) void c.updateObjects(selection, (o) => ({ ...o, thread: i }), cmdLabel('cmd.thread'));
                   }}
                 />
               </Popover.Close>

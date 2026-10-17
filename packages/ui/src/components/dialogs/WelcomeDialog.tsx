@@ -45,19 +45,22 @@ function TemplatePreview({ tpl }: { tpl: Template }) {
   );
 }
 
-export function WelcomeDialog() {
+export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
   const { t } = useTranslation();
   const c = useController();
   const language = useApp((s) => s.language);
   const machines = useApp((s) => s.machines);
-  const current = useApp((s) => s.design?.settings.machine ?? null);
-  const [step, setStep] = useState<1 | 2>(1);
-  const [machine, setMachine] = useState<string | null>(current);
+  // The saved default machine wins over the current design's machine.
+  const initial = useApp((s) => s.defaultMachine ?? s.design?.settings.machine ?? null);
+  const [step, setStep] = useState<1 | 2>(startAt === 'templates' ? 2 : 1);
+  // Opened straight at the templates: the machine step was never shown, so don't save one.
+  const [askedMachine, setAskedMachine] = useState(startAt !== 'templates');
+  const [machine, setMachine] = useState<string | null>(initial);
   const [unknown, setUnknown] = useState(false);
   const templates = useMemo(() => buildTemplates(t), [t, language]);
   const empty = useApp((s) => (s.design?.objects.length ?? 0) === 0);
 
-  const machineId = unknown ? (machines[0]?.id ?? null) : machine;
+  const machineId = !askedMachine ? null : unknown ? (machines[0]?.id ?? null) : machine;
   const finish = (tpl: { objects: KObject[]; palette: Thread[] } | null) => void c.finishWelcome(machineId, tpl?.objects ?? null, tpl?.palette ?? null);
 
   return (
@@ -74,7 +77,14 @@ export function WelcomeDialog() {
             {t('common.next')} <ArrowRight size={15} aria-hidden />
           </button>
         ) : (
-          <button type="button" className="k-btn ghost" onClick={() => setStep(1)}>
+          <button
+            type="button"
+            className="k-btn ghost"
+            onClick={() => {
+              setAskedMachine(true);
+              setStep(1);
+            }}
+          >
             <ArrowLeft size={15} aria-hidden /> {t('common.back')}
           </button>
         )

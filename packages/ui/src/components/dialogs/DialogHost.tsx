@@ -35,7 +35,7 @@ export function DialogHost() {
     case 'recovery':
       return <RecoveryDialog info={dialog.info} />;
     case 'welcome':
-      return <WelcomeDialog />;
+      return <WelcomeDialog startAt={dialog.startAt} />;
     case 'commandPalette':
       return <CommandPalette onClose={close} />;
     case 'shortcuts':

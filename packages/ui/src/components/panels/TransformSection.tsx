@@ -10,6 +10,7 @@ import { withWorldTransform } from '../../lib/objects';
 import { useApp } from '../../app/context';
 import { NumberField, Section } from '../common/controls';
 import { useObjectEdit } from './useObjectEdit';
+import { cmdLabel } from '../../app/labels';
 
 export function TransformSection({ objects }: { objects: KObject[] }) {
   const { t } = useTranslation();
@@ -38,10 +39,10 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
       title={t('transform.title')}
       actions={
         <div className="k-section-actions">
-          <button type="button" className="k-icon-btn small" title={t('transform.flipH')} aria-label={t('transform.flipH')} onClick={() => commit(scaling(-1, 1, c), t('cmd.flip'))}>
+          <button type="button" className="k-icon-btn small" title={t('transform.flipH')} aria-label={t('transform.flipH')} onClick={() => commit(scaling(-1, 1, c), cmdLabel('cmd.flip'))}>
             <FlipHorizontal2 size={14} />
           </button>
-          <button type="button" className="k-icon-btn small" title={t('transform.flipV')} aria-label={t('transform.flipV')} onClick={() => commit(scaling(1, -1, c), t('cmd.flip'))}>
+          <button type="button" className="k-icon-btn small" title={t('transform.flipV')} aria-label={t('transform.flipV')} onClick={() => commit(scaling(1, -1, c), cmdLabel('cmd.flip'))}>
             <FlipVertical2 size={14} />
           </button>
         </div>
@@ -57,7 +58,7 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           decimals={1}
           unit={mm}
           onPreview={(v) => preview(translation(v - c.x, 0))}
-          onCommit={(v) => commit(translation(v - c.x, 0), t('cmd.move'))}
+          onCommit={(v) => commit(translation(v - c.x, 0), cmdLabel('cmd.move'))}
           onCancel={cancel}
         />
         <NumberField
@@ -69,7 +70,7 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           decimals={1}
           unit={mm}
           onPreview={(v) => preview(translation(0, v - c.y))}
-          onCommit={(v) => commit(translation(0, v - c.y), t('cmd.move'))}
+          onCommit={(v) => commit(translation(0, v - c.y), cmdLabel('cmd.move'))}
           onCancel={cancel}
         />
         <NumberField
@@ -81,7 +82,7 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           decimals={1}
           unit={mm}
           onPreview={(v) => preview(scaleM(v, null))}
-          onCommit={(v) => commit(scaleM(v, null), t('cmd.scale'))}
+          onCommit={(v) => commit(scaleM(v, null), cmdLabel('cmd.scale'))}
           onCancel={cancel}
         />
         <NumberField
@@ -93,7 +94,7 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           decimals={1}
           unit={mm}
           onPreview={(v) => preview(scaleM(null, v))}
-          onCommit={(v) => commit(scaleM(null, v), t('cmd.scale'))}
+          onCommit={(v) => commit(scaleM(null, v), cmdLabel('cmd.scale'))}
           onCancel={cancel}
         />
       </div>
@@ -118,7 +119,7 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
             decimals={1}
             unit="°"
             onPreview={(v) => preview(rotation(v - rot, c))}
-            onCommit={(v) => commit(rotation(v - rot, c), t('cmd.rotate'))}
+            onCommit={(v) => commit(rotation(v - rot, c), cmdLabel('cmd.rotate'))}
             onCancel={cancel}
           />
         </div>

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ImagePlus, LoaderCircle, Wand2 } from 'lucide-react';
 import type { ImageInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
-import { fabricLabel, machineLabel } from '../../app/labels';
+import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
 import { Modal } from '../common/Modal';
 import { Disclosure, FieldRow, NumberField, Select, SwitchRow } from '../common/controls';
 import { currentHoop } from '../../store/store';
@@ -193,7 +193,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
                   ariaLabel={t('machine.machine')}
                   value={settings.machine}
                   options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
-                  onChange={(v) => void c.setSettings({ machine: v, hoop: null }, t('cmd.machine'))}
+                  onChange={(v) => void c.setSettings({ machine: v, hoop: null }, cmdLabel('cmd.machine'))}
                 />
               </FieldRow>
               <FieldRow label={t('fabric.fabric')}>
@@ -201,7 +201,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
                   ariaLabel={t('fabric.fabric')}
                   value={settings.fabric}
                   options={fabrics.map((f) => ({ value: f.id, label: fabricLabel(t, f).name }))}
-                  onChange={(v) => void c.setSettings({ fabric: v }, t('cmd.fabric'))}
+                  onChange={(v) => void c.setSettings({ fabric: v }, cmdLabel('cmd.fabric'))}
                 />
               </FieldRow>
             </>
