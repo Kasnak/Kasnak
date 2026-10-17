@@ -514,15 +514,18 @@ impl Engine {
     }
 
     /// Save the design as `.kas` bytes, with a design summary (`KasMetadata`: size, counts,
-    /// threads, defaults version) and a preview image when rendering works. Never fails
+    /// threads, defaults version), the assets the design uses, and — when rendering works — the
+    /// preview image and the 512 × 512 OS thumbnail (`thumbnail.jpg`, PLAN D-35). Never fails
     /// because of rendering (or stitch generation) problems.
     pub fn save_kas(&mut self) -> Result<Vec<u8>> {
         let options = RenderOptions { width_px: 256, height_px: 256, ..Default::default() };
         let preview = guard(|| self.render_png(&options)).ok().filter(|p| !p.is_empty());
-        // Design summary for file browsers (size, counts, threads); left out if planning fails.
-        let mut metadata = guard(|| self.stitch_pattern())
-            .map(|p| kasnak_file::KasMetadata::from_pattern(&p))
-            .unwrap_or_default();
+        // Design summary for file browsers (size, counts, threads) and the 512 × 512 OS thumbnail
+        // (PLAN D-35); both are left out if planning or rendering fails.
+        let pattern = guard(|| self.stitch_pattern()).ok();
+        let mut metadata =
+            pattern.as_ref().map(|p| kasnak_file::KasMetadata::from_pattern(p)).unwrap_or_default();
+        let thumbnail = pattern.as_ref().and_then(|p| guard(|| kasnak_render::render_thumbnail_jpeg(p)).ok());
         metadata.defaults_version = Some(self.design.settings.defaults_version);
         // Only assets the design uses are written; unused ones are dropped from the store too
         // (unless an undo step still refers to them).
@@ -534,7 +537,15 @@ impl Engine {
                 extras.entries.push((format!("{}{name}", assets::KAS_ASSET_PREFIX), bytes.to_vec()));
             }
         }
-        kasnak_file::save_kas_with_metadata(&self.design, preview.as_deref(), &extras, &metadata)
+        kasnak_file::save_kas_with(
+            &self.design,
+            &kasnak_file::KasSave {
+                preview_png: preview.as_deref(),
+                thumbnail_jpeg: thumbnail.as_deref(),
+                extras: Some(&extras),
+                metadata: Some(&metadata),
+            },
+        )
     }
 
     /// Import any supported file by name: `.kas` is *opened* (replacing the document);

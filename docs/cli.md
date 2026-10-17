@@ -67,7 +67,8 @@ Machine / fabric / hoop options validate the design against another setup (e.g. 
 ### `thumbnail <in> <out.png> [size]`
 Write a PNG thumbnail of at most `size` × `size` pixels (default 256), following the
 freedesktop thumbnailer contract (input path, output path, size); the Linux `.thumbnailer`
-entry of the desktop app calls it. For `.kas` files the image stored in the file is scaled
+entry of the desktop app calls it. For `.kas` files the image stored in the file
+(`thumbnail.jpg`, else `preview.png`) is scaled
 without generating stitches; other files, and `.kas` files without a stored image, are rendered.
 Exits with 1 on failure.
 

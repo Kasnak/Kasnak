@@ -106,6 +106,10 @@ messages are English.
 
 ## 8. Import / export
 
+- `save_kas` writes through `kasnak_file::save_kas_with`: design, used assets, unknown data of
+  the opened file, the design summary (`KasMetadata` from the planned pattern) and — when rendering
+  works — `preview.png` and the 512 × 512 OS thumbnail `thumbnail.jpg`
+  (`kasnak_render::render_thumbnail_jpeg`, PLAN D-35).
 - `load_kas` / `save_kas` use `kasnak_file::load_kas_file` / `save_kas_with_extras`: data this
   version does not understand (unknown `design.json` and manifest members, extra zip entries) is
   kept on the engine and written back on save; it is reset by `new_design` and by opening

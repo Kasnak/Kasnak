@@ -1050,3 +1050,19 @@ fn digitize_backdrop_region_checks_placement() {
     }
     let _ = rev;
 }
+
+#[test]
+fn saved_kas_has_os_thumbnail() {
+    let mut e = Engine::new();
+    add(&mut e, rect_fill(0.0, 0.0, 30.0, 20.0, 2));
+    let bytes = e.save_kas().unwrap();
+    let jpeg = kasnak_file::read_thumbnail_jpeg(&bytes).expect("thumbnail.jpg");
+    assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
+    let img = image::load_from_memory(&jpeg).unwrap();
+    assert_eq!((img.width(), img.height()), (512, 512));
+    // The design still loads, and an empty design still saves.
+    let mut f = Engine::new();
+    f.load_kas(&bytes).unwrap();
+    assert_eq!(f.design().objects.len(), 1);
+    assert!(Engine::new().save_kas().is_ok());
+}

@@ -262,6 +262,15 @@ fn thumbnail_for_kas_and_machine_files() {
     assert!(o.status.success(), "{}", text(&o).1);
     let (w, h) = png_size(&std::fs::read(&out).unwrap());
     assert!(w <= 64 && h <= 64 && w.max(h) >= 32, "{w}×{h}");
+    // It comes from thumbnail.jpg (opaque light fabric #f4f1ea), not from preview.png.
+    let img = image::load_from_memory(&std::fs::read(&out).unwrap()).unwrap().to_rgba8();
+    let px = img.get_pixel(0, 0).0;
+    assert!(
+        (px[0] as i32 - 0xf4).abs() <= 6
+            && (px[1] as i32 - 0xf1).abs() <= 6
+            && (px[2] as i32 - 0xea).abs() <= 6,
+        "corner pixel {px:?}"
+    );
     // Machine file: rendered; default size 256.
     let vp3 = tmp("thumb.vp3").display().to_string();
     assert!(ok_or_pending("kas → vp3", &kasnak(&["stitch", &kas, "-o", &vp3])));

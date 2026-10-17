@@ -148,7 +148,8 @@ enum Cmd {
     },
     /// Write a PNG thumbnail (freedesktop thumbnailer contract: input, output, size).
     ///
-    /// For `.kas` files the image stored in the file is scaled (fast, no stitch generation);
+    /// For `.kas` files the image stored in the file is scaled (fast, no stitch generation:
+    /// `thumbnail.jpg`, else `preview.png`);
     /// other files, and `.kas` files without a stored image, are rendered.
     Thumbnail {
         /// Input file (.kas, .svg or a machine file).
@@ -693,10 +694,14 @@ fn thumbnail(input: &Path, output: &Path, size: u32) -> Result<()> {
     let size = size.clamp(16, 4096);
     if ext_of(input) == "kas" {
         let bytes = read_file(input)?;
-        if let Some(stored) = kasnak_file::kas_thumbnail(&bytes)
-            && let Ok(png) = scale_to_png(&stored, size)
+        // Prefer the 512 × 512 OS thumbnail (D-35), then the transparent preview.
+        for stored in [kasnak_file::read_thumbnail_jpeg(&bytes), kasnak_file::kas_thumbnail(&bytes)]
+            .into_iter()
+            .flatten()
         {
-            return write_file(output, &png);
+            if let Ok(png) = scale_to_png(&stored, size) {
+                return write_file(output, &png);
+            }
         }
     }
     let mut engine = Engine::new();
