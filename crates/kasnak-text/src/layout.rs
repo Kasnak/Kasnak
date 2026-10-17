@@ -14,13 +14,25 @@
 
 use std::f64::consts::PI;
 
-use kasnak_core::{Affine, Baseline, Error, Path, Point, Result, StitchKind, TextAlign, TextSpec};
+use kasnak_core::{Affine, Baseline, Error, Path, Point, Result, StitchKind, TextAlign, TextSpec, Underlay};
 
 /// One object-to-be of a glyph: a path in glyph-local millimetres and its stitch type.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Part {
     pub path: Path,
     pub stitch: StitchKind,
+    /// Underlay to use instead of the text object's (lettering underlay of built-in fonts,
+    /// `Underlay::None` for travel runs).
+    pub underlay: Option<Underlay>,
+    /// Hidden travel run between strokes: no lock stitches.
+    pub travel: bool,
+}
+
+impl Part {
+    /// A part that uses the text object's underlay and locks.
+    pub(crate) fn new(path: Path, stitch: StitchKind) -> Part {
+        Part { path, stitch, underlay: None, travel: false }
+    }
 }
 
 /// A shaped glyph (or cluster) ready for placement.
@@ -234,10 +246,10 @@ mod tests {
             label: "x".into(),
             advance,
             cluster_end: true,
-            parts: vec![Part {
-                path: Path::polyline(&[Point::ZERO, Point::new(advance, 0.0)], false),
-                stitch: StitchKind::Run(RunParams::default()),
-            }],
+            parts: vec![Part::new(
+                Path::polyline(&[Point::ZERO, Point::new(advance, 0.0)], false),
+                StitchKind::Run(RunParams::default()),
+            )],
         }
     }
 

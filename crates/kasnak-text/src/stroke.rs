@@ -3,9 +3,11 @@
 
 use std::borrow::Cow;
 
-use kasnak_core::{GlyphStitch, Path, RunParams, SatinParams, StitchKind, TextSpec};
+use kasnak_core::{
+    GlyphStitch, Path, RunParams, SatinParams, StitchKind, TextSpec, Underlay, UnderlayKind, UnderlayLayer,
+};
 
-use crate::builtin::{self, Glyph, StrokeFont, StrokeScale};
+use crate::builtin::{self, Glyph, Parity, Piece, StrokeFont, StrokeScale};
 use crate::layout::{Part, ShapedGlyph, ShapedLine};
 
 /// Satin column width as a fraction of the cap height (at weight 1.0).
@@ -21,6 +23,8 @@ pub const MAX_SATIN_WIDTH_MM: f64 = 7.0;
 pub const TINY_STROKE_TEXT_MM: f64 = 5.0;
 /// Shortest stroke (mm) in running-stitch mode; dots are lengthened to this.
 const MIN_RUN_STROKE_MM: f64 = 0.6;
+/// Stitch length of hidden travel runs between strokes (mm).
+const TRAVEL_STITCH_MM: f64 = 1.5;
 
 /// How the strokes of a built-in font are sewn.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,13 +62,6 @@ impl StrokeMode {
         match *self {
             StrokeMode::Satin { width } => width,
             StrokeMode::Run { .. } => 0.0,
-        }
-    }
-
-    fn stitch(&self) -> StitchKind {
-        match *self {
-            StrokeMode::Satin { width } => StitchKind::Satin(SatinParams { width, ..SatinParams::default() }),
-            StrokeMode::Run { repeats, length } => StitchKind::Run(RunParams { length, repeats }),
         }
     }
 }
@@ -121,34 +118,107 @@ fn cluster_glyph<'f>(font: &'f StrokeFont, cl: &Cluster) -> Cow<'f, Glyph> {
     Cow::Owned(font.cluster_glyph(cl.base, &cl.marks))
 }
 
-/// Join running-stitch paths whose ends touch, so a glyph sews as few runs as possible.
-fn merge_touching(paths: Vec<Path>) -> Vec<Path> {
-    let mut out: Vec<Path> = Vec::new();
-    for p in paths {
-        if let Some(a) = out.last_mut().and_then(|prev| prev.subpaths.last_mut())
-            && let Some(b) = p.subpaths.first()
-            && let (Some(end), Some(start)) = (a.nodes.last().copied(), b.nodes.first())
-            && end.p.dist(start.p) < 1e-6
-            && !a.closed
-            && !b.closed
-        {
-            if let Some(last) = a.nodes.last_mut() {
-                last.h_out = start.h_out;
-            }
-            a.nodes.extend(b.nodes.iter().skip(1).copied());
-            continue;
+/// Join a running-stitch path to the previous one when it starts where that one ends, so a
+/// glyph sews as few runs as possible. Returns false if they do not touch.
+fn merge_into(prev: &mut Path, next: &Path) -> bool {
+    if let Some(a) = prev.subpaths.last_mut()
+        && let Some(b) = next.subpaths.first()
+        && let (Some(end), Some(start)) = (a.nodes.last().copied(), b.nodes.first())
+        && end.p.dist(start.p) < 1e-6
+        && !a.closed
+        && !b.closed
+    {
+        if let Some(last) = a.nodes.last_mut() {
+            last.h_out = start.h_out;
         }
-        out.push(p);
+        a.nodes.extend(b.nodes.iter().skip(1).copied());
+        return true;
     }
-    out
+    false
 }
 
-/// Shape all lines of `text` with a built-in stroke font.
-pub(crate) fn shape_lines(font: &StrokeFont, text: &str, spec: &TextSpec) -> Vec<ShapedLine> {
+fn layer(kind: UnderlayKind, inset: f64) -> UnderlayLayer {
+    UnderlayLayer { kind, spacing: 2.0, stitch_length: 2.0, inset, angle_offset_deg: 90.0 }
+}
+
+/// Underlay of built-in satin columns and where their stitching ends.
+///
+/// `Underlay::Auto` is resolved here into lettering layers that start on the centre line and
+/// end back at the column start (centre run below 1.5 mm, centre run + edge run up to 4 mm,
+/// centre run + edge run + double zig-zag above), so the router knows where the needle is
+/// after each stroke. Explicit
+/// underlay is kept; its parity follows `kasnak-stitch`: every centre run / zig-zag /
+/// tatami layer travels to the far end and back-and-forth layers return, then the top
+/// stitches travel once more.
+pub(crate) fn lettering_underlay(text: &Underlay, width: f64) -> (Option<Underlay>, Parity) {
+    use UnderlayKind::*;
+    match text {
+        Underlay::Auto => {
+            let layers = if width < 1.5 {
+                vec![layer(CenterRun, 0.0)]
+            } else if width <= 4.0 {
+                vec![layer(CenterRun, 0.0), layer(EdgeRun, 0.35)]
+            } else {
+                vec![layer(CenterRun, 0.0), layer(EdgeRun, 0.4), layer(DoubleZigZag, 0.4)]
+            };
+            (Some(Underlay::Manual { layers }), Parity::Return)
+        }
+        Underlay::None => (None, Parity::Far),
+        Underlay::Manual { layers } => {
+            let passes = layers.iter().filter(|l| matches!(l.kind, CenterRun | ZigZag | Tatami)).count();
+            (None, if (passes + 1) % 2 == 0 { Parity::Return } else { Parity::Far })
+        }
+    }
+}
+
+/// Objects of one glyph: strokes in routed order with hidden travel runs between them.
+fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Underlay) -> Vec<Part> {
+    let (stroke_underlay, parity) = match mode {
+        StrokeMode::Satin { width } => lettering_underlay(underlay, width),
+        StrokeMode::Run { .. } => (None, Parity::Far),
+    };
+    let mut parts: Vec<Part> = Vec::new();
+    for piece in builtin::glyph_sequence(glyph, sc, parity) {
+        match piece {
+            Piece::Travel { path } => parts.push(Part {
+                path,
+                stitch: StitchKind::Run(RunParams { length: TRAVEL_STITCH_MM, repeats: 1 }),
+                underlay: Some(Underlay::None),
+                travel: true,
+            }),
+            Piece::Stroke { path, closed_loop } => {
+                let stitch = match mode {
+                    StrokeMode::Satin { width } => StitchKind::Satin(SatinParams {
+                        width,
+                        centre_line: closed_loop,
+                        ..SatinParams::default()
+                    }),
+                    StrokeMode::Run { repeats, length } => StitchKind::Run(RunParams { length, repeats }),
+                };
+                if matches!(mode, StrokeMode::Run { .. })
+                    && let Some(prev) = parts.last_mut()
+                    && !prev.travel
+                    && merge_into(&mut prev.path, &path)
+                {
+                    continue;
+                }
+                parts.push(Part { path, stitch, underlay: stroke_underlay.clone(), travel: false });
+            }
+        }
+    }
+    parts
+}
+
+/// Shape all lines of `text` with a built-in stroke font. `underlay` is the text object's.
+pub(crate) fn shape_lines(
+    font: &StrokeFont,
+    text: &str,
+    spec: &TextSpec,
+    underlay: &Underlay,
+) -> Vec<ShapedLine> {
     let mode = stroke_mode(spec);
     let min_len = if matches!(mode, StrokeMode::Run { .. }) { MIN_RUN_STROKE_MM } else { 0.0 };
     let sc = StrokeScale::new(font, spec.height_mm, mode.width(), min_len);
-    let stitch = mode.stitch();
     let tab = font.glyph(' ').map(|g| g.advance * 4.0).unwrap_or(1120.0);
 
     text.split('\n')
@@ -168,12 +238,7 @@ pub(crate) fn shape_lines(font: &StrokeFont, text: &str, spec: &TextSpec) -> Vec
                     let parts = if is_space_like(cl.base) && cl.marks.is_empty() {
                         Vec::new()
                     } else {
-                        let glyph = cluster_glyph(font, cl);
-                        let mut paths = builtin::glyph_paths(&glyph, &sc);
-                        if matches!(mode, StrokeMode::Run { .. }) {
-                            paths = merge_touching(paths);
-                        }
-                        paths.into_iter().map(|path| Part { path, stitch: stitch.clone() }).collect()
+                        glyph_parts(&cluster_glyph(font, cl), &sc, mode, underlay)
                     };
                     ShapedGlyph { label: cl.text.clone(), advance, cluster_end: true, parts }
                 })
@@ -218,10 +283,11 @@ mod tests {
     fn run_mode_merges_connected_strokes() {
         let font = builtin::font("kasnak-sans").unwrap();
         let spec = TextSpec { text: "Z".into(), glyph_stitch: GlyphStitch::Run, ..TextSpec::default() };
-        let lines = shape_lines(font, "Z", &spec);
+        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto);
         assert_eq!(lines[0][0].parts.len(), 1, "Z is one continuous run");
         let spec = TextSpec { glyph_stitch: GlyphStitch::Satin, ..spec };
-        let lines = shape_lines(font, "Z", &spec);
-        assert_eq!(lines[0][0].parts.len(), 3, "Z is three satin columns");
+        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto);
+        let strokes = lines[0][0].parts.iter().filter(|p| !p.travel).count();
+        assert_eq!(strokes, 3, "Z is three satin columns");
     }
 }

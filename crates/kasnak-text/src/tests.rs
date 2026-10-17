@@ -14,8 +14,18 @@ fn spec(text: &str) -> TextSpec {
     TextSpec { text: text.into(), align: TextAlign::Left, ..TextSpec::default() }
 }
 
-fn expand(spec: TextSpec) -> Vec<Object> {
+fn is_travel(o: &Object) -> bool {
+    o.name.ends_with(TRAVEL_SUFFIX)
+}
+
+/// All objects, travel runs included.
+fn expand_all(spec: TextSpec) -> Vec<Object> {
     expand_text(&text_object(spec)).expect("expand_text")
+}
+
+/// Stroke / glyph objects only (hidden travel runs removed).
+fn expand(spec: TextSpec) -> Vec<Object> {
+    expand_all(spec).into_iter().filter(|o| !is_travel(o)).collect()
 }
 
 fn path_of(o: &Object) -> &Path {
@@ -128,8 +138,12 @@ fn turkish_text_expands_without_boxes() {
     for (name, font) in all_fonts() {
         let s = TextSpec { font: FontRef::Builtin { name: name.clone() }, ..spec(text) };
         let objects = expand(s);
-        // One object per stroke of each letter's own glyph: no fallback boxes.
-        let expected: usize = text.chars().map(|c| font.glyph(c).expect("covered").strokes.len()).sum();
+        // One object per stroke (piece) of each letter's own glyph: no fallback boxes.
+        let pieces = |c: char| {
+            let g = font.glyph(c).expect("covered");
+            g.route(builtin::Parity::Return).split.as_ref().map_or(g.strokes.len(), |s| s.strokes.len())
+        };
+        let expected: usize = text.chars().filter(|c| !c.is_whitespace()).map(pieces).sum();
         assert_eq!(objects.len(), expected, "{name}");
         let names: Vec<&str> = objects.iter().map(|o| o.name.as_str()).collect();
         assert!(names.contains(&"Text \"ğ\"") && names.contains(&"Text \"İ\""));
@@ -208,14 +222,29 @@ fn objects_copy_text_settings() {
     for o in &objects {
         assert_eq!(o.thread, 2);
         assert_eq!(o.transform, obj.transform);
-        assert_eq!(o.locks, obj.locks);
-        assert_eq!(o.underlay, obj.underlay);
         assert!(!o.visible);
         assert_ne!(o.id, obj.id);
         assert!(ids.insert(o.id), "ids must be unique");
-        assert!(o.name == "Text \"A\"" || o.name == "Text \"B\"");
+        assert!(o.name.starts_with("Text \"A\"") || o.name.starts_with("Text \"B\""));
         // Built-in strokes are open centre lines.
         assert!(!path_of(o).is_closed());
+        if is_travel(o) {
+            // Hidden travel: plain run, no locks, no underlay.
+            assert!(matches!(o.stitch, StitchKind::Run(_)));
+            assert!(!o.locks.tie_in && !o.locks.tie_off);
+            assert_eq!(o.underlay, Underlay::None);
+        } else {
+            assert_eq!(o.locks, obj.locks);
+            // An explicit underlay is kept.
+            assert_eq!(o.underlay, obj.underlay);
+        }
+    }
+    // Automatic underlay becomes the lettering underlay (centre run below 1.5 mm).
+    let objects = expand(TextSpec { height_mm: 10.0, ..spec("H") });
+    for o in &objects {
+        let Underlay::Manual { layers } = &o.underlay else { panic!("{:?}", o.underlay) };
+        assert_eq!(layers.len(), 1);
+        assert_eq!(layers[0].kind, UnderlayKind::CenterRun);
     }
 }
 
@@ -259,7 +288,7 @@ fn stems_span_exactly_the_cap_height() {
 }
 
 fn line_width(text: &str, s: TextSpec) -> f64 {
-    let lines = stroke::shape_lines(sans(), text, &s);
+    let lines = stroke::shape_lines(sans(), text, &s, &kasnak_core::Underlay::Auto);
     layout::pen_positions(&lines[0], s.letter_spacing, TextAlign::Left).1
 }
 
@@ -305,13 +334,15 @@ fn multiple_lines_stack_downwards() {
     assert!(bounds(&line2).center().x.abs() < 1e-6);
 }
 
-/// Bottom and top of every `I` stem (it sits exactly at its glyph's centre).
-fn stem_ends(objects: &[Object]) -> Vec<(Point, Point)> {
+/// Bottom and top of every `I` stem (it sits exactly at its glyph's centre). The stem may be
+/// sewn either way: `key` is smaller at the bottom end.
+fn stem_ends(objects: &[Object], key: impl Fn(Point) -> f64) -> Vec<(Point, Point)> {
     objects
         .iter()
         .map(|o| {
             let n = &path_of(o).subpaths[0].nodes;
-            (n[n.len() - 1].p, n[0].p) // I is drawn top -> bottom
+            let (a, b) = (n[0].p, n[n.len() - 1].p);
+            if key(a) <= key(b) { (a, b) } else { (b, a) }
         })
         .collect()
 }
@@ -327,12 +358,12 @@ fn circle_baseline_places_glyphs_on_the_radius() {
         ..spec("IIIII")
     });
     assert_eq!(objects.len(), 5);
-    for (bottom, top) in stem_ends(&objects) {
+    for (bottom, top) in stem_ends(&objects, |p| p.length()) {
         assert!((bottom.length() - r).abs() < 1e-6, "bottom at {}", bottom.length());
         assert!((top.length() - (r + h)).abs() < 1e-6, "top at {}", top.length());
     }
     // Centred text is centred at 12 o'clock; reading clockwise means x grows.
-    let ends = stem_ends(&objects);
+    let ends = stem_ends(&objects, |p| p.length());
     assert!(ends[2].0.x.abs() < 1e-9 && ends[2].0.y < 0.0);
     assert!(ends[0].0.x < 0.0 && ends[4].0.x > 0.0);
 }
@@ -348,12 +379,12 @@ fn arc_baselines_top_and_bottom() {
         ..spec("III")
     });
     let centre = Point::new(0.0, r);
-    for (bottom, tip) in stem_ends(&top) {
+    for (bottom, tip) in stem_ends(&top, |p| p.dist(centre)) {
         assert!((bottom.dist(centre) - r).abs() < 1e-6);
         assert!((tip.dist(centre) - (r + h)).abs() < 1e-6, "glyphs point outwards");
     }
     // The middle glyph's baseline is at the origin.
-    assert!(stem_ends(&top)[1].0.length() < 1e-6);
+    assert!(stem_ends(&top, |p| p.dist(Point::new(0.0, r)))[1].0.length() < 1e-6);
 
     let bottom = expand(TextSpec {
         height_mm: h,
@@ -362,7 +393,7 @@ fn arc_baselines_top_and_bottom() {
         ..spec("III")
     });
     let centre = Point::new(0.0, -r);
-    let ends = stem_ends(&bottom);
+    let ends = stem_ends(&bottom, |p| -p.dist(centre));
     for (b, tip) in &ends {
         assert!((b.dist(centre) - r).abs() < 1e-6);
         assert!((tip.dist(centre) - (r - h)).abs() < 1e-6, "glyphs point to the centre");
@@ -392,7 +423,7 @@ fn path_baseline_follows_the_path() {
     // Along a downward vertical path, glyphs are rotated by 90 degrees.
     let path = Path::polyline(&[Point::ZERO, Point::new(0.0, 100.0)], false);
     let objects = expand(TextSpec { height_mm: 10.0, baseline: Baseline::Path { path }, ..spec("III") });
-    for (bottom, top) in stem_ends(&objects) {
+    for (bottom, top) in stem_ends(&objects, |p| p.x) {
         assert!(bottom.x.abs() < 1e-6, "baseline on the path");
         assert!((top.x - 10.0).abs() < 1e-6, "up = +x after rotating by 90 degrees");
         assert!(bottom.y > 0.0 && bottom.y < 100.0);
@@ -429,7 +460,19 @@ fn system_font_outlines() {
     assert!((b.height() - h).abs() < h * 0.03, "{family}: H is {} mm tall", b.height());
     assert!(b.max.y.abs() < 0.1, "H sits on the baseline");
     assert!(path_of(&objects[0]).is_closed());
-    assert!(matches!(objects[0].stitch, StitchKind::Satin(_)), "20 mm H strokes are narrow enough for satin");
+    assert!(
+        matches!(objects[0].stitch, StitchKind::Fill(_)),
+        "H has junctions: auto satin cannot follow them"
+    );
+    // Simple columns (no branches) and plain rings stay satin; branched letters are filled.
+    for c in ["I", "l", "o", "O", "C", "S"] {
+        let g = expand(TextSpec { font: font.clone(), height_mm: h, ..spec(c) });
+        assert!(matches!(g[0].stitch, StitchKind::Satin(_)), "{family} {c} should be satin");
+    }
+    for c in ["E", "A", "K", "k", "T", "B", "8"] {
+        let g = expand(TextSpec { font: font.clone(), height_mm: h, ..spec(c) });
+        assert!(matches!(g[0].stitch, StitchKind::Fill(_)), "{family} {c} should be filled");
+    }
 
     // Holes are subpaths; Turkish text shapes; big letters become fills; tiny ones runs.
     let o = expand(TextSpec { font: font.clone(), height_mm: h, ..spec("o") });
@@ -443,6 +486,87 @@ fn system_font_outlines() {
     // Family names are matched case-insensitively; bold/italic resolve to something usable.
     let lower = FontRef::System { family: family.to_lowercase(), bold: true, italic: true };
     assert_eq!(expand(TextSpec { font: lower, ..spec("Ab") }).len(), 2);
+
+    // Stitch angle: default fill angle without an angle, the given angle with one; satin
+    // glyphs get fixed-angle satin; runs are untouched.
+    assert!(
+        matches!(&big[0].stitch, StitchKind::Fill(f) if (f.angle_deg - GLYPH_FILL_ANGLE_DEG).abs() < 1e-9)
+    );
+    let angled = |text: &str, h: f64| {
+        expand(TextSpec { font: font.clone(), height_mm: h, angle_deg: Some(-20.0), ..spec(text) })
+    };
+    assert!(
+        matches!(&angled("O", 120.0)[0].stitch, StitchKind::Fill(f) if (f.angle_deg - 160.0).abs() < 1e-9)
+    );
+    assert!(matches!(&angled("I", h)[0].stitch, StitchKind::Satin(s) if s.angle_deg == Some(160.0)));
+    let upright = expand(TextSpec { font: font.clone(), height_mm: h, ..spec("I") });
+    assert!(matches!(&upright[0].stitch, StitchKind::Satin(s) if s.angle_deg.is_none()));
+    assert!(matches!(&angled("O", 3.0)[0].stitch, StitchKind::Run(_)));
+}
+
+// ---- stitch angle --------------------------------------------------------------------------
+
+fn satin_angle(o: &Object) -> Option<f64> {
+    match &o.stitch {
+        StitchKind::Satin(s) => s.angle_deg,
+        other => panic!("satin expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn no_angle_keeps_automatic_satin() {
+    for (name, _) in all_fonts() {
+        let objects = expand(TextSpec { font: FontRef::Builtin { name }, ..spec("Kasnak ğ 8") });
+        assert!(objects.iter().all(|o| satin_angle(o).is_none()));
+    }
+    // Runs never get an angle.
+    let tiny = expand(TextSpec { height_mm: 3.0, angle_deg: Some(30.0), ..spec("ab") });
+    assert!(tiny.iter().all(|o| matches!(o.stitch, StitchKind::Run(_))));
+}
+
+#[test]
+fn angle_passes_through_on_a_straight_baseline() {
+    for (a, expected) in
+        [(30.0, 30.0), (0.0, 0.0), (-30.0, 150.0), (200.0, 20.0), (180.0, 0.0), (-1e-15, 0.0)]
+    {
+        let objects = expand(TextSpec { angle_deg: Some(a), ..spec("Hello\nWorld") });
+        assert!(!objects.is_empty());
+        for o in &objects {
+            let got = satin_angle(o).expect("fixed-angle satin");
+            assert!((got - expected).abs() < 1e-9, "angle {a}: got {got}");
+            assert!((0.0..180.0).contains(&got));
+        }
+    }
+    let bad = text_object(TextSpec { angle_deg: Some(f64::NAN), ..spec("A") });
+    assert!(expand_text(&bad).is_err());
+}
+
+#[test]
+fn angle_rotates_with_glyphs_on_a_circle() {
+    // Angle 0 = horizontal in each glyph's frame, i.e. perpendicular to the upright stem of
+    // an `I`, which points away from the circle's centre.
+    let objects = expand(TextSpec {
+        baseline: Baseline::Circle { radius: 40.0 },
+        align: TextAlign::Center,
+        angle_deg: Some(0.0),
+        ..spec("IIIII")
+    });
+    let mut angles = Vec::new();
+    for (o, (bottom, top)) in objects.iter().zip(stem_ends(&objects, |p| p.length())) {
+        let a = satin_angle(o).expect("fixed-angle satin");
+        assert!((0.0..180.0).contains(&a));
+        let stitch = Point::new(a.to_radians().cos(), a.to_radians().sin());
+        let stem = (top - bottom).normalized();
+        assert!(stitch.dot(stem).abs() < 1e-9, "stitch {a} deg not across the stem");
+        angles.push(a);
+    }
+    // The middle glyph is upright; its neighbours are rotated symmetrically.
+    assert!(angles[2].abs() < 1e-9 || (angles[2] - 180.0).abs() < 1e-9);
+    assert!((angles[1] + angles[3] - 180.0).abs() < 1e-6, "{angles:?}");
+    assert!(angles[3] > 0.0 && angles[3] < 90.0, "{angles:?}");
+    // Same text on a straight baseline keeps the angle unchanged.
+    let straight = expand(TextSpec { angle_deg: Some(0.0), ..spec("IIIII") });
+    assert!(straight.iter().all(|o| satin_angle(o) == Some(0.0)));
 }
 
 #[test]
@@ -502,10 +626,10 @@ fn report_sewing_jumps() {
     }
 }
 
-/// `kasnak-stitch` treats an open path whose ends are closer than 0.05 mm as closed (an
-/// area for auto satin). Satin centre lines must therefore never end where they start.
+/// Satin loops are closed paths with `centre_line`; every other stroke is an open path whose
+/// ends are apart (`kasnak-stitch` would close it and fill it with auto satin otherwise).
 #[test]
-fn satin_centre_lines_stay_open() {
+fn satin_loops_are_closed_centre_lines() {
     for (name, font) in all_fonts() {
         let text: String = font.chars().into_iter().filter(|c| !c.is_whitespace()).collect();
         for h in [5.0, 12.0, 40.0] {
@@ -516,19 +640,129 @@ fn satin_centre_lines_stay_open() {
                 ..spec(&text)
             };
             for o in expand(s) {
+                let StitchKind::Satin(p) = &o.stitch else { panic!("{name} {}: satin expected", o.name) };
                 let sub = &path_of(&o).subpaths[0];
-                assert!(!sub.closed);
-                let (a, b) = (sub.nodes[0].p, sub.nodes[sub.nodes.len() - 1].p);
-                assert!(a.dist(b) > 0.2, "{name} {} at {h} mm: ends {:.3} mm apart", o.name, a.dist(b));
+                if sub.closed {
+                    // Loops (O, 0, rings) are closed border lines, never filled areas.
+                    assert!(p.centre_line, "{name} {}: closed satin must be a centre line", o.name);
+                } else {
+                    // `kasnak-stitch` closes open paths whose ends are closer than 0.05 mm.
+                    let (a, b) = (sub.nodes[0].p, sub.nodes[sub.nodes.len() - 1].p);
+                    assert!(a.dist(b) > 0.2, "{name} {} at {h} mm: ends {:.3} mm apart", o.name, a.dist(b));
+                    assert!(!p.centre_line);
+                }
             }
         }
     }
-    // Loops overlap their start instead of closing.
     let o = expand(TextSpec { height_mm: 20.0, ..spec("O") });
     assert_eq!(o.len(), 1);
-    let len: f64 = path_of(&o[0]).flatten(0.01)[0].length();
-    let b = path_of(&o[0]).bounds();
-    let ellipse =
-        std::f64::consts::PI * (1.5 * (b.width() + b.height()) / 2.0 - (b.width() * b.height() / 4.0).sqrt());
-    assert!(len > ellipse, "the O ring overlaps itself ({len:.2} vs {ellipse:.2})");
+    assert!(path_of(&o[0]).is_closed());
+    assert!(matches!(&o[0].stitch, StitchKind::Satin(p) if p.centre_line));
+    // In running-stitch mode the loop is a closed run.
+    let o = expand(TextSpec { height_mm: 20.0, glyph_stitch: GlyphStitch::Run, ..spec("0") });
+    assert!(path_of(&o[0]).is_closed() && matches!(o[0].stitch, StitchKind::Run(_)));
+}
+
+// ---- sewing route --------------------------------------------------------------------------
+
+/// Every glyph of every built-in font is routed with at most one pen-up move per separate
+/// part (connected letters: none), for satin (columns return to their start) and running
+/// stitch (strokes end at the far end).
+#[test]
+fn glyph_routes_need_no_jumps_inside_connected_parts() {
+    use builtin::{Parity, route};
+    for (name, font) in all_fonts() {
+        for c in font.chars() {
+            let g = font.glyph(c).unwrap();
+            if g.strokes.is_empty() {
+                continue;
+            }
+            let parts = route::parts(&g.strokes);
+            for parity in [Parity::Return, Parity::Far] {
+                let r = g.route(parity);
+                let n = r.split.as_ref().map_or(g.strokes.len(), |s| s.strokes.len());
+                let mut seen: Vec<usize> = r.steps.iter().map(|s| s.stroke).collect();
+                seen.sort_unstable();
+                assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{name} {c:?}: every stroke exactly once");
+                let jumps = route::jumps(&g.strokes, parity, r);
+                assert!(jumps < parts, "{name} {c:?} {parity:?}: {jumps} jumps for {parts} parts");
+            }
+        }
+    }
+    // Connected letters are one part; ö has three.
+    let f = sans();
+    for c in "EMWAHKBRTXY#".chars() {
+        assert_eq!(route::parts(&f.glyph(c).unwrap().strokes), 1, "{c}");
+    }
+    assert_eq!(route::parts(&f.glyph('ö').unwrap().strokes), 3);
+    // Cedillas touch their letter in both styles.
+    for (name, font) in all_fonts() {
+        for c in "çÇşŞ".chars() {
+            assert_eq!(route::parts(&font.glyph(c).unwrap().strokes), 1, "{name} {c}");
+        }
+    }
+}
+
+/// Inside a glyph, every object starts where the previous one left the needle (travel runs
+/// bridge the gaps), except where a separate part (accent, dot) begins.
+#[test]
+fn glyph_objects_connect_without_gaps() {
+    use builtin::route;
+    for (name, font) in all_fonts() {
+        for c in "EMWAHKBRSTXYgkmw8#".chars() {
+            let objs = expand_all(TextSpec {
+                font: FontRef::Builtin { name: name.clone() },
+                height_mm: 10.0,
+                ..spec(&c.to_string())
+            });
+            assert_eq!(route::parts(&font.glyph(c).unwrap().strokes), 1, "{name} {c}");
+            // Satin columns return to their start (centre-run underlay at 10 mm).
+            let mut pen: Option<Point> = None;
+            for o in &objs {
+                let sub = &path_of(o).subpaths[0];
+                let first = sub.nodes[0].p;
+                if let Some(p) = pen {
+                    // Directly joined strokes differ only by their end extensions (< 1 width).
+                    assert!(
+                        p.dist(first) <= 1.3 + 1e-6,
+                        "{name} {c:?}: {} starts {:.2} mm away",
+                        o.name,
+                        p.dist(first)
+                    );
+                }
+                pen = Some(if is_travel(o) { sub.nodes[sub.nodes.len() - 1].p } else { first });
+            }
+        }
+    }
+}
+
+/// Design aid: `cargo test -p kasnak-text report_route_times -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn report_route_times() {
+    use builtin::{Parity, route};
+    let mut rows = Vec::new();
+    for (name, font) in all_fonts() {
+        for c in font.chars() {
+            let g = font.glyph(c).unwrap();
+            for parity in [Parity::Return, Parity::Far] {
+                let t = std::time::Instant::now();
+                let r = route::route(&g.strokes, parity, g.advance);
+                rows.push((
+                    t.elapsed().as_secs_f64() * 1000.0,
+                    name.clone(),
+                    c,
+                    parity,
+                    g.strokes.len(),
+                    r.split.map(|s| s.strokes.len()),
+                ));
+            }
+        }
+    }
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let total: f64 = rows.iter().map(|r| r.0).sum();
+    println!("total {total:.0} ms");
+    for r in rows.iter().take(15) {
+        println!("{:.1} ms {} {:?} {:?} strokes {} split {:?}", r.0, r.1, r.2, r.3, r.4, r.5);
+    }
 }

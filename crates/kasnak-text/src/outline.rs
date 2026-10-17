@@ -108,6 +108,30 @@ pub(crate) fn estimate_stroke_width(path: &Path) -> f64 {
     if perimeter > 1e-9 { 2.0 * area / perimeter } else { 0.0 }
 }
 
+/// True if every part of a glyph outline is a plain satin column: a stroke without branches
+/// (skeleton with two ends and no junction: l, I, C, S, L, V, N…) or a plain ring (one hole,
+/// skeleton a single cycle: o, O, 0, D). Parts with no skeleton (small dots) are accepted.
+/// Anything with junctions or several holes (A, E, K, T, a, e, k, B, 8…) is not: automatic
+/// satin cannot follow branches, so `GlyphStitch::Auto` fills those glyphs instead.
+pub(crate) fn is_simple_column(path: &Path) -> bool {
+    let polys = kasnak_geom::polygons_from_path(path, 0.05);
+    if polys.is_empty() {
+        return false;
+    }
+    polys.iter().all(|poly| {
+        if poly.holes.len() > 1 {
+            return false;
+        }
+        let sk = kasnak_geom::skeleton(std::slice::from_ref(poly), &kasnak_geom::SkeletonOptions::default());
+        if sk.is_empty() {
+            return true;
+        }
+        let junctions = sk.nodes.iter().filter(|n| n.degree >= 3).count();
+        let ends = sk.nodes.iter().filter(|n| n.degree == 1).count();
+        junctions == 0 && ends == if poly.holes.is_empty() { 2 } else { 0 }
+    })
+}
+
 /// Stitch objects for one glyph outline.
 pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
     let h = spec.height_mm;
@@ -123,7 +147,7 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
         GlyphStitch::Auto => {
             if h < TINY_OUTLINE_TEXT_MM {
                 GlyphStitch::Run
-            } else if estimate_stroke_width(&path) <= AUTO_SATIN_MAX_WIDTH_MM {
+            } else if estimate_stroke_width(&path) <= AUTO_SATIN_MAX_WIDTH_MM && is_simple_column(&path) {
                 GlyphStitch::Satin
             } else {
                 GlyphStitch::Fill
@@ -132,12 +156,12 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
         other => other,
     };
     match choice {
-        GlyphStitch::Run => vec![Part { path, stitch: run() }],
-        GlyphStitch::Satin | GlyphStitch::Auto => vec![Part { path, stitch: satin() }],
+        GlyphStitch::Run => vec![Part::new(path, run())],
+        GlyphStitch::Satin | GlyphStitch::Auto => vec![Part::new(path, satin())],
         GlyphStitch::Fill => {
-            let mut parts = vec![Part { path: path.clone(), stitch: fill() }];
+            let mut parts = vec![Part::new(path.clone(), fill())];
             if weight > 1.0 {
-                parts.push(Part { path, stitch: StitchKind::Run(RunParams { length: 2.0, repeats: 1 }) });
+                parts.push(Part::new(path, StitchKind::Run(RunParams { length: 2.0, repeats: 1 })));
             }
             parts
         }
@@ -224,6 +248,53 @@ mod tests {
         ring.subpaths.extend(hole.subpaths);
         let w = estimate_stroke_width(&ring);
         assert!((w - 2.0 * 36.0 / 72.0).abs() < 1e-9, "{w}");
+    }
+
+    fn poly(pts: &[(f64, f64)]) -> Path {
+        Path::polyline(&pts.iter().map(|&(x, y)| Point::new(x, y)).collect::<Vec<_>>(), true)
+    }
+
+    #[test]
+    fn simple_columns_and_branches() {
+        // Bar, bent bar (L) and ring are single columns.
+        assert!(is_simple_column(&Path::rect(0.0, 0.0, 20.0, 2.0)));
+        let l = poly(&[(0.0, 0.0), (2.0, 0.0), (2.0, 18.0), (12.0, 18.0), (12.0, 20.0), (0.0, 20.0)]);
+        assert!(is_simple_column(&l));
+        let mut ring = Path::rect(0.0, 0.0, 20.0, 20.0);
+        ring.subpaths.extend(poly(&[(2.0, 2.0), (2.0, 18.0), (18.0, 18.0), (18.0, 2.0)]).subpaths);
+        assert!(is_simple_column(&ring));
+        // T and E have junctions; a ring with a stem has one too.
+        let t = poly(&[
+            (0.0, 0.0),
+            (20.0, 0.0),
+            (20.0, 2.0),
+            (11.0, 2.0),
+            (11.0, 20.0),
+            (9.0, 20.0),
+            (9.0, 2.0),
+            (0.0, 2.0),
+        ]);
+        assert!(!is_simple_column(&t));
+        let e = poly(&[
+            (0.0, 0.0),
+            (12.0, 0.0),
+            (12.0, 2.0),
+            (2.0, 2.0),
+            (2.0, 9.0),
+            (10.0, 9.0),
+            (10.0, 11.0),
+            (2.0, 11.0),
+            (2.0, 18.0),
+            (12.0, 18.0),
+            (12.0, 20.0),
+            (0.0, 20.0),
+        ]);
+        assert!(!is_simple_column(&e));
+        let spec = TextSpec { height_mm: 20.0, ..TextSpec::default() };
+        assert!(matches!(outline_parts(e.clone(), &spec)[0].stitch, StitchKind::Fill(_)));
+        // An explicit choice is honoured.
+        let satin = TextSpec { glyph_stitch: GlyphStitch::Satin, ..spec };
+        assert!(matches!(outline_parts(e, &satin)[0].stitch, StitchKind::Satin(_)));
     }
 
     #[test]

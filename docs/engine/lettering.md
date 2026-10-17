@@ -18,10 +18,14 @@ pub fn builtin_font_chars(name: &str) -> Option<Vec<char>>;   // addition: cover
 ## Output contract
 
 - Objects are in the text object's **local** coordinates (mm, Y down) and copy its `thread`,
-  `locks`, `underlay`, `visible` flag and `transform` (the generator applies the transform).
-- Fresh ids, names `Text "A"` (the source cluster, e.g. `Text "fi"` for a ligature).
-- Order = sewing order: line by line, glyph by glyph in visual order, strokes in the order
-  the font designer chose.
+  `locks`, `visible` flag and `transform` (the generator applies the transform), and its
+  `underlay` — except that `Underlay::Auto` on built-in satin strokes is resolved to the
+  lettering underlay (see "Sewing route").
+- Fresh ids, names `Text "A"` (the source cluster, e.g. `Text "fi"` for a ligature). Hidden
+  travel runs are named `Text "A" (travel)` (`TRAVEL_SUFFIX`): running stitch 1.5 mm,
+  `Underlay::None`, `tie_in`/`tie_off` off.
+- Order = sewing order: line by line, glyph by glyph in visual order; inside a built-in glyph
+  the routed order (see "Sewing route").
 - Empty / white-space text → `Ok(vec![])` (even if the font cannot be resolved).
 - Errors (`kasnak_core::Error`): not a text object, height outside (0, 2000] mm, weight
   outside (0, 10], non-finite spacing, more than 10 000 characters, invalid baseline
@@ -84,11 +88,43 @@ gets an extension (fraction of the stroke width `w`), computed once when the fon
 | 3+ ends at one point (Y) | axis-aligned ends `w/2`, others 0 |
 | nearly straight continuation (φ ≥ 150°) | mitre (≈ 0) |
 
-Closed loops (O, 0, %, °, rings): in satin mode the centre line continues past its own
-start by `clamp(w/2, 0.3, 1.5)` mm. The overlap hides the seam and keeps the path **open**:
-`kasnak-stitch` treats an open path whose ends are closer than 0.05 mm as closed, i.e. as an
-area to fill with auto satin. In running-stitch mode loops are left exactly closed, so the
-stitch generator sews them around once.
+Closed loops (O, 0, %, °, rings) are emitted as **closed** paths without end extensions:
+satin with `SatinParams::centre_line = true` (a seamless border loop, stitch team), or a
+closed run in running-stitch mode. Every other stroke is an open path whose ends are apart
+(`kasnak-stitch` would treat an open path with touching ends as closed).
+
+### Sewing route (stroke order, direction, hidden travel)
+
+Goal: no trims inside a connected letter, at most one per detached part (accent, dot).
+
+- **Where a column ends.** Built-in satin strokes get the lettering underlay when the text's
+  underlay is `Auto`: centre run (w < 1.5 mm), centre run + edge run (≤ 4 mm), centre run +
+  edge run + double zig-zag (wider). Each starts on the centre line at the stroke start and
+  the column comes **back** to its start (`Parity::Return`). Explicit underlay is kept; its
+  parity follows `kasnak-stitch` (each centre run / zig-zag / tatami pass flips the end,
+  then the top stitches flip once more). Runs end at the far end (`Parity::Far`); loops
+  always return.
+- **Network.** Stroke centre lines form a graph: nodes at stroke ends, at T-junctions (an
+  end on another stroke's body) and at crossings.
+- **Search** (`builtin/route.rs`, cached per glyph and parity): an exact dynamic programme
+  over (sewn set, last stroke, direction) minimises `1000 × jumps + 0.5 × travel length +`
+  small preferences for entering bottom-left and leaving bottom-right. Between strokes the
+  pen may travel along the centre lines of strokes **not sewn yet** (Dijkstra restricted to
+  them), so the later satin covers the travel. If that still needs more pen-up moves than
+  the glyph has separate parts minus one (an `H` of returning columns cannot be sewn in one
+  go), the strokes are split at junctions/crossings and routed again (exactly for ≤ 9
+  pieces, plus a depth-first walk that needs exactly one jump per part); the best route wins.
+- **Output.** Travel becomes a small Run object between the strokes; where two strokes
+  meet directly, a short connector run joins their extended ends through the shared node
+  (under the next stroke). Inside a connected glyph every object starts where the
+  previous one left the needle (up to the satin's rail offset, see below).
+- Running-stitch mode: consecutive touching runs are merged into one path.
+- Cedillas are snapped onto the lowest stroke of their letter so ç/ş are one part.
+
+Measured (`kasnak-stitch` + `kasnak-plan` like `kasnak_engine::generate_object`, default
+machine/fabric, inner trims): "Kasnak Ağaç 2026" 28 → 14 trims at 8–25 mm (13 letter gaps +
+the breve of ğ); single glyphs at 10 mm before → after: E 3→0, M 3→0, W 3→0, ü 3→0, A 2→0,
+B 2→0, H 2→0, K 2→0, ö 2→2 (two dots), ğ 2→1.
 
 ### Size, weight and stitch choice
 
@@ -104,13 +140,12 @@ stitch generator sews them around once.
   - `satin`: satin;
   - `fill`: satin (a stroke font has no areas to fill);
   - `run`: running stitch, bean (`repeats: 3`) when weight > 1.2.
-- Satin objects: open `Shape::Path` + `StitchKind::Satin(SatinParams { width: w, ..default })`
-  (default spacing 0.4, pull comp 0.2).
+- Satin objects: `Shape::Path` + `StitchKind::Satin(SatinParams { width: w, ..default })`
+  (default spacing 0.4, pull comp 0.2; `centre_line` for closed loops).
 - Running stitch: length `clamp(0.15 · h, 1.0, 2.5)` mm; touching strokes of a glyph are
   merged into one path; strokes shorter than 0.6 mm (dots) are lengthened to 0.6 mm.
-- Underlay is copied from the text (normally `Auto`): the stitch team picks it from the
-  column width, which gives centre-run underlay below 1.5 mm — matching §6.6 "lettering
-  < 6 mm: centre run only".
+- Underlay: see "Sewing route" (centre run below 1.5 mm matches §6.6 "lettering < 6 mm:
+  centre run only").
 
 ### Kerning
 
@@ -143,11 +178,16 @@ punctuation keep the kasnak-sans shapes; `$ Ø ø` are rebuilt from the block le
   curves converted to cubics), Y flipped, scaled so the font's **cap height** (OS/2, else
   the height of `H`, else 70 % of the em) equals `height_mm`.
 - `glyph_stitch`:
-  - `auto`: `h < 4 mm` → `Run` along the outline; else estimated stroke width
-    `2 · area / perimeter ≤ 6 mm` → `Satin` (closed path = auto satin, stitch team);
-    wider → `Fill` (tatami);
-  - `satin` / `fill` / `run`: as requested.
-- Fill angle 45° relative to the glyph (rotated with the glyph on curved baselines).
+  - `auto`: `h < 4 mm` → `Run` along the outline; `Satin` (closed path = auto satin,
+    stitch team) only for **simple columns**: estimated stroke width
+    `2 · area / perimeter ≤ 6 mm` and every part either a stroke without branches
+    (`kasnak_geom::skeleton`: two ends, no junction — l I C S L V N…) or a plain ring (one
+    hole, skeleton a single cycle — o O 0 D); parts without a skeleton (dots) are fine.
+    Everything else (A E K T a e k B 8, more than one hole, wide strokes) → `Fill` (tatami),
+    because auto satin cannot follow branches;
+  - `satin` / `fill` / `run`: as requested (explicit satin is honoured even on branches).
+- Fill angle 45° relative to the glyph (rotated with the glyph on curved baselines), or
+  `TextSpec::angle_deg` when set (see "Stitch angle").
 - `weight`: pull compensation `clamp(0.2 + 0.3 · (weight − 1), 0, 1)` mm for satin and fill;
   weight > 1 adds a running-stitch outline object after each fill glyph; run → bean when
   weight > 1.2.
@@ -180,14 +220,32 @@ Common to both font kinds (`layout.rs`); glyph geometry arrives in glyph-local m
 `radius` is the baseline radius in every case. Lines that would have a radius ≤ 0 are an
 error.
 
+## Stitch angle (`TextSpec::angle_deg`)
+
+Same convention as `FillParams::angle_deg`: degrees, 0 = horizontal, clockwise on screen
+positive; it is the direction of the stitches (fill rows / satin stitches). The angle is
+measured **in each glyph's own frame**, so on arc, circle and path baselines it turns with
+the glyph: the object angle is `a + θ` (θ = glyph rotation from the table above, in degrees).
+
+| `angle_deg` | fill glyphs (system fonts) | satin glyphs (built-in strokes and outline satin) | run glyphs |
+|---|---|---|---|
+| `None` (default) | rows at 45° + θ, normalised to (−180, 180] (unchanged behaviour) | `SatinParams::angle_deg = None`: automatic, stitches turn with each column | unchanged |
+| `Some(a)` | rows at `a + θ` | `SatinParams::angle_deg = Some(a + θ)`: fixed-angle satin | unchanged (no angle) |
+
+With `Some(a)` the angles are normalised to [0, 180) (a stitch direction repeats every half
+turn). A non-finite angle is an `Error::Invalid`. Fixed-angle satin itself is generated by
+`kasnak-stitch`.
+
 ## Specimen / visual review
 
 `cargo run -p kasnak-text --example specimen [font] [out.svg]` writes an SVG sheet (default
 `$CARGO_TARGET_DIR/specimen.svg`) with every glyph at 16 mm (satin drawn at its column width
 with the computed end extensions, centre lines in red), sample sentences in English and
 Turkish, weights 1.6 / 0.7, tiny bean text, running-stitch mode and all baselines. Never
-commit the output. `cargo test -p kasnak-text report_sewing_jumps -- --ignored --nocapture`
-lists the pen-up travel inside each glyph to help reorder strokes.
+commit the output. Hidden travel runs are drawn as thin dashed orange lines. Design aids
+(ignored tests, run with `-- --ignored --nocapture`): `report_sewing_jumps` (authored pen-up
+travel per glyph), `report_route_times`, `report_trims` (planned trims per size and glyph),
+`report_glyph_joins` (`KASNAK_GLYPH`, `KASNAK_HEIGHT`: object entry/exit points).
 
 ## Tests
 
@@ -199,19 +257,30 @@ size/weight/`glyph_stitch`; exact cap height; widths, letter spacing, kerning; a
 multi-line; arc (both directions) and circle radii and orientation; path baselines
 (straight, vertical, centred); accent gaps at heavy weights; bevelled apexes; system font
 outlines (cap height, holes, satin/fill/run choice, Turkish shaping, case-insensitive family,
-bold/italic) — skipped when none of Arial / Segoe UI / DejaVu Sans / Liberation Sans /
-Helvetica / Noto Sans is installed.
+bold/italic, simple columns satin / branched letters fill) — skipped when none of Arial /
+Segoe UI / DejaVu Sans / Liberation Sans / Helvetica / Noto Sans is installed. Routing: every
+glyph of both fonts, both parities, uses every stroke once and needs fewer jumps than it has
+parts; objects of connected glyphs chain without gaps; loops are closed centre lines.
+End to end (dev-dependencies `kasnak-stitch` + `kasnak-plan`, `sew_tests.rs`): 0 inner trims
+for A E H K M N W B R T X Y Z k m w x z f # at 8 / 12 / 25 mm (satin) and in running-stitch
+mode, ≤ 1 per detached part, ≤ 14 for "Kasnak Ağaç 2026".
 
 ## Known gaps
 
 - No script style yet; no per-letter adjustments (they need a new `TextSpec` field in
   `kasnak-core`, requested from the PM).
-- Outline glyphs are not split into satin columns along a skeleton (PLAN §6.11); the stitch
-  team's auto-satin on closed paths does that work. No satin/run border around fills unless
-  weight > 1.
+- Outline glyphs are not split into satin columns along a skeleton (PLAN §6.11): branched
+  letters are filled in `auto`. No satin/run border around fills unless weight > 1.
+  Outline glyphs are not routed (one object per glyph).
 - No synthetic bold for system fonts; no vertical text; no text-on-path warping (glyphs
   are rigid), so very tight curves can make neighbours overlap.
-- Glyphs are not routed with hidden travel runs: jumps inside letters are left to the
-  planner (trim / travel thresholds).
+- A satin column's last stitch lands on a rail, `w/2 + pull comp` from the centre line where
+  the next object starts. `kasnak_engine::generate_object` joins glyph objects with jumps and
+  the planner trims jumps ≥ the trim threshold (2 mm), so text with `w ≥ ≈ 3.6 mm`
+  (≈ 28 mm caps at weight 1) still gets some inner trims. Fix belongs to the engine: join
+  glyph objects of one text with a stitch when the gap is short (it lies on the last satin
+  stitch).
+- The route relies on `kasnak-stitch`'s underlay parity rules; if they change, routes stay
+  valid but may need jumps again (caught by `sew_tests`).
 - Missing system fonts are an error (the text is skipped and reported by `validate()`),
   not a silent fallback to `kasnak-sans`.

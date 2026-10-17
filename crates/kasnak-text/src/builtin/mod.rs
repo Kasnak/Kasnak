@@ -12,6 +12,7 @@
 
 mod block;
 pub(crate) mod dsl;
+pub(crate) mod route;
 mod sans;
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use std::sync::OnceLock;
 use kasnak_core::{Path, PathNode, Point, SubPath};
 
 pub(crate) use dsl::{Seg, Stroke};
+pub(crate) use route::{Parity, Route};
 
 /// Vertical metrics of a stroke font (font units, Y up).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +51,8 @@ pub(crate) struct Glyph {
     pub top_x: f64,
     /// x of the anchor for marks below (cedilla).
     pub bottom_x: f64,
+    /// Sewing routes, computed on first use (index: [`Parity`] as usize).
+    routes: [OnceLock<Route>; 2],
 }
 
 impl Glyph {
@@ -59,7 +63,12 @@ impl Glyph {
             .flat_map(|s| s.flatten(2.0))
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
         let centre = if min_x.is_finite() { (min_x + max_x) / 2.0 } else { advance / 2.0 };
-        Glyph { advance, strokes, ext, top_x: centre, bottom_x: centre }
+        Glyph { advance, strokes, ext, top_x: centre, bottom_x: centre, routes: Default::default() }
+    }
+
+    /// Sewing order of the strokes for columns of the given parity (cached).
+    pub(crate) fn route(&self, parity: Parity) -> &Route {
+        self.routes[parity as usize].get_or_init(|| route::route(&self.strokes, parity, self.advance))
     }
 
     /// Highest y of the skeleton (font units), or 0 for empty glyphs.
@@ -202,7 +211,7 @@ fn compose(m: &Metrics, base: &Glyph, marks: &[Mark], upper: bool) -> Glyph {
     let mut above = 0usize;
     for &mark in marks {
         let (ax, ay, sy) = if mark.is_below() {
-            (base.bottom_x, 0.0, 1.0)
+            (base.bottom_x, below_mark_offset(base, base.bottom_x + 15.0), 1.0)
         } else {
             let lift = above as f64 * 150.0;
             above += 1;
@@ -255,6 +264,26 @@ fn insert_block(strokes: &mut Vec<Stroke>, block: Vec<Stroke>) {
     let (_, at, rev) = best.unwrap_or((0.0, strokes.len(), false));
     let chosen = if rev { reversed } else { block };
     strokes.splice(at..at, chosen);
+}
+
+/// Vertical offset of a mark below (cedilla) so that its top (authored at y = -10, the
+/// overshoot of round bottoms) lands exactly on the lowest stroke of the base at `x`; the
+/// mark then joins the letter (no pen-up move) on flat bottoms too.
+fn below_mark_offset(base: &Glyph, x: f64) -> f64 {
+    let mut lowest: Option<f64> = None;
+    for s in &base.strokes {
+        for w in s.flatten(0.5).windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if (a.x - x) * (b.x - x) <= 0.0 && (a.x - b.x).abs() > 1e-9 {
+                let y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+                lowest = Some(lowest.map_or(y, |l: f64| l.min(y)));
+            }
+        }
+    }
+    match lowest {
+        Some(y) if y < 120.0 => y + 10.0,
+        _ => 0.0,
+    }
 }
 
 /// Collects glyph definitions and builds a [`StrokeFont`].
@@ -576,25 +605,80 @@ impl StrokeScale {
     }
 }
 
-/// Convert a glyph into open centre-line paths in glyph-local millimetres.
-pub(crate) fn glyph_paths(glyph: &Glyph, sc: &StrokeScale) -> Vec<Path> {
-    glyph
-        .strokes
-        .iter()
-        .zip(&glyph.ext)
-        .filter(|(s, _)| !s.segs.is_empty())
-        .map(|(s, ext)| stroke_path(s, *ext, sc))
-        .collect()
+/// One sewing element of a glyph in glyph-local millimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Piece {
+    /// A pen stroke. `closed_loop`: a closed centre line (O, 0, rings), sewn as a border loop.
+    Stroke { path: Path, closed_loop: bool },
+    /// A hidden travel run under strokes that are sewn later.
+    Travel { path: Path },
 }
 
-/// Overlap (mm) of a satin loop (O, 0, rings) past its own start. It hides the seam and keeps
-/// the centre line an *open* path: `kasnak-stitch` treats an open path whose ends touch as
-/// closed, i.e. as an area to fill with auto satin.
-pub(crate) fn loop_overlap_mm(width: f64) -> f64 {
-    (0.5 * width).clamp(0.3, 1.5)
+/// Shortest travel run worth emitting (mm); shorter gaps are left to the planner.
+const MIN_TRAVEL_MM: f64 = 0.1;
+
+/// A glyph's strokes in sewing order (route for `parity`), with hidden travel runs between
+/// them, in glyph-local millimetres.
+pub(crate) fn glyph_sequence(glyph: &Glyph, sc: &StrokeScale, parity: Parity) -> Vec<Piece> {
+    let mut out = Vec::with_capacity(glyph.strokes.len() * 2);
+    // Where the pen is after the previous stroke (mm).
+    let mut pen: Option<Point> = None;
+    // The same position on the skeleton (font units).
+    let mut pen_node: Option<Point> = None;
+    let route = glyph.route(parity);
+    let (strokes, exts) = match &route.split {
+        Some(split) => (&split.strokes, &split.ext),
+        None => (&glyph.strokes, &glyph.ext),
+    };
+    for step in &route.steps {
+        let Some(stroke) = strokes.get(step.stroke) else { continue };
+        if stroke.segs.is_empty() {
+            continue;
+        }
+        let ext = exts[step.stroke];
+        let (s, ext) =
+            if step.reversed { (stroke.reversed(), [ext[1], ext[0]]) } else { (stroke.clone(), ext) };
+        let closed_loop = s.is_loop(JOIN_TOL);
+        let path = stroke_path(&s, ext, sc, closed_loop);
+        let first = path.subpaths[0].nodes[0].p;
+        let last = path.subpaths[0].nodes[path.subpaths[0].nodes.len() - 1].p;
+        let lift = if s.lift { sc.mark_lift() } else { 0.0 };
+        let to_mm = |p: Point| sc.map(Point::new(p.x, p.y + lift));
+        // Skeleton points the route walks through to get here: the travel, or (for strokes
+        // that start where the previous one ended) the shared node, so the needle also
+        // crosses the gap between their end extensions under the new stroke.
+        let via: Vec<Point> = if !step.travel.is_empty() {
+            step.travel.clone()
+        } else {
+            match pen_node {
+                Some(node) if node.dist(s.start) <= JOIN_TOL => vec![s.start],
+                _ => Vec::new(),
+            }
+        };
+        if let Some(from) = pen
+            && !via.is_empty()
+        {
+            let mut pts: Vec<Point> = Vec::with_capacity(via.len() + 2);
+            pts.push(from);
+            pts.extend(via.iter().map(|&p| to_mm(p)));
+            pts.push(first);
+            pts.dedup_by(|a, b| a.dist(*b) < 1e-6);
+            let len: f64 = pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+            if pts.len() >= 2 && len >= MIN_TRAVEL_MM {
+                out.push(Piece::Travel { path: Path::polyline(&pts, false) });
+            }
+        }
+        let returns = closed_loop || parity == Parity::Return;
+        pen = Some(if returns { first } else { last });
+        pen_node = Some(if returns { s.start } else { s.end() });
+        out.push(Piece::Stroke { path, closed_loop });
+    }
+    out
 }
 
-fn stroke_path(s: &Stroke, ext: [f64; 2], sc: &StrokeScale) -> Path {
+/// Centre line of one stroke in glyph-local millimetres. Closed loops become closed paths
+/// (no end extensions); other strokes are open and extended at their ends.
+fn stroke_path(s: &Stroke, ext: [f64; 2], sc: &StrokeScale, closed_loop: bool) -> Path {
     let lifted;
     let s = if s.lift && sc.mark_lift() > 0.0 {
         let dy = sc.mark_lift();
@@ -603,15 +687,9 @@ fn stroke_path(s: &Stroke, ext: [f64; 2], sc: &StrokeScale) -> Path {
     } else {
         s
     };
-    let looped;
-    let (s, ext) = if sc.width > 0.0 && sc.scale > 0.0 && s.is_loop(JOIN_TOL) {
-        let mut l = s.clone();
-        l.segs.extend(s.prefix(loop_overlap_mm(sc.width) / sc.scale));
-        looped = l;
-        (&looped, [0.0, 0.0])
-    } else {
-        (s, ext)
-    };
+    if closed_loop {
+        return closed_path(s, sc);
+    }
     let to_mm_dir = |d: Point| Point::new(d.x, -d.y).normalized();
     let mut nodes: Vec<PathNode> = vec![PathNode::corner(sc.map(s.start))];
     for seg in &s.segs {
@@ -652,6 +730,32 @@ fn stroke_path(s: &Stroke, ext: [f64; 2], sc: &StrokeScale) -> Path {
 
 fn approx_len(s: &Stroke) -> f64 {
     s.flatten(1.0).windows(2).map(|w| w[0].dist(w[1])).sum()
+}
+
+/// A loop stroke (ends where it starts) as a closed subpath: the last node is dropped and
+/// its incoming handle moves to the first node, so the closing segment is the loop's last
+/// segment.
+fn closed_path(s: &Stroke, sc: &StrokeScale) -> Path {
+    let mut nodes: Vec<PathNode> = vec![PathNode::corner(sc.map(s.start))];
+    for seg in &s.segs {
+        match *seg {
+            Seg::Line(p) => nodes.push(PathNode::corner(sc.map(p))),
+            Seg::Cubic(a, b, p) => {
+                if let Some(last) = nodes.last_mut() {
+                    last.h_out = Some(sc.map(a));
+                }
+                let mut n = PathNode::corner(sc.map(p));
+                n.h_in = Some(sc.map(b));
+                nodes.push(n);
+            }
+        }
+    }
+    if nodes.len() > 2
+        && let Some(last) = nodes.pop()
+    {
+        nodes[0].h_in = last.h_in;
+    }
+    Path { subpaths: vec![SubPath { nodes, closed: true }] }
 }
 
 #[cfg(test)]
@@ -708,11 +812,28 @@ mod tests {
         let font = font("kasnak-sans").unwrap();
         let sc = StrokeScale::new(font, 10.0, 1.0, 0.0);
         let g = Glyph::new(200.0, dsl::parse("M 100 0 L 100 700").unwrap());
-        let paths = glyph_paths(&g, &sc);
-        let b = paths[0].bounds();
+        let pieces = glyph_sequence(&g, &sc, Parity::Return);
+        let [Piece::Stroke { path, closed_loop: false }] = &pieces[..] else { panic!("{pieces:?}") };
+        let b = path.bounds();
         // Stem spans the full cap height (baseline 0 to -10 mm, Y down).
         assert!((b.min.y + 10.0).abs() < 1e-9 && b.max.y.abs() < 1e-9, "{b:?}");
         assert!((b.min.x - (100.0 * sc.scale + 0.5)).abs() < 1e-9);
-        assert!(!paths[0].is_closed());
+        assert!(!path.is_closed());
+    }
+
+    #[test]
+    fn loops_become_closed_paths_and_travel_is_emitted() {
+        let font = font("kasnak-sans").unwrap();
+        let sc = StrokeScale::new(font, 10.0, 1.3, 0.0);
+        let o = font.glyph('O').unwrap();
+        let pieces = glyph_sequence(o, &sc, Parity::Return);
+        let [Piece::Stroke { path, closed_loop: true }] = &pieces[..] else { panic!("{pieces:?}") };
+        assert!(path.is_closed());
+        // E: four columns joined by travel along the stem, which is sewn last.
+        let e = font.glyph('E').unwrap();
+        let pieces = glyph_sequence(e, &sc, Parity::Return);
+        let travels = pieces.iter().filter(|p| matches!(p, Piece::Travel { .. })).count();
+        assert!(travels >= 2, "{pieces:#?}");
+        assert!(matches!(pieces.last(), Some(Piece::Stroke { .. })));
     }
 }

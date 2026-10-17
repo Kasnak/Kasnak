@@ -143,52 +143,78 @@ impl Stroke {
         Stroke { start: self.end(), segs, ext: [self.ext[1], self.ext[0]], lift: self.lift }
     }
 
+    /// Split the stroke at arc lengths `cuts` (measured on `flatten(1.0)`, ascending,
+    /// interior). Cuts within 2 units of a segment boundary snap to it. Outer ends keep
+    /// their explicit extensions; the new inner ends are automatic.
+    pub(crate) fn split_at(&self, cuts: &[f64]) -> Vec<Stroke> {
+        if cuts.is_empty() {
+            return vec![self.clone()];
+        }
+        const SNAP: f64 = 2.0;
+        let new_piece = |start: Point| Stroke { start, segs: Vec::new(), ext: [None, None], lift: self.lift };
+        let mut pieces: Vec<Stroke> = Vec::new();
+        let mut cur = Stroke { ext: [self.ext[0], None], ..new_piece(self.start) };
+        let mut pos = self.start;
+        let mut acc = 0.0;
+        let mut ci = 0;
+        for seg in &self.segs {
+            let mut pts = vec![pos];
+            match *seg {
+                Seg::Line(p) => pts.push(p),
+                Seg::Cubic(a, b, p) => flatten_cubic(pos, a, b, p, 1.0, 0, &mut pts),
+            }
+            let len: f64 = pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+            // Cuts at (or snapping to) the start of this segment.
+            while ci < cuts.len() && cuts[ci] <= acc + SNAP {
+                if !cur.segs.is_empty() {
+                    pieces.push(std::mem::replace(&mut cur, new_piece(pos)));
+                }
+                ci += 1;
+            }
+            let mut rest = *seg;
+            let mut rest_start = pos;
+            let mut done = 0.0; // fraction of `seg` already cut off
+            while ci < cuts.len() && cuts[ci] < acc + len - SNAP {
+                let t_abs = ((cuts[ci] - acc) / len.max(1e-12)).clamp(0.0, 1.0);
+                let t = ((t_abs - done) / (1.0 - done).max(1e-12)).clamp(0.0, 1.0);
+                let (first, second) = split_seg(rest_start, rest, t);
+                cur.segs.push(first);
+                rest_start = first.end();
+                pieces.push(std::mem::replace(&mut cur, new_piece(rest_start)));
+                rest = second;
+                done = t_abs;
+                ci += 1;
+            }
+            cur.segs.push(rest);
+            acc += len;
+            pos = seg.end();
+        }
+        cur.ext[1] = self.ext[1];
+        pieces.push(cur);
+        pieces.retain(|p| !p.segs.is_empty());
+        pieces
+    }
+
     /// True if the stroke ends where it starts (O, 0, rings).
     pub(crate) fn is_loop(&self, tol: f64) -> bool {
         self.start.dist(self.end()) <= tol
             && self.flatten(1.0).windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() > 4.0 * tol
     }
+}
 
-    /// Segments retracing the first `len` units of the stroke (the last one split), used to
-    /// make a loop overlap its own start.
-    pub(crate) fn prefix(&self, len: f64) -> Vec<Seg> {
-        let mut out = Vec::new();
-        let mut left = len;
-        let mut cur = self.start;
-        for seg in &self.segs {
-            if left <= 1e-9 {
-                break;
-            }
-            let seg_len = match *seg {
-                Seg::Line(p) => cur.dist(p),
-                Seg::Cubic(a, b, p) => {
-                    let mut pts = vec![cur];
-                    flatten_cubic(cur, a, b, p, 0.05, 0, &mut pts);
-                    pts.windows(2).map(|w| w[0].dist(w[1])).sum()
-                }
-            };
-            if seg_len <= left {
-                out.push(*seg);
-                left -= seg_len;
-                cur = seg.end();
-                continue;
-            }
-            let t = (left / seg_len.max(1e-12)).clamp(0.0, 1.0);
-            out.push(match *seg {
-                Seg::Line(p) => Seg::Line(cur.lerp(p, t)),
-                Seg::Cubic(a, b, p) => {
-                    // de Casteljau: first part of the curve up to t.
-                    let ab = cur.lerp(a, t);
-                    let bc = a.lerp(b, t);
-                    let cd = b.lerp(p, t);
-                    let abc = ab.lerp(bc, t);
-                    let bcd = bc.lerp(cd, t);
-                    Seg::Cubic(ab, abc, abc.lerp(bcd, t))
-                }
-            });
-            break;
+/// Split one segment starting at `p0` at parameter `t` (de Casteljau for curves).
+fn split_seg(p0: Point, seg: Seg, t: f64) -> (Seg, Seg) {
+    match seg {
+        Seg::Line(p) => (Seg::Line(p0.lerp(p, t)), Seg::Line(p)),
+        Seg::Cubic(a, b, p) => {
+            let ab = p0.lerp(a, t);
+            let bc = a.lerp(b, t);
+            let cd = b.lerp(p, t);
+            let abc = ab.lerp(bc, t);
+            let bcd = bc.lerp(cd, t);
+            let m = abc.lerp(bcd, t);
+            (Seg::Cubic(ab, abc, m), Seg::Cubic(bcd, cd, p))
         }
-        out
     }
 }
 
@@ -433,22 +459,52 @@ mod tests {
 }
 
 #[cfg(test)]
-mod prefix_tests {
+mod loop_tests {
     use super::*;
 
     #[test]
-    fn prefix_follows_the_stroke() {
-        let s = parse("M 0 0 L 10 0 A 10 10 10 10 270 450").unwrap().remove(0);
-        // Inside the first line.
-        assert_eq!(s.prefix(4.0), vec![Seg::Line(Point::new(4.0, 0.0))]);
-        // Into the arc: the end lies on the circle about 5 units past (10, 0).
-        let p = s.prefix(15.0);
-        assert_eq!(p.len(), 2);
-        let end = p[1].end();
-        assert!((end.dist(Point::new(10.0, 10.0)) - 10.0).abs() < 0.05, "{end:?}");
-        assert!(end.x > 10.0 && end.y > 0.0);
+    fn loops_are_detected() {
         let full = parse("A 0 0 50 50 0 360").unwrap().remove(0);
         assert!(full.is_loop(1.0));
-        assert!(!s.is_loop(1.0));
+        let open = parse("M 0 0 L 10 0 A 10 10 10 10 270 450").unwrap().remove(0);
+        assert!(!open.is_loop(1.0));
+        let dot = parse("M 0 0 L 0 1 L 0 0").unwrap().remove(0);
+        assert!(!dot.is_loop(1.0), "too short to be a loop");
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn split_keeps_the_shape() {
+        let s = parse("M 0 0 L 0 400 A 100 400 100 100 180 360 L 200 0 X 0.1 0.2").unwrap().remove(0);
+        let total: f64 = s.flatten(1.0).windows(2).map(|w| w[0].dist(w[1])).sum();
+        let pieces = s.split_at(&[200.0, 400.0, total / 2.0 + 150.0]);
+        assert_eq!(pieces.len(), 4, "{pieces:#?}");
+        assert_eq!(pieces[0].start, s.start);
+        assert_eq!(pieces[3].end(), s.end());
+        for w in pieces.windows(2) {
+            assert!(w[0].end().dist(w[1].start) < 1e-9);
+        }
+        // The cut at 400 snaps to the line / arc boundary.
+        assert!(pieces[1].end().dist(Point::new(0.0, 400.0)) < 1e-9);
+        // Every piece point lies on the original centre line.
+        let orig = s.flatten(0.1);
+        for p in pieces.iter().flat_map(|p| p.flatten(1.0)) {
+            let d = orig
+                .windows(2)
+                .map(|w| {
+                    let d = w[1] - w[0];
+                    let t = ((p - w[0]).dot(d) / d.dot(d).max(1e-12)).clamp(0.0, 1.0);
+                    (w[0] + d * t).dist(p)
+                })
+                .fold(f64::INFINITY, f64::min);
+            assert!(d < 1.5, "{p:?} is {d} off");
+        }
+        assert_eq!(pieces[0].ext, [Some(0.1), None]);
+        assert_eq!(pieces[3].ext, [None, Some(0.2)]);
+        assert_eq!(s.split_at(&[]), vec![s.clone()]);
     }
 }

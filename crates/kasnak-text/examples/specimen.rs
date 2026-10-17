@@ -39,8 +39,16 @@ impl Sheet {
         for o in objects {
             let Shape::Path { path } = &o.shape else { continue };
             let d = Self::path_d(path, &t);
+            if o.name.ends_with(kasnak_text::TRAVEL_SUFFIX) {
+                // Hidden travel runs: thin dashed orange (under the satin when sewn).
+                let _ = writeln!(
+                    self.body,
+                    r##"<path d="{d}" fill="none" stroke="#f80" stroke-width="0.1" stroke-dasharray="0.4 0.3"/>"##
+                );
+                continue;
+            }
             match &o.stitch {
-                StitchKind::Satin(p) if !path.is_closed() => {
+                StitchKind::Satin(p) if !path.is_closed() || p.centre_line => {
                     let _ = writeln!(
                         self.body,
                         r##"<path d="{d}" fill="none" stroke="#1d4f91" stroke-opacity="0.78" stroke-width="{:.3}" stroke-linecap="butt" stroke-linejoin="round"/>"##,

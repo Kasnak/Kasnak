@@ -23,10 +23,20 @@
 //! Baselines: straight, arc (anchor on the arc's apex), circle (centred on the origin) and
 //! any path (glyphs placed by arc length and rotated to the local direction).
 //!
+//! ## Stitch angle
+//! `TextSpec::angle_deg = Some(a)` sets fill rows to `a` and turns satin into fixed-angle
+//! satin at `a`, both measured in each glyph's frame (so `a + glyph rotation` on curved
+//! baselines) and normalised to [0, 180); runs are unaffected. `None` keeps automatic
+//! satin and the default fill angle.
+//!
 //! ## Output
 //! Glyph objects are in the text object's local coordinates and copy its `thread`,
 //! `locks`, `underlay`, `visible` flag and `transform` (the stitch generator applies the
-//! transform). They get fresh ids and names like `Text "A"`.
+//! transform). They get fresh ids and names like `Text "A"`. Built-in glyphs are sewn in a
+//! routed order: strokes are ordered and oriented so each starts where the needle is, with
+//! hidden travel runs (`Text "A" (travel)`, no locks, no underlay) along strokes sewn later;
+//! `Underlay::Auto` on their satin strokes becomes the lettering underlay, whose columns end
+//! back at their start (see `docs/engine/lettering.md`, "Sewing route").
 //!
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`expand_text`], [`system_font_families`], [`builtin_font_names`]
@@ -45,6 +55,9 @@ pub use outline::{AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, TINY_OUTLINE_TE
 pub use stroke::{
     MAX_SATIN_WIDTH_MM, MAX_SATIN_WIDTH_RATIO, MIN_SATIN_WIDTH_MM, SATIN_WIDTH_RATIO, TINY_STROKE_TEXT_MM,
 };
+
+/// Name suffix of hidden travel runs between the strokes of a glyph (`Text "E" (travel)`).
+pub const TRAVEL_SUFFIX: &str = "(travel)";
 
 /// Longest text accepted by [`expand_text`] (characters).
 pub const MAX_TEXT_CHARS: usize = 10_000;
@@ -72,7 +85,7 @@ pub fn expand_text(object: &Object) -> Result<Vec<Object>> {
         FontRef::Builtin { name } => {
             let font = builtin::font(name)
                 .ok_or_else(|| Error::Invalid(format!("unknown built-in font \"{name}\"")))?;
-            stroke::shape_lines(font, &text, spec)
+            stroke::shape_lines(font, &text, spec, &object.underlay)
         }
         FontRef::System { family, bold, italic } => shape_system(family, *bold, *italic, &text, spec)?,
         FontRef::Embedded { asset } => {
@@ -88,18 +101,25 @@ pub fn expand_text(object: &Object) -> Result<Vec<Object>> {
         for (glyph, pl) in line.iter().zip(placed) {
             for part in &glyph.parts {
                 let mut stitch = part.stitch.clone();
-                if let StitchKind::Fill(f) = &mut stitch {
-                    f.angle_deg = normalize_degrees(f.angle_deg + pl.rotation.to_degrees());
-                }
+                apply_angle(&mut stitch, spec.angle_deg, pl.rotation.to_degrees());
+                let name = if part.travel {
+                    format!("Text \"{}\" {TRAVEL_SUFFIX}", glyph.label)
+                } else {
+                    format!("Text \"{}\"", glyph.label)
+                };
                 let mut o = Object::new(
                     Shape::Path { path: part.path.transform(&pl.transform) },
                     stitch,
                     object.thread,
                 )
-                .with_name(format!("Text \"{}\"", glyph.label));
+                .with_name(name);
                 o.transform = object.transform;
-                o.underlay = object.underlay.clone();
+                o.underlay = part.underlay.clone().unwrap_or_else(|| object.underlay.clone());
                 o.locks = object.locks.clone();
+                if part.travel {
+                    o.locks.tie_in = false;
+                    o.locks.tie_off = false;
+                }
                 o.visible = object.visible;
                 out.push(o);
             }
@@ -150,12 +170,41 @@ fn validate(spec: &TextSpec) -> Result<()> {
     if spec.text.chars().count() > MAX_TEXT_CHARS {
         return Err(Error::Invalid(format!("text is longer than {MAX_TEXT_CHARS} characters")));
     }
+    if spec.angle_deg.is_some_and(|a| !a.is_finite()) {
+        return Err(Error::Invalid("text stitch angle must be a finite number".into()));
+    }
     Ok(())
+}
+
+/// Stitch angles of one glyph object. `glyph_rotation_deg` is the glyph's rotation on its
+/// baseline (clockwise positive), so angles are measured in the glyph's own frame.
+///
+/// - `angle = None` (automatic): fill rows keep their default angle relative to the glyph
+///   (normalised to (-180, 180]); satin turns with the strokes (`SatinParams::angle_deg`
+///   stays `None`).
+/// - `angle = Some(a)`: fill rows at `a + rotation`, satin fixed at `a + rotation`, both
+///   normalised to [0, 180).
+///
+/// Running stitches have no angle and are never changed.
+fn apply_angle(stitch: &mut StitchKind, angle: Option<f64>, glyph_rotation_deg: f64) {
+    match (stitch, angle) {
+        (StitchKind::Fill(f), None) => f.angle_deg = normalize_degrees(f.angle_deg + glyph_rotation_deg),
+        (StitchKind::Fill(f), Some(a)) => f.angle_deg = normalize_half_turn(a + glyph_rotation_deg),
+        (StitchKind::Satin(s), Some(a)) => s.angle_deg = Some(normalize_half_turn(a + glyph_rotation_deg)),
+        _ => {}
+    }
 }
 
 fn normalize_degrees(a: f64) -> f64 {
     let a = a.rem_euclid(360.0);
     if a > 180.0 { a - 360.0 } else { a }
+}
+
+/// Stitch directions repeat every half turn: map to [0, 180).
+fn normalize_half_turn(a: f64) -> f64 {
+    let a = a.rem_euclid(180.0);
+    // rem_euclid can round up to exactly 180 for tiny negative inputs.
+    if a >= 180.0 { 0.0 } else { a }
 }
 
 /// Font family names available on this system, sorted and de-duplicated.
@@ -187,5 +236,7 @@ pub fn builtin_font_chars(name: &str) -> Option<Vec<char>> {
     builtin::font(name).map(|f| f.chars())
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sew_tests;
 #[cfg(test)]
 mod tests;
