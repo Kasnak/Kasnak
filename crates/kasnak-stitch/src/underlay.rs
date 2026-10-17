@@ -1,0 +1,262 @@
+//! Underlay (PLAN.md §6.6).
+//!
+//! `Underlay::Auto` picks layers from the object type, the column width and the fabric's
+//! underlay strength; `Underlay::Manual` uses the given layers (at most 8); `None` none.
+//!
+//! | Object | Light | Standard | Strong |
+//! |---|---|---|---|
+//! | satin w < 1.5 | – | centre run | centre run |
+//! | satin 1.5–4 | centre run | edge run (inset 0.35) | edge run + zig-zag |
+//! | satin > 4 | edge run | edge run + zig-zag (2.0, inset 0.4) | edge run + double zig-zag |
+//! | fill | tatami 3.5 | tatami +90°, 2.5, len 3.0, inset 0.5 | edge run + tatami 2.0 |
+//! | contour | – | edge run (inset 0.5) | edge run + tatami 2.5 |
+//!
+//! Fills smaller than ~4 mm² or thinner than ~1.5 mm get no automatic underlay.
+//!
+//! Layer kinds on columns: centre run (pass), edge run (loop), zig-zag (pass), double
+//! zig-zag (loop), tatami (= zig-zag). On areas: centre / edge run → run around the inset
+//! outline, zig-zag / tatami → tatami fill at `top angle + angle_offset`, double zig-zag →
+//! two tatami layers crossed at 90°.
+
+use crate::common::{Env, Link, Linker, Plan, num};
+use crate::fill::{FillSpec, outline_run, tatami};
+use crate::run::run_points;
+use crate::satin::{Column, SatinOpts, satin_stitches};
+use kasnak_core::{Point, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength};
+use kasnak_geom::{JoinStyle, Polygon, offset};
+
+/// Maximum number of manual layers honoured.
+const MAX_LAYERS: usize = 8;
+
+/// Resolve the layers of an object.
+pub(crate) fn resolve(u: &Underlay, auto: impl FnOnce() -> Vec<UnderlayLayer>) -> Vec<UnderlayLayer> {
+    match u {
+        Underlay::Auto => auto(),
+        Underlay::None => Vec::new(),
+        Underlay::Manual { layers } => layers.iter().take(MAX_LAYERS).cloned().collect(),
+    }
+}
+
+/// True if a layer of this kind ends at the far end of an open column.
+pub(crate) fn is_pass(kind: UnderlayKind) -> bool {
+    matches!(kind, UnderlayKind::CenterRun | UnderlayKind::ZigZag | UnderlayKind::Tatami)
+}
+
+fn layer(kind: UnderlayKind, spacing: f64, stitch_length: f64, inset: f64) -> UnderlayLayer {
+    UnderlayLayer { kind, spacing, stitch_length, inset, angle_offset_deg: 90.0 }
+}
+
+/// Automatic layers for a satin column of the given (median) width.
+pub(crate) fn auto_column(width: f64, strength: UnderlayStrength) -> Vec<UnderlayLayer> {
+    use UnderlayKind::*;
+    let center = layer(CenterRun, 2.0, 2.0, 0.0);
+    let edge = layer(EdgeRun, 2.0, 2.0, 0.35);
+    let edge4 = layer(EdgeRun, 2.0, 2.0, 0.4);
+    let zig = layer(ZigZag, 2.0, 2.0, 0.4);
+    let dzig = layer(DoubleZigZag, 2.0, 2.0, 0.4);
+    match strength {
+        UnderlayStrength::Light => {
+            if width < 1.5 {
+                vec![]
+            } else if width <= 4.0 {
+                vec![center]
+            } else {
+                vec![edge4]
+            }
+        }
+        UnderlayStrength::Standard => {
+            if width < 1.5 {
+                vec![center]
+            } else if width <= 4.0 {
+                vec![edge]
+            } else {
+                vec![edge4, zig]
+            }
+        }
+        UnderlayStrength::Strong => {
+            if width < 1.5 {
+                vec![center]
+            } else if width <= 4.0 {
+                vec![edge, zig]
+            } else {
+                vec![edge4, dzig]
+            }
+        }
+    }
+}
+
+fn tatami_layer(spacing: f64) -> UnderlayLayer {
+    UnderlayLayer {
+        kind: UnderlayKind::Tatami,
+        spacing,
+        stitch_length: 3.0,
+        inset: 0.5,
+        angle_offset_deg: 90.0,
+    }
+}
+
+fn too_small(polys: &[Polygon]) -> bool {
+    kasnak_geom::polygon::area(polys) < 4.0 || kasnak_geom::width_estimate(polys) < 1.5
+}
+
+/// Automatic layers for a tatami fill.
+pub(crate) fn auto_fill(strength: UnderlayStrength, polys: &[Polygon]) -> Vec<UnderlayLayer> {
+    if too_small(polys) {
+        return Vec::new();
+    }
+    match strength {
+        UnderlayStrength::Light => vec![tatami_layer(3.5)],
+        UnderlayStrength::Standard => vec![tatami_layer(2.5)],
+        UnderlayStrength::Strong => vec![layer(UnderlayKind::EdgeRun, 2.0, 2.5, 0.5), tatami_layer(2.0)],
+    }
+}
+
+/// Automatic layers for a contour fill.
+pub(crate) fn auto_contour(strength: UnderlayStrength, polys: &[Polygon]) -> Vec<UnderlayLayer> {
+    if too_small(polys) {
+        return Vec::new();
+    }
+    let edge = layer(UnderlayKind::EdgeRun, 2.0, 2.5, 0.5);
+    match strength {
+        UnderlayStrength::Light => vec![],
+        UnderlayStrength::Standard => vec![edge],
+        UnderlayStrength::Strong => vec![edge, tatami_layer(2.5)],
+    }
+}
+
+/// Clamp a layer's parameters into sane ranges.
+pub(crate) fn sanitize(l: &UnderlayLayer, env: &Env) -> UnderlayLayer {
+    UnderlayLayer {
+        kind: l.kind,
+        spacing: num(l.spacing, 0.3, 20.0, 2.0),
+        stitch_length: env.stitch_len(l.stitch_length, 2.5),
+        inset: num(l.inset, -2.0, 20.0, 0.4),
+        angle_offset_deg: num(l.angle_offset_deg, -3600.0, 3600.0, 90.0),
+    }
+}
+
+/// One underlay layer on a column starting at pair 0. Returns the points and whether the
+/// layer ends at the far end (open columns).
+pub(crate) fn column_layer(col: &Column, layer: &UnderlayLayer, env: &Env) -> (Vec<Point>, bool) {
+    let l = sanitize(layer, env);
+    let len = l.stitch_length;
+    let far = !col.closed;
+    match l.kind {
+        UnderlayKind::CenterRun => (run_points(&col.centre(), col.closed, len), far),
+        UnderlayKind::EdgeRun => {
+            let c = col.inset(l.inset);
+            if col.closed {
+                let mut pts = run_points(&c.a, true, len);
+                pts.extend(run_points(&c.b, true, len));
+                (pts, false)
+            } else {
+                let mut pts = run_points(&c.a, false, len);
+                let mut back = run_points(&c.b, false, len);
+                back.reverse();
+                pts.extend(back);
+                (pts, false)
+            }
+        }
+        UnderlayKind::ZigZag | UnderlayKind::Tatami => {
+            let c = col.inset(l.inset);
+            (satin_stitches(&c, &SatinOpts::zigzag(l.spacing, env)), far)
+        }
+        UnderlayKind::DoubleZigZag => {
+            let c = col.inset(l.inset);
+            let mut pts = satin_stitches(&c, &SatinOpts::zigzag(l.spacing, env));
+            let back = if col.closed { c.clone() } else { c.reversed() };
+            pts.extend(satin_stitches(&back, &SatinOpts { phase: 0.5, ..SatinOpts::zigzag(l.spacing, env) }));
+            (pts, false)
+        }
+    }
+}
+
+fn area_layer(
+    polys: &[Polygon],
+    l: &UnderlayLayer,
+    top_angle: f64,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Plan {
+    let shape = if l.inset.abs() > 1e-9 { offset(polys, -l.inset, JoinStyle::Miter) } else { polys.to_vec() };
+    if shape.is_empty() {
+        return Plan::new();
+    }
+    let spec = |angle_deg: f64| FillSpec {
+        angle: top_angle + angle_deg.to_radians(),
+        spacing: l.spacing,
+        length: l.stitch_length,
+        stagger: 2,
+        pull_comp: 0.0,
+        min_segment: 0.5,
+        travel_inset: 0.4,
+        min_stitch: env.min_stitch,
+        travel_len: env.travel_len(),
+    };
+    match l.kind {
+        UnderlayKind::CenterRun | UnderlayKind::EdgeRun => outline_run(&shape, l.stitch_length, entry, exit),
+        UnderlayKind::ZigZag | UnderlayKind::Tatami => tatami(&shape, &spec(l.angle_offset_deg), entry, exit),
+        UnderlayKind::DoubleZigZag => {
+            let second = tatami(&shape, &spec(l.angle_offset_deg + 90.0), None, exit);
+            let mut first = tatami(&shape, &spec(l.angle_offset_deg), entry, second.start());
+            let link = match (first.end(), second.start()) {
+                (Some(a), Some(b)) => Linker::new(&shape).link(a, b, 15.0),
+                _ => Link::Jump,
+            };
+            first.append(second, link);
+            first
+        }
+    }
+}
+
+/// Underlay layers on an area. The first layer starts near `entry`, every layer ends near
+/// the start of the next, and the last ends near `exit` (the top stitches' start).
+pub(crate) fn area_layers(
+    polys: &[Polygon],
+    layers: &[UnderlayLayer],
+    top_angle: f64,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Plan {
+    let mut plans: Vec<Plan> = Vec::new();
+    let mut next_start = exit;
+    for (i, layer) in layers.iter().enumerate().rev() {
+        let l = sanitize(layer, env);
+        let e = if i == 0 { entry } else { None };
+        let p = area_layer(polys, &l, top_angle, e, next_start, env);
+        if !p.is_empty() {
+            next_start = p.start();
+            plans.push(p);
+        }
+    }
+    plans.reverse();
+    let linker = Linker::new(polys);
+    let mut out = Plan::new();
+    for p in plans {
+        let link = match (out.end(), p.start()) {
+            (Some(a), Some(b)) => linker.link(a, b, 15.0),
+            _ => Link::Jump,
+        };
+        out.append(p, link);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_rules() {
+        use UnderlayKind::*;
+        let kinds = |v: Vec<UnderlayLayer>| v.into_iter().map(|l| l.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(auto_column(1.0, UnderlayStrength::Standard)), vec![CenterRun]);
+        assert_eq!(kinds(auto_column(3.0, UnderlayStrength::Standard)), vec![EdgeRun]);
+        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Standard)), vec![EdgeRun, ZigZag]);
+        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Strong)), vec![EdgeRun, DoubleZigZag]);
+        assert!(auto_column(1.0, UnderlayStrength::Light).is_empty());
+        assert!(is_pass(CenterRun) && !is_pass(EdgeRun) && !is_pass(DoubleZigZag));
+    }
+}

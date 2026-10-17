@@ -82,6 +82,7 @@ A free embroidery design tool that is:
 | D-23 | Web lite limits | 30,000 stitches / 50 objects; no AI, auto-digitize, system fonts, realistic render, advanced stitches | Closes Q-08. |
 | D-24 | Frontend versions | React 19, Vite 7, TypeScript 5.9, Vitest 3, Tauri 2.12 | Newer majors (TS 7, Vite 8, Tauri 3 alpha) exist; chosen for stability. |
 | D-25 | Engine error policy | One object that fails to generate never fails the whole design; it is skipped and reported by validation | Robustness for imported/odd shapes. |
+| D-26 | Satin spacing semantics | `SatinParams::spacing` = distance between **consecutive** stitches along the centre line (zig to zag), so same-side needle points are 2 × spacing apart; same meaning as fill row spacing | 2026-10-17, asked by the stitch team. Tuned in Phase 9 sew-outs; switching to peak-to-peak is a one-line change. |
 
 ---
 

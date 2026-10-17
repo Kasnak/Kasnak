@@ -7,4 +7,5 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+i_overlay = "9.1.0"
 kasnak-core.workspace = true
