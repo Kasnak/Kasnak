@@ -34,9 +34,11 @@ pub use axis::{
     OrientedRect, PrincipalAxis, centroid, convex_hull, oriented_bounds, principal_axis, width_estimate,
 };
 pub use boolean::{BoolOp, FillRule, boolean, difference, intersection, simplify_polygons, union, xor};
-pub use index::SegmentIndex;
+pub use index::{PointGrid, SegmentIndex};
 pub use offset::{JoinStyle, inset, offset, offset_polyline, offset_ring, offset_valid};
-pub use polygon::{Polygon, point_in_ring, polygons_from_path, polygons_from_polylines, polygons_from_rings};
+pub use polygon::{
+    Polygon, PolygonIndex, point_in_ring, polygons_from_path, polygons_from_polylines, polygons_from_rings,
+};
 pub use polyline::{ArcPolyline, Projection};
 pub use resample::{DEFAULT_CORNER_ANGLE_DEG, corner_flags, densify, resample};
 pub use scan::{Frame, ScanRow, scan_rows, scan_rows_rotated};

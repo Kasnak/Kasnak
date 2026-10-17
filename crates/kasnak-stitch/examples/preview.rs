@@ -89,7 +89,31 @@ fn shapes() -> Vec<(&'static str, Shape)> {
         ),
         ("open_curve", Shape::Path { path: curve() }),
         ("s_stroke", Shape::Path { path: s_stroke(4.0) }),
+        ("s_wide", Shape::Path { path: s_stroke(10.0) }),
         ("logo_ring", Shape::Path { path: logo_ring() }),
+        ("qa_star", Shape::Path { path: qa_star() }),
+        (
+            "letter_e",
+            Shape::Path {
+                path: Path::polyline(
+                    &[
+                        p(0., 0.),
+                        p(14., 0.),
+                        p(14., 3.),
+                        p(3., 3.),
+                        p(3., 8.5),
+                        p(11., 8.5),
+                        p(11., 11.5),
+                        p(3., 11.5),
+                        p(3., 17.),
+                        p(14., 17.),
+                        p(14., 20.),
+                        p(0., 20.),
+                    ],
+                    true,
+                ),
+            },
+        ),
         (
             "zigzag_line",
             Shape::Path {
@@ -131,6 +155,22 @@ fn kinds() -> Vec<(&'static str, StitchKind, Underlay)> {
         ),
         ("contour_fine", StitchKind::Contour(ContourParams::default()), Underlay::None),
         ("fill_auto", StitchKind::Fill(FillParams::default()), Underlay::Auto),
+        ("fill_top", StitchKind::Fill(FillParams::default()), Underlay::None),
+        (
+            "satin_a30",
+            StitchKind::Satin(SatinParams { angle_deg: Some(30.0), ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "satin_a30_loop",
+            StitchKind::Satin(SatinParams { angle_deg: Some(30.0), centre_line: true, ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "satin_a0_ul",
+            StitchKind::Satin(SatinParams { angle_deg: Some(0.0), ..Default::default() }),
+            Underlay::Auto,
+        ),
         (
             "contour_rings",
             StitchKind::Contour(ContourParams { spacing: 0.8, spiral: false, ..Default::default() }),
@@ -512,4 +552,16 @@ fn logo_ring() -> Path {
     let mut ring = Path::ellipse(0.0, 0.0, 14.705882352941178, 14.705882352941178);
     ring.subpaths.extend(Path::ellipse(0.0, 0.0, 8.823529411764707, 8.823529411764707).subpaths);
     ring
+}
+
+/// The 5-point star of `tests/qa/inputs/fill_star_internal_trims.kas`.
+fn qa_star() -> Path {
+    let pts: Vec<Point> = (0..10)
+        .map(|i| {
+            let a = i as f64 / 10.0 * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
+            let r = if i % 2 == 0 { 25.0 } else { 10.0 };
+            p(r * a.cos(), r * a.sin())
+        })
+        .collect();
+    Path::polyline(&pts, true)
 }

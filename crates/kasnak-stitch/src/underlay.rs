@@ -18,12 +18,12 @@
 //! outline, zig-zag / tatami → tatami fill at `top angle + angle_offset`, double zig-zag →
 //! two tatami layers crossed at 90°.
 
-use crate::common::{Env, Link, Linker, Plan, num};
+use crate::common::{Env, Plan, num};
 use crate::fill::{FillSpec, outline_run, tatami};
 use crate::run::run_points;
 use crate::satin::{Column, SatinOpts, satin_stitches};
 use kasnak_core::{Point, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength};
-use kasnak_geom::{JoinStyle, Polygon, offset};
+use kasnak_geom::{JoinStyle, Polygon, offset_valid};
 
 /// Maximum number of manual layers honoured.
 const MAX_LAYERS: usize = 8;
@@ -137,10 +137,17 @@ pub(crate) fn sanitize(l: &UnderlayLayer, env: &Env) -> UnderlayLayer {
 
 /// One underlay layer on a column starting at pair 0. Returns the points and whether the
 /// layer ends at the far end (open columns).
-pub(crate) fn column_layer(col: &Column, layer: &UnderlayLayer, env: &Env) -> (Vec<Point>, bool) {
+pub(crate) fn column_layer(
+    col: &Column,
+    layer: &UnderlayLayer,
+    angle: Option<f64>,
+    env: &Env,
+) -> (Vec<Point>, bool) {
     let l = sanitize(layer, env);
     let len = l.stitch_length;
     let far = !col.closed;
+    // Zig-zag layers follow a fixed top-stitch angle; runs follow the column as usual.
+    let zig = |spacing: f64| SatinOpts { angle, ..SatinOpts::zigzag(spacing, env) };
     match l.kind {
         UnderlayKind::CenterRun => (run_points(&col.centre(), col.closed, len), far),
         UnderlayKind::EdgeRun => {
@@ -159,13 +166,13 @@ pub(crate) fn column_layer(col: &Column, layer: &UnderlayLayer, env: &Env) -> (V
         }
         UnderlayKind::ZigZag | UnderlayKind::Tatami => {
             let c = col.inset(l.inset);
-            (satin_stitches(&c, &SatinOpts::zigzag(l.spacing, env)), far)
+            (satin_stitches(&c, &zig(l.spacing)), far)
         }
         UnderlayKind::DoubleZigZag => {
             let c = col.inset(l.inset);
-            let mut pts = satin_stitches(&c, &SatinOpts::zigzag(l.spacing, env));
+            let mut pts = satin_stitches(&c, &zig(l.spacing));
             let back = if col.closed { c.clone() } else { c.reversed() };
-            pts.extend(satin_stitches(&back, &SatinOpts { phase: 0.5, ..SatinOpts::zigzag(l.spacing, env) }));
+            pts.extend(satin_stitches(&back, &SatinOpts { phase: 0.5, ..zig(l.spacing) }));
             (pts, false)
         }
     }
@@ -179,7 +186,9 @@ fn area_layer(
     exit: Option<Point>,
     env: &Env,
 ) -> Plan {
-    let shape = if l.inset.abs() > 1e-9 { offset(polys, -l.inset, JoinStyle::Miter) } else { polys.to_vec() };
+    // Input polygons are valid (resolved by the overlay): fast offset path.
+    let shape =
+        if l.inset.abs() > 1e-9 { offset_valid(polys, -l.inset, JoinStyle::Bevel) } else { polys.to_vec() };
     if shape.is_empty() {
         return Plan::new();
     }
@@ -201,11 +210,7 @@ fn area_layer(
         UnderlayKind::DoubleZigZag => {
             let second = tatami(&shape, &spec(l.angle_offset_deg + 90.0), None, exit);
             let mut first = tatami(&shape, &spec(l.angle_offset_deg), entry, second.start());
-            let link = match (first.end(), second.start()) {
-                (Some(a), Some(b)) => Linker::new(&shape).link(a, b, 15.0),
-                _ => Link::Jump,
-            };
-            first.append(second, link);
+            crate::fill::append_hidden(&mut first, second, &shape, env.travel_len());
             first
         }
     }
@@ -233,14 +238,13 @@ pub(crate) fn area_layers(
         }
     }
     plans.reverse();
-    let linker = Linker::new(polys);
     let mut out = Plan::new();
     for p in plans {
-        let link = match (out.end(), p.start()) {
-            (Some(a), Some(b)) => linker.link(a, b, 15.0),
-            _ => Link::Jump,
-        };
-        out.append(p, link);
+        if out.is_empty() {
+            out = p;
+        } else {
+            crate::fill::append_hidden(&mut out, p, polys, env.travel_len());
+        }
     }
     out
 }

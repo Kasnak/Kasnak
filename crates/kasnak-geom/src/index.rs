@@ -63,7 +63,10 @@ impl SegmentIndex {
         // Two passes: count, then fill (CSR).
         let mut counts = vec![0u32; nx * ny];
         for (a, b) in &idx.segs {
-            idx.visit_cells(*a, *b, |c| counts[c] += 1);
+            idx.visit_cells(*a, *b, |c, _| {
+                counts[c] += 1;
+                true
+            });
         }
         let mut start = Vec::with_capacity(nx * ny + 1);
         let mut acc = 0u32;
@@ -75,9 +78,10 @@ impl SegmentIndex {
         let mut fill = start.clone();
         let mut ids = vec![0u32; acc as usize];
         for (i, (a, b)) in idx.segs.iter().enumerate() {
-            idx.visit_cells(*a, *b, |c| {
+            idx.visit_cells(*a, *b, |c, _| {
                 ids[fill[c] as usize] = i as u32;
                 fill[c] += 1;
+                true
             });
         }
         idx.start = start;
@@ -127,8 +131,10 @@ impl SegmentIndex {
         )
     }
 
-    /// Visit every grid cell the segment a–b passes through (clipped to the grid).
-    fn visit_cells(&self, a: Point, b: Point, mut f: impl FnMut(usize)) {
+    /// Visit the grid cells the segment a–b passes through (clipped to the grid), in order:
+    /// `f(cell, t)` gets the parameter along a–b where the segment leaves the cell and
+    /// returns false to stop.
+    fn visit_cells(&self, a: Point, b: Point, mut f: impl FnMut(usize, f64) -> bool) {
         if self.nx == 0 {
             return;
         }
@@ -183,8 +189,9 @@ impl SegmentIndex {
         let t_dy = if dd.y.abs() < 1e-300 { f64::INFINITY } else { self.cell / dd.y.abs() };
         let max_steps = self.nx + self.ny + 4;
         for _ in 0..max_steps {
-            f(cy as usize * self.nx + cx as usize);
-            if cx == ex && cy == ey {
+            let t_exit =
+                if cx == ex && cy == ey { 1.0 } else { t0 + t_max_x.min(t_max_y).min(1.0) * (t1 - t0) };
+            if !f(cy as usize * self.nx + cx as usize, t_exit) || (cx == ex && cy == ey) {
                 break;
             }
             if t_max_x < t_max_y {
@@ -202,8 +209,9 @@ impl SegmentIndex {
 
     fn candidates(&self, a: Point, b: Point) -> Vec<u32> {
         let mut out = Vec::new();
-        self.visit_cells(a, b, |c| {
+        self.visit_cells(a, b, |c, _| {
             out.extend_from_slice(&self.ids[self.start[c] as usize..self.start[c + 1] as usize]);
+            true
         });
         out.sort_unstable();
         out.dedup();
@@ -242,6 +250,28 @@ impl SegmentIndex {
         self.crossings(a, b).iter().any(|c| c.t > te && c.t < 1.0 - te)
     }
 
+    /// Even-odd point-in-shape test over the indexed segments (which must form closed rings):
+    /// parity of the crossings of a ray from `p` to beyond the index bounds. The ray is
+    /// slightly tilted so it practically never passes exactly through a vertex. Cost is
+    /// proportional to the grid cells along the ray, not to the number of rings.
+    pub fn point_inside(&self, p: Point) -> bool {
+        if self.is_empty() || !p.is_finite() {
+            return false;
+        }
+        let x_end = self.origin.x + (self.nx as f64 + 1.0) * self.cell;
+        if p.x > x_end {
+            return false;
+        }
+        let len = x_end - p.x + self.cell;
+        let end = Point::new(p.x + len, p.y + len * 1.234_567e-7);
+        let mut ids = self.candidates(p, end);
+        ids.retain(|&i| {
+            let (c, d) = self.segs[i as usize];
+            segment_intersection(p, end, c, d).is_some_and(|(t, u)| t > 0.0 && (0.0..1.0).contains(&u))
+        });
+        ids.len() % 2 == 1
+    }
+
     /// First crossing of the ray `origin + dir * t` (t in `(min_t, max_dist]`, `dir`
     /// normalised internally): `(distance, point, segment)`.
     pub fn ray_hit(
@@ -256,10 +286,24 @@ impl SegmentIndex {
             return None;
         }
         let end = origin + d * max_dist;
-        self.crossings(origin, end)
-            .into_iter()
-            .map(|c| (c.t * max_dist, c.point, c.segment))
-            .find(|(dist, _, _)| *dist > min_dist)
+        if self.is_empty() || !origin.is_finite() || !end.is_finite() {
+            return None;
+        }
+        // Walk the cells in order and stop once the nearest hit lies within the cells seen.
+        let mut best: Option<(f64, usize)> = None;
+        self.visit_cells(origin, end, |c, t_exit| {
+            for &i in &self.ids[self.start[c] as usize..self.start[c + 1] as usize] {
+                let (p, q) = self.segs[i as usize];
+                if let Some((t, _)) = segment_intersection(origin, end, p, q)
+                    && t * max_dist > min_dist
+                    && best.is_none_or(|b| t < b.0)
+                {
+                    best = Some((t, i as usize));
+                }
+            }
+            best.is_none_or(|b| b.0 > t_exit)
+        });
+        best.map(|(t, i)| (t * max_dist, origin.lerp(end, t), i))
     }
 
     /// Closest point on any indexed segment within `max_dist`: `(point, distance, segment)`.
@@ -330,6 +374,140 @@ fn ring_cells(cx: i64, cy: i64, r: i64) -> Vec<(i64, i64)> {
         v.push((cx + r, y));
     }
     v
+}
+
+/// Uniform grid of tagged points for k-nearest queries, with removal. Used to keep greedy
+/// ordering loops (next cell / column / ring) near-linear.
+#[derive(Debug, Clone)]
+pub struct PointGrid<T> {
+    origin: Point,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    cells: Vec<Vec<(Point, T)>>,
+    len: usize,
+}
+
+impl<T: Copy + PartialEq> PointGrid<T> {
+    /// Build from tagged points (non-finite points are ignored).
+    pub fn new(items: Vec<(Point, T)>) -> Self {
+        let items: Vec<(Point, T)> = items.into_iter().filter(|(p, _)| valid_point(*p)).collect();
+        let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+        let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for (p, _) in &items {
+            min.x = min.x.min(p.x);
+            min.y = min.y.min(p.y);
+            max.x = max.x.max(p.x);
+            max.y = max.y.max(p.y);
+        }
+        if items.is_empty() {
+            return PointGrid {
+                origin: Point::ZERO,
+                cell: 1.0,
+                nx: 1,
+                ny: 1,
+                cells: vec![Vec::new()],
+                len: 0,
+            };
+        }
+        let w = (max.x - min.x).max(1e-9);
+        let h = (max.y - min.y).max(1e-9);
+        let mut cell = (w * h / items.len() as f64 * 2.0).sqrt().max(1e-6);
+        cell = cell.max(w / 1024.0).max(h / 1024.0);
+        let nx = ((w / cell).floor() as usize + 1).min(1024);
+        let ny = ((h / cell).floor() as usize + 1).min(1024);
+        let mut grid = PointGrid { origin: min, cell, nx, ny, cells: vec![Vec::new(); nx * ny], len: 0 };
+        for (p, t) in items {
+            let c = grid.cell_index(p);
+            grid.cells[c].push((p, t));
+            grid.len += 1;
+        }
+        grid
+    }
+
+    fn cell_xy(&self, p: Point) -> (i64, i64) {
+        let cx = ((p.x - self.origin.x) / self.cell).floor() as i64;
+        let cy = ((p.y - self.origin.y) / self.cell).floor() as i64;
+        (cx.clamp(0, self.nx as i64 - 1), cy.clamp(0, self.ny as i64 - 1))
+    }
+
+    fn cell_index(&self, p: Point) -> usize {
+        let (x, y) = self.cell_xy(p);
+        y as usize * self.nx + x as usize
+    }
+
+    /// Number of points.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// True if empty.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Remove one occurrence of `(p, tag)`; returns whether it was found.
+    pub fn remove(&mut self, p: Point, tag: T) -> bool {
+        if !valid_point(p) {
+            return false;
+        }
+        let c = self.cell_index(p);
+        if let Some(i) = self.cells[c].iter().position(|(q, t)| *t == tag && q.dist_sq(p) < 1e-18) {
+            self.cells[c].swap_remove(i);
+            self.len -= 1;
+            return true;
+        }
+        false
+    }
+
+    /// Up to `k` nearest points accepted by `keep`, sorted by distance: `(distance, point, tag)`.
+    pub fn nearest_k(&self, p: Point, k: usize, keep: impl Fn(T) -> bool) -> Vec<(f64, Point, T)> {
+        let mut found: Vec<(f64, Point, T)> = Vec::new();
+        if k == 0 || self.len == 0 || !p.is_finite() {
+            return found;
+        }
+        let (cx, cy) = self.cell_xy(p);
+        // Distance from p to its (clamped) start cell, for points outside the grid.
+        let cmin = Point::new(self.origin.x + cx as f64 * self.cell, self.origin.y + cy as f64 * self.cell);
+        let outside = (cmin.x - p.x).max(p.x - (cmin.x + self.cell)).max(0.0)
+            + (cmin.y - p.y).max(p.y - (cmin.y + self.cell)).max(0.0);
+        let max_r = self.nx.max(self.ny) as i64;
+        for r in 0..=max_r {
+            let mut visit = |x: i64, y: i64| {
+                if x < 0 || y < 0 || x >= self.nx as i64 || y >= self.ny as i64 {
+                    return;
+                }
+                for (q, t) in &self.cells[y as usize * self.nx + x as usize] {
+                    if keep(*t) {
+                        found.push((q.dist(p), *q, *t));
+                    }
+                }
+            };
+            if r == 0 {
+                visit(cx, cy);
+            } else {
+                for x in cx - r..=cx + r {
+                    visit(x, cy - r);
+                    visit(x, cy + r);
+                }
+                for y in cy - r + 1..cy + r {
+                    visit(cx - r, y);
+                    visit(cx + r, y);
+                }
+            }
+            if found.len() >= k {
+                found.sort_by(|a, b| a.0.total_cmp(&b.0));
+                found.truncate(k.max(1) * 4);
+                // Everything within r cells (minus the outside offset) has been seen.
+                if found[k - 1].0 <= (r as f64) * self.cell - outside {
+                    break;
+                }
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.truncate(k);
+        found
+    }
 }
 
 #[cfg(test)]

@@ -166,3 +166,68 @@ fn resample_properties() {
         assert!(length(&seq) <= length(&pts) + if closed { pts[n - 1].dist(pts[0]) } else { 0.0 } + 1e-6);
     }
 }
+
+#[test]
+fn point_grid_matches_brute_force() {
+    use crate::index::PointGrid;
+    let mut rng = Rng(6);
+    let pts: Vec<(Point, usize)> =
+        (0..500).map(|i| (Point::new(rng.range(-30.0, 30.0), rng.range(-10.0, 10.0)), i)).collect();
+    let mut grid = PointGrid::new(pts.clone());
+    let mut alive = vec![true; pts.len()];
+    for round in 0..200 {
+        let q = Point::new(rng.range(-50.0, 50.0), rng.range(-30.0, 30.0));
+        let k = 1 + round % 5;
+        let got = grid.nearest_k(q, k, |t| t % 7 != 0);
+        let mut want: Vec<(f64, usize)> =
+            pts.iter().filter(|(_, t)| alive[*t] && t % 7 != 0).map(|(p, t)| (p.dist(q), *t)).collect();
+        want.sort_by(|a, b| a.0.total_cmp(&b.0));
+        want.truncate(k);
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(&want) {
+            assert!((g.0 - w.0).abs() < 1e-12, "round {round}");
+        }
+        // Remove the nearest one.
+        if let Some(&(_, p, t)) = got.first() {
+            assert!(grid.remove(p, t));
+            alive[t] = false;
+        }
+    }
+}
+
+#[test]
+fn polygon_index_matches_linear_contains() {
+    let mut rng = Rng(7);
+    let mut polys = Vec::new();
+    for _ in 0..40 {
+        let c = Point::new(rng.range(-100.0, 100.0), rng.range(-100.0, 100.0));
+        let r = rng.range(2.0, 15.0);
+        polys.extend(polygons_from_rings(&[random_ring(&mut rng, c, r)]));
+    }
+    let idx = crate::polygon::PolygonIndex::new(&polys);
+    for _ in 0..2000 {
+        let q = Point::new(rng.range(-120.0, 120.0), rng.range(-120.0, 120.0));
+        assert_eq!(idx.contains(&polys, q), contains(&polys, q), "{q:?}");
+    }
+}
+
+#[test]
+fn segment_index_point_inside_matches_polygons() {
+    let mut rng = Rng(8);
+    for case in 0..20 {
+        let polys = random_polys(&mut rng);
+        let idx = crate::SegmentIndex::from_polygons(&polys);
+        let b = crate::polygon::bounds(&polys);
+        let mut mismatches = 0;
+        for _ in 0..500 {
+            let q =
+                Point::new(rng.range(b.min.x - 2.0, b.max.x + 2.0), rng.range(b.min.y - 2.0, b.max.y + 2.0));
+            if idx.point_inside(q) != contains(&polys, q)
+                && crate::polygon::boundary_distance(&polys, q) > 1e-6
+            {
+                mismatches += 1;
+            }
+        }
+        assert_eq!(mismatches, 0, "case {case}");
+    }
+}

@@ -77,7 +77,7 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
     let (plan, mode) = match &object.stitch {
         StitchKind::Run(p) => (run::generate(&geo.as_lines(), p, entry, exit, &env), PostMode::Generated),
         StitchKind::Satin(p) => {
-            (satin::generate(&geo, p, &object.underlay, entry, exit, &env), PostMode::Generated)
+            (satin::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
         }
         StitchKind::Fill(p) => {
             (fill::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
@@ -86,7 +86,7 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
             (contour::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
         }
         StitchKind::Applique(p) => {
-            (applique::generate(&geo, p, &object.underlay, entry, &env), PostMode::Generated)
+            (applique::generate(&geo, p, &object.underlay, entry, &env)?, PostMode::Generated)
         }
         StitchKind::Manual => (manual(&geo), PostMode::Manual),
         StitchKind::Imported => match &geo {

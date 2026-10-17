@@ -173,6 +173,84 @@ pub fn polygons_from_path(path: &Path, tolerance: f64) -> Vec<Polygon> {
     polygons_from_rings(&rings)
 }
 
+/// Bounding-box grid over a set of polygons for fast containment queries (the free
+/// function [`contains`] is linear in the number of polygons).
+#[derive(Debug, Clone, Default)]
+pub struct PolygonIndex {
+    origin: Point,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    cells: Vec<Vec<u32>>,
+    bounds: Vec<Rect>,
+}
+
+impl PolygonIndex {
+    /// Index the bounding boxes of `polys` (the same slice must be passed to `contains`).
+    pub fn new(polys: &[Polygon]) -> Self {
+        let bounds: Vec<Rect> = polys.iter().map(|p| p.bounds()).collect();
+        let all = bounds.iter().fold(Rect::EMPTY, |r, b| r.union(b));
+        if all.is_empty() || !all.min.is_finite() || !all.max.is_finite() {
+            return PolygonIndex { bounds, ..Default::default() };
+        }
+        let w = all.width().max(1e-9);
+        let h = all.height().max(1e-9);
+        let n = polys.len().max(1) as f64;
+        let mut cell = (w * h / n).sqrt().max(1e-6);
+        cell = cell.max(w / 256.0).max(h / 256.0);
+        let nx = ((w / cell).floor() as usize + 1).min(256);
+        let ny = ((h / cell).floor() as usize + 1).min(256);
+        let mut cells = vec![Vec::new(); nx * ny];
+        for (i, b) in bounds.iter().enumerate() {
+            if b.is_empty() {
+                continue;
+            }
+            let x0 = (((b.min.x - all.min.x) / cell).floor() as usize).min(nx - 1);
+            let x1 = (((b.max.x - all.min.x) / cell).floor() as usize).min(nx - 1);
+            let y0 = (((b.min.y - all.min.y) / cell).floor() as usize).min(ny - 1);
+            let y1 = (((b.max.y - all.min.y) / cell).floor() as usize).min(ny - 1);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    cells[y * nx + x].push(i as u32);
+                }
+            }
+        }
+        PolygonIndex { origin: all.min, cell, nx, ny, cells, bounds }
+    }
+
+    /// Index of an indexed polygon containing `p` (the first found), if any.
+    pub fn locate(&self, polys: &[Polygon], p: Point) -> Option<usize> {
+        if self.cells.is_empty() || !p.is_finite() {
+            return None;
+        }
+        let fx = ((p.x - self.origin.x) / self.cell).floor();
+        let fy = ((p.y - self.origin.y) / self.cell).floor();
+        if fx < 0.0 || fy < 0.0 || fx >= self.nx as f64 || fy >= self.ny as f64 {
+            return None;
+        }
+        self.cells[fy as usize * self.nx + fx as usize]
+            .iter()
+            .map(|&i| i as usize)
+            .find(|&i| self.bounds[i].contains(p) && polys.get(i).is_some_and(|poly| poly.contains(p)))
+    }
+
+    /// Even-odd containment over the indexed polygons.
+    pub fn contains(&self, polys: &[Polygon], p: Point) -> bool {
+        if self.cells.is_empty() || !p.is_finite() {
+            return false;
+        }
+        let fx = ((p.x - self.origin.x) / self.cell).floor();
+        let fy = ((p.y - self.origin.y) / self.cell).floor();
+        if fx < 0.0 || fy < 0.0 || fx >= self.nx as f64 || fy >= self.ny as f64 {
+            return false;
+        }
+        self.cells[fy as usize * self.nx + fx as usize].iter().any(|&i| {
+            let i = i as usize;
+            self.bounds[i].contains(p) && polys.get(i).is_some_and(|poly| poly.contains(p))
+        })
+    }
+}
+
 /// Even-odd containment over a set of polygons.
 pub fn contains(polys: &[Polygon], p: Point) -> bool {
     polys.iter().any(|q| q.bounds().contains(p) && q.contains(p))

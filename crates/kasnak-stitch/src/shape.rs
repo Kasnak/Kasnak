@@ -3,8 +3,9 @@
 
 use crate::common::FLATTEN_TOL;
 use kasnak_core::{CmdKind, Error, Object, Path, Point, Rect, Result, Shape, StitchCmd};
+use kasnak_geom::boolean::simplify_rings;
 use kasnak_geom::polyline::sanitize;
-use kasnak_geom::{Polygon, polygons_from_rings};
+use kasnak_geom::{FillRule, Polygon, polygons_from_rings};
 
 /// Largest accepted coordinate after the transform (mm).
 const MAX_ABS: f64 = 1.0e6;
@@ -195,10 +196,82 @@ impl Geo {
     }
 }
 
-/// Even-odd polygons from the closed lines.
-pub(crate) fn polygons_of(lines: &[Line]) -> Vec<Polygon> {
+/// Pieces smaller than this (mm²) are dropped: far below one stitch, they only cost time
+/// (self-intersecting scribbles produce thousands of slivers). The largest piece is always kept.
+const MIN_PIECE_AREA: f64 = 0.1;
+/// Upper bound on pieces per object after dropping slivers.
+pub(crate) const MAX_PIECES: usize = 5000;
+
+/// Shapes whose outlines cross themselves more often than this are rejected: resolving them
+/// alone costs about 0.5 s (≈ 2.3 µs per crossing) and the result is thousands of pieces.
+pub(crate) const MAX_CROSSINGS: usize = 120_000;
+/// Above this many crossings the even-odd pieces would exceed [`MAX_PIECES`] anyway (pieces ≈
+/// crossings / 2, most of them slivers): resolve with the non-zero rule directly.
+const NONZERO_CROSSINGS: usize = 60_000;
+
+/// Number of proper crossings between the edges of all rings, counting stops once it exceeds
+/// `limit` (cheap upper-bounded estimate of the self-intersection work).
+fn count_crossings(rings: &[Vec<Point>], limit: usize) -> usize {
+    let mut segs = Vec::new();
+    for r in rings {
+        let n = r.len();
+        for i in 0..n {
+            segs.push((r[i], r[(i + 1) % n]));
+        }
+    }
+    let idx = kasnak_geom::SegmentIndex::new(segs.clone());
+    let mut twice = 0usize;
+    for (a, b) in &segs {
+        twice += idx.crossings(*a, *b).iter().filter(|c| c.t > 1e-9 && c.t < 1.0 - 1e-9).count();
+        if twice / 2 > limit {
+            break;
+        }
+    }
+    twice / 2
+}
+
+fn drop_slivers(mut polys: Vec<Polygon>) -> Vec<Polygon> {
+    if polys.len() > 1 {
+        let largest = polys.iter().map(|p| p.area()).fold(0.0, f64::max);
+        polys.retain(|p| {
+            let a = p.area();
+            a >= MIN_PIECE_AREA || a >= largest
+        });
+    }
+    polys
+}
+
+/// Even-odd polygons from the closed lines, without slivers.
+///
+/// A heavily self-intersecting outline (scribble) can resolve into thousands of pieces with
+/// the even-odd rule; above [`MAX_PIECES`] the non-zero rule is used instead (overlapping
+/// loops merge into solid regions). If even that is too complex, `Error::Invalid`.
+pub(crate) fn polygons_of(lines: &[Line]) -> Result<Vec<Polygon>> {
     let rings: Vec<Vec<Point>> = lines.iter().filter(|l| l.closed).map(|l| l.points.clone()).collect();
-    if rings.is_empty() { Vec::new() } else { polygons_from_rings(&rings) }
+    if rings.is_empty() {
+        return Ok(Vec::new());
+    }
+    let crossings = count_crossings(&rings, MAX_CROSSINGS);
+    if crossings > MAX_CROSSINGS {
+        return Err(Error::Invalid(format!(
+            "shape is too complex: more than {MAX_CROSSINGS} self-intersections"
+        )));
+    }
+    let mut polys = if crossings > NONZERO_CROSSINGS {
+        drop_slivers(simplify_rings(&rings, FillRule::NonZero))
+    } else {
+        drop_slivers(polygons_from_rings(&rings))
+    };
+    if polys.len() > MAX_PIECES {
+        polys = drop_slivers(simplify_rings(&rings, FillRule::NonZero));
+    }
+    if polys.len() > MAX_PIECES {
+        return Err(Error::Invalid(format!(
+            "shape is too complex: {} separate pieces after resolving self-intersections",
+            polys.len()
+        )));
+    }
+    Ok(polys)
 }
 
 /// The open lines (and closed lines that produced no area).

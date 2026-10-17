@@ -15,11 +15,14 @@
 //! 6. Rotate back.
 
 use crate::common::{CORNER_DEG, Env, Link, Linker, MAX_POINTS, Plan, num};
-use crate::shape::{Geo, open_lines, polygons_of};
+use crate::shape::{Geo, Line, open_lines, polygons_of};
 use crate::underlay;
 use kasnak_core::{Error, FillParams, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
-use kasnak_geom::{ArcPolyline, Frame, Polygon, ScanRow, SegmentIndex, inset, resample, scan_rows};
+use kasnak_geom::{
+    ArcPolyline, Frame, JoinStyle, PointGrid, Polygon, ScanRow, SegmentIndex, offset_valid, resample,
+    scan_rows,
+};
 
 /// Travel on top of sewn stitches longer than this (mm) is replaced by a jump (PLAN §6.4:
 /// no visible travel on top; about the length of the row ends a travel has to pass).
@@ -32,14 +35,21 @@ const ROUTE_CANDIDATES: usize = 8;
 const LOOKAHEAD: usize = 3;
 /// Weight of the lookahead cost.
 const LOOKAHEAD_WEIGHT: f64 = 0.7;
-/// Base cost of a jump in route scores (mm-equivalent).
-const JUMP_COST: f64 = 20.0;
+/// Cell counts up to this are ordered by a beam search instead of greedily.
+const BEAM_MAX_CELLS: usize = 24;
+/// Beam width and candidates per state of that search.
+const BEAM_WIDTH: usize = 32;
+const BEAM_CANDIDATES: usize = 8;
+/// Base cost of a jump in route scores (mm-equivalent): a jump usually means a trim with
+/// tie-off / tie-in locks, worth several seconds of sewing (≈ 60 mm of travel).
+const JUMP_COST: f64 = 60.0;
 
 /// Fill parameters resolved for one fill pass (top or underlay).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FillSpec {
     /// Row direction (radians).
     pub angle: f64,
+    /// Distance between adjacent rows (half the `FillParams::spacing`, PLAN D-33).
     pub spacing: f64,
     pub length: f64,
     pub stagger: u32,
@@ -57,7 +67,9 @@ impl FillSpec {
     pub fn top(p: &FillParams, env: &Env) -> FillSpec {
         FillSpec {
             angle: num(p.angle_deg, -1e6, 1e6, 45.0).to_radians(),
-            spacing: (num(p.spacing, 0.1, 20.0, 0.4) * env.spacing_factor).max(0.1),
+            // D-33: `spacing` is between rows sewn in the same direction; adjacent rows are
+            // half of it.
+            spacing: (num(p.spacing, 0.1, 20.0, 0.4) * env.spacing_factor / 2.0).max(0.05),
             length: env.stitch_len(p.stitch_length, 3.5),
             stagger: (p.stagger as u32).clamp(1, 16),
             pull_comp: num(p.pull_comp, -1.0, 5.0, 0.2) + env.pull_add,
@@ -165,27 +177,6 @@ pub(crate) fn build_cells(rows: &[ScanRow], min_len: f64, pull_comp: f64) -> Vec
     cells
 }
 
-impl RowSpan {
-    fn left(&self) -> Point {
-        Point::new(self.x0 - self.c0, self.y)
-    }
-
-    fn right(&self) -> Point {
-        Point::new(self.x1 + self.c1, self.y)
-    }
-}
-
-/// Entry and exit points of a cell for an orientation (local coordinates).
-fn cell_ends(cell: &Cell, rev: bool, left: bool) -> (Point, Point) {
-    let m = cell.spans.len();
-    let first = if rev { &cell.spans[m - 1] } else { &cell.spans[0] };
-    let last = if rev { &cell.spans[0] } else { &cell.spans[m - 1] };
-    let entry = if left { first.left() } else { first.right() };
-    let last_l2r = if (m - 1).is_multiple_of(2) { left } else { !left };
-    let exit = if last_l2r { last.right() } else { last.left() };
-    (entry, exit)
-}
-
 /// Needle points of one row (local), from one end to the other.
 fn row_points(span: &RowSpan, l2r: bool, spec: &FillSpec, out: &mut Vec<Point>) {
     let xs = span.x0 - span.c0;
@@ -244,13 +235,18 @@ impl Coverage {
                 rows[(s.k - k0) as usize].push((s.x0 - s.c0.max(0.0), s.x1 + s.c1.max(0.0), id));
             }
         }
+        for row in &mut rows {
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
         Coverage { k0, spacing, rows }
     }
 
     fn cell_at(&self, p: Point) -> Option<usize> {
         let k = (p.y / self.spacing - 0.5).round() as i64;
         let row = self.rows.get(usize::try_from(k - self.k0).ok()?)?;
-        row.iter().find(|(a, b, _)| p.x >= a - 0.05 && p.x <= b + 0.05).map(|r| r.2)
+        // Spans are sorted and disjoint: binary search for the last span starting before p.
+        let i = row.partition_point(|(a, _, _)| *a - 0.05 <= p.x);
+        row[..i].last().filter(|(_, b, _)| p.x <= b + 0.05).map(|r| r.2)
     }
 
     /// Length of `path` (starting at `from`) that lies outside unsewn cells.
@@ -275,18 +271,28 @@ impl Coverage {
 }
 
 /// Travel routing inside the (local) shape.
-struct Router<'a> {
-    polys: &'a [Polygon],
+struct Router {
     index: SegmentIndex,
     rings: Vec<ArcPolyline>,
     ring_indices: Vec<SegmentIndex>,
+    /// Allow routes that bridge between different rings (costly; disabled for huge inputs).
+    bridges: bool,
     ring_index: SegmentIndex,
     seg_owner: Vec<(usize, usize)>,
+    /// The outline rings themselves (fallback when the travel inset splits the shape).
+    raw_rings: Vec<ArcPolyline>,
+    /// Segment of `index` → (raw ring, segment in ring).
+    raw_owner: Vec<(usize, usize)>,
 }
 
-impl<'a> Router<'a> {
-    fn new(polys: &'a [Polygon], travel_inset: f64) -> Router<'a> {
-        let mut travel = if travel_inset > 1e-6 { inset(polys, travel_inset) } else { Vec::new() };
+impl Router {
+    fn new(polys: &[Polygon], travel_inset: f64) -> Router {
+        let mut travel = if travel_inset > 1e-6 {
+            // Input polygons are valid (resolved by the overlay), so the fast path applies.
+            offset_valid(polys, -travel_inset, JoinStyle::Bevel)
+        } else {
+            Vec::new()
+        };
         if travel.is_empty() {
             travel = polys.to_vec();
         }
@@ -310,17 +316,28 @@ impl<'a> Router<'a> {
             ring_indices.push(SegmentIndex::new(own));
         }
         Router {
-            polys,
             index: SegmentIndex::from_polygons(polys),
+            bridges: true,
             rings,
             ring_indices,
             ring_index: SegmentIndex::new(segs),
             seg_owner: owner,
+            raw_rings: all_rings(polys)
+                .into_iter()
+                .filter(|r| r.len() >= 2)
+                .map(|r| ArcPolyline::new(r, true))
+                .collect(),
+            raw_owner: all_rings(polys)
+                .into_iter()
+                .filter(|r| r.len() >= 2)
+                .enumerate()
+                .flat_map(|(ri, r)| (0..r.len()).map(move |i| (ri, i)))
+                .collect(),
         }
     }
 
     fn inside(&self, a: Point, b: Point) -> bool {
-        !self.index.crosses(a, b, 1e-6) && kasnak_geom::polygon::contains(self.polys, a.lerp(b, 0.5))
+        !self.index.crosses(a, b, 1e-6) && self.index.point_inside(a.lerp(b, 0.5))
     }
 
     fn ring_proj(&self, p: Point) -> Option<(usize, f64, Point)> {
@@ -346,8 +363,15 @@ impl<'a> Router<'a> {
     }
 
     /// Route between two different rings with one straight bridge inside the shape
-    /// (e.g. from the outline to a hole's boundary). Excludes `a`, ends at `b`.
-    fn bridge(&self, b: Point, from: (usize, f64), to: (usize, f64, Point)) -> Option<Vec<Point>> {
+    /// (e.g. from the outline to a hole's boundary). Excludes `a`, ends at `b`. Routes longer
+    /// than `max_len` are not built.
+    fn bridge(
+        &self,
+        b: Point,
+        from: (usize, f64),
+        to: (usize, f64, Point),
+        max_len: f64,
+    ) -> Option<Vec<Point>> {
         let (ra, sa) = from;
         let (rb, sb, qb) = to;
         let ring_a = &self.rings[ra];
@@ -357,18 +381,22 @@ impl<'a> Router<'a> {
             let d = (s1 - s0).rem_euclid(l);
             d.min(l - d)
         };
-        let n = ((la / 2.0).ceil() as usize).clamp(8, 200);
-        let mut cands: Vec<(f64, f64, Point, f64, Point)> = Vec::with_capacity(n);
-        for k in 0..n {
-            let s = la * k as f64 / n as f64;
+        // Only sample the part of ring A within reach.
+        let reach = max_len.min(la / 2.0);
+        let n = ((2.0 * reach / 2.0).ceil() as usize).clamp(4, 24);
+        let mut cands: Vec<(f64, f64, Point, f64, Point)> = Vec::with_capacity(n + 1);
+        for k in 0..=n {
+            let s = sa - reach + 2.0 * reach * k as f64 / n as f64;
             let p = ring_a.point_at(s);
-            let Some((q, d, seg)) = self.ring_indices[rb].nearest(p, f64::INFINITY) else { continue };
+            let Some((q, d, seg)) = self.ring_indices[rb].nearest(p, max_len) else { continue };
             let sq = ring_b.cumulative()[seg] + ring_b.points()[seg].dist(q);
             let cost = ring_dist(sa, s, la) + d + ring_dist(sq, sb, lb);
-            cands.push((cost, s, p, sq, q));
+            if cost <= max_len {
+                cands.push((cost, s.rem_euclid(la), p, sq, q));
+            }
         }
         cands.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let (_, s, p, sq, _) = cands.into_iter().take(12).find(|c| self.inside(c.2, c.4))?;
+        let (_, s, p, sq, _) = cands.into_iter().take(6).find(|c| self.inside(c.2, c.4))?;
         let mut path = self.walk(ra, sa, s);
         if path.last().is_none_or(|l| l.dist(p) > 1e-9) {
             path.push(p);
@@ -381,25 +409,37 @@ impl<'a> Router<'a> {
         Some(path)
     }
 
-    /// Candidate travel paths from `a` to `b` (each excludes `a` and ends at `b`).
-    fn candidates(&self, a: Point, b: Point) -> Vec<Vec<Point>> {
+    /// Candidate travel paths from `a` to `b` (each excludes `a` and ends at `b`); routes
+    /// longer than `max_len` are skipped (they could never beat a jump).
+    fn candidates(&self, a: Point, b: Point, max_len: f64) -> Vec<Vec<Point>> {
         let mut out = Vec::new();
         if a.dist(b) < 1e-9 {
             out.push(vec![b]);
             return out;
         }
-        if self.inside(a, b) {
+        let straight = self.inside(a, b);
+        if straight {
             out.push(vec![b]);
         }
         let (Some((ra, sa, qa)), Some((rb, sb, qb))) = (self.ring_proj(a), self.ring_proj(b)) else {
             return out;
         };
+        let ends = a.dist(qa) + b.dist(qb);
         if ra == rb {
             let ring = &self.rings[ra];
-            let fwd = ring.sub_path(sa, sb);
-            let mut bwd = ring.sub_path(sb, sa);
-            bwd.reverse();
-            for mut path in [fwd, bwd] {
+            let l = ring.length();
+            let fwd_len = (sb - sa).rem_euclid(l);
+            for (forward, len) in [(true, fwd_len), (false, l - fwd_len)] {
+                if len + ends > max_len {
+                    continue;
+                }
+                let mut path = if forward {
+                    ring.sub_path(sa, sb)
+                } else {
+                    let mut v = ring.sub_path(sb, sa);
+                    v.reverse();
+                    v
+                };
                 if path.first().is_some_and(|f| f.dist(qa) > 1e-6) {
                     path.insert(0, qa);
                 }
@@ -409,10 +449,50 @@ impl<'a> Router<'a> {
                 path.push(b);
                 out.push(path);
             }
-        } else if let Some(mut path) = self.bridge(b, (ra, sa), (rb, sb, qb)) {
+        } else if !straight
+            && self.bridges
+            && let Some(mut path) = self.bridge(b, (ra, sa), (rb, sb, qb), max_len - ends)
+        {
             if path.first().is_some_and(|f| f.dist(qa) > 1e-6) {
                 path.insert(0, qa);
             }
+            out.push(path);
+        }
+        if out.is_empty() {
+            out = self.raw_walks(a, b, max_len);
+        }
+        out
+    }
+
+    /// Walks along the outline itself (both directions) when both points are nearest to
+    /// the same outline ring; used when the inset travel rings offer no route.
+    fn raw_walks(&self, a: Point, b: Point, max_len: f64) -> Vec<Vec<Point>> {
+        let proj = |p: Point| -> Option<(usize, f64, Point)> {
+            let (q, _, seg) = self.index.nearest(p, f64::INFINITY)?;
+            let (r, i) = *self.raw_owner.get(seg)?;
+            let ring = self.raw_rings.get(r)?;
+            Some((r, ring.cumulative()[i] + ring.points()[i].dist(q), q))
+        };
+        let (Some((ra, sa, qa)), Some((rb, sb, qb))) = (proj(a), proj(b)) else { return Vec::new() };
+        if ra != rb {
+            return Vec::new();
+        }
+        let ring = &self.raw_rings[ra];
+        let l = ring.length();
+        let fwd = (sb - sa).rem_euclid(l);
+        let mut out = Vec::new();
+        for (forward, len) in [(true, fwd), (false, l - fwd)] {
+            if len + a.dist(qa) + b.dist(qb) > max_len {
+                continue;
+            }
+            let mut path = if forward {
+                ring.sub_path(sa, sb)
+            } else {
+                let mut v = ring.sub_path(sb, sa);
+                v.reverse();
+                v
+            };
+            path.push(b);
             out.push(path);
         }
         out
@@ -428,8 +508,13 @@ impl<'a> Router<'a> {
         hidden: bool,
     ) -> Option<(Vec<Point>, f64, f64)> {
         let mut best: Option<(Vec<Point>, f64, f64)> = None;
-        for path in self.candidates(a, b) {
+        // A route longer than a jump's cost can never be chosen.
+        let max_len = JUMP_COST + 3.0 * a.dist(b);
+        for path in self.candidates(a, b, max_len) {
             let len = kasnak_geom::polyline::length(&path) + a.dist(path[0]);
+            if best.as_ref().is_some_and(|bb| len >= bb.1) {
+                continue; // cannot beat the best even without visible travel
+            }
             let vis = if hidden { 0.0 } else { cov.visible_len(a, &path, sewn) };
             let cost = len + VISIBLE_WEIGHT * vis;
             if best.as_ref().is_none_or(|bb| cost < bb.1) {
@@ -441,7 +526,51 @@ impl<'a> Router<'a> {
 }
 
 /// A routing decision: (cost, cell, reversed rows, start at the left end, travel route).
-type Choice = (f64, usize, bool, bool, Option<Vec<Point>>);
+type Choice = (f64, usize, usize, Option<Vec<Point>>);
+
+/// How far the segment a–b strays outside the shape (0 when it stays inside), sampled.
+fn outside_depth(a: Point, b: Point, router: &Router) -> f64 {
+    // Fast path (long satin stitches): no boundary crossing and an inside middle.
+    if !router.index.crosses(a, b, 0.05) && router.index.point_inside(a.lerp(b, 0.5)) {
+        return 0.0;
+    }
+    let n = ((a.dist(b) / 0.25).ceil() as usize).clamp(1, 400);
+    let mut worst: f64 = 0.0;
+    for k in 1..n {
+        let q = a.lerp(b, k as f64 / n as f64);
+        if !router.index.point_inside(q) {
+            let d = router.index.nearest(q, f64::INFINITY).map_or(0.0, |x| x.1);
+            worst = worst.max(d);
+        }
+    }
+    worst
+}
+
+/// Row-to-row connections inside a cell are straight stitches between row ends; on a concave
+/// boundary with wide row spacing (underlay) they cut outside the shape. Those are replaced
+/// by a walk along the inset outline.
+fn repair_connections(pts: &[Point], router: &Router, rs: &RouteSpec) -> Vec<Point> {
+    let mut out: Vec<Point> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        if let Some(&prev) = out.last()
+            && (p.y - prev.y).abs() > 1e-9
+            && prev.dist(p) > 1.0
+            && outside_depth(prev, p, router) > rs.outside_tol
+        {
+            let best =
+                router.candidates(prev, p, f64::INFINITY).into_iter().filter(|path| path.len() > 1).min_by(
+                    |x, y| kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y)),
+                );
+            if let Some(path) = best {
+                let mut walk = travel_stitches(prev, &path, rs.travel_len);
+                walk.pop(); // `p` itself is pushed below
+                out.extend(walk);
+            }
+        }
+        out.push(p);
+    }
+    out
+}
 
 /// Resample a travel path (from `a`) into stitches; excludes `a`.
 fn travel_stitches(a: Point, path: &[Point], len: f64) -> Vec<Point> {
@@ -462,116 +591,222 @@ pub(crate) fn tatami(polys: &[Polygon], spec: &FillSpec, entry: Option<Point>, e
     if cells.is_empty() {
         return Plan::new();
     }
-    let cov = Coverage::new(&cells, spec.spacing);
-    let router = Router::new(&local, spec.travel_inset);
+    let variants: Vec<Variants> =
+        cells.iter().map(|c| ORIENTS.map(|(rev, left)| cell_points(c, rev, left, spec))).collect();
+    let rs = RouteSpec {
+        spacing: spec.spacing,
+        travel_inset: spec.travel_inset,
+        travel_len: spec.travel_len,
+        hidden: spec.hidden,
+        outside_tol: spec.pull_comp.max(0.0) + 0.15,
+    };
+    let entry_l = entry.map(|p| frame.to_local(p));
+    let exit_l = exit.map(|p| frame.to_local(p));
+    route_cells(&local, &cells, &variants, &rs, entry_l, exit_l).map(|p| frame.to_world(p))
+}
+
+/// Routing parameters for [`route_cells`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RouteSpec {
+    /// Row spacing of the cells (for the coverage lookup).
+    pub spacing: f64,
+    pub travel_inset: f64,
+    pub travel_len: f64,
+    /// Travel is hidden under later layers (underlay): no visibility penalty or limit.
+    pub hidden: bool,
+    /// Connections inside a cell that leave the shape by more than this (mm) are rerouted
+    /// along the inset outline (row ends lie up to the pull compensation outside).
+    pub outside_tol: f64,
+}
+
+/// The needle points of a cell for each orientation of [`ORIENTS`] (local coordinates).
+pub(crate) type Variants = [Vec<Point>; 4];
+
+/// Cell orientations: (rows reversed, start at the left end).
+pub(crate) const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (true, true), (true, false)];
+
+/// Sew cells (in the rotated local frame where rows are horizontal): greedy choice of the
+/// next cell and orientation with a one-step lookahead, connected by hidden travel or jumps.
+pub(crate) fn route_cells(
+    local: &[Polygon],
+    cells: &[Cell],
+    variants: &[Variants],
+    rs: &RouteSpec,
+    entry: Option<Point>,
+    exit: Option<Point>,
+) -> Plan {
+    let n = cells.len().min(variants.len());
+    let mut plan = Plan::new();
+    if n == 0 {
+        return plan;
+    }
+    let ends = |c: usize, v: usize| -> Option<(Point, Point)> {
+        let pts = &variants[c][v];
+        Some((*pts.first()?, *pts.last()?))
+    };
+    let cov = Coverage::new(&cells[..n], rs.spacing);
+    let mut router = Router::new(local, rs.travel_inset);
+    // Work budget: many cells (e.g. self-intersecting scribbles) get a cheaper search so the
+    // total effort stays near-linear: fewer candidates, shallower lookahead, no bridges.
+    let (route_k, look_k) = if n > 1000 {
+        (3, 1)
+    } else if n > 300 {
+        (4, 2)
+    } else {
+        (ROUTE_CANDIDATES, LOOKAHEAD)
+    };
+    router.bridges = n <= 200 && router.rings.len() <= 100;
     let clamp_inside = |p: Point| -> Point {
-        if kasnak_geom::polygon::contains(&local, p) {
+        if router.index.point_inside(p) {
             p
         } else {
-            router.index.nearest(p, f64::INFINITY).map_or(p, |n| n.0)
+            router.index.nearest(p, f64::INFINITY).map_or(p, |q| q.0)
         }
     };
-    let entry_l = entry.map(|p| clamp_inside(frame.to_local(p)));
-    let exit_l = exit.map(|p| clamp_inside(frame.to_local(p)));
-    let n = cells.len();
+    let entry_l = entry.map(clamp_inside);
+    let exit_l = exit.map(clamp_inside);
     let reserved = match exit_l {
         Some(e) if n > 1 => (0..n).min_by(|&i, &j| {
             let d = |c: usize| {
-                [(false, false), (false, true), (true, false), (true, true)]
-                    .iter()
-                    .map(|&(r, l)| cell_ends(&cells[c], r, l).1.dist(e))
-                    .fold(f64::INFINITY, f64::min)
+                (0..4).filter_map(|v| ends(c, v)).map(|(_, x)| x.dist(e)).fold(f64::INFINITY, f64::min)
             };
             d(i).total_cmp(&d(j))
         }),
         _ => None,
     };
     let mut sewn = vec![false; n];
-    let mut plan = Plan::new();
     let mut cur: Option<Point> = entry_l;
     if let Some(e) = entry_l {
         plan.push(Link::Jump, vec![e]);
     }
-    const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (true, true), (true, false)];
+    // Spatial index of the entries of all unsewn cells (keeps the loop near-linear).
+    let mut grid: PointGrid<(usize, usize)> = PointGrid::new(
+        (0..n).flat_map(|c| (0..4).filter_map(move |v| ends(c, v).map(|e| (e.0, (c, v))))).collect(),
+    );
+    // Top-most cell first when there is no entry point.
+    let first_cell = (0..n).filter(|&c| Some(c) != reserved || n == 1).min_by(|&a, &b| {
+        let (sa, sb) = (&cells[a].spans[0], &cells[b].spans[0]);
+        sa.k.cmp(&sb.k).then(sa.x0.total_cmp(&sb.x0))
+    });
     // Cost of reaching `en` from `from`: a travel route, or a jump (penalised).
     let route_cost = |from: Point, en: Point, sewn: &[bool]| -> (f64, Option<Vec<Point>>) {
-        match router.best(from, en, &cov, sewn, spec.hidden) {
+        match router.best(from, en, &cov, sewn, rs.hidden) {
             Some((path, cost, vis)) if vis <= MAX_VISIBLE => (cost, Some(path)),
             _ => (JUMP_COST + 3.0 * from.dist(en), None),
         }
     };
-    // Nearest `k` cell entries from `from` among `pool`.
-    let nearest_entries = |from: Point, pool: &[usize], k: usize| -> Vec<(f64, usize, bool, bool)> {
-        let mut v: Vec<(f64, usize, bool, bool)> = pool
-            .iter()
-            .flat_map(|&c| ORIENTS.iter().map(move |&(r, l)| (c, r, l)))
-            .map(|(c, r, l)| (from.dist(cell_ends(&cells[c], r, l).0), c, r, l))
-            .collect();
-        v.sort_by(|a, b| a.0.total_cmp(&b.0));
-        v.truncate(k);
-        v
-    };
-    // One-step lookahead: cheapest connection from `from` to one of the next cells.
-    let lookahead = |from: Point, sewn: &[bool]| -> f64 {
-        let rem: Vec<usize> = (0..n).filter(|&c| !sewn[c]).collect();
-        if rem.is_empty() {
-            return 0.0;
-        }
-        let free: Vec<usize> = rem.iter().copied().filter(|&c| Some(c) != reserved).collect();
-        let pool = if free.is_empty() { rem } else { free };
-        nearest_entries(from, &pool, LOOKAHEAD)
-            .into_iter()
-            .map(|(_, c, r, l)| route_cost(from, cell_ends(&cells[c], r, l).0, sewn).0)
-            .fold(f64::INFINITY, f64::min)
-    };
-    for step in 0..n {
-        let last_step = step + 1 == n;
-        let allowed: Vec<usize> =
-            (0..n).filter(|&c| !sewn[c] && (Some(c) != reserved || last_step)).collect();
-        let candidates: Vec<(f64, usize, bool, bool)> = match cur {
-            None => {
-                // Start at the top-most cell (either end of its first row).
-                let Some(c) = allowed.iter().copied().min_by(|&a, &b| {
-                    let (sa, sb) = (&cells[a].spans[0], &cells[b].spans[0]);
-                    sa.k.cmp(&sb.k).then(sa.x0.total_cmp(&sb.x0))
-                }) else {
-                    break;
-                };
-                vec![(0.0, c, false, true), (0.0, c, false, false)]
+    // One-step lookahead: cheapest connection from `from` to one of the next cells
+    // (`skip` is the candidate cell itself; `left` = unsewn cells after it).
+    let lookahead =
+        |grid: &PointGrid<(usize, usize)>, from: Point, sewn: &[bool], skip: usize, left: usize| -> f64 {
+            if left == 0 {
+                return 0.0;
             }
-            Some(p) => {
-                if last_step && exit_l.is_some() {
-                    // Consider every orientation of the last cell (exit matters).
-                    nearest_entries(p, &allowed, 4)
-                } else {
-                    nearest_entries(p, &allowed, ROUTE_CANDIDATES)
+            let only_reserved = left == 1 && reserved.is_some_and(|r| !sewn[r] && r != skip);
+            grid.nearest_k(from, look_k, |(c, _)| c != skip && (Some(c) != reserved || only_reserved))
+                .into_iter()
+                .map(|(_, en, _)| route_cost(from, en, sewn).0)
+                .fold(f64::INFINITY, f64::min)
+        };
+    // Small cell counts: plan the whole order with a beam search (fewer jumps than greedy:
+    // e.g. the arms of a star are chained so travel always runs under unsewn rows).
+    let planned: Option<Vec<(usize, usize)>> = (n > 1 && n <= BEAM_MAX_CELLS).then(|| {
+        #[derive(Clone)]
+        struct State {
+            cost: f64,
+            sewn: Vec<bool>,
+            cur: Option<Point>,
+            seq: Vec<(usize, usize)>,
+        }
+        let mut beam = vec![State { cost: 0.0, sewn: vec![false; n], cur: entry_l, seq: Vec::new() }];
+        for step in 0..n {
+            let last_step = step + 1 == n;
+            let mut next: Vec<State> = Vec::new();
+            for st in &beam {
+                let mut cands: Vec<(f64, usize, usize)> = (0..n)
+                    .filter(|&c| !st.sewn[c])
+                    .flat_map(|c| (0..4).map(move |v| (c, v)))
+                    .filter_map(|(c, v)| ends(c, v).map(|(en, _)| (st.cur.map_or(0.0, |p| p.dist(en)), c, v)))
+                    .collect();
+                if st.cur.is_some() {
+                    cands.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    cands.truncate(BEAM_CANDIDATES);
+                }
+                for (_, c, v) in cands {
+                    let Some((en, ex)) = ends(c, v) else { continue };
+                    let mut cost = st.cost + st.cur.map_or(0.0, |p| route_cost(p, en, &st.sewn).0);
+                    if last_step {
+                        cost += exit_l.map_or(0.0, |x| ex.dist(x));
+                    }
+                    let mut ns = st.clone();
+                    ns.cost = cost;
+                    ns.sewn[c] = true;
+                    ns.cur = Some(ex);
+                    ns.seq.push((c, v));
+                    next.push(ns);
                 }
             }
+            next.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+            // Keep the cheapest state per (sewn set, last cell / variant).
+            let mut seen = std::collections::HashSet::new();
+            next.retain(|s| {
+                let mask: u64 =
+                    s.sewn.iter().enumerate().filter(|(_, b)| **b).fold(0, |m, (i, _)| m | (1u64 << i));
+                seen.insert((mask, s.seq.last().copied()))
+            });
+            // The first step keeps every start; later steps keep the best few.
+            if step > 0 {
+                next.truncate(BEAM_WIDTH);
+            }
+            beam = next;
+        }
+        beam.into_iter().next().map(|s| s.seq).unwrap_or_default()
+    });
+    let mut unsewn = n;
+    for step in 0..n {
+        let last_step = unsewn == 1;
+        let candidates: Vec<(usize, usize)> = match (&planned, cur) {
+            (Some(order), _) => match order.get(step) {
+                Some(&cv) => vec![cv],
+                None => break,
+            },
+            (None, None) => match first_cell {
+                Some(c) => vec![(c, 0), (c, 1)],
+                None => break,
+            },
+            (None, Some(p)) => {
+                let k = if last_step && exit_l.is_some() { 4 } else { route_k };
+                grid.nearest_k(p, k, |(c, _)| Some(c) != reserved || last_step)
+                    .into_iter()
+                    .map(|(_, _, t)| t)
+                    .collect()
+            }
         };
-        // (cost, cell, rev, left, route)
         let mut chosen: Option<Choice> = None;
-        for (_, c, rev, left) in candidates {
-            let (en, ex) = cell_ends(&cells[c], rev, left);
+        for (c, v) in candidates {
+            let Some((en, ex)) = ends(c, v) else { continue };
             let (mut cost, route) = match cur {
                 Some(p) => route_cost(p, en, &sewn),
                 None => (0.0, None),
             };
-            if last_step {
-                cost += exit_l.map_or(0.0, |x| ex.dist(x));
-            } else {
-                sewn[c] = true;
-                cost += LOOKAHEAD_WEIGHT * lookahead(ex, &sewn);
-                sewn[c] = false;
+            if planned.is_none() {
+                if last_step {
+                    cost += exit_l.map_or(0.0, |x| ex.dist(x));
+                } else {
+                    sewn[c] = true;
+                    cost += LOOKAHEAD_WEIGHT * lookahead(&grid, ex, &sewn, c, unsewn - 1);
+                    sewn[c] = false;
+                }
             }
             if chosen.as_ref().is_none_or(|ch| cost < ch.0) {
-                chosen = Some((cost, c, rev, left, route));
+                chosen = Some((cost, c, v, route));
             }
         }
-        let Some((_, c, rev, left, route)) = chosen else { break };
-        let pts = cell_points(&cells[c], rev, left, spec);
+        let Some((_, c, v, route)) = chosen else { break };
+        let pts = repair_connections(&variants[c][v], &router, rs);
         match (cur, route) {
             (Some(p), Some(path)) => {
-                let mut all = travel_stitches(p, &path, spec.travel_len);
+                let mut all = travel_stitches(p, &path, rs.travel_len);
                 if all.last().is_some_and(|l| pts.first().is_some_and(|f| l.dist(*f) < 1e-9)) {
                     all.pop();
                 }
@@ -581,15 +816,49 @@ pub(crate) fn tatami(polys: &[Polygon], spec: &FillSpec, entry: Option<Point>, e
             _ => plan.push(Link::Jump, pts),
         }
         sewn[c] = true;
-        cur = Some(cell_ends(&cells[c], rev, left).1);
+        unsewn -= 1;
+        for w in 0..4 {
+            if let Some((en, _)) = ends(c, w) {
+                grid.remove(en, (c, w));
+            }
+        }
+        cur = ends(c, v).map(|e| e.1).or(cur);
     }
     if let (Some(x), Some(p)) = (exit_l, cur)
         && p.dist(x) > 1.0
-        && let Some((path, _, _)) = router.best(p, x, &cov, &sewn, spec.hidden)
+        && let Some((path, _, _)) = router.best(p, x, &cov, &sewn, rs.hidden)
     {
-        plan.push(Link::Stitch, travel_stitches(p, &path, spec.travel_len));
+        plan.push(Link::Stitch, travel_stitches(p, &path, rs.travel_len));
     }
-    plan.map(|p| frame.to_world(p))
+    plan
+}
+
+/// Append `next` to `plan` when the connection will be covered by later stitches (underlay →
+/// underlay / top): a straight stitch if it stays inside `polys`, else travel along the
+/// outline, else a jump.
+pub(crate) fn append_hidden(plan: &mut Plan, next: Plan, polys: &[Polygon], travel_len: f64) {
+    let (Some(a), Some(b)) = (plan.end(), next.start()) else {
+        plan.append(next, Link::Jump);
+        return;
+    };
+    let router = Router::new(polys, 0.0);
+    if a.dist(b) <= crate::common::DIRECT_GAP || router.inside(a, b) {
+        plan.append(next, Link::Stitch);
+        return;
+    }
+    let best = router
+        .candidates(a, b, f64::INFINITY)
+        .into_iter()
+        .min_by(|x, y| kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y)));
+    match best {
+        Some(path) => {
+            let mut walk = travel_stitches(a, &path, travel_len);
+            walk.pop(); // `b` is the first point of `next`
+            plan.push(Link::Stitch, walk);
+            plan.append(next, Link::Stitch);
+        }
+        None => plan.append(next, Link::Jump),
+    }
 }
 
 /// Run around every ring of the polygons (fallback for shapes too thin to fill, and the
@@ -600,17 +869,10 @@ pub(crate) fn outline_run(polys: &[Polygon], length: f64, entry: Option<Point>, 
     let linker = Linker::new(polys);
     let mut plan = Plan::new();
     let mut cur = entry;
-    let mut used = vec![false; rings.len()];
-    for step in 0..rings.len() {
-        let last = step + 1 == rings.len();
-        let pick = (0..rings.len()).filter(|&i| !used[i]).min_by(|&a, &b| {
-            let d = |i: usize| {
-                cur.map_or(i as f64, |p| kasnak_geom::polyline::dist_point_polyline(p, rings[i], true))
-            };
-            d(a).total_cmp(&d(b))
-        });
-        let Some(i) = pick else { break };
-        used[i] = true;
+    let order = crate::common::order_rings(&rings, entry);
+    let n = order.len();
+    for (step, &i) in order.iter().enumerate() {
+        let last = step + 1 == n;
         let anchor = if last { exit.or(cur) } else { cur };
         let ring = match anchor {
             Some(p) => kasnak_geom::polyline::ring_start_near(rings[i], p),
@@ -637,33 +899,40 @@ pub(crate) fn generate(
     env: &Env,
 ) -> Result<Plan> {
     let lines = geo.as_lines();
-    let polys = polygons_of(&lines);
-    let open = open_lines(&lines);
+    let polys = polygons_of(&lines)?;
+    generate_resolved(&polys, &open_lines(&lines), p, u, entry, exit, env)
+}
+
+/// [`generate`] for polygons already resolved by [`polygons_of`] (contour fallback).
+pub(crate) fn generate_resolved(
+    polys: &[Polygon],
+    open: &[Line],
+    p: &FillParams,
+    u: &Underlay,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Result<Plan> {
     let spec = FillSpec::top(p, env);
     let mut plan = Plan::new();
     if !polys.is_empty() {
-        let area = kasnak_geom::polygon::area(&polys);
+        let area = kasnak_geom::polygon::area(polys);
         if area / (spec.spacing * spec.length) > MAX_POINTS {
             return Err(Error::Invalid("fill would need too many stitches".into()));
         }
-        let top = tatami(&polys, &spec, entry, exit);
-        let top = if top.is_empty() { outline_run(&polys, spec.length.min(2.5), entry, exit) } else { top };
-        let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, &polys));
-        let ul = underlay::area_layers(&polys, &layers, spec.angle, entry, top.start(), env);
+        let top = tatami(polys, &spec, entry, exit);
+        let top = if top.is_empty() { outline_run(polys, spec.length.min(2.5), entry, exit) } else { top };
+        let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys));
+        let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
         if ul.is_empty() {
             plan = top;
         } else {
-            let linker = Linker::new(&polys);
-            let link = match (ul.end(), top.start()) {
-                (Some(a), Some(b)) => linker.link(a, b, 15.0),
-                _ => Link::Jump,
-            };
             plan = ul;
-            plan.append(top, link);
+            append_hidden(&mut plan, top, polys, env.travel_len());
         }
     }
     if !open.is_empty() {
-        let run = crate::run::run_lines(&open, env.stitch_len(2.5, 2.5), 1, plan.end().or(entry), None);
+        let run = crate::run::run_lines(open, env.stitch_len(2.5, 2.5), 1, plan.end().or(entry), None);
         plan.append(run, Link::Jump);
     }
     Ok(plan)

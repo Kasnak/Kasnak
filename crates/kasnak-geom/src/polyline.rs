@@ -363,24 +363,21 @@ impl ArcPolyline {
             b += l;
         }
         let mut out = vec![self.point_at(a)];
+        // Vertices i (in `lo..n`) whose arc length + `off` lies strictly inside (a, b);
+        // cumulative lengths are sorted, so this is two binary searches.
+        let push_range = |lo: usize, off: f64, out: &mut Vec<Point>| {
+            let i0 = self.cum.partition_point(|&c| c + off <= a + 1e-12).max(lo);
+            let i1 = self.cum.partition_point(|&c| c + off < b - 1e-12);
+            if i1 > i0 {
+                out.extend_from_slice(&self.pts[i0..i1]);
+            }
+        };
         if self.closed {
-            // Walk vertices with arc length in (a, b), possibly wrapping once.
-            for lap in 0..2 {
-                let off = lap as f64 * l;
-                for i in 1..n {
-                    let c = self.cum[i] + off;
-                    if c > a + 1e-12 && c < b - 1e-12 {
-                        out.push(self.pts[i]);
-                    }
-                }
-            }
+            // Possibly wrapping once through the start.
+            push_range(1, 0.0, &mut out);
+            push_range(1, l, &mut out);
         } else {
-            for i in 0..n {
-                let c = self.cum[i];
-                if c > a + 1e-12 && c < b - 1e-12 {
-                    out.push(self.pts[i]);
-                }
-            }
+            push_range(0, 0.0, &mut out);
         }
         let end = self.point_at(b);
         if out.last().is_none_or(|q| q.dist(end) > 1e-12) || out.len() == 1 {

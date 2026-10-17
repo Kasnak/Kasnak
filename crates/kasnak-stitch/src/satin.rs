@@ -6,20 +6,25 @@
 //! - an open path: centre line offset by ±width/2 (mitred, folds clamped);
 //! - a closed path ("auto columns"): a ring with one hole → outer/hole rails; a stroke-like
 //!   shape → rails split at the ends of its skeleton, rungs perpendicular to the skeleton;
-//!   anything else → "scan satin": monotone cells of stitches perpendicular to the principal
-//!   axis (never fails for a valid shape).
+//!   else "scan satin": monotone cells of stitches across the principal axis. Candidates
+//!   that would stitch along the shape (branched letters) are rejected; such pieces are
+//!   filled with tatami instead.
 //!
-//! [`satin_stitches`] then samples the column every `spacing` mm **along its centre line**,
-//! alternates sides, applies pull compensation, short stitches on tight curves and split
-//! satin above the split width.
+//! [`satin_stitches`] then samples the column every `SatinOpts::spacing` (the advance per
+//! stitch: half the `SatinParams::spacing`, PLAN D-33) **along its centre line**, alternates
+//! sides, applies pull compensation, short stitches on tight curves and split satin above
+//! the split width. A fixed `angle_deg` re-samples columns with [`fixed_angle_column`] and
+//! sews closed shapes as fixed-angle scan satin.
 
 use crate::common::{CORNER_DEG, Env, Link, MAX_POINTS, Plan, gap_link, num};
 use crate::shape::{Geo, Line, polygons_of};
 use crate::underlay;
-use kasnak_core::{Point, SatinParams, Underlay, UnderlayLayer};
+use kasnak_core::{Point, SatinParams, Underlay, UnderlayKind, UnderlayLayer};
 use kasnak_geom::polyline::{self, ArcPolyline, project, ring_start_near, sanitize, signed_area};
 use kasnak_geom::skeleton::{SkeletonOptions, skeleton};
-use kasnak_geom::{Frame, Polygon, SegmentIndex, offset_polyline, offset_ring, principal_axis, scan_rows};
+use kasnak_geom::{
+    Frame, PointGrid, Polygon, SegmentIndex, offset_polyline, offset_ring, principal_axis, scan_rows,
+};
 
 /// Sampling step of the dense pair list (mm).
 const PAIR_STEP: f64 = 0.25;
@@ -224,35 +229,12 @@ fn unfold(rail: &mut [Point], centre: &[Point]) {
     }
 }
 
-/// Where a closed loop should start (its seam): unchanged unless vertex 0 is a sharp corner,
-/// in which case the loop starts in the middle of its longest segment (a corner fan at the
-/// seam would put extra penetrations into one hole).
-fn seam_start(ring: &[Point]) -> Vec<Point> {
-    let n = ring.len();
-    let th = polyline::turn_angle(ring[n - 1], ring[0], ring[1]);
-    if th < CORNER_DEG.to_radians() {
-        return ring.to_vec();
-    }
-    let longest =
-        (0..n).max_by(|&i, &j| ring[i].dist(ring[(i + 1) % n]).total_cmp(&ring[j].dist(ring[(j + 1) % n])));
-    match longest {
-        Some(i) => {
-            let mid = ring[i].lerp(ring[(i + 1) % n], 0.5);
-            ring_start_near(ring, mid)
-        }
-        None => ring.to_vec(),
-    }
-}
-
 /// Column along a centre line with the given width.
 pub(crate) fn from_centre_line(centre: &[Point], width: f64, closed: bool) -> Option<Column> {
-    let mut c = sanitize(centre, closed, 1e-6);
+    let c = sanitize(centre, closed, 1e-6);
     let closed = closed && c.len() >= 3;
     if c.len() < 2 {
         return None;
-    }
-    if closed {
-        c = seam_start(&c);
     }
     let half = width.max(0.0) / 2.0;
     // Mitred pairs at the vertices.
@@ -322,6 +304,483 @@ pub(crate) fn from_centre_line(centre: &[Point], width: f64, closed: bool) -> Op
     Some(Column { a, b, closed })
 }
 
+/// In fixed-angle mode a stitch keeps at least this angle to the column's centre line
+/// (degrees), i.e. it is never more than 70° off perpendicular.
+pub(crate) const FIXED_MIN_ANGLE_DEG: f64 = 20.0;
+/// Where the column crosses the stitch angle, the clamped lean flips sides only once the
+/// column is this much (degrees) past it (hysteresis against wiggles).
+const FIXED_FLIP_DEG: f64 = 3.0;
+/// Perpendicular step of the extra lines that cover the corner of an open column end.
+const FIXED_END_STEP: f64 = PAIR_STEP / 2.0;
+
+/// A stitch line of a fixed-angle column: ends on rail A and B and their rail parameters.
+type FixedLine = (Point, Point, f64, f64);
+
+/// Per centre point: smoothed column tangent and fixed-angle stitch direction (zero where
+/// the tangent is undefined). The direction is `angle` itself unless that is within 20° of
+/// the column; there it is clamped to 20° on the side it leans to (flipping where the
+/// column crosses `angle`).
+fn fixed_directions(col: &Column, centre: &[Point], angle: f64) -> Vec<(Point, Point)> {
+    let n = centre.len();
+    let cp = ArcPolyline::new(centre, col.closed);
+    let cum = cp.cumulative();
+    // Light smoothing only: a wide window tilts the tangent on tight curves (the chord of an
+    // S-bend through its inflection is not parallel to it).
+    let h = 1.5 * PAIR_STEP;
+    let u = Point::new(angle.cos(), angle.sin());
+    let lim = FIXED_MIN_ANGLE_DEG.to_radians();
+    let hyst = FIXED_FLIP_DEG.to_radians();
+    let (pi, half_pi) = (std::f64::consts::PI, std::f64::consts::FRAC_PI_2);
+    let tangents: Vec<Point> = (0..n).map(|i| cp.smooth_tangent_at(cum[i], h)).collect();
+    // Angle of the stitch line relative to the column direction, in (-90°, 90°].
+    let psi_of = |t: Point| -> f64 {
+        let mut psi = u.dot(t.perp()).atan2(u.dot(t));
+        if psi > half_pi {
+            psi -= pi;
+        } else if psi <= -half_pi {
+            psi += pi;
+        }
+        psi
+    };
+    let next_lean = |lean: f64, psi: f64| -> f64 {
+        if psi.abs() >= lim {
+            psi.signum()
+        } else if psi.signum() != lean && psi.abs() > hyst {
+            -lean
+        } else {
+            lean
+        }
+    };
+    let valid = || tangents.iter().filter(|t| **t != Point::ZERO);
+    let mut lean = valid().next().map_or(1.0, |t| psi_of(*t).signum());
+    if col.closed {
+        // The lean at the start of a loop is the one its end arrives with.
+        for t in valid() {
+            lean = next_lean(lean, psi_of(*t));
+        }
+    }
+    tangents
+        .iter()
+        .map(|&t| {
+            if t == Point::ZERO {
+                return (t, Point::ZERO);
+            }
+            let psi = psi_of(t);
+            lean = next_lean(lean, psi);
+            let rel = if psi.abs() >= lim { psi } else { lean * lim };
+            (t, t * rel.cos() + t.perp() * rel.sin())
+        })
+        .collect()
+}
+
+/// Re-sample a column for a fixed stitch angle. Through the centre points stitch lines are
+/// cast and clipped by the column outline (rails, plus the end caps of open columns): along
+/// `angle`, or 20° to the column where it runs within 20° of `angle` (see
+/// [`fixed_directions`]). Open columns get extra lines through their end caps so the
+/// corners behind the first / beyond the last line are covered.
+///
+/// A line is dropped when it does not reach from one rail to the other (e.g. across the
+/// outer corner of a bend), is much longer than the local width allows, or would take an
+/// end backwards along the outline — so lines never cross. The gaps are filled with pairs
+/// interpolated along the outline or, where those would leave the column, fan around one
+/// point or break the skew limit, with the column's own pairs (the gap is widened until
+/// that fits, within a work budget). Results are memoised for the swapped column.
+pub(crate) fn fixed_angle_column(col: &Column, angle: f64) -> Column {
+    // The same column is re-sampled for both sides (`swapped`) while sequencing: remember
+    // the last few results.
+    thread_local! {
+        static MEMO: std::cell::RefCell<Vec<(f64, Column, Column)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let hit = MEMO.with(|m| {
+        m.borrow().iter().find_map(|(a, input, out)| {
+            if a.to_bits() != angle.to_bits() || input.closed != col.closed {
+                None
+            } else if input.a == col.a && input.b == col.b {
+                Some(out.clone())
+            } else if input.a == col.b && input.b == col.a {
+                Some(out.swapped())
+            } else {
+                None
+            }
+        })
+    });
+    if let Some(out) = hit {
+        return out;
+    }
+    let out = resample_fixed(col, angle);
+    // Only moderate columns are kept (memory stays a few MB).
+    if col.len() > 20_000 {
+        return out;
+    }
+    MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() >= 4 {
+            m.remove(0);
+        }
+        m.push((angle, col.clone(), out.clone()));
+    });
+    out
+}
+
+/// [`fixed_angle_column`] without the memo.
+fn resample_fixed(col: &Column, angle: f64) -> Column {
+    let n = col.len();
+    if n < 2 || !angle.is_finite() || !col.a.iter().chain(&col.b).all(|p| p.is_finite()) {
+        return col.clone();
+    }
+    let closed = col.closed;
+    let (ra, rb) = (&col.a[..n], &col.b[..n]);
+    let centre = col.centre();
+    let td = fixed_directions(col, &centre, angle);
+    // Outline segments tagged (side, arc length at the segment start): 0 = rail A,
+    // 1 = rail B, 2 = start cap, 3 = end cap.
+    let mut segs: Vec<(Point, Point)> = Vec::with_capacity(2 * n + 2);
+    let mut info: Vec<(u8, f64)> = Vec::with_capacity(2 * n + 2);
+    let mut rail_len = [0.0f64; 2];
+    for (k, side) in [ra, rb].into_iter().enumerate() {
+        let mut s = 0.0;
+        for j in 0..if closed { n } else { n - 1 } {
+            let (p, q) = (side[j], side[(j + 1) % n]);
+            segs.push((p, q));
+            info.push((k as u8, s));
+            s += p.dist(q);
+        }
+        rail_len[k] = s;
+    }
+    if !closed {
+        segs.push((ra[0], rb[0]));
+        info.push((2, 0.0));
+        segs.push((ra[n - 1], rb[n - 1]));
+        info.push((3, 0.0));
+    }
+    // Each side's path along the outline: its rail, extended over both caps of an open
+    // column (parameter 0 = the rail's first point).
+    let paths: [ArcPolyline; 2] = if closed {
+        [ArcPolyline::new(ra, true), ArcPolyline::new(rb, true)]
+    } else {
+        let ext = |r: &[Point], o: &[Point]| -> Vec<Point> {
+            std::iter::once(o[0]).chain(r.iter().copied()).chain(std::iter::once(o[n - 1])).collect()
+        };
+        [ArcPolyline::new(&ext(ra, rb), false), ArcPolyline::new(&ext(rb, ra), false)]
+    };
+    let cap0 = ra[0].dist(rb[0]);
+    let origin = if closed { 0.0 } else { cap0 };
+    let point_on = |side: usize, s: f64| -> Point {
+        let len = rail_len[side];
+        let s = if closed && len > 0.0 { s.rem_euclid(len) } else { s + origin };
+        paths[side].point_at(s)
+    };
+    let idx = SegmentIndex::new(segs);
+    let lim_sin = FIXED_MIN_ANGLE_DEG.to_radians().sin();
+    // Outline parameter of a hit expected on side `want`.
+    let param = |h: &(f64, Point, usize), want: usize| -> Option<f64> {
+        let (side, s0) = *info.get(h.2)?;
+        let rail = if want == 0 { ra } else { rb };
+        match side {
+            2 => Some(-h.1.dist(rail[0])),
+            3 => Some(rail_len[want] + h.1.dist(rail[n - 1])),
+            s if usize::from(s) == want => Some(s0 + idx.segment(h.2).0.dist(h.1)),
+            _ => None,
+        }
+    };
+    // The stitch line through `c` along `d` (pointing to rail A). A line much longer than it
+    // would be in a straight column of width `w` (it runs on into a bend) is rejected.
+    let cast = |c: Point, d: Point, t: Point, w: f64| -> Option<FixedLine> {
+        let reach = 0.75 * w / t.cross(d).abs().max(lim_sin) + 0.5;
+        let ha = idx.ray_hit(c, d, 1e-9, reach)?;
+        let hb = idx.ray_hit(c, -d, 1e-9, reach)?;
+        let (sa, sb) = (param(&ha, 0)?, param(&hb, 1)?);
+        let (ka, kb) = (info[ha.2].0, info[hb.2].0);
+        if ka >= 2 && ka == kb {
+            return None;
+        }
+        Some((ha.1, hb.1, sa, sb))
+    };
+    let widths = col.widths();
+    let orient = |d: Point, i: usize| if (ra[i] - rb[i]).dot(d) < 0.0 { -d } else { d };
+    // Extra lines through the cap of pair `i` between its middle and the corner left
+    // uncovered: behind the first line (start) or beyond the last line (end).
+    let cap_sweep = |lines: &mut Vec<FixedLine>, i: usize, start: bool| {
+        let (t, d) = td[i];
+        if t == Point::ZERO || d == Point::ZERO {
+            return;
+        }
+        let d = orient(d, i);
+        let (c, fwd) = (centre[i], d.cross(t));
+        for corner in [ra[i], rb[i]] {
+            let side = d.cross(corner - c);
+            let uncovered = if start { side * fwd < 0.0 } else { side * fwd > 0.0 };
+            if !uncovered || side.abs() < 0.02 {
+                continue;
+            }
+            let k = ((side.abs() / FIXED_END_STEP).ceil() as usize).clamp(1, 400);
+            let inward = if start { t * 1e-3 } else { t * -1e-3 };
+            for j in 0..k {
+                // Start: corner → middle (exclusive); end: middle (exclusive) → corner.
+                let p = if start {
+                    corner.lerp(c, j as f64 / k as f64)
+                } else {
+                    c.lerp(corner, (j + 1) as f64 / k as f64)
+                };
+                if let Some(l) = cast(p + inward, d, t, widths[i]) {
+                    lines.push(l);
+                }
+            }
+        }
+    };
+    let mut lines: Vec<FixedLine> = Vec::with_capacity(n + 64);
+    if !closed {
+        cap_sweep(&mut lines, 0, true);
+    }
+    // A line about every 2 pair steps along the centre (the gaps are interpolated).
+    let mut since = f64::INFINITY;
+    for i in 0..n {
+        if i > 0 {
+            since += centre[i].dist(centre[i - 1]);
+        }
+        let (t, d) = td[i];
+        let end = !closed && (i == 0 || i == n - 1);
+        if d == Point::ZERO || (since < 2.0 * PAIR_STEP - 1e-9 && !end) {
+            continue;
+        }
+        let mut c = centre[i];
+        if end {
+            // Start just inside the column end so the line is clipped by the end cap.
+            let other = if i == 0 { centre[1] } else { centre[n - 2] };
+            let dd = c.dist(other);
+            if dd > 1e-9 {
+                c = c.lerp(other, (1e-3 / dd).min(0.5));
+            }
+        }
+        if let Some(l) = cast(c, orient(d, i), t, widths[i]) {
+            lines.push(l);
+            since = 0.0;
+        }
+    }
+    if !closed {
+        cap_sweep(&mut lines, n - 1, false);
+    }
+    // Keep only lines that advance on both sides (outline parameters unwrapped around
+    // closed rails), so no two lines cross.
+    let unwrap = |s: f64, last: f64, len: f64| -> f64 {
+        if !closed || len <= 0.0 {
+            return s;
+        }
+        let mut delta = s - last.rem_euclid(len);
+        if delta > len / 2.0 {
+            delta -= len;
+        } else if delta < -len / 2.0 {
+            delta += len;
+        }
+        last + delta
+    };
+    const EPS: f64 = 1e-6;
+    let mut kept: Vec<FixedLine> = Vec::with_capacity(lines.len());
+    for (pa, pb, sa, sb) in lines {
+        let Some(&(_, _, la, lb)) = kept.last() else {
+            kept.push((pa, pb, sa, sb));
+            continue;
+        };
+        let (ua, ub) = (unwrap(sa, la, rail_len[0]), unwrap(sb, lb, rail_len[1]));
+        if ua >= la - EPS && ub >= lb - EPS {
+            kept.push((pa, pb, ua, ub));
+        }
+    }
+    if kept.len() < 2 {
+        return col.clone();
+    }
+    if closed {
+        // The loop closes onto its first line: later lines must not pass it.
+        let (a0, b0, sa0, sb0) = kept[0];
+        let (enda, endb) = (sa0 + rail_len[0], sb0 + rail_len[1]);
+        kept.retain(|l| l.2 <= enda + EPS && l.3 <= endb + EPS);
+        kept.push((a0, b0, enda, endb));
+    }
+    // The column's own pairs (outline parameters; closed rails unrolled over four turns).
+    let rail_cum = |side: &[Point]| -> Vec<f64> {
+        let mut c = Vec::with_capacity(n);
+        let mut s = 0.0;
+        for i in 0..n {
+            if i > 0 {
+                s += side[i - 1].dist(side[i]);
+            }
+            c.push(s);
+        }
+        c
+    };
+    let (cum_a, cum_b) = (rail_cum(ra), rail_cum(rb));
+    let turns: &[f64] = if closed { &[-1.0, 0.0, 1.0, 2.0] } else { &[0.0] };
+    let native: Vec<(f64, f64, usize)> = turns
+        .iter()
+        .flat_map(|&k| (0..n).map(move |i| (i, k)))
+        .map(|(i, k)| (cum_a[i] + k * rail_len[0], cum_b[i] + k * rail_len[1], i))
+        .collect();
+    // Fill the gaps between consecutive lines: the column's own pairs that lie between them
+    // on both sides, joined by pairs interpolated along the outline. Where that would send a
+    // line out of the column (fans on tight curves, the lean flipping) or fan around one
+    // point, the gap is widened by dropping lines on both sides until it fits.
+    //
+    // Pairs interpolated along the outline from `l` to `nx` (exclusive). False if they fan
+    // around one side (it barely moves while the other sweeps more than a column width).
+    let w_med = col.median_width();
+    let fan_sweep = w_med.max(1.0);
+    let step = |l: &FixedLine, nx: &FixedLine, out: &mut Vec<FixedLine>| -> bool {
+        let (da, db) = (nx.2 - l.2, nx.3 - l.3);
+        let m = ((da.max(db) / PAIR_STEP).ceil()).clamp(1.0, 4000.0) as usize;
+        for j in 1..m {
+            let t = j as f64 / m as f64;
+            out.push((
+                if da > EPS { point_on(0, l.2 + da * t) } else { l.0 },
+                if db > EPS { point_on(1, l.3 + db * t) } else { l.1 },
+                l.2 + da * t,
+                l.3 + db * t,
+            ));
+        }
+        let (lo, hi) = (da.min(db), da.max(db));
+        hi <= fan_sweep || lo >= 0.25 * hi
+    };
+    // A gap is filled either directly (both ends interpolated along the outline: the lines
+    // rotate evenly) or through the column's own pairs that lie between the two lines on
+    // both sides (needed on tight curves, where direct lines would leave the column).
+    let fill = |l: &FixedLine, nx: &FixedLine, own: bool, out: &mut Vec<FixedLine>| -> bool {
+        if !own || (nx.2 - l.2).max(nx.3 - l.3) <= 2.0 * PAIR_STEP {
+            return step(l, nx, out);
+        }
+        // Both parameter sequences of the own pairs are increasing: the pairs strictly
+        // between the two lines on both sides form one run.
+        let i0 =
+            native.partition_point(|p| p.0 <= l.2 + EPS).max(native.partition_point(|p| p.1 <= l.3 + EPS));
+        let i1 =
+            native.partition_point(|p| p.0 < nx.2 - EPS).min(native.partition_point(|p| p.1 < nx.3 - EPS));
+        let mut prev = *l;
+        let mut ok = true;
+        for &(sa, sb, i) in native.get(i0..i1).unwrap_or(&[]) {
+            let cur = (ra[i], rb[i], sa, sb);
+            ok &= step(&prev, &cur, out);
+            out.push(cur);
+            prev = cur;
+        }
+        ok & step(&prev, nx, out)
+    };
+    // The pair a line belongs to: the centre point nearest to its middle.
+    let centre_grid: PointGrid<usize> = PointGrid::new(centre.iter().copied().zip(0..).collect());
+    let pair_of = |l: &FixedLine| -> usize {
+        centre_grid.nearest_k(l.0.lerp(l.1, 0.5), 1, |_| true).first().map_or(0, |x| x.2)
+    };
+    // Skew of a line: |sin| of its angle to the column direction at pair `i` (1 where
+    // undefined).
+    let min_sin = (FIXED_MIN_ANGLE_DEG - 2.0).to_radians().sin();
+    let skew_at = |l: &FixedLine, i: usize| -> f64 {
+        let (t, d) = (td[i].0, (l.1 - l.0).normalized());
+        if d == Point::ZERO || t == Point::ZERO { 1.0 } else { t.cross(d).abs() }
+    };
+    // A filled-in line stays inside (it crosses no outline, and its middle joins the centre
+    // point of its pair) and is not more skewed than the limit or the lines around it.
+    let valid = |l: &FixedLine| -> bool {
+        let (p, q) = (l.0, l.1);
+        if p.dist(q) < 0.05 {
+            return true;
+        }
+        let i = pair_of(l);
+        !idx.crosses(p, q, 0.02)
+            && !idx.crosses(p.lerp(q, 0.5), centre[i], 1e-6)
+            && (p.dist(q) < 0.5 * w_med || skew_at(l, i) >= min_sin)
+    };
+    // How a gap fits (`Some(own pairs?)`): the lines advance, do not fan around one point,
+    // stay inside and keep the skew limit.
+    let fits = |l: &FixedLine, nx: &FixedLine, buf: &mut Vec<FixedLine>| -> Option<bool> {
+        if nx.2 < l.2 - EPS || nx.3 < l.3 - EPS {
+            return None;
+        }
+        if (nx.2 - l.2).max(nx.3 - l.3) <= 8.0 * PAIR_STEP {
+            return Some(false); // neighbouring lines: what lies between them is inside
+        }
+        [false, true].into_iter().find(|&own| {
+            buf.clear();
+            // Every other line (and the last): neighbours 0.25 mm apart behave alike. Coarse
+            // to fine, so a gap that does not fit is usually rejected after a few checks.
+            fill(l, nx, own, buf)
+                && [(0, 8), (4, 8), (2, 4)]
+                    .iter()
+                    .all(|&(from, by)| (from..buf.len()).step_by(by).all(|k| valid(&buf[k])))
+                && buf.last().is_none_or(valid)
+        })
+    };
+    // Widening stops once the gap spans this much outline on a side. Open columns can fall
+    // back to their own end pairs (the caps) as the first / last line.
+    let span_limit = 8.0 * w_med + 3.0;
+    let cap_start: FixedLine = (ra[0], rb[0], 0.0, 0.0);
+    let cap_end: FixedLine = (ra[n - 1], rb[n - 1], rail_len[0], rail_len[1]);
+    // Chosen lines, each with how the gap before it is filled.
+    let mut chosen: Vec<(FixedLine, bool)> = vec![(kept[0], true)];
+    let mut buf: Vec<FixedLine> = Vec::new();
+    // Work budget for widening (lines checked), so long columns stay near-linear.
+    let mut budget = 6 * kept.len() + 1_000;
+    let mut j = 1;
+    while j < kept.len() {
+        let mut nx = kept[j];
+        let mut own = fits(&chosen[chosen.len() - 1].0, &nx, &mut buf);
+        if own.is_none() && budget > 0 {
+            // Drop lines alternately before and after the gap, in growing steps, until it
+            // fits (closed columns keep their first line, and the last one closes the loop).
+            let (mut lo, mut hi, mut turn) = (chosen.len() - 1, j, 0u32);
+            let (mut cap0, mut cap1) = (false, false);
+            loop {
+                let l = if cap0 { cap_start } else { chosen[lo].0 };
+                let r = if cap1 { cap_end } else { kept[hi] };
+                let can_lo = !cap0 && (lo > 0 || !closed);
+                let can_hi = !cap1 && (hi + 1 < kept.len() || !closed);
+                if budget == 0 || (!can_lo && !can_hi) || (r.2 - l.2).max(r.3 - l.3) > span_limit {
+                    break; // keep the gap as it is
+                }
+                let stride = 1usize << (turn / 2).min(10);
+                if (turn % 2 == 0 && can_lo) || !can_hi {
+                    if lo > 0 {
+                        lo = lo.saturating_sub(stride);
+                    } else {
+                        cap0 = true;
+                    }
+                } else if hi + 1 < kept.len() {
+                    hi = (hi + stride).min(kept.len() - 1);
+                } else {
+                    cap1 = true;
+                }
+                turn += 1;
+                let l = if cap0 { cap_start } else { chosen[lo].0 };
+                let r = if cap1 { cap_end } else { kept[hi] };
+                let fit = fits(&l, &r, &mut buf);
+                budget = budget.saturating_sub(buf.len() + 1);
+                if let Some(o) = fit {
+                    chosen.truncate(lo + 1);
+                    if cap0 {
+                        chosen[0].0 = cap_start;
+                    }
+                    (j, nx, own) = (hi, r, Some(o));
+                    break;
+                }
+            }
+        }
+        chosen.push((nx, own.unwrap_or(true)));
+        j += 1;
+    }
+    let mut out: Vec<FixedLine> = Vec::with_capacity(kept.len() * 2);
+    for w in chosen.windows(2) {
+        let (l, (nx, own)) = (&w[0].0, &w[1]);
+        out.push(*l);
+        let _ = fill(l, nx, *own, &mut out);
+    }
+    if let Some((last, _)) = chosen.last()
+        && !closed
+    {
+        // Closed columns drop the repeated first line.
+        out.push(*last);
+    }
+    if out.len() < 2 {
+        return col.clone();
+    }
+    Column { a: out.iter().map(|x| x.0).collect(), b: out.iter().map(|x| x.1).collect(), closed }
+}
+
 /// Options for [`satin_stitches`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SatinOpts {
@@ -337,6 +796,12 @@ pub(crate) struct SatinOpts {
     pub min_stitch: f64,
     /// Shift of the sample positions in units of the spacing (0..1).
     pub phase: f64,
+    /// Fixed stitch angle (radians): columns are re-sampled so every pair lies on a line at
+    /// this angle (see [`fixed_angle_column`]); short stitches only in fans.
+    pub angle: Option<f64>,
+    /// The pairs are already parallel lines (fixed-angle scan cells): progress is measured
+    /// perpendicular to them; short stitches only in fans.
+    pub parallel: bool,
 }
 
 impl SatinOpts {
@@ -350,6 +815,8 @@ impl SatinOpts {
             split_len: f64::INFINITY,
             min_stitch: env.min_stitch,
             phase: 0.0,
+            angle: None,
+            parallel: false,
         }
     }
 }
@@ -358,7 +825,7 @@ impl SatinOpts {
 /// centre-line advance, but at least `RAIL_PROGRESS ×` the faster rail's advance across
 /// the stitch direction, so the outer side of fans and tight turns stays dense. Rail
 /// motion along the stitch direction (a flat column end opening up) does not count.
-fn centre_cumulative(col: &Column) -> Vec<f64> {
+fn centre_cumulative(col: &Column, fixed: bool) -> Vec<f64> {
     let c = col.centre();
     let n = c.len();
     let mut cum = Vec::with_capacity(n + 1);
@@ -372,7 +839,9 @@ fn centre_cumulative(col: &Column) -> Vec<f64> {
         }
         let across = |d: Point| (d - u * d.dot(u)).length();
         let rail = across(col.a[j] - col.a[i]).max(across(col.b[j] - col.b[i]));
-        dc.max(RAIL_PROGRESS * rail)
+        // Parallel stitch lines: the centre's progress is the distance between the lines.
+        let centre = if fixed { across(c[j] - c[i]) } else { dc };
+        centre.max(RAIL_PROGRESS * rail)
     };
     for i in 1..n {
         acc += step(i - 1, i);
@@ -408,6 +877,15 @@ fn pair_at(col: &Column, cum: &[f64], s: f64) -> (Point, Point) {
 
 /// Needle points of a satin column: A, B, A, B, ... starting at pair 0.
 pub(crate) fn satin_stitches(col: &Column, o: &SatinOpts) -> Vec<Point> {
+    let converted;
+    let col = match o.angle {
+        Some(a) => {
+            converted = fixed_angle_column(col, a);
+            &converted
+        }
+        None => col,
+    };
+    let fixed = o.angle.is_some() || o.parallel;
     let m = col.len();
     if m == 0 {
         return Vec::new();
@@ -415,7 +893,7 @@ pub(crate) fn satin_stitches(col: &Column, o: &SatinOpts) -> Vec<Point> {
     if m == 1 {
         return vec![col.a[0], col.b[0]];
     }
-    let cum = centre_cumulative(col);
+    let cum = centre_cumulative(col, fixed);
     let total = cum[cum.len() - 1];
     let spacing = o.spacing.max(0.05);
     let mut n = ((total / spacing).ceil() as usize).min(MAX_POINTS as usize);
@@ -475,11 +953,13 @@ pub(crate) fn satin_stitches(col: &Column, o: &SatinOpts) -> Vec<Point> {
                 let (s0, s1, t0, t1) = if on_a { (p0.0, p1.0, p0.1, p1.1) } else { (p0.1, p1.1, p0.0, p1.0) };
                 let d_side = s0.dist(s1);
                 let d_other = t0.dist(t1);
-                if d_other > 1e-9 && d_side < SHORT_RATIO * d_other {
+                // Fixed angle: only fans (lines pivoting on one rail) get short stitches.
+                let crowded = if fixed { SEVERE_RATIO } else { SHORT_RATIO };
+                if d_other > 1e-9 && d_side < crowded * d_other {
                     // Pattern over the points of this side: full, short, (severe: 80 %), short.
                     let frac = match (k / 2) % 4 {
                         1 | 3 => SHORT_FRACTION,
-                        2 if d_side < SEVERE_RATIO * d_other => SEVERE_FRACTION,
+                        2 if !fixed && d_side < SEVERE_RATIO * d_other => SEVERE_FRACTION,
                         _ => 1.0,
                     };
                     if frac < 1.0 {
@@ -646,11 +1126,9 @@ fn skeleton_column(poly: &Polygon, spacing: f64) -> Option<Column> {
     from_rails(&rail1, &rail2, &rungs, false)
 }
 
-/// "Scan satin": stitches perpendicular to the principal axis, grouped in monotone cells.
-fn scan_columns(poly: &Polygon, spacing: f64) -> Vec<Column> {
+/// "Scan satin": stitches along `row_angle`, grouped in monotone cells.
+fn scan_columns(poly: &Polygon, spacing: f64, row_angle: f64) -> Vec<Column> {
     let polys = std::slice::from_ref(poly);
-    let axis = principal_axis(polys).map_or(0.0, |a| a.angle);
-    let row_angle = axis + std::f64::consts::FRAC_PI_2;
     let frame = Frame::new(row_angle);
     let local = kasnak_geom::polygon::rotate_polygons(polys, -row_angle);
     let step = (spacing / 2.0).max(0.05);
@@ -666,21 +1144,92 @@ fn scan_columns(poly: &Polygon, spacing: f64) -> Vec<Column> {
         .collect()
 }
 
-/// Columns for one closed polygon (never empty for a polygon with area).
-pub(crate) fn auto_columns(poly: &Polygon, spacing: f64) -> Vec<Column> {
+/// Stitches longer than this multiple of the shape's extent perpendicular to them (at their
+/// midpoint) run *along* a stroke instead of across it.
+const LENGTHWISE_RATIO: f64 = 2.0;
+/// Columns with more than this fraction of lengthwise stitches are rejected.
+const LENGTHWISE_MAX_FRACTION: f64 = 0.03;
+
+/// True if too many stitches of the columns run along the shape (e.g. a scan satin over the
+/// arm of an "E", or ring-column fans in the legs of an "A").
+fn has_lengthwise_stitches(cols: &[Column], idx: &SegmentIndex) -> bool {
+    let total: usize = cols.iter().map(|c| c.len()).sum();
+    if total == 0 {
+        return false;
+    }
+    let step = (total / 400).max(1);
+    let (mut flagged, mut checked) = (0usize, 0usize);
+    let mut k = 0usize;
+    for c in cols {
+        for i in 0..c.len() {
+            k += 1;
+            if !k.is_multiple_of(step) {
+                continue;
+            }
+            let (a, b) = (c.a[i], c.b[i]);
+            let len = a.dist(b);
+            if len < 1.0 {
+                continue;
+            }
+            checked += 1;
+            // Extent of the shape across the stitch, at a few points along it (the smallest
+            // counts: a stitch along an arm may pass a crossing arm at its midpoint).
+            let n = (b - a).normalized().perp();
+            let reach = 4.0 * len;
+            let extent = [0.25, 0.5, 0.75]
+                .iter()
+                .map(|&t| {
+                    let q = a.lerp(b, t);
+                    let up = idx.ray_hit(q, n, 1e-9, reach).map_or(reach, |h| h.0);
+                    let down = idx.ray_hit(q, -n, 1e-9, reach).map_or(reach, |h| h.0);
+                    up + down
+                })
+                .fold(f64::INFINITY, f64::min);
+            if len > LENGTHWISE_RATIO * extent {
+                flagged += 1;
+            }
+        }
+    }
+    checked > 0 && flagged as f64 > LENGTHWISE_MAX_FRACTION * checked as f64
+}
+
+/// Result of the automatic column search for one polygon.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AutoSatin {
+    Columns(Vec<Column>),
+    /// No satin works without lengthwise stitches (branched shapes): fill it instead.
+    Fill,
+}
+
+/// Columns for one closed polygon: ring column, skeleton column (if `allow_skeleton`), scan
+/// satin across the principal axis, scan satin along it — the first that fits without
+/// lengthwise stitches — else [`AutoSatin::Fill`].
+pub(crate) fn auto_columns(poly: &Polygon, spacing: f64, allow_skeleton: bool) -> AutoSatin {
+    let idx = SegmentIndex::from_polygons(std::slice::from_ref(poly));
+    let ok = |cols: &[Column]| !cols.is_empty() && !has_lengthwise_stitches(cols, &idx);
     if poly.holes.len() == 1
         && let Some(c) = ring_column(poly)
         && column_fits(&c, poly)
+        && ok(std::slice::from_ref(&c))
     {
-        return vec![c];
+        return AutoSatin::Columns(vec![c]);
     }
-    if poly.holes.is_empty()
+    if allow_skeleton
+        && poly.holes.is_empty()
         && let Some(c) = skeleton_column(poly, spacing)
         && column_fits(&c, poly)
+        && ok(std::slice::from_ref(&c))
     {
-        return vec![c];
+        return AutoSatin::Columns(vec![c]);
     }
-    scan_columns(poly, spacing)
+    let axis = principal_axis(std::slice::from_ref(poly)).map_or(0.0, |a| a.angle);
+    for row_angle in [axis + std::f64::consts::FRAC_PI_2, axis] {
+        let cols = scan_columns(poly, spacing, row_angle);
+        if ok(&cols) {
+            return AutoSatin::Columns(cols);
+        }
+    }
+    AutoSatin::Fill
 }
 
 // ---------------------------------------------------------------------------------------
@@ -690,68 +1239,112 @@ pub(crate) fn auto_columns(poly: &Polygon, spacing: f64) -> Vec<Column> {
 /// Top-stitch options from the parameters, fabric and machine.
 pub(crate) fn top_opts(p: &SatinParams, env: &Env) -> SatinOpts {
     SatinOpts {
-        spacing: (num(p.spacing, 0.1, 10.0, 0.4) * env.spacing_factor).max(0.1),
+        // D-33: needle points on the same rail are `spacing` apart; consecutive stitches
+        // advance half of it.
+        spacing: (num(p.spacing, 0.1, 10.0, 0.4) * env.spacing_factor / 2.0).max(0.05),
         pull_abs: num(p.pull_comp, -2.0, 5.0, 0.2) + env.pull_add,
         pull_frac: num(p.pull_comp_percent, 0.0, 2.0, 0.0) / 2.0,
         short_stitches: p.short_stitches,
         split_len: num(p.split_width, 1.0, 100.0, 7.0).min(env.max_stitch),
         min_stitch: env.min_stitch,
         phase: 0.0,
+        // Non-finite angles fall back to automatic.
+        angle: p.angle_deg.filter(|a| a.is_finite()).map(|a| a.to_radians()),
+        parallel: false,
     }
 }
 
-/// All columns of a satin object's geometry, plus lines that could not become columns.
+/// The parts of a satin object: columns, closed pieces that need a fill (no satin without
+/// lengthwise stitches), and lines that could not become columns.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SatinParts {
+    pub cols: Vec<Column>,
+    pub fills: Vec<Polygon>,
+    /// Closed pieces sewn as fixed-angle scan satin.
+    pub fixed: Vec<Polygon>,
+    pub leftovers: Vec<Line>,
+}
+
+/// More pieces than this skip the (expensive) skeleton search.
+const SKELETON_MAX_PIECES: usize = 64;
+
+/// Split a satin object's geometry into parts.
 ///
 /// Open lines are always centre lines of `width`. Closed lines are filled with automatic
 /// columns, or — with `centre_line` — sewn as a closed border loop of `width` along the line.
-pub(crate) fn columns_of(geo: &Geo, width: f64, spacing: f64, centre_line: bool) -> (Vec<Column>, Vec<Line>) {
-    let mut cols = Vec::new();
-    let mut leftovers = Vec::new();
+pub(crate) fn columns_of(
+    geo: &Geo,
+    width: f64,
+    spacing: f64,
+    centre_line: bool,
+    fixed_angle: bool,
+) -> kasnak_core::Result<SatinParts> {
+    let mut parts = SatinParts::default();
     match geo {
         Geo::Column { a, b, rungs, closed } => match from_rails(a, b, rungs, *closed) {
-            Some(c) => cols.push(c),
-            None => leftovers.extend(geo.as_lines()),
+            Some(c) => parts.cols.push(c),
+            None => parts.leftovers.extend(geo.as_lines()),
         },
         _ => {
             let lines = geo.as_lines();
             if !centre_line {
-                for poly in polygons_of(&lines) {
-                    cols.extend(auto_columns(&poly, spacing));
+                let polys = polygons_of(&lines)?;
+                let allow_skeleton = polys.len() <= SKELETON_MAX_PIECES;
+                if fixed_angle {
+                    parts.fixed = polys;
+                } else {
+                    for poly in polys {
+                        match auto_columns(&poly, spacing, allow_skeleton) {
+                            AutoSatin::Columns(c) => parts.cols.extend(c),
+                            AutoSatin::Fill => parts.fills.push(poly),
+                        }
+                    }
                 }
             }
             for l in lines.iter().filter(|l| centre_line || !l.closed) {
                 match from_centre_line(&l.points, width, l.closed) {
-                    Some(c) => cols.push(c),
-                    None => leftovers.push(l.clone()),
+                    Some(c) => parts.cols.push(c),
+                    None => parts.leftovers.push(l.clone()),
                 }
             }
         }
     }
-    cols.retain(|c| c.len() > 0);
-    (cols, leftovers)
+    parts.cols.retain(|c| c.len() > 0);
+    Ok(parts)
 }
 
-/// Underlay layers + top satin of one column, starting at its pair 0.
+/// Underlay layers + top satin of one column, starting at its pair 0. `top` is the column
+/// already re-sampled for a fixed angle (same orientation as `col`), if any.
 pub(crate) fn column_sequence(
     col: &Column,
     layers: &[UnderlayLayer],
     o: &SatinOpts,
+    top: Option<&Column>,
     env: &Env,
 ) -> Vec<Point> {
     let mut pts: Vec<Point> = Vec::new();
     let mut c = col.clone();
+    let mut reversed = false;
     let push = |v: Vec<Point>, pts: &mut Vec<Point>| {
         let skip = usize::from(pts.last().is_some_and(|l| v.first().is_some_and(|f| f.dist(*l) < 1e-9)));
         pts.extend_from_slice(&v[skip.min(v.len())..]);
     };
     for layer in layers {
-        let (lp, flips) = underlay::column_layer(&c, layer, env);
+        let (lp, flips) = underlay::column_layer(&c, layer, o.angle, env);
         push(lp, &mut pts);
         if flips && !c.closed {
             c = c.reversed();
+            reversed = !reversed;
         }
     }
-    push(satin_stitches(&c, o), &mut pts);
+    let stitches = match top {
+        Some(t) => {
+            let t = if reversed { t.reversed() } else { t.clone() };
+            satin_stitches(&t, &SatinOpts { angle: None, parallel: true, ..*o })
+        }
+        None => satin_stitches(&c, o),
+    };
+    push(stitches, &mut pts);
     pts
 }
 
@@ -761,7 +1354,8 @@ fn ends_far(layers: &[UnderlayLayer]) -> bool {
     passes % 2 == 1
 }
 
-/// Sew several columns: greedy nearest order, best orientation, underlay first.
+/// Sew several columns: greedy nearest order (spatially indexed, one-step lookahead), best
+/// orientation, underlay first.
 pub(crate) fn sequence_columns(
     cols: &[Column],
     layers_for: &dyn Fn(&Column) -> Vec<UnderlayLayer>,
@@ -783,15 +1377,44 @@ pub(crate) fn sequence_columns(
         }),
         _ => None,
     };
-    let mut used = vec![false; n];
-    let mut cur = entry;
-    for step in 0..n {
-        let last_step = step + 1 == n;
-        let mut best: Option<(f64, usize, bool)> = None; // (cost, column, reversed)
-        for i in 0..n {
-            if used[i] || (Some(i) == reserved && !last_step) {
-                continue;
+    // Representative points: both ends of open columns, centre samples of closed loops.
+    let reps: Vec<Vec<Point>> = cols
+        .iter()
+        .map(|c| {
+            if c.closed {
+                let ctr = c.centre();
+                let step = (ctr.len() / 16).max(1);
+                ctr.iter().step_by(step).copied().collect()
+            } else {
+                vec![c.start_mid(), c.end_mid()]
             }
+        })
+        .collect();
+    let mut grid: PointGrid<usize> =
+        PointGrid::new(reps.iter().enumerate().flat_map(|(i, r)| r.iter().map(move |p| (*p, i))).collect());
+    let mut used = vec![false; n];
+    let mut remaining = n;
+    let mut cur = entry;
+    for _ in 0..n {
+        let last_step = remaining == 1;
+        // Candidate columns: the nearest few (in drawing order when there is no position yet).
+        let cands: Vec<usize> = match cur {
+            None => (0..n).filter(|&i| !used[i] && (Some(i) != reserved || last_step)).take(1).collect(),
+            Some(p) => {
+                let mut v: Vec<usize> = Vec::new();
+                for (_, _, i) in grid.nearest_k(p, 32, |i| !used[i] && (Some(i) != reserved || last_step)) {
+                    if !v.contains(&i) {
+                        v.push(i);
+                    }
+                    if v.len() == 8 {
+                        break;
+                    }
+                }
+                v
+            }
+        };
+        let mut best: Option<(f64, usize, bool)> = None; // (cost, column, reversed)
+        for i in cands {
             let c = &cols[i];
             let far = ends_far(&layers[i]);
             for rev in [false, true] {
@@ -810,12 +1433,11 @@ pub(crate) fn sequence_columns(
                     }
                 } else {
                     // Lookahead: prefer ending near the remaining columns.
-                    let dist_to = |j: usize| cols[j].start_mid().dist(end).min(cols[j].end_mid().dist(end));
-                    let free = (0..n).filter(|&j| j != i && !used[j] && Some(j) != reserved).map(dist_to);
-                    let mut next = free.fold(f64::INFINITY, f64::min);
-                    if !next.is_finite() {
-                        next = reserved.filter(|&r| r != i && !used[r]).map_or(0.0, dist_to);
-                    }
+                    let only_reserved = remaining == 2 && reserved.is_some_and(|r| r != i && !used[r]);
+                    let next = grid
+                        .nearest_k(end, 1, |j| j != i && !used[j] && (Some(j) != reserved || only_reserved))
+                        .first()
+                        .map_or(0.0, |x| x.0);
                     cost += 0.7 * next;
                 }
                 if best.is_none_or(|b| cost < b.0) {
@@ -825,6 +1447,10 @@ pub(crate) fn sequence_columns(
         }
         let Some((_, i, rev)) = best else { break };
         used[i] = true;
+        remaining -= 1;
+        for p in &reps[i] {
+            grid.remove(*p, i);
+        }
         let mut col = if rev { cols[i].reversed() } else { cols[i].clone() };
         if col.closed
             && let Some(p) = cur.or(if last_step { exit } else { None })
@@ -833,8 +1459,10 @@ pub(crate) fn sequence_columns(
         }
         // Start on the side nearest the current position (and end near a pinned exit).
         let seq = {
-            let s1 = column_sequence(&col, &layers[i], o, env);
-            let s2 = column_sequence(&col.swapped(), &layers[i], o, env);
+            // A fixed angle re-samples the column once for both sides.
+            let top = o.angle.map(|a| fixed_angle_column(&col, a));
+            let s1 = column_sequence(&col, &layers[i], o, top.as_ref(), env);
+            let s2 = column_sequence(&col.swapped(), &layers[i], o, top.map(|t| t.swapped()).as_ref(), env);
             let score = |s: &Vec<Point>| -> f64 {
                 let (Some(f), Some(l)) = (s.first(), s.last()) else { return f64::INFINITY };
                 cur.map_or(0.0, |p| p.dist(*f))
@@ -852,6 +1480,127 @@ pub(crate) fn sequence_columns(
     plan
 }
 
+/// Fixed-angle "scan satin" over polygons: stitch lines along `angle`, `o.spacing` apart
+/// (rows at `(k + phase) · spacing`), zig-zagging from boundary to boundary; holes and
+/// concavities split the area into cells routed like a tatami fill (`hidden` = underlay).
+#[allow(clippy::too_many_arguments)]
+fn fixed_scan(
+    polys: &[Polygon],
+    angle: f64,
+    o: &SatinOpts,
+    hidden: bool,
+    phase: f64,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Plan {
+    let frame = Frame::new(angle);
+    let local = kasnak_geom::polygon::rotate_polygons(polys, -angle);
+    let rows = scan_rows(&local, o.spacing.max(0.05), phase);
+    let cells = crate::fill::build_cells(&rows, 0.0, 0.0);
+    if cells.is_empty() {
+        return Plan::new();
+    }
+    let lo = SatinOpts { angle: None, parallel: true, short_stitches: false, ..*o };
+    let variants: Vec<crate::fill::Variants> = cells
+        .iter()
+        .map(|cell| {
+            crate::fill::ORIENTS.map(|(rev, left)| {
+                let mut a: Vec<Point> = cell.spans.iter().map(|s| Point::new(s.x0, s.y)).collect();
+                let mut b: Vec<Point> = cell.spans.iter().map(|s| Point::new(s.x1, s.y)).collect();
+                if rev {
+                    a.reverse();
+                    b.reverse();
+                }
+                if !left {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                satin_stitches(&Column { a, b, closed: false }, &lo)
+            })
+        })
+        .collect();
+    let rs = crate::fill::RouteSpec {
+        spacing: o.spacing.max(0.05),
+        travel_inset: 0.4,
+        travel_len: env.travel_len(),
+        hidden,
+        outside_tol: o.pull_abs.max(0.0) + 0.15,
+    };
+    let entry_l = entry.map(|p| frame.to_local(p));
+    let exit_l = exit.map(|p| frame.to_local(p));
+    crate::fill::route_cells(&local, &cells, &variants, &rs, entry_l, exit_l).map(|p| frame.to_world(p))
+}
+
+/// Fixed-angle satin for closed shapes (`angle_deg` set, `centre_line` off): underlay, then
+/// the fixed scan. Underlay runs go around the inset outline; zig-zag layers are sparse fixed
+/// scans at the same angle.
+fn fixed_area(
+    polys: &[Polygon],
+    angle: f64,
+    o: &SatinOpts,
+    u: &Underlay,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Plan {
+    let top = fixed_scan(polys, angle, o, false, 0.5, entry, exit, env);
+    let top = if top.is_empty() { crate::fill::outline_run(polys, 2.5, entry, exit) } else { top };
+    // Typical stitch length of the area decides the automatic underlay (as a column width).
+    let local = kasnak_geom::polygon::rotate_polygons(polys, -angle);
+    let mut lens: Vec<f64> =
+        scan_rows(&local, 1.0, 0.5).iter().flat_map(|r| r.spans.iter().map(|s| s.1 - s.0)).collect();
+    lens.sort_by(f64::total_cmp);
+    let width = lens.get(lens.len() / 2).copied().unwrap_or(0.0);
+    let layers = underlay::resolve(u, || underlay::auto_column(width, env.strength));
+    let mut plans: Vec<Plan> = Vec::new();
+    let mut next_start = top.start();
+    for (i, layer) in layers.iter().enumerate().rev() {
+        let l = underlay::sanitize(layer, env);
+        let shape = if l.inset.abs() > 1e-9 {
+            kasnak_geom::offset_valid(polys, -l.inset, kasnak_geom::JoinStyle::Bevel)
+        } else {
+            polys.to_vec()
+        };
+        if shape.is_empty() {
+            continue;
+        }
+        let e = if i == 0 { entry } else { None };
+        let zig = SatinOpts::zigzag(l.spacing, env);
+        let p = match l.kind {
+            UnderlayKind::CenterRun | UnderlayKind::EdgeRun => {
+                crate::fill::outline_run(&shape, l.stitch_length, e, next_start)
+            }
+            UnderlayKind::ZigZag | UnderlayKind::Tatami => {
+                fixed_scan(&shape, angle, &zig, true, 0.5, e, next_start, env)
+            }
+            UnderlayKind::DoubleZigZag => {
+                let second = fixed_scan(&shape, angle, &zig, true, 0.0, None, next_start, env);
+                let mut first = fixed_scan(&shape, angle, &zig, true, 0.5, e, second.start(), env);
+                crate::fill::append_hidden(&mut first, second, &shape, env.travel_len());
+                first
+            }
+        };
+        if !p.is_empty() {
+            next_start = p.start();
+            plans.push(p);
+        }
+    }
+    plans.reverse();
+    let mut plan = Plan::new();
+    for p in plans {
+        if plan.is_empty() {
+            plan = p;
+        } else {
+            crate::fill::append_hidden(&mut plan, p, polys, env.travel_len());
+        }
+    }
+    if plan.is_empty() {
+        return top;
+    }
+    crate::fill::append_hidden(&mut plan, top, polys, env.travel_len());
+    plan
+}
+
 /// Satin generator entry point.
 pub(crate) fn generate(
     geo: &Geo,
@@ -860,20 +1609,73 @@ pub(crate) fn generate(
     entry: Option<Point>,
     exit: Option<Point>,
     env: &Env,
-) -> Plan {
+) -> kasnak_core::Result<Plan> {
     let o = top_opts(p, env);
     let width = num(p.width, 0.1, 50.0, 3.0);
-    let (cols, leftovers) = columns_of(geo, width, o.spacing, p.centre_line);
+    let parts = columns_of(geo, width, o.spacing, p.centre_line, o.angle.is_some())?;
     let strength = env.strength;
     let layers_for = |c: &Column| -> Vec<UnderlayLayer> {
         underlay::resolve(u, || underlay::auto_column(c.median_width(), strength))
     };
-    let mut plan = sequence_columns(&cols, &layers_for, &o, entry, exit, env);
-    if !leftovers.is_empty() {
+    let mut plan = sequence_columns(&parts.cols, &layers_for, &o, entry, exit, env);
+    if let Some(angle) = o.angle
+        && !parts.fixed.is_empty()
+    {
+        let area = fixed_area(&parts.fixed, angle, &o, u, plan.end().or(entry), exit, env);
+        let link = match (plan.end(), area.start()) {
+            (Some(a), Some(b)) => crate::common::gap_link(Some(a), b),
+            _ => Link::Jump,
+        };
+        plan.append(area, link);
+    }
+    if !parts.fills.is_empty() {
+        let fill = fill_fallback(&parts.fills, &o, u, plan.end().or(entry), exit, env);
+        let link = match (plan.end(), fill.start()) {
+            (Some(a), Some(b)) => crate::common::gap_link(Some(a), b),
+            _ => Link::Jump,
+        };
+        plan.append(fill, link);
+    }
+    if !parts.leftovers.is_empty() {
         // Single points or degenerate rails: sew them as a run so nothing is lost.
-        let run = crate::run::run_lines(&leftovers, env.stitch_len(2.5, 2.5), 1, plan.end().or(entry), None);
+        let run =
+            crate::run::run_lines(&parts.leftovers, env.stitch_len(2.5, 2.5), 1, plan.end().or(entry), None);
         plan.append(run, Link::Jump);
     }
+    Ok(plan)
+}
+
+/// Tatami fill for closed pieces that cannot be sewn as satin without lengthwise stitches
+/// (branched shapes): satin spacing and pull compensation, 45° rows, fill underlay.
+fn fill_fallback(
+    polys: &[Polygon],
+    o: &SatinOpts,
+    u: &Underlay,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+) -> Plan {
+    let spec = crate::fill::FillSpec {
+        angle: 45f64.to_radians(),
+        spacing: o.spacing,
+        length: env.stitch_len(3.5, 3.5),
+        stagger: 4,
+        pull_comp: o.pull_abs,
+        min_segment: 0.5,
+        travel_inset: 0.4,
+        min_stitch: env.min_stitch,
+        travel_len: env.travel_len(),
+        hidden: false,
+    };
+    let top = crate::fill::tatami(polys, &spec, entry, exit);
+    let top = if top.is_empty() { crate::fill::outline_run(polys, 2.5, entry, exit) } else { top };
+    let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys));
+    let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
+    if ul.is_empty() {
+        return top;
+    }
+    let mut plan = ul;
+    crate::fill::append_hidden(&mut plan, top, polys, env.travel_len());
     plan
 }
 
@@ -897,6 +1699,13 @@ mod tests {
         }
     }
 
+    fn cols_of(a: AutoSatin) -> Vec<Column> {
+        match a {
+            AutoSatin::Columns(c) => c,
+            AutoSatin::Fill => panic!("expected columns"),
+        }
+    }
+
     fn opts() -> SatinOpts {
         SatinOpts {
             spacing: 0.4,
@@ -906,6 +1715,8 @@ mod tests {
             split_len: f64::INFINITY,
             min_stitch: 0.3,
             phase: 0.0,
+            angle: None,
+            parallel: false,
         }
     }
 
@@ -997,7 +1808,7 @@ mod tests {
     #[test]
     fn auto_columns_bar_ring_and_blob() {
         let bar = polygons_from_rings(&[vec![p(0., 0.), p(30., 0.), p(30., 3.), p(0., 3.)]]);
-        let cols = auto_columns(&bar[0], 0.4);
+        let cols = cols_of(auto_columns(&bar[0], 0.4, true));
         assert_eq!(cols.len(), 1);
         // Stitches across the bar: widths ≈ 3.
         let w = cols[0].median_width();
@@ -1011,7 +1822,7 @@ mod tests {
             inner.push(p(17.0 * a.cos(), 17.0 * a.sin()));
         }
         let ring = polygons_from_rings(&[outer, inner]);
-        let cols = auto_columns(&ring[0], 0.4);
+        let cols = cols_of(auto_columns(&ring[0], 0.4, true));
         assert_eq!(cols.len(), 1);
         assert!(cols[0].closed);
 
@@ -1021,7 +1832,7 @@ mod tests {
             circle.push(p(8.0 * a.cos(), 8.0 * a.sin()));
         }
         let blob = polygons_from_rings(&[circle]);
-        let cols = auto_columns(&blob[0], 0.4);
+        let cols = cols_of(auto_columns(&blob[0], 0.4, true));
         assert!(!cols.is_empty());
         let area: f64 = cols.iter().map(|c| c.quad_area()).sum();
         assert!((area / blob[0].area() - 1.0).abs() < 0.1, "{area}");
@@ -1040,7 +1851,7 @@ mod tests {
             ring.push(p(12.0 * a.cos(), 12.0 * a.sin()));
         }
         let polys = polygons_from_rings(&[ring]);
-        let cols = auto_columns(&polys[0], 0.4);
+        let cols = cols_of(auto_columns(&polys[0], 0.4, true));
         assert_eq!(cols.len(), 1, "expected a single skeleton column");
         let w = cols[0].median_width();
         assert!((w - 3.0).abs() < 0.4, "{w}");

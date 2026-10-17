@@ -222,14 +222,13 @@ impl Plan {
 }
 
 /// Decides whether two points can be connected by a straight stitch inside a shape.
-pub(crate) struct Linker<'a> {
-    polys: &'a [Polygon],
+pub(crate) struct Linker {
     index: SegmentIndex,
 }
 
-impl<'a> Linker<'a> {
-    pub fn new(polys: &'a [Polygon]) -> Self {
-        Linker { polys, index: SegmentIndex::from_polygons(polys) }
+impl Linker {
+    pub fn new(polys: &[Polygon]) -> Self {
+        Linker { index: SegmentIndex::from_polygons(polys) }
     }
 
     /// True if the straight segment a–b stays inside the shape.
@@ -237,7 +236,7 @@ impl<'a> Linker<'a> {
         if a.dist(b) < 1e-9 {
             return true;
         }
-        !self.index.crosses(a, b, 1e-6) && kasnak_geom::polygon::contains(self.polys, a.lerp(b, 0.5))
+        !self.index.crosses(a, b, 1e-6) && self.index.point_inside(a.lerp(b, 0.5))
     }
 
     /// Link for a connection: direct stitch when short or inside (up to `max_inside`), else jump.
@@ -255,25 +254,35 @@ pub(crate) fn gap_link(a: Option<Point>, b: Point) -> Link {
     }
 }
 
-/// Greedy ordering helper: picks, from `count` items not yet used, the one with the lowest
-/// cost (computed by `cost(index)`); returns the visiting order.
-pub(crate) fn greedy_order(count: usize, mut cost: impl FnMut(usize, &[usize]) -> f64) -> Vec<usize> {
-    let mut used = vec![false; count];
-    let mut order = Vec::with_capacity(count);
-    for _ in 0..count {
-        let mut best: Option<(usize, f64)> = None;
-        for (i, &u) in used.iter().enumerate() {
-            if u {
-                continue;
-            }
-            let c = cost(i, &order);
-            if best.is_none_or(|(_, bc)| c < bc) {
-                best = Some((i, c));
-            }
+/// Nearest-neighbour order of closed rings (loops start and end at the same point, so the
+/// next ring is the one nearest to the previous ring's start). Spatially indexed: near-linear.
+pub(crate) fn order_rings(rings: &[&[Point]], start: Option<Point>) -> Vec<usize> {
+    let samples: Vec<Vec<Point>> = rings
+        .iter()
+        .map(|r| {
+            let step = (r.len() / 8).max(1);
+            r.iter().step_by(step).copied().collect()
+        })
+        .collect();
+    let mut grid: kasnak_geom::PointGrid<usize> = kasnak_geom::PointGrid::new(
+        samples.iter().enumerate().flat_map(|(i, v)| v.iter().map(move |p| (*p, i))).collect(),
+    );
+    let mut used = vec![false; rings.len()];
+    let mut order = Vec::with_capacity(rings.len());
+    let mut cur = start;
+    for _ in 0..rings.len() {
+        let next = match cur {
+            Some(p) => grid.nearest_k(p, 1, |i| !used[i]).first().map(|x| x.2),
+            None => None,
         }
-        let Some((i, _)) = best else { break };
+        .or_else(|| (0..rings.len()).find(|&i| !used[i]));
+        let Some(i) = next else { break };
         used[i] = true;
+        for q in &samples[i] {
+            grid.remove(*q, i);
+        }
         order.push(i);
+        cur = rings[i].first().copied().or(cur);
     }
     order
 }
@@ -302,12 +311,5 @@ mod tests {
         assert_eq!(r.end(), Some(p(0., 0.)));
         let kinds: Vec<CmdKind> = r.to_cmds(2.0).iter().map(|c| c.kind).collect();
         assert_eq!(kinds, vec![Stitch, Stop, Stitch, Stitch, Trim, Jump, Stitch, Stitch]);
-    }
-
-    #[test]
-    fn greedy() {
-        let xs = [5.0, 1.0, 3.0];
-        let order = greedy_order(3, |i, _| xs[i]);
-        assert_eq!(order, vec![1, 2, 0]);
     }
 }
