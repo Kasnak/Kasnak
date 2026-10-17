@@ -28,3 +28,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Clean room (PLAN.md D-12, §15.4): reverse-engineering material about proprietary software never enters the repo
+docs/wilcom/
