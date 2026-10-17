@@ -34,7 +34,7 @@ export const defaultSatin = (): SatinParams => ({
 export const defaultFill = (): FillParams => ({
   angle_deg: 45,
   spacing: 0.4,
-  stitch_length: 3.5,
+  stitch_length: 4,
   stagger: 4,
   pull_comp: 0.2,
   min_segment: 0.5,

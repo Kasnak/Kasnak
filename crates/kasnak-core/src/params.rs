@@ -68,7 +68,8 @@ impl Default for RunParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SatinParams {
-    /// Distance between neighbouring stitches along the column (mm).
+    /// Satin density (mm), measured the industry way (PLAN.md D-33): distance between needle
+    /// points on the **same** rail, so consecutive stitches are `spacing / 2` apart.
     pub spacing: f64,
     /// Pull compensation added on each side (mm).
     pub pull_comp: f64,
@@ -115,7 +116,8 @@ impl Default for SatinParams {
 pub struct FillParams {
     /// Row direction in degrees (0 = horizontal rows, positive = clockwise on screen).
     pub angle_deg: f64,
-    /// Distance between rows (mm).
+    /// Fill density (mm), measured the industry way (PLAN.md D-33): distance between rows sewn
+    /// in the **same** direction, so adjacent rows are `spacing / 2` apart.
     pub spacing: f64,
     /// Stitch length along a row (mm).
     pub stitch_length: f64,
@@ -134,7 +136,7 @@ impl Default for FillParams {
         FillParams {
             angle_deg: 45.0,
             spacing: 0.4,
-            stitch_length: 3.5,
+            stitch_length: 4.0,
             stagger: 4,
             pull_comp: 0.2,
             min_segment: 0.5,

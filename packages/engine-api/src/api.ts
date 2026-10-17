@@ -268,4 +268,19 @@ export interface EngineApi {
    * suggested color count, main colors. Undefined when the adapter does not provide it.
    */
   analyzeImage?(image: Uint8Array): Promise<ImageInfo>;
+  /**
+   * Optional (D-34): read an EMB file's preview and metadata. The design data inside EMB is
+   * encrypted by its vendor and is never read; the UI explains how to export stitches instead.
+   */
+  readEmb?(bytes: Uint8Array): Promise<EmbInfo>;
+}
+
+/** Preview and metadata of an EMB file (D-34). */
+export interface EmbInfo {
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  comments: string | null;
+  /** JPEG bytes of the embedded design preview, if present. */
+  previewJpeg: Uint8Array | null;
 }
