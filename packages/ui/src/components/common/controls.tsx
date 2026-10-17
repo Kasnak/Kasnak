@@ -316,10 +316,10 @@ export function NumberField(p: NumberFieldProps) {
   );
 }
 
-export function FieldRow({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
+export function FieldRow({ label, children, htmlFor, stacked }: { label: string; children: ReactNode; htmlFor?: string; stacked?: boolean }) {
   return (
     <div className="k-field">
-      <div className="k-field-row">
+      <div className={stacked ? 'k-field-row stacked' : 'k-field-row'}>
         <label className="k-field-label" htmlFor={htmlFor}>
           {label}
         </label>

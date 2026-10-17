@@ -122,7 +122,7 @@ describe('tool parity (T1)', () => {
     await act(async () => {
       fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
     });
-    const dialog = await screen.findByRole('dialog', { name: 'rose.emb can’t be opened' });
+    const dialog = await screen.findByRole('dialog', { name: 'rose.emb: preview only' });
     expect(within(dialog).getByText('Rose badge')).toBeTruthy();
     expect(within(dialog).getByText('Mock Studio')).toBeTruthy();
     expect(within(dialog).getByText(/encrypted by its vendor/)).toBeTruthy();
@@ -139,14 +139,15 @@ describe('tool parity (T1)', () => {
 
   it('EMB (web, no readEmb): explanation only, Close', async () => {
     const { engine } = await renderApp({ platform: 'web' });
+    const opensBefore = engine.mock.calls.filter((x) => x === 'openFile').length; // the new document's own setup
     engine.mock.nextOpenFile = { name: 'logo.EMB', bytes: new Uint8Array([1]) };
     await act(async () => {
       fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
     });
-    const dialog = await screen.findByRole('dialog', { name: 'logo.EMB can’t be opened' });
+    const dialog = await screen.findByRole('dialog', { name: 'logo.EMB: preview only' });
     expect(within(dialog).getByText(/encrypted by its vendor/)).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Digitize this preview' })).toBeNull();
-    expect(engine.mock.calls).not.toContain('openFile');
+    expect(engine.mock.calls.filter((x) => x === 'openFile')).toHaveLength(opensBefore);
     // the footer button (the header × is also called Close)
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

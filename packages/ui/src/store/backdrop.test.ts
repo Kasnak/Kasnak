@@ -29,7 +29,8 @@ async function setup(opts: MockEngineOptions = {}) {
   const c = new Controller(engine, store, createI18n('en'));
   await c.init();
   await c.settled();
-  store.setState({ viewport: { width: 800, height: 600 }, view: { centerX: 0, centerY: 0, zoom: 4 } });
+  store.setState({ viewport: { width: 800, height: 600 } });
+  c.setView({ centerX: 0, centerY: 0, zoom: 4 });
   const ctx: ToolContext = {
     controller: c,
     store,

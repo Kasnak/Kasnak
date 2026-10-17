@@ -50,8 +50,8 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
   const c = useController();
   const language = useApp((s) => s.language);
   const machines = useApp((s) => s.machines);
-  // The saved default machine wins over the current design's machine.
-  const initial = useApp((s) => s.defaultMachine ?? s.design?.settings.machine ?? null);
+  // Only a machine the user chose before is preselected (UX F13).
+  const initial = useApp((s) => s.defaultMachine ?? null);
   const [step, setStep] = useState<1 | 2>(startAt === 'templates' ? 2 : 1);
   // Opened straight at the templates: the machine step was never shown, so don't save one.
   const [askedMachine, setAskedMachine] = useState(startAt !== 'templates');
@@ -60,12 +60,16 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
   const templates = useMemo(() => buildTemplates(t), [t, language]);
   const empty = useApp((s) => (s.design?.objects.length ?? 0) === 0);
 
-  const machineId = !askedMachine ? null : unknown ? (machines[0]?.id ?? null) : machine;
-  const finish = (tpl: { objects: KObject[]; palette: Thread[] } | null) => void c.finishWelcome(machineId, tpl?.objects ?? null, tpl?.palette ?? null);
+  // "I don't know" → the most common home format, PES (UX F13).
+  const commonMachine = machines.find((m) => m.formats[0] === 'pes') ?? machines.find((m) => m.formats.includes('pes')) ?? machines[0];
+  const machineId = !askedMachine ? null : unknown ? (commonMachine?.id ?? null) : machine;
+  const finish = (tpl: { id: string; objects: KObject[]; palette: Thread[] } | null) =>
+    void c.finishWelcome(machineId, tpl?.objects ?? null, tpl?.palette ?? null, tpl ? t(`templates.${tpl.id}`) : undefined);
 
   return (
     <Modal
       open
+      outsideClose={false}
       onClose={() => finish(null)}
       title={step === 1 ? t('welcome.title') : t('welcome.startTitle')}
       description={step === 1 ? t('welcome.subtitle') : t('welcome.startSubtitle')}
@@ -73,9 +77,14 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
       className="k-welcome"
       footer={
         step === 1 ? (
-          <button type="button" className="k-btn primary" onClick={() => setStep(2)}>
-            {t('common.next')} <ArrowRight size={15} aria-hidden />
-          </button>
+          <>
+            <button type="button" className="k-btn ghost" onClick={() => void c.finishWelcome(null, null, null)}>
+              {t('welcome.skip')}
+            </button>
+            <button type="button" className="k-btn primary" disabled={!machine && !unknown} onClick={() => setStep(2)}>
+              {t('common.next')} <ArrowRight size={15} aria-hidden />
+            </button>
+          </>
         ) : (
           <button
             type="button"

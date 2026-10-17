@@ -47,7 +47,10 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
       .then((i) => {
         if (!alive) return;
         setInfo(i);
-        if (i.suggested_colors > 0) setColors(Math.max(1, Math.min(32, Math.round(i.suggested_colors))));
+        if (i.suggested_colors > 0) {
+          setColors(Math.max(1, Math.min(32, Math.round(i.suggested_colors))));
+          setAutoColors(false);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -75,11 +78,18 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // Machine and fabric are chosen here and applied only on "Make embroidery" (UX F31).
+  const [machineChoice, setMachineChoice] = useState<string | null>(null);
+  const [fabricChoice, setFabricChoice] = useState<string | null>(null);
+  const [autoColors, setAutoColors] = useState(true);
+
   const run = async () => {
     if (!image) return;
+    if (machineChoice && settings && machineChoice !== settings.machine) await c.setMachine(machineChoice);
+    if (fabricChoice && settings && fabricChoice !== settings.fabric) await c.setSettings({ fabric: fabricChoice }, cmdLabel('cmd.fabric'));
     const ok = await c.autoDigitize(
       image.bytes,
-      { width_mm: width, max_colors: colors, detail, remove_background: removeBg, outlines, min_region_mm2: minRegion },
+      { width_mm: width, max_colors: autoColors ? 0 : Math.max(1, colors), detail, remove_background: removeBg, outlines, min_region_mm2: minRegion },
       image.name,
     );
     if (ok) onClose();
@@ -153,17 +163,20 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
             slider
             onCommit={setWidth}
           />
-          <NumberField
-            label={t('digitize.colors')}
-            hint={colors === 0 ? t('digitize.colorsAuto') : t('digitize.colorsHint')}
-            value={colors}
-            min={0}
-            max={32}
-            step={1}
-            decimals={0}
-            slider
-            onCommit={(v) => setColors(Math.round(v))}
-          />
+          {/* UX F31: an explicit "Automatic" switch instead of "0 = automatic" */}
+          <SwitchRow label={t('digitize.colorsAutoSwitch')} hint={autoColors ? t('digitize.colorsAuto') : undefined} checked={autoColors} onChange={setAutoColors} />
+          {!autoColors && (
+            <NumberField
+              label={t('digitize.colors')}
+              value={Math.max(1, colors)}
+              min={1}
+              max={32}
+              step={1}
+              decimals={0}
+              slider
+              onCommit={(v) => setColors(Math.max(1, Math.round(v)))}
+            />
+          )}
           <NumberField
             label={t('digitize.detail')}
             hint={t('digitize.detailHint')}
@@ -189,17 +202,17 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
               <FieldRow label={t('machine.machine')}>
                 <Select
                   ariaLabel={t('machine.machine')}
-                  value={settings.machine}
+                  value={machineChoice ?? settings.machine}
                   options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
-                  onChange={(v) => void c.setSettings({ machine: v, hoop: null }, cmdLabel('cmd.machine'))}
+                  onChange={setMachineChoice}
                 />
               </FieldRow>
               <FieldRow label={t('fabric.fabric')}>
                 <Select
                   ariaLabel={t('fabric.fabric')}
-                  value={settings.fabric}
+                  value={fabricChoice ?? settings.fabric}
                   options={fabrics.map((f) => ({ value: f.id, label: fabricLabel(t, f).name }))}
-                  onChange={(v) => void c.setSettings({ fabric: v }, cmdLabel('cmd.fabric'))}
+                  onChange={setFabricChoice}
                 />
               </FieldRow>
             </>

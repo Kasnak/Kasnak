@@ -8,7 +8,7 @@ import { useApp, useAppShallow } from '../app/context';
 import { pathToSvg, polylinesToSvg } from '../lib/bezier';
 import { formatNum } from '../lib/format';
 import { worldToScreen } from '../lib/view';
-import { decodeBuffer, positionAt } from '../lib/stitchBuffer';
+import { decodeBuffer, outOfFieldPath, positionAt } from '../lib/stitchBuffer';
 import { currentHoop } from '../store/store';
 import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
 import { manualSegments } from '../tools/digitizeTools';
@@ -42,6 +42,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const handleMode = useApp((s) => s.handleMode);
   const pinObj = useApp((s) => (s.tool === 'select' ? pinnedObject(s) : null));
   const dragPin = useApp((s) => s.dragPin);
+  const angleHover = useApp((s) => s.angleHover);
   const bdState = useAppShallow((s) => ({ design: s.design, backdropDrag: s.backdropDrag, tool: s.tool, view: s.view }));
 
   const { zoom } = view;
@@ -52,6 +53,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
 
   const hw = hoop ? hoop.width / 2 : 0;
   const hh = hoop ? hoop.height / 2 : 0;
+  // The hoop frame sits a little outside the sewing field (the rectangle validation uses).
+  const fm = hoop ? hoopFrameMargin(hoop) : 0;
   const r = hoop ? Math.min(hw, hh) * 0.08 : 0;
 
   const showHandles = tool === 'select' && box && selection.length > 0 && lockedSel.length < selection.length && !simulatorOpen;
@@ -76,15 +79,17 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
         {hoop && (
           <>
             <rect
-              className="k-hoop-outline"
-              x={-hw}
-              y={-hh}
-              width={hoop.width}
-              height={hoop.height}
-              rx={r}
-              ry={r}
+              className="k-hoop-frame"
+              x={-hw - fm}
+              y={-hh - fm}
+              width={hoop.width + 2 * fm}
+              height={hoop.height + 2 * fm}
+              rx={r + fm}
+              ry={r + fm}
               vectorEffect="non-scaling-stroke"
             />
+            <rect className="k-hoop-outline" x={-hw} y={-hh} width={hoop.width} height={hoop.height} vectorEffect="non-scaling-stroke" />
+            <OutOfHoop hw={hw} hh={hh} />
             <path className="k-hoop-center" d={`M${-3} 0H3M0 ${-3}V3`} vectorEffect="non-scaling-stroke" />
           </>
         )}
@@ -211,9 +216,11 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
                 <line className="k-angle-line" x1={c.x - (ah.knob.x - c.x)} y1={c.y - (ah.knob.y - c.y)} x2={ah.knob.x} y2={ah.knob.y} />
                 <circle className="k-angle-center" cx={c.x} cy={c.y} r={3} />
                 <circle className="k-angle-knob" cx={ah.knob.x} cy={ah.knob.y} r={6} />
-                <text className="k-angle-label" x={ah.knob.x + 10} y={ah.knob.y - 8}>
-                  {ah.auto ? t('angle.auto') : `${Math.round(ah.angle)}°`}
-                </text>
+                {(dragAngle !== null || angleHover) && (
+                  <text className="k-angle-label" x={ah.knob.x + 10} y={ah.knob.y - 8}>
+                    {ah.auto ? t('angle.auto') : `${Math.round(ah.angle)}°`}
+                  </text>
+                )}
               </>
             );
           })()}
@@ -286,6 +293,20 @@ function WarningMarkers({
     </g>
   );
 }
+
+/** Margin (mm) between the sewing field and the drawn hoop frame. */
+export function hoopFrameMargin(hoop: { width: number; height: number }): number {
+  return Math.max(3, Math.min(hoop.width, hoop.height) * 0.04);
+}
+
+/** Stitches outside the sewing field, tinted red (UX F1). */
+const OutOfHoop = memo(function OutOfHoop({ hw, hh }: { hw: number; hh: number }) {
+  const pattern = useApp((s) => s.previewPattern ?? s.pattern);
+  const simulator = useApp((s) => s.simulator.open);
+  const d = useMemo(() => (pattern ? outOfFieldPath(decodeBuffer(pattern.buffer), hw, hh) : ''), [pattern, hw, hh]);
+  if (!d || simulator) return null;
+  return <path className="k-out-of-hoop" d={d} vectorEffect="non-scaling-stroke" />;
+});
 
 function NeedleMarker({ toScreen }: { toScreen: (p: Point) => Point }) {
   const pattern = useApp((s) => s.pattern);

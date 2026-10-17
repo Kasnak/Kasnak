@@ -111,6 +111,7 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
 export function createActions(c: Controller): Action[] {
   const f = c.engine.features;
   const t = c.t;
+  const tabs = tabCombos(c.engine.platform === 'web');
   const tool = (id: ToolId, key?: string): Action => ({
     id: `tool.${id}`,
     group: 'tools',
@@ -122,7 +123,7 @@ export function createActions(c: Controller): Action[] {
   const list: Action[] = [
     // file
     { id: 'file.new', group: 'file', label: 'menu.new', icon: FilePlus, keys: ['mod+n'], run: () => void c.newDocument() },
-    { id: 'file.newTab', group: 'file', label: 'menu.newTab', icon: SquarePlus, keys: ['mod+t'], available: c.tabsSupported, run: () => void c.newTab() },
+    { id: 'file.newTab', group: 'file', label: 'menu.newTab', icon: SquarePlus, keys: [tabs.newTab], available: c.tabsSupported, run: () => void c.newTab() },
     { id: 'file.open', group: 'file', label: 'menu.open', icon: FolderOpen, keys: ['mod+o'], run: () => void c.open() },
     { id: 'file.import', group: 'file', label: 'menu.import', icon: Import, keys: ['mod+i'], run: () => void c.importFile() },
     {
@@ -143,7 +144,7 @@ export function createActions(c: Controller): Action[] {
     },
     { id: 'file.save', group: 'file', label: 'menu.save', icon: Save, keys: ['mod+s'], run: () => void c.save() },
     { id: 'file.saveAs', group: 'file', label: 'menu.saveAs', keys: ['mod+shift+s'], run: () => void c.saveAs() },
-    { id: 'file.closeTab', group: 'file', label: 'menu.closeTab', icon: X, keys: ['mod+w'], available: c.tabsSupported, run: () => void c.closeTab() },
+    { id: 'file.closeTab', group: 'file', label: 'menu.closeTab', icon: X, keys: [tabs.close], available: c.tabsSupported, run: () => void c.closeTab() },
     {
       id: 'file.export',
       group: 'file',
@@ -222,6 +223,8 @@ export function createActions(c: Controller): Action[] {
       enabled: (s) => s.selection.length === 1 && !!s.design?.objects.some((o) => o.id === s.selection[0] && canAddHole(o)),
       run: () => c.setTool('hole'),
     },
+    { id: 'edit.addText', group: 'edit', label: 'menu.addText', icon: TOOL_ICONS.text, run: () => void c.addTextAtCenter() },
+    { id: 'edit.addShape', group: 'edit', label: 'menu.addShape', icon: TOOL_ICONS.rect, run: () => void c.addShapeAtCenter() },
     { id: 'edit.selectAll', group: 'edit', label: 'menu.selectAll', keys: ['mod+a'], enabled: hasObjects, run: () => c.selectAll() },
     { id: 'edit.deselect', group: 'edit', label: 'menu.deselect', enabled: hasSel, run: () => c.select([]) },
     {
@@ -285,8 +288,8 @@ export function createActions(c: Controller): Action[] {
       enabled: hasObjects,
       run: () => c.openDialog({ kind: 'productPreview' }),
     },
-    { id: 'view.nextTab', group: 'view', label: 'tabs.next', keys: ['mod+tab'], available: c.tabsSupported, run: () => void c.nextTab(1) },
-    { id: 'view.prevTab', group: 'view', label: 'tabs.prev', keys: ['mod+shift+tab'], available: c.tabsSupported, run: () => void c.nextTab(-1) },
+    { id: 'view.nextTab', group: 'view', label: 'tabs.next', keys: [tabs.next], available: c.tabsSupported, run: () => void c.nextTab(1) },
+    { id: 'view.prevTab', group: 'view', label: 'tabs.prev', keys: [tabs.prev], available: c.tabsSupported, run: () => void c.nextTab(-1) },
     { id: 'view.zoomIn', group: 'view', label: 'view.zoomIn', icon: ZoomIn, keys: ['+', '=', 'mod+='], run: () => c.zoomBy(1.25) },
     { id: 'view.zoomOut', group: 'view', label: 'view.zoomOut', icon: ZoomOut, keys: ['-', 'mod+-'], run: () => c.zoomBy(0.8) },
     { id: 'view.fit', group: 'view', label: 'view.fit', icon: Maximize, keys: ['0', 'shift+1'], run: () => c.zoomToFit() },
@@ -348,7 +351,7 @@ export function createActions(c: Controller): Action[] {
     { id: 'help.palette', group: 'help', label: 'help.commandPalette', icon: CommandIcon, keys: ['mod+k'], run: () => c.openDialog({ kind: 'commandPalette' }) },
     { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },
     { id: 'help.settings', group: 'help', label: 'menu.settings', icon: Settings, keys: ['mod+,'], run: () => c.openDialog({ kind: 'settings' }) },
-    { id: 'help.welcome', group: 'help', label: 'help.welcome', run: () => c.openDialog({ kind: 'welcome' }) },
+    { id: 'help.welcome', group: 'help', label: 'help.welcome', run: () => c.openDialog({ kind: 'welcome', startAt: 'templates' }) },
     {
       id: 'help.website',
       group: 'help',
@@ -380,6 +383,9 @@ export function eventCombo(e: KeyboardEvent): string {
   if (e.shiftKey && !symbol) parts.push('shift');
   if (key === ' ') key = 'space';
   if (key === 'del') key = 'delete';
+  // Alt (Option on a Mac) changes e.key into another character: use the physical key.
+  if (e.altKey && /^Key[A-Z]$/.test(e.code ?? '')) key = e.code.slice(3).toLowerCase();
+  if (e.altKey && /^Digit\d$/.test(e.code ?? '')) key = e.code.slice(5);
   // Shift+digit on some layouts produces symbols; use the code to recover the digit.
   if (e.shiftKey && /^Digit\d$/.test(e.code) && !/[0-9]/.test(key)) key = e.code.slice(5);
   parts.push(key);
@@ -387,6 +393,16 @@ export function eventCombo(e: KeyboardEvent): string {
 }
 
 /** Human-readable shortcut for display ("Ctrl+Shift+S", "⌘⇧S"). */
+/**
+ * Tab shortcuts (D-39). Browsers keep Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+1…9 for themselves, so
+ * the web edition uses Alt-based ones (UX F9); the desktop app uses the familiar Ctrl ones.
+ */
+export function tabCombos(web: boolean) {
+  return web
+    ? { newTab: 'alt+t', close: 'alt+w', next: 'alt+arrowright', prev: 'alt+arrowleft', goto: 'alt' }
+    : { newTab: 'mod+t', close: 'mod+w', next: 'mod+tab', prev: 'mod+shift+tab', goto: 'mod' };
+}
+
 export function formatCombo(combo: string): string {
   const mac = isMac();
   if (combo === '+') return '+';
@@ -407,6 +423,14 @@ export function formatCombo(combo: string): string {
           return '⌫';
         case 'escape':
           return 'Esc';
+        case 'arrowleft':
+          return '←';
+        case 'arrowright':
+          return '→';
+        case 'arrowup':
+          return '↑';
+        case 'arrowdown':
+          return '↓';
         default:
           return p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1);
       }

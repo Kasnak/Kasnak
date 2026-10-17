@@ -41,7 +41,7 @@ describe('tracing image (D-36)', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(engine.mock.getDesign().backdrop?.opacity).toBe(0.8));
     // unlock
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock to move or resize' }));
+    fireEvent.click(section().getByRole('switch', { name: 'Locked' }));
     await waitFor(() => expect(engine.mock.getDesign().backdrop?.locked).toBe(false));
     await screen.findByText('Drag the image, its corners or the round handle on the canvas.');
     // region mode (desktop)

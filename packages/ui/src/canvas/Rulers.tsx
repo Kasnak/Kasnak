@@ -44,7 +44,8 @@ export const Rulers = memo(function Rulers() {
   }
 
   return (
-    <>
+    // Decoration only: screen readers skip the ruler numbers (UX F29).
+    <div className="k-rulers" aria-hidden="true">
       <svg className="k-ruler k-ruler-top" width={viewport.width} height={RULER_SIZE} aria-hidden="true">
         <rect width={viewport.width} height={RULER_SIZE} className="k-ruler-bg" />
         <path d={xd} className="k-ruler-ticks" />
@@ -74,6 +75,6 @@ export const Rulers = memo(function Rulers() {
           ))}
       </svg>
       <div className="k-ruler-corner" />
-    </>
+    </div>
   );
 });

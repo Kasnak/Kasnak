@@ -78,9 +78,8 @@ export function CanvasContextMenu({ children, toPointer }: { children: ReactNode
           const s = c.store.getState();
           if (s.tool !== 'select') return;
           const p = toPointer(e);
-          void c.engine
+          void c
             .hitTest(p, 5 / s.view.zoom)
-            .catch(() => null)
             .then((id) => {
               if (id && !c.store.getState().selection.includes(id)) c.select([id]);
             });

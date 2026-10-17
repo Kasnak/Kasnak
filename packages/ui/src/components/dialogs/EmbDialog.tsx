@@ -4,7 +4,7 @@
 // small preview picture.
 
 import { useTranslation } from 'react-i18next';
-import { FileLock2, Wand2 } from 'lucide-react';
+import { FileLock2, ImageUp, Wand2 } from 'lucide-react';
 import type { EmbInfo } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
 import { Modal } from '../common/Modal';
@@ -16,6 +16,8 @@ export function EmbDialog({ name, info, onClose }: { name: string; info: EmbInfo
   const preview = info?.previewJpeg ?? null;
   const url = useObjectUrl(preview, 'image/jpeg');
   const canDigitize = !!preview && c.engine.features.autoDigitize;
+  // Without image to embroidery (web) the preview can still be traced (UX F22).
+  const canTrace = !!preview && !canDigitize && c.backdropSupported;
   const digitize = () => {
     if (!preview) return;
     c.pendingImage = { name: `${name.replace(/\.[^.]+$/, '')}.jpg`, bytes: preview, fromEmb: true };
@@ -35,9 +37,22 @@ export function EmbDialog({ name, info, onClose }: { name: string; info: EmbInfo
       size="sm"
       footer={
         <>
-          <button type="button" className={canDigitize ? 'k-btn ghost' : 'k-btn primary'} autoFocus={!canDigitize} onClick={onClose}>
+          <button type="button" className={canDigitize || canTrace ? 'k-btn ghost' : 'k-btn primary'} autoFocus={!canDigitize && !canTrace} onClick={onClose}>
             {t('common.close')}
           </button>
+          {canTrace && (
+            <button
+              type="button"
+              className="k-btn primary"
+              autoFocus
+              onClick={() => {
+                onClose();
+                if (preview) void c.addBackdrop(`${name.replace(/\.[^.]+$/, '')}.jpg`, preview);
+              }}
+            >
+              <ImageUp size={15} aria-hidden /> {t('emb.useTracing')}
+            </button>
+          )}
           {canDigitize && (
             <button type="button" className="k-btn primary" autoFocus onClick={digitize}>
               <Wand2 size={15} aria-hidden /> {t('emb.digitize')}
@@ -66,6 +81,7 @@ export function EmbDialog({ name, info, onClose }: { name: string; info: EmbInfo
             </dl>
           )}
           <p>{t('emb.explain')}</p>
+          <p className="k-muted">{t('emb.viewer')}</p>
           {canDigitize && <p className="k-note">{t('emb.digitizeHint')}</p>}
         </div>
       </div>

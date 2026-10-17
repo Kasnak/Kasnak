@@ -31,7 +31,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       .filter((a) => (a.enabled ? a.enabled(state) : true))
       .map((a) => ({ a, label: a.dynamicLabel ? a.dynamicLabel(state) : t(a.label), group: t(`menu.${a.group}`) }))
       .filter((x) => {
-        const hay = norm(`${x.label} ${x.group}`);
+        // Synonyms per action ("lettering", "name", "hoop"…), UX F35.
+        const hay = norm(`${x.label} ${x.group} ${t(`keywords.${x.a.id.replace(/\./g, '_')}`, { defaultValue: '' })}`);
         return words.every((w) => hay.includes(w));
       })
       .slice(0, 40);

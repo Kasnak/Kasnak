@@ -167,7 +167,7 @@ function ThreadRow({
       <div className="k-thread-meta">
         <input
           className="k-input slim"
-          aria-label={t('palette.threadName')}
+          aria-label={t('palette.threadNameOf', { name: thread.name })}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name !== thread.name && onChange({ ...thread, name: name.trim() })}
@@ -180,7 +180,7 @@ function ThreadRow({
       </div>
       {chartThreads && (
         <Popover.Root>
-          <Popover.Trigger className="k-icon-btn small" aria-label={t('palette.match')} title={t('palette.match')}>
+          <Popover.Trigger className="k-icon-btn small" aria-label={t('palette.matchOf', { name: thread.name })} title={t('palette.match')}>
             <Wand2 size={14} />
           </Popover.Trigger>
           <Popover.Portal>
@@ -208,7 +208,7 @@ function ThreadRow({
         type="button"
         className="k-icon-btn small"
         disabled={!canDelete}
-        aria-label={t('palette.delete')}
+        aria-label={t('palette.deleteOf', { name: thread.name })}
         title={used ? t('palette.deleteUsed', { count: used }) : t('palette.delete')}
         onClick={onDelete}
       >

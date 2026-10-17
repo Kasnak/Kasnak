@@ -14,6 +14,7 @@ import { CanvasOverlay } from './CanvasOverlay';
 import { Rulers, RULER_SIZE } from './Rulers';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { EmptyState } from './EmptyState';
+import { ViewModeSwitch } from './ViewModeSwitch';
 import { CanvasContextMenu } from './CanvasContextMenu';
 import { extension } from '../lib/format';
 
@@ -341,6 +342,7 @@ export function CanvasView() {
         <CanvasOverlay />
         {showRulers && <Rulers />}
         <ToolOptionsBar tool={tool} />
+        <ViewModeSwitch />
         <EmptyState />
         {dropActive && <div className="k-drop-hint">{t('canvas.dropHint')}</div>}
       </div>

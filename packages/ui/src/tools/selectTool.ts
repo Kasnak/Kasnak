@@ -238,6 +238,11 @@ export function createSelectTool(ctx: ToolContext): Tool {
         if (!h) break;
         let a = (Math.atan2(e.world.y - h.center.y, e.world.x - h.center.x) * 180) / Math.PI;
         a = e.shift ? snapAngle(a, 15) : Math.round(a);
+        // Within ±3° of 0 / 45 / 90 / 135 it snaps (UX F19).
+        if (!e.shift) {
+          const q = Math.round(a / 45) * 45;
+          if (Math.abs(a - q) <= 3) a = q;
+        }
         // Stitch rows / columns are symmetric: keep the angle in [0, 180).
         a = normalizeStitchAngle(a);
         mode.angle = a;
@@ -263,7 +268,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
         const s = ctx.state();
         if (mode.kind !== 'idle' || !s.design || s.design.objects.length === 0) break;
         try {
-          const id = await ctx.controller.engine.hitTest(p, ctx.px(5));
+          const id = await ctx.controller.hitTest(p, ctx.px(5));
           if (mode.kind === 'idle') void ctx.controller.setHover(id);
         } catch {
           /* ignore */
@@ -336,9 +341,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
       const inside = !!sb && !e.shift && rectContainsPoint(sb.box, e.world, ctx.px(2)) && movable().length > 0;
       const pending: Extract<Mode, { kind: 'pending' }> = { kind: 'pending', start: e, inside, hit: undefined, last: e, dragging: false };
       mode = pending;
-      ctx.controller.engine
+      void ctx.controller
         .hitTest(e.world, ctx.px(5))
-        .catch(() => null)
         .then((hit) => {
           if (mode !== pending) return;
           pending.hit = hit;
@@ -348,6 +352,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
     move(e) {
       if (mode.kind === 'idle') {
         const h = handleAt(e.screen);
+        const overKnob = angleKnobAt(e.screen);
+        if (overKnob !== ctx.state().angleHover) ctx.store.setState({ angleHover: overKnob });
         const bh = h ? null : backdropHandleAt(e.screen);
         const b = editableBackdrop();
         cursor =
@@ -389,10 +395,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
           };
           if (m.hit !== undefined) finish(m.hit);
           else
-            void ctx.controller.engine
-              .hitTest(m.start.world, ctx.px(5))
-              .catch(() => null)
-              .then(finish);
+            void ctx.controller.hitTest(m.start.world, ctx.px(5)).then(finish);
           break;
         }
         case 'move':
@@ -454,9 +457,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
     },
     doubleClick(e) {
-      void ctx.controller.engine
+      void ctx.controller
         .hitTest(e.world, ctx.px(5))
-        .catch(() => null)
         .then((hit) => {
           if (!hit) return;
           const o = ctx.state().design?.objects.find((x) => x.id === hit);
@@ -475,7 +477,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
         ArrowDown: [0, 1],
       };
       const dir = arrows[e.key];
-      if (dir && ids.length && !e.ctrlKey && !e.metaKey) {
+      if (dir && ids.length && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const step = e.shiftKey ? 5 : 0.5;
         const m = translation(dir[0] * step, dir[1] * step);
         void ctx.controller.updateObjects(ids, (o) => withWorldTransform(o, m), cmdLabel('cmd.nudge'));

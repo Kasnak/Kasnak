@@ -30,7 +30,26 @@ export function ToolBar() {
     (id !== 'applique' || c.engine.features.advancedStitches) && (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region')));
   return (
     <aside className="k-toolbar" aria-label={t('tools.title')}>
-      <div className="k-toolbar-tools" role="toolbar" aria-orientation="vertical" aria-label={t('tools.title')}>
+      <div
+        className="k-toolbar-tools"
+        role="toolbar"
+        aria-orientation="vertical"
+        aria-label={t('tools.title')}
+        onKeyDown={(e) => {
+          // One Tab stop; arrows / Home / End move between the tools (UX F29).
+          const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+          if (!keys.includes(e.key)) return;
+          const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.k-tool-btn')];
+          const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+          if (i < 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const n = btns.length;
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+          btns.forEach((b, j) => (b.tabIndex = j === next ? 0 : -1));
+          btns[next].focus();
+        }}
+      >
         {GROUPS.map((g) => (
           <div className="k-tool-group" key={g.id} role="group" aria-label={t(`toolGroups.${g.id}`)}>
             {g.tools.filter(shown).map((id) => {
@@ -41,6 +60,7 @@ export function ToolBar() {
                   label={t(`tools.${id}`)}
                   shortcut={toolShortcut(id)}
                   active={tool === id}
+                  tabIndex={tool === id ? 0 : -1}
                   tipSide="right"
                   className="k-tool-btn"
                   onClick={() => c.setTool(id)}
@@ -50,7 +70,7 @@ export function ToolBar() {
               );
             })}
             {g.id === 'fills' && c.engine.features.autoDigitize && (
-              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
+              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
                 <ImagePlus size={19} strokeWidth={1.8} />
               </IconButton>
             )}

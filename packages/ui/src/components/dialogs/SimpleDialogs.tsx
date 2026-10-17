@@ -1,5 +1,6 @@
 // Settings, unsaved-changes guard, crash recovery, keyboard shortcuts.
 
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import type { RecoveryInfo } from '@kasnak/engine-api';
@@ -8,7 +9,7 @@ import { LANGUAGES } from '../../i18n';
 import { Modal } from '../common/Modal';
 import { FieldRow, Segmented } from '../common/controls';
 import { useActions } from '../../app/useActions';
-import { formatCombo } from '../../app/actions';
+import { formatCombo, tabCombos } from '../../app/actions';
 import { McpSection } from './McpSection';
 import { documentName, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
 
@@ -86,10 +87,15 @@ export function UnsavedDialog({ resolve }: { resolve: (c: ConfirmChoice) => void
   );
 }
 
+/**
+ * Unsaved work from the last session (UX F26): neutral wording, every design with its name and
+ * time, a checkbox each; the chosen ones open in their own tabs, the others are discarded.
+ */
 export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: RecoveryItem[] }) {
   const { t, i18n } = useTranslation();
   const c = useController();
   const all: RecoveryItem[] = items?.length ? items : [info];
+  const [chosen, setChosen] = useState<boolean[]>(() => all.map(() => true));
   const when = (at: string) => {
     try {
       return new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
@@ -98,24 +104,27 @@ export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: Re
     }
   };
   const many = all.length > 1;
+  const picked = all.filter((_, i) => chosen[i]);
+  const restore = () => {
+    const rest = all.filter((_, i) => !chosen[i]);
+    if (rest.length) c.declineRecovery(rest);
+    if (!picked.length) return;
+    void (picked.length > 1 ? c.restoreRecoveries(picked) : c.restoreRecovery(picked[0]));
+  };
   return (
     <Modal
       open
       onClose={() => c.declineRecovery(all)}
       title={t('recovery.title')}
-      description={
-        many
-          ? t('recovery.descriptionMany', { count: all.length })
-          : t('recovery.description', { name: info.name || t('app.untitled'), when: when(info.savedAt) })
-      }
+      description={many ? t('recovery.descriptionMany', { count: all.length }) : t('recovery.description', { name: info.name || t('app.untitled'), when: when(info.savedAt) })}
       size="sm"
       footer={
         <>
           <button type="button" className="k-btn ghost" onClick={() => c.declineRecovery(all)}>
-            {t('recovery.discard')}
+            {many ? t('recovery.discardAll') : t('recovery.discard')}
           </button>
-          <button type="button" className="k-btn primary" autoFocus onClick={() => void (many ? c.restoreRecoveries(all) : c.restoreRecovery(all[0]))}>
-            {many ? t('recovery.restoreAll') : t('recovery.restore')}
+          <button type="button" className="k-btn primary" autoFocus disabled={!picked.length} onClick={restore}>
+            {!many ? t('recovery.restore') : picked.length === all.length ? t('recovery.restoreAll') : t('recovery.restoreSelected', { count: picked.length })}
           </button>
         </>
       }
@@ -124,7 +133,10 @@ export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: Re
         <ul className="k-recovery-list">
           {all.map((r, i) => (
             <li key={r.docKey ?? i}>
-              <span className="k-strong">{r.name || t('app.untitled')}</span> <span className="k-muted">{when(r.savedAt)}</span>
+              <label className="k-check">
+                <input type="checkbox" checked={chosen[i]} onChange={(e) => setChosen((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))} />
+                <span className="k-strong">{r.name || t('app.untitled')}</span> <span className="k-muted">{when(r.savedAt)}</span>
+              </label>
             </li>
           ))}
         </ul>
@@ -147,7 +159,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     ['shortcuts.constrain', 'Shift'],
     ['shortcuts.finishPath', t('shortcuts.finishKeys')],
     ['shortcuts.cancel', 'Esc'],
-    ...(c.tabsSupported ? ([['shortcuts.gotoTab', t('shortcuts.gotoTabKeys')]] as [string, string][]) : []),
+    ...(c.tabsSupported ? ([['shortcuts.gotoTab', t('shortcuts.gotoTabKeys', { mod: formatCombo(tabCombos(c.engine.platform === 'web').goto) })]] as [string, string][]) : []),
   ];
   return (
     <Modal open onClose={onClose} title={t('help.shortcuts')} size="lg">

@@ -8,7 +8,7 @@ import * as CM from '@radix-ui/react-context-menu';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { useApp, useAppShallow, useController } from '../../app/context';
-import { formatCombo } from '../../app/actions';
+import { formatCombo, tabCombos } from '../../app/actions';
 import { documentName, isDirty, type TabInfo } from '../../store/store';
 
 export function TabBar() {
@@ -30,6 +30,8 @@ function Tabs() {
   const [overflow, setOverflow] = useState(false);
   const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const keys = tabCombos(c.engine.platform === 'web');
   const dragEnded = useRef(false);
 
   // Overflow: scroll strip + "all tabs" menu.
@@ -101,7 +103,6 @@ function Tabs() {
               <div
                 className={`k-tab${tab.id === active ? ' active' : ''}${dragging === tab.id ? ' dragging' : ''}`}
                 data-tab-id={tab.id}
-                title={tab.path ?? tab.title}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
@@ -112,10 +113,31 @@ function Tabs() {
                   if (e.button === 1) e.preventDefault(); // no autoscroll
                 }}
               >
+                {renaming === tab.id ? (
+                  <input
+                    className="k-tab-rename"
+                    autoFocus
+                    aria-label={t('tabs.rename')}
+                    defaultValue={tab.title}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      if (e.key === 'Escape') setRenaming(null);
+                    }}
+                    onBlur={(e) => {
+                      const v = e.currentTarget.value.trim();
+                      setRenaming(null);
+                      if (v && v !== tab.title) void c.renameTab(tab.id, v);
+                    }}
+                  />
+                ) : (
                 <button
                   type="button"
                   role="tab"
                   className="k-tab-main"
+                  title={`${tab.path ?? tab.title} — ${t('tabs.renameHint')}`}
+                  onDoubleClick={() => setRenaming(tab.id)}
                   aria-selected={tab.id === active}
                   tabIndex={tab.id === active ? 0 : -1}
                   onPointerDown={(e) => onPointerDown(e, tab.id)}
@@ -134,6 +156,9 @@ function Tabs() {
                     } else if (e.key === 'Delete') {
                       e.preventDefault();
                       void c.closeTab(tab.id);
+                    } else if (e.key === 'F2') {
+                      e.preventDefault();
+                      setRenaming(tab.id);
                     }
                   }}
                 >
@@ -144,11 +169,12 @@ function Tabs() {
                     </span>
                   )}
                 </button>
+                )}
                 <button
                   type="button"
                   className="k-tab-close"
                   aria-label={t('tabs.closeX', { name: tab.title })}
-                  title={`${t('tabs.close')} (${formatCombo('mod+w')})`}
+                  title={`${t('tabs.close')} (${formatCombo(keys.close)})`}
                   onClick={() => void c.closeTab(tab.id)}
                 >
                   <X size={13} aria-hidden />
@@ -160,11 +186,16 @@ function Tabs() {
                 <CM.Item className="k-menu-item" onSelect={() => void c.closeTab(tab.id)}>
                   <span className="k-menu-icon" />
                   <span className="k-menu-label">{t('tabs.close')}</span>
-                  <span className="k-menu-shortcut">{formatCombo('mod+w')}</span>
+                  <span className="k-menu-shortcut">{formatCombo(keys.close)}</span>
                 </CM.Item>
                 <CM.Item className="k-menu-item" disabled={tabs.length < 2} onSelect={() => void c.closeOtherTabs(tab.id)}>
                   <span className="k-menu-icon" />
                   <span className="k-menu-label">{t('tabs.closeOthers')}</span>
+                </CM.Item>
+                <CM.Item className="k-menu-item" onSelect={() => setRenaming(tab.id)}>
+                  <span className="k-menu-icon" />
+                  <span className="k-menu-label">{t('tabs.rename')}</span>
+                  <span className="k-menu-shortcut">F2</span>
                 </CM.Item>
                 <CM.Separator className="k-menu-sep" />
                 <CM.Item className="k-menu-item" onSelect={() => void c.duplicateTab(tab.id)}>
@@ -199,7 +230,7 @@ function Tabs() {
           </Menu.Portal>
         </Menu.Root>
       )}
-      <button type="button" className="k-icon-btn k-tab-new" aria-label={t('tabs.new')} title={`${t('tabs.new')} (${formatCombo('mod+t')})`} onClick={() => void c.newTab()}>
+      <button type="button" className="k-icon-btn k-tab-new" aria-label={t('tabs.new')} title={`${t('tabs.new')} (${formatCombo(keys.newTab)})`} onClick={() => void c.newTab()}>
         <Plus size={15} aria-hidden />
       </button>
     </div>

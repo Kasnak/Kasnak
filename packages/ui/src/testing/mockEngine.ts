@@ -455,6 +455,8 @@ export interface MockEngineOptions {
   tabs?: boolean;
   /** Autosaves left by an unclean exit, per document (`host.takeRecoveries`, tabs only). */
   recoveries?: (RecoveryInfo & { docKey: string })[];
+  /** More documents the host keeps alive (tabs before a reload): returned by listDocuments after the first. */
+  moreDocuments?: Design[];
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -477,6 +479,8 @@ export interface MockEngine extends EngineApi {
     active(): MockEngine;
     /** Simulate the OS asking the running app to open files (second launch). */
     openFiles(files: PickedFile[]): void;
+    /** Last selection the UI reported for this document (setSelection). */
+    selection(): string[];
     urls: string[];
     calls: string[];
     getDesign(): Design;
@@ -635,6 +639,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
 
   const makeDocument = (initial?: Design): MockEngine => {
     const documentId = `mock-doc-${++docCounter}`;
+    let uiSelection: string[] = [];
     let design: Design = initial ? clone(initial) : newDesign();
     let revision = 1;
     const assets = new Map<string, Uint8Array>();
@@ -791,6 +796,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         color_changes: colors,
         stops: 0,
         thread_count: threads.length,
+        distinct_threads: new Set(d.objects.map((o) => o.thread)).size,
         width_mm: b ? b.max.x - b.min.x : 0,
         height_mm: b ? b.max.y - b.min.y : 0,
         estimated_seconds: (stitches / 800) * 60 + trims * 6 + colors * 30,
@@ -915,8 +921,17 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 docs.splice(docs.indexOf(engine), 1);
                 if (activeDoc === engine) activeDoc = docs[0];
               }),
+            listDocuments: () =>
+              delay('listDocuments', () => {
+                const active = activeDoc ?? docs[0];
+                return [active, ...docs.filter((d) => d !== active)];
+              }),
           }
         : {}),
+      setSelection: (ids) =>
+        delay('setSelection', () => {
+          uiSelection = [...ids];
+        }),
       onDocumentChanged: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -1143,6 +1158,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         documents: () => docs.slice(),
         active: () => activeDoc ?? docs[0],
         openFiles: (files) => openFilesListeners.forEach((l) => l(files)),
+        selection: () => uiSelection.slice(),
         getDesign: () => clone(design),
         externalChange: (command, label) => {
           commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
@@ -1163,6 +1179,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
   };
 
   const first = makeDocument(opts.design);
+  for (const d of opts.moreDocuments ?? []) makeDocument(d);
   activeDoc = first;
   return first;
 }

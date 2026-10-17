@@ -43,6 +43,46 @@ export function decodeBuffer(buffer: ArrayBuffer): DecodedStitches {
   return { x, y, kind, block, count };
 }
 
+/**
+ * SVG path (design mm) of the sewn stitch segments that leave the sewing field
+ * (-hw..hw × -hh..hh): drawn red over the stitches so out-of-hoop parts stand out (UX F1).
+ */
+export function outOfFieldPath(d: DecodedStitches, hw: number, hh: number, maxSegments = 20000): string {
+  const out = (i: number) => d.x[i] < -hw || d.x[i] > hw || d.y[i] < -hh || d.y[i] > hh;
+  let path = '';
+  let n = 0;
+  let open = false;
+  for (let i = 1; i < d.count && n < maxSegments; i++) {
+    if (d.kind[i] !== CMD_STITCH || d.kind[i - 1] !== CMD_STITCH || !(out(i) || out(i - 1))) {
+      open = false;
+      continue;
+    }
+    if (!open) path += `M${d.x[i - 1].toFixed(2)} ${d.y[i - 1].toFixed(2)}`;
+    path += `L${d.x[i].toFixed(2)} ${d.y[i].toFixed(2)}`;
+    open = true;
+    n++;
+  }
+  return path;
+}
+
+/** SVG path (design mm) of every sewn segment — the simulator's faint "still to sew" ghost (UX F25). */
+export function stitchPath(d: DecodedStitches, maxSegments = 80000): string {
+  const parts: string[] = [];
+  let open = false;
+  let n = 0;
+  for (let i = 1; i < d.count && n < maxSegments; i++) {
+    if (d.kind[i] !== CMD_STITCH || d.kind[i - 1] !== CMD_STITCH) {
+      open = false;
+      continue;
+    }
+    if (!open) parts.push(`M${d.x[i - 1].toFixed(1)} ${d.y[i - 1].toFixed(1)}`);
+    parts.push(`L${d.x[i].toFixed(1)} ${d.y[i].toFixed(1)}`);
+    open = true;
+    n++;
+  }
+  return parts.join('');
+}
+
 export function encodeBuffer(records: StitchRecord[]): ArrayBuffer {
   const buf = new ArrayBuffer(records.length * 12);
   const view = new DataView(buf);

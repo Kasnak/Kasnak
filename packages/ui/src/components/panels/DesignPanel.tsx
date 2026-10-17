@@ -58,8 +58,10 @@ export function DesignPanel() {
             </dd>
             <dt>{t('status.stitches')}</dt>
             <dd>{formatInt(stats.stitch_count, i18n.language)}</dd>
-            <dt>{t('status.colors')}</dt>
-            <dd>{stats.color_changes + 1}</dd>
+            <dt>{t('status.threads')}</dt>
+            <dd>
+              {stats.distinct_threads} <span className="k-muted">· {t('counts.colorChanges', { count: stats.color_changes })}</span>
+            </dd>
             <dt>{t('status.time')}</dt>
             <dd>{durationText(t, stats.estimated_seconds)}</dd>
           </dl>
@@ -72,7 +74,7 @@ export function DesignPanel() {
             ariaLabel={t('machine.machine')}
             value={st.machine}
             options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
-            onChange={(v) => void c.setSettings({ machine: v, hoop: null }, cmdLabel('cmd.machine'))}
+            onChange={(v) => void c.setMachine(v)}
           />
         </FieldRow>
         {machine && (

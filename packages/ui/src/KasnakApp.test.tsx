@@ -156,7 +156,8 @@ describe('<KasnakApp/>', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Heart with border/ }));
     await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
     expect(engine.mock.settings.get(SETTINGS.firstRun)).toBe(true);
-    expect(engine.mock.settings.get(SETTINGS.machine)).toBe('generic-vp3');
+    // "I don't know" → the most common home format, PES (UX F13)
+    expect(engine.mock.settings.get(SETTINGS.machine)).toBe('generic-pes');
   });
 
   it('web edition: shows the desktop link and hides desktop-only features', async () => {

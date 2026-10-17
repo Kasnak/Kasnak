@@ -48,7 +48,7 @@ export function McpSection({ focus }: { focus?: boolean }) {
         <Switch checked={enabled} disabled={unavailable} label={t('mcp.enable')} onChange={(v) => void c.setMcpEnabled(v)} />
       </header>
       <p className="k-mcp-intro">{t('mcp.intro')}</p>
-      <p className="k-muted k-mcp-privacy">{t('mcp.privacy')}</p>
+      <p className="k-muted k-mcp-privacy">{t(web ? 'mcp.privacyWeb' : 'mcp.privacy')}</p>
 
       {unavailable && (
         <div className="k-banner warning" role="note">

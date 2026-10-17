@@ -2,10 +2,10 @@
 // fit to hoop, remove, and (desktop) click-to-digitize a region.
 
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, ImageUp, Lock, LockOpen, Maximize, Pipette, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, ImageUp, Maximize, Pipette, Trash2 } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../../app/context';
 import { cmdLabel } from '../../app/labels';
-import { NumberField, Section } from '../common/controls';
+import { NumberField, Section, SwitchRow } from '../common/controls';
 
 export function BackdropSection() {
   const { t } = useTranslation();
@@ -45,19 +45,6 @@ export function BackdropSection() {
           >
             {backdrop.visible ? <Eye size={15} aria-hidden /> : <EyeOff size={15} aria-hidden />}
           </button>
-          <button
-            type="button"
-            className={`k-icon-btn small${backdrop.locked ? ' active' : ''}`}
-            aria-pressed={backdrop.locked}
-            aria-label={backdrop.locked ? t('backdrop.unlock') : t('backdrop.lock')}
-            title={backdrop.locked ? t('backdrop.unlock') : t('backdrop.lock')}
-            onClick={() => {
-              void c.patchBackdrop({ locked: !backdrop.locked }, cmdLabel('cmd.backdrop'));
-              if (backdrop.locked) c.setTool('select');
-            }}
-          >
-            {backdrop.locked ? <Lock size={15} aria-hidden /> : <LockOpen size={15} aria-hidden />}
-          </button>
         </span>
       }
     >
@@ -70,9 +57,18 @@ export function BackdropSection() {
               h: Math.round(shown.height * 10) / 10,
             })}
           </span>
-          <span className="k-muted">{backdrop.locked ? t('backdrop.lockedHint') : t('backdrop.unlockedHint')}</span>
         </div>
       </div>
+      {/* UX F34: a labelled lock switch instead of a small header icon */}
+      <SwitchRow
+        label={t('backdrop.lockedSwitch')}
+        hint={backdrop.locked ? t('backdrop.lockedHint') : t('backdrop.unlockedHint')}
+        checked={backdrop.locked}
+        onChange={(locked) => {
+          void c.patchBackdrop({ locked }, cmdLabel('cmd.backdrop'));
+          if (!locked) c.setTool('select');
+        }}
+      />
       <NumberField
         label={t('backdrop.opacity')}
         value={Math.round(shown.opacity * 100)}

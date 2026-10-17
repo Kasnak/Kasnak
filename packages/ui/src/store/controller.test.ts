@@ -161,7 +161,7 @@ describe('controller', () => {
     expect(await c.addObjects([square(0), square(30)], 'Add')).toBe(true);
     expect(await c.addObjects([square(60)], 'Add')).toBe(false);
     const t = store.getState().toasts.at(-1);
-    expect(t?.kind).toBe('error');
+    expect(t?.kind).toBe('warning'); // limit refusals lead with the limit (UX F39)
     expect(t?.message).toContain('2 objects');
     c.dispose();
   });
@@ -202,7 +202,7 @@ describe('controller', () => {
     const s = store.getState();
     expect(s.design?.objects[0].shape.type).toBe('stitches');
     expect(s.file.name).toBe('flower');
-    expect(s.selection).toHaveLength(1);
+    expect(s.selection).toHaveLength(0); // opened files start unselected (UX F17)
     expect(c.machineFormats()[0]).toBe('vp3');
     expect(await c.exportMachine('jef', 'flower.jef')).toBe(true);
     expect(engine.mock.saved.at(-1)?.name).toBe('flower.jef');
@@ -371,8 +371,8 @@ describe('QA fix round (docs/qa-app.md)', () => {
     expect(displayLabel(c.t, 'Auto-sequence')).toBe('Otomatik sırala');
     expect(c.t('counts.colors', { count: 1 })).toBe('1 renk');
     await c.setLanguage('en');
-    expect(c.t('counts.colors', { count: 1 })).toBe('1 color');
-    expect(c.t('counts.colors', { count: 3 })).toBe('3 colors');
+    expect(c.t('counts.colors', { count: 1 })).toBe('1 colour');
+    expect(c.t('counts.colors', { count: 3 })).toBe('3 colours');
     c.dispose();
   });
 
@@ -490,7 +490,8 @@ describe('MCP and external changes (D-32)', () => {
 describe('tools', () => {
   async function toolSetup() {
     const env = await setup();
-    env.store.setState({ viewport: { width: 800, height: 600 }, view: { centerX: 0, centerY: 0, zoom: 4 } });
+    env.store.setState({ viewport: { width: 800, height: 600 } });
+    env.c.setView({ centerX: 0, centerY: 0, zoom: 4 });
     const ctx: ToolContext = {
       controller: env.c,
       store: env.store,

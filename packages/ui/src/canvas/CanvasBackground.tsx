@@ -1,9 +1,11 @@
 // Below the stitches: fabric inside the hoop, the tracing image (D-36) and the adaptive grid.
 
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
+import { decodeBuffer, stitchPath } from '../lib/stitchBuffer';
 import { useApp } from '../app/context';
 import { gridSteps, visibleRect } from '../lib/view';
 import { currentHoop } from '../store/store';
+import { hoopFrameMargin } from './CanvasOverlay';
 
 export const CanvasBackground = memo(function CanvasBackground() {
   const view = useApp((s) => s.view);
@@ -13,6 +15,9 @@ export const CanvasBackground = memo(function CanvasBackground() {
   const hoop = useApp(currentHoop);
   const backdrop = useApp((s) => s.backdropDrag ?? s.design?.backdrop ?? null);
   const image = useApp((s) => s.backdropImage);
+  const simulator = useApp((s) => s.simulator.open);
+  const pattern = useApp((s) => (s.simulator.open ? s.pattern : null));
+  const ghost = useMemo(() => (pattern ? stitchPath(decodeBuffer(pattern.buffer)) : ''), [pattern]);
   const { zoom } = view;
   const tx = viewport.width / 2 - view.centerX * zoom;
   const ty = viewport.height / 2 - view.centerY * zoom;
@@ -41,9 +46,10 @@ export const CanvasBackground = memo(function CanvasBackground() {
     }
   }
 
-  const hw = hoop ? hoop.width / 2 : 0;
-  const hh = hoop ? hoop.height / 2 : 0;
-  const r = hoop ? Math.min(hw, hh) * 0.08 * zoom : 0;
+  const fm = hoop ? hoopFrameMargin(hoop) : 0;
+  const hw = hoop ? hoop.width / 2 + fm : 0;
+  const hh = hoop ? hoop.height / 2 + fm : 0;
+  const r = hoop ? (Math.min(hoop.width, hoop.height) / 2) * 0.08 * zoom + fm * zoom : 0;
 
   return (
     <svg className="k-canvas-bg" width={viewport.width} height={viewport.height} aria-hidden="true">
@@ -53,8 +59,8 @@ export const CanvasBackground = memo(function CanvasBackground() {
           style={{ fill: fabricColor }}
           x={sx(-hw)}
           y={sy(-hh)}
-          width={hoop.width * zoom}
-          height={hoop.height * zoom}
+          width={2 * hw * zoom}
+          height={2 * hh * zoom}
           rx={r}
           ry={r}
         />
@@ -74,6 +80,9 @@ export const CanvasBackground = memo(function CanvasBackground() {
       )}
       {showGrid && <path className="k-grid-minor" d={minor} />}
       {showGrid && <path className="k-grid-major" d={major} />}
+      {simulator && ghost && (
+        <path className="k-sim-ghost" d={ghost} transform={`matrix(${zoom} 0 0 ${zoom} ${tx} ${ty})`} vectorEffect="non-scaling-stroke" />
+      )}
     </svg>
   );
 });

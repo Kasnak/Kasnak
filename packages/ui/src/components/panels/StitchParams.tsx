@@ -38,7 +38,7 @@ function ParamField({ def, obj, preview, commit, cancel }: EditProps & { def: Pa
   const { t } = useTranslation();
   const params = obj.stitch as unknown as Record<string, number | boolean>;
   const label = t(`params.${obj.stitch.type}.${def.key}`, { defaultValue: t(`params.${def.key}`) });
-  const hint = t(`paramHints.${def.key}`, { defaultValue: '' }) || undefined;
+  const hint = t(`paramHints.${obj.stitch.type}.${def.key}`, { defaultValue: t(`paramHints.${def.key}`, { defaultValue: '' }) }) || undefined;
   const undoLabel = cmdLabel('cmd.param', { name: `$t:params.${def.key}` });
   if (def.kind === 'bool') {
     return <SwitchRow label={label} hint={hint} checked={!!params[def.key]} onChange={(v) => commit((o) => withParam(o, def.key, v), undoLabel)} />;
@@ -95,7 +95,7 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
   return (
     <>
       {satinMode && (
-        <FieldRow label={t('satinMode.label')}>
+        <FieldRow label={t('satinMode.label')} stacked>
           <Segmented<'border' | 'fill'>
             ariaLabel={t('satinMode.label')}
             value={satinMode}

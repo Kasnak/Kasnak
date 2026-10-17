@@ -1,7 +1,7 @@
 // Shown on an empty design: the three easiest ways to start.
 
 import { useTranslation } from 'react-i18next';
-import { FolderOpen, ImagePlus, Square, Type, LayoutTemplate } from 'lucide-react';
+import { ExternalLink, FolderOpen, ImagePlus, ImageUp, Square, Type, LayoutTemplate } from 'lucide-react';
 import { useApp, useController } from '../app/context';
 
 export function EmptyState() {
@@ -17,7 +17,7 @@ export function EmptyState() {
       <h2>{t('empty.title')}</h2>
       <p>{t('empty.subtitle')}</p>
       <div className="k-empty-actions">
-        <button type="button" className="k-empty-card" onClick={() => c.setTool('text')}>
+        <button type="button" className="k-empty-card" onClick={() => void c.addTextAtCenter()}>
           <Type size={22} aria-hidden />
           <span className="k-empty-card-title">{t('empty.text')}</span>
           <span className="k-empty-card-sub">{t('empty.textSub')}</span>
@@ -33,6 +33,13 @@ export function EmptyState() {
             <span className="k-empty-card-title">{t('empty.image')}</span>
             <span className="k-empty-card-sub">{t('empty.imageSub')}</span>
           </button>
+        ) : c.backdropSupported ? (
+          // Web: tracing is the way to turn a picture into embroidery (UX F15).
+          <button type="button" className="k-empty-card" onClick={() => void c.addBackdropFile()}>
+            <ImageUp size={22} aria-hidden />
+            <span className="k-empty-card-title">{t('empty.trace')}</span>
+            <span className="k-empty-card-sub">{t('empty.traceSub')}</span>
+          </button>
         ) : (
           <button type="button" className="k-empty-card" onClick={() => void c.open()}>
             <FolderOpen size={22} aria-hidden />
@@ -41,9 +48,16 @@ export function EmptyState() {
           </button>
         )}
       </div>
+      <div className="k-empty-links">
       <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'welcome', startAt: 'templates' })}>
         <LayoutTemplate size={14} aria-hidden /> {t('empty.templates')}
       </button>
+      {!c.engine.features.autoDigitize && c.engine.platform === 'web' && (
+        <button type="button" className="k-link-btn k-empty-teaser" onClick={() => void c.root.host.openUrl('https://kasnak.org')}>
+          <ImagePlus size={14} aria-hidden /> {t('empty.desktopTeaser')} <ExternalLink size={12} aria-hidden />
+        </button>
+      )}
+      </div>
       <p className="k-empty-drop">{t('empty.drop')}</p>
     </div>
   );

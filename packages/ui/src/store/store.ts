@@ -177,6 +177,8 @@ export interface AppState {
   previewPattern: PatternData | null;
   savedRevision: number;
   file: { name: string | null; path: string | null };
+  /** Number of an untitled document ("Untitled design 2"); 1 = no number (UX F8). */
+  untitledN: number;
   // catalogs
   machines: MachineProfile[];
   fabrics: FabricProfile[];
@@ -242,6 +244,12 @@ export interface AppState {
   backdropDrag: Backdrop | null;
   /** Colour tolerance (ΔE) of the "Digitize region" click mode. */
   regionTolerance: number;
+  /** i18n key of the active tool's hint, shown in the status bar (UX F5). */
+  toolHint: string | null;
+  /** The pointer is over the stitch-angle knob (its label shows only then or while dragging, UX F18). */
+  angleHover: boolean;
+  /** Phone layout: the properties bottom sheet is folded (UX F27). */
+  propsCollapsed: boolean;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -254,6 +262,7 @@ export const DOC_KEYS = [
   'pattern',
   'savedRevision',
   'file',
+  'untitledN',
   'selection',
   'outlines',
   'overlayBuffer',
@@ -307,6 +316,7 @@ export function initialState(): AppState {
     previewPattern: null,
     savedRevision: 0,
     file: { name: null, path: null },
+    untitledN: 1,
     machines: [],
     fabrics: [],
     charts: [],
@@ -352,6 +362,9 @@ export function initialState(): AppState {
     backdropImage: null,
     backdropDrag: null,
     regionTolerance: 12,
+    toolHint: null,
+    angleHover: false,
+    propsCollapsed: false,
   };
 }
 
@@ -385,6 +398,20 @@ export function currentHoop(s: AppState) {
   return m.hoops.find((h) => h.id === id) ?? m.hoops[0];
 }
 
+/**
+ * The hoop a design should use on `machine` (UX F1: the document always stores a concrete hoop):
+ * the smallest one the design fits in, else the largest; the machine's default without a design.
+ */
+export function pickHoop(machine: MachineProfile, design: { width: number; height: number } | null): string | null {
+  const hoops = machine.hoops;
+  if (!hoops.length) return null;
+  if (!design || design.width <= 0 || design.height <= 0) return hoops[0].id;
+  const area = (h: { width: number; height: number }) => h.width * h.height;
+  const fits = hoops.filter((h) => h.width + 1e-6 >= design.width && h.height + 1e-6 >= design.height).sort((a, b) => area(a) - area(b));
+  if (fits.length) return fits[0].id;
+  return [...hoops].sort((a, b) => area(b) - area(a))[0].id;
+}
+
 export function currentFabric(s: AppState): FabricProfile | undefined {
   const id = s.design?.settings.fabric;
   return s.fabrics.find((f) => f.id === id) ?? s.fabrics[0];
@@ -397,11 +424,25 @@ export function isGenericName(name: string | null | undefined, untitled?: string
 }
 
 /** The document's display name: its own name, else the opened file's name, else "Untitled". */
-export function documentName(s: Pick<AppState, 'design' | 'file'>, untitled: string): string {
+export function documentName(s: Pick<AppState, 'design' | 'file'> & Partial<Pick<AppState, 'untitledN'>>, untitled: string): string {
   const meta = s.design?.meta.name ?? '';
   if (!isGenericName(meta, untitled)) return meta.trim();
   if (s.file.name) return fileStem(s.file.name);
-  return untitled;
+  return (s.untitledN ?? 1) > 1 ? `${untitled} ${s.untitledN}` : untitled;
+}
+
+/** A lettering-only design's text (first line, ≤ 40 characters), e.g. for a default file name. */
+export function letteringName(design: Design | null | undefined): string | null {
+  const objs = design?.objects ?? [];
+  if (!objs.length || !objs.every((o) => o.shape.type === 'text')) return null;
+  const first = objs[0].shape.type === 'text' ? objs[0].shape.text.split('\n')[0].trim() : '';
+  return first ? first.slice(0, 40) : null;
+}
+
+/** File name stem for Save / Export: the document name, or the text of an untitled lettering design. */
+export function suggestedStem(s: Pick<AppState, 'design' | 'file' | 'untitledN'>, untitled: string): string {
+  const named = !isGenericName(s.design?.meta.name, untitled) || !!s.file.name;
+  return (!named && letteringName(s.design)) || documentName(s, untitled);
 }
 
 function fileStem(name: string): string {

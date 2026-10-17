@@ -86,6 +86,9 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           onCommit={(v) => commit(translation(0, v - c.y), cmdLabel('cmd.move'))}
           onCancel={cancel}
         />
+      </div>
+      {/* UX F28: the keep-proportions link sits between width and height */}
+      <div className="k-size-row">
         <NumberField
           label={t('transform.w')}
           value={w}
@@ -98,6 +101,16 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
           onCommit={(v) => commit(scaleM(v, null), cmdLabel('cmd.scale'))}
           onCancel={cancel}
         />
+        <button
+          type="button"
+          className={`k-icon-btn small k-size-link${lock ? ' active' : ''}`}
+          aria-pressed={lock}
+          title={t('transform.lockAspect')}
+          aria-label={t('transform.lockAspect')}
+          onClick={() => setLock(!lock)}
+        >
+          {lock ? <Link size={14} /> : <Unlink size={14} />}
+        </button>
         <NumberField
           label={t('transform.h')}
           value={h}
@@ -112,16 +125,6 @@ export function TransformSection({ objects }: { objects: KObject[] }) {
         />
       </div>
       <div className="k-transform-extra">
-        <button
-          type="button"
-          className={`k-icon-btn small${lock ? ' active' : ''}`}
-          aria-pressed={lock}
-          title={t('transform.lockAspect')}
-          aria-label={t('transform.lockAspect')}
-          onClick={() => setLock(!lock)}
-        >
-          {lock ? <Link size={14} /> : <Unlink size={14} />}
-        </button>
         <div className="k-grow">
           <NumberField
             label={t('transform.rotation')}

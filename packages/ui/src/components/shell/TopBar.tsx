@@ -264,7 +264,8 @@ export function TopBar() {
             </Menu.Portal>
           </Menu.Root>
         )}
-        <DocName name={name} dirty={dirty} />
+        {/* With tabs the tab shows (and renames) the document (UX F36). */}
+        {!c.tabsSupported && <DocName name={name} dirty={dirty} />}
         <div className="k-topbar-group">
           <IconButton
             label={doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, doc.undoLabel) }) : t('menu.undo')}
@@ -411,7 +412,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
                 role="option"
                 aria-selected={m.id === machine.id}
                 className={`k-option${m.id === machine.id ? ' selected' : ''}`}
-                onClick={() => void c.setSettings({ machine: m.id, hoop: null }, cmdLabel('cmd.machine'))}
+                onClick={() => void c.setMachine(m.id)}
               >
                 <span className="k-option-main">{machineLabel(t, m)}</span>
                 <span className="k-option-sub">

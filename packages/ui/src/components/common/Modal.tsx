@@ -17,9 +17,11 @@ export interface ModalProps {
   locked?: boolean;
   hideClose?: boolean;
   className?: string;
+  /** false: a click outside does not close it (the welcome, UX F12). Default true. */
+  outsideClose?: boolean;
 }
 
-export function Modal({ open, onClose, title, description, children, footer, size = 'md', locked, hideClose, className }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, footer, size = 'md', locked, hideClose, className, outsideClose = true }: ModalProps) {
   const { t } = useTranslation();
   return (
     <Dialog.Root
@@ -33,7 +35,8 @@ export function Modal({ open, onClose, title, description, children, footer, siz
         <Dialog.Content
           className={`k-modal k-modal-${size}${className ? ` ${className}` : ''}`}
           aria-describedby={description ? undefined : undefined}
-          onPointerDownOutside={(e) => locked && e.preventDefault()}
+          onPointerDownOutside={(e) => (locked || !outsideClose) && e.preventDefault()}
+          onInteractOutside={(e) => (locked || !outsideClose) && e.preventDefault()}
           onEscapeKeyDown={(e) => locked && e.preventDefault()}
         >
           <header className="k-modal-header">

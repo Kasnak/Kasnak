@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, Download, Move, Ruler, Shirt } from 'lucide-react';
+import { Camera, Download, LoaderCircle, Move, Ruler, Shirt } from 'lucide-react';
 import {
   CATEGORY_NAMES,
   FABRIC_COLORS,
@@ -304,16 +304,30 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
   };
   useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
 
+  // Export: a busy state and a size choice (UX F11).
+  const [exporting, setExporting] = useState(false);
+  const [exportSize, setExportSize] = useState<'1600' | '4000'>('1600');
   const exportPng = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      // Let the button show its busy state before the heavy drawing starts.
+      await new Promise((r) => setTimeout(r, 30));
+      await doExport(Number(exportSize));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const doExport = async (maxPx: number) => {
     let w: number;
     let h: number;
     if (mode === 'photo' && photo) {
-      const s = Math.min(1, 4000 / Math.max(photo.width, photo.height));
+      const s = Math.min(1, maxPx / Math.max(photo.width, photo.height));
       w = Math.round(photo.width * s);
       h = Math.round(photo.height * s);
     } else {
       const b = garment.itemBoundsMm;
-      const ppm = Math.min(4, 4000 / Math.max(b.maxX - b.minX, b.maxY - b.minY));
+      const ppm = maxPx / (1.08 * Math.max(b.maxX - b.minX, b.maxY - b.minY));
       w = Math.round((b.maxX - b.minX) * ppm * 1.08);
       h = Math.round((b.maxY - b.minY) * ppm * 1.08);
     }
@@ -555,8 +569,18 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
             </>
           )}
           <div className="k-preview-actions">
-            <button type="button" className="k-btn primary" disabled={!design || (mode === 'photo' && !photo)} onClick={() => void exportPng()}>
-              <Download size={15} aria-hidden /> {t('preview.export')}
+            <Segmented<'1600' | '4000'>
+              ariaLabel={t('preview.exportSize')}
+              value={exportSize}
+              options={[
+                { value: '1600', label: t('preview.sizePx', { px: 1600 }) },
+                { value: '4000', label: t('preview.sizePx', { px: 4000 }) },
+              ]}
+              onChange={setExportSize}
+            />
+            <button type="button" className="k-btn primary" disabled={exporting || !design || (mode === 'photo' && !photo)} aria-busy={exporting} onClick={() => void exportPng()}>
+              {exporting ? <LoaderCircle size={15} className="k-spin" aria-hidden /> : <Download size={15} aria-hidden />}
+              {exporting ? t('preview.exporting') : t('preview.export')}
             </button>
           </div>
           <p className="k-field-hint k-preview-note">

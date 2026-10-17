@@ -7,7 +7,7 @@ import { FORMATS, type Format } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { Modal } from '../common/Modal';
 import { safeFileStem, formatInt } from '../../lib/format';
-import { currentMachine, documentName } from '../../store/store';
+import { currentMachine, suggestedStem } from '../../store/store';
 import { SeverityIcon } from '../shell/StatusBar';
 import { durationText } from '../../app/time';
 import { warningText } from '../../app/labels';
@@ -19,7 +19,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const machine = useApp(currentMachine);
   const preferred = machine?.formats[0];
   const [format, setFormat] = useState<Format>(formats[0]);
-  const docName = useApp((s) => documentName(s, t('app.untitled')));
+  // An untitled lettering-only design is named after its text (UX F8).
+  const docName = useApp((s) => suggestedStem(s, t('app.untitled')));
   const [stem, setStem] = useState(safeFileStem(docName, 'design'));
   const warnings = useApp((s) => s.warnings);
   const stats = useApp((s) => s.stats);
@@ -84,7 +85,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         <p className="k-muted">
           {t('export.summary', {
             stitches: t('counts.stitches', { count: stats.stitch_count, n: formatInt(stats.stitch_count, i18n.language) }),
-            colors: t('counts.colors', { count: stats.thread_count }),
+            colors: `${t('counts.threads', { count: stats.distinct_threads })} · ${t('counts.colorChanges', { count: stats.color_changes })}`,
             time: durationText(t, stats.estimated_seconds),
           })}
         </p>

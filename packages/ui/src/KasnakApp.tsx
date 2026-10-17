@@ -6,7 +6,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
-import { eventCombo, findAction } from './app/actions';
+import { eventCombo, findAction, tabCombos } from './app/actions';
 import { createI18n } from './i18n';
 import { Controller } from './store/controller';
 import { createAppStore, documentName, isDirty } from './store/store';
@@ -64,7 +64,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 /** Shortcuts that also work while typing in a field. */
-const GLOBAL_WHILE_TYPING = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+n', 'mod+e', 'mod+k', 'mod+shift+e', 'mod+t', 'mod+w', 'mod+tab', 'mod+shift+tab']);
+const GLOBAL_WHILE_TYPING = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+n', 'mod+e', 'mod+k', 'mod+shift+e', 'mod+t', 'mod+w', 'mod+tab', 'mod+shift+tab', 'alt+t', 'alt+w']);
 
 function Shell() {
   const { t } = useTranslation();
@@ -73,6 +73,7 @@ function Shell() {
   const theme = useApp((s) => s.theme);
   const language = useApp((s) => s.language);
   const aiOpen = useApp((s) => s.aiOpen);
+  const propsCollapsed = useApp((s) => s.propsCollapsed);
   const title = useApp((s) => `${isDirty(s) ? '• ' : ''}${documentName(s, t('app.untitled'))} — Kasnak`);
 
   // theme: follow the system unless the user picked one
@@ -109,6 +110,15 @@ function Shell() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [c]);
 
+  // Phone layout: selecting something unfolds the properties sheet.
+  useEffect(
+    () =>
+      c.store.subscribe((s, prev) => {
+        if (s.selection.length > 0 && prev.selection.length === 0 && s.propsCollapsed) c.store.setState({ propsCollapsed: false });
+      }),
+    [c],
+  );
+
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,6 +136,21 @@ function Shell() {
       }
       if (typing && !GLOBAL_WHILE_TYPING.has(combo)) return;
       const tool = c.activeTool;
+      // Keyboard creation (UX F6): Enter on the focused canvas places the tool's default object.
+      if (
+        !typing &&
+        e.key === 'Enter' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.target as HTMLElement | null)?.classList?.contains('k-canvas') &&
+        Controller.PLACE_TOOLS.has(s.tool) &&
+        !s.toolPreview
+      ) {
+        e.preventDefault();
+        c.placeAtCenter();
+        return;
+      }
       if (!typing && tool?.key?.(e)) {
         e.preventDefault();
         return;
@@ -140,10 +165,11 @@ function Shell() {
         c.armPaste(combo === 'mod+v' ? 'auto' : 'inPlace');
         return;
       }
-      // Ctrl+1…8 = tab, Ctrl+9 = last tab
-      if (/^mod\+[1-9]$/.test(combo) && c.tabsSupported) {
+      // Ctrl+1…8 = tab, Ctrl+9 = last tab (Alt on the web, UX F9)
+      const gotoMod = tabCombos(c.engine.platform === 'web').goto;
+      if (c.tabsSupported && combo.startsWith(gotoMod + '+') && /^[1-9]$/.test(combo.slice(gotoMod.length + 1))) {
         e.preventDefault();
-        void c.activateIndex(Number(combo.slice(4)) - 1);
+        void c.activateIndex(Number(combo.slice(gotoMod.length + 1)) - 1);
         return;
       }
       if (e.key === 'Escape' && !typing) {
@@ -204,7 +230,17 @@ function Shell() {
         </div>
         <SequencePanel />
       </main>
-      <aside className="k-right" aria-label={t('props.title')}>
+      <aside className={`k-right${propsCollapsed ? ' collapsed' : ''}`} aria-label={t('props.title')}>
+        {/* Phone layout only (CSS): fold / unfold the properties sheet (UX F27). */}
+        <button
+          type="button"
+          className="k-sheet-toggle"
+          aria-expanded={!propsCollapsed}
+          onClick={() => c.store.setState({ propsCollapsed: !propsCollapsed })}
+        >
+          <span className="k-sheet-grip" aria-hidden />
+          {t('props.title')}
+        </button>
         <PropertiesPanel />
         {aiOpen && c.engine.ai && <AiPanel />}
       </aside>

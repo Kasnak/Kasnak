@@ -30,6 +30,7 @@ export function StatusBar() {
   const objects = useApp((s) => s.design?.objects.length ?? 0);
   const overLimit = max != null && (stats?.stitch_count ?? 0) > max;
   const mcpOn = useApp((s) => !!s.mcp?.enabled);
+  const hint = useApp((s) => s.toolHint);
 
   const errors = warnings.filter((w) => w.severity === 'error').length;
   const warns = warnings.filter((w) => w.severity === 'warning').length;
@@ -37,6 +38,11 @@ export function StatusBar() {
 
   return (
     <footer className="k-statusbar" aria-label={t('status.title')}>
+      {hint && (
+        <span className="k-status-hint k-tool-hint" title={t(hint)}>
+          {t(hint)}
+        </span>
+      )}
       <div className="k-status-items">
         {stats && stats.object_count > 0 ? (
           <>
@@ -50,9 +56,11 @@ export function StatusBar() {
               {max != null && <span className="k-muted"> / {formatInt(max, lang)}</span>}
               {overLimit && <TriangleAlert size={13} className="sev-warning" aria-hidden />}
             </span>
-            <span className="k-status-item s-colors">
-              <span className="k-status-label">{t('status.colors')}</span>
-              {stats.thread_count}
+            {/* UX F24: different spools, plus the colour changes in sewing order */}
+            <span className="k-status-item s-colors" title={t('status.threadsTitle', { threads: stats.distinct_threads, count: stats.color_changes })}>
+              <span className="k-status-label">{t('status.threads')}</span>
+              {stats.distinct_threads}
+              <span className="k-muted"> · {t('counts.colorChanges', { count: stats.color_changes })}</span>
             </span>
             <span className="k-status-item s-trims">
               <span className="k-status-label">{t('status.trims')}</span>

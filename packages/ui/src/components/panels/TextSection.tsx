@@ -182,7 +182,7 @@ export function TextSection({
           onChange={(v) => commit(set({ align: v }), label)}
         />
       </FieldRow>
-      <FieldRow label={t('text.baseline')}>
+      <FieldRow label={t('text.baseline')} stacked>
         <Segmented<'straight' | 'arc' | 'circle'>
           ariaLabel={t('text.baseline')}
           value={baseline.type === 'path' ? 'straight' : baseline.type}

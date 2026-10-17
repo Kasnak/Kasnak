@@ -7,6 +7,7 @@ import type { i18n as I18n, TFunction } from 'i18next';
 import {
   FORMATS,
   defaultStitch,
+  defaultTextSpec,
   newId,
   newObject,
   type StitchKind,
@@ -36,8 +37,9 @@ import { centringDelta, makeClipboard, parseClipboard, pasteCommands, serializeC
 import type { Tool } from '../tools/types';
 import { cmdLabel, displayLabel } from '../app/labels';
 import { baseName, errorMessage, extension, safeFileStem } from '../lib/format';
-import { rectCenter, unionRects } from '../lib/geometry';
-import { borderThread, canAddBorder, cloneObjects, IMPORTED_SCALE_LIMIT, importedScaleChange, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
+import { rectCenter, rectContainsPoint, translation, unionRects } from '../lib/geometry';
+import { rectanglePath } from '../lib/shapes';
+import { borderThread, canAddBorder, cloneObjects, makePathObject, nextName, IMPORTED_SCALE_LIMIT, importedScaleChange, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
 import { concatBuffers } from '../lib/stitchBuffer';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
@@ -48,6 +50,7 @@ import {
   documentName,
   isDirty,
   isGenericName,
+  suggestedStem,
   type ClipboardData,
   type DocSnapshot,
   type RecoveryItem,
@@ -61,6 +64,7 @@ import {
   type Toast,
   type ToolId,
   FABRIC_COLORS,
+  pickHoop,
 } from './store';
 
 export const SETTINGS = {
@@ -106,6 +110,10 @@ interface DocSession {
   heavyRevision: number;
   /** Changed while inactive (MCP, engine restart): re-read on activation. */
   stale: boolean;
+  /** The view follows "fit" (hoop + design) until the user zooms or pans (UX F4). */
+  autoFit: boolean;
+  /** Re-attached after a reload (listDocuments): fit the view once its data has loaded. */
+  fitOnLoad?: boolean;
   unsubscribe: (() => void) | null;
 }
 
@@ -156,6 +164,14 @@ export class Controller {
     store.subscribe((s, prev) => {
       const asset = s.design?.backdrop?.asset ?? null;
       if (asset !== (prev.design?.backdrop?.asset ?? null)) void this.loadBackdropImage(asset);
+    });
+    // The engine knows the UI selection (MCP tools act on "this object").
+    store.subscribe((s, prev) => {
+      if (s.selection !== prev.selection && this.engine.setSelection) void this.engine.setSelection(s.selection).catch(() => undefined);
+    });
+    // Refit when the canvas size changes, until the user zooms or pans (UX F4).
+    store.subscribe((s, prev) => {
+      if (s.viewport !== prev.viewport && this.current.autoFit && s.ready) this.zoomToFit();
     });
     // Keep the active tab's name / dirty dot / path in the tab list current.
     store.subscribe((s, prev) => {
@@ -232,7 +248,9 @@ export class Controller {
       showJumps: jumps ?? false,
       renderMode: renderMode === 'realistic' && this.engine.features.realisticRender ? 'realistic' : 'flat',
       aiProviderId: aiProvider,
-      sequenceOpen: seqOpen ?? true,
+      // Phones start with the sewing order and the properties sheet folded (UX F27).
+      sequenceOpen: seqOpen ?? !isPhone(),
+      propsCollapsed: isPhone(),
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
     });
@@ -254,6 +272,9 @@ export class Controller {
       this.toast('error', this.t('errors.engine', { message: errorMessage(e) }));
     }
 
+    if (stale()) return;
+    // After a webview reload the host may keep several documents alive: re-attach them as tabs.
+    await this.reattachDocuments();
     if (stale()) return;
     // The engine's initial document gets the user's defaults (no undo step), then input is on.
     const fresh = await this.run(() => this.setupFreshDocument());
@@ -319,6 +340,49 @@ export class Controller {
     }
     this.unsubscribeOpenFiles?.();
     this.unsubscribeOpenFiles = null;
+  }
+
+  /**
+   * `listDocuments()` (optional): every document the host still holds, active first. Each becomes a
+   * tab; inactive ones get their design and state now (names in the tab bar), the rest of their
+   * data when first shown.
+   */
+  private async reattachDocuments(): Promise<void> {
+    const list = this.root.listDocuments;
+    if (!list || this.sessions.length !== 1) return;
+    let docs: EngineApi[];
+    try {
+      docs = await list.call(this.root);
+    } catch {
+      return;
+    }
+    if (!docs.length || (docs.length === 1 && (docs[0] === this.root || docs[0].documentId === this.root.documentId))) return;
+    const rootSession = this.sessions[0];
+    const sessions: DocSession[] = [];
+    for (const e of docs) {
+      if (e === this.root || (e.documentId !== undefined && e.documentId === this.root.documentId)) {
+        if (!sessions.includes(rootSession)) sessions.push(rootSession);
+        continue;
+      }
+      const s = this.makeSession(e);
+      s.fitOnLoad = true;
+      sessions.push(s);
+    }
+    if (!sessions.includes(rootSession)) sessions.push(rootSession);
+    // Inactive tabs: design + state now, so their names and dirty state show.
+    for (const s of sessions.slice(1)) {
+      try {
+        const [state, design] = await Promise.all([s.engine.state(), s.engine.design()]);
+        s.snap = { ...blankDocSnapshot(), design, doc: state, savedRevision: state.revision };
+      } catch {
+        s.snap = blankDocSnapshot();
+      }
+    }
+    this.sessions = sessions;
+    this.current = sessions[0];
+    this.current.snap = null;
+    for (const s of sessions) this.watch(s);
+    this.syncTabs();
   }
 
   /** Autosaves left by an unclean exit: one per document with tabs, else the single legacy one. */
@@ -447,7 +511,7 @@ export class Controller {
       const limit = this.checkObjectLimit(design, cmd);
       if (limit) {
         if (hadPreview) this.set({ previewPattern: null });
-        this.toast('error', limit);
+        this.limitToast(limit);
         return false;
       }
       try {
@@ -456,10 +520,30 @@ export class Controller {
         return true;
       } catch (e) {
         if (hadPreview) this.set({ previewPattern: null });
-        if (!opts.quiet) this.toast('error', this.t('errors.command', { message: errorMessage(e) }));
+        if (!opts.quiet) this.commandError(e);
         return false;
       }
     });
+  }
+
+  /**
+   * Toast for a refused command. Web edition limit refusals lead with the limit itself (no "That
+   * change didn't work" prefix) and offer the desktop app (UX F39).
+   */
+  private commandError(e: unknown): void {
+    const message = errorMessage(e);
+    const limit = (e as { name?: string } | null)?.name === 'LimitError' || /\bup to [\d.,\s]+(stitches|objects)\b/i.test(message);
+    if (limit) {
+      this.limitToast(message);
+      return;
+    }
+    this.toast('error', this.t('errors.command', { message }));
+  }
+
+  /** A web edition limit: the limit itself, plus the free desktop app as the way out. */
+  limitToast(message: string): void {
+    const web = this.root.platform === 'web';
+    this.toast('warning', message, web ? { label: this.t('web.getDesktop'), run: () => void this.root.host.openUrl('https://kasnak.org') } : undefined);
   }
 
   /** Wrap commands in one labelled batch (= one undo step with a translated label). */
@@ -626,6 +710,27 @@ export class Controller {
   }
 
   // ----- selection -----------------------------------------------------------------------
+
+  /**
+   * The object under `p`: the engine's stitch hit test, except that text counts anywhere inside
+   * its bounding box (between letters, inside an "o") unless something above it was hit (UX F3).
+   */
+  async hitTest(p: Point, tolerance: number): Promise<ObjectId | null> {
+    const session = this.current;
+    const hit = await session.engine.hitTest(p, tolerance).catch(() => null);
+    if (session !== this.current) return null;
+    const d = this.s.design;
+    if (!d) return hit;
+    const order = new Map(d.objects.map((o, i) => [o.id, i]));
+    for (let i = d.objects.length - 1; i >= 0; i--) {
+      const o = d.objects[i];
+      if (o.shape.type !== 'text' || !o.visible) continue;
+      const b = this.s.bounds[o.id];
+      if (!b || !rectContainsPoint(b, p, tolerance)) continue;
+      return hit && (order.get(hit) ?? -1) > i ? hit : o.id;
+    }
+    return hit;
+  }
 
   select(ids: ObjectId[]): void {
     const design = this.s.design;
@@ -899,6 +1004,15 @@ export class Controller {
     });
   }
 
+  /** Switch machine and store the hoop that fits the design (UX F1). One undo step. */
+  setMachine(machineId: string): Promise<boolean> {
+    const profile = this.s.machines.find((m) => m.id === machineId);
+    if (!profile) return Promise.resolve(false);
+    const r = unionRects(Object.values(this.s.bounds));
+    const size = r ? { width: r.max.x - r.min.x, height: r.max.y - r.min.y } : null;
+    return this.setSettings({ machine: machineId, hoop: pickHoop(profile, size) }, cmdLabel('cmd.machine'));
+  }
+
   rename(name: string): Promise<boolean> {
     return this.exec((d) => {
       if (d.meta.name === name) return null;
@@ -922,43 +1036,108 @@ export class Controller {
 
   // ----- view ------------------------------------------------------------------------------
 
+  /** A view change by the user (wheel, pan, zoom buttons): stop following "fit". */
   setView(view: AppState['view']): void {
+    this.current.autoFit = false;
     this.set({ view });
   }
 
+  /**
+   * Fit the hoop and the design (whichever is larger) with an 8 % margin (UX F4); the view then
+   * follows canvas size changes until the user zooms or pans. `hoopOnly` is kept for callers.
+   */
   zoomToFit(hoopOnly = false): void {
+    void hoopOnly;
     const s = this.s;
     const design = unionRects(Object.values(s.bounds));
     const hoop = currentHoop(s);
-    let rect: Rect | null = hoopOnly ? null : design;
-    if (!rect && hoop) rect = { min: { x: -hoop.width / 2, y: -hoop.height / 2 }, max: { x: hoop.width / 2, y: hoop.height / 2 } };
-    if (!rect) rect = { min: { x: -50, y: -50 }, max: { x: 50, y: 50 } };
-    this.set({ view: fitRect(rect, s.viewport, 48) });
+    const hoopRect = hoop ? { min: { x: -hoop.width / 2, y: -hoop.height / 2 }, max: { x: hoop.width / 2, y: hoop.height / 2 } } : null;
+    let rect: Rect = unionRects([design, hoopRect].filter((r): r is Rect => !!r)) ?? { min: { x: -50, y: -50 }, max: { x: 50, y: 50 } };
+    const mx = (rect.max.x - rect.min.x) * 0.08;
+    const my = (rect.max.y - rect.min.y) * 0.08;
+    rect = { min: { x: rect.min.x - mx, y: rect.min.y - my }, max: { x: rect.max.x + mx, y: rect.max.y + my } };
+    this.current.autoFit = true;
+    this.set({ view: fitRect(rect, s.viewport, 12) });
   }
 
   zoomToSelection(): void {
     const s = this.s;
     const rect = unionRects(s.selection.map((id) => s.bounds[id]).filter(Boolean));
-    if (rect) this.set({ view: fitRect(rect, s.viewport, 80) });
+    if (!rect) return;
+    this.current.autoFit = false;
+    this.set({ view: fitRect(rect, s.viewport, 80) });
   }
 
   zoom100(): void {
+    this.current.autoFit = false;
     this.set({ view: { ...this.s.view, zoom: PX_PER_MM } });
   }
 
   zoomBy(factor: number): void {
     const s = this.s;
+    this.current.autoFit = false;
     this.set({ view: zoomAt(s.view, s.viewport, { x: s.viewport.width / 2, y: s.viewport.height / 2 }, factor) });
   }
 
   centerOn(rect: Rect): void {
     const c = rectCenter(rect);
+    this.current.autoFit = false;
     this.set({ view: { ...this.s.view, centerX: c.x, centerY: c.y } });
   }
 
   setTool(tool: ToolId): void {
     if (this.s.tool === tool) return;
     this.set({ tool, toolPreview: null });
+  }
+
+  // ----- keyboard creation (UX F6) -----------------------------------------------------------
+
+  /** Tools whose click places a default object (keyboard: Enter on the canvas). */
+  static readonly PLACE_TOOLS: ReadonlySet<ToolId> = new Set(['rect', 'ellipse', 'polygon', 'star', 'text']);
+
+  /** Place the active click tool's default object at the view centre, as a click there would. */
+  placeAtCenter(): boolean {
+    const tool = this.activeTool;
+    if (!tool || !Controller.PLACE_TOOLS.has(tool.id)) return false;
+    const s = this.s;
+    const p = {
+      world: { x: s.view.centerX, y: s.view.centerY },
+      screen: { x: s.viewport.width / 2, y: s.viewport.height / 2 },
+      button: 0,
+      buttons: 1,
+      shift: false,
+      alt: false,
+      mod: false,
+    };
+    tool.down?.(p);
+    tool.up?.(p);
+    return true;
+  }
+
+  private activeThreadIndex(): number {
+    const s = this.s;
+    return Math.min(s.activeThread, Math.max(0, (s.design?.palette.length ?? 1) - 1));
+  }
+
+  /** "Add text": a text object at the view centre with its Text field focused (all selected). */
+  async addTextAtCenter(): Promise<boolean> {
+    const s = this.s;
+    const obj = newObject({ type: 'text', ...defaultTextSpec(), text: this.t('tools.defaultText') }, defaultStitch('satin'), this.activeThreadIndex(), nextName(s.design, this.t('shapes.text')));
+    obj.transform = translation(s.view.centerX, s.view.centerY);
+    const ok = await this.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
+    if (ok) {
+      this.setTool('select');
+      this.set({ focusField: 'text' });
+    }
+    return ok;
+  }
+
+  /** "Add shape at centre": a 30 mm filled square at the view centre. */
+  addShapeAtCenter(): Promise<boolean> {
+    const s = this.s;
+    const c = { x: s.view.centerX, y: s.view.centerY };
+    const obj = makePathObject(rectanglePath({ x: c.x - 15, y: c.y - 15 }, { x: c.x + 15, y: c.y + 15 }), this.activeThreadIndex(), nextName(s.design, this.t('shapes.rect')));
+    return this.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
   }
 
   // ----- prefs -------------------------------------------------------------------------------
@@ -1105,7 +1284,8 @@ export class Controller {
     }
     const backdrop: Backdrop = { asset, ...placement, rotation_deg: 0, opacity: 0.5, visible: true, locked: true };
     const ok = await this.setBackdrop(backdrop, cmdLabel('cmd.addBackdrop'));
-    if (ok) this.toast('success', this.t('backdrop.added'));
+    // The toast offers to unlock right away (UX F34).
+    if (ok) this.toast('success', this.t('backdrop.added'), { label: this.t('backdrop.unlockAction'), run: () => void this.patchBackdrop({ locked: false }, cmdLabel('cmd.backdrop')) });
     return ok;
   }
 
@@ -1159,7 +1339,7 @@ export class Controller {
   private makeSession(engine: EngineApi): DocSession {
     let id = engine.documentId ?? `doc-${++this.sessionCounter}`;
     while (this.sessions.some((x) => x.id === id)) id = `${id}-${++this.sessionCounter}`;
-    return { id, engine, snap: null, lastAutosaveRevision: -1, heavyRevision: -1, stale: false, unsubscribe: null };
+    return { id, engine, snap: null, lastAutosaveRevision: -1, heavyRevision: -1, stale: false, autoFit: true, unsubscribe: null };
   }
 
   private watch(session: DocSession): void {
@@ -1247,6 +1427,12 @@ export class Controller {
     }
     if (this.s.design && target.heavyRevision !== this.s.doc.revision) this.heavyPromise = this.refreshHeavy(this.s.doc.revision);
     if (this.s.selection.some((id) => !this.s.outlines[id])) this.selectionPromise = this.loadSelectionData();
+    if (target.fitOnLoad) {
+      target.fitOnLoad = false;
+      void this.heavyPromise.then(() => {
+        if (this.current === target) this.zoomToFit();
+      });
+    }
   }
 
   /** A new, empty document in a new tab (made active). Must run inside `run()`. */
@@ -1293,6 +1479,14 @@ export class Controller {
     });
   }
 
+  /** Rename a tab's document (double-click on the tab): one undo step in that document. */
+  async renameTab(id: string, name: string): Promise<void> {
+    const n = name.trim();
+    if (!n) return;
+    await this.activateTab(id);
+    await this.rename(n);
+  }
+
   /** Ctrl+Tab / Ctrl+Shift+Tab. */
   async nextTab(delta: 1 | -1): Promise<void> {
     const n = this.sessions.length;
@@ -1317,11 +1511,21 @@ export class Controller {
     this.syncTabs();
   }
 
+  /** Smallest free "Untitled design N" number among the open tabs (UX F8). */
+  private nextUntitledN(): number {
+    const used = new Set(this.sessions.map((x) => this.stateOf(x)).filter((st) => !st.file.name && isGenericName(st.design?.meta.name, this.t('app.untitled'))).map((st) => st.untitledN));
+    let n = 1;
+    while (used.has(n)) n++;
+    return n;
+  }
+
   async newTab(): Promise<void> {
     if (!this.tabsSupported) return this.newDocument();
     try {
       await this.run(async () => {
+        const n = this.nextUntitledN();
         await this.newSessionLocked();
+        this.set({ untitledN: n });
         await this.setupFreshDocument();
       });
     } catch (e) {
@@ -1449,9 +1653,12 @@ export class Controller {
     if (d.objects.length > 0 || st.canUndo || st.canRedo) return false;
     {
       const cmds: Command[] = [];
-      const machine = this.s.defaultMachine;
-      if (machine && machine !== d.settings.machine && this.s.machines.some((m) => m.id === machine)) {
-        cmds.push({ type: 'set_settings', settings: { ...d.settings, machine, hoop: null } });
+      const wanted = this.s.defaultMachine && this.s.machines.some((m) => m.id === this.s.defaultMachine) ? this.s.defaultMachine : d.settings.machine;
+      const profile = this.s.machines.find((m) => m.id === wanted);
+      // Always a concrete hoop (UX F1): validation, the canvas and export agree on it.
+      const hoop = profile ? (profile.hoops.some((h) => h.id === d.settings.hoop) && wanted === d.settings.machine ? d.settings.hoop : pickHoop(profile, null)) : d.settings.hoop;
+      if (wanted !== d.settings.machine || hoop !== d.settings.hoop) {
+        cmds.push({ type: 'set_settings', settings: { ...d.settings, machine: wanted, hoop } });
       }
       const palette = this.localizedDefaultPalette(d.palette);
       if (palette) cmds.push({ type: 'set_palette', palette });
@@ -1524,7 +1731,9 @@ export class Controller {
           }
           const ids = await this.engine.openFile(name, bytes);
           this.set({ file: { name: isKas ? name : baseName(name), path: isKas ? path : null }, selection: [] });
-          await this.syncDocument(null, isKas ? [] : ids);
+          // Opened files start with nothing selected (UX F17).
+          void ids;
+          await this.syncDocument(null, []);
           this.set({ savedRevision: this.s.doc.revision });
           this.current.lastAutosaveRevision = this.s.doc.revision;
         } catch (e) {
@@ -1647,7 +1856,7 @@ export class Controller {
         bytes: await session.engine.saveKas(),
         revision: this.stateOf(session).doc.revision,
       }));
-      const stem = safeFileStem(documentName(this.stateOf(session), ''), this.t('app.untitled'));
+      const stem = safeFileStem(suggestedStem(this.stateOf(session), this.t('app.untitled')), this.t('app.untitled'));
       const saved = await this.engine.host.saveFile({
         title: this.t('menu.saveAs'),
         defaultName: `${stem}.kas`,
@@ -1799,7 +2008,7 @@ export class Controller {
     }
   }
 
-  async finishWelcome(machineId: string | null, template: KObject[] | null, palette: Thread[] | null): Promise<void> {
+  async finishWelcome(machineId: string | null, template: KObject[] | null, palette: Thread[] | null, templateName?: string): Promise<void> {
     this.closeDialog();
     void this.engine.host.saveSetting(SETTINGS.firstRun, true).catch(() => undefined);
     if (machineId) {
@@ -1813,6 +2022,9 @@ export class Controller {
       const cmds: Command[] = [];
       if (palette) cmds.push({ type: 'set_palette', palette });
       template.forEach((object) => cmds.push({ type: 'add_object', object, index: null }));
+      // The document is named after the template (UX F8) unless it already has a name.
+      const d = this.s.design;
+      if (templateName && d && isGenericName(d.meta.name, this.t('app.untitled'))) cmds.push({ type: 'set_meta', meta: { ...d.meta, name: templateName } });
       await this.exec(() => this.batch(cmds, cmdLabel('cmd.template')), { select: [] });
       this.set({ savedRevision: this.s.doc.revision });
     }
@@ -1978,6 +2190,14 @@ async function readSystemText(): Promise<string | null> {
     return await Promise.race([cb.readText(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
   } catch {
     return null;
+  }
+}
+
+function isPhone(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 760;
+  } catch {
+    return false;
   }
 }
 

@@ -184,7 +184,7 @@ interface Tool {
   key?(e: KeyboardEvent): boolean;               // gets keys before global shortcuts
   cancel(): void;                                // Esc / switch
   dispose?(): void;                              // switched away
-  hint(): string;                                // i18n key for the hint bar
+  hint(): string;                                // i18n key of the hint (shown in the status bar)
 }
 ```
 
@@ -228,7 +228,9 @@ shortcuts and Ctrl+K work. The active tool sees keys first (Enter/Backspace/arro
 
 Shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, Ctrl+N/O/I/S/Shift+S/E/Shift+E, Del/Backspace,
 Ctrl+D/C/X/V/A, Ctrl+Shift+V (paste in place), Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab /
-Ctrl+1…9 (tabs), Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
+Ctrl+1…9 (tabs; on the web Alt+T / Alt+W / Alt+← → / Alt+1…9 because browsers keep the Ctrl ones —
+`tabCombos(web)`), Enter on the focused canvas (shape / text tools: place the default object at the
+view centre), Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
 (fit) / 1 (100 %), C O U A (column, holes, manual, appliqué), Shift+2 (selection), Ctrl+' grid, Ctrl+Shift+J jumps, Ctrl+Shift+R simulator,
 Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
 
@@ -297,6 +299,49 @@ ask to save unsaved work first. `beforeunload` guards the window (all tabs). Aut
 each unsaved tab (`host.autosave`, keyed by `documentId`); on start `host.takeRecoveries()` /
 `host.takeRecovery()` offer to restore. Clean save / close → `host.clearRecovery(docKey)`. The window
 title is `• name — Kasnak` of the active tab.
+
+## 6b. UX review 1 (docs/ux/review-1.md)
+
+- **Hoop (F1, F38):** a document always stores a concrete hoop: new documents get the machine's
+  default, a machine change picks the smallest hoop the design fits (`pickHoop`, else the largest),
+  for the panel, top bar and image to embroidery alike (`controller.setMachine`). The canvas draws
+  the rectangular sewing field (dashed) inside a rounded hoop frame, and stitches outside the field
+  in red (`outOfFieldPath`).
+- **Object actions (F2)** sit in a wrapping row under the sticky object header.
+- **Text (F3):** `controller.hitTest` counts text anywhere inside its bounding box unless an object above
+  it was hit; double-click focuses the Text field with all text selected.
+- **Fit (F4):** hoop ∪ design + 8 %; the view refits on canvas size changes until the user zooms or
+  pans (`DocSession.autoFit`); templates and re-attached tabs open fitted.
+- **Hints / options (F5):** the tool hint is in the status bar (`store.toolHint`, hidden on very narrow
+  bars); the options (Resize/Skew, sides, points, tolerance, use selected) are a small chip in a bottom
+  corner of the canvas, switching corners when the selection is there.
+- **Keyboard creation (F6):** Enter on the focused canvas with a shape/text tool → `placeAtCenter()`;
+  "Add text" (empty state, Edit menu, palette) and "Add shape at centre" add directly.
+- **Contrast (F7):** light accent #0f766e, `--text-3` #6b7385 (dark #8a93a3), warning #b45309; hints 12 px.
+- **Names (F8, F36):** new untitled tabs are "Untitled design 2, 3…" (`untitledN`, smallest free
+  number); templates name the document; Save/Export of an untitled lettering-only design default to
+  its text (`suggestedStem`); double-click or F2 on a tab renames (`set_meta`); with tabs the top bar
+  has no separate name button.
+- **Copy (F10, F20, F21):** Turkish glossary (Referans görsel, Geçiş iç payı, Gen./Yük., Erişim belirteci,
+  Hizala menu, Yoksay for AI proposals); satin "Density (stitch spacing)" (`params.<type>.<key>`
+  overrides), "Running stitch"; English is en-GB (a test rejects "color"/"center" in strings).
+- **Smaller fixes:** export mock-up busy state + 1600/4000 px (F11); welcome without preselection,
+  "I don't know" = PES, Skip, no outside-click dismiss (F12–F13); Help ▸ Welcome opens the templates
+  (F14); web empty state "Trace an image" + desktop teaser (F15); opened files start unselected
+  (F17); angle label only on hover/drag, snapping to 0/45/90/135 within ±3° (F18–F19); EMB "preview
+  only" title, free-viewer line, "Use the preview as a tracing image" without image to embroidery
+  (F22); web MCP privacy line (F23); "Threads n · m colour changes" from `distinct_threads` (F24);
+  simulator ghost of unsewn stitches (F25); recovery: neutral wording, one checkbox per design (F26);
+  phone: sewing order folded, properties as a foldable bottom sheet, empty state scrolls (F27);
+  proportions link between W and H (F28); thread rows named per thread, rulers hidden from screen
+  readers, roving tabindex in the tool bar (F29); swatch ring + selection halo (F30); digitize dialog
+  "Automatic colours" switch, machine/fabric applied on Make (F31); flat/realistic switch in the canvas
+  corner (F33); tracing toast "Unlock" + labelled Locked switch (F34); palette synonyms
+  (`keywords.<action_id>`) (F35); full-width segmented rows (F37); limit refusals lead with the limit
+  and offer the desktop app (F39).
+- **Contract:** `setSelection(ids)` on every selection change (MCP "this object"); `listDocuments()` at
+  start re-attaches every document the host kept alive as tabs (active first; others get design and
+  state at once, the rest when shown).
 
 ## 7a. Tracing image (D-36)
 
@@ -424,8 +469,9 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
   `centre_line` borders (editable width) is an option once that engine feature has shipped.
 - No UI scaling setting yet (PLAN §9.3); no rulers-to-guides, snapping, boolean ops, groups.
 - Node editing covers path objects and satin columns (both rails); not text or imported stitches.
-- Tab shortcuts Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+1…9 are reserved by browsers: in the web edition use
-  the tab bar (+, ×, click, context menu); they work in the desktop app.
+- Deferred from UX review 1: F16 (thread width / caps in the flat view — renderer team), F31 live
+  colour-reduction preview and F32 hover preview of the region a click would take (both need an
+  engine preview API).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF / thread shopping list (desktop) are not exposed yet.

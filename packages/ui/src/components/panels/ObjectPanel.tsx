@@ -28,6 +28,7 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
 
   return (
     <div className="k-panel-scroll">
+      <div className="k-object-top">
       <div className="k-object-header">
         <span className="k-object-icon">
           <ObjectIcon obj={obj} size={18} />
@@ -64,6 +65,26 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
         >
           {obj.locked ? <Lock size={15} /> : <LockOpen size={15} />}
         </button>
+      </div>
+      {/* UX F2: the object's actions right under its header (sticky, wrapping) */}
+      <div className="k-object-actions" role="group" aria-label={t('props.actions')}>
+        {canAddBorder(obj) && (
+          <button type="button" className="k-btn small" onClick={() => void c.addSatinBorder()} title={t('menu.addBorderHint')}>
+            <SquareDashed size={14} aria-hidden /> {t('menu.addBorder')}
+          </button>
+        )}
+        {canAddHole(obj) && (
+          <button type="button" className="k-btn small" onClick={() => c.setTool('hole')} title={t('menu.addHoleHint')}>
+            <Donut size={14} aria-hidden /> {t('menu.addHole')}
+          </button>
+        )}
+        <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
+          <CopyPlus size={14} aria-hidden /> {t('menu.duplicate')}
+        </button>
+        <button type="button" className="k-btn ghost small danger" onClick={() => void c.deleteObjects([obj.id])}>
+          <Trash2 size={14} aria-hidden /> {t('menu.delete')}
+        </button>
+      </div>
       </div>
       {obj.locked && <p className="k-banner info">{t('props.lockedHint')}</p>}
       {(importedScaleChange(obj) ?? 0) > IMPORTED_SCALE_LIMIT && (
@@ -102,24 +123,6 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
       {obj.shape.type !== 'stitches' && <LocksSection {...edit} />}
       <TransformSection objects={[obj]} />
       <EntryExitSection {...edit} />
-      <div className="k-panel-actions">
-        {canAddBorder(obj) && (
-          <button type="button" className="k-btn small" onClick={() => void c.addSatinBorder()} title={t('menu.addBorderHint')}>
-            <SquareDashed size={14} aria-hidden /> {t('menu.addBorder')}
-          </button>
-        )}
-        {canAddHole(obj) && (
-          <button type="button" className="k-btn small" onClick={() => c.setTool('hole')} title={t('menu.addHoleHint')}>
-            <Donut size={14} aria-hidden /> {t('menu.addHole')}
-          </button>
-        )}
-        <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
-          <CopyPlus size={14} aria-hidden /> {t('menu.duplicate')}
-        </button>
-        <button type="button" className="k-btn ghost small danger" onClick={() => void c.deleteObjects([obj.id])}>
-          <Trash2 size={14} aria-hidden /> {t('menu.delete')}
-        </button>
-      </div>
     </div>
   );
 }
@@ -195,7 +198,7 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
         </Section>
       )}
       <TransformSection objects={objects} />
-      <div className="k-panel-actions">
+      <div className="k-panel-actions k-wrap">
         <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
           <CopyPlus size={14} aria-hidden /> {t('menu.duplicate')}
         </button>

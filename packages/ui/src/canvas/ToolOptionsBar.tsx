@@ -1,5 +1,7 @@
-// Floating bar at the top of the canvas: what the active tool does + its options.
+// The active tool's options as a compact chip in a bottom corner of the canvas (it moves to the
+// other corner when the selection is there). The tool's hint goes to the status bar (UX F5).
 
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sticker } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../app/context';
@@ -9,6 +11,8 @@ import { Segmented } from '../components/common/controls';
 import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
+import { selectionBox } from '../tools/handles';
+import { worldToScreen } from '../lib/view';
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -30,11 +34,46 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
     const o = s.design.objects.find((x) => x.id === s.selection[0]);
     return o && o.shape.type === 'path' && isClosedPath(o.shape.path) && o.stitch.type !== 'applique' && !o.locked ? o.id : null;
   });
-  if (simulator || (tool === 'select' && empty)) return null;
+  const hint = simulator ? null : toolImpl.hint();
+  useEffect(() => {
+    if (store.getState().toolHint !== hint) store.setState({ toolHint: hint });
+  }, [hint, store]);
+  useEffect(() => () => store.setState({ toolHint: null }), [store]);
+
+  // Which corner: away from the selection box.
+  const ref = useRef<HTMLDivElement>(null);
+  const [right, setRight] = useState(false);
+  const box = useApp((s) => {
+    const b = selectionBox(s);
+    if (!b) return null;
+    const a = worldToScreen(s.view, s.viewport, b.min);
+    const z = worldToScreen(s.view, s.viewport, b.max);
+    return `${Math.round(a.x)},${Math.round(a.y)},${Math.round(z.x)},${Math.round(z.y)}`;
+  });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const parent = el?.parentElement;
+    if (!el || !parent || !box) {
+      setRight(false);
+      return;
+    }
+    const [x0, y0, x1, y1] = box.split(',').map(Number);
+    const p = parent.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const w = r.width || 200;
+    const h = r.height || 36;
+    // left chip rect in canvas coordinates (as positioned by CSS: bottom-left)
+    const left = { x0: 28, y0: p.height - 12 - h, x1: 28 + w, y1: p.height - 12 };
+    const hits = x0 < left.x1 + 8 && x1 > left.x0 - 8 && y0 < left.y1 + 8 && y1 > left.y0 - 8;
+    setRight(hits);
+  }, [box, tool]);
+
+  const showSkew = tool === 'select' && hasSelection;
+  const hasOptions = showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region';
+  if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
-    <div className="k-tool-options" onPointerDown={(e) => e.stopPropagation()}>
-      <span className="k-tool-hint">{t(toolImpl.hint())}</span>
-      {tool === 'select' && hasSelection && (
+    <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
+      {showSkew && (
         <Segmented<'scale' | 'skew'>
           ariaLabel={t('tools.handles')}
           value={handleMode}
