@@ -2,19 +2,41 @@
 //!
 //! The facade every front end uses (owned by the **engine team**): the open document,
 //! commands with undo/redo, per-object stitch caching and regeneration, planning, validation,
-//! statistics, import/export and rendering.
+//! statistics, import/export and rendering. See `docs/engine/engine.md`.
 //!
 //! ## Frozen public API (do not change existing signatures without the PM; additions are fine)
 //! See the `impl Engine` block below and `docs/contracts.md`.
+//!
+//! ## Design
+//! - **Document:** an immutable `Arc<Design>` snapshot; every [`Command`] produces a new
+//!   snapshot and pushes the old one on the undo stack (one undo step per command; a
+//!   `Command::Batch` is one step).
+//! - **Object cache:** generated stitches are cached per object. An entry is reused when the
+//!   object is *equal* to the cached copy (same shape, transform, stitch settings, …) and the
+//!   machine and fabric ids match — everything that affects generation. Comparing is cheaper
+//!   than hashing a JSON serialisation and has no collisions. Cache misses are generated in
+//!   parallel with `rayon` on native targets.
+//! - **Error policy:** an object whose generation fails (error or generator panic on native
+//!   targets) is skipped; the rest of the design is still planned and the failure is reported
+//!   by [`Engine::validate`] as a `Severity::Error` warning with code `object_failed`.
+//! - **Pattern cache:** the planned pattern is cached per document revision.
+//! - **Previews:** [`Engine::preview_pattern`] plans a scratch copy of the design. It reads the
+//!   object cache, stores its own misses in a separate small preview cache (promoted to the
+//!   main cache if the command is later applied) and never touches history or the pattern
+//!   cache.
+
+mod geometry;
+mod stats;
+mod validate;
 
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines, fabric_by_id, machine_by_id};
 use kasnak_core::{
-    CmdKind, Command, Design, Error, FabricProfile, MachineProfile, Object, ObjectId, ObjectStitches, Point,
-    Polyline, Rect, Result, Shape, StitchCmd, StitchPattern, Thread,
+    CmdKind, Command, Design, Error, FabricProfile, LockSettings, LockStyle, MachineProfile, Object,
+    ObjectId, ObjectStitches, Point, Polyline, Rect, Result, Shape, StitchCmd, StitchKind, StitchPattern,
+    Thread,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use kasnak_core as core;
@@ -23,6 +45,8 @@ pub use kasnak_image::AutoDigitizeOptions;
 pub use kasnak_render::RenderOptions;
 pub use kasnak_svg::SvgImportOptions;
 pub use kasnak_threads::ThreadChart;
+pub use stats::TimeModel;
+pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
 
 /// Summary numbers for the status bar and production sheet.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -36,7 +60,7 @@ pub struct DesignStats {
     pub thread_count: usize,
     pub width_mm: f64,
     pub height_mm: f64,
-    /// Rough sewing time estimate in seconds.
+    /// Sewing time estimate in seconds (see [`TimeModel`]).
     pub estimated_seconds: f64,
 }
 
@@ -69,14 +93,71 @@ struct HistoryEntry {
     label: String,
 }
 
+/// A generation error that can be cached and re-created.
+#[derive(Debug, Clone)]
+enum CachedError {
+    NotImplemented(&'static str),
+    Invalid(String),
+    Unsupported(String),
+    Other(String),
+}
+
+impl CachedError {
+    fn from_error(e: &Error) -> Self {
+        match e {
+            Error::NotImplemented(s) => CachedError::NotImplemented(s),
+            Error::Invalid(s) => CachedError::Invalid(s.clone()),
+            Error::Unsupported(s) => CachedError::Unsupported(s.clone()),
+            other => CachedError::Other(other.to_string()),
+        }
+    }
+
+    fn to_error(&self) -> Error {
+        match self {
+            CachedError::NotImplemented(s) => Error::NotImplemented(s),
+            CachedError::Invalid(s) => Error::Invalid(s.clone()),
+            CachedError::Unsupported(s) => Error::Unsupported(s.clone()),
+            CachedError::Other(s) => Error::Other(s.clone()),
+        }
+    }
+
+    fn message(&self) -> String {
+        self.to_error().to_string()
+    }
+}
+
+type Generated = std::result::Result<Arc<ObjectStitches>, CachedError>;
+type Outlines = std::result::Result<Arc<Vec<Polyline>>, CachedError>;
+
+/// One cached generation result with everything that was used to produce it.
+struct CacheEntry {
+    object: Object,
+    machine: String,
+    fabric: String,
+    result: Generated,
+}
+
+impl CacheEntry {
+    fn matches(&self, object: &Object, machine: &str, fabric: &str) -> bool {
+        self.machine == machine && self.fabric == fabric && self.object == *object
+    }
+}
+
+/// Maximum entries kept in the preview cache.
+const MAX_PREVIEW_CACHE: usize = 256;
+
 /// The document engine.
 pub struct Engine {
     design: Arc<Design>,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
-    cache: HashMap<ObjectId, (u64, Arc<ObjectStitches>)>,
+    cache: HashMap<ObjectId, CacheEntry>,
+    preview_cache: HashMap<ObjectId, CacheEntry>,
+    outline_cache: HashMap<ObjectId, (Object, Outlines)>,
     pattern: Option<(u64, Arc<StitchPattern>)>,
     revision: u64,
+    /// Unknown data of the loaded `.kas` file (newer versions), written back by `save_kas`.
+    kas_extras: kasnak_file::KasExtras,
 }
 
 impl Default for Engine {
@@ -87,6 +168,16 @@ impl Default for Engine {
 
 /// Maximum number of undo steps kept.
 const MAX_UNDO: usize = 200;
+
+/// Machine profile selected in a design (falls back to the default).
+fn machine_of(design: &Design) -> MachineProfile {
+    machine_by_id(&design.settings.machine).unwrap_or_else(|| builtin_machines().remove(0))
+}
+
+/// Fabric profile selected in a design (falls back to the default).
+fn fabric_of(design: &Design) -> FabricProfile {
+    fabric_by_id(&design.settings.fabric).unwrap_or_else(|| builtin_fabrics().remove(0))
+}
 
 impl Engine {
     /// Engine with a new empty design.
@@ -100,8 +191,11 @@ impl Engine {
             undo: Vec::new(),
             redo: Vec::new(),
             cache: HashMap::new(),
+            preview_cache: HashMap::new(),
+            outline_cache: HashMap::new(),
             pattern: None,
             revision: 1,
+            kas_extras: kasnak_file::KasExtras::default(),
         }
     }
 
@@ -131,11 +225,15 @@ impl Engine {
         self.undo.clear();
         self.redo.clear();
         self.cache.clear();
+        self.preview_cache.clear();
+        self.outline_cache.clear();
         self.pattern = None;
+        self.kas_extras = kasnak_file::KasExtras::default();
         self.revision += 1;
     }
 
-    /// Apply a command as one undo step.
+    /// Apply a command as one undo step. On error the document is unchanged (commands in a
+    /// batch are all-or-nothing).
     pub fn apply(&mut self, cmd: Command) -> Result<()> {
         let label = cmd.label();
         let mut next = (*self.design).clone();
@@ -201,81 +299,130 @@ impl Engine {
 
     /// Machine profile selected in the design settings (falls back to the default).
     pub fn machine(&self) -> MachineProfile {
-        machine_by_id(&self.design.settings.machine).unwrap_or_else(|| builtin_machines().remove(0))
+        machine_of(&self.design)
     }
 
     /// Fabric profile selected in the design settings (falls back to the default).
     pub fn fabric(&self) -> FabricProfile {
-        fabric_by_id(&self.design.settings.fabric).unwrap_or_else(|| builtin_fabrics().remove(0))
+        fabric_of(&self.design)
     }
 
     // ----- stitches -------------------------------------------------------------------
 
-    fn object_key(&self, object: &Object) -> u64 {
-        let mut h = DefaultHasher::new();
-        serde_json::to_string(object).unwrap_or_default().hash(&mut h);
-        self.design.settings.machine.hash(&mut h);
-        self.design.settings.fabric.hash(&mut h);
-        h.finish()
+    /// Generation results for `objects`, from the caches or freshly generated (in parallel).
+    /// `preview` stores misses in the preview cache instead of the main cache.
+    fn resolve(
+        &mut self,
+        objects: &[&Object],
+        machine: &MachineProfile,
+        fabric: &FabricProfile,
+        preview: bool,
+    ) -> Vec<Generated> {
+        let mut results: Vec<Option<Generated>> = Vec::with_capacity(objects.len());
+        for o in objects {
+            if let Some(e) = self.cache.get(&o.id).filter(|e| e.matches(o, &machine.id, &fabric.id)) {
+                results.push(Some(e.result.clone()));
+                continue;
+            }
+            let hit = self.preview_cache.get(&o.id).is_some_and(|e| e.matches(o, &machine.id, &fabric.id));
+            if hit {
+                if preview {
+                    results.push(self.preview_cache.get(&o.id).map(|e| e.result.clone()));
+                } else if let Some(e) = self.preview_cache.remove(&o.id) {
+                    results.push(Some(e.result.clone()));
+                    self.cache.insert(o.id, e);
+                }
+                continue;
+            }
+            results.push(None);
+        }
+        let misses: Vec<usize> = (0..objects.len()).filter(|&i| results[i].is_none()).collect();
+        if !misses.is_empty() {
+            let todo: Vec<&Object> = misses.iter().map(|&i| objects[i]).collect();
+            let generated = generate_batch(&todo, machine, fabric);
+            if preview && self.preview_cache.len() + misses.len() > MAX_PREVIEW_CACHE {
+                self.preview_cache.clear();
+            }
+            for (&i, r) in misses.iter().zip(generated) {
+                let result: Generated = r.map(Arc::new).map_err(|e| CachedError::from_error(&e));
+                let entry = CacheEntry {
+                    object: objects[i].clone(),
+                    machine: machine.id.clone(),
+                    fabric: fabric.id.clone(),
+                    result: result.clone(),
+                };
+                if preview {
+                    self.preview_cache.insert(objects[i].id, entry);
+                } else {
+                    self.cache.insert(objects[i].id, entry);
+                }
+                results[i] = Some(result);
+            }
+        }
+        results
+            .into_iter()
+            .map(|r| r.unwrap_or_else(|| Err(CachedError::Other("not generated".into()))))
+            .collect()
+    }
+
+    /// Visible objects of the current design with their generation results.
+    fn visible_results(&mut self) -> (Arc<Design>, Vec<Generated>) {
+        let design = self.design.clone();
+        let machine = machine_of(&design);
+        let fabric = fabric_of(&design);
+        let visible: Vec<&Object> = design.objects.iter().filter(|o| o.visible).collect();
+        let results = self.resolve(&visible, &machine, &fabric, false);
+        (design, results)
     }
 
     /// Generated stitches of one object (cached).
     pub fn object_stitches(&mut self, id: ObjectId) -> Result<Arc<ObjectStitches>> {
-        let object =
-            self.design.object(id).cloned().ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
-        let key = self.object_key(&object);
-        if let Some((k, s)) = self.cache.get(&id) {
-            if *k == key {
-                return Ok(s.clone());
-            }
-        }
+        let design = self.design.clone();
+        let object = design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         let machine = self.machine();
         let fabric = self.fabric();
-        let stitches = Arc::new(generate_object(&object, &machine, &fabric)?);
-        self.cache.insert(id, (key, stitches.clone()));
-        Ok(stitches)
+        let mut r = self.resolve(&[object], &machine, &fabric, false);
+        r.pop().unwrap_or_else(|| Err(CachedError::Other("not generated".into()))).map_err(|e| e.to_error())
     }
 
     /// The complete planned stitch stream of the design (cached until the document changes).
+    /// Objects that fail to generate are left out (see [`Engine::failed_objects`]).
     pub fn stitch_pattern(&mut self) -> Result<Arc<StitchPattern>> {
-        if let Some((rev, p)) = &self.pattern {
-            if *rev == self.revision {
-                return Ok(p.clone());
-            }
+        if let Some((rev, p)) = &self.pattern
+            && *rev == self.revision
+        {
+            return Ok(p.clone());
         }
-        let ids: Vec<ObjectId> = self.design.objects.iter().filter(|o| o.visible).map(|o| o.id).collect();
-        let mut generated = Vec::with_capacity(ids.len());
-        for id in &ids {
-            match self.object_stitches(*id) {
-                Ok(s) => generated.push(s),
-                Err(Error::NotImplemented(_)) | Err(Error::Unsupported(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
+        let (design, results) = self.visible_results();
         // Drop cache entries of deleted objects.
-        let live: std::collections::HashSet<ObjectId> = self.design.objects.iter().map(|o| o.id).collect();
+        let live: HashSet<ObjectId> = design.objects.iter().map(|o| o.id).collect();
         self.cache.retain(|id, _| live.contains(id));
-        let refs: Vec<&ObjectStitches> = generated.iter().map(|a| a.as_ref()).collect();
-        let machine = self.machine();
-        let fabric = self.fabric();
-        let ctx = kasnak_plan::PlanContext { machine: &machine, fabric: &fabric };
-        let pattern = Arc::new(kasnak_plan::plan(&self.design, &refs, &ctx)?);
+        self.outline_cache.retain(|id, _| live.contains(id));
+        let ok: Vec<Arc<ObjectStitches>> = results.into_iter().filter_map(|r| r.ok()).collect();
+        let pattern = Arc::new(plan_design(&design, &ok)?);
         self.pattern = Some((self.revision, pattern.clone()));
         Ok(pattern)
+    }
+
+    /// Visible objects whose stitch generation failed, with the error message.
+    pub fn failed_objects(&mut self) -> Vec<(ObjectId, String)> {
+        let (design, results) = self.visible_results();
+        design
+            .objects
+            .iter()
+            .filter(|o| o.visible)
+            .zip(results)
+            .filter_map(|(o, r)| r.err().map(|e| (o.id, e.message())))
+            .collect()
     }
 
     /// Summary statistics.
     pub fn stats(&mut self) -> Result<DesignStats> {
         let p = self.stitch_pattern()?;
         let b = p.bounds();
-        let stitches = p.stitch_count();
-        // ~600 stitches/min + 8 s per trim + 20 s per color change/stop (rough home-machine figures).
-        let secs = stitches as f64 / 10.0
-            + p.trim_count() as f64 * 8.0
-            + (p.color_change_count() + p.stop_count()) as f64 * 20.0;
         Ok(DesignStats {
             object_count: self.design.objects.len(),
-            stitch_count: stitches,
+            stitch_count: p.stitch_count(),
             jump_count: p.jump_count(),
             trim_count: p.trim_count(),
             color_changes: p.color_change_count(),
@@ -283,53 +430,68 @@ impl Engine {
             thread_count: p.threads.len(),
             width_mm: b.width(),
             height_mm: b.height(),
-            estimated_seconds: secs,
+            estimated_seconds: TimeModel::for_machine(&self.machine()).estimate(&p),
         })
     }
 
-    /// Validation findings (PLAN.md §6.14).
+    /// Validation findings (PLAN.md §6.14), errors first. Codes are listed in
+    /// `docs/engine/engine.md`.
     pub fn validate(&mut self) -> Result<Vec<Warning>> {
-        let mut out = Vec::new();
-        let p = self.stitch_pattern()?;
-        let b = p.bounds();
+        let pattern = self.stitch_pattern()?;
+        let (design, results) = self.visible_results();
         let machine = self.machine();
-        if let Some(hoop_id) = &self.design.settings.hoop {
-            if let Some(h) = machine.hoops.iter().find(|h| &h.id == hoop_id) {
-                if b.width() > h.width || b.height() > h.height {
-                    out.push(Warning {
-                        severity: Severity::Error,
-                        code: "hoop_too_small".into(),
-                        message: format!(
-                            "Design is {:.1} × {:.1} mm but the {} hoop is {:.0} × {:.0} mm.",
-                            b.width(),
-                            b.height(),
-                            h.name,
-                            h.width,
-                            h.height
-                        ),
-                        object: None,
-                        position: None,
-                    });
-                }
-            }
-        }
-        Ok(out)
+        let visible: Vec<&Object> = design.objects.iter().filter(|o| o.visible).collect();
+
+        // What would auto-sequence achieve?
+        let ok: Vec<&ObjectStitches> =
+            results.iter().filter_map(|r| r.as_ref().ok().map(|a| a.as_ref())).collect();
+        let order = kasnak_plan::auto_sequence(&design, &ok);
+        let current: Vec<ObjectId> = design.objects.iter().map(|o| o.id).collect();
+        let resequenced = if order != current {
+            let by_id: HashMap<ObjectId, &ObjectStitches> = ok.iter().map(|s| (s.object, *s)).collect();
+            let reordered: Vec<&ObjectStitches> =
+                order.iter().filter_map(|id| by_id.get(id).copied()).collect();
+            let fabric = self.fabric();
+            let ctx = kasnak_plan::PlanContext { machine: &machine, fabric: &fabric };
+            kasnak_plan::plan(&design, &reordered, &ctx).ok()
+        } else {
+            None
+        };
+
+        let input = validate::ValidateInput {
+            design: &design,
+            machine: &machine,
+            machine_known: machine_by_id(&design.settings.machine).is_some(),
+            fabric_known: fabric_by_id(&design.settings.fabric).is_some(),
+            pattern: &pattern,
+            objects: visible
+                .iter()
+                .zip(results)
+                .map(|(o, r)| validate::ObjectResult { object: o, stitches: r.map_err(|e| e.message()) })
+                .collect(),
+            resequenced,
+        };
+        Ok(validate::validate(&input))
     }
 
     // ----- files ----------------------------------------------------------------------
 
-    /// Load a `.kas` file (clears history).
+    /// Load a `.kas` file (clears history). Data this version does not understand (unknown
+    /// `design.json` / manifest members, extra zip entries) is kept and written back by
+    /// [`Engine::save_kas`] until another document is opened or created.
     pub fn load_kas(&mut self, bytes: &[u8]) -> Result<()> {
-        let design = kasnak_file::load_kas(bytes)?;
-        self.replace_document(design);
+        let file = kasnak_file::load_kas_file(bytes)?;
+        self.replace_document(file.design);
+        self.kas_extras = file.extras;
         Ok(())
     }
 
-    /// Save the design as `.kas` bytes (with a preview image when rendering works).
+    /// Save the design as `.kas` bytes, with a preview image when rendering works. Never fails
+    /// because of rendering (or stitch generation) problems.
     pub fn save_kas(&mut self) -> Result<Vec<u8>> {
-        let preview =
-            self.render_png(&RenderOptions { width_px: 256, height_px: 256, ..Default::default() }).ok();
-        kasnak_file::save_kas(&self.design, preview.as_deref())
+        let options = RenderOptions { width_px: 256, height_px: 256, ..Default::default() };
+        let preview = guard(|| self.render_png(&options)).ok().filter(|p| !p.is_empty());
+        kasnak_file::save_kas_with_extras(&self.design, preview.as_deref(), &self.kas_extras)
     }
 
     /// Import any supported file by name: `.kas` is *opened* (replacing the document);
@@ -356,13 +518,38 @@ impl Engine {
         self.add_imported(objects, &threads, "Import SVG")
     }
 
-    /// Import a machine file as a stitch-only object (one undo step).
+    /// Import a machine file as stitch-only objects, one per color block (one undo step).
     pub fn import_machine_file(&mut self, file_name: &str, bytes: &[u8]) -> Result<Vec<ObjectId>> {
         let format = kasnak_formats::detect(bytes, Some(file_name))
             .ok_or_else(|| Error::Unsupported(format!("unknown machine format: {file_name}")))?;
         let pattern = kasnak_formats::read(format, bytes)?;
-        let (objects, threads) = pattern_to_objects(&pattern, file_name);
-        self.add_imported(objects, &threads, "Import machine file")
+        let (mut objects, threads) = pattern_to_objects(&pattern, file_stem(file_name));
+        if objects.is_empty() {
+            return Err(Error::Invalid(format!("{file_name} contains no stitches")));
+        }
+        // Map threads into the palette (identical colors reuse entries), but keep every color
+        // change of the file: consecutive blocks that end up on the same palette thread get a
+        // renamed copy of it, so the planner still emits the color change between them.
+        let mut design = (*self.design).clone();
+        let mapping = design.merge_threads(&threads);
+        let mut prev: Option<usize> = None;
+        for (k, o) in objects.iter_mut().enumerate() {
+            let mut t = mapping.get(o.thread).copied().unwrap_or(0);
+            if prev == Some(t) {
+                let mut copy = design.palette[t].clone();
+                let base = if copy.name.is_empty() { copy.color.to_hex() } else { copy.name.clone() };
+                copy.name = format!("{base} (block {})", k + 1);
+                design.palette.push(copy);
+                t = design.palette.len() - 1;
+            }
+            o.thread = t;
+            prev = Some(t);
+        }
+        let ids = objects.iter().map(|o| o.id).collect();
+        let mut commands = vec![Command::SetPalette { palette: design.palette }];
+        commands.extend(objects.into_iter().map(|object| Command::AddObject { object, index: None }));
+        self.apply(Command::Batch { commands, label: "Import machine file".into() })?;
+        Ok(ids)
     }
 
     /// Auto-digitize an image into objects (one undo step).
@@ -395,9 +582,15 @@ impl Engine {
     }
 
     /// Export the design for the selected machine.
+    /// The file carries the design name (formats with a label field) and, on native targets,
+    /// the current time (formats with a timestamp).
     pub fn export(&mut self, format: Format) -> Result<Vec<u8>> {
         let pattern = self.stitch_pattern()?;
-        kasnak_formats::write(format, &pattern, &self.machine())
+        let options = kasnak_formats::WriteOptions {
+            name: Some(self.design.meta.name.clone()).filter(|n| !n.trim().is_empty()),
+            timestamp: current_timestamp(),
+        };
+        kasnak_formats::write_with_options(format, &pattern, &self.machine(), &options)
     }
 
     /// Render the planned design to PNG.
@@ -418,77 +611,264 @@ impl Engine {
         Ok(encode_commands(&s.stitches))
     }
 
-    // ----- contract additions (PM, wave 1) ---------------------------------------------
-    // Signatures below are frozen; the engine team replaces the placeholder bodies.
+    // ----- contract additions (wave 1) -------------------------------------------------
 
-    /// Reorder the design with `kasnak_plan::auto_sequence` (one undo step).
+    /// Reorder the design with `kasnak_plan::auto_sequence` (one undo step labelled
+    /// "Auto-sequence"; nothing happens when the order is already optimal).
     pub fn auto_sequence(&mut self) -> Result<()> {
-        let ids: Vec<ObjectId> = self.design.objects.iter().filter(|o| o.visible).map(|o| o.id).collect();
-        let mut generated = Vec::new();
-        for id in ids {
-            if let Ok(s) = self.object_stitches(id) {
-                generated.push(s);
-            }
-        }
-        let refs: Vec<&ObjectStitches> = generated.iter().map(|a| a.as_ref()).collect();
-        let order = kasnak_plan::auto_sequence(&self.design, &refs);
-        let current: Vec<ObjectId> = self.design.objects.iter().map(|o| o.id).collect();
+        let (design, results) = self.visible_results();
+        let ok: Vec<&ObjectStitches> =
+            results.iter().filter_map(|r| r.as_ref().ok().map(|a| a.as_ref())).collect();
+        let order = kasnak_plan::auto_sequence(&design, &ok);
+        let current: Vec<ObjectId> = design.objects.iter().map(|o| o.id).collect();
         if order != current {
-            self.apply(Command::Reorder { ids: order })?;
+            self.apply(Command::Batch {
+                commands: vec![Command::Reorder { ids: order }],
+                label: "Auto-sequence".into(),
+            })?;
         }
         Ok(())
     }
 
-    /// Flattened outlines of an object in design coordinates (transform applied), for the
-    /// editing overlay: paths/columns as their (flattened) geometry, text as glyph outlines,
-    /// points/stitches as one open polyline.
-    pub fn object_outlines(&mut self, id: ObjectId) -> Result<Vec<Polyline>> {
-        let s = self.object_stitches(id)?;
-        let points: Vec<Point> = s.stitches.iter().filter(|c| c.is_move()).map(|c| c.pos()).collect();
-        Ok(vec![Polyline { points, closed: false }])
+    /// Outlines of an object (cached; transform applied).
+    fn outlines_of(&mut self, object: &Object) -> Outlines {
+        if let Some((o, r)) = self.outline_cache.get(&object.id)
+            && o == object
+        {
+            return r.clone();
+        }
+        let r = guard(|| geometry::object_outlines(object))
+            .map(Arc::new)
+            .map_err(|e| CachedError::from_error(&e));
+        self.outline_cache.insert(object.id, (object.clone(), r.clone()));
+        r
     }
 
-    /// Bounds of every visible object's generated stitches.
+    /// Flattened outlines of an object in design coordinates (transform applied), for the
+    /// editing overlay: paths as their flattened subpaths, columns as both rails, text as glyph
+    /// outlines (via `kasnak_text::expand_text`), points/stitches as open polylines (split at
+    /// jumps and trims).
+    pub fn object_outlines(&mut self, id: ObjectId) -> Result<Vec<Polyline>> {
+        let design = self.design.clone();
+        let object = design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
+        self.outlines_of(object).map(|a| (*a).clone()).map_err(|e| e.to_error())
+    }
+
+    /// Bounds of an object: its generated stitches, or its outline when generation failed.
+    fn bounds_of(&mut self, object: &Object, generated: &Generated) -> Rect {
+        if let Ok(s) = generated {
+            let b = s.bounds();
+            if !b.is_empty() {
+                return b;
+            }
+        }
+        match self.outlines_of(object) {
+            Ok(polys) => geometry::polylines_bounds(&polys),
+            Err(_) => Rect::EMPTY,
+        }
+    }
+
+    /// Bounds of every visible object's generated stitches (outline bounds for objects whose
+    /// generation failed). Objects without any geometry are left out.
     pub fn object_bounds(&mut self) -> Result<Vec<(ObjectId, Rect)>> {
-        let ids: Vec<ObjectId> = self.design.objects.iter().filter(|o| o.visible).map(|o| o.id).collect();
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Ok(s) = self.object_stitches(id) {
-                out.push((id, s.bounds()));
+        let (design, results) = self.visible_results();
+        let mut out = Vec::with_capacity(results.len());
+        for (o, r) in design.objects.iter().filter(|o| o.visible).zip(&results) {
+            let b = self.bounds_of(o, r);
+            if !b.is_empty() {
+                out.push((o.id, b));
             }
         }
         Ok(out)
     }
 
-    /// Topmost (last sewn) visible, unlocked object under `p`: inside a closed shape, or within
-    /// `tolerance` mm of its stitches.
+    /// Topmost (last sewn) visible, unlocked object under `p`: inside a closed area shape
+    /// (even-odd test of the transformed geometry), or within `tolerance` mm of its outline or
+    /// its stitches.
     pub fn hit_test(&mut self, p: Point, tolerance: f64) -> Result<Option<ObjectId>> {
-        let bounds = self.object_bounds()?;
-        Ok(bounds.iter().rev().find(|(_, r)| r.inflate(tolerance).contains(p)).map(|(id, _)| *id))
+        if !p.is_finite() {
+            return Ok(None);
+        }
+        let tol = if tolerance.is_finite() { tolerance.max(0.0) } else { 0.0 };
+        let (design, results) = self.visible_results();
+        let visible: Vec<&Object> = design.objects.iter().filter(|o| o.visible).collect();
+        for (o, r) in visible.iter().zip(&results).rev() {
+            if o.locked {
+                continue;
+            }
+            // Extra reach for open satin paths (the path is the centre line).
+            let half_width = geometry::satin_half_width(o).unwrap_or(0.0);
+            let outlines = self.outlines_of(o).ok();
+            let mut b = self.bounds_of(o, r);
+            if let Some(polys) = &outlines {
+                b = b.union(&geometry::polylines_bounds(polys));
+            }
+            if b.is_empty() || !b.inflate(tol + half_width + 1e-9).contains(p) {
+                continue;
+            }
+            if let Some(polys) = &outlines {
+                if geometry::is_area(o) {
+                    let inside = if matches!(o.shape, Shape::Column { .. }) {
+                        geometry::point_in_rings(p, &geometry::column_rings(o))
+                    } else {
+                        geometry::point_in_rings(p, polys)
+                    };
+                    if inside {
+                        return Ok(Some(o.id));
+                    }
+                }
+                if matches!(o.shape, Shape::Text(_)) && geometry::point_in_rings(p, &closed_only(polys)) {
+                    return Ok(Some(o.id));
+                }
+                if geometry::dist_to_polylines(p, polys) <= tol + half_width {
+                    return Ok(Some(o.id));
+                }
+            }
+            if let Ok(s) = r
+                && geometry::dist_to_stitches(p, &s.stitches) <= tol
+            {
+                return Ok(Some(o.id));
+            }
+        }
+        Ok(None)
     }
 
-    /// Visible objects whose bounds lie completely inside `rect` (marquee selection).
+    /// Visible, unlocked objects whose bounds lie completely inside `rect` (marquee
+    /// selection). `rect` may be given with its corners in any order.
     pub fn objects_in_rect(&mut self, rect: Rect) -> Result<Vec<ObjectId>> {
-        let bounds = self.object_bounds()?;
-        Ok(bounds
-            .into_iter()
-            .filter(|(_, r)| !r.is_empty() && rect.contains(r.min) && rect.contains(r.max))
-            .map(|(id, _)| id)
-            .collect())
+        let r = Rect::from_points([rect.min, rect.max]);
+        let (design, results) = self.visible_results();
+        let mut out = Vec::new();
+        for (o, g) in design.objects.iter().filter(|o| o.visible).zip(&results) {
+            if o.locked {
+                continue;
+            }
+            let b = self.bounds_of(o, g);
+            if !b.is_empty() && r.contains(b.min) && r.contains(b.max) {
+                out.push(o.id);
+            }
+        }
+        Ok(out)
     }
 
     /// The planned pattern as it would be after applying `cmd`, without changing the document
-    /// or history (AI proposal previews, live drag previews). Reuses the object cache.
+    /// or history (AI proposal previews, live drag previews). Reuses the object cache and does
+    /// not disturb the cached pattern of the document.
     pub fn preview_pattern(&mut self, cmd: Command) -> Result<Arc<StitchPattern>> {
-        let mut scratch = Engine::with_design((*self.design).clone());
-        scratch.apply(cmd)?;
-        scratch.stitch_pattern()
+        let mut scratch = (*self.design).clone();
+        apply_command(&mut scratch, cmd)?;
+        let machine = machine_of(&scratch);
+        let fabric = fabric_of(&scratch);
+        let visible: Vec<&Object> = scratch.objects.iter().filter(|o| o.visible).collect();
+        let results = self.resolve(&visible, &machine, &fabric, true);
+        let ok: Vec<Arc<ObjectStitches>> = results.into_iter().filter_map(|r| r.ok()).collect();
+        Ok(Arc::new(plan_design(&scratch, &ok)?))
     }
 
     /// Fonts usable in text objects.
     pub fn fonts() -> FontList {
         FontList { builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }
     }
+}
+
+fn closed_only(polys: &[Polyline]) -> Vec<Polyline> {
+    polys.iter().filter(|p| p.closed).cloned().collect()
+}
+
+/// Plan `stitches` (in order) for `design`.
+fn plan_design(design: &Design, stitches: &[Arc<ObjectStitches>]) -> Result<StitchPattern> {
+    let machine = machine_of(design);
+    let fabric = fabric_of(design);
+    let refs: Vec<&ObjectStitches> = stitches.iter().map(|a| a.as_ref()).collect();
+    let ctx = kasnak_plan::PlanContext { machine: &machine, fabric: &fabric };
+    kasnak_plan::plan(design, &refs, &ctx)
+}
+
+/// Current UTC time for writers that store one. `None` on wasm32 (no clock there:
+/// `SystemTime::now` panics on `wasm32-unknown-unknown`).
+pub fn current_timestamp() -> Option<kasnak_formats::Timestamp> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        Some(timestamp_from_unix(secs))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
+    }
+}
+
+/// UTC calendar time from seconds since 1970-01-01 (proleptic Gregorian calendar).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn timestamp_from_unix(secs: u64) -> kasnak_formats::Timestamp {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Shift the epoch to 0000-03-01 so leap days fall at the end of each 400-year era.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097); // day of era, 0..146096
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // year of era
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // day of year (from March 1st)
+    let mp = (5 * doy + 2) / 153; // month index from March
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    kasnak_formats::Timestamp {
+        year: year.clamp(0, 9999) as u16,
+        month: month as u8,
+        day: day as u8,
+        hour: (rem / 3600) as u8,
+        minute: ((rem % 3600) / 60) as u8,
+        second: (rem % 60) as u8,
+    }
+}
+
+/// File name without directories and extension.
+fn file_stem(file_name: &str) -> &str {
+    let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    match base.rfind('.') {
+        Some(i) if i > 0 => &base[..i],
+        _ => base,
+    }
+}
+
+/// Run `f`, turning a panic into an error on native targets (one broken object or renderer
+/// must not take the application down). On wasm32 panics abort anyway.
+fn guard<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(r) => r,
+            Err(payload) => {
+                let msg = payload
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".into());
+                Err(Error::Other(format!("internal error: {msg}")))
+            }
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        f()
+    }
+}
+
+/// Generate several objects (in parallel on native targets).
+fn generate_batch(
+    objects: &[&Object],
+    machine: &MachineProfile,
+    fabric: &FabricProfile,
+) -> Vec<Result<ObjectStitches>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if objects.len() > 1 {
+            use rayon::prelude::*;
+            return objects.par_iter().map(|o| guard(|| generate_object(o, machine, fabric))).collect();
+        }
+    }
+    objects.iter().map(|o| guard(|| generate_object(o, machine, fabric))).collect()
 }
 
 /// Fonts usable in text objects (see [`Engine::fonts`]).
@@ -527,7 +907,8 @@ pub fn encode_commands(cmds: &[StitchCmd]) -> Vec<u8> {
     out
 }
 
-/// Apply a command to a design in place.
+/// Apply a command to a design in place. On error the design may be partially modified;
+/// [`Engine::apply`] works on a copy so the document stays unchanged.
 pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
     match cmd {
         Command::AddObject { object, index } => {
@@ -544,16 +925,27 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
             *slot = object;
         }
         Command::RemoveObjects { ids } => {
-            design.objects.retain(|o| !ids.contains(&o.id));
+            let remove: HashSet<ObjectId> = ids.into_iter().collect();
+            design.objects.retain(|o| !remove.contains(&o.id));
         }
         Command::Reorder { ids } => {
             if ids.len() != design.objects.len() {
                 return Err(Error::Invalid("reorder must list every object exactly once".into()));
             }
+            let mut by_id: HashMap<ObjectId, Object> = design.objects.drain(..).map(|o| (o.id, o)).collect();
             let mut next = Vec::with_capacity(ids.len());
             for id in &ids {
-                let o = design.object(*id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
-                next.push(o.clone());
+                match by_id.remove(id) {
+                    Some(o) => next.push(o),
+                    None => {
+                        // Restore what we took (the caller works on a copy anyway).
+                        next.extend(by_id.into_values());
+                        design.objects = next;
+                        return Err(Error::Invalid(format!(
+                            "reorder must list every object exactly once (unknown or repeated id {id})"
+                        )));
+                    }
+                }
             }
             design.objects = next;
         }
@@ -569,71 +961,99 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
     Ok(())
 }
 
-/// Generate one object's stitches, expanding text objects into glyphs first.
+/// Generate one object's stitches, expanding text objects into glyphs first. Glyphs are joined
+/// with jumps; the planner adds trims and lock stitches for long jumps.
 pub fn generate_object(
     object: &Object,
     machine: &MachineProfile,
     fabric: &FabricProfile,
 ) -> Result<ObjectStitches> {
+    #[cfg(test)]
+    tests::fault_injection(object)?;
     let ctx = kasnak_stitch::GenContext { fabric, machine };
     if let Shape::Text(_) = &object.shape {
         let glyphs = kasnak_text::expand_text(object)?;
         let mut all: Vec<StitchCmd> = Vec::new();
         for g in &glyphs {
+            if matches!(g.shape, Shape::Text(_)) {
+                return Err(Error::Invalid("text glyph expanded to another text object".into()));
+            }
             let s = kasnak_stitch::generate(g, &ctx)?;
-            if let (Some(last), Some(entry)) = (all.iter().rev().find(|c| c.is_move()).copied(), s.entry()) {
-                if last.pos().dist(entry) > machine.trim_threshold {
-                    all.push(StitchCmd::new(last.x, last.y, CmdKind::Trim));
-                }
+            if let Some(entry) = s.entry()
+                && !all.is_empty()
+            {
                 all.push(StitchCmd::jump(entry));
             }
             all.extend(s.stitches);
         }
         return Ok(ObjectStitches::new(object.id, all));
     }
-    kasnak_stitch::generate(object, &ctx)
+    let mut s = kasnak_stitch::generate(object, &ctx)?;
+    s.object = object.id;
+    Ok(s)
 }
 
-/// Convert a machine pattern into stitch-only objects, one per color block.
+/// Convert a machine pattern into stitch-only objects: one per color block, and blocks are
+/// also split at `Stop`s (the object model cannot hold a stop inside imported stitches).
+///
+/// Imported objects get lock stitches disabled (the file already contains its own locks), and
+/// every color block gets a thread: missing threads are filled from the default palette so
+/// that consecutive blocks never share a thread (which would merge them on export). Objects
+/// split at a stop share the block's thread; [`Engine::import_machine_file`] then gives them
+/// distinct palette entries so the pause survives as a color change.
 pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, Vec<Thread>) {
-    let mut objects = Vec::new();
-    for (i, (thread, cmds)) in pattern.color_blocks().into_iter().enumerate() {
-        let stitches: Vec<StitchCmd> = cmds
-            .iter()
-            .filter(|c| matches!(c.kind, CmdKind::Stitch | CmdKind::Jump | CmdKind::Trim))
-            .copied()
-            .collect();
-        if stitches.is_empty() {
-            continue;
+    // Split into (thread index, stitches) pieces at color changes and stops.
+    let mut pieces: Vec<(usize, Vec<StitchCmd>)> = vec![(0, Vec::new())];
+    let mut thread = 0usize;
+    for c in &pattern.commands {
+        match c.kind {
+            CmdKind::ColorChange => {
+                thread += 1;
+                pieces.push((thread, Vec::new()));
+            }
+            CmdKind::Stop => pieces.push((thread, Vec::new())),
+            CmdKind::Stitch | CmdKind::Jump | CmdKind::Trim if c.x.is_finite() && c.y.is_finite() => {
+                if let Some(last) = pieces.last_mut() {
+                    last.1.push(*c);
+                }
+            }
+            _ => {}
         }
-        objects.push(
-            Object::new(Shape::Stitches { stitches }, kasnak_core::StitchKind::Imported, thread)
-                .with_name(format!("{name} #{}", i + 1)),
-        );
     }
-    (objects, pattern.threads.clone())
+    pieces.retain(|(_, s)| s.iter().any(|c| c.kind == CmdKind::Stitch));
+
+    let mut threads = pattern.threads.clone();
+    let needed = pieces.iter().map(|(t, _)| t + 1).max().unwrap_or(0);
+    let defaults = kasnak_core::defaults::default_palette();
+    while threads.len() < needed {
+        let prev = threads.last().map(|t| t.color);
+        let pick = defaults
+            .iter()
+            .cycle()
+            .skip(threads.len() % defaults.len())
+            .take(defaults.len())
+            .find(|t| Some(t.color) != prev)
+            .cloned()
+            .unwrap_or_else(|| defaults[0].clone());
+        threads.push(pick);
+    }
+    let objects = pieces
+        .into_iter()
+        .enumerate()
+        .map(|(i, (thread, stitches))| {
+            let mut o = Object::new(Shape::Stitches { stitches }, StitchKind::Imported, thread)
+                .with_name(format!("{name} #{}", i + 1));
+            o.locks = LockSettings {
+                tie_in: false,
+                tie_off: false,
+                style: LockStyle::None,
+                ..LockSettings::default()
+            };
+            o
+        })
+        .collect();
+    (objects, threads)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use kasnak_core::{FillParams, Path, StitchKind};
-
-    #[test]
-    fn apply_undo_redo() {
-        let mut e = Engine::new();
-        let o = Object::new(
-            Shape::Path { path: Path::rect(0.0, 0.0, 10.0, 10.0) },
-            StitchKind::Fill(FillParams::default()),
-            0,
-        );
-        e.apply(Command::AddObject { object: o, index: None }).unwrap();
-        assert_eq!(e.design().objects.len(), 1);
-        assert!(e.undo());
-        assert_eq!(e.design().objects.len(), 0);
-        assert!(e.redo());
-        assert_eq!(e.design().objects.len(), 1);
-        let p = e.stitch_pattern().unwrap();
-        assert!(p.stitch_count() > 0);
-    }
-}
+mod tests;

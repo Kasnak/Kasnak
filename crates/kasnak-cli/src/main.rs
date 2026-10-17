@@ -1,6 +1,793 @@
-//! `kasnak` command-line tool (owned by the **engine team**).
+//! `kasnak` command-line tool (owned by the **engine team**). See `docs/cli.md`.
+//!
+//! Exit codes: `0` success, `1` failure (I/O, unsupported or invalid input, engine error),
+//! `2` invalid command line (reported by clap).
 
-fn main() {
-    let engine = kasnak_engine::Engine::new();
-    println!("kasnak {} — {} objects", env!("CARGO_PKG_VERSION"), engine.design().objects.len());
+use anyhow::{Context, Result, anyhow, bail};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use kasnak_engine::core::{
+    Command, FontRef, GlyphStitch, MachineProfile, Object, SatinParams, Shape, StitchKind, TextSpec,
+};
+use kasnak_engine::{AutoDigitizeOptions, Engine, Format, RenderOptions, Severity, SvgImportOptions};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "kasnak",
+    version,
+    about = "Kasnak: free machine-embroidery design tool (command line)",
+    long_about = "Kasnak: free machine-embroidery design tool (command line).\n\n\
+        Convert machine files, turn SVG drawings, images and text into stitches, render \
+        previews and inspect designs. Output formats are chosen by file extension: \
+        .vp3 .dst .pes .jef .exp (machine files), .kas (Kasnak design), .png (preview).",
+    after_help = "Examples:\n  kasnak convert flower.dst flower.vp3\n  kasnak stitch logo.svg -o logo.pes --width 80\n  \
+        kasnak text \"Ayşe\" -o name.vp3 --height 15\n  kasnak info design.kas\n  kasnak list machines"
+)]
+struct Cli {
+    /// Only print errors.
+    #[arg(short, long, global = true)]
+    quiet: bool,
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+/// Machine / fabric / hoop selection for commands that build a design.
+#[derive(Args, Debug, Default, Clone)]
+struct DesignOpts {
+    /// Machine profile id (see `kasnak list machines`). Default: the design's machine, or a
+    /// generic machine for the output format.
+    #[arg(long, value_name = "ID")]
+    machine: Option<String>,
+    /// Fabric profile id (see `kasnak list fabrics`).
+    #[arg(long, value_name = "ID")]
+    fabric: Option<String>,
+    /// Hoop id of the machine (see `kasnak list machines`); enables the hoop-size check.
+    #[arg(long, value_name = "ID")]
+    hoop: Option<String>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Cmd {
+    /// Convert a machine embroidery file to another format (chosen by the output extension).
+    ///
+    /// Machine-to-machine conversion keeps the stitches as they are. An output ending in .kas
+    /// or .png imports the file first.
+    Convert {
+        /// Input machine file (.dst, .vp3, .pes, .jef, .exp).
+        input: PathBuf,
+        /// Output file (.dst, .vp3, .pes, .jef, .exp, .kas or .png).
+        output: PathBuf,
+        /// Machine profile used by the writer (default: a generic machine for the format).
+        #[arg(long, value_name = "ID")]
+        machine: Option<String>,
+    },
+    /// Generate stitches from an SVG drawing, a .kas design or a machine file.
+    Stitch {
+        /// Input file (.svg, .kas, or a machine file).
+        input: PathBuf,
+        /// Output file (.vp3, .dst, .pes, .jef, .exp, .kas or .png).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Scale the design to this width in mm (keeps the aspect ratio).
+        #[arg(long, value_name = "MM")]
+        width: Option<f64>,
+        #[command(flatten)]
+        design: DesignOpts,
+    },
+    /// Render a design or machine file to a PNG image.
+    Preview {
+        /// Input file (.kas, .svg or a machine file).
+        input: PathBuf,
+        /// Output PNG file.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Maximum image width and height in pixels.
+        #[arg(long, default_value_t = 800, value_name = "PX")]
+        size: u32,
+        /// Flat colored lines instead of the realistic thread look.
+        #[arg(long)]
+        flat: bool,
+        /// Also draw jumps.
+        #[arg(long)]
+        jumps: bool,
+    },
+    /// Turn an image (PNG, JPEG, WebP, BMP) into an embroidery design.
+    Digitize {
+        /// Input image.
+        image: PathBuf,
+        /// Output file (.vp3, .dst, .pes, .jef, .exp, .kas or .png).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Design width in mm.
+        #[arg(long, default_value_t = 80.0, value_name = "MM")]
+        width: f64,
+        /// Maximum number of thread colors.
+        #[arg(long, default_value_t = 6, value_name = "N")]
+        colors: usize,
+        /// Level of detail from 0.0 (simple shapes) to 1.0 (fine detail).
+        #[arg(long, default_value_t = 0.5, value_name = "X")]
+        detail: f64,
+        /// Keep the image background instead of removing it.
+        #[arg(long)]
+        keep_background: bool,
+        /// Add running-stitch outlines around fills.
+        #[arg(long)]
+        outlines: bool,
+        #[command(flatten)]
+        design: DesignOpts,
+    },
+    /// Create a lettering design. Use "\n" in the text for a new line.
+    Text {
+        /// The text to stitch.
+        text: String,
+        /// Output file (.vp3, .dst, .pes, .jef, .exp, .kas or .png).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Height of capital letters in mm.
+        #[arg(long, default_value_t = 10.0, value_name = "MM")]
+        height: f64,
+        /// Built-in font name or installed system font family (see `kasnak list fonts`).
+        #[arg(long, value_name = "NAME")]
+        font: Option<String>,
+        /// How glyphs are stitched.
+        #[arg(long, value_enum, default_value_t = StitchArg::Auto)]
+        stitch: StitchArg,
+        #[command(flatten)]
+        design: DesignOpts,
+    },
+    /// Show statistics and quality warnings of a design or machine file.
+    Info {
+        /// Input file (.kas, .svg or a machine file).
+        file: PathBuf,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        design: DesignOpts,
+    },
+    /// List machines, fabrics, formats, fonts or thread charts.
+    List {
+        #[arg(value_enum)]
+        what: ListWhat,
+    },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum StitchArg {
+    Auto,
+    Satin,
+    Fill,
+    Run,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum ListWhat {
+    Machines,
+    Fabrics,
+    Formats,
+    Fonts,
+    Charts,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// Printer that respects `--quiet`.
+struct Out {
+    quiet: bool,
+}
+
+impl Out {
+    fn line(&self, s: impl AsRef<str>) {
+        if !self.quiet {
+            println!("{}", s.as_ref());
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let out = Out { quiet: cli.quiet };
+    match cli.command {
+        Cmd::Convert { input, output, machine } => convert(&out, &input, &output, machine.as_deref()),
+        Cmd::Stitch { input, output, width, design } => {
+            let mut engine = Engine::new();
+            load_input(&mut engine, &input, width)?;
+            apply_design_opts(&mut engine, &design, Some(&output))?;
+            if let Some(w) = width
+                && !is_svg(&input)
+            {
+                scale_to_width(&mut engine, w)?;
+            }
+            write_output(&out, &mut engine, &output, &design, PngOpts::default())
+        }
+        Cmd::Preview { input, output, size, flat, jumps } => {
+            if ext_of(&output) != "png" {
+                bail!("preview writes PNG images; use an output name ending in .png");
+            }
+            let mut engine = Engine::new();
+            load_input(&mut engine, &input, None)?;
+            let png = PngOpts { size, flat, jumps };
+            write_output(&out, &mut engine, &output, &DesignOpts::default(), png)
+        }
+        Cmd::Digitize { image, output, width, colors, detail, keep_background, outlines, design } => {
+            if !(width.is_finite() && width > 0.0) {
+                bail!("--width must be a positive number of millimetres");
+            }
+            if colors == 0 {
+                bail!("--colors must be at least 1");
+            }
+            let bytes = read_file(&image)?;
+            let mut engine = Engine::new();
+            apply_design_opts(&mut engine, &design, Some(&output))?;
+            let options = AutoDigitizeOptions {
+                width_mm: width,
+                max_colors: colors,
+                detail: detail.clamp(0.0, 1.0),
+                remove_background: !keep_background,
+                outlines,
+                ..Default::default()
+            };
+            engine
+                .auto_digitize(&bytes, &options)
+                .map_err(engine_error)
+                .with_context(|| format!("could not digitize {}", image.display()))?;
+            write_output(&out, &mut engine, &output, &design, PngOpts::default())
+        }
+        Cmd::Text { text, output, height, font, stitch, design } => {
+            if !(height.is_finite() && height > 0.0) {
+                bail!("--height must be a positive number of millimetres");
+            }
+            let mut engine = Engine::new();
+            apply_design_opts(&mut engine, &design, Some(&output))?;
+            let font = match font {
+                None => FontRef::default(),
+                Some(name) if Engine::fonts().builtin.iter().any(|f| f.eq_ignore_ascii_case(&name)) => {
+                    FontRef::Builtin { name: name.to_ascii_lowercase() }
+                }
+                Some(family) => FontRef::System { family, bold: false, italic: false },
+            };
+            let spec = TextSpec {
+                text: text.replace("\\n", "\n"),
+                font,
+                height_mm: height,
+                glyph_stitch: match stitch {
+                    StitchArg::Auto => GlyphStitch::Auto,
+                    StitchArg::Satin => GlyphStitch::Satin,
+                    StitchArg::Fill => GlyphStitch::Fill,
+                    StitchArg::Run => GlyphStitch::Run,
+                },
+                ..Default::default()
+            };
+            let object = Object::new(Shape::Text(spec), StitchKind::Satin(SatinParams::default()), 0)
+                .with_name("Text");
+            engine.apply(Command::AddObject { object, index: None }).map_err(engine_error)?;
+            write_output(&out, &mut engine, &output, &design, PngOpts::default())
+        }
+        Cmd::Info { file, json, design } => info(&out, &file, json, &design),
+        Cmd::List { what } => {
+            list(what);
+            Ok(())
+        }
+    }
+}
+
+// ----- helpers ---------------------------------------------------------------------------------
+
+/// Turn an engine error into a friendly message.
+fn engine_error(e: kasnak_engine::core::Error) -> anyhow::Error {
+    match e {
+        kasnak_engine::core::Error::NotImplemented(what) => {
+            anyhow!("this feature is not available in this build yet ({what})")
+        }
+        other => anyhow!("{other}"),
+    }
+}
+
+fn ext_of(path: &Path) -> String {
+    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+}
+
+fn is_svg(path: &Path) -> bool {
+    ext_of(path) == "svg"
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or("input").to_string()
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).with_context(|| format!("could not read {}", path.display()))
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    std::fs::write(path, bytes).with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Load `.kas`, `.svg` or a machine file into `engine`.
+fn load_input(engine: &mut Engine, path: &Path, svg_width: Option<f64>) -> Result<()> {
+    if let Some(w) = svg_width
+        && !(w.is_finite() && w > 0.0)
+    {
+        bail!("--width must be a positive number of millimetres");
+    }
+    let bytes = read_file(path)?;
+    let name = file_name(path);
+    match ext_of(path).as_str() {
+        "kas" => engine
+            .load_kas(&bytes)
+            .map_err(engine_error)
+            .with_context(|| format!("could not open {}", path.display()))?,
+        "svg" => {
+            let text =
+                String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))?;
+            let options = SvgImportOptions { target_width_mm: svg_width, center: true };
+            engine
+                .import_svg(&text, &options)
+                .map_err(engine_error)
+                .with_context(|| format!("could not import {}", path.display()))?;
+        }
+        _ => {
+            if kasnak_formats::detect(&bytes, Some(&name)).is_none() {
+                bail!(
+                    "{} is not a supported file (expected .kas, .svg or a machine file: {})",
+                    path.display(),
+                    machine_extensions()
+                );
+            }
+            engine
+                .import_machine_file(&name, &bytes)
+                .map_err(engine_error)
+                .with_context(|| format!("could not read {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn machine_extensions() -> String {
+    Format::ALL.iter().map(|f| format!(".{}", f.extension())).collect::<Vec<_>>().join(" ")
+}
+
+fn find_machine(id: &str) -> Result<MachineProfile> {
+    Engine::machines().into_iter().find(|m| m.id == id).ok_or_else(|| {
+        let ids: Vec<String> = Engine::machines().into_iter().map(|m| m.id).collect();
+        anyhow!("unknown machine \"{id}\"; available: {}", ids.join(", "))
+    })
+}
+
+/// Apply `--machine`, `--fabric` and `--hoop` to the design settings.
+/// Without `--machine`, a machine-file `output` whose format the design's machine cannot write
+/// selects the first built-in machine for that format first (so `--hoop` is checked against it).
+fn apply_design_opts(engine: &mut Engine, opts: &DesignOpts, output: Option<&Path>) -> Result<()> {
+    let mut settings = engine.design().settings.clone();
+    if let Some(m) = &opts.machine {
+        settings.machine = find_machine(m)?.id;
+    } else if let Some(format) = output.and_then(|p| Format::from_extension(&ext_of(p))) {
+        let ext = format.extension();
+        let current = find_machine(&settings.machine).unwrap_or_else(|_| engine.machine());
+        if !current.formats.iter().any(|f| f == ext)
+            && let Some(m) = Engine::machines().into_iter().find(|m| m.formats.iter().any(|f| f == ext))
+        {
+            settings.machine = m.id;
+            if !settings.hoop.as_ref().is_some_and(|h| m.hoops.iter().any(|x| &x.id == h)) {
+                settings.hoop = None;
+            }
+        }
+    }
+    if let Some(f) = &opts.fabric {
+        if !Engine::fabrics().iter().any(|x| &x.id == f) {
+            let ids: Vec<String> = Engine::fabrics().into_iter().map(|x| x.id).collect();
+            bail!("unknown fabric \"{f}\"; available: {}", ids.join(", "));
+        }
+        settings.fabric = f.clone();
+    }
+    if let Some(h) = &opts.hoop {
+        let machine = find_machine(&settings.machine).unwrap_or_else(|_| engine.machine());
+        if !machine.hoops.iter().any(|x| &x.id == h) {
+            let ids: Vec<String> = machine.hoops.iter().map(|x| x.id.clone()).collect();
+            bail!("machine \"{}\" has no hoop \"{h}\"; available: {}", machine.id, ids.join(", "));
+        }
+        settings.hoop = Some(h.clone());
+    }
+    if settings != engine.design().settings {
+        engine.apply(Command::SetSettings { settings }).map_err(engine_error)?;
+    }
+    Ok(())
+}
+
+/// Scale every object uniformly about the design centre so the design is `width` mm wide.
+fn scale_to_width(engine: &mut Engine, width: f64) -> Result<()> {
+    if !(width.is_finite() && width > 0.0) {
+        bail!("--width must be a positive number of millimetres");
+    }
+    let b = engine.stitch_pattern().map_err(engine_error)?.bounds();
+    if b.is_empty() || b.width() <= 0.0 {
+        bail!("the design has no stitches to scale");
+    }
+    let s = width / b.width();
+    let c = b.center();
+    let t = kasnak_engine::core::Affine::translate(-c.x, -c.y)
+        .then(&kasnak_engine::core::Affine::scale(s, s))
+        .then(&kasnak_engine::core::Affine::translate(c.x, c.y));
+    let commands = engine
+        .design()
+        .objects
+        .iter()
+        .map(|o| {
+            let mut o = o.clone();
+            o.transform = o.transform.then(&t);
+            Command::UpdateObject { object: o }
+        })
+        .collect();
+    engine.apply(Command::Batch { commands, label: "Scale".into() }).map_err(engine_error)?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PngOpts {
+    size: u32,
+    flat: bool,
+    jumps: bool,
+}
+
+impl Default for PngOpts {
+    fn default() -> Self {
+        PngOpts { size: 800, flat: false, jumps: false }
+    }
+}
+
+/// Make sure the selected machine can write `format` (unless the user chose the machine).
+fn machine_for_format(engine: &mut Engine, format: Format, explicit: bool) -> Result<()> {
+    let ext = format.extension();
+    if explicit || engine.machine().formats.iter().any(|f| f == ext) {
+        return Ok(());
+    }
+    if let Some(m) = Engine::machines().into_iter().find(|m| m.formats.iter().any(|f| f == ext)) {
+        let mut settings = engine.design().settings.clone();
+        settings.machine = m.id;
+        if !settings.hoop.as_ref().is_some_and(|h| m.hoops.iter().any(|x| &x.id == h)) {
+            settings.hoop = None;
+        }
+        engine.apply(Command::SetSettings { settings }).map_err(engine_error)?;
+    }
+    Ok(())
+}
+
+/// Write the engine's design to `path` (format by extension) and print a summary.
+fn write_output(
+    out: &Out,
+    engine: &mut Engine,
+    path: &Path,
+    design: &DesignOpts,
+    png: PngOpts,
+) -> Result<()> {
+    let ext = ext_of(path);
+    let stats = engine.stats().map_err(engine_error)?;
+    if stats.stitch_count == 0 {
+        let failed = engine.failed_objects();
+        if let Some((_, msg)) = failed.first() {
+            bail!("the design has no stitches: {msg}");
+        }
+        bail!("the design has no stitches");
+    }
+    let what = match ext.as_str() {
+        "kas" => {
+            write_file(path, &engine.save_kas().map_err(engine_error)?)?;
+            "Kasnak design".to_string()
+        }
+        "png" => {
+            let options = RenderOptions {
+                width_px: png.size.clamp(16, 8192),
+                height_px: png.size.clamp(16, 8192),
+                realistic: !png.flat,
+                show_jumps: png.jumps,
+                ..Default::default()
+            };
+            write_file(
+                path,
+                &engine.render_png(&options).map_err(engine_error).context("could not render the preview")?,
+            )?;
+            "PNG preview".to_string()
+        }
+        _ => {
+            let format = Format::from_extension(&ext).ok_or_else(|| {
+                anyhow!(
+                    "unsupported output \"{}\"; use .kas, .png or {}",
+                    path.display(),
+                    machine_extensions()
+                )
+            })?;
+            machine_for_format(engine, format, design.machine.is_some())?;
+            let bytes = engine
+                .export(format)
+                .map_err(engine_error)
+                .with_context(|| format!("could not write {}", format.display_name()))?;
+            write_file(path, &bytes)?;
+            let m = engine.machine();
+            format!("{} for {} {}", format.display_name(), m.brand, m.model)
+        }
+    };
+    let stats = engine.stats().map_err(engine_error)?;
+    out.line(format!("Wrote {} ({what})", path.display()));
+    out.line(format!("  {}", summary(&stats)));
+    print_warnings(out, engine)?;
+    Ok(())
+}
+
+fn summary(s: &kasnak_engine::DesignStats) -> String {
+    format!(
+        "{} stitches, {} color{}, {} trim{}, {:.1} × {:.1} mm, about {}",
+        group(s.stitch_count),
+        s.thread_count,
+        if s.thread_count == 1 { "" } else { "s" },
+        s.trim_count,
+        if s.trim_count == 1 { "" } else { "s" },
+        s.width_mm,
+        s.height_mm,
+        duration(s.estimated_seconds)
+    )
+}
+
+fn print_warnings(out: &Out, engine: &mut Engine) -> Result<()> {
+    let warnings = engine.validate().map_err(engine_error)?;
+    for w in &warnings {
+        let tag = match w.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "note",
+        };
+        if w.severity == Severity::Error {
+            eprintln!("  {tag} [{}]: {}", w.code, w.message);
+        } else {
+            out.line(format!("  {tag} [{}]: {}", w.code, w.message));
+        }
+    }
+    Ok(())
+}
+
+/// `12345` → `12,345`.
+fn group(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Seconds → `1 h 05 min`, `12 min 30 s` or `45 s`.
+fn duration(secs: f64) -> String {
+    let s = secs.max(0.0).round() as u64;
+    if s >= 3600 {
+        format!("{} h {:02} min", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{} min {:02} s", s / 60, s % 60)
+    } else {
+        format!("{s} s")
+    }
+}
+
+fn convert(out: &Out, input: &Path, output: &Path, machine: Option<&str>) -> Result<()> {
+    let bytes = read_file(input)?;
+    let name = file_name(input);
+    let in_format = kasnak_formats::detect(&bytes, Some(&name)).ok_or_else(|| {
+        anyhow!("{} is not a supported machine file ({})", input.display(), machine_extensions())
+    })?;
+    let ext = ext_of(output);
+    let Some(out_format) = Format::from_extension(&ext) else {
+        // .kas / .png: go through the engine.
+        if ext != "kas" && ext != "png" {
+            bail!("unsupported output \"{}\"; use .kas, .png or {}", output.display(), machine_extensions());
+        }
+        let mut engine = Engine::new();
+        load_input(&mut engine, input, None)?;
+        let opts = DesignOpts { machine: machine.map(str::to_string), ..Default::default() };
+        apply_design_opts(&mut engine, &opts, Some(output))?;
+        return write_output(out, &mut engine, output, &opts, PngOpts::default());
+    };
+    let pattern = kasnak_formats::read(in_format, &bytes)
+        .map_err(engine_error)
+        .with_context(|| format!("could not read {} as {}", input.display(), in_format.display_name()))?;
+    let profile = match machine {
+        Some(id) => find_machine(id)?,
+        None => Engine::machines()
+            .into_iter()
+            .find(|m| m.formats.iter().any(|f| f == out_format.extension()))
+            .unwrap_or_else(|| Engine::machines().remove(0)),
+    };
+    let stem = output.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let options = kasnak_formats::WriteOptions {
+        name: Some(if pattern.name.trim().is_empty() { stem } else { pattern.name.clone() }),
+        timestamp: kasnak_engine::current_timestamp(),
+    };
+    let written = kasnak_formats::write_with_options(out_format, &pattern, &profile, &options)
+        .map_err(engine_error)
+        .with_context(|| format!("could not write {}", out_format.display_name()))?;
+    write_file(output, &written)?;
+    out.line(format!(
+        "Converted {} ({}) → {} ({}): {} stitches, {} color{}",
+        input.display(),
+        in_format.display_name(),
+        output.display(),
+        out_format.display_name(),
+        group(pattern.stitch_count()),
+        pattern.threads.len().max(pattern.color_change_count() + 1),
+        if pattern.color_change_count() == 0 { "" } else { "s" }
+    ));
+    Ok(())
+}
+
+fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
+    let mut engine = Engine::new();
+    load_input(&mut engine, file, None)?;
+    apply_design_opts(&mut engine, design, None)?;
+    let stats = engine.stats().map_err(engine_error)?;
+    let warnings = engine.validate().map_err(engine_error)?;
+    let pattern = engine.stitch_pattern().map_err(engine_error)?;
+    let ext = ext_of(file);
+    let kind = match ext.as_str() {
+        "kas" => "Kasnak design".to_string(),
+        "svg" => "SVG drawing".to_string(),
+        _ => Format::from_extension(&ext)
+            .map(|f| f.display_name().to_string())
+            .unwrap_or_else(|| "machine file".into()),
+    };
+    let machine = engine.machine();
+    if json {
+        let v = serde_json::json!({
+            "file": file.display().to_string(),
+            "kind": kind,
+            "machine": machine.id,
+            "stats": stats,
+            "threads": pattern.threads,
+            "warnings": warnings,
+        });
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(());
+    }
+    out.line(format!("{} — {kind}", file.display()));
+    out.line(format!("  Size:          {:.1} × {:.1} mm", stats.width_mm, stats.height_mm));
+    out.line(format!("  Objects:       {}", stats.object_count));
+    out.line(format!("  Stitches:      {}", group(stats.stitch_count)));
+    out.line(format!("  Jumps:         {}", stats.jump_count));
+    out.line(format!("  Trims:         {}", stats.trim_count));
+    out.line(format!("  Color changes: {}", stats.color_changes));
+    out.line(format!("  Stops:         {}", stats.stops));
+    out.line(format!(
+        "  Sewing time:   about {} ({} {})",
+        duration(stats.estimated_seconds),
+        machine.brand,
+        machine.model
+    ));
+    out.line(format!("  Threads:       {}", stats.thread_count));
+    for (i, t) in pattern.threads.iter().enumerate() {
+        let code = match (&t.brand, &t.code) {
+            (Some(b), Some(c)) => format!(" ({b} {c})"),
+            (None, Some(c)) => format!(" ({c})"),
+            _ => String::new(),
+        };
+        out.line(format!("    {:>2}. {} {}{code}", i + 1, t.color.to_hex(), t.name));
+    }
+    if warnings.is_empty() {
+        out.line("  No warnings.");
+    } else {
+        out.line(format!("  Warnings:      {}", warnings.len()));
+        print_warnings(out, &mut engine)?;
+    }
+    Ok(())
+}
+
+fn list(what: ListWhat) {
+    match what {
+        ListWhat::Machines => {
+            for m in Engine::machines() {
+                println!(
+                    "{:<20} {} {} — formats: {}; {} needle{}; trimmer: {}",
+                    m.id,
+                    m.brand,
+                    m.model,
+                    m.formats.join(", "),
+                    m.needles,
+                    if m.needles == 1 { "" } else { "s" },
+                    if m.trimmer { "yes" } else { "no" }
+                );
+                for h in &m.hoops {
+                    println!("{:<20}   hoop {:<18} {:.0} × {:.0} mm", "", h.id, h.width, h.height);
+                }
+            }
+        }
+        ListWhat::Fabrics => {
+            for f in Engine::fabrics() {
+                println!("{:<14} {} — {}", f.id, f.name, f.notes);
+            }
+        }
+        ListWhat::Formats => {
+            for f in Format::ALL {
+                let rw = match (f.can_read(), f.can_write()) {
+                    (true, true) => "read/write",
+                    (true, false) => "read",
+                    (false, true) => "write",
+                    _ => "-",
+                };
+                println!(".{:<5} {:<24} {rw}", f.extension(), f.display_name());
+            }
+            println!(".kas   Kasnak design            read/write");
+            println!(".svg   SVG drawing              read (stitch, preview, info)");
+            println!(".png   preview image            write");
+        }
+        ListWhat::Fonts => {
+            let fonts = Engine::fonts();
+            println!("Built-in fonts:");
+            for f in &fonts.builtin {
+                println!("  {f}");
+            }
+            println!("System fonts: {}", fonts.system.len());
+            for f in &fonts.system {
+                println!("  {f}");
+            }
+        }
+        ListWhat::Charts => {
+            for c in Engine::thread_charts() {
+                println!("{:<24} {} ({} threads)", c.id, c.name, c.threads.len());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn formatting_helpers() {
+        assert_eq!(group(0), "0");
+        assert_eq!(group(1234567), "1,234,567");
+        assert_eq!(duration(45.0), "45 s");
+        assert_eq!(duration(750.0), "12 min 30 s");
+        assert_eq!(duration(3900.0), "1 h 05 min");
+        assert_eq!(ext_of(Path::new("A/B.VP3")), "vp3");
+    }
+
+    #[test]
+    fn parses_subcommands() {
+        let cli = Cli::try_parse_from([
+            "kasnak",
+            "stitch",
+            "a.svg",
+            "-o",
+            "b.vp3",
+            "--width",
+            "80",
+            "--machine",
+            "generic-pes",
+        ])
+        .unwrap();
+        match cli.command {
+            Cmd::Stitch { width, design, .. } => {
+                assert_eq!(width, Some(80.0));
+                assert_eq!(design.machine.as_deref(), Some("generic-pes"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(Cli::try_parse_from(["kasnak", "list", "nothing"]).is_err());
+        let cli = Cli::try_parse_from(["kasnak", "text", "Hi", "-o", "x.pes", "--stitch", "run"]).unwrap();
+        assert!(matches!(cli.command, Cmd::Text { stitch: StitchArg::Run, .. }));
+    }
 }

@@ -133,7 +133,7 @@ pub(crate) fn box_reduce(img: &Decoded, region: PxRect, f: usize) -> Raster {
         let end = (y * img.width + region.x1) * 4;
         let row = &img.rgba[start..end];
         let orow = &mut px[oy * ow..(oy + 1) * ow];
-        for (i, p) in row.chunks_exact(4).enumerate() {
+        for (i, p) in row.as_chunks::<4>().0.iter().enumerate() {
             let a = p[3] as f32 * (1.0 / 255.0);
             let o = &mut orow[i / f];
             o[0] += p[0] as f32 * a;

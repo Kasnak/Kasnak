@@ -1,16 +1,41 @@
 //! # kasnak-plan
 //!
 //! Design-level planning (owned by the **engine team**): connects per-object stitches in
-//! sewing order with travel runs / jumps / trims, adds lock stitches, emits color changes
-//! and stops, and proposes an automatic sewing order. See `PLAN.md` §6.8–6.10.
+//! sewing order with direct stitches / travel runs / jumps / trims, adds lock stitches, emits
+//! color changes and stops, and proposes an automatic sewing order. See `PLAN.md` §6.8–6.10
+//! and `docs/engine/planning.md`.
 //!
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`PlanContext`], [`plan`], [`auto_sequence`]
+//!
+//! ## Planning rules (summary)
+//! - Same thread, gap ≤ [`DIRECT_STITCH_MAX`] (1 mm): direct stitch.
+//! - Same thread, gap ≤ `design.settings.travel_threshold`: travel run (stitches ≤
+//!   [`TRAVEL_STITCH_MAX`]).
+//! - Otherwise a jump; when the gap ≥ the trim threshold ([`trim_threshold`]) the thread is
+//!   tied off and trimmed (trim only if the machine has a trimmer) and the next object starts
+//!   with a tie-in.
+//! - Thread change: tie-off, trim (trimmer only), `ColorChange`, jump, tie-in. `Stop` is never
+//!   used for thread changes; generator `Stop`s (applique) are kept with tie-off / trim before
+//!   and tie-in after.
+//! - Open running-stitch objects without pinned entry/exit are reversed when that shortens
+//!   the connections (same needle holes, same look).
+//! - Output never contains non-finite positions, zero-length stitches or zero-length jumps;
+//!   long jumps are left to the format writers (`MachineProfile::max_jump`).
+//!
+//! ## Limits
+//! Travel runs are straight lines (no routing around holes); the auto-sequencer's overlap
+//! test is conservative (shared 0.5 mm grid cells), so adjacent objects whose stitches touch
+//! keep their relative order.
 
-use kasnak_core::{
-    CmdKind, Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchCmd,
-    StitchPattern,
-};
+mod locks;
+mod planner;
+mod prepare;
+mod sequence;
+
+use kasnak_core::{Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchPattern};
+
+pub use planner::{DIRECT_STITCH_MAX, TRAVEL_STITCH_MAX, travel_threshold, trim_threshold};
 
 /// Inputs for planning besides the design.
 #[derive(Debug, Clone, Copy)]
@@ -23,42 +48,18 @@ pub struct PlanContext<'a> {
 ///
 /// `objects[i]` are the generated stitches of the *visible* objects of `design`, in sewing
 /// order (`objects[i].object` identifies the object). The result's `threads` list contains
-/// one thread per color block.
+/// one thread per color block (consecutive objects with the same thread share a block), and
+/// the stream ends with `End` (empty input gives an empty pattern).
 pub fn plan(design: &Design, objects: &[&ObjectStitches], ctx: &PlanContext) -> Result<StitchPattern> {
-    // PLACEHOLDER (PM skeleton): jump between objects, color change on thread change.
-    let _ = ctx;
-    let mut commands = Vec::new();
-    let mut threads = Vec::new();
-    let mut current: Option<usize> = None;
-    for os in objects {
-        let Some(obj) = design.object(os.object) else { continue };
-        if os.is_empty() {
-            continue;
-        }
-        if current != Some(obj.thread) {
-            if current.is_some() {
-                let last = commands.last().copied().unwrap_or(StitchCmd::new(0.0, 0.0, CmdKind::Stitch));
-                commands.push(StitchCmd::new(last.x, last.y, CmdKind::Trim));
-                commands.push(StitchCmd::new(last.x, last.y, CmdKind::ColorChange));
-            }
-            threads.push(design.thread_of(obj));
-            current = Some(obj.thread);
-        }
-        if let Some(entry) = os.entry() {
-            commands.push(StitchCmd::jump(entry));
-        }
-        commands.extend(os.stitches.iter().copied());
-    }
-    if let Some(last) = commands.last().copied() {
-        commands.push(StitchCmd::new(last.x, last.y, CmdKind::End));
-    }
-    Ok(StitchPattern { commands, threads, name: design.meta.name.clone() })
+    planner::plan_impl(design, objects, ctx)
 }
 
 /// Propose a sewing order that minimises color changes and travel while respecting layering.
-/// Returns all object ids in the proposed order.
+/// Returns all object ids of `design` in the proposed order. Objects that are invisible or
+/// have no entry in `objects` keep their index; only the others are permuted.
 pub fn auto_sequence(design: &Design, objects: &[&ObjectStitches]) -> Vec<ObjectId> {
-    // PLACEHOLDER: keep the current order.
-    let _ = objects;
-    design.objects.iter().map(|o| o.id).collect()
+    sequence::auto_sequence_impl(design, objects)
 }
+
+#[cfg(test)]
+mod tests;

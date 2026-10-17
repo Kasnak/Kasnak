@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- End-to-end test input (Kasnak engine team, GPL-3.0-or-later): filled shapes in three
+     colors plus a thin stroke. 60 x 40 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+  <rect x="2" y="2" width="30" height="20" fill="#c8102e"/>
+  <circle cx="45" cy="18" r="12" fill="#0047ab"/>
+  <ellipse cx="17" cy="12" rx="6" ry="4" fill="#ffcd00"/>
+  <path d="M 4 34 C 20 28, 40 40, 56 34" stroke="#1b1b1b" stroke-width="0.4" fill="none"/>
+</svg>

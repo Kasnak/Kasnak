@@ -1,0 +1,187 @@
+//! End-to-end tests of the `kasnak` binary.
+//!
+//! Commands whose engine dependency is not implemented yet fail with a message containing
+//! "not available in this build yet"; those steps print "SKIPPED" instead of failing.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn kasnak(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_kasnak")).args(args).output().expect("run kasnak")
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kasnak-cli-tests");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join(name)
+}
+
+fn e2e(name: &str) -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e").join(name).display().to_string()
+}
+
+fn text(o: &Output) -> (String, String) {
+    (String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// True on success; false (with a SKIPPED note) when a dependency is not implemented yet.
+fn ok_or_pending(what: &str, o: &Output) -> bool {
+    let (out, err) = text(o);
+    if o.status.success() {
+        return true;
+    }
+    if err.contains("not available in this build yet") {
+        eprintln!("SKIPPED {what}: {err}");
+        return false;
+    }
+    panic!("{what} failed ({:?}):\nstdout: {out}\nstderr: {err}", o.status.code());
+}
+
+#[test]
+fn help_and_usage_errors() {
+    let o = kasnak(&["--help"]);
+    assert!(o.status.success());
+    let (out, _) = text(&o);
+    for sub in ["convert", "stitch", "preview", "digitize", "text", "info", "list"] {
+        assert!(out.contains(sub), "help lists {sub}");
+    }
+    let o = kasnak(&["stitch", "--help"]);
+    assert!(text(&o).0.contains("--machine"));
+    // Usage errors exit with 2.
+    assert_eq!(kasnak(&["frobnicate"]).status.code(), Some(2));
+    assert_eq!(kasnak(&["list", "nothing"]).status.code(), Some(2));
+    assert_eq!(kasnak(&["stitch", "x.svg"]).status.code(), Some(2), "missing -o");
+}
+
+#[test]
+fn list_everything() {
+    for what in ["machines", "fabrics", "formats", "fonts", "charts"] {
+        let o = kasnak(&["list", what]);
+        assert!(o.status.success(), "list {what}");
+        assert!(!o.stdout.is_empty(), "list {what} prints something");
+    }
+    let (out, _) = text(&kasnak(&["list", "machines"]));
+    assert!(out.contains("pfaff-creative-1.5"));
+    let (out, _) = text(&kasnak(&["list", "formats"]));
+    assert!(out.contains(".vp3") && out.contains(".dst"));
+    let (out, _) = text(&kasnak(&["list", "fonts"]));
+    assert!(out.contains("kasnak-sans"));
+}
+
+#[test]
+fn friendly_errors_exit_1() {
+    let o = kasnak(&["convert", "does-not-exist.dst", &tmp("x.vp3").display().to_string()]);
+    assert_eq!(o.status.code(), Some(1));
+    let (_, err) = text(&o);
+    assert!(err.starts_with("error:"), "{err}");
+    assert!(err.contains("does-not-exist.dst"));
+    let o = kasnak(&["text", "Hi", "-o", &tmp("x.xyz").display().to_string()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o).1.contains("unsupported output"));
+    let o = kasnak(&["text", "Hi", "-o", &tmp("x.vp3").display().to_string(), "--machine", "nope"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o).1.contains("unknown machine"));
+}
+
+#[test]
+fn text_convert_info_preview_journey() {
+    let vp3 = tmp("hello.vp3").display().to_string();
+    let o = kasnak(&["text", "Hello", "-o", &vp3, "--height", "12"]);
+    if !ok_or_pending("text → vp3", &o) {
+        return;
+    }
+    assert!(text(&o).0.contains("Wrote"));
+    assert!(std::fs::metadata(&vp3).unwrap().len() > 0);
+
+    // Machine → machine conversion keeps the stitches.
+    let dst = tmp("hello.dst").display().to_string();
+    let o = kasnak(&["convert", &vp3, &dst]);
+    if !ok_or_pending("convert vp3 → dst", &o) {
+        return;
+    }
+    let info = |file: &str| -> serde_json::Value {
+        let o = kasnak(&["info", file, "--json"]);
+        assert!(o.status.success(), "{}", text(&o).1);
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let a = info(&vp3);
+    let b = info(&dst);
+    let sa = a["stats"]["stitch_count"].as_f64().unwrap();
+    let sb = b["stats"]["stitch_count"].as_f64().unwrap();
+    assert!(sa > 100.0);
+    assert!((sa - sb).abs() <= (sa * 0.01).max(5.0), "{sa} vs {sb}");
+    assert!(a["warnings"].is_array());
+
+    // Human-readable info.
+    let o = kasnak(&["info", &vp3]);
+    let (out, _) = text(&o);
+    assert!(out.contains("Stitches:") && out.contains("Sewing time:"), "{out}");
+
+    // .kas output via convert, then info on it.
+    let kas = tmp("hello.kas").display().to_string();
+    assert!(ok_or_pending("convert vp3 → kas", &kasnak(&["convert", &vp3, &kas])));
+    assert!(info(&kas)["stats"]["stitch_count"].as_f64().unwrap() > 100.0);
+
+    // Preview (needs the renderer).
+    let png = tmp("hello.png").display().to_string();
+    if ok_or_pending("preview", &kasnak(&["preview", &vp3, "-o", &png, "--size", "200", "--flat"])) {
+        let bytes = std::fs::read(&png).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    }
+    // Preview refuses non-PNG outputs.
+    assert_eq!(kasnak(&["preview", &vp3, "-o", &tmp("p.jpg").display().to_string()]).status.code(), Some(1));
+}
+
+#[test]
+fn stitch_svg_with_machine_and_width() {
+    let pes = tmp("logo.pes").display().to_string();
+    let o = kasnak(&["stitch", &e2e("logo.svg"), "-o", &pes, "--width", "50", "--fabric", "knit"]);
+    if !ok_or_pending("stitch svg → pes", &o) {
+        return;
+    }
+    let (out, _) = text(&o);
+    assert!(out.contains("Brother"), "a PES machine is chosen for .pes output: {out}");
+    let o = kasnak(&["info", &pes, "--json"]);
+    assert!(o.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let w = v["stats"]["width_mm"].as_f64().unwrap();
+    assert!((w - 50.0).abs() < 3.0, "width {w}");
+
+    // Explicit machine and hoop; .kas output keeps the settings.
+    let kas = tmp("logo.kas").display().to_string();
+    let o = kasnak(&[
+        "stitch",
+        &e2e("logo.svg"),
+        "-o",
+        &kas,
+        "--machine",
+        "pfaff-creative-1.5",
+        "--hoop",
+        "creative-120x115",
+    ]);
+    assert!(ok_or_pending("stitch svg → kas", &o));
+    let o = kasnak(&["info", &kas, "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["machine"], "pfaff-creative-1.5");
+    // A .kas input can be re-stitched and scaled.
+    let exp = tmp("logo.exp").display().to_string();
+    assert!(ok_or_pending("stitch kas → exp", &kasnak(&["stitch", &kas, "-o", &exp, "--width", "40"])));
+    let o = kasnak(&["info", &exp, "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let w = v["stats"]["width_mm"].as_f64().unwrap();
+    assert!((w - 40.0).abs() < 2.5, "width {w}");
+}
+
+#[test]
+fn digitize_image() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/images/red_circle.png");
+    if !src.exists() {
+        eprintln!("SKIPPED digitize: sample image {} not present", src.display());
+        return;
+    }
+    let jef = tmp("circle.jef").display().to_string();
+    let o = kasnak(&["digitize", &src.display().to_string(), "-o", &jef, "--width", "40", "--colors", "3"]);
+    if ok_or_pending("digitize → jef", &o) {
+        assert!(std::fs::metadata(&jef).unwrap().len() > 0);
+    }
+}
