@@ -20,6 +20,8 @@ Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build;
 | **desktop** | `apps/desktop/**` (incl. `src-tauri`), `docs/desktop.md` | Tauri desktop app: IPC adapter, host services, AI wiring, packaging |
 | **web** | `crates/kasnak-wasm`, `packages/engine-wasm`, `apps/web/**`, `docs/web.md` | WASM bindings, worker adapter, web lite app |
 | **mcp** | `crates/kasnak-mcp`, `docs/mcp.md` | MCP server library + `kasnak-mcp` binary (stdio, local HTTP, app bridge) |
+| **visual** | `packages/garments`, `docs/garments.md` | Original garment/product artwork and placement data for the product preview |
+| **ux** | `docs/ux/**` | UX review of the whole app; reports findings, does not change code |
 | **qa** (wave 2) | `tests/**` not owned above, `docs/qa.md` | Cross-team testing and bug reports |
 
 **Never edit files outside your paths.** If you need something from another team's crate or a

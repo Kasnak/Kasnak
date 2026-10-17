@@ -30,6 +30,11 @@ pub enum Command {
     SetSettings { settings: DesignSettings },
     /// Replace metadata.
     SetMeta { meta: DesignMeta },
+    /// Set, move or remove the tracing backdrop (image bytes are an engine asset).
+    SetBackdrop {
+        #[serde(default)]
+        backdrop: Option<crate::design::Backdrop>,
+    },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -55,6 +60,7 @@ impl Command {
             Command::SetPalette { .. } => "Change threads".into(),
             Command::SetSettings { .. } => "Change design settings".into(),
             Command::SetMeta { .. } => "Change design info".into(),
+            Command::SetBackdrop { .. } => "Change backdrop".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

@@ -70,6 +70,45 @@ pub struct Design {
     /// Objects in sewing order.
     #[serde(default)]
     pub objects: Vec<Object>,
+    /// Optional tracing image shown under the design (never stitched).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<Backdrop>,
+}
+
+/// A tracing image placed under the design (PLAN.md D-36). The image bytes are a `.kas`
+/// asset (`assets/<asset>`), kept by the engine outside the design JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Backdrop {
+    /// Asset name, e.g. `"backdrop-3f2a….png"` (content-addressed).
+    pub asset: String,
+    /// Centre of the image in design coordinates (mm).
+    pub center: crate::geom::Point,
+    /// Displayed size (mm).
+    pub width: f64,
+    pub height: f64,
+    /// Rotation (degrees, clockwise on screen).
+    pub rotation_deg: f64,
+    /// 0 = invisible, 1 = opaque.
+    pub opacity: f64,
+    pub visible: bool,
+    /// Locked backdrops ignore clicks on the canvas.
+    pub locked: bool,
+}
+
+impl Default for Backdrop {
+    fn default() -> Self {
+        Backdrop {
+            asset: String::new(),
+            center: crate::geom::Point::ZERO,
+            width: 100.0,
+            height: 100.0,
+            rotation_deg: 0.0,
+            opacity: 0.5,
+            visible: true,
+            locked: true,
+        }
+    }
 }
 
 impl Default for Design {
@@ -86,6 +125,7 @@ impl Design {
             settings: DesignSettings::default(),
             palette: crate::defaults::default_palette(),
             objects: Vec::new(),
+            backdrop: None,
         }
     }
 

@@ -40,6 +40,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use kasnak_core as core;
+pub use kasnak_file::EmbInfo;
 pub use kasnak_formats::Format;
 pub use kasnak_image::AutoDigitizeOptions;
 pub use kasnak_render::RenderOptions;
@@ -142,6 +143,11 @@ impl CacheEntry {
         self.machine == machine && self.fabric == fabric && self.object == *object
     }
 }
+
+/// Message for `.emb` files (PLAN D-34): their design data cannot be opened.
+pub const EMB_UNSUPPORTED: &str = "EMB design data is encrypted by its vendor and can't be opened. In your \
+    embroidery software, export the design as VP3, DST or PES and open that file here. Kasnak can show \
+    the EMB preview.";
 
 /// Maximum entries kept in the preview cache.
 const MAX_PREVIEW_CACHE: usize = 256;
@@ -486,18 +492,28 @@ impl Engine {
         Ok(())
     }
 
-    /// Save the design as `.kas` bytes, with a preview image when rendering works. Never fails
+    /// Save the design as `.kas` bytes, with a design summary (`KasMetadata`: size, counts,
+    /// threads, defaults version) and a preview image when rendering works. Never fails
     /// because of rendering (or stitch generation) problems.
     pub fn save_kas(&mut self) -> Result<Vec<u8>> {
         let options = RenderOptions { width_px: 256, height_px: 256, ..Default::default() };
         let preview = guard(|| self.render_png(&options)).ok().filter(|p| !p.is_empty());
-        kasnak_file::save_kas_with_extras(&self.design, preview.as_deref(), &self.kas_extras)
+        // Design summary for file browsers (size, counts, threads); left out if planning fails.
+        let mut metadata = guard(|| self.stitch_pattern())
+            .map(|p| kasnak_file::KasMetadata::from_pattern(&p))
+            .unwrap_or_default();
+        metadata.defaults_version = Some(self.design.settings.defaults_version);
+        kasnak_file::save_kas_with_metadata(&self.design, preview.as_deref(), &self.kas_extras, &metadata)
     }
 
     /// Import any supported file by name: `.kas` is *opened* (replacing the document);
-    /// `.svg` and machine formats are added to the current design.
+    /// `.svg` and machine formats are added to the current design. `.emb` files (vendor
+    /// encrypted, PLAN D-34) give `Error::Unsupported` with [`EMB_UNSUPPORTED`].
     pub fn import_file(&mut self, file_name: &str, bytes: &[u8]) -> Result<Vec<ObjectId>> {
         let lower = file_name.to_ascii_lowercase();
+        if lower.ends_with(".emb") || kasnak_file::is_emb(bytes) {
+            return Err(Error::Unsupported(EMB_UNSUPPORTED.into()));
+        }
         if lower.ends_with(".kas") {
             self.load_kas(bytes)?;
             return Ok(self.design.objects.iter().map(|o| o.id).collect());
@@ -779,6 +795,13 @@ impl Engine {
         Ok(Arc::new(plan_design(&scratch, &ok)?))
     }
 
+    /// Document properties and the embedded preview (JPEG) of an EMB file, for showing what it
+    /// is. EMB design data is vendor-encrypted and cannot be opened (PLAN D-34; see
+    /// [`EMB_UNSUPPORTED`]).
+    pub fn read_emb(bytes: &[u8]) -> Result<EmbInfo> {
+        kasnak_file::read_emb(bytes)
+    }
+
     /// Fonts usable in text objects.
     pub fn fonts() -> FontList {
         FontList { builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }
@@ -966,6 +989,7 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
         Command::SetPalette { palette } => design.palette = palette,
         Command::SetSettings { settings } => design.settings = settings,
         Command::SetMeta { meta } => design.meta = meta,
+        Command::SetBackdrop { backdrop } => design.backdrop = backdrop,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_command(design, c)?;

@@ -25,7 +25,7 @@ pub mod stitch;
 pub mod thread;
 
 pub use command::Command;
-pub use design::{DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings};
+pub use design::{Backdrop, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings};
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
 pub use object::{

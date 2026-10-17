@@ -273,6 +273,24 @@ export interface EngineApi {
    * encrypted by its vendor and is never read; the UI explains how to export stitches instead.
    */
   readEmb?(bytes: Uint8Array): Promise<EmbInfo>;
+
+  // ----- tracing backdrop (D-36) -----
+  /**
+   * Optional: store image bytes (PNG/JPEG/WebP/BMP) as a design asset; returns its
+   * content-addressed asset name. Saved inside the .kas. Not an undo step by itself — place it
+   * with apply({ type: 'set_backdrop', backdrop: { asset, ... } }).
+   */
+  putAsset?(bytes: Uint8Array, fileName: string): Promise<string>;
+  /** Optional: an asset's bytes (e.g. to display the backdrop image). */
+  getAsset?(name: string): Promise<Uint8Array>;
+  /**
+   * Optional (desktop, features.autoDigitize): digitize only the backdrop region around
+   * `point` (design mm) — similar colours connected to the clicked pixel. One undo step.
+   */
+  digitizeBackdropRegion?(
+    point: Point,
+    options: Partial<AutoDigitizeOptions> & { tolerance?: number },
+  ): Promise<ObjectId[]>;
 }
 
 /** Preview and metadata of an EMB file (D-34). */

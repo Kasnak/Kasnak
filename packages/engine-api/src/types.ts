@@ -244,6 +244,23 @@ export interface Design {
   palette: Thread[];
   /** Sewing order. */
   objects: KObject[];
+  /** Optional tracing image under the design (D-36). */
+  backdrop?: Backdrop | null;
+}
+
+/** Tracing image placed under the design; bytes are an engine asset (D-36). */
+export interface Backdrop {
+  /** Asset name (see EngineApi.putAsset / getAsset). */
+  asset: string;
+  /** Centre of the image in design mm. */
+  center: Point;
+  width: number;
+  height: number;
+  rotation_deg: number;
+  /** 0..1 */
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
 }
 
 // ----- commands --------------------------------------------------------------------------
@@ -256,6 +273,7 @@ export type Command =
   | { type: 'set_palette'; palette: Thread[] }
   | { type: 'set_settings'; settings: DesignSettings }
   | { type: 'set_meta'; meta: DesignMeta }
+  | { type: 'set_backdrop'; backdrop: Backdrop | null }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------
