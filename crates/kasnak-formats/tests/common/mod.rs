@@ -246,19 +246,39 @@ pub fn keeps_trims(format: Format, m: &MachineProfile) -> bool {
         (_, TrimMode::None) => false,
         (Format::Dst, TrimMode::Command) => true,
         (Format::Dst, TrimMode::Jumps { count }) => count as usize >= 3,
-        (Format::Pes | Format::Jef, TrimMode::Command) => true,
+        (Format::Pes | Format::Jef | Format::Vp3, TrimMode::Command) => true,
         _ => false,
     }
 }
 
 /// Assert that `read` is the canonical equivalent of `original` for `format`.
 pub fn assert_equivalent(format: Format, m: &MachineProfile, original: &StitchPattern, read: &StitchPattern) {
-    let trims = keeps_trims(format, m);
+    let mut trims = keeps_trims(format, m);
+    // A VP3 file without any thread cut makes the reader infer trims from long jumps (fallback
+    // heuristic), so a design without trims is compared without them.
+    if format == Format::Vp3 && !canonical(original, true).iter().any(|s| s.ops.contains(&COp::Trim)) {
+        trims = false;
+    }
     let a = canonical(original, trims);
     let b = canonical(read, trims);
     assert_eq!(a.len(), b.len(), "{format:?}: slot count differs\noriginal {a:#?}\nread {b:#?}");
     for (i, (sa, sb)) in a.iter().zip(&b).enumerate() {
-        assert_eq!(sa.ops, sb.ops, "{format:?}: ops of slot {i} differ");
+        if sa.ops != sb.ops {
+            let k = sa
+                .ops
+                .iter()
+                .zip(&sb.ops)
+                .position(|(x, y)| x != y)
+                .unwrap_or(sa.ops.len().min(sb.ops.len()));
+            let lo = k.saturating_sub(3);
+            panic!(
+                "{format:?}: ops of slot {i} differ at op {k} (lengths {} vs {})\noriginal: {:?}\nread:     {:?}",
+                sa.ops.len(),
+                sb.ops.len(),
+                &sa.ops[lo..(k + 4).min(sa.ops.len())],
+                &sb.ops[lo..(k + 4).min(sb.ops.len())]
+            );
+        }
         if let Some(expected) = color_expectation(format, &sa.thread) {
             if format == Format::Vp3 {
                 assert_eq!(sb.thread, expected, "{format:?}: thread of slot {i}");

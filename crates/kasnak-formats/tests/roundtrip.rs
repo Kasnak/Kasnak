@@ -149,9 +149,10 @@ fn trims_follow_the_machine_profile() {
     assert_eq!(trims(Format::Dst, TrimMode::Jumps { count: 5 }), 1);
     // No documented trim code: the jump carries it.
     assert_eq!(trims(Format::Exp, TrimMode::Command), 0);
-    // VP3: the reader infers the trim from the 6 mm jump that follows a stitch (≥ 3 mm).
+    // VP3: written as a thread cut `80 03` (as observed in files from other software).
     assert_eq!(trims(Format::Vp3, TrimMode::Command), 1);
-    // TrimMode::None drops trims everywhere (VP3 still infers one from the long jump).
+    // TrimMode::None drops trims everywhere (a VP3 without cuts makes the reader infer one from
+    // the 6 mm jump).
     for f in [Format::Dst, Format::Pes, Format::Jef, Format::Exp] {
         assert_eq!(trims(f, TrimMode::None), 0, "{f:?}");
     }

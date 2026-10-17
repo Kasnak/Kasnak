@@ -72,7 +72,7 @@ pub fn builtin_machines() -> Vec<MachineProfile> {
             1,
             ColorChangeMode::Stop,
             TrimMode::Command,
-            12.7,
+            60.0, // VP3 long moves: files from other software use single moves up to ~52 mm
             vec![
                 Hoop::new("100x100", "100 × 100 mm", 100.0, 100.0),
                 Hoop::new("120x115", "120 × 115 mm", 120.0, 115.0),
@@ -89,7 +89,7 @@ pub fn builtin_machines() -> Vec<MachineProfile> {
             1,
             ColorChangeMode::Stop,
             TrimMode::Command,
-            12.7,
+            60.0,
             vec![
                 Hoop::new("creative-120x115", "creative 120 × 115", 120.0, 115.0),
                 Hoop::new("creative-240x150", "creative 240 × 150", 240.0, 150.0),

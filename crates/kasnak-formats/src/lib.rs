@@ -27,9 +27,9 @@
 //!    segment (start, after a color change or trim) away from the current position gets a jump
 //!    first; trims before the first stitch of a slot are dropped.
 //! 4. Trims per `MachineProfile::trim_mode`: `Command` → the format's trim (PEC trim flag, JEF
-//!    zero jump; DST → 3 small cancelling jumps; EXP/VP3 have no documented trim code → the
-//!    following jump carries it); `Jumps { count }` → `count` small cancelling jumps; `None` →
-//!    dropped.
+//!    zero jump, VP3 thread cut `80 03`; DST → 3 small cancelling jumps; EXP has no documented
+//!    trim code → the following jump carries it); `Jumps { count }` → `count` small cancelling
+//!    jumps; `None` → dropped.
 //! 5. Jumps longer than `max_jump` (clamped to 1 mm .. format limit) or the per-record limit are
 //!    split into equal jumps; stitches longer than the per-record limit into equal stitches.
 //! 6. `ColorChange` and `Stop` are both written as the format's color change; formats that store

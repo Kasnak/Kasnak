@@ -72,7 +72,8 @@
         "fabric": { "type": "string", "default": "woven-cotton", "description": "Fabric profile id." },
         "travel_threshold": { "type": "number", "default": 2.0, "description": "Same-color gaps up to this length (mm) are connected with travel runs." },
         "trim_threshold": { "type": ["number", "null"], "default": null, "description": "Jumps at least this long (mm) get a trim; null = machine default." },
-        "thread_chart": { "type": ["string", "null"], "default": null, "description": "Preferred thread chart id." }
+        "thread_chart": { "type": ["string", "null"], "default": null, "description": "Preferred thread chart id." },
+        "defaults_version": { "type": "integer", "minimum": 1, "description": "Generation of stitch defaults the design was made with (kasnak_core::defaults::DEFAULTS_VERSION for new designs). Missing = 1 (files written before the field existed)." }
       }
     },
     "Color": {

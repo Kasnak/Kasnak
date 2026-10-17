@@ -73,18 +73,19 @@ type is ignored (it never prevents opening the design).
 | `app_version` | string | version of the Kasnak that wrote the file |
 | `defaults_version` | integer ≥ 1 | generation of stitch defaults the design was made with |
 
-Title, author, machine, hoop, fabric and `app_version` are always written from the design
-and the writing build. The size, counts and thread list come from the planned stitch
-pattern, which only the engine has: it passes `KasMetadata::from_pattern(&pattern)` to
-`save_kas_with_metadata`; the plain `save_kas` / `save_kas_with_extras` omit them.
+Title, author, machine, hoop, fabric, `defaults_version` and `app_version` are always written
+from the design and the writing build. The size, counts and thread list come from the
+planned stitch pattern, which only the engine has: it passes
+`KasMetadata::from_pattern(&pattern)` to `save_kas_with_metadata`; the plain `save_kas` /
+`save_kas_with_extras` omit them.
 
-`defaults_version` (current generation: `DEFAULTS_VERSION` = 1) records which generation of
-default stitch parameters the design was made with, so that tuning the defaults later can be
-applied to new designs only. It is kept through load → save (`KasExtras` carries the loaded
-value; an explicit value passed to `save_kas_with_metadata` wins); a file without it counts
-as generation 1; a new design gets the current generation. Unknown members of a loaded
-summary are exposed (`KasMetadata::extra`) but not written back, because a summary from a
-newer version would be stale after editing.
+`defaults_version` mirrors `design.json` → `settings.defaults_version` (the source of truth;
+current generation `kasnak_core::defaults::DEFAULTS_VERSION` = 1). It records which
+generation of default stitch parameters the design was made with, so that tuning the
+defaults later applies to new designs only. A design written before the field existed is
+loaded as the manifest summary's value, else generation 1 (never silently as the current
+generation). Unknown members of a loaded summary are exposed (`KasMetadata::extra`) but not
+written back, because a summary from a newer version would be stale after editing.
 
 ## `design.json`
 
@@ -231,7 +232,7 @@ pub fn kas_thumbnail(bytes: &[u8]) -> Option<Vec<u8>>;
 ```
 
 Helpers: `KasMetadata::from_pattern(&StitchPattern)`, `KasFile::metadata()`,
-`KasFile::defaults_version()`, `KasExtras::defaults_version()`.
+`KasFile::defaults_version()`.
 Constants: `FORMAT_ID`, `KAS_VERSION`, `DEFAULTS_VERSION`, `MANIFEST_ENTRY`, `DESIGN_ENTRY`, `PREVIEW_ENTRY`,
 `ASSETS_DIR`, `CACHE_DIR`. The crate builds for `wasm32-unknown-unknown` (pure-Rust deflate,
 no wall clock on the web).

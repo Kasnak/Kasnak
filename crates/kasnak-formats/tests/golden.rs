@@ -132,23 +132,41 @@ fn vp3_magic_and_nested_lengths() {
     assert_eq!(&b[o..o + 3], &[0, 3, 0]);
     assert_eq!(u32be(&b, o + 3) as usize, b.len() - (o + 7));
     o += 7;
-    assert_eq!([i32be(&b, o), i32be(&b, o + 4)], [0, -1_250]); // design centre (Y up)
+    // Design centre (µm, Y up) = right − w/2, top − h/2 with halves rounded down in 0.1 mm.
+    assert_eq!([i32be(&b, o), i32be(&b, o + 4)], [0, -1_200]);
     o += 8 + 3;
     let half: Vec<i32> = (0..6).map(|i| i32be(&b, o + 4 * i)).collect();
-    assert_eq!(half, [-10_000, 10_000, -6_250, 6_250, 20_000, 12_500]);
+    assert_eq!(half, [-10_000, 10_000, -6_200, 6_200, 20_000, 12_500]);
     let xxpp = b.windows(4).position(|w| w == b"xxPP").unwrap();
     assert_eq!(&b[xxpp + 4..xxpp + 6], &[1, 0]);
     // Walk the thread blocks via their lengths: they must tile the rest of the file exactly.
     let mut at = b.windows(3).position(|w| w == [0, 5, 0]).unwrap();
     let mut blocks = 0;
+    let mut runs: Vec<Vec<u8>> = Vec::new();
+    let mut chain: Option<(i32, i32)> = None;
     while at < b.len() {
         assert_eq!(&b[at..at + 3], &[0, 5, 0]);
         let len = u32be(&b, at + 3) as usize;
         // Start position relative to the centre (µm, Y up).
         let (sx, sy) = (i32be(&b, at + 7), i32be(&b, at + 11));
         if blocks == 0 {
-            assert_eq!((sx, sy), (-10_000, 5_000 + 1_250));
+            assert_eq!((sx, sy), (-10_000, 5_000 + 1_200)); // first stitch
         }
+        // Blocks are chained: each starts where the previous one ended (start + displacement).
+        if let Some(expected) = chain {
+            assert_eq!((sx, sy), expected, "block {blocks} start");
+        }
+        // Skip the thread description to the displacement and the stitch run.
+        let mut q = at + 15 + 1 + 6 + 3;
+        for _ in 0..3 {
+            q += 2 + u16::from_be_bytes([b[q], b[q + 1]]) as usize;
+        }
+        let (dx, dy) = (i32be(&b, q), i32be(&b, q + 4));
+        chain = Some((sx + dx, sy + dy));
+        assert_eq!(&b[q + 8..q + 11], &[0, 1, 0]);
+        let run_len = u32be(&b, q + 11) as usize;
+        assert_eq!(&b[q + 15..q + 18], &[0x0A, 0xF6, 0x00]);
+        runs.push(b[q + 18..q + 15 + run_len].to_vec());
         assert_eq!(b[at + 15], 1); // one color in the thread
         assert_eq!(b[at + 7 + len - 1], 0); // block ends with 00
         at += 7 + len;
@@ -156,8 +174,12 @@ fn vp3_magic_and_nested_lengths() {
     }
     assert_eq!(at, b.len());
     assert_eq!(blocks, 2);
-    // The last stitch run ends with 80 03 before the block's trailing 00.
-    assert_eq!(&b[b.len() - 3..], &[0x80, 0x03, 0x00]);
+    // The trim before the color change is a thread cut 80 03 at the end of block 0; nothing is
+    // appended after the last stitch (as in files from other software).
+    assert_eq!(&runs[0][runs[0].len() - 2..], &[0x80, 0x03]);
+    assert_eq!(&runs[1][runs[1].len() - 2..], &[0x00, 0x19]); // last stitch +2.5 mm (Y down)
+    // Block 1 begins with the 20 mm travel as long moves (split at max_jump 12.7 mm).
+    assert_eq!(&runs[1][..2], &[0x80, 0x01]);
 }
 
 #[test]

@@ -52,20 +52,20 @@ Library code has no clock and no filesystem access (it runs in WebAssembly); cal
 |---|---|---|---|---|---|
 | `Stitch` | record, ±12.1 mm | `dx dy`, ±12.7 mm | short (±6.3 mm) or long (±204.7 mm) form | `dx dy`, ±12.7 mm | `dx dy`, ±12.7 mm |
 | `Jump` | jump bit, ±12.1 mm | long move `80 01 x16 y16 80 02` | long form + jump flag `0x10` | `80 02 dx dy` | `80 04 dx dy` |
-| `Trim` (`Command`) | 3 jumps that cancel out | none documented → carried by the following jump; the reader infers a trim before jumps of ≥ 3 mm after a stitch | trim flag `0x20` on the next move (or a zero move) | `80 02 00 00` (zero jump) | none documented → dropped |
+| `Trim` (`Command`) | 3 jumps that cancel out | `80 03` thread cut (observed in files from other software); the next move is one plain record when it fits | trim flag `0x20` on the next move (or a zero move) | `80 02 00 00` (zero jump) | none documented → dropped |
 | `Trim` (`Jumps{n}`) | n cancelling jumps | n long moves | n jumps | n jumps | n jumps |
 | `ColorChange` | jump+stop bits (`C3`) | new thread block | `FE B0 xx` + next palette index | `80 01 00 00` + next palette index | `80 01 00 00` |
 | `Stop` | as color change | new block, same thread | `FE B0 xx`, same palette index repeated | `80 01 00 00`, same index repeated | as color change |
-| `End` | `00 00 F3` | `80 03` at the end of the last block | `FF` | `80 10` | end of file |
+| `End` | `00 00 F3` | nothing after the last stitch | `FF` | `80 10` | end of file |
 
 Reading reverses the table. Where a format stores colors (VP3, PES, JEF), a color change to an
 **identical** thread is read back as `Stop` — that is how those formats express a pause. DST and
 EXP cannot tell a stop from a color change: both read back as `ColorChange`, and the reader
 assigns distinct default threads (`kasnak_threads::default_threads`). DST reads a run of
 **3 or more consecutive jump records** as a trim (that is what the machines do) and returns
-`Trim` + one jump to the end of the run. VP3 has no trim code, so its reader inserts a `Trim`
-before a run of jumps that follows a stitch and travels ≥ 3 mm (`VP3_TRIM_MIN_TRAVEL_MM`, see
-[vp3.md](vp3.md)); conversions VP3 → DST/PES/JEF therefore keep their cuts.
+`Trim` + one jump to the end of the run. VP3 reads `80 03` as `Trim`; for VP3 files without
+any `80 03` the reader falls back to inserting a `Trim` before a run of jumps that follows a
+stitch and travels ≥ 3 mm (`VP3_TRIM_MIN_TRAVEL_MM`, see [vp3.md](vp3.md)).
 
 ## Writing pipeline
 
@@ -125,7 +125,8 @@ Inspect any file (counts, threads, PNG preview incl. PEC thumbnails):
 
 - **Real-machine verification is still pending** for every format (PLAN.md §7.4). VP3 on the
   Pfaff Creative 1.5 is the first priority; see the open points in [vp3.md](vp3.md).
-- VP3 and EXP have no documented trim command (see their pages).
+- EXP has no documented trim command (see exp.md); the VP3 thread cut `80 03` is known from an
+  observed file, not from a public description (see vp3.md).
 - PES is written as v1 with no PES design objects: PE-Design opens a blank document (all
   machines and other software read the PEC block). Thread RGB values stored in PES bodies
   are read for v5/v6 files when the header has no fill/motif/feather patterns; otherwise colors
