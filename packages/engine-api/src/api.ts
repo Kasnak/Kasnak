@@ -99,12 +99,22 @@ export interface HostApi {
   /** Small persistent JSON settings (language, theme, last machine, recent files...). */
   loadSetting<T>(key: string): Promise<T | null>;
   saveSetting<T>(key: string, value: T): Promise<void>;
-  /** Store an autosave snapshot (.kas bytes) of the open document. */
-  autosave(name: string, kas: Uint8Array): Promise<void>;
-  /** Autosave left by a session that did not close cleanly, if any. */
+  /**
+   * Store an autosave snapshot (.kas bytes). With tabs (D-39) pass the document's
+   * `documentId` as `docKey` so each open document has its own autosave.
+   */
+  autosave(name: string, kas: Uint8Array, docKey?: string): Promise<void>;
+  /** Autosave left by a session that did not close cleanly, if any (first one). */
   takeRecovery(): Promise<RecoveryInfo | null>;
-  /** Forget the autosave (called after a clean save / close / declined recovery). */
-  clearRecovery(): Promise<void>;
+  /** Forget the autosave of `docKey` (or the single legacy autosave when omitted). */
+  clearRecovery(docKey?: string): Promise<void>;
+  /** Optional (D-39): every autosave left by sessions that did not close cleanly. */
+  takeRecoveries?(): Promise<(RecoveryInfo & { docKey: string })[]>;
+  /**
+   * Optional (D-39): files the OS asks the running app to open (second launch, file
+   * association, dock/taskbar drop). The UI opens each in a new tab.
+   */
+  onOpenFiles?(listener: (files: PickedFile[]) => void): () => void;
   /** Open an external URL in the system browser. */
   openUrl(url: string): Promise<void>;
   /**
@@ -223,6 +233,19 @@ export interface EngineApi {
    * re-reads design()/state() and refreshes. Returns an unsubscribe function.
    */
   onDocumentChanged?(listener: (event: DocumentChangedEvent) => void): () => void;
+
+  // ----- multiple documents / tabs (D-39) -----
+  /** Optional: stable id of this document (used as autosave docKey). */
+  readonly documentId?: string;
+  /**
+   * Optional: a new, independent document (empty design, own undo history) sharing this
+   * engine's host, ai and mcp. The UI opens one per tab.
+   */
+  createDocument?(): Promise<EngineApi>;
+  /** Optional: this document became the active tab (MCP acts on it; window title). */
+  activate?(): Promise<void>;
+  /** Optional: close this document and free its engine. Never called on the last open one. */
+  dispose?(): Promise<void>;
 
   // document
   state(): Promise<DocState>;
