@@ -246,6 +246,13 @@ export interface EngineApi {
   activate?(): Promise<void>;
   /** Optional: close this document and free its engine. Never called on the last open one. */
   closeDocument?(): Promise<void>;
+  /**
+   * Optional: every document the host keeps alive (e.g. after a webview reload), active one
+   * first, so the UI can re-attach all tabs.
+   */
+  listDocuments?(): Promise<EngineApi[]>;
+  /** Optional: the UI's current selection in this document (MCP tools use it as "this"). */
+  setSelection?(ids: ObjectId[]): Promise<void>;
 
   // document
   state(): Promise<DocState>;
