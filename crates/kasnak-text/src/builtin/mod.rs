@@ -1,0 +1,718 @@
+//! Built-in single-line ("stroke") fonts: original work of the Kasnak project (GPL).
+//!
+//! A stroke font stores the **centre line** of every pen stroke. Each stroke becomes one
+//! open-path satin column (or a running stitch for tiny text), which is the classic way of
+//! building embroidery lettering from a monoline design.
+//!
+//! Glyphs are authored in font units (cap height 700, Y up, baseline 0) with the small path
+//! language in [`dsl`]. When the font is built, every stroke end is classified (free end,
+//! T-junction on another stroke, corner with another stroke end) and given an *end
+//! extension* as a fraction of the stroke width; the layout code extends the centre line
+//! by that amount so satin columns meet cleanly and stems sit exactly on the baseline.
+
+mod block;
+pub(crate) mod dsl;
+mod sans;
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use kasnak_core::{Path, PathNode, Point, SubPath};
+
+pub(crate) use dsl::{Seg, Stroke};
+
+/// Vertical metrics of a stroke font (font units, Y up).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Metrics {
+    pub cap_height: f64,
+    pub x_height: f64,
+    pub ascender: f64,
+    pub descender: f64,
+    /// Baseline of accents above lowercase letters.
+    pub mark_zone_lower: f64,
+    /// Baseline of accents above capitals.
+    pub mark_zone_upper: f64,
+    /// Vertical scale of accents above capitals (they are a little flatter).
+    pub mark_scale_upper: f64,
+}
+
+/// One glyph of a stroke font.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Glyph {
+    /// Advance width (font units) of the skeleton; layout adds the stroke width.
+    pub advance: f64,
+    /// Strokes in sewing order.
+    pub strokes: Vec<Stroke>,
+    /// End extension `[start, end]` of every stroke as a fraction of the stroke width.
+    pub ext: Vec<[f64; 2]>,
+    /// x of the anchor for accents above.
+    pub top_x: f64,
+    /// x of the anchor for marks below (cedilla).
+    pub bottom_x: f64,
+}
+
+impl Glyph {
+    fn new(advance: f64, strokes: Vec<Stroke>) -> Glyph {
+        let ext = analyse_ends(&strokes);
+        let (min_x, max_x) = strokes
+            .iter()
+            .flat_map(|s| s.flatten(2.0))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        let centre = if min_x.is_finite() { (min_x + max_x) / 2.0 } else { advance / 2.0 };
+        Glyph { advance, strokes, ext, top_x: centre, bottom_x: centre }
+    }
+
+    /// Highest y of the skeleton (font units), or 0 for empty glyphs.
+    pub(crate) fn top(&self) -> f64 {
+        self.strokes.iter().flat_map(|s| s.flatten(2.0)).map(|p| p.y).fold(0.0, f64::max)
+    }
+}
+
+/// Diacritical marks used to build accented letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Mark {
+    Acute,
+    Grave,
+    Circumflex,
+    Caron,
+    Tilde,
+    Macron,
+    Breve,
+    DotAbove,
+    Diaeresis,
+    Ring,
+    DoubleAcute,
+    Cedilla,
+}
+
+impl Mark {
+    /// Mark shape: x centred on the anchor, y from the mark zone baseline upwards
+    /// (below-marks: relative to the base glyph's baseline).
+    fn source(self) -> &'static str {
+        match self {
+            Mark::Acute => "M -45,0 L 55,105",
+            Mark::Grave => "M -55,105 L 45,0",
+            Mark::Circumflex => "M -105,0 L 0,95 ; M 0,95 L 105,0",
+            Mark::Caron => "M -105,95 L 0,0 ; M 0,0 L 105,95",
+            Mark::Tilde => "M -125,10 C -110,55 -85,75 -55,75 C -15,75 15,5 55,5 C 85,5 110,25 125,70",
+            Mark::Macron => "M -110,45 L 110,45",
+            Mark::Breve => "A 0,100 110,100 195,345",
+            Mark::DotAbove => "M 0,0 L 0,30",
+            Mark::Diaeresis => "M -95,0 L -95,30 ; M 95,0 L 95,30",
+            Mark::Ring => "A 0,70 70,70 270,630",
+            Mark::DoubleAcute => "M -100,0 L -30,105 ; M 40,0 L 110,105",
+            Mark::Cedilla => "M 15,-10 L 15,-85 C 15,-130 -10,-165 -60,-195",
+        }
+    }
+
+    fn is_below(self) -> bool {
+        matches!(self, Mark::Cedilla)
+    }
+
+    /// Mark for a Unicode combining character (U+0300 block), if supported.
+    pub(crate) fn from_combining(c: char) -> Option<Mark> {
+        Some(match c {
+            '\u{0300}' => Mark::Grave,
+            '\u{0301}' => Mark::Acute,
+            '\u{0302}' => Mark::Circumflex,
+            '\u{0303}' => Mark::Tilde,
+            '\u{0304}' => Mark::Macron,
+            '\u{0306}' => Mark::Breve,
+            '\u{0307}' => Mark::DotAbove,
+            '\u{0308}' => Mark::Diaeresis,
+            '\u{030A}' => Mark::Ring,
+            '\u{030B}' => Mark::DoubleAcute,
+            '\u{030C}' => Mark::Caron,
+            '\u{0327}' => Mark::Cedilla,
+            _ => return None,
+        })
+    }
+
+    fn strokes(self) -> Vec<Stroke> {
+        dsl::parse(self.source()).unwrap_or_default()
+    }
+}
+
+/// True for Unicode combining diacritical marks (U+0300–U+036F).
+pub(crate) fn is_combining(c: char) -> bool {
+    ('\u{0300}'..='\u{036F}').contains(&c)
+}
+
+/// A complete stroke font.
+#[derive(Debug)]
+pub(crate) struct StrokeFont {
+    pub metrics: Metrics,
+    glyphs: HashMap<char, Glyph>,
+    notdef: Glyph,
+    kerning: HashMap<(char, char), f64>,
+    /// Composite letter → base letter, so `Á` kerns like `A`.
+    kern_base: HashMap<char, char>,
+    /// Problems found while building the font (bad glyph sources); empty for a good font.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub build_errors: Vec<String>,
+}
+
+impl StrokeFont {
+    /// Glyph for `c`, if the font has one.
+    pub(crate) fn glyph(&self, c: char) -> Option<&Glyph> {
+        self.glyphs.get(&c)
+    }
+
+    /// The fallback glyph (an empty box) used for characters the font does not cover.
+    pub(crate) fn notdef(&self) -> &Glyph {
+        &self.notdef
+    }
+
+    /// Kerning adjustment between two characters (font units, negative = tighter).
+    pub(crate) fn kern(&self, a: char, b: char) -> f64 {
+        let a = self.kern_base.get(&a).copied().unwrap_or(a);
+        let b = self.kern_base.get(&b).copied().unwrap_or(b);
+        self.kerning.get(&(a, b)).copied().unwrap_or(0.0)
+    }
+
+    /// All characters with a glyph, sorted.
+    pub(crate) fn chars(&self) -> Vec<char> {
+        let mut v: Vec<char> = self.glyphs.keys().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Glyph for a base character followed by combining marks. Precomposed glyphs are used
+    /// when the font has them; otherwise the marks are attached to the base glyph.
+    pub(crate) fn cluster_glyph(&self, base: char, combining: &[char]) -> Glyph {
+        let marks: Vec<Mark> = combining.iter().filter_map(|&c| Mark::from_combining(c)).collect();
+        if marks.is_empty() {
+            return self.glyph(base).cloned().unwrap_or_else(|| self.notdef.clone());
+        }
+        // Dotted base letters lose their dot under accents above (i + ́ = í).
+        let base = match base {
+            'i' if marks.iter().any(|m| !m.is_below()) => 'ı',
+            'j' if marks.iter().any(|m| !m.is_below()) => 'ȷ',
+            other => other,
+        };
+        let Some(base_glyph) = self.glyph(base) else { return self.notdef.clone() };
+        let upper = base_glyph.top() > self.metrics.x_height + 100.0;
+        compose(&self.metrics, base_glyph, &marks, upper)
+    }
+}
+
+/// Place marks on a base glyph.
+fn compose(m: &Metrics, base: &Glyph, marks: &[Mark], upper: bool) -> Glyph {
+    let mut strokes = base.strokes.clone();
+    let mut above = 0usize;
+    for &mark in marks {
+        let (ax, ay, sy) = if mark.is_below() {
+            (base.bottom_x, 0.0, 1.0)
+        } else {
+            let lift = above as f64 * 150.0;
+            above += 1;
+            if upper {
+                (base.top_x, m.mark_zone_upper + lift, m.mark_scale_upper)
+            } else {
+                (base.top_x, m.mark_zone_lower + lift, 1.0)
+            }
+        };
+        let block: Vec<Stroke> = mark
+            .strokes()
+            .iter()
+            .map(|s| {
+                let mut s = s.map(&|p| Point::new(ax + p.x, ay + p.y * sy));
+                s.lift = !mark.is_below();
+                s
+            })
+            .collect();
+        insert_block(&mut strokes, block);
+    }
+    let mut g = Glyph::new(base.advance, strokes);
+    g.top_x = base.top_x;
+    g.bottom_x = base.bottom_x;
+    g
+}
+
+/// Insert a block of strokes (one mark) where it adds the least pen-up travel, drawn
+/// forwards or backwards.
+fn insert_block(strokes: &mut Vec<Stroke>, block: Vec<Stroke>) {
+    if block.is_empty() {
+        return;
+    }
+    let reversed: Vec<Stroke> = block.iter().rev().map(Stroke::reversed).collect();
+    let mut best: Option<(f64, usize, bool)> = None;
+    for (rev, b) in [(false, &block), (true, &reversed)] {
+        let (b_start, b_end) = (b[0].start, b[b.len() - 1].end());
+        for i in 0..=strokes.len() {
+            let before = (i > 0).then(|| strokes[i - 1].end());
+            let after = strokes.get(i).map(|s| s.start);
+            let cost = before.map_or(0.0, |p| p.dist(b_start)) + after.map_or(0.0, |p| b_end.dist(p))
+                - match (before, after) {
+                    (Some(p), Some(q)) => p.dist(q),
+                    _ => 0.0,
+                };
+            if best.is_none_or(|(c, _, _)| cost < c - 1e-9) {
+                best = Some((cost, i, rev));
+            }
+        }
+    }
+    let (_, at, rev) = best.unwrap_or((0.0, strokes.len(), false));
+    let chosen = if rev { reversed } else { block };
+    strokes.splice(at..at, chosen);
+}
+
+/// Collects glyph definitions and builds a [`StrokeFont`].
+pub(crate) struct FontBuilder {
+    metrics: Metrics,
+    glyphs: HashMap<char, Glyph>,
+    kerning: HashMap<(char, char), f64>,
+    kern_base: HashMap<char, char>,
+    errors: Vec<String>,
+}
+
+impl FontBuilder {
+    pub(crate) fn new(metrics: Metrics) -> Self {
+        FontBuilder {
+            metrics,
+            glyphs: HashMap::new(),
+            kerning: HashMap::new(),
+            kern_base: HashMap::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    fn parse(&mut self, c: char, src: &str) -> Vec<Stroke> {
+        match dsl::parse(src) {
+            Ok(s) => s,
+            Err(e) => {
+                self.errors.push(format!("glyph {c:?}: {e}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Define a glyph from path source.
+    pub(crate) fn glyph(&mut self, c: char, advance: f64, src: &str) {
+        let strokes = self.parse(c, src);
+        self.glyphs.insert(c, Glyph::new(advance, strokes));
+    }
+
+    /// Define a glyph from path source mapped through `f` (derived shapes).
+    pub(crate) fn glyph_mapped(&mut self, c: char, advance: f64, src: &str, f: impl Fn(Point) -> Point) {
+        let strokes: Vec<Stroke> = self.parse(c, src).iter().map(|s| s.map(&f)).collect();
+        self.glyphs.insert(c, Glyph::new(advance, strokes));
+    }
+
+    /// Append strokes to an already defined glyph.
+    pub(crate) fn extend(&mut self, c: char, src: &str) {
+        self.extend_mapped(c, src, |p| p);
+    }
+
+    /// Append strokes mapped through `f` to an already defined glyph.
+    pub(crate) fn extend_mapped(&mut self, c: char, src: &str, f: impl Fn(Point) -> Point) {
+        let extra: Vec<Stroke> = self.parse(c, src).iter().map(|s| s.map(&f)).collect();
+        match self.glyphs.get(&c) {
+            Some(g) => {
+                let mut strokes = g.strokes.clone();
+                strokes.extend(extra);
+                let advance = g.advance;
+                self.glyphs.insert(c, Glyph::new(advance, strokes));
+            }
+            None => self.errors.push(format!("extend: missing glyph {c:?}")),
+        }
+    }
+
+    /// Override the accent anchors of an already defined glyph.
+    pub(crate) fn anchors(&mut self, c: char, top_x: Option<f64>, bottom_x: Option<f64>) {
+        match self.glyphs.get_mut(&c) {
+            Some(g) => {
+                if let Some(x) = top_x {
+                    g.top_x = x;
+                }
+                if let Some(x) = bottom_x {
+                    g.bottom_x = x;
+                }
+            }
+            None => self.errors.push(format!("anchors for missing glyph {c:?}")),
+        }
+    }
+
+    /// Define an accented letter from a base glyph and marks.
+    pub(crate) fn composite(&mut self, c: char, base: char, marks: &[Mark]) {
+        let Some(base_glyph) = self.glyphs.get(&base) else {
+            self.errors.push(format!("composite {c:?}: missing base {base:?}"));
+            return;
+        };
+        let upper = base_glyph.top() > self.metrics.x_height + 100.0;
+        let g = compose(&self.metrics, base_glyph, marks, upper);
+        self.glyphs.insert(c, g);
+        let kb = self.kern_base.get(&base).copied().unwrap_or(base);
+        self.kern_base.insert(c, kb);
+    }
+
+    /// Use the kerning of `base` for `c` (e.g. dotless i kerns like i).
+    pub(crate) fn kern_like(&mut self, c: char, base: char) {
+        self.kern_base.insert(c, base);
+    }
+
+    /// Kerning for every pair `(a, b)` with `a` in `left` and `b` in `right`.
+    pub(crate) fn kern(&mut self, left: &str, right: &str, value: f64) {
+        for a in left.chars() {
+            for b in right.chars() {
+                self.kerning.insert((a, b), value);
+            }
+        }
+    }
+
+    pub(crate) fn build(mut self, notdef_advance: f64, notdef_src: &str) -> StrokeFont {
+        let notdef_strokes = self.parse('\u{FFFD}', notdef_src);
+        StrokeFont {
+            metrics: self.metrics,
+            glyphs: self.glyphs,
+            notdef: Glyph::new(notdef_advance, notdef_strokes),
+            kerning: self.kerning,
+            kern_base: self.kern_base,
+            build_errors: self.errors,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// End analysis
+// ---------------------------------------------------------------------------------------
+
+/// Distance (font units) within which stroke ends are considered joined.
+const JOIN_TOL: f64 = 4.0;
+
+/// Stroke width (font units) the built-in fonts are designed for: the default satin width
+/// (13 % of the cap height) relative to the skeleton (87 % of the cap height of 700 units).
+pub(crate) const REFERENCE_WIDTH_UNITS: f64 = 105.0;
+
+struct End {
+    stroke: usize,
+    at_end: bool,
+    p: Point,
+    /// Unit direction pointing away from the stroke (the extension direction).
+    out: Point,
+    line: bool,
+}
+
+fn is_axis_aligned(d: Point) -> bool {
+    let s = 5f64.to_radians().sin();
+    d.x.abs() < s || d.y.abs() < s
+}
+
+/// True if `p` lies on the polyline away from its two ends.
+fn on_body(poly: &[Point], p: Point, tol: f64) -> bool {
+    let total: f64 = poly.windows(2).map(|w| w[0].dist(w[1])).sum();
+    let mut acc = 0.0;
+    for w in poly.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let d = b - a;
+        let len = d.length();
+        let t = if len > 1e-12 { ((p - a).dot(d) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+        let q = a + d * t;
+        let u = acc + len * t;
+        if q.dist(p) <= tol && u > 2.0 * tol && u < total - 2.0 * tol {
+            return true;
+        }
+        acc += len;
+    }
+    false
+}
+
+/// Classify every stroke end and return extension factors (fraction of stroke width).
+///
+/// - explicit `X` values win;
+/// - an end lying on the body of another stroke (T-junction) is not extended: the other
+///   column covers it;
+/// - two ends meeting at a corner: if exactly one of them is horizontal/vertical it gets a
+///   square cap (0.5) and the other none — the square covers the other end completely;
+///   otherwise both get the mitre length `0.5 / tan(angle / 2)`, capped at 0.5, except at
+///   acute vertices between diagonals (A, V, W), which get a bevel
+///   `0.5 (1 - sin(angle / 2)) / cos(angle / 2)` so the strokes do not cross into spikes;
+/// - three or more ends: axis-aligned ends get 0.5, others 0 (or 0.25 if none is
+///   axis-aligned);
+/// - free ends: straight ends get a square cap (0.5, so stems end exactly on the baseline
+///   or cap line), curved ends none (a radial cut looks better on terminals).
+pub(crate) fn analyse_ends(strokes: &[Stroke]) -> Vec<[f64; 2]> {
+    let polys: Vec<Vec<Point>> = strokes.iter().map(|s| s.flatten(0.5)).collect();
+    let lengths: Vec<f64> = polys.iter().map(|p| p.windows(2).map(|w| w[0].dist(w[1])).sum()).collect();
+    let mut ends = Vec::with_capacity(strokes.len() * 2);
+    for (i, s) in strokes.iter().enumerate() {
+        ends.push(End {
+            stroke: i,
+            at_end: false,
+            p: s.start,
+            out: -s.start_tangent(),
+            line: s.is_line_at(false),
+        });
+        ends.push(End {
+            stroke: i,
+            at_end: true,
+            p: s.end(),
+            out: s.end_tangent(),
+            line: s.is_line_at(true),
+        });
+    }
+    let mut out = vec![[0.0f64; 2]; strokes.len()];
+    for (ei, e) in ends.iter().enumerate() {
+        let slot = &mut out[e.stroke][usize::from(e.at_end)];
+        if let Some(v) = strokes[e.stroke].ext[usize::from(e.at_end)] {
+            *slot = v;
+            continue;
+        }
+        let t_junction =
+            polys.iter().enumerate().any(|(j, poly)| j != e.stroke && on_body(poly, e.p, JOIN_TOL));
+        if t_junction {
+            *slot = 0.0;
+            continue;
+        }
+        let group: Vec<&End> = ends
+            .iter()
+            .enumerate()
+            .filter(|(oi, o)| {
+                *oi != ei
+                    && o.p.dist(e.p) <= JOIN_TOL
+                    && (o.stroke != e.stroke || lengths[o.stroke] > 2.0 * JOIN_TOL)
+            })
+            .map(|(_, o)| o)
+            .collect();
+        *slot = match group.len() {
+            0 => {
+                if e.line {
+                    0.5
+                } else {
+                    0.0
+                }
+            }
+            1 => {
+                let o = group[0];
+                let phi = e.out.dot(o.out).clamp(-1.0, 1.0).acos();
+                let mitre = (0.5 / (phi / 2.0).tan().max(1e-9)).min(0.5);
+                let (ea, oa) = (is_axis_aligned(e.out), is_axis_aligned(o.out));
+                if phi >= 150f64.to_radians() {
+                    mitre
+                } else if ea != oa {
+                    if ea { 0.5 } else { 0.0 }
+                } else if ea || phi >= std::f64::consts::FRAC_PI_2 {
+                    mitre
+                } else {
+                    // Acute vertex (A, V, W): bevel so the joint reaches half a stroke width
+                    // past the vertex along the bisector, like a square stem end would.
+                    let half = phi / 2.0;
+                    0.5 * (1.0 - half.sin()) / half.cos()
+                }
+            }
+            _ => {
+                let any_axis = is_axis_aligned(e.out) || group.iter().any(|o| is_axis_aligned(o.out));
+                if !any_axis {
+                    0.25
+                } else if is_axis_aligned(e.out) {
+                    0.5
+                } else {
+                    0.0
+                }
+            }
+        };
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------
+// Font registry and conversion to millimetres
+// ---------------------------------------------------------------------------------------
+
+static SANS: OnceLock<StrokeFont> = OnceLock::new();
+static BLOCK: OnceLock<StrokeFont> = OnceLock::new();
+
+/// Name of the squared second style.
+pub(crate) const BLOCK_FONT: &str = "kasnak-block";
+
+/// Names of the built-in fonts, default first.
+pub(crate) const FONT_NAMES: &[&str] = &[kasnak_core::DEFAULT_BUILTIN_FONT, BLOCK_FONT];
+
+/// Look up a built-in font by name (case-insensitive). Fonts are built on first use.
+pub(crate) fn font(name: &str) -> Option<&'static StrokeFont> {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case(kasnak_core::DEFAULT_BUILTIN_FONT) {
+        Some(SANS.get_or_init(sans::build))
+    } else if name.eq_ignore_ascii_case(BLOCK_FONT) {
+        Some(BLOCK.get_or_init(block::build))
+    } else {
+        None
+    }
+}
+
+/// How skeleton units map to millimetres for one text object.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct StrokeScale {
+    /// mm per font unit.
+    pub scale: f64,
+    /// Stroke (satin column) width in mm; 0 for running stitch.
+    pub width: f64,
+    /// Minimum length (mm) of a stroke; shorter strokes (dots) are lengthened.
+    pub min_len: f64,
+}
+
+impl StrokeScale {
+    /// Skeleton scale for a cap height in mm and a stroke width in mm: the outer edges of
+    /// the stitched letters span exactly `cap_height_mm`.
+    pub(crate) fn new(font: &StrokeFont, cap_height_mm: f64, width_mm: f64, min_len: f64) -> Self {
+        let skeleton = (cap_height_mm - width_mm).max(cap_height_mm * 0.25);
+        StrokeScale { scale: skeleton / font.metrics.cap_height, width: width_mm, min_len }
+    }
+
+    /// Font units (Y up) → glyph-local millimetres (Y down, origin at the pen on the baseline).
+    fn map(&self, p: Point) -> Point {
+        Point::new(p.x * self.scale + self.width / 2.0, -(p.y * self.scale + self.width / 2.0))
+    }
+
+    /// Extra height (font units) for accents above letters: the glyphs are designed for a
+    /// stroke of [`REFERENCE_WIDTH_UNITS`]; heavier strokes would close the gap otherwise.
+    fn mark_lift(&self) -> f64 {
+        if self.scale > 0.0 { (self.width / self.scale - REFERENCE_WIDTH_UNITS).max(0.0) } else { 0.0 }
+    }
+
+    /// Advance in mm.
+    pub(crate) fn advance(&self, units: f64) -> f64 {
+        units * self.scale + self.width
+    }
+}
+
+/// Convert a glyph into open centre-line paths in glyph-local millimetres.
+pub(crate) fn glyph_paths(glyph: &Glyph, sc: &StrokeScale) -> Vec<Path> {
+    glyph
+        .strokes
+        .iter()
+        .zip(&glyph.ext)
+        .filter(|(s, _)| !s.segs.is_empty())
+        .map(|(s, ext)| stroke_path(s, *ext, sc))
+        .collect()
+}
+
+/// Overlap (mm) of a satin loop (O, 0, rings) past its own start. It hides the seam and keeps
+/// the centre line an *open* path: `kasnak-stitch` treats an open path whose ends touch as
+/// closed, i.e. as an area to fill with auto satin.
+pub(crate) fn loop_overlap_mm(width: f64) -> f64 {
+    (0.5 * width).clamp(0.3, 1.5)
+}
+
+fn stroke_path(s: &Stroke, ext: [f64; 2], sc: &StrokeScale) -> Path {
+    let lifted;
+    let s = if s.lift && sc.mark_lift() > 0.0 {
+        let dy = sc.mark_lift();
+        lifted = s.map(&|p| Point::new(p.x, p.y + dy));
+        &lifted
+    } else {
+        s
+    };
+    let looped;
+    let (s, ext) = if sc.width > 0.0 && sc.scale > 0.0 && s.is_loop(JOIN_TOL) {
+        let mut l = s.clone();
+        l.segs.extend(s.prefix(loop_overlap_mm(sc.width) / sc.scale));
+        looped = l;
+        (&looped, [0.0, 0.0])
+    } else {
+        (s, ext)
+    };
+    let to_mm_dir = |d: Point| Point::new(d.x, -d.y).normalized();
+    let mut nodes: Vec<PathNode> = vec![PathNode::corner(sc.map(s.start))];
+    for seg in &s.segs {
+        match *seg {
+            Seg::Line(p) => nodes.push(PathNode::corner(sc.map(p))),
+            Seg::Cubic(a, b, p) => {
+                if let Some(last) = nodes.last_mut() {
+                    last.h_out = Some(sc.map(a));
+                }
+                let mut n = PathNode::corner(sc.map(p));
+                n.h_in = Some(sc.map(b));
+                nodes.push(n);
+            }
+        }
+    }
+    let t0 = to_mm_dir(s.start_tangent());
+    let t1 = to_mm_dir(s.end_tangent());
+    let mut e0 = ext[0] * sc.width;
+    let mut e1 = ext[1] * sc.width;
+    if sc.min_len > 0.0 {
+        let len = approx_len(s) * sc.scale + e0 + e1;
+        if len < sc.min_len {
+            let extra = (sc.min_len - len) / 2.0;
+            e0 += extra;
+            e1 += extra;
+        }
+    }
+    if e0 > 1e-9 {
+        let p = nodes[0].p - t0 * e0;
+        nodes.insert(0, PathNode::corner(p));
+    }
+    if e1 > 1e-9 {
+        let last = nodes[nodes.len() - 1].p;
+        nodes.push(PathNode::corner(last + t1 * e1));
+    }
+    Path { subpaths: vec![SubPath { nodes, closed: false }] }
+}
+
+fn approx_len(s: &Stroke) -> f64 {
+    s.flatten(1.0).windows(2).map(|w| w[0].dist(w[1])).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ext_of(src: &str) -> Vec<[f64; 2]> {
+        analyse_ends(&dsl::parse(src).unwrap())
+    }
+
+    #[test]
+    fn free_line_ends_get_square_caps() {
+        assert_eq!(ext_of("M 0 0 L 0 700"), vec![[0.5, 0.5]]);
+        // Curved free ends are cut radially (no extension).
+        assert_eq!(ext_of("A 0 0 100 100 0 90"), vec![[0.0, 0.0]]);
+    }
+
+    #[test]
+    fn t_junction_is_not_extended() {
+        // T: stem ends on the middle of the bar.
+        let e = ext_of("M 0 0 L 0 700 ; M -200 700 L 200 700");
+        assert_eq!(e[0], [0.5, 0.0]);
+        assert_eq!(e[1], [0.5, 0.5]);
+    }
+
+    #[test]
+    fn right_angle_corner_is_square() {
+        let e = ext_of("M 0 700 L 0 0 ; M 0 0 L 400 0");
+        assert_eq!(e[0][1], 0.5);
+        assert_eq!(e[1][0], 0.5);
+    }
+
+    #[test]
+    fn axis_stroke_dominates_diagonal() {
+        // N: stem up, diagonal down.
+        let e = ext_of("M 0 0 L 0 700 ; M 0 700 L 400 0");
+        assert_eq!(e[0][1], 0.5);
+        assert_eq!(e[1][0], 0.0);
+    }
+
+    #[test]
+    fn closed_loop_seam_is_not_extended() {
+        let e = ext_of("A 0 0 200 200 180 540");
+        assert!(e[0][0] < 0.01 && e[0][1] < 0.01, "{e:?}");
+    }
+
+    #[test]
+    fn explicit_extension_wins() {
+        assert_eq!(ext_of("M 0 0 L 0 700 X 0.1 -1"), vec![[0.1, 0.5]]);
+    }
+
+    #[test]
+    fn stroke_path_maps_and_extends() {
+        let font = font("kasnak-sans").unwrap();
+        let sc = StrokeScale::new(font, 10.0, 1.0, 0.0);
+        let g = Glyph::new(200.0, dsl::parse("M 100 0 L 100 700").unwrap());
+        let paths = glyph_paths(&g, &sc);
+        let b = paths[0].bounds();
+        // Stem spans the full cap height (baseline 0 to -10 mm, Y down).
+        assert!((b.min.y + 10.0).abs() < 1e-9 && b.max.y.abs() < 1e-9, "{b:?}");
+        assert!((b.min.x - (100.0 * sc.scale + 0.5)).abs() < 1e-9);
+        assert!(!paths[0].is_closed());
+    }
+}
