@@ -224,12 +224,35 @@ fn unfold(rail: &mut [Point], centre: &[Point]) {
     }
 }
 
+/// Where a closed loop should start (its seam): unchanged unless vertex 0 is a sharp corner,
+/// in which case the loop starts in the middle of its longest segment (a corner fan at the
+/// seam would put extra penetrations into one hole).
+fn seam_start(ring: &[Point]) -> Vec<Point> {
+    let n = ring.len();
+    let th = polyline::turn_angle(ring[n - 1], ring[0], ring[1]);
+    if th < CORNER_DEG.to_radians() {
+        return ring.to_vec();
+    }
+    let longest =
+        (0..n).max_by(|&i, &j| ring[i].dist(ring[(i + 1) % n]).total_cmp(&ring[j].dist(ring[(j + 1) % n])));
+    match longest {
+        Some(i) => {
+            let mid = ring[i].lerp(ring[(i + 1) % n], 0.5);
+            ring_start_near(ring, mid)
+        }
+        None => ring.to_vec(),
+    }
+}
+
 /// Column along a centre line with the given width.
 pub(crate) fn from_centre_line(centre: &[Point], width: f64, closed: bool) -> Option<Column> {
-    let c = sanitize(centre, closed, 1e-6);
+    let mut c = sanitize(centre, closed, 1e-6);
     let closed = closed && c.len() >= 3;
     if c.len() < 2 {
         return None;
+    }
+    if closed {
+        c = seam_start(&c);
     }
     let half = width.max(0.0) / 2.0;
     // Mitred pairs at the vertices.
@@ -678,7 +701,10 @@ pub(crate) fn top_opts(p: &SatinParams, env: &Env) -> SatinOpts {
 }
 
 /// All columns of a satin object's geometry, plus lines that could not become columns.
-pub(crate) fn columns_of(geo: &Geo, width: f64, spacing: f64) -> (Vec<Column>, Vec<Line>) {
+///
+/// Open lines are always centre lines of `width`. Closed lines are filled with automatic
+/// columns, or — with `centre_line` — sewn as a closed border loop of `width` along the line.
+pub(crate) fn columns_of(geo: &Geo, width: f64, spacing: f64, centre_line: bool) -> (Vec<Column>, Vec<Line>) {
     let mut cols = Vec::new();
     let mut leftovers = Vec::new();
     match geo {
@@ -688,11 +714,13 @@ pub(crate) fn columns_of(geo: &Geo, width: f64, spacing: f64) -> (Vec<Column>, V
         },
         _ => {
             let lines = geo.as_lines();
-            for poly in polygons_of(&lines) {
-                cols.extend(auto_columns(&poly, spacing));
+            if !centre_line {
+                for poly in polygons_of(&lines) {
+                    cols.extend(auto_columns(&poly, spacing));
+                }
             }
-            for l in lines.iter().filter(|l| !l.closed) {
-                match from_centre_line(&l.points, width, false) {
+            for l in lines.iter().filter(|l| centre_line || !l.closed) {
+                match from_centre_line(&l.points, width, l.closed) {
                     Some(c) => cols.push(c),
                     None => leftovers.push(l.clone()),
                 }
@@ -835,7 +863,7 @@ pub(crate) fn generate(
 ) -> Plan {
     let o = top_opts(p, env);
     let width = num(p.width, 0.1, 50.0, 3.0);
-    let (cols, leftovers) = columns_of(geo, width, o.spacing);
+    let (cols, leftovers) = columns_of(geo, width, o.spacing, p.centre_line);
     let strength = env.strength;
     let layers_for = |c: &Column| -> Vec<UnderlayLayer> {
         underlay::resolve(u, || underlay::auto_column(c.median_width(), strength))

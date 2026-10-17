@@ -55,7 +55,7 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches>;
 | | `Path` closed | `Path` open | `Column` | `Points` | `Stitches` |
 |---|---|---|---|---|---|
 | Run | around (back to start) | along | around the column outline | along | along each jump-separated chunk |
-| Satin | auto columns | centre line, `width` | rails + rungs | centre line | centre line |
+| Satin | auto columns (`centre_line`: border loop of `width`) | centre line, `width` | rails + rungs | centre line | centre line |
 | Fill / Contour / Applique | area | run fallback (2.5 mm) | column outline as area | run fallback | run fallback |
 | Manual | vertices (loop) | vertices | rail vertices | the points | positions (jumps kept) |
 | Imported | as Manual | as Manual | as Manual | as Manual | as-is |
@@ -86,7 +86,14 @@ Every source becomes a **column**: a dense list of corresponding pairs `(a[i], b
   line; ends are perpendicular (no caps). At corners sharper than 30° the stitches fan
   around the inner mitre point (corner zone `half_width · tan(θ/2)`); inner-rail points that
   would move backwards on curves tighter than half the width are clamped.
-- **Closed path** — auto columns, per polygon, first match wins:
+- **Closed path with `centre_line = true`** ("satin line" border loop): the closed path is
+  the centre line of a closed column of `width` (same corner/curve handling, pull comp and
+  underlay as open lines). The loop has an even number of stitches spaced evenly all
+  round, so it ends exactly where it starts (no overlap, no gap). The seam is moved off
+  sharp corners to the middle of the longest segment (a pinned entry moves it to the
+  nearest point).
+- **Closed path** (default `centre_line = false`) — auto columns, per polygon, first match
+  wins:
   1. **one hole** → ring column: outer ring vs hole, rungs from hole points to their nearest
      outer point (frames, letters like "O" drawn as filled outlines);
   2. **no hole, stroke-like** → skeleton column: longest skeleton path (spine) must be
@@ -136,10 +143,13 @@ Every source becomes a **column**: a dense list of corresponding pairs `(a[i], b
    Grid points closer than `max(min_stitch, length / 4)` to a row end are skipped.
 5. **Routing:** greedy over (cell, entry corner) candidates (8 nearest), each scored by
    the cheapest travel route plus 0.7 × a one-step lookahead to the next cell. Travel
-   routes: a straight line inside the shape, or either way along the outline inset by
-   `travel_inset`; score = length + 4 × length lying on already-sewn cells (visible).
-   Travel stitches are 3 mm long. A route that would stay visible for more than 3 mm, or no
-   route at all, becomes a jump (trim if ≥ trim threshold).
+   routes: a straight line inside the shape; either way along the outline inset by
+   `travel_inset` (same ring); or, between different rings (outline ↔ hole), the ring walk
+   plus one straight bridge inside the shape. Score = length + 4 × length lying on
+   already-sewn cells (visible). Travel stitches are 3 mm long. **Quality rule (PLAN §6.4):**
+   a route that would stay visible on top for more than 1 mm, or no route at all, becomes a
+   jump (trim if ≥ trim threshold). Underlay fills are sewn before the top, so their travel
+   is never penalised (any inside route is fine) and they need no extra trims.
 6. **Entry:** the fill starts exactly at the pinned entry (clamped into the shape) and
    travels to the first cell (hidden under the fill). **Exit:** the cell nearest the exit is
    sewn last in the orientation ending nearest it, then a short travel to the exit if it is

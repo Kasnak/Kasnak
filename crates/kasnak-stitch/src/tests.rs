@@ -488,6 +488,7 @@ fn errors_and_degenerate_inputs() {
             pull_comp_percent: -1.0,
             split_width: 0.0,
             width: f64::NAN,
+            centre_line: true,
             short_stitches: true,
         }),
         StitchKind::Fill(FillParams {
@@ -809,6 +810,7 @@ fn fuzz_random_shapes_and_params_never_panic() {
                 short_stitches: rng.next() < 0.5,
                 split_width: r(&mut rng, 0.0, 10.0),
                 width: r(&mut rng, 0.0, 10.0),
+                centre_line: rng.next() < 0.3,
             }),
             StitchKind::Fill(FillParams {
                 angle_deg: r(&mut rng, -400.0, 400.0),
@@ -868,6 +870,189 @@ fn fuzz_random_shapes_and_params_never_panic() {
                 Err(Error::Invalid(_)) => {}
                 Err(e) => panic!("case {case} {}: unexpected error {e}", kind.name()),
             }
+        }
+    }
+}
+
+#[test]
+fn closed_centre_line_satin_is_a_seamless_border_loop() {
+    let m = machine();
+    let f = fabric();
+    let spacing = 0.4;
+    let shapes: Vec<(&str, Path)> = vec![
+        ("circle", Path::polyline(&near_circle(10.0, 0.0)[..120], true)),
+        ("ellipse", Path::ellipse(0.0, 0.0, 15.0, 9.0)),
+        ("rect", Path::rect(-12.0, -8.0, 24.0, 16.0)),
+    ];
+    for (name, path) in shapes {
+        let ring = path.flatten(0.02).remove(0).points;
+        for width in [1.0, 3.0, 5.0] {
+            let label = format!("{name} w={width}");
+            let mut obj = Object::new(
+                Shape::Path { path: path.clone() },
+                StitchKind::Satin(SatinParams {
+                    width,
+                    spacing,
+                    pull_comp: 0.0,
+                    short_stitches: false,
+                    centre_line: true,
+                    ..Default::default()
+                }),
+                0,
+            );
+            obj.underlay = Underlay::None;
+            let s = gen_with(&obj, &m, &f).unwrap();
+            assert!(s.stitches.iter().all(|c| c.kind == CmdKind::Stitch), "{label}: one continuous loop");
+            let pts: Vec<Point> = s.stitches.iter().map(|c| c.pos()).collect();
+            // Seamless: ends where it starts, and the start is not sewn twice more.
+            assert!(pts[0].dist(pts[pts.len() - 1]) < 1e-6, "{label}: loop not closed");
+            let at_start = pts.iter().filter(|q| q.dist(pts[0]) < 0.05).count();
+            assert_eq!(at_start, 2, "{label}: pile-up at the join");
+            let corner = name == "rect";
+            for q in &pts {
+                let d = kasnak_geom::polyline::dist_point_polyline(*q, &ring, true);
+                if corner {
+                    assert!(d <= width / 2.0 * 2.0 + 1e-6 && d >= width / 2.0 * 0.4, "{label}: {q:?} at {d}");
+                } else {
+                    assert!((d - width / 2.0).abs() < 0.03, "{label}: {q:?} at {d}");
+                }
+            }
+            // Even spacing all round, including across the join.
+            let ap = kasnak_geom::ArcPolyline::new(&ring, true);
+            let len = ap.length();
+            let proj: Vec<f64> = pts.iter().map(|q| ap.project(*q).unwrap().s).collect();
+            let mut prev = proj[0];
+            let mut travelled = 0.0;
+            for &s1 in &proj[1..] {
+                let mut adv = s1 - prev;
+                if adv < -len / 2.0 {
+                    adv += len;
+                }
+                if adv > len / 2.0 {
+                    adv -= len;
+                }
+                if !corner {
+                    // Projection onto the flattened ring snaps near vertices: loose bound, gaps
+                    // would be ~2x.
+                    assert!(adv.abs() <= spacing * 1.35, "{label}: advance {adv}");
+                }
+                travelled += adv;
+                prev = s1;
+            }
+            assert!((travelled - len).abs() < 0.5, "{label}: covers {travelled} of {len}");
+            let n = (pts.len() - 1) as f64;
+            assert!(
+                n >= 0.97 * len / spacing && n <= 1.35 * len / spacing,
+                "{label}: {n} stitches for {len} mm"
+            );
+            // Defaults (pull comp, short stitches, auto underlay) also work and stay closed.
+            obj.stitch = StitchKind::Satin(SatinParams { width, centre_line: true, ..Default::default() });
+            obj.underlay = Underlay::Auto;
+            let s2 = gen_with(&obj, &m, &f).unwrap();
+            assert!(s2.stitch_count() > s.stitch_count());
+            assert!(
+                s2.stitches.iter().all(|c| c.kind == CmdKind::Stitch),
+                "{label}: underlay + top in one go"
+            );
+        }
+        // Without the flag the same closed path is filled with auto columns instead.
+        let filled = gen_with(
+            &Object::new(Shape::Path { path: path.clone() }, StitchKind::Satin(SatinParams::default()), 0),
+            &m,
+            &f,
+        )
+        .unwrap();
+        let near_centre = filled.stitches.iter().any(|c| c.pos().length() < 3.0);
+        assert!(near_centre, "{name}: auto columns should cover the inside");
+    }
+}
+
+/// Segments sewn after top-fill rows that cross them (visible travel on top):
+/// `(count, total length)`. Rows are segments parallel to the fill angle.
+fn visible_over_rows(s: &ObjectStitches, angle_deg: f64) -> (usize, f64) {
+    let frame = kasnak_geom::Frame::new(angle_deg.to_radians());
+    let mut rows: Vec<(Point, Point)> = Vec::new();
+    let mut prev: Option<Point> = None;
+    let (mut count, mut len) = (0, 0.0);
+    for c in &s.stitches {
+        let b = frame.to_local(c.pos());
+        if c.kind == CmdKind::Stitch
+            && let Some(a) = prev
+        {
+            if (a.y - b.y).abs() < 1e-6 {
+                rows.push((a, b));
+            } else if a.dist(b) > 0.3 {
+                let crossing = rows.iter().any(|(r0, r1)| {
+                    kasnak_geom::polyline::segment_intersection(a, b, *r0, *r1)
+                        .is_some_and(|(t, u)| t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98)
+                });
+                if crossing {
+                    count += 1;
+                    len += a.dist(b);
+                }
+            }
+        }
+        if c.is_move() {
+            prev = Some(b);
+        }
+    }
+    (count, len)
+}
+
+fn holes_shapes() -> Vec<(&'static str, Path)> {
+    let mut ring = Path::ellipse(-30.29, -2.94, 14.706, 14.706);
+    ring.subpaths.extend(Path::ellipse(-30.29, -2.94, 8.824, 8.824).subpaths);
+    let mut o = Path::rect(60.0, 5.0, 35.0, 50.0);
+    o.subpaths.extend(Path::rect(70.0, 15.0, 15.0, 30.0).subpaths);
+    let mut two = Path::rect(0.0, 0.0, 40.0, 20.0);
+    two.subpaths.extend(Path::ellipse(10.0, 10.0, 5.0, 5.0).subpaths);
+    two.subpaths.extend(Path::ellipse(30.0, 10.0, 5.0, 5.0).subpaths);
+    vec![("logo_ring", ring), ("letter_o", o), ("two_holes", two), ("star", star(0.0, 0.0, 20.0, 8.0, 5))]
+}
+
+#[test]
+#[ignore]
+fn fill_quality_report() {
+    for (name, path) in holes_shapes() {
+        for angle in [0.0, 45.0, -45.0, 90.0] {
+            let mut obj = Object::new(
+                Shape::Path { path: path.clone() },
+                StitchKind::Fill(FillParams { angle_deg: angle, ..Default::default() }),
+                0,
+            );
+            let s = gen_obj(&obj).unwrap();
+            let trims = s.stitches.iter().filter(|c| c.kind == CmdKind::Trim).count();
+            obj.underlay = Underlay::None;
+            let top = gen_obj(&obj).unwrap();
+            let top_trims = top.stitches.iter().filter(|c| c.kind == CmdKind::Trim).count();
+            let (vc, vl) = visible_over_rows(&top, angle);
+            println!(
+                "{name} {angle}: {} st, {trims} trims ({top_trims} in the top), visible travel {vc} segs {vl:.1} mm",
+                s.stitch_count()
+            );
+        }
+    }
+}
+
+#[test]
+fn fill_travel_never_visible_on_top() {
+    // PLAN §6.4: no travel on top of sewn rows (trim instead), and the underlay (hidden
+    // under the top) never needs extra trims.
+    for (name, path) in holes_shapes() {
+        for angle in [0.0, 30.0, 45.0, -45.0, 90.0, 120.0] {
+            let mut obj = Object::new(
+                Shape::Path { path: path.clone() },
+                StitchKind::Fill(FillParams { angle_deg: angle, ..Default::default() }),
+                0,
+            );
+            let with = gen_obj(&obj).unwrap();
+            obj.underlay = Underlay::None;
+            let top = gen_obj(&obj).unwrap();
+            let (vc, vl) = visible_over_rows(&top, angle);
+            assert!(vl <= 1.0, "{name} {angle}: {vc} visible travel segments, {vl:.1} mm");
+            let trims = |s: &ObjectStitches| s.stitches.iter().filter(|c| c.kind == CmdKind::Trim).count();
+            assert!(trims(&with) <= trims(&top), "{name} {angle}: underlay added trims");
+            assert!(trims(&top) <= 3, "{name} {angle}: {} trims", trims(&top));
         }
     }
 }

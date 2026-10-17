@@ -21,8 +21,9 @@ use kasnak_core::{Error, FillParams, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
 use kasnak_geom::{ArcPolyline, Frame, Polygon, ScanRow, SegmentIndex, inset, resample, scan_rows};
 
-/// Travel on top of sewn stitches longer than this (mm) is replaced by a jump.
-const MAX_VISIBLE: f64 = 3.0;
+/// Travel on top of sewn stitches longer than this (mm) is replaced by a jump (PLAN §6.4:
+/// no visible travel on top; about the length of the row ends a travel has to pass).
+const MAX_VISIBLE: f64 = 1.0;
 /// Weight of visible travel in route scores.
 const VISIBLE_WEIGHT: f64 = 4.0;
 /// Number of nearest candidate entries evaluated with full routing.
@@ -47,6 +48,8 @@ pub(crate) struct FillSpec {
     pub travel_inset: f64,
     pub min_stitch: f64,
     pub travel_len: f64,
+    /// Travel is hidden under later layers (underlay): no visibility penalty or limit.
+    pub hidden: bool,
 }
 
 impl FillSpec {
@@ -62,6 +65,7 @@ impl FillSpec {
             travel_inset: num(p.travel_inset, 0.0, 10.0, 0.4),
             min_stitch: env.min_stitch,
             travel_len: env.travel_len(),
+            hidden: false,
         }
     }
 }
@@ -275,6 +279,7 @@ struct Router<'a> {
     polys: &'a [Polygon],
     index: SegmentIndex,
     rings: Vec<ArcPolyline>,
+    ring_indices: Vec<SegmentIndex>,
     ring_index: SegmentIndex,
     seg_owner: Vec<(usize, usize)>,
 }
@@ -286,6 +291,7 @@ impl<'a> Router<'a> {
             travel = polys.to_vec();
         }
         let mut rings = Vec::new();
+        let mut ring_indices = Vec::new();
         let mut segs = Vec::new();
         let mut owner = Vec::new();
         for r in all_rings(&travel) {
@@ -293,16 +299,21 @@ impl<'a> Router<'a> {
                 continue;
             }
             let ri = rings.len();
+            let mut own = Vec::with_capacity(r.len());
             for i in 0..r.len() {
-                segs.push((r[i], r[(i + 1) % r.len()]));
+                let s = (r[i], r[(i + 1) % r.len()]);
+                segs.push(s);
+                own.push(s);
                 owner.push((ri, i));
             }
             rings.push(ArcPolyline::new(r, true));
+            ring_indices.push(SegmentIndex::new(own));
         }
         Router {
             polys,
             index: SegmentIndex::from_polygons(polys),
             rings,
+            ring_indices,
             ring_index: SegmentIndex::new(segs),
             seg_owner: owner,
         }
@@ -320,6 +331,56 @@ impl<'a> Router<'a> {
         Some((r, s, q))
     }
 
+    /// The shorter way along ring `r` from arc length `s0` to `s1` (inclusive end points).
+    fn walk(&self, r: usize, s0: f64, s1: f64) -> Vec<Point> {
+        let ring = &self.rings[r];
+        let l = ring.length();
+        let fwd = (s1 - s0).rem_euclid(l);
+        if fwd <= l - fwd {
+            ring.sub_path(s0, s1)
+        } else {
+            let mut v = ring.sub_path(s1, s0);
+            v.reverse();
+            v
+        }
+    }
+
+    /// Route between two different rings with one straight bridge inside the shape
+    /// (e.g. from the outline to a hole's boundary). Excludes `a`, ends at `b`.
+    fn bridge(&self, b: Point, from: (usize, f64), to: (usize, f64, Point)) -> Option<Vec<Point>> {
+        let (ra, sa) = from;
+        let (rb, sb, qb) = to;
+        let ring_a = &self.rings[ra];
+        let ring_b = &self.rings[rb];
+        let (la, lb) = (ring_a.length(), ring_b.length());
+        let ring_dist = |s0: f64, s1: f64, l: f64| {
+            let d = (s1 - s0).rem_euclid(l);
+            d.min(l - d)
+        };
+        let n = ((la / 2.0).ceil() as usize).clamp(8, 200);
+        let mut cands: Vec<(f64, f64, Point, f64, Point)> = Vec::with_capacity(n);
+        for k in 0..n {
+            let s = la * k as f64 / n as f64;
+            let p = ring_a.point_at(s);
+            let Some((q, d, seg)) = self.ring_indices[rb].nearest(p, f64::INFINITY) else { continue };
+            let sq = ring_b.cumulative()[seg] + ring_b.points()[seg].dist(q);
+            let cost = ring_dist(sa, s, la) + d + ring_dist(sq, sb, lb);
+            cands.push((cost, s, p, sq, q));
+        }
+        cands.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let (_, s, p, sq, _) = cands.into_iter().take(12).find(|c| self.inside(c.2, c.4))?;
+        let mut path = self.walk(ra, sa, s);
+        if path.last().is_none_or(|l| l.dist(p) > 1e-9) {
+            path.push(p);
+        }
+        path.extend(self.walk(rb, sq, sb));
+        if path.last().is_none_or(|l| l.dist(qb) > 1e-6) {
+            path.push(qb);
+        }
+        path.push(b);
+        Some(path)
+    }
+
     /// Candidate travel paths from `a` to `b` (each excludes `a` and ends at `b`).
     fn candidates(&self, a: Point, b: Point) -> Vec<Vec<Point>> {
         let mut out = Vec::new();
@@ -330,9 +391,10 @@ impl<'a> Router<'a> {
         if self.inside(a, b) {
             out.push(vec![b]);
         }
-        if let (Some((ra, sa, qa)), Some((rb, sb, qb))) = (self.ring_proj(a), self.ring_proj(b))
-            && ra == rb
-        {
+        let (Some((ra, sa, qa)), Some((rb, sb, qb))) = (self.ring_proj(a), self.ring_proj(b)) else {
+            return out;
+        };
+        if ra == rb {
             let ring = &self.rings[ra];
             let fwd = ring.sub_path(sa, sb);
             let mut bwd = ring.sub_path(sb, sa);
@@ -347,16 +409,28 @@ impl<'a> Router<'a> {
                 path.push(b);
                 out.push(path);
             }
+        } else if let Some(mut path) = self.bridge(b, (ra, sa), (rb, sb, qb)) {
+            if path.first().is_some_and(|f| f.dist(qa) > 1e-6) {
+                path.insert(0, qa);
+            }
+            out.push(path);
         }
         out
     }
 
     /// Best route: `(path, cost, visible)`.
-    fn best(&self, a: Point, b: Point, cov: &Coverage, sewn: &[bool]) -> Option<(Vec<Point>, f64, f64)> {
+    fn best(
+        &self,
+        a: Point,
+        b: Point,
+        cov: &Coverage,
+        sewn: &[bool],
+        hidden: bool,
+    ) -> Option<(Vec<Point>, f64, f64)> {
         let mut best: Option<(Vec<Point>, f64, f64)> = None;
         for path in self.candidates(a, b) {
             let len = kasnak_geom::polyline::length(&path) + a.dist(path[0]);
-            let vis = cov.visible_len(a, &path, sewn);
+            let vis = if hidden { 0.0 } else { cov.visible_len(a, &path, sewn) };
             let cost = len + VISIBLE_WEIGHT * vis;
             if best.as_ref().is_none_or(|bb| cost < bb.1) {
                 best = Some((path, cost, vis));
@@ -421,7 +495,7 @@ pub(crate) fn tatami(polys: &[Polygon], spec: &FillSpec, entry: Option<Point>, e
     const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (true, true), (true, false)];
     // Cost of reaching `en` from `from`: a travel route, or a jump (penalised).
     let route_cost = |from: Point, en: Point, sewn: &[bool]| -> (f64, Option<Vec<Point>>) {
-        match router.best(from, en, &cov, sewn) {
+        match router.best(from, en, &cov, sewn, spec.hidden) {
             Some((path, cost, vis)) if vis <= MAX_VISIBLE => (cost, Some(path)),
             _ => (JUMP_COST + 3.0 * from.dist(en), None),
         }
@@ -511,7 +585,7 @@ pub(crate) fn tatami(polys: &[Polygon], spec: &FillSpec, entry: Option<Point>, e
     }
     if let (Some(x), Some(p)) = (exit_l, cur)
         && p.dist(x) > 1.0
-        && let Some((path, _, _)) = router.best(p, x, &cov, &sewn)
+        && let Some((path, _, _)) = router.best(p, x, &cov, &sewn, spec.hidden)
     {
         plan.push(Link::Stitch, travel_stitches(p, &path, spec.travel_len));
     }
@@ -615,6 +689,7 @@ mod tests {
             travel_inset: 0.4,
             min_stitch: 0.3,
             travel_len: 3.0,
+            hidden: false,
         }
     }
 

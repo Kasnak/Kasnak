@@ -89,6 +89,7 @@ fn shapes() -> Vec<(&'static str, Shape)> {
         ),
         ("open_curve", Shape::Path { path: curve() }),
         ("s_stroke", Shape::Path { path: s_stroke(4.0) }),
+        ("logo_ring", Shape::Path { path: logo_ring() }),
         (
             "zigzag_line",
             Shape::Path {
@@ -129,6 +130,7 @@ fn kinds() -> Vec<(&'static str, StitchKind, Underlay)> {
             Underlay::None,
         ),
         ("contour_fine", StitchKind::Contour(ContourParams::default()), Underlay::None),
+        ("fill_auto", StitchKind::Fill(FillParams::default()), Underlay::Auto),
         (
             "contour_rings",
             StitchKind::Contour(ContourParams { spacing: 0.8, spiral: false, ..Default::default() }),
@@ -503,4 +505,11 @@ fn s_stroke(r: f64) -> Path {
         pts.push(p(r * a.cos(), r + r * a.sin()));
     }
     Path::polyline(&pts, false)
+}
+
+/// The red ring of `tests/samples/svg/logo_holes.svg` at 90 mm design width.
+fn logo_ring() -> Path {
+    let mut ring = Path::ellipse(0.0, 0.0, 14.705882352941178, 14.705882352941178);
+    ring.subpaths.extend(Path::ellipse(0.0, 0.0, 8.823529411764707, 8.823529411764707).subpaths);
+    ring
 }

@@ -89,7 +89,7 @@ pub fn builtin_machines() -> Vec<MachineProfile> {
                 Hoop::new("creative-120x115", "creative 120 × 115", 120.0, 115.0),
                 Hoop::new("creative-240x150", "creative 240 × 150", 240.0, 150.0),
             ],
-            "Hoop list unverified — check the machine manual (PLAN.md Q-05).",
+            "Hoop sizes not yet confirmed for this machine; check your machine manual.",
         ),
         machine(
             "generic-dst",
