@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { createWasmEngine, DESKTOP_APP_URL, type WasmEngineApi } from '@kasnak/engine-wasm';
 import { App } from './App';
 import { registerServiceWorker } from './pwa';
+import { createRestartChannel } from './restart';
 
 declare global {
   interface Window {
@@ -42,16 +43,24 @@ async function boot(): Promise<void> {
     root.unmount();
     engine?.dispose();
   });
+  const restarts = createRestartChannel();
   try {
     engine = await createWasmEngine({
-      onRestart: ({ restored, error }) =>
-        console.error(`[kasnak] engine restarted after a crash (document ${restored ? 'restored' : 'lost'})`, error),
+      onRestart: (info) => {
+        console.error(
+          `[kasnak] engine restarted after a crash (crash ${info.crashes} in the last minute; document ${
+            info.source ? `restored from ${info.source} state of ${info.savedAt}` : 'not restored'
+          })`,
+          info.error,
+        );
+        restarts.emit(info);
+      },
     });
     if (import.meta.env.DEV) {
       window.__kasnak = engine;
       console.info(`[kasnak] wasm engine ${engine.version} ready`);
     }
-    root.render(<App engine={engine} />);
+    root.render(<App engine={engine} restarts={restarts} />);
   } catch (error) {
     console.error('[kasnak] engine failed to start', error);
     root.render(<StartupError error={error} />);

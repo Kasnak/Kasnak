@@ -139,6 +139,13 @@ impl WasmEngine {
         js(self.core.new_design())
     }
 
+    /// Replace the document with a `Design` (JSON), clearing history (crash recovery);
+    /// `DocState` JSON.
+    #[wasm_bindgen(js_name = loadDesign)]
+    pub fn load_design(&mut self, design: &str) -> JsResult<String> {
+        js(self.core.load_design_json(design))
+    }
+
     /// Apply a `Command` (JSON) as one undo step; `DocState` JSON.
     pub fn apply(&mut self, command: &str) -> JsResult<String> {
         js(self.core.apply_json(command))

@@ -5,7 +5,13 @@
 //
 // Build the wasm first: `pnpm --filter @kasnak/engine-wasm build:wasm` (see docs/web.md).
 
-export { createWasmEngine, type WasmEngineApi, type WasmEngineOptions } from './client';
+export {
+  createWasmEngine,
+  type RestartInfo,
+  type RestoreSource,
+  type WasmEngineApi,
+  type WasmEngineOptions,
+} from './client';
 export { WEB_FEATURES, DESKTOP_APP_URL } from './features';
 export { createWebHost, downloadBytes, type AutosaveSnapshot, type WebHost, type WebHostOptions } from './host';
 export { decodePatternFrame, encodePatternFrame } from './frame';

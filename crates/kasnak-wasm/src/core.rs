@@ -2,7 +2,7 @@
 //! is unit-tested natively. [`crate::WasmEngine`] is a thin wasm-bindgen wrapper around
 //! [`EngineCore`].
 
-use kasnak_core::{Command, ObjectId, Point, Rect, StitchPattern};
+use kasnak_core::{Command, Design, ObjectId, Point, Rect, StitchPattern};
 use kasnak_engine::{
     Engine, Format, RenderOptions, Severity, SvgImportOptions, Warning, apply_command, encode_commands,
 };
@@ -183,7 +183,7 @@ fn fmt_count(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -270,6 +270,14 @@ impl EngineCore {
 
     pub fn new_design(&mut self) -> WebResult<String> {
         self.engine.new_design();
+        self.state_json()
+    }
+
+    /// Replace the document with `design` (`Design` JSON) and clear history. Used to restore
+    /// the last displayed document after an engine crash; no limits apply (like opening a file).
+    pub fn load_design_json(&mut self, design: &str) -> WebResult<String> {
+        let design: Design = serde_json::from_str(design).map_err(|e| WebError::parse("design", e))?;
+        self.engine = Engine::with_design(design);
         self.state_json()
     }
 

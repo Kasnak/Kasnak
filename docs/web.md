@@ -71,11 +71,28 @@ The worker decodes it (`decodePatternFrame`) into `PatternData { revision, buffe
 
 wasm32 aborts on panic. The panic hook stores the message (`lastPanic()`) and logs it. The worker
 marks itself dead and answers the failing call with `EngineCrashedError` (`fatal: true`); the
-client rejects all pending calls, terminates the worker, starts a new one and reloads **this
-tab's latest autosave** (`WebHost.currentAutosave()`), then calls `options.onRestart({ restored,
-error })`. The new engine starts with a fresh history and a low revision number, so the UI
-should reload its state after a restart. A crash during restore starts an empty engine.
-`engine.debugCrash()` triggers this path on purpose (tested in the browser).
+client rejects all pending calls, terminates the worker, starts a new one and restores the
+document, escalating when crashes repeat within 60 s (so a document that crashes the engine
+cannot cause a restart loop):
+
+1. **live**: the last `Design` the UI read with `design()` (the UI reads it after every change,
+   so nothing or almost nothing is lost), loaded with the internal `loadDesign` worker call
+   (no history, no limits). The autosave is then refreshed from it (`saveKas` → `host.autosave`).
+2. **autosave**: this tab's last autosave (`WebHost.currentAutosave()`).
+3. **empty** design.
+
+Then `options.onRestart(RestartInfo)` reports `{ restored, source: 'live' | 'autosave' | null,
+savedAt, crashes, error }`. History is gone and the revision restarts at 1.
+
+`apps/web` (QA bug B6) then **remounts `KasnakApp`** (React `key`) so its store reloads the
+document, and shows a non-blocking, dismissable notice in the UI language (setting
+`ui.language`, else the browser language; EN/TR), e.g. "The engine restarted after an error. Your
+work was restored as it was at 11:42:55. Changes since then may be lost. Undo history was
+cleared." For the remounted instance the host suppresses, once, the recovery dialog and the
+default-machine step of the UI's `init()` (they must not run on a restored document). The UI's
+view (zoom, selection, file name) resets and the restored document counts as unsaved-clean;
+a UI hook to resync in place is requested from the PM. `engine.debugCrash()` triggers this path
+on purpose (tested in the browser and in `client.test.ts`).
 
 ## Web HostApi (`packages/engine-wasm/src/host.ts`)
 
@@ -124,7 +141,7 @@ pnpm --filter @kasnak/engine-wasm build:wasm:dev  # dev profile (faster build, b
 pnpm --filter @kasnak/web dev                     # rebuilds pkg/ if Rust sources are newer, then Vite on :5173
 pnpm --filter @kasnak/web build                   # wasm + typecheck + static site in apps/web/dist
 pnpm --filter @kasnak/web preview                 # serve dist on :4173
-pnpm --filter @kasnak/engine-wasm test            # vitest (frame codec, host storage/recovery)
+pnpm --filter @kasnak/engine-wasm test            # vitest (frame codec, host storage/recovery, crash restore chain)
 cargo test -p kasnak-wasm                         # native tests of the binding logic
 ```
 
@@ -180,4 +197,4 @@ dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `Kas
 - The stitch-limit check plans the design twice per object-changing `apply`; fine for lite
   designs, could reuse the engine's object cache once `preview_pattern` does.
 - `openFile` on the web reads the whole file into memory (no size cap beyond the engine's own).
-- After a crash restart the undo history is lost (only the document is restored).
+- After a crash restart the undo history is lost and KasnakApp is remounted (view, selection and file name reset) until the UI can resync in place.

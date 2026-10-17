@@ -2,6 +2,7 @@
 
 import type {
   Command,
+  Design,
   EngineApi,
   FabricProfile,
   Features,
@@ -29,6 +30,27 @@ import {
   type WorkerToMain,
 } from './protocol';
 
+/** Where the document came from after an engine restart. */
+export type RestoreSource =
+  /** The last document the UI read with `design()` (nothing or almost nothing lost). */
+  | 'live'
+  /** This tab's last autosave (used when the live document crashed the engine again). */
+  | 'autosave';
+
+/** Reported by `onRestart` after the engine crashed and was restarted. */
+export interface RestartInfo {
+  /** `source !== null`. */
+  restored: boolean;
+  /** null: nothing could be restored, the engine starts with an empty design. */
+  source: RestoreSource | null;
+  /** RFC 3339 time of the restored state; null when nothing was restored. */
+  savedAt: string | null;
+  /** Crashes within the last minute (1 = first). Repeated crashes fall back to older states. */
+  crashes: number;
+  /** The crash (`EngineCrashedError`, message includes the Rust panic). */
+  error: Error;
+}
+
 export interface WasmEngineOptions {
   /** Platform services (default: `createWebHost()`). */
   host?: HostApi;
@@ -36,14 +58,23 @@ export interface WasmEngineOptions {
   features?: Partial<Features>;
   /** Create the worker (default: the bundled module worker). */
   createWorker?: () => Worker;
-  /** Called after the engine crashed and was restarted (the UI should reload its state). */
-  onRestart?: (info: { restored: boolean; error: Error }) => void;
+  /**
+   * Called after the engine crashed, was restarted and the document restored. History is gone
+   * and the revision restarts, so the UI must reload its document state (apps/web remounts
+   * KasnakApp) and should tell the user.
+   */
+  onRestart?: (info: RestartInfo) => void;
 }
 
 interface Pending {
   resolve(value: unknown): void;
   reject(reason: Error): void;
 }
+
+type Restored = Pick<RestartInfo, 'source' | 'savedAt'>;
+
+/** Crashes closer together than this escalate to an older restore source. */
+const CRASH_WINDOW_MS = 60_000;
 
 function defaultWorker(): Worker {
   return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'kasnak-engine' });
@@ -56,14 +87,16 @@ class EngineWorker {
   private readonly pending = new Map<number, Pending>();
   /** Calls wait for this (worker startup, crash recovery) before being posted. */
   private gate: Promise<unknown> = Promise.resolve();
-  private recovering = false;
+  private crashTimes: number[] = [];
+  private restartGen = 0;
   version = '';
 
   constructor(
     private readonly create: () => Worker,
     private readonly limits: EngineLimits,
-    private readonly recover: (call: EngineWorker['post']) => Promise<boolean>,
-    private readonly onRestart?: WasmEngineOptions['onRestart'],
+    /** Restore the document; `level` 0 = newest source, higher = older/safer after repeated crashes. */
+    private readonly recover: (call: EngineWorker['post'], level: number) => Promise<Restored>,
+    private readonly onRestart?: (info: RestartInfo) => void,
   ) {}
 
   /** Start a worker; resolves when the wasm module is ready. */
@@ -115,24 +148,30 @@ class EngineWorker {
     for (const p of all) p.reject(err);
   }
 
-  /** Terminate the crashed worker, start a new one and try to restore the document. */
+  /**
+   * Terminate the crashed worker, start a new one and restore the document. Crashes within
+   * CRASH_WINDOW_MS of each other escalate the restore level (live document → autosave →
+   * empty), so a document that crashes the engine cannot cause a restart loop.
+   */
   private restart(cause: Error): void {
     this.failAll(namedError(ERROR_NAMES.crashed, cause.message));
     this.worker?.terminate();
     this.worker = null;
-    const skipRestore = this.recovering; // crashed while restoring: start empty
-    this.recovering = true;
+    const now = Date.now();
+    this.crashTimes = this.crashTimes.filter((t) => now - t < CRASH_WINDOW_MS).concat(now);
+    const crashes = this.crashTimes.length;
+    const gen = ++this.restartGen;
     this.gate = (async () => {
-      let restored = false;
+      let restored: Restored = { source: null, savedAt: null };
       try {
         await this.start();
-        if (!skipRestore) restored = await this.recover(this.post.bind(this));
+        restored = await this.recover(this.post.bind(this), crashes - 1);
       } catch {
-        restored = false;
-      } finally {
-        this.recovering = false;
+        restored = { source: null, savedAt: null };
       }
-      this.onRestart?.({ restored, error: cause });
+      // A newer crash (e.g. during the restore) supersedes this restart and reports itself.
+      if (gen !== this.restartGen) return;
+      this.onRestart?.({ ...restored, restored: restored.source !== null, crashes, error: cause });
     })();
   }
 
@@ -171,7 +210,7 @@ export interface WasmEngineApi extends EngineApi {
   dispose(): void;
   /**
    * Testing only: make the engine panic. The call rejects with `EngineCrashedError`, the worker
-   * restarts and this tab's last autosave is reloaded (`onRestart` reports the outcome).
+   * restarts and the document is restored (`onRestart` reports the outcome).
    */
   debugCrash(): Promise<void>;
 }
@@ -184,19 +223,51 @@ export async function createWasmEngine(options: WasmEngineOptions = {}): Promise
   const host = options.host ?? createWebHost();
   const features: Features = { ...WEB_FEATURES, ...options.features };
 
-  const recover = async (post: EngineWorker['post']): Promise<boolean> => {
-    const snapshot = await (host as Partial<WebHost>).currentAutosave?.();
-    if (!snapshot) return false;
-    const name = /\.kas$/i.test(snapshot.name) ? snapshot.name : `${snapshot.name || 'recovered'}.kas`;
-    await post('openFile', [name, snapshot.bytes]);
-    return true;
+  // The last document the UI read: the first choice when restoring after a crash (the UI reads
+  // design() after every change, so this loses nothing or almost nothing). Same object the UI
+  // holds, so it costs no extra memory.
+  let live: { design: Design; at: number } | null = null;
+
+  /** level 0: live document → level 1: this tab's autosave → level ≥ 2: empty design. */
+  const recover = async (post: EngineWorker['post'], level: number): Promise<Restored> => {
+    if (level === 0 && live) {
+      try {
+        await post('loadDesign', [live.design]);
+        return { source: 'live', savedAt: new Date(live.at).toISOString() };
+      } catch {
+        // fall back to the autosave
+      }
+    }
+    if (level <= 1) {
+      const snapshot = await (host as Partial<WebHost>).currentAutosave?.();
+      if (snapshot) {
+        const name = /\.kas$/i.test(snapshot.name) ? snapshot.name : `${snapshot.name || 'recovered'}.kas`;
+        await post('openFile', [name, snapshot.bytes]);
+        return { source: 'autosave', savedAt: snapshot.savedAt };
+      }
+    }
+    return { source: null, savedAt: null };
+  };
+
+  const onRestart = (info: RestartInfo): void => {
+    // Keep the autosave in step with a restored live document, so a reload offers this state
+    // rather than an older one. Runs through the normal call path: if the document crashes the
+    // engine again, the next restart escalates to the (untouched) older autosave.
+    if (info.source === 'live' && live) {
+      const name = live.design.meta.name || 'Untitled';
+      void api
+        .saveKas()
+        .then((kas) => host.autosave(name, kas))
+        .catch(() => undefined);
+    }
+    options.onRestart?.(info);
   };
 
   const rpc = new EngineWorker(
     options.createWorker ?? defaultWorker,
     { maxStitches: features.maxStitches, maxObjects: features.maxObjects },
     recover,
-    options.onRestart,
+    onRestart,
   );
   await rpc.start();
 
@@ -228,7 +299,11 @@ export async function createWasmEngine(options: WasmEngineOptions = {}): Promise
     debugCrash: () => rpc.call('debugPanic'),
 
     state: () => rpc.call('state'),
-    design: () => rpc.call('design'),
+    design: () =>
+      rpc.call('design').then((design) => {
+        live = { design, at: Date.now() };
+        return design;
+      }),
     newDesign: () => rpc.call('newDesign'),
     apply: (command: Command) => rpc.call('apply', command),
     undo: () => rpc.call('undo'),

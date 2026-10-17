@@ -64,6 +64,8 @@ export interface WorkerMethods {
   importSvg: { args: [svg: string, options: Partial<SvgImportOptions>]; result: ObjectId[] };
   /** Testing only: make the engine panic (exercises crash recovery). */
   debugPanic: { args: []; result: void };
+  /** Crash recovery: replace the document with a design, clearing history (no limits). */
+  loadDesign: { args: [design: Design]; result: DocState };
 }
 
 export type WorkerMethod = keyof WorkerMethods;

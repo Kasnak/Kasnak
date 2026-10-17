@@ -60,6 +60,23 @@ fn apply_undo_redo_revisions() {
 }
 
 #[test]
+fn load_design_restores_document_without_history_or_limits() {
+    let mut core = EngineCore::new();
+    core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+    core.apply_json(&add(run_line(20.0))).unwrap();
+    let json = core.design_json().unwrap();
+
+    let mut fresh = EngineCore::new();
+    fresh.set_limits(Limits { max_stitches: Some(1), max_objects: Some(1) });
+    let s = state(&fresh.load_design_json(&json).unwrap());
+    assert!(!s.can_undo && !s.can_redo);
+    assert_eq!(fresh.design_json().unwrap(), json);
+    assert_eq!(fresh.limits().max_objects, Some(1), "limits survive the reload");
+    assert!(decode_frame(&fresh.pattern_frame().unwrap()).is_ok());
+    assert_eq!(fresh.load_design_json("{oops").unwrap_err().name, "ParseError");
+}
+
+#[test]
 fn bad_input_gives_readable_errors() {
     let mut core = EngineCore::new();
     let e = core.apply_json("{not json").unwrap_err();
@@ -132,7 +149,7 @@ fn pattern_preview_and_analysis() {
     assert_eq!(core.state().revision, rev);
 
     let obj = core.object_stitches(&id.to_string()).unwrap();
-    assert!(!obj.is_empty() && obj.len() % 12 == 0);
+    assert!(!obj.is_empty() && obj.len().is_multiple_of(12));
 
     let stats: serde_json::Value = serde_json::from_str(&core.stats_json().unwrap()).unwrap();
     assert_eq!(stats["object_count"], 1);

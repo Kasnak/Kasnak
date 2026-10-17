@@ -13,6 +13,7 @@ interface WasmEngineHandle {
   state(): string;
   design(): string;
   newDesign(): string;
+  loadDesign(design: string): string;
   apply(command: string): string;
   undo(): string;
   redo(): string;
@@ -94,6 +95,7 @@ const handlers: Handlers = {
   renderPng: (e, options) => e.renderPng(JSON.stringify(options ?? {})),
   importSvg: (e, svg, options) => json(e.importSvg(svg, JSON.stringify(options ?? {}))),
   debugPanic: () => bindings.debugPanic(),
+  loadDesign: (e, design) => json(e.loadDesign(JSON.stringify(design))),
 };
 
 /** Buffers in a result that can be transferred instead of copied. */
