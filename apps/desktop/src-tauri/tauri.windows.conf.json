@@ -1,5 +1,13 @@
 {
+  "build": {
+    "beforeBuildCommand": "pnpm build && node scripts/build-native.mjs"
+  },
   "bundle": {
-    "targets": ["nsis"]
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
+    }
   }
 }

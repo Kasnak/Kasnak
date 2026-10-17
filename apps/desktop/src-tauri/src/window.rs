@@ -9,9 +9,9 @@
 //!   changes by dispatching a cancelable `beforeunload` event — the same handler the UI uses
 //!   in browsers. The page answers through `close_probe_reply`; with unsaved changes a native
 //!   "Discard and close / Cancel" dialog appears. If the page does not answer within
-//!   [`PROBE_TIMEOUT`] (hung or crashed webview), the engine-side dirty flag decides.
+//!   [`PROBE_TIMEOUT`] (hung or crashed webview), the engine-side dirty flags of all documents decide.
 
-use crate::session::DocHandle;
+use crate::session::Documents;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -57,7 +57,7 @@ fn mirror_document_title(window: &WebviewWindow, title: &str) {
     if !is_app_title(title) {
         return;
     }
-    window.state::<DocHandle>().set_page_title(window, title.trim());
+    window.state::<Documents>().set_page_title(window, title.trim());
 }
 
 /// Script that asks the page for unsaved changes and answers via `close_probe_reply`.
@@ -93,7 +93,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         if asked {
             std::thread::sleep(PROBE_TIMEOUT);
         }
-        let dirty = app.state::<DocHandle>().dirty.load(Ordering::Relaxed);
+        let dirty = app.state::<Documents>().any_dirty();
         resolve_close(&app, request, dirty, "engine fallback");
     });
 }

@@ -1,0 +1,4 @@
+# Built native pieces (scripts/build-native.mjs, shell/macos/build.sh)
+src-tauri/windows/*.dll
+src-tauri/sidecar/
+shell/macos/build/

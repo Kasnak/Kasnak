@@ -16,6 +16,8 @@ export const STITCH_RECORD_BYTES = 12;
 export const NAME_HEADER = 'x-kasnak-name';
 /** Request header carrying percent-encoded JSON options. */
 export const OPTIONS_HEADER = 'x-kasnak-options';
+/** Request header carrying a document id (raw-body requests) or an autosave docKey. */
+export const DOC_HEADER = 'x-kasnak-doc';
 
 export interface Frame<H> {
   header: H;

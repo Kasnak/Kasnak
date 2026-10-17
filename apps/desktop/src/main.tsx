@@ -4,7 +4,8 @@ import '@kasnak/ui/styles.css';
 import type { EngineApi } from '@kasnak/engine-api';
 import { createDesktopEngine } from './engine';
 
-const engine = createDesktopEngine();
+// The Rust side owns the documents (tabs); attach to the active one (survives page reloads).
+const engine = await createDesktopEngine();
 
 /** Dev builds: prove the IPC round trip at startup (also logged by the Rust side). */
 async function devSelfCheck(api: EngineApi): Promise<void> {

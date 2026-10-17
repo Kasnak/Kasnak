@@ -1,0 +1,73 @@
+; Kasnak NSIS installer hooks (included by Tauri's installer template through
+; bundle.windows.nsis.installerHooks in tauri.windows.conf.json).
+;
+; Installs, for the installing user, and removes again on uninstall:
+; - the .kas thumbnail provider (PLAN.md D-35, apps/desktop/shell/windows), registered below;
+; - kasnak-mcp.exe, the MCP stdio bridge / headless server (D-32), next to the app.
+; Both are built and copied next to this file / into ..\sidecar by scripts/build-native.mjs
+; (run from beforeBuildCommand) before makensis runs.
+;
+; Registry (SHCTX = HKCU for the per-user install):
+;   Software\Classes\CLSID\{CLSID}                    "Kasnak thumbnail provider", DisableProcessIsolation=1
+;   Software\Classes\CLSID\{CLSID}\InprocServer32     "$INSTDIR\kasnak_thumbnail.dll", ThreadingModel=Apartment
+;   Software\Classes\.kas\ShellEx\{e357fccd-...}      "{CLSID}"  (IThumbnailProvider handler)
+;   Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved  {CLSID}
+; DisableProcessIsolation: Windows' isolated thumbnail host does not see per-user COM classes
+; (REGDB_E_CLASSNOTREG), so a per-user provider must run in Explorer's process.
+
+!include LogicLib.nsh
+
+!define KASNAK_HOOKS_DIR "${__FILEDIR__}"
+!define KASNAK_THUMB_CLSID "{69776793-D121-46A7-9166-D55BDB438262}"
+!define KASNAK_THUMB_HANDLER "{e357fccd-a995-4576-b01f-234630154e96}"
+!define KASNAK_THUMB_DLL "kasnak_thumbnail.dll"
+!define KASNAK_THUMB_NAME "Kasnak thumbnail provider"
+!define KASNAK_MCP_EXE "kasnak-mcp.exe"
+!define KASNAK_APPROVED "Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved"
+
+; SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL): Explorer reloads associations.
+!macro KASNAK_NOTIFY_SHELL
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+; Remove an installed file that may be in use (Explorer holds the DLL, an AI app may be running
+; the MCP bridge). An in-use file cannot be deleted or overwritten, but it can be renamed, so it
+; is moved to a temporary name and deleted later.
+!macro KASNAK_REMOVE_IN_USE FILE
+  ${If} ${FileExists} "$INSTDIR\${FILE}"
+    Delete "$INSTDIR\${FILE}"
+    ${If} ${FileExists} "$INSTDIR\${FILE}"
+      Push $R9
+      GetTempFileName $R9
+      Delete $R9
+      Rename "$INSTDIR\${FILE}" $R9
+      Delete /REBOOTOK $R9
+      Pop $R9
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_THUMB_DLL}"
+  !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_MCP_EXE}"
+  SetOutPath "$INSTDIR"
+  File "/oname=${KASNAK_THUMB_DLL}" "${KASNAK_HOOKS_DIR}\${KASNAK_THUMB_DLL}"
+  File "/oname=${KASNAK_MCP_EXE}" "${KASNAK_HOOKS_DIR}\..\sidecar\${KASNAK_MCP_EXE}"
+  WriteRegStr SHCTX "Software\Classes\CLSID\${KASNAK_THUMB_CLSID}" "" "${KASNAK_THUMB_NAME}"
+  WriteRegDWORD SHCTX "Software\Classes\CLSID\${KASNAK_THUMB_CLSID}" "DisableProcessIsolation" 1
+  WriteRegStr SHCTX "Software\Classes\CLSID\${KASNAK_THUMB_CLSID}\InprocServer32" "" "$INSTDIR\${KASNAK_THUMB_DLL}"
+  WriteRegStr SHCTX "Software\Classes\CLSID\${KASNAK_THUMB_CLSID}\InprocServer32" "ThreadingModel" "Apartment"
+  WriteRegStr SHCTX "Software\Classes\.kas\ShellEx\${KASNAK_THUMB_HANDLER}" "" "${KASNAK_THUMB_CLSID}"
+  WriteRegStr SHCTX "${KASNAK_APPROVED}" "${KASNAK_THUMB_CLSID}" "${KASNAK_THUMB_NAME}"
+  !insertmacro KASNAK_NOTIFY_SHELL
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  DeleteRegKey SHCTX "Software\Classes\.kas\ShellEx\${KASNAK_THUMB_HANDLER}"
+  DeleteRegKey /ifempty SHCTX "Software\Classes\.kas\ShellEx"
+  DeleteRegKey SHCTX "Software\Classes\CLSID\${KASNAK_THUMB_CLSID}"
+  DeleteRegValue SHCTX "${KASNAK_APPROVED}" "${KASNAK_THUMB_CLSID}"
+  !insertmacro KASNAK_NOTIFY_SHELL
+  !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_THUMB_DLL}"
+  !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_MCP_EXE}"
+!macroend

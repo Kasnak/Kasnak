@@ -2389,6 +2389,7 @@ dependencies = [
  "kasnak-core",
  "kasnak-engine",
  "kasnak-image",
+ "kasnak-mcp",
  "serde",
  "serde_json",
  "tauri",

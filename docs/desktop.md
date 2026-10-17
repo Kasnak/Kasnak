@@ -3,57 +3,81 @@
 Owner: **desktop team** — `apps/desktop/**`, this file.
 
 The desktop app is a thin Tauri 2 shell around two things built by other teams: the Rust
-engine (`kasnak-engine`, plus `kasnak-ai`) and the shared React UI (`@kasnak/ui`). The desktop
-team owns the glue: IPC commands, the TypeScript `EngineApi` adapter, host services (files,
-settings, autosave, links), AI wiring and packaging.
+engine (`kasnak-engine`, plus `kasnak-ai` and `kasnak-mcp`) and the shared React UI
+(`@kasnak/ui`). The desktop team owns the glue: IPC commands, the TypeScript `EngineApi`
+adapter, host services (files, settings, autosave, links), tabs, AI and MCP wiring, OS
+integration (file association, thumbnails) and packaging.
 
 ```
 apps/desktop/
 ├─ index.html, vite.config.ts, tsconfig.json
-├─ src/main.tsx              renders KasnakApp (or a placeholder) with the desktop engine
-├─ src/engine/               EngineApi / HostApi / AiApi adapter over Tauri invoke
-│  ├─ engine.ts              createDesktopEngine(): EngineApi (platform 'desktop', all features)
-│  ├─ host.ts                HostApi: plugin-dialog + file/settings/autosave commands
+├─ src/main.tsx              awaits createDesktopEngine() and renders KasnakApp
+├─ src/engine/               EngineApi / HostApi / AiApi / McpApi adapter over Tauri invoke
+│  ├─ engine.ts (+ test)     createDesktopEngine(): one EngineApi per document (tabs)
+│  ├─ host.ts (+ test)       HostApi: plugin-dialog + file/settings/autosave/open-files commands
 │  ├─ ai.ts                  AiApi
 │  ├─ ipc.ts                 invoke wrapper → DesktopIpcError(command, message)
 │  └─ frame.ts (+ test)      binary frame decoding (pure)
+├─ scripts/build-native.mjs  builds kasnak-mcp + the Windows thumbnail DLL (+ macOS .appex)
+├─ shell/windows/            crate `kasnak-thumbnail-windows` → kasnak_thumbnail.dll (OS thumbnails)
+├─ shell/macos/              Quick Look thumbnail extension (Swift) + build.sh
 └─ src-tauri/                crate `kasnak-desktop` (binary `kasnak-desktop`, product "Kasnak")
-   ├─ tauri.conf.json        window, CSP, bundle (NSIS on Windows), .kas file association
+   ├─ tauri.conf.json        window, CSP, bundle, .kas file association + exported UTI
+   ├─ tauri.{windows,macos,linux}.conf.json  per-platform bundle additions
+   ├─ windows/installer-hooks.nsh  NSIS hooks: thumbnail provider + kasnak-mcp.exe
+   ├─ linux/                 kasnak.thumbnailer + MIME type XML
    ├─ capabilities/          core + dialog permissions for the main window
    ├─ icons/                 kasnak-icon.svg (source) → kasnak-icon-1024.png → `tauri icon`
    └─ src/
-      ├─ lib.rs              builder, plugins, window events, command list
-      ├─ session.rs          Mutex<Session{Engine, file name, saved snapshot}>, title, workers
-      ├─ engine_cmds.rs      EngineApi commands
-      ├─ host.rs             HostApi commands, autosave/recovery sessions
-      ├─ ai.rs               AiApi commands
+      ├─ lib.rs              builder, plugins (single instance first), events, command list
+      ├─ session.rs          Documents: one Mutex<Session{Engine, file, saved snapshot}> per tab
+      ├─ engine_cmds.rs      EngineApi commands (+ documents, EMB, assets, backdrop)
+      ├─ host.rs             HostApi commands, per-document autosave/recovery, open-file queue
+      ├─ ai.rs               AiApi commands (active document)
+      ├─ mcp.rs              MCP server hosting (active document), McpApi commands
       ├─ window.rs           main window, document-title mirror, close confirmation
       └─ framing.rs          binary frame, percent-decoding, RFC 3339 (unit-tested)
 ```
 
 ## Architecture
 
-### Engine state and threading
-- One `Engine` per process inside `Arc<Mutex<Session>>` (managed state `DocHandle`). A
-  `Session` adds desktop bookkeeping: the `.kas` file name and the *saved snapshot* used for the
-  dirty marker.
-- Every command is `async`. Engine work runs in `tauri::async_runtime::spawn_blocking`
-  (`session::with_session`), so neither the UI thread nor the async runtime waits on stitch
-  generation or planning. Panics inside engine code are caught (`catch_unwind`) and returned
-  as `internal error: …`; the mutex is never left poisoned for later calls.
-- After every engine call the window title and the dirty flag are refreshed.
-- Debug builds log each IPC call with its duration to stderr (`[kasnak ipc] stats ok (0.4 ms)`),
-  visible in the `tauri dev` terminal.
+### Documents (tabs, PLAN.md D-39), state and threading
+- `session::Documents` (managed state) holds every open document — a `DocEntry` with a UUID
+  `id`, its own `Mutex<Session>` (engine + `.kas` file name + *saved snapshot* for the dirty
+  marker) and a dirty mirror — plus the **active** document id. The document list sits behind
+  a short-lived `RwLock`; engine work locks **only its document**, so a heavy regeneration in
+  one tab never blocks another.
+- Every document command takes the document id (`doc` argument, or the `x-kasnak-doc` header
+  for raw-body requests). `document_list`, `create_document`, `activate_document` and
+  `close_document` (never the last one) manage the set. The AI assistant and MCP act on the
+  active document.
+- Every command is `async`; engine work runs in `tauri::async_runtime::spawn_blocking`
+  (`session::with_doc`). Panics inside engine code are caught (`catch_unwind`) and returned as
+  `internal error: …`; no mutex stays poisoned.
+- After every engine call the document's dirty mirror (and, for the active document, the
+  fallback window title) is refreshed.
+- Debug builds log each IPC call with its duration to stderr (`[kasnak ipc] stats ok (0.4 ms)`).
+
+### TypeScript adapter
+- `createDesktopEngine()` is **async**: it asks `document_list` and returns the EngineApi of the
+  active document (after a webview reload that is the document the page had open; other tabs
+  stay alive in Rust but are not re-attached). `main.tsx` awaits it (top-level await).
+- `documentId`, `createDocument()` (new document + new EngineApi sharing host, ai and mcp),
+  `activate()`, `closeDocument()`. `onDocumentChanged(listener)` listens to
+  `kasnak://document-changed` and filters by document.
+- Desktop extension (not yet in the contract): `setSelection(ids)` → `mcp_set_selection`, the
+  selection MCP tools see as "this object".
 
 ### Errors
 Commands return `Result<T, String>`; `kasnak_core::Error` is turned into its `Display` text
-(`invalid input: no object …`). The TS adapter rethrows rejections as
-`DesktopIpcError` (an `Error` with `command` and the readable `message`).
+(`invalid input: no object …`). The TS adapter rethrows rejections as `DesktopIpcError` (an
+`Error` with `command` and the readable `message`).
 
 ### Command reference
-JSON argument names are camelCase on the JS side (Tauri convention).
+JSON argument names are camelCase on the JS side (Tauri convention). Every document command
+also takes `doc` (or the `x-kasnak-doc` header).
 
-| EngineApi / HostApi / AiApi | Command | Args → result |
+| EngineApi / HostApi / AiApi / McpApi | Command | Args → result |
 |---|---|---|
 | `state()` | `state` | → `DocState` (camelCase JSON) |
 | `design()` | `design` | → `Design` JSON (serialised on the worker thread) |
@@ -67,28 +91,39 @@ JSON argument names are camelCase on the JS side (Tauri convention).
 | `hitTest(point, tolerance)` | `hit_test` | → `ObjectId \| null` |
 | `objectsInRect(rect)` | `objects_in_rect` | → `ObjectId[]` |
 | `stats()` / `validate()` | `stats` / `validate` | → `DesignStats` / `Warning[]` |
-| `machines()` / `fabrics()` / `threadCharts()` / `fonts()` | same names | catalogs; fonts are enumerated once per run (warmed at startup) |
-| `openFile(name, bytes)` | `open_file` | **raw body** + header `x-kasnak-name` → `ObjectId[]` |
+| `machines()` / `fabrics()` / `threadCharts()` / `fonts()` | same names | catalogs (no document); fonts enumerated once per run |
+| `openFile(name, bytes)` | `open_file` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → `ObjectId[]` |
 | `saveKas()` | `save_kas` | → **frame** `{revision}` + `.kas` bytes |
 | `exportMachine(format)` | `export_machine` | `{format}` → raw bytes |
 | `renderPng(options)` | `render_png` | `{options}` (partial) → raw PNG |
 | `importSvg(svg, options)` | `import_svg` | `{svg, options}` → `ObjectId[]` |
-| `autoDigitize(image, options)` | `auto_digitize` | **raw body** + header `x-kasnak-options` (JSON) → `ObjectId[]` |
-| `analyzeImage(image)` | `analyze_image` | **raw body** → `ImageInfo` (no engine lock) |
-| (internal) | `mark_saved` | `{revision, name}` → `DocState`; called by `host.saveFile` after a `.kas` write |
+| `autoDigitize(image, options)` | `auto_digitize` | **raw body** + `x-kasnak-options` (JSON), `x-kasnak-doc` → `ObjectId[]` |
+| `analyzeImage(image)` | `analyze_image` | **raw body** → `ImageInfo` (no document) |
+| `readEmb(bytes)` | `read_emb` | **raw body** → **frame** `{title, author, subject, comments, created, modified, hasPreview}` + preview JPEG |
+| `putAsset(bytes, fileName)` | `put_asset` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → asset name |
+| `getAsset(name)` | `get_asset` | `{name}` → raw bytes |
+| `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance` default 10) → `ObjectId[]` |
+| `documentId` / `createDocument()` | `document_list` / `create_document` | → `{documents, active}` / new id |
+| `activate()` / `closeDocument()` | `activate_document` / `close_document` | `{doc}` |
+| `onDocumentChanged(listener)` | event `kasnak://document-changed` | `{doc, revision, source, label}` |
+| (internal) | `mark_saved` | `{doc, revision, name}` → `DocState`; called by `host.saveFile` after a `.kas` write |
 | (internal) | `close_probe_reply` | `{request, dirty}`; answer of the injected close probe |
 | `host.openFile` | dialog `open` + `read_file` | `{path}` → raw bytes (≤ 512 MB) |
 | `host.saveFile` | dialog `save` + `write_file` | **raw body** + header `x-kasnak-name` = path |
 | `host.loadSetting` / `saveSetting` | `load_setting` / `save_setting` | `{key}` / `{key, value}` |
-| `host.autosave(name, kas)` | `autosave` | **raw body** + header `x-kasnak-name` |
-| `host.takeRecovery()` | `take_recovery` | → **frame** `{savedAt, name}` + `.kas`, or empty body = none |
-| `host.clearRecovery()` | `clear_recovery` | |
+| `host.autosave(name, kas, docKey?)` | `autosave` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` = docKey |
+| `host.takeRecovery()` | `take_recovery` | → **frame** `{savedAt, name, docKey}` + `.kas`, or empty body = none |
+| `host.takeRecoveries()` | `take_recoveries` | → **frame** `{items: [{savedAt, name, docKey, offset, length}]}` + concatenated `.kas` files |
+| `host.clearRecovery(docKey?)` | `clear_recovery` | `{docKey}` (null = everything) |
+| `host.onOpenFiles(listener)` | event `kasnak://open-files` + `take_open_files` | → paths, read with `read_file` |
 | `host.openUrl(url)` | `open_url` | `http(s)`/`mailto` only, via `tauri-plugin-opener` |
 | `host.startupFile()` | `startup_file` | → **frame** `{name, path}` + file bytes once; then empty body = none |
 | `ai.presets()` / `providers()` | `ai_presets` / `ai_providers` | |
 | `ai.saveProvider(config, apiKey)` | `ai_save_provider` | `apiKey`: string = store, `''` = delete, `null` = keep |
 | `ai.removeProvider(id)` / `testProvider` / `listModels` | `ai_remove_provider` / `ai_test_provider` / `ai_list_models` | `{id}` |
-| `ai.chat(providerId, messages, selection)` | `ai_chat` | → `AiTurn` |
+| `ai.chat(providerId, messages, selection)` | `ai_chat` | → `AiTurn` (active document) |
+| `mcp.status()` / `setEnabled(on)` / `regenerateToken()` | `mcp_status` / `mcp_set_enabled` / `mcp_regenerate_token` | → `McpStatus` |
+| `setSelection(ids)` (desktop extension) | `mcp_set_selection` | `{doc, ids}` |
 
 ## IPC framing (binary)
 
@@ -97,7 +132,7 @@ in JS); requests with bytes send a raw body (`invoke(cmd, uint8Array, { headers 
 parameters in headers.
 
 **Frame** — used when bytes need metadata (`pattern`, `preview_pattern`, `save_kas`,
-`take_recovery`, `startup_file`):
+`take_recovery`, `take_recoveries`, `startup_file`, `read_emb`):
 
 ```
 offset 0    4 bytes  magic "KSF1"
@@ -112,9 +147,9 @@ see `docs/contracts.md`); the header is `{ "revision", "threads", "commands" }` 
 checks `payload length = 12 × commands`. `PatternData.buffer` is a standalone copy of the
 records (`ArrayBuffer.slice`), ready for `StitchRenderer.setPattern`.
 
-**Headers** — `x-kasnak-name` (file name or absolute path) and `x-kasnak-options` (JSON) are
-percent-encoded (`encodeURIComponent`) because header values must be ASCII; Rust decodes them
-with `framing::percent_decode` (UTF-8 checked).
+**Headers** — `x-kasnak-name` (file name or absolute path), `x-kasnak-doc` (document id /
+docKey) and `x-kasnak-options` (JSON) are percent-encoded (`encodeURIComponent`) because header
+values must be ASCII; Rust decodes them with `framing::percent_decode` (UTF-8 checked).
 
 ## Host services
 
@@ -123,24 +158,65 @@ with `framing::percent_decode` (UTF-8 checked).
   save dialog returns a name without an extension, the first filter's extension is appended.
 - **Settings:** one JSON object in `<app config>/settings.json` (`%APPDATA%\org.kasnak.desktop` on
   Windows; bundle identifier `org.kasnak.desktop`, decision D-27); keys 1–128 chars; `null` removes a key.
-- **Autosave / crash recovery:** each running instance owns `<app data>/sessions/<id>.lock`
-  (held with an exclusive OS file lock for the life of the process) and its autosave
-  `<id>.kas` + `<id>.json` (`{savedAt, name}`). Clean exit deletes all three. At startup, every
-  marker that *can* be locked belongs to a dead instance: its autosave moves to
-  `<app data>/recovery/`. `take_recovery` returns the newest recovery snapshot (until
-  `clear_recovery`), so several Kasnak windows never steal each other's autosaves.
+- **Autosave / crash recovery (per document):** each running instance owns
+  `<app data>/sessions/<sid>.lock` (held with an exclusive OS file lock for the life of the
+  process) and a folder `<sid>/` with one autosave per document, `<docKey>.kas` + `<docKey>.json`
+  (`{savedAt, name, docKey}`; docKey = document id, `default` when the UI passes none). A clean
+  exit deletes the marker and the folder; closing a tab deletes its autosave. At startup every
+  marker that *can* be locked belongs to a dead instance: its autosaves move to
+  `<app data>/recovery/<sid>--<docKey>.kas`. `take_recoveries` lists them all (newest first),
+  `take_recovery` the newest; they stay until `clear_recovery(docKey)` (or `clear_recovery()` =
+  all). Older single-autosave files (`<sid>.kas`) are recovered as docKey `default`.
+- **Files opened while running:** `tauri-plugin-single-instance` (registered first) makes a
+  second launch forward its arguments to the running app and exit; file arguments (relative to
+  the caller's working directory) are queued, `kasnak://open-files` is emitted and the window is
+  raised. macOS `RunEvent::Opened` (Finder double-click / Open With) takes the same path. The
+  adapter's `onOpenFiles` drains the queue with `take_open_files` on every event and once when
+  it subscribes. `KASNAK_MULTI_INSTANCE=1` turns forwarding off (independent processes for QA).
 - **Links:** `open_url` accepts `http://`, `https://` and `mailto:` only.
 
 ## AI wiring
 
 - Provider configs (`kasnak_ai::ProviderConfig`, never keys) live in
   `<app config>/ai-providers.json`. Keys go through `kasnak_ai::{store,load,delete}_api_key`
-  (OS keychain, account = provider id). `providers()` adds `has_key`.
-- `ai_chat` clones the design `Arc` under the engine lock and releases it before any network
-  I/O. Cloud providers (`local == false`) must have `consented == true` — the backend refuses
-  otherwise (PLAN.md §11.4), whatever the UI does.
+  (OS keychain, service `kasnak`, account = provider id). `providers()` adds `has_key`; the UI's
+  `consented` flag is persisted as part of the config.
+- `ai_chat` clones the **active document's** design `Arc` under its lock and releases it before
+  any network I/O. Cloud providers (`local == false`) must have `consented == true` — the backend
+  refuses otherwise (PLAN.md §11.4). Errors are passed through as `e.to_string()`.
 - `kasnak-ai` futures run with `block_on` on a blocking worker thread, so the desktop crate does
   not require them to be `Send`.
+
+## MCP: "Let AI apps use Kasnak (MCP)" (PLAN.md D-32, docs/mcp.md)
+
+- `mcp.rs` hosts `kasnak_mcp::start_http` (Streamable HTTP on 127.0.0.1, bearer token, Origin
+  and Host checks — see docs/mcp.md) with `HttpOptions { port, token, files: false }`. **Off by
+  default**; `mcp_set_enabled(true)` starts it, `false` stops it. `mcp.enabled`, `mcp.token`
+  (generated with `generate_token`) and `mcp.port` (last port, reused; falls back to any free
+  port) are persisted in `settings.json`, and an enabled server is restarted at launch.
+- `EngineAccess` is implemented on the **active document**: `with_engine` locks that document's
+  session (and refreshes its dirty mirror afterwards); `selection()` returns what the page last
+  reported for it (`mcp_set_selection`); `changed(revision, label, tool)` emits
+  `kasnak://document-changed` `{doc, revision, source: "mcp", label}` for the document the tool
+  worked on, so that tab refreshes (`onDocumentChanged`).
+- While the server runs, `write_connection_file` stores `{url, token, pid}` for the stdio bridge
+  (`kasnak-mcp --app`); stopping the server or exiting the app removes it (only if it carries
+  this process id). `mcp_regenerate_token` sets a new token (`HttpServer::set_token`; old
+  sessions end) and rewrites the file.
+- `McpStatus.snippets` come from `client_snippets(url, token, Some(<app dir>/kasnak-mcp))`;
+  `activity` from `HttpServer::activity()`.
+- **Shipping `kasnak-mcp`:** `scripts/build-native.mjs` builds it in release and copies it to
+  `src-tauri/sidecar/`; the bundles install it **next to the app executable**: NSIS hook
+  (`$INSTDIR\kasnak-mcp.exe`), macOS `bundle.macOS.files` (`Contents/MacOS/kasnak-mcp`),
+  deb/rpm/AppImage `files` (`/usr/bin/kasnak-mcp`). Not a Tauri `externalBin`: tauri-build
+  insists that external binaries exist at *every* `cargo build` of the app crate (it copies
+  them into the target dir), which would break `cargo build/clippy/test -p kasnak-desktop`
+  without a prior release build of the sidecar.
+- Verified (Windows, dev build): enable → `mcp.json` written (URL, token, our pid);
+  `kasnak-mcp --app` initialize + `tools/list` (23 tools) + `add_shape` + `get_stats` on the live
+  document; the page refreshed by itself (toast "an AI app changed…", new object in the sequence
+  panel); `activity` listed both calls; disable → connection file removed and the bridge reports
+  "Kasnak is not running, or … (MCP) is off".
 
 ## Window and OS integration
 
@@ -149,19 +225,19 @@ with `framing::percent_decode` (UTF-8 checked).
 - Title: the shared UI owns it. The main window is created in `setup` (config entry has
   `"create": false`) with a document-title handler that mirrors `document.title`
   (`• name — Kasnak`, localized) to the native title bar. Until the page sets a title, the Rust
-  side shows `name — Kasnak` / `*name — Kasnak` from its own bookkeeping: name = `.kas` file
-  stem, else design name, else "Untitled"; "saved" = the snapshot whose `.kas` bytes were
-  written (revision tracked through `save_kas` → `host.saveFile` → `mark_saved`; undoing back
-  to it is clean again).
+  side shows the active document's `name — Kasnak` / `*name — Kasnak`: name = `.kas` file stem,
+  else design name, else "Untitled"; "saved" = the snapshot whose `.kas` bytes were written
+  (revision tracked through `save_kas` → `host.saveFile` → `mark_saved`; undoing back to it is
+  clean again).
 - Closing: the close request is held and the page is asked for unsaved changes by dispatching
-  a cancelable `beforeunload` event (the UI's existing browser guard) — the answer comes back
-  through the `close_probe_reply` command. With unsaved changes a native "Discard and close /
-  Cancel" dialog appears. If the page does not answer within 2 s (hung webview), the Rust-side
-  dirty flag decides, so the window can always be closed.
+  a cancelable `beforeunload` event (the UI's guard covers all tabs) — the answer comes back
+  through `close_probe_reply`. With unsaved changes a native "Discard and close / Cancel"
+  dialog appears. If the page does not answer within 2 s (hung webview), the Rust-side dirty
+  flags of **all** documents decide, so the window can always be closed.
 - `.kas` file association (installer). The OS passes the document path as the first argument
-  (Windows, Linux). The first argument that names an existing file is kept and handed to the
-  UI once through `HostApi.startupFile()` (`startup_file`); the UI opens it through its normal
-  open path, so file name and path are kept for Save. The engine is not touched at startup.
+  (Windows, Linux). The first argument that names an existing file is handed to the UI once
+  through `HostApi.startupFile()`; the UI opens it through its normal open path, so file name and
+  path are kept for Save. Later launches are forwarded (see Host services).
 - `dragDropEnabled: false`: OS file drops reach the webview as normal HTML5 drop events, so
   the shared UI handles drag & drop identically on desktop and web.
 - Release builds suppress the WebView's own context menu outside text fields.
@@ -180,17 +256,19 @@ pnpm --filter @kasnak/desktop test
 
 # Rust
 CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 cargo build  -p kasnak-desktop
-CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 cargo test   -p kasnak-desktop
-CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 cargo clippy -p kasnak-desktop --no-deps -- -D warnings
+CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 cargo test   -p kasnak-desktop -p kasnak-thumbnail-windows
+CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 cargo clippy -p kasnak-desktop -p kasnak-thumbnail-windows --no-deps --all-targets -- -D warnings
 
 # run (Vite on :1420 + the app; IPC and close-flow trace in this terminal)
 CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @kasnak/desktop tauri dev --no-watch
 ```
 
-- `--no-deps` keeps clippy on this crate (without it cargo also lints the engine crates).
+- `--no-deps` keeps clippy on these crates (without it cargo also lints the engine crates).
 - `--no-watch`: plain `tauri dev` watches every path dependency and restarts the app whenever
   another team edits an engine crate. (A killed instance shows up as crash recovery on the next
   start, which is also a quick way to test recovery.)
+- Single instance: while a Kasnak with the same identifier runs, launching another one only
+  forwards its arguments. Set `KASNAK_MULTI_INSTANCE=1` for independent dev/QA instances.
 - Debug builds log every IPC call (`[kasnak ipc] stats ok (0.1 ms)`) and every close request
   (`[kasnak window] close request 1: unsaved changes = true (answered by page)`).
 
@@ -200,7 +278,8 @@ WebView2 exposes the Chrome DevTools Protocol when the app is started with
 evaluate JS in the real webview (`window.__TAURI_INTERNALS__.invoke(...)` reaches the Rust
 commands), dispatch input and capture screenshots (`Page.captureScreenshot`). Native dialogs
 are not part of the page; on Windows they can be found with `EnumWindows` and dismissed with
-`WM_CLOSE` (= Cancel).
+`WM_CLOSE` (= Cancel). Only ever close or kill Kasnak processes you started yourself (track
+their PIDs).
 
 ## Packaging
 
@@ -208,27 +287,114 @@ are not part of the page; on Windows they can be found with `EnumWindows` and di
 CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @kasnak/desktop tauri build
 ```
 
+- `beforeBuildCommand` (platform configs) runs `pnpm build && node scripts/build-native.mjs`:
+  release builds of `kasnak-mcp` (all platforms) and `kasnak-thumbnail-windows` (Windows), copied
+  to `src-tauri/sidecar/` and `src-tauri/windows/`; on macOS it also runs `shell/macos/build.sh`.
+  `TAURI_ENV_TARGET_TRIPLE` (set by the Tauri CLI) selects the target when cross-building.
 - Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), per-user install,
-  English + Turkish installer languages, `.kas` association. Output:
-  `target-desktop/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
-  an MSI (needs WiX, downloaded by the Tauri CLI).
+  English + Turkish installer languages, `.kas` association, thumbnail provider and
+  `kasnak-mcp.exe` via `windows/installer-hooks.nsh`. Output:
+  `<target dir>/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
+  an MSI (needs WiX and equivalent hooks — not done).
 - A running `target-desktop/release/kasnak-desktop.exe` is locked by Windows, so the release
   link step fails while someone uses that build. Build into another directory instead (for
   example `CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-release`); never close someone else's
   instance to free the file.
 - macOS / Linux: `targets: "all"` (DMG/app, AppImage/deb/rpm) — not built or tested yet.
+  `universal-apple-darwin` would need a universal `kasnak-mcp` (lipo); the script builds for the
+  host or the given target only.
 - WebView2 is bootstrapped by the installer when missing (Tauri default `downloadBootstrapper`).
 - Icons: edit `src-tauri/icons/kasnak-icon.svg`, then
   `pnpm --filter @kasnak/desktop tauri icon src-tauri/icons/kasnak-icon.svg --png 1024 -o <tmp>`,
   copy the PNG to `kasnak-icon-1024.png` and run `tauri icon src-tauri/icons/kasnak-icon-1024.png`
-  (delete the generated `android/` and `ios/` folders).
+  (delete the generated `android/` and `ios/` folders). The web app reuses this icon.
+
+## OS thumbnails (PLAN.md D-35)
+
+Every `.kas` stores `thumbnail.jpg` (512×512 JPEG, stored uncompressed, right after
+`manifest.json`; io team) and older files `preview.png` (256×256 PNG with alpha). The three
+platform integrations read the zip directly — they never parse `design.json` or run the engine.
+Common rules: prefer `thumbnail.jpg`, fall back to `preview.png`; detect JPEG/PNG by signature;
+stored or deflated entries; refuse zip64, multi-disk and encrypted entries; cap the central
+directory at 4 MB and the image at 32 MB; scale to the requested size keeping the aspect
+ratio.
+
+### Windows: thumbnail provider (verified)
+- Crate `apps/desktop/shell/windows` (`kasnak-thumbnail-windows`, workspace member) →
+  `kasnak_thumbnail.dll`, an in-process COM server implementing `IInitializeWithStream` +
+  `IThumbnailProvider`. CLSID `{69776793-D121-46A7-9166-D55BDB438262}`.
+- `kaszip.rs` reads the zip through `IStream` (`Stat`/`Seek`/`Read`, only the directory and
+  one entry); WIC decodes, `IWICBitmapScaler` (Fant) scales down (never up), the result is copied
+  into a 32-bpp top-down DIB: `WTSAT_RGB` for JPEG, `WTSAT_ARGB` for PNG.
+- No panic crosses the FFI boundary (`catch_unwind` in every export and COM method → `E_UNEXPECTED`);
+  `DllCanUnloadNow` counts objects and server locks.
+- Registration (per user, `HKCU\Software\Classes`): `CLSID\{…}` with `InprocServer32` (path,
+  `ThreadingModel=Apartment`) and **`DisableProcessIsolation=1`**, `.kas\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}`
+  = CLSID, and the CLSID under `…\Shell Extensions\Approved`; then
+  `SHChangeNotify(SHCNE_ASSOCCHANGED)`.
+  - Why `DisableProcessIsolation`: Windows runs thumbnail providers in an isolated host
+    (`dllhost /Processid:{AB8902B4-…}`, "Thumbnail Cache Out of Proc Server"), and that host does
+    not see per-user COM classes — on this machine activation failed with `REGDB_E_CLASSNOTREG`
+    while the same registration worked in-process. A per-user provider therefore runs inside
+    Explorer; it is defensive Rust with bounded memory for that reason. A future per-machine
+    (HKLM) install could keep isolation and drop the flag.
+- Installer: `windows/installer-hooks.nsh` (`NSIS_HOOK_POSTINSTALL` / `NSIS_HOOK_PREUNINSTALL`)
+  installs the DLL into `$INSTDIR`, writes/removes the keys above under `SHCTX` and notifies the
+  shell. Explorer may hold the DLL loaded, so upgrade/uninstall rename it to a temporary name
+  before deleting it.
+- Development registration: `regsvr32 kasnak_thumbnail.dll` (calls `DllRegisterServer`, HKCU
+  only, same keys) and `regsvr32 /u kasnak_thumbnail.dll`. Register a *copy* of the DLL, not the
+  one in the target dir, or Explorer will lock your build output.
+- Test harness `cargo run -p kasnak-thumbnail-windows --example thumbtest -- …`:
+  `mkkas out.kas` (test file with a 512×512 JPEG), `dll <dll> <file> <cx> <out.png>` (direct
+  `DllGetClassObject`, no registry), `com <file> <cx> <out.png>` (`CoCreateInstance` through the
+  registration), `shell <file> <cx> <out.png>` (`IShellItemImageFactory::GetImage`, the same path
+  Explorer uses), `register <dll>` / `unregister`.
+- Verified on Windows 11 (2026-10-17): JPEG 512→256/200/64 (`WTSAT_RGB`), PNG preview 256→96
+  (`WTSAT_ARGB`), garbage file → `E_FAIL`, shell extraction through the HKCU registration, then
+  unregistration leaves no keys. Explorer itself was not opened (owner's session); the installer
+  hooks were compiled by makensis but the installer was not run.
+
+### macOS: Quick Look thumbnail extension (unverified)
+- `shell/macos/Sources/ThumbnailProvider.swift` (`QLThumbnailProvider`, principal class
+  `KasnakThumbnailProvider`) + `KasZip.swift` (same zip rules; raw DEFLATE via the Compression
+  framework; the file is memory-mapped). `Info.plist`: extension point
+  `com.apple.quicklook.thumbnail`, `QLSupportedContentTypes = [org.kasnak.kas]`, bundle id
+  `org.kasnak.desktop.thumbnail`, macOS 10.15+. Sandboxed (`KasnakThumbnail.entitlements`).
+- `shell/macos/build.sh` compiles a universal (arm64 + x86_64) `build/KasnakThumbnail.appex`
+  with `swiftc` (`-e _NSExtensionMain`, no Xcode project) and signs it (ad hoc, or
+  `APPLE_SIGNING_IDENTITY` with hardened runtime). `tauri.macos.conf.json` copies the `.appex`
+  to `Kasnak.app/Contents/PlugIns/`.
+- UTI: `tauri.conf.json` `fileAssociations[0].exportedType` declares `org.kasnak.kas`
+  (conforms to `public.data`, `public.zip-archive`) — Tauri writes `UTExportedTypeDeclarations`
+  and `LSItemContentTypes`; `rank: Owner`.
+- **Not built or run yet** (no Mac here). CI job outline (`macos-14`, Xcode 15+):
+  1. checkout; install Rust (both Apple targets), Node 24, pnpm; `pnpm install`.
+  2. `sh apps/desktop/shell/macos/build.sh --selftest tests/samples/*.kas` (compiles the
+     extension and runs the KasZip self test on sample files).
+  3. `pnpm --filter @kasnak/desktop tauri build` (host arch; universal needs a universal
+     `kasnak-mcp`).
+  4. `codesign --verify --deep --strict Kasnak.app`; copy the app to `/Applications`, launch it
+     once, then `pluginkit -m -v -p com.apple.quicklook.thumbnail | grep org.kasnak` and
+     `qlmanage -t -s 256 -o out/ sample.kas` → `out/sample.kas.png` must exist.
+  5. For releases: `APPLE_SIGNING_IDENTITY`, notarization (the app and its PlugIns).
+
+### Linux: freedesktop thumbnailer (CLI owned by the engine team)
+- `src-tauri/linux/kasnak.thumbnailer` → `/usr/share/thumbnailers/kasnak.thumbnailer`
+  (`Exec=kasnak thumbnail %i %o %s`, `TryExec=kasnak`), and `src-tauri/linux/kasnak-mime.xml` →
+  `/usr/share/mime/packages/kasnak.xml` (`application/x-kasnak-design`, `*.kas`, sub-class of
+  `application/zip`, magic `manifest.json` as the first entry). Both are added to the deb and rpm
+  packages in `tauri.linux.conf.json`; dpkg/rpm triggers run `update-mime-database`.
+- The `kasnak thumbnail <in> <out.png> <size>` command comes from the engine team's CLI, and the
+  `kasnak` binary still has to be shipped in the Linux packages (like `kasnak-mcp`). Not built or
+  tested here.
 
 ## Known gaps
 
-- macOS "open document" events (`RunEvent::Opened`) are not handled yet: on macOS a `.kas`
-  double-click starts the app without opening the file.
-- A second launch (double-clicking another `.kas` while Kasnak runs) opens a second window
-  (process); there is no single-instance forwarding because the UI has no "document replaced
-  externally" hook in `EngineApi`.
+- After a webview reload only the active document is re-attached; other tabs stay alive in Rust
+  (freed at exit) but the UI does not see them (`EngineApi` has no "list documents").
+- `setSelection` (MCP "this object") is a desktop extension until the contract and the UI adopt it.
+- `digitizeBackdropRegion` returns the engine's "not implemented" until `kasnak-image` provides
+  region digitizing; its tolerance unit/default (10) is provisional.
+- macOS/Linux bundles (sidecar, thumbnailer, Quick Look) are written but not built or tested.
 - Auto-update (Tauri updater with signed releases, PLAN.md §9.4) is not configured.
-- OS thumbnails from `preview.png` are post-1.0.

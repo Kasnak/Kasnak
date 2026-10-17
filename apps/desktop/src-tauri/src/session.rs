@@ -1,7 +1,8 @@
-//! The open document: the engine plus desktop bookkeeping (file name, saved state).
+//! Open documents (tabs, PLAN.md D-39): each one an engine plus desktop bookkeeping (file name,
+//! saved state), registered in [`Documents`].
 //!
-//! The engine lives in a `Mutex` shared through [`DocHandle`]. Every engine call runs on a
-//! blocking worker thread ([`with_session`]) so the UI thread and the async runtime never wait
+//! Each document has its own `Mutex<Session>`. Every engine call runs on a blocking worker
+//! thread ([`with_doc`]) so the UI thread and the async runtime never wait
 //! on stitch generation or planning. After each call the window title (design name + dirty
 //! marker) and the dirty flag used by the close-confirmation are refreshed.
 
@@ -11,7 +12,7 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
 
@@ -135,25 +136,123 @@ impl Session {
     }
 }
 
-/// Managed state: the shared session plus cheap mirrors for the UI thread.
-pub struct DocHandle {
-    pub session: Arc<Mutex<Session>>,
-    /// Mirrors `Session::is_dirty` so the close handler never waits for the engine lock.
-    pub dirty: Arc<AtomicBool>,
+/// One open document (a tab, PLAN.md D-39): its own engine, undo history and saved state.
+pub struct DocEntry {
+    /// Stable id (UUID), also the autosave `docKey`.
+    pub id: String,
+    pub session: Mutex<Session>,
+    /// Mirrors `Session::is_dirty` so the close handler never waits for an engine lock.
+    pub dirty: AtomicBool,
+}
+
+impl DocEntry {
+    fn new(id: String) -> Arc<Self> {
+        Arc::new(DocEntry {
+            id,
+            session: Mutex::new(Session::new(Engine::new())),
+            dirty: AtomicBool::new(false),
+        })
+    }
+}
+
+/// Managed state: every open document, the active one, and the window title bookkeeping.
+///
+/// Locking: the document list is behind a short-lived `RwLock`; each document has its own
+/// `Mutex<Session>`, so a heavy regeneration in one tab never blocks another.
+pub struct Documents {
+    docs: RwLock<Vec<Arc<DocEntry>>>,
+    active: Mutex<String>,
     /// The page sets its own `document.title` (mirrored by [`crate::window`]); from then on the
     /// Rust-side title is no longer applied.
     pub ui_owns_title: AtomicBool,
     last_title: Mutex<String>,
 }
 
-impl DocHandle {
-    pub fn new(session: Session) -> Self {
-        DocHandle {
-            session: Arc::new(Mutex::new(session)),
-            dirty: Arc::new(AtomicBool::new(false)),
+/// A new document id.
+pub fn new_document_id() -> String {
+    kasnak_core::ObjectId::new_v4().to_string()
+}
+
+impl Default for Documents {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Documents {
+    /// One empty document, active.
+    pub fn new() -> Self {
+        let first = DocEntry::new(new_document_id());
+        Documents {
+            active: Mutex::new(first.id.clone()),
+            docs: RwLock::new(vec![first]),
             ui_owns_title: AtomicBool::new(false),
             last_title: Mutex::new(String::new()),
         }
+    }
+
+    fn list(&self) -> std::sync::RwLockReadGuard<'_, Vec<Arc<DocEntry>>> {
+        self.docs.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The document `id`.
+    pub fn get(&self, id: &str) -> CmdResult<Arc<DocEntry>> {
+        self.list().iter().find(|d| d.id == id).cloned().ok_or_else(|| format!("unknown document {id}"))
+    }
+
+    /// Ids in opening order.
+    pub fn ids(&self) -> Vec<String> {
+        self.list().iter().map(|d| d.id.clone()).collect()
+    }
+
+    pub fn active_id(&self) -> String {
+        self.active.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The active document (falls back to the first one).
+    pub fn active(&self) -> Arc<DocEntry> {
+        let id = self.active_id();
+        let docs = self.list();
+        docs.iter()
+            .find(|d| d.id == id)
+            .or_else(|| docs.first())
+            .cloned()
+            .expect("at least one document is open")
+    }
+
+    /// Open a new empty document (not activated).
+    pub fn create(&self) -> Arc<DocEntry> {
+        let doc = DocEntry::new(new_document_id());
+        self.docs.write().unwrap_or_else(PoisonError::into_inner).push(doc.clone());
+        doc
+    }
+
+    /// Make `id` the active document.
+    pub fn activate(&self, id: &str) -> CmdResult<Arc<DocEntry>> {
+        let doc = self.get(id)?;
+        *self.active.lock().unwrap_or_else(PoisonError::into_inner) = doc.id.clone();
+        Ok(doc)
+    }
+
+    /// Close `id`. The last open document cannot be closed. Closing the active document
+    /// activates the first remaining one.
+    pub fn close(&self, id: &str) -> CmdResult<()> {
+        let mut docs = self.docs.write().unwrap_or_else(PoisonError::into_inner);
+        let index = docs.iter().position(|d| d.id == id).ok_or_else(|| format!("unknown document {id}"))?;
+        if docs.len() == 1 {
+            return Err("the last open document cannot be closed".into());
+        }
+        docs.remove(index);
+        let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if *active == id {
+            *active = docs[0].id.clone();
+        }
+        Ok(())
+    }
+
+    /// Any open document has unsaved changes (engine-side view).
+    pub fn any_dirty(&self) -> bool {
+        self.list().iter().any(|d| d.dirty.load(Ordering::Relaxed))
     }
 
     /// Apply a title set by the page; from now on the page owns the title. Serialised with
@@ -167,13 +266,17 @@ impl DocHandle {
     }
 }
 
-/// Refresh the dirty mirror and, until the page owns the title, the main window title.
-pub fn refresh_chrome(app: &AppHandle, session: &Session) {
-    let handle = app.state::<DocHandle>();
-    handle.dirty.store(session.is_dirty(), Ordering::Relaxed);
+/// Refresh `doc`'s dirty mirror and, while the page does not own the title and `doc` is the
+/// active document, the main window title.
+pub fn refresh_chrome(app: &AppHandle, doc: &DocEntry, session: &Session) {
+    doc.dirty.store(session.is_dirty(), Ordering::Relaxed);
+    let docs = app.state::<Documents>();
+    if docs.ui_owns_title.load(Ordering::Relaxed) || docs.active_id() != doc.id {
+        return;
+    }
     let title = session.title();
-    let mut last = handle.last_title.lock().unwrap_or_else(PoisonError::into_inner);
-    if !handle.ui_owns_title.load(Ordering::Relaxed)
+    let mut last = docs.last_title.lock().unwrap_or_else(PoisonError::into_inner);
+    if !docs.ui_owns_title.load(Ordering::Relaxed)
         && *last != title
         && let Some(w) = app.get_webview_window(crate::window::MAIN)
         && w.set_title(&title).is_ok()
@@ -192,21 +295,39 @@ pub fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     format!("internal error: {msg}")
 }
 
-/// Run `f` with exclusive access to the session on a blocking worker thread.
-/// Panics inside the engine are turned into errors (the session stays usable).
-pub async fn with_session<R, F>(app: &AppHandle, name: &'static str, f: F) -> CmdResult<R>
+/// Run `f` with exclusive access to one document's session on a blocking worker thread.
+/// Only that document is locked. Panics inside the engine are turned into errors.
+pub async fn with_doc<R, F>(app: &AppHandle, doc: &str, name: &'static str, f: F) -> CmdResult<R>
 where
     R: Send + 'static,
     F: FnOnce(&mut Session) -> CmdResult<R> + Send + 'static,
 {
-    let session = app.state::<DocHandle>().session.clone();
+    let entry = app.state::<Documents>().get(doc)?;
+    run_locked(app, entry, name, f).await
+}
+
+/// Like [`with_doc`] for the active document (AI assistant, MCP).
+pub async fn with_active<R, F>(app: &AppHandle, name: &'static str, f: F) -> CmdResult<R>
+where
+    R: Send + 'static,
+    F: FnOnce(&mut Session) -> CmdResult<R> + Send + 'static,
+{
+    let entry = app.state::<Documents>().active();
+    run_locked(app, entry, name, f).await
+}
+
+async fn run_locked<R, F>(app: &AppHandle, entry: Arc<DocEntry>, name: &'static str, f: F) -> CmdResult<R>
+where
+    R: Send + 'static,
+    F: FnOnce(&mut Session) -> CmdResult<R> + Send + 'static,
+{
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let mut guard = session.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = entry.session.lock().unwrap_or_else(PoisonError::into_inner);
         let result =
             catch_unwind(AssertUnwindSafe(|| f(&mut guard))).unwrap_or_else(|p| Err(panic_message(p)));
-        refresh_chrome(&app, &guard);
+        refresh_chrome(&app, &entry, &guard);
         drop(guard);
         log_call(name, started, result.as_ref().err());
         result
@@ -304,5 +425,47 @@ mod tests {
         assert!(v.get("canUndo").is_some());
         assert!(v.get("undoLabel").is_some());
         assert!(v.get("revision").is_some());
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn documents_create_activate_close() {
+        let docs = Documents::new();
+        let first = docs.active_id();
+        assert_eq!(docs.ids(), vec![first.clone()]);
+        assert!(docs.close(&first).is_err(), "the last document stays open");
+
+        let second = docs.create();
+        assert_eq!(docs.ids(), vec![first.clone(), second.id.clone()]);
+        assert_eq!(docs.active_id(), first, "create does not activate");
+        docs.activate(&second.id).unwrap();
+        assert_eq!(docs.active().id, second.id);
+        assert!(docs.activate("nope").is_err());
+
+        docs.close(&second.id).unwrap();
+        assert_eq!(docs.active().id, first, "closing the active document activates another");
+        assert!(docs.get(&second.id).is_err());
+    }
+
+    #[test]
+    fn documents_are_independent() {
+        let docs = Documents::new();
+        let a = docs.active();
+        let b = docs.create();
+        {
+            let mut s = a.session.lock().unwrap();
+            let meta = kasnak_core::DesignMeta { name: "A".into(), ..s.engine.design().meta.clone() };
+            s.engine.apply(kasnak_core::Command::SetMeta { meta }).unwrap();
+            a.dirty.store(s.is_dirty(), Ordering::Relaxed);
+        }
+        // Another document's lock is free while `a` is held.
+        let _held = a.session.lock().unwrap();
+        let s = b.session.try_lock().expect("documents lock independently");
+        assert_ne!(s.engine.design().meta.name, "A", "edits stay in their own document");
+        assert!(docs.any_dirty());
     }
 }

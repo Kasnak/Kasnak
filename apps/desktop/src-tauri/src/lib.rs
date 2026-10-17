@@ -3,36 +3,61 @@
 //! The Kasnak desktop shell (owned by the **desktop team**): a Tauri 2 app that hosts the
 //! shared React UI (`@kasnak/ui`) and exposes the Rust engine to it.
 //!
-//! - [`engine_cmds`]: every `EngineApi` method as a Tauri command. The engine sits in a
-//!   `Mutex` ([`session::DocHandle`]); calls run on blocking worker threads.
-//! - [`host`]: `HostApi` services: file I/O by path, settings, autosave + crash recovery,
-//!   external links.
-//! - [`ai`]: `AiApi`: provider configs (JSON, no keys), OS keychain, assistant turns.
+//! - [`engine_cmds`]: every `EngineApi` method as a Tauri command, per document (tabs, PLAN.md
+//!   D-39): [`session::Documents`] holds one `Mutex<Session>` per open document; calls run on
+//!   blocking worker threads and lock only their document.
+//! - [`host`]: `HostApi` services: file I/O by path, settings, per-document autosave + crash
+//!   recovery, files opened while the app runs, external links.
+//! - [`ai`]: `AiApi`: provider configs (JSON, no keys), OS keychain, assistant turns on the
+//!   active document.
 //! - [`framing`]: the binary frame used for stitch buffers and other bytes-plus-metadata
 //!   results (documented in `docs/desktop.md`).
 //! - [`window`]: main window creation, title mirroring (`document.title`), close confirmation.
+//! - [`mcp`]: local MCP server for external AI apps (off by default) on the active document.
 //!
 //! Window chrome: the title shows the design name and a dirty marker; closing with
 //! unsaved changes asks for confirmation; window size/position are remembered
 //! (`tauri-plugin-window-state`). A file passed on the command line — which is how OS file
 //! associations launch the app on Windows and Linux — is handed to the UI once through
-//! `HostApi.startupFile` (command `startup_file`), which opens it like any other file.
+//! `HostApi.startupFile`. Later launches forward their file arguments to the running instance
+//! (`tauri-plugin-single-instance`), which queues them for `HostApi.onOpenFiles`; macOS
+//! open-document events take the same path.
 
 pub mod ai;
 pub mod engine_cmds;
 pub mod framing;
 pub mod host;
+pub mod mcp;
 pub mod session;
 pub mod window;
 
-use kasnak_engine::Engine;
-use session::{DocHandle, Session};
+use session::Documents;
 use tauri::{Manager, RunEvent};
 use tauri_plugin_window_state::StateFlags;
 
+/// Set to run several independent Kasnak processes (QA, development).
+pub const MULTI_INSTANCE_ENV: &str = "KASNAK_MULTI_INSTANCE";
+
 /// Start the desktop app.
 pub fn run() {
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if std::env::var_os(MULTI_INSTANCE_ENV).is_none() {
+        // Must be the first plugin: a second launch hands its arguments to the running app
+        // and exits.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let files =
+                host::file_args(argv.into_iter().skip(1).map(Into::into), Some(std::path::Path::new(&cwd)));
+            if files.is_empty() {
+                if let Some(w) = app.get_webview_window(window::MAIN) {
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            } else {
+                host::queue_open_files(app, files);
+            }
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -40,12 +65,14 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
-        .manage(DocHandle::new(Session::new(Engine::new())))
+        .manage(Documents::new())
         .manage(window::CloseState::default())
+        .manage(mcp::McpState::default())
         .setup(|app| {
             let host = host::HostState::init(app.handle())?;
             app.manage(host);
             window::create_main_window(app.handle())?;
+            mcp::autostart(app.handle());
             // Warm the font list (system font enumeration can take a moment).
             std::thread::spawn(|| {
                 let _ = engine_cmds::font_list();
@@ -82,14 +109,24 @@ pub fn run() {
             engine_cmds::import_svg,
             engine_cmds::auto_digitize,
             engine_cmds::analyze_image,
+            engine_cmds::document_list,
+            engine_cmds::create_document,
+            engine_cmds::activate_document,
+            engine_cmds::close_document,
+            engine_cmds::read_emb,
+            engine_cmds::put_asset,
+            engine_cmds::get_asset,
+            engine_cmds::digitize_backdrop_region,
             host::read_file,
             host::write_file,
             host::load_setting,
             host::save_setting,
             host::autosave,
             host::take_recovery,
+            host::take_recoveries,
             host::clear_recovery,
             host::startup_file,
+            host::take_open_files,
             host::open_url,
             ai::ai_presets,
             ai::ai_providers,
@@ -99,15 +136,28 @@ pub fn run() {
             ai::ai_list_models,
             ai::ai_chat,
             window::close_probe_reply,
+            mcp::mcp_status,
+            mcp::mcp_set_enabled,
+            mcp::mcp_regenerate_token,
+            mcp::mcp_set_selection,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Kasnak");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event
-            && let Some(host) = app.try_state::<host::HostState>()
-        {
-            host.clean_exit();
+    app.run(|app, event| match event {
+        RunEvent::Exit => {
+            mcp::on_exit(app);
+            if let Some(host) = app.try_state::<host::HostState>() {
+                host.clean_exit();
+            }
         }
+        // Finder "Open With" / double-click while running (and at launch) on macOS.
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            let files: Vec<std::path::PathBuf> =
+                urls.into_iter().filter_map(|u| u.to_file_path().ok()).filter(|p| p.is_file()).collect();
+            host::queue_open_files(app, files);
+        }
+        _ => {}
     });
 }

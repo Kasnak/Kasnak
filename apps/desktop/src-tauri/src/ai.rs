@@ -10,7 +10,7 @@
 //! depend on `kasnak-ai` futures being `Send`.
 
 use crate::host::{HostState, write_atomic};
-use crate::session::{CmdResult, DocHandle, blocking, log_call};
+use crate::session::{CmdResult, Documents, blocking, log_call};
 use kasnak_ai::{AssistantTurn, ChatMessage, ProviderConfig};
 use kasnak_core::ObjectId;
 use serde::Serialize;
@@ -197,10 +197,11 @@ pub async fn ai_chat(
     if messages.is_empty() {
         return Err("the conversation is empty".into());
     }
-    let session = app.state::<DocHandle>().session.clone();
+    // The assistant works on the active document (tab).
+    let doc = app.state::<Documents>().active();
     run_ai("ai_chat", move || async move {
         // Snapshot under the lock, release it before any network I/O.
-        let design = session.lock().unwrap_or_else(PoisonError::into_inner).engine.design_arc();
+        let design = doc.session.lock().unwrap_or_else(PoisonError::into_inner).engine.design_arc();
         let key = key_of(&config.id);
         kasnak_ai::assistant_turn(&config, key.as_deref(), &messages, &design, &selection)
             .await

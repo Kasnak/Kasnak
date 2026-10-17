@@ -1,0 +1,13 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm build && node scripts/build-native.mjs"
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "MacOS/kasnak-mcp": "sidecar/kasnak-mcp",
+        "PlugIns/KasnakThumbnail.appex": "../shell/macos/build/KasnakThumbnail.appex"
+      }
+    }
+  }
+}

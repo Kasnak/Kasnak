@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kasnak design files (.kas): a zip container, see docs/formats/kas.md. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kasnak-design">
+    <comment>Kasnak embroidery design</comment>
+    <comment xml:lang="tr">Kasnak nakış tasarımı</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="image-x-generic"/>
+    <glob pattern="*.kas"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="PK\003\004">
+        <match type="string" offset="30" value="manifest.json"/>
+      </match>
+    </magic>
+  </mime-type>
+</mime-info>

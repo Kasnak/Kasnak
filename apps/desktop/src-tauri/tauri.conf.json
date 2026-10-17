@@ -67,7 +67,12 @@
         "name": "Kasnak design",
         "description": "Kasnak embroidery design",
         "mimeType": "application/x-kasnak-design",
-        "role": "Editor"
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "org.kasnak.kas",
+          "conformsTo": ["public.data", "public.zip-archive"]
+        }
       }
     ],
     "windows": {

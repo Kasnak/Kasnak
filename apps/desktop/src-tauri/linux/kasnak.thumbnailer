@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=kasnak
+Exec=kasnak thumbnail %i %o %s
+MimeType=application/x-kasnak-design;

@@ -1,0 +1,28 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm build && node scripts/build-native.mjs"
+  },
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/kasnak-mcp": "sidecar/kasnak-mcp",
+          "/usr/share/thumbnailers/kasnak.thumbnailer": "linux/kasnak.thumbnailer",
+          "/usr/share/mime/packages/kasnak.xml": "linux/kasnak-mime.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/bin/kasnak-mcp": "sidecar/kasnak-mcp",
+          "/usr/share/thumbnailers/kasnak.thumbnailer": "linux/kasnak.thumbnailer",
+          "/usr/share/mime/packages/kasnak.xml": "linux/kasnak-mime.xml"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/bin/kasnak-mcp": "sidecar/kasnak-mcp"
+        }
+      }
+    }
+  }
+}
