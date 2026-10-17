@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum StitchKind {
     /// Running stitch along the path (bean stitch when `repeats == 3`).
     Run(RunParams),
-    /// Satin column. Shape: `Shape::Column` (two rails) or a closed `Shape::Path` (auto columns).
+    /// Satin column. Shape: `Shape::Column` (two rails), a closed `Shape::Path` (auto
+    /// columns) or an open `Shape::Path` (centre line, column width = `SatinParams::width`).
     Satin(SatinParams),
     /// Tatami (step) fill of a closed path.
     Fill(FillParams),
@@ -77,6 +78,9 @@ pub struct SatinParams {
     pub short_stitches: bool,
     /// Columns wider than this (mm) are sewn as split satin.
     pub split_width: f64,
+    /// Column width (mm) when the shape is an **open** path: the path is the column's centre
+    /// line ("satin line"). Ignored for `Shape::Column` and closed paths.
+    pub width: f64,
 }
 
 impl Default for SatinParams {
@@ -87,6 +91,7 @@ impl Default for SatinParams {
             pull_comp_percent: 0.0,
             short_stitches: true,
             split_width: 7.0,
+            width: 3.0,
         }
     }
 }

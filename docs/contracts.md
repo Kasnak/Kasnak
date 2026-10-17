@@ -140,3 +140,56 @@ export function createStitchRenderer(canvas: HTMLCanvasElement): StitchRenderer;
 export function decodeStitchBuffer(buffer: ArrayBuffer): { x: Float32Array; y: Float32Array; kind: Uint8Array; block: Uint32Array };
 ```
 Screen mapping: `screenX = (x - centerX) * zoom + cssWidth / 2`, `screenY = (y - centerY) * zoom + cssHeight / 2`.
+
+---
+
+## Wave-1 additions (PM, 2026-10-17)
+
+### kasnak-core
+- `FontRef::Builtin { name }` (JSON `{"source":"builtin","name":"kasnak-sans"}`) — the **default**
+  font (`DEFAULT_BUILTIN_FONT = "kasnak-sans"`), available on every platform incl. the web.
+- `TextSpec::weight` (1.0 = normal; > 1 bolder).
+- `SatinParams::width` (default 3.0): column width when a satin object's shape is an **open** path
+  (the path is the centre line). Closed path = auto columns; `Shape::Column` = explicit rails.
+- `DesignSettings::thread_chart: Option<String>`.
+- **Origin:** design `(0,0)` is the hoop centre.
+- **Thread changes:** the planner always emits `ColorChange` for a thread change (the next thread
+  in `StitchPattern::threads`). `Stop` is only a pause without thread change (applique). Writers
+  encode both per format and machine profile.
+
+### kasnak-engine (engine team implements; signatures frozen)
+```rust
+impl Engine {
+  pub fn auto_sequence(&mut self) -> Result<()>;                              // one undo step
+  pub fn object_outlines(&mut self, id: ObjectId) -> Result<Vec<Polyline>>;   // design coords
+  pub fn object_bounds(&mut self) -> Result<Vec<(ObjectId, Rect)>>;
+  pub fn hit_test(&mut self, p: Point, tolerance: f64) -> Result<Option<ObjectId>>;
+  pub fn objects_in_rect(&mut self, rect: Rect) -> Result<Vec<ObjectId>>;
+  pub fn preview_pattern(&mut self, cmd: Command) -> Result<Arc<StitchPattern>>; // no commit
+  pub fn fonts() -> FontList;                                                  // { builtin, system }
+}
+```
+One object that fails to generate must **not** fail the whole pattern: it is skipped and reported
+by `validate()` as a `Severity::Error` warning with the object id.
+
+### kasnak-text
+`pub fn builtin_font_names() -> Vec<String>` (default first).
+
+### kasnak-ai (AI team implements; desktop only)
+See the crate docs: `ProviderKind`, `ProviderConfig`, `ChatMessage`, `AssistantTurn`,
+`default_providers`, `assistant_turn` (async; runs tools on a scratch copy and returns one
+proposed `Command::Batch`), `list_models`, `test_connection`, `store_api_key`, `load_api_key`,
+`delete_api_key`.
+
+### Front ends
+- `packages/engine-api` (PM): `types.ts` mirrors the serde JSON of the Rust types; `api.ts` defines
+  `EngineApi`, `HostApi`, `AiApi`, `Features`, `DocState`, `PatternData`; `defaults.ts` mirrors
+  Rust defaults. All engine calls are async.
+- `@kasnak/ui` exports `KasnakApp(props: { engine: EngineApi })` and the stylesheet
+  `@kasnak/ui/styles.css`. Styling: plain CSS with CSS custom properties (light/dark), Radix
+  primitives for dialogs/menus, lucide icons, Zustand store, i18next (en, tr).
+- Desktop adapter: `apps/desktop/src/engine/` (Tauri `invoke`; binary payloads via
+  `tauri::ipc::Response` / raw request bodies).
+- Web adapter: `@kasnak/engine-wasm` exports `createWasmEngine(): Promise<EngineApi>` (engine in a
+  Web Worker). Web lite features: no AI, no auto-digitize, no system fonts, flat rendering only,
+  no advanced stitches; limits 30,000 stitches / 50 objects (PLAN.md Q-08).

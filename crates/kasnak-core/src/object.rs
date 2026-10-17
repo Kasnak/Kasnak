@@ -55,6 +55,8 @@ pub struct TextSpec {
     pub align: TextAlign,
     /// How glyphs are stitched.
     pub glyph_stitch: GlyphStitch,
+    /// Stroke weight multiplier: 1.0 = normal, > 1.0 = bolder (wider satin / more pull comp).
+    pub weight: f64,
 }
 
 impl Default for TextSpec {
@@ -68,14 +70,21 @@ impl Default for TextSpec {
             baseline: Baseline::Straight,
             align: TextAlign::Center,
             glyph_stitch: GlyphStitch::Auto,
+            weight: 1.0,
         }
     }
 }
+
+/// Name of the built-in font used by default (always available, also on the web).
+pub const DEFAULT_BUILTIN_FONT: &str = "kasnak-sans";
 
 /// Which font a text object uses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum FontRef {
+    /// A font shipped inside Kasnak (`kasnak-text` built-in stroke fonts, original work,
+    /// GPL). Available on every platform including the web edition.
+    Builtin { name: String },
     /// A font installed on the user's system, resolved by family name.
     System {
         family: String,
@@ -90,7 +99,7 @@ pub enum FontRef {
 
 impl Default for FontRef {
     fn default() -> Self {
-        FontRef::System { family: "Arial".into(), bold: false, italic: false }
+        FontRef::Builtin { name: DEFAULT_BUILTIN_FONT.into() }
     }
 }
 
@@ -101,7 +110,11 @@ pub enum Baseline {
     #[default]
     Straight,
     /// Arc with the given radius (mm); text sits on top of the arc unless `clockwise` is false.
-    Arc { radius: f64, #[serde(default = "default_true")] clockwise: bool },
+    Arc {
+        radius: f64,
+        #[serde(default = "default_true")]
+        clockwise: bool,
+    },
     /// Full circle with the given radius (mm).
     Circle { radius: f64 },
     /// Any path.

@@ -25,19 +25,17 @@ pub mod stitch;
 pub mod thread;
 
 pub use command::Command;
-pub use design::{Design, DesignMeta, DesignSettings, DESIGN_FORMAT_VERSION};
+pub use design::{DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings};
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
 pub use object::{
-    Baseline, FontRef, GlyphStitch, Object, ObjectId, Shape, TextAlign, TextSpec,
+    Baseline, DEFAULT_BUILTIN_FONT, FontRef, GlyphStitch, Object, ObjectId, Shape, TextAlign, TextSpec,
 };
 pub use params::{
-    AppliqueParams, ContourParams, FillParams, LockSettings, LockStyle, RunParams, SatinParams,
-    StitchKind, Underlay, UnderlayKind, UnderlayLayer,
+    AppliqueParams, ContourParams, FillParams, LockSettings, LockStyle, RunParams, SatinParams, StitchKind,
+    Underlay, UnderlayKind, UnderlayLayer,
 };
 pub use path::{NodeKind, Path, PathNode, Polyline, SubPath};
-pub use profile::{
-    ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength,
-};
+pub use profile::{ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength};
 pub use stitch::{CmdKind, ObjectStitches, StitchCmd, StitchPattern};
 pub use thread::{Rgb, Thread};

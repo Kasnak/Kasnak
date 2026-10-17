@@ -1,0 +1,207 @@
+// The EngineApi contract between the shared UI (packages/ui) and the two engine adapters:
+//   - desktop: Tauri IPC  (apps/desktop, adapter in packages/engine-api/src/tauri.ts)
+//   - web:     WASM in a Web Worker (packages/engine-wasm)
+// Owned by the PM. Signatures are frozen; additions need a docs/contracts.md entry.
+
+import type {
+  AutoDigitizeOptions,
+  Command,
+  Design,
+  DesignStats,
+  FabricProfile,
+  FontList,
+  Format,
+  MachineProfile,
+  ObjectId,
+  Point,
+  Polyline,
+  Rect,
+  RenderOptions,
+  SvgImportOptions,
+  Thread,
+  ThreadChart,
+  Warning,
+} from './types';
+
+/** Undo/redo state after any document operation. */
+export interface DocState {
+  /** Increments on every document change (including undo/redo/open). */
+  revision: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+}
+
+/** A planned stitch stream in the binary format of docs/contracts.md (12 bytes/command). */
+export interface PatternData {
+  revision: number;
+  buffer: ArrayBuffer;
+  /** One thread per color block. */
+  threads: Thread[];
+}
+
+/** What this edition can do (PLAN.md §10). The UI hides what is not available. */
+export interface Features {
+  ai: boolean;
+  autoDigitize: boolean;
+  systemFonts: boolean;
+  realisticRender: boolean;
+  /** Contour/spiral fill, applique, split satin, manual underlay editing. */
+  advancedStitches: boolean;
+  productionSheet: boolean;
+  /** Web lite limits; null = unlimited. */
+  maxStitches: number | null;
+  maxObjects: number | null;
+}
+
+export interface FileFilter {
+  name: string;
+  /** Without dots: ['kas'], ['png', 'jpg']. */
+  extensions: string[];
+}
+
+export interface PickedFile {
+  name: string;
+  /** Absolute path on desktop; undefined on the web. */
+  path?: string;
+  bytes: Uint8Array;
+}
+
+export interface SavedFile {
+  name: string;
+  path?: string;
+}
+
+export interface RecoveryInfo {
+  /** RFC 3339 time of the autosave. */
+  savedAt: string;
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** Platform services (dialogs, settings, autosave). */
+export interface HostApi {
+  /** Show an open dialog and read the chosen file. null = cancelled. */
+  openFile(options: { title?: string; filters: FileFilter[] }): Promise<PickedFile | null>;
+  /**
+   * Save bytes. With `path` (desktop "Save" of a known file) write there without a dialog;
+   * otherwise show a save dialog (desktop) or download (web). null = cancelled.
+   */
+  saveFile(options: {
+    title?: string;
+    defaultName: string;
+    filters: FileFilter[];
+    data: Uint8Array;
+    path?: string;
+  }): Promise<SavedFile | null>;
+  /** Small persistent JSON settings (language, theme, last machine, recent files...). */
+  loadSetting<T>(key: string): Promise<T | null>;
+  saveSetting<T>(key: string, value: T): Promise<void>;
+  /** Store an autosave snapshot (.kas bytes) of the open document. */
+  autosave(name: string, kas: Uint8Array): Promise<void>;
+  /** Autosave left by a session that did not close cleanly, if any. */
+  takeRecovery(): Promise<RecoveryInfo | null>;
+  /** Forget the autosave (called after a clean save / close / declined recovery). */
+  clearRecovery(): Promise<void>;
+  /** Open an external URL in the system browser. */
+  openUrl(url: string): Promise<void>;
+}
+
+// ----- AI (desktop only) -----------------------------------------------------------------
+
+export type AiProviderKind = 'open_ai_compatible' | 'anthropic' | 'gemini';
+
+export interface AiProviderConfig {
+  id: string;
+  name: string;
+  kind: AiProviderKind;
+  base_url: string;
+  model: string;
+  vision_model: string | null;
+  /** Runs on this computer: no cloud consent needed. */
+  local: boolean;
+  /** One-time cloud consent given. */
+  consented: boolean;
+}
+
+/** Provider as listed by the app: config plus whether a key is stored in the keychain. */
+export interface AiProvider extends AiProviderConfig {
+  has_key: boolean;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiTurn {
+  reply: string;
+  /** Proposed changes as one batch command; apply with EngineApi.apply (one undo step). */
+  proposal: Command | null;
+  changes: string[];
+  usage: { input_tokens: number; output_tokens: number } | null;
+}
+
+export interface AiApi {
+  /** Presets for the "Add provider" dialog (Ollama, LM Studio, OpenAI, Anthropic, Gemini). */
+  presets(): Promise<AiProviderConfig[]>;
+  providers(): Promise<AiProvider[]>;
+  /** Create or update; apiKey: string = store in keychain, '' = delete key, null = keep. */
+  saveProvider(config: AiProviderConfig, apiKey: string | null): Promise<AiProvider[]>;
+  removeProvider(id: string): Promise<AiProvider[]>;
+  testProvider(id: string): Promise<{ ok: boolean; message: string }>;
+  listModels(id: string): Promise<string[]>;
+  /** One assistant turn on the current document (not modified; see AiTurn.proposal). */
+  chat(providerId: string, messages: AiChatMessage[], selection: ObjectId[]): Promise<AiTurn>;
+}
+
+// ----- engine ----------------------------------------------------------------------------
+
+export interface EngineApi {
+  readonly platform: 'desktop' | 'web';
+  readonly features: Features;
+  readonly host: HostApi;
+  /** null when features.ai is false. */
+  readonly ai: AiApi | null;
+
+  // document
+  state(): Promise<DocState>;
+  design(): Promise<Design>;
+  newDesign(): Promise<DocState>;
+  apply(command: Command): Promise<DocState>;
+  undo(): Promise<DocState>;
+  redo(): Promise<DocState>;
+  /** Reorder objects to minimise color changes and travel (one undo step). */
+  autoSequence(): Promise<DocState>;
+
+  // stitches & analysis
+  pattern(): Promise<PatternData>;
+  /** Pattern as it would be after `command`, without changing the document. */
+  previewPattern(command: Command): Promise<PatternData>;
+  /** One object's stitches (binary format, color block 0). */
+  objectStitches(id: ObjectId): Promise<ArrayBuffer>;
+  /** Flattened outlines in design coordinates for the editing overlay. */
+  objectOutlines(id: ObjectId): Promise<Polyline[]>;
+  objectBounds(): Promise<Record<ObjectId, Rect>>;
+  hitTest(point: Point, tolerance: number): Promise<ObjectId | null>;
+  objectsInRect(rect: Rect): Promise<ObjectId[]>;
+  stats(): Promise<DesignStats>;
+  validate(): Promise<Warning[]>;
+
+  // catalogs
+  machines(): Promise<MachineProfile[]>;
+  fabrics(): Promise<FabricProfile[]>;
+  threadCharts(): Promise<ThreadChart[]>;
+  fonts(): Promise<FontList>;
+
+  // files
+  /** .kas replaces the document; .svg and machine files are added. Returns new object ids. */
+  openFile(fileName: string, bytes: Uint8Array): Promise<ObjectId[]>;
+  saveKas(): Promise<Uint8Array>;
+  exportMachine(format: Format): Promise<Uint8Array>;
+  renderPng(options: Partial<RenderOptions>): Promise<Uint8Array>;
+  importSvg(svg: string, options: Partial<SvgImportOptions>): Promise<ObjectId[]>;
+  /** Desktop only (features.autoDigitize). */
+  autoDigitize(image: Uint8Array, options: Partial<AutoDigitizeOptions>): Promise<ObjectId[]>;
+}

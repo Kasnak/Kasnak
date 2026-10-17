@@ -9,8 +9,8 @@
 
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines, fabric_by_id, machine_by_id};
 use kasnak_core::{
-    CmdKind, Command, Design, Error, FabricProfile, MachineProfile, Object, ObjectId,
-    ObjectStitches, Point, Result, Shape, StitchCmd, StitchPattern, Thread,
+    CmdKind, Command, Design, Error, FabricProfile, MachineProfile, Object, ObjectId, ObjectStitches, Point,
+    Polyline, Rect, Result, Shape, StitchCmd, StitchPattern, Thread,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -221,11 +221,8 @@ impl Engine {
 
     /// Generated stitches of one object (cached).
     pub fn object_stitches(&mut self, id: ObjectId) -> Result<Arc<ObjectStitches>> {
-        let object = self
-            .design
-            .object(id)
-            .cloned()
-            .ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
+        let object =
+            self.design.object(id).cloned().ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         let key = self.object_key(&object);
         if let Some((k, s)) = self.cache.get(&id) {
             if *k == key {
@@ -304,7 +301,11 @@ impl Engine {
                         code: "hoop_too_small".into(),
                         message: format!(
                             "Design is {:.1} × {:.1} mm but the {} hoop is {:.0} × {:.0} mm.",
-                            b.width(), b.height(), h.name, h.width, h.height
+                            b.width(),
+                            b.height(),
+                            h.name,
+                            h.width,
+                            h.height
                         ),
                         object: None,
                         position: None,
@@ -326,9 +327,8 @@ impl Engine {
 
     /// Save the design as `.kas` bytes (with a preview image when rendering works).
     pub fn save_kas(&mut self) -> Result<Vec<u8>> {
-        let preview = self
-            .render_png(&RenderOptions { width_px: 256, height_px: 256, ..Default::default() })
-            .ok();
+        let preview =
+            self.render_png(&RenderOptions { width_px: 256, height_px: 256, ..Default::default() }).ok();
         kasnak_file::save_kas(&self.design, preview.as_deref())
     }
 
@@ -366,13 +366,22 @@ impl Engine {
     }
 
     /// Auto-digitize an image into objects (one undo step).
-    pub fn auto_digitize(&mut self, image_bytes: &[u8], options: &AutoDigitizeOptions) -> Result<Vec<ObjectId>> {
+    pub fn auto_digitize(
+        &mut self,
+        image_bytes: &[u8],
+        options: &AutoDigitizeOptions,
+    ) -> Result<Vec<ObjectId>> {
         let (objects, threads) = kasnak_image::auto_digitize(image_bytes, options)?;
         self.add_imported(objects, &threads, "Auto-digitize image")
     }
 
     /// Add objects whose `thread` indexes into `threads`, merging threads into the palette.
-    pub fn add_imported(&mut self, mut objects: Vec<Object>, threads: &[Thread], label: &str) -> Result<Vec<ObjectId>> {
+    pub fn add_imported(
+        &mut self,
+        mut objects: Vec<Object>,
+        threads: &[Thread],
+        label: &str,
+    ) -> Result<Vec<ObjectId>> {
         let mut palette_design = (*self.design).clone();
         let mapping = palette_design.merge_threads(threads);
         for o in &mut objects {
@@ -408,6 +417,87 @@ impl Engine {
         let s = self.object_stitches(id)?;
         Ok(encode_commands(&s.stitches))
     }
+
+    // ----- contract additions (PM, wave 1) ---------------------------------------------
+    // Signatures below are frozen; the engine team replaces the placeholder bodies.
+
+    /// Reorder the design with `kasnak_plan::auto_sequence` (one undo step).
+    pub fn auto_sequence(&mut self) -> Result<()> {
+        let ids: Vec<ObjectId> = self.design.objects.iter().filter(|o| o.visible).map(|o| o.id).collect();
+        let mut generated = Vec::new();
+        for id in ids {
+            if let Ok(s) = self.object_stitches(id) {
+                generated.push(s);
+            }
+        }
+        let refs: Vec<&ObjectStitches> = generated.iter().map(|a| a.as_ref()).collect();
+        let order = kasnak_plan::auto_sequence(&self.design, &refs);
+        let current: Vec<ObjectId> = self.design.objects.iter().map(|o| o.id).collect();
+        if order != current {
+            self.apply(Command::Reorder { ids: order })?;
+        }
+        Ok(())
+    }
+
+    /// Flattened outlines of an object in design coordinates (transform applied), for the
+    /// editing overlay: paths/columns as their (flattened) geometry, text as glyph outlines,
+    /// points/stitches as one open polyline.
+    pub fn object_outlines(&mut self, id: ObjectId) -> Result<Vec<Polyline>> {
+        let s = self.object_stitches(id)?;
+        let points: Vec<Point> = s.stitches.iter().filter(|c| c.is_move()).map(|c| c.pos()).collect();
+        Ok(vec![Polyline { points, closed: false }])
+    }
+
+    /// Bounds of every visible object's generated stitches.
+    pub fn object_bounds(&mut self) -> Result<Vec<(ObjectId, Rect)>> {
+        let ids: Vec<ObjectId> = self.design.objects.iter().filter(|o| o.visible).map(|o| o.id).collect();
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Ok(s) = self.object_stitches(id) {
+                out.push((id, s.bounds()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Topmost (last sewn) visible, unlocked object under `p`: inside a closed shape, or within
+    /// `tolerance` mm of its stitches.
+    pub fn hit_test(&mut self, p: Point, tolerance: f64) -> Result<Option<ObjectId>> {
+        let bounds = self.object_bounds()?;
+        Ok(bounds.iter().rev().find(|(_, r)| r.inflate(tolerance).contains(p)).map(|(id, _)| *id))
+    }
+
+    /// Visible objects whose bounds lie completely inside `rect` (marquee selection).
+    pub fn objects_in_rect(&mut self, rect: Rect) -> Result<Vec<ObjectId>> {
+        let bounds = self.object_bounds()?;
+        Ok(bounds
+            .into_iter()
+            .filter(|(_, r)| !r.is_empty() && rect.contains(r.min) && rect.contains(r.max))
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// The planned pattern as it would be after applying `cmd`, without changing the document
+    /// or history (AI proposal previews, live drag previews). Reuses the object cache.
+    pub fn preview_pattern(&mut self, cmd: Command) -> Result<Arc<StitchPattern>> {
+        let mut scratch = Engine::with_design((*self.design).clone());
+        scratch.apply(cmd)?;
+        scratch.stitch_pattern()
+    }
+
+    /// Fonts usable in text objects.
+    pub fn fonts() -> FontList {
+        FontList { builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }
+    }
+}
+
+/// Fonts usable in text objects (see [`Engine::fonts`]).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FontList {
+    /// Built-in Kasnak fonts (`FontRef::Builtin { name }`), available everywhere.
+    pub builtin: Vec<String>,
+    /// System font families (`FontRef::System { family, .. }`); empty on the web.
+    pub system: Vec<String>,
 }
 
 /// Encode commands for the front ends: 12 bytes per command, little-endian
@@ -480,7 +570,11 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
 }
 
 /// Generate one object's stitches, expanding text objects into glyphs first.
-pub fn generate_object(object: &Object, machine: &MachineProfile, fabric: &FabricProfile) -> Result<ObjectStitches> {
+pub fn generate_object(
+    object: &Object,
+    machine: &MachineProfile,
+    fabric: &FabricProfile,
+) -> Result<ObjectStitches> {
     let ctx = kasnak_stitch::GenContext { fabric, machine };
     if let Shape::Text(_) = &object.shape {
         let glyphs = kasnak_text::expand_text(object)?;
@@ -528,7 +622,11 @@ mod tests {
     #[test]
     fn apply_undo_redo() {
         let mut e = Engine::new();
-        let o = Object::new(Shape::Path { path: Path::rect(0.0, 0.0, 10.0, 10.0) }, StitchKind::Fill(FillParams::default()), 0);
+        let o = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 10.0, 10.0) },
+            StitchKind::Fill(FillParams::default()),
+            0,
+        );
         e.apply(Command::AddObject { object: o, index: None }).unwrap();
         assert_eq!(e.design().objects.len(), 1);
         assert!(e.undo());

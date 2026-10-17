@@ -279,10 +279,7 @@ impl Affine {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.0
-            .iter()
-            .zip(Affine::IDENTITY.0.iter())
-            .all(|(x, y)| (x - y).abs() < 1e-12)
+        self.0.iter().zip(Affine::IDENTITY.0.iter()).all(|(x, y)| (x - y).abs() < 1e-12)
     }
 }
 

@@ -3,9 +3,7 @@
 //! Values are starting points (PLAN.md §6, §7.3, §12.2) and will be tuned with sew-outs.
 //! Hoop sizes are common nominal sewing-field sizes; verify against machine manuals.
 
-use crate::profile::{
-    ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength,
-};
+use crate::profile::{ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength};
 use crate::thread::{Rgb, Thread};
 
 /// A small neutral starter palette for new designs.
@@ -164,7 +162,12 @@ pub fn builtin_machines() -> Vec<MachineProfile> {
 
 /// Built-in fabric profiles (PLAN.md §12.2). The first entry is the default.
 pub fn builtin_fabrics() -> Vec<FabricProfile> {
-    let f = |id: &str, name: &str, spacing_factor: f64, pull_comp_add: f64, underlay: UnderlayStrength, notes: &str| {
+    let f = |id: &str,
+             name: &str,
+             spacing_factor: f64,
+             pull_comp_add: f64,
+             underlay: UnderlayStrength,
+             notes: &str| {
         FabricProfile {
             id: id.into(),
             name: name.into(),
@@ -178,12 +181,33 @@ pub fn builtin_fabrics() -> Vec<FabricProfile> {
     vec![
         f("woven-cotton", "Woven cotton", 1.0, 0.0, Standard, "Tear-away stabiliser."),
         f("denim", "Denim / canvas / twill", 1.0, 0.0, Standard, "Tear-away or cut-away stabiliser."),
-        f("pique", "Piqué (polo shirt)", 1.05, 0.1, Standard, "Cut-away stabiliser; topping helps on coarse piqué."),
-        f("knit", "Jersey / T-shirt knit", 1.1, 0.2, Strong, "Cut-away stabiliser. Don't stretch the fabric in the hoop."),
+        f(
+            "pique",
+            "Piqué (polo shirt)",
+            1.05,
+            0.1,
+            Standard,
+            "Cut-away stabiliser; topping helps on coarse piqué.",
+        ),
+        f(
+            "knit",
+            "Jersey / T-shirt knit",
+            1.1,
+            0.2,
+            Strong,
+            "Cut-away stabiliser. Don't stretch the fabric in the hoop.",
+        ),
         f("fleece", "Fleece / sweatshirt", 1.1, 0.2, Strong, "Cut-away stabiliser; water-soluble topping."),
         f("towel", "Towel / terry", 1.1, 0.2, Strong, "Water-soluble topping is essential."),
         f("felt", "Felt", 1.0, 0.05, Light, "Light tear-away or none."),
-        f("leather", "Leather / vinyl", 1.25, 0.0, Light, "Fewer, longer stitches; every needle hole is permanent."),
+        f(
+            "leather",
+            "Leather / vinyl",
+            1.25,
+            0.0,
+            Light,
+            "Fewer, longer stitches; every needle hole is permanent.",
+        ),
         f("cap", "Cap (structured)", 1.0, 0.15, Standard, "Sew from the centre outward and bottom up."),
     ]
 }

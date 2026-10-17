@@ -34,6 +34,8 @@ pub struct DesignSettings {
     pub travel_threshold: f64,
     /// Jumps at least this long get a trim (mm). Overrides the machine default when set.
     pub trim_threshold: Option<f64>,
+    /// Preferred thread chart id for color matching (see `kasnak-threads`).
+    pub thread_chart: Option<String>,
 }
 
 impl Default for DesignSettings {
@@ -44,11 +46,15 @@ impl Default for DesignSettings {
             fabric: "woven-cotton".into(),
             travel_threshold: 2.0,
             trim_threshold: None,
+            thread_chart: None,
         }
     }
 }
 
 /// An embroidery design: objects (in sewing order), their threads and settings.
+///
+/// Coordinate origin: the design origin `(0, 0)` is the **centre of the hoop**; machine
+/// formats are written relative to it (most formats store designs centred on the origin).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Design {
     #[serde(default)]

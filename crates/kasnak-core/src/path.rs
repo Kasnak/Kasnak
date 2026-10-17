@@ -104,10 +104,7 @@ impl Path {
     /// Straight-line path through `points`.
     pub fn polyline(points: &[Point], closed: bool) -> Self {
         Path {
-            subpaths: vec![SubPath {
-                nodes: points.iter().copied().map(PathNode::corner).collect(),
-                closed,
-            }],
+            subpaths: vec![SubPath { nodes: points.iter().copied().map(PathNode::corner).collect(), closed }],
         }
     }
 

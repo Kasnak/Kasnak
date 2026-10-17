@@ -7,7 +7,7 @@ Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build;
 
 | Team (agent) | Owns (only these paths) | Mission |
 |---|---|---|
-| **PM** | `crates/kasnak-core`, `Cargo.toml` (root), `PLAN.md`, `docs/TEAM.md`, `docs/contracts.md`, `README.md`, `CONTRIBUTING.md`, git | Contracts, integration, decisions, merges |
+| **PM** | `crates/kasnak-core`, `packages/engine-api`, `Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json` (root), `PLAN.md`, `docs/TEAM.md`, `docs/contracts.md`, `README.md`, `CONTRIBUTING.md`, git | Contracts, integration, decisions, merges |
 | **formats** | `crates/kasnak-formats`, `crates/kasnak-threads`, `docs/formats/` (except `kas.md`), `tests/samples/machine/` | Machine file formats + color science |
 | **stitch** | `crates/kasnak-geom`, `crates/kasnak-stitch`, `docs/engine/geometry.md`, `docs/engine/stitches.md` | Geometry toolkit + all stitch generators |
 | **engine** | `crates/kasnak-plan`, `crates/kasnak-engine`, `crates/kasnak-cli`, `docs/engine/planning.md`, `docs/engine/engine.md`, `docs/cli.md`, `tests/e2e/` | Planning, engine facade, CLI, end-to-end tests |
@@ -15,16 +15,18 @@ Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build;
 | **text** | `crates/kasnak-text`, `docs/engine/lettering.md` | Lettering / fonts |
 | **image** | `crates/kasnak-image`, `docs/engine/auto-digitize.md`, `tests/samples/images/` | Auto-digitizing |
 | **ai** | `crates/kasnak-ai`, `docs/ai.md` | AI providers, keychain, assistant tools |
-| **app** | `apps/desktop/**` (incl. `src-tauri`), `packages/ui`, `packages/renderer`, `packages/engine-api`, `docs/app.md` | Desktop application |
-| **web** (wave 2) | `crates/kasnak-wasm`, `apps/web/**`, `packages/engine-wasm`, `docs/web.md` | Web lite edition |
+| **renderer** | `packages/renderer`, `docs/renderer.md` | WebGL2 stitch renderer (flat + realistic) |
+| **ui** | `packages/ui`, `docs/ui.md` | Shared React UI used by desktop and web |
+| **desktop** | `apps/desktop/**` (incl. `src-tauri`), `docs/desktop.md` | Tauri desktop app: IPC adapter, host services, AI wiring, packaging |
+| **web** | `crates/kasnak-wasm`, `packages/engine-wasm`, `apps/web/**`, `docs/web.md` | WASM bindings, worker adapter, web lite app |
 | **qa** (wave 2) | `tests/**` not owned above, `docs/qa.md` | Cross-team testing and bug reports |
 
 **Never edit files outside your paths.** If you need something from another team's crate or a
 change to `kasnak-core`, do not edit it: work around it locally and list the request under
 "Requests to PM" in your final report. The PM resolves cross-team needs.
 
-Exception: the **app** team may add `"apps/desktop/src-tauri"` to `members` in the root
-`Cargo.toml` (that single line only).
+Exception: the **desktop** team may add `"apps/desktop/src-tauri"` to `members` in the root
+`Cargo.toml` (that single line only), **after** the crate exists and compiles.
 
 ## 2. Shared checkout rules (important — we all work in `D:\KasnakDev` at the same time)
 
@@ -35,10 +37,14 @@ Exception: the **app** team may add `"apps/desktop/src-tauri"` to `members` in t
    in `docs/contracts.md`). Adding new public items is fine.
 3. If a crate you depend on fails to compile, it is probably mid-edit by its owner: wait a minute
    and retry. Do **not** fix it yourself.
-4. Builds share one target directory (`D:\KasnakDev\target`). Cargo prints
-   `Blocking waiting for file lock` while another team builds — that is normal; wait.
-   The **app** and **web** teams use their own target dirs (`target-app`, `target-web`) via
-   `CARGO_TARGET_DIR`.
+4. **Every team uses its own target directory** so builds never block each other:
+   `CARGO_TARGET_DIR=D:/KasnakDev/target-<team>` and `CARGO_BUILD_JOBS=4` on every cargo command
+   (shell state does not persist between tool calls, so set them in each command).
+   **Creating a crate:** write `src/lib.rs` first, then `Cargo.toml`, so `crates/*` never contains
+   a directory without a valid manifest (that breaks the workspace for everyone).
+   **Frontend:** dependencies are pre-installed by the PM. To add one: `pnpm --filter <pkg> add <dep>`
+   (retry if pnpm reports a lock). Never delete `node_modules` or run `pnpm install --force`.
+   Never `cd` into another team's directory to run builds there.
 5. Do **not** run: `cargo clean`, `cargo update` (workspace-wide), `cargo fmt --all`, `git commit`,
    `git checkout`, `git stash`, `git reset`, or anything that deletes files outside your paths.
    `git status` / `git diff` are fine. Format only your crates: `cargo fmt -p <crate>`.

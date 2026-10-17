@@ -13,7 +13,11 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
     /// Insert an object at `index` (append when `None`).
-    AddObject { object: Object, #[serde(default)] index: Option<usize> },
+    AddObject {
+        object: Object,
+        #[serde(default)]
+        index: Option<usize>,
+    },
     /// Replace the object with the same id.
     UpdateObject { object: Object },
     /// Remove objects by id.
@@ -41,14 +45,22 @@ impl Command {
             Command::AddObject { .. } => "Add object".into(),
             Command::UpdateObject { .. } => "Edit object".into(),
             Command::RemoveObjects { ids } => {
-                if ids.len() == 1 { "Delete object".into() } else { format!("Delete {} objects", ids.len()) }
+                if ids.len() == 1 {
+                    "Delete object".into()
+                } else {
+                    format!("Delete {} objects", ids.len())
+                }
             }
             Command::Reorder { .. } => "Change sewing order".into(),
             Command::SetPalette { .. } => "Change threads".into(),
             Command::SetSettings { .. } => "Change design settings".into(),
             Command::SetMeta { .. } => "Change design info".into(),
             Command::Batch { label, commands } => {
-                if label.is_empty() { format!("{} changes", commands.len()) } else { label.clone() }
+                if label.is_empty() {
+                    format!("{} changes", commands.len())
+                } else {
+                    label.clone()
+                }
             }
         }
     }

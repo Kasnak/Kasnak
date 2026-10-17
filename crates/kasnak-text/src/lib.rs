@@ -23,6 +23,13 @@ pub fn expand_text(object: &Object) -> Result<Vec<Object>> {
 }
 
 /// Font family names available on this system, sorted and de-duplicated.
+/// Always empty on `wasm32` (no system font access in browsers).
 pub fn system_font_families() -> Vec<String> {
     Vec::new()
+}
+
+/// Names of the built-in Kasnak fonts (`FontRef::Builtin { name }`), default first
+/// (`kasnak_core::DEFAULT_BUILTIN_FONT`).
+pub fn builtin_font_names() -> Vec<String> {
+    vec![kasnak_core::DEFAULT_BUILTIN_FONT.to_string()]
 }
