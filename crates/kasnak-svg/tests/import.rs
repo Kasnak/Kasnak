@@ -115,14 +115,13 @@ fn strokes_by_width() {
 
     let lp = by_name(&objects, "loop");
     assert!(close(satin_width(lp), 3.0, 1e-9));
-    // A closed satin stroke is a satin ring: a column between the stroke's outer and inner edge.
-    match &lp.shape {
-        Shape::Column { rail_a, rail_b, .. } => {
-            assert!(rail_a.is_closed() && rail_b.is_closed());
-            assert!(close(rail_a.bounds().width(), 33.0, 0.05), "outer edge: r = 15 + 1.5");
-            assert!(close(rail_b.bounds().width(), 27.0, 0.05), "inner edge: r = 15 - 1.5");
-        }
-        other => panic!("expected a column: {other:?}"),
+    // A closed satin stroke is a border loop along the (closed, still curved) centre line.
+    assert!(path(lp).is_closed());
+    assert!(close(path(lp).bounds().width(), 30.0, 1e-3), "centre line: r = 15");
+    assert!(path(lp).subpaths[0].nodes.iter().any(|n| n.h_out.is_some()), "Bézier curves kept");
+    match &lp.stitch {
+        StitchKind::Satin(s) => assert!(s.centre_line),
+        other => panic!("{other:?}"),
     }
 
     let wide = objects.iter().find(|o| o.name.starts_with("wide")).unwrap();

@@ -1,6 +1,6 @@
 //! `manifest.json`: identifies a `.kas` container and its format version.
 
-use crate::{FORMAT_ID, KAS_VERSION};
+use crate::{FORMAT_ID, KAS_VERSION, KasMetadata};
 use kasnak_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,6 +28,10 @@ pub struct Manifest {
     /// When the file was written (RFC 3339, UTC), if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
+    /// Design summary for file browsers and library views (optional; see [`KasMetadata`]).
+    /// A malformed section is ignored member by member instead of failing the load.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::metadata::lenient")]
+    pub metadata: Option<KasMetadata>,
     /// Members this version does not know; kept so they survive load → save.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -42,6 +46,7 @@ impl Manifest {
             min_reader_version: Some(KAS_VERSION),
             app: format!("kasnak {}", env!("CARGO_PKG_VERSION")),
             created,
+            metadata: None,
             extra: Map::new(),
         }
     }

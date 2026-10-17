@@ -28,11 +28,10 @@
 //!    - *Strokes* (open or closed paths): width < 0.6 mm → run, 0.6–1 mm → bean
 //!      (`repeats: 3`), 1–7 mm → satin centre line with `SatinParams::width` = stroke width,
 //!      wider → satin clamped to 7 mm with a note in the name. Closed strokes (and open ones
-//!      whose ends meet) stay closed paths for runs. A closed satin *path* would mean "fill
-//!      the area", so a closed satin stroke becomes a `Shape::Column` whose closed rails are
-//!      the stroke's outer and inner edges (a satin ring); if the stroke is so wide that the
-//!      ring's hole closes up, its outer edge is filled instead. A stroke with several
-//!      closed subpaths yields one object per ring ("part k of n").
+//!      whose ends meet) stay closed paths for runs and for satin, where
+//!      `SatinParams::centre_line` is set so they are sewn as border loops of the stroke
+//!      width (Bézier curves kept). If a closed stroke is so wide that no hole would remain,
+//!      that ring becomes a fill of the stroke's outer edge instead ("part k of n").
 //! 6. **Threads:** one per distinct color in order of first use; gradients use the average
 //!    color of their stops, patterns their first solid color; opacity is ignored.
 //!

@@ -398,3 +398,43 @@ fn visual_samples() {
     let small = RenderOptions { width_px: 128, height_px: 128, padding_px: 4, ..opts };
     maybe_write("visual_thumb.png", &render_png(&p, &small).unwrap());
 }
+
+/// `n` stitches at pseudo-random positions inside a `size` mm square (deterministic).
+fn tiny_cloud(n: usize, size: f64) -> StitchPattern {
+    let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let commands = (0..n).map(|_| cmd(next() * size, next() * size, CmdKind::Stitch)).collect();
+    StitchPattern { commands, threads: vec![Thread::new(Rgb::new(200, 30, 60), "r")], name: String::new() }
+}
+
+#[test]
+fn tiny_extents_are_not_magnified_without_bound() {
+    // Regression: 2,000 stitches inside 0.2 mm used to take > 30 s (thread hundreds of px wide).
+    for (n, limit_s) in [(2_000, 2.0), (20_000, 8.0)] {
+        let p = tiny_cloud(n, 0.2);
+        for realistic in [true, false] {
+            let opts = RenderOptions { realistic, ..Default::default() };
+            let start = std::time::Instant::now();
+            let img = render_rgba(&p, &opts).unwrap();
+            let png = encode_png(&img).unwrap();
+            let elapsed = start.elapsed().as_secs_f64();
+            eprintln!("{n} stitches in 0.2 mm, realistic={realistic}: {elapsed:.3} s");
+            assert!(elapsed < limit_s, "{n} stitches took {elapsed:.1} s");
+            assert_eq!(png_info(&png).0, 800, "output size unchanged");
+            assert!(img.px_per_mm <= kasnak_render::MAX_PX_PER_MM);
+            // Drawn small in the middle; the corners stay background.
+            assert_eq!(img.pixel(5, 5), Some([255, 255, 255, 255]));
+            let (cx, cy) = img.to_px(kasnak_core::Point::new(0.1, 0.1));
+            assert_ne!(img.pixel(cx as u32, cy as u32), Some([255, 255, 255, 255]));
+        }
+    }
+    // A single stitch / a single point also stays at the capped scale.
+    let one = StitchPattern { commands: vec![cmd(1.0, 1.0, CmdKind::Stitch)], ..tiny_cloud(0, 0.0) };
+    let img = render_rgba(&one, &RenderOptions::default()).unwrap();
+    assert_eq!(img.px_per_mm, kasnak_render::MAX_PX_PER_MM);
+}

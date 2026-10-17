@@ -14,7 +14,27 @@
         "version": { "type": "integer", "minimum": 1, "description": "Format version of design.json." },
         "min_reader_version": { "type": "integer", "minimum": 1, "description": "Oldest reader version that can open this file safely. Missing = version." },
         "app": { "type": "string", "description": "Writer, e.g. \"kasnak 0.1.0\"." },
-        "created": { "type": "string", "description": "RFC 3339 UTC time the file was written." }
+        "created": { "type": "string", "description": "RFC 3339 UTC time the file was written." },
+        "metadata": { "$ref": "#/$defs/KasMetadata" }
+      }
+    },
+    "KasMetadata": {
+      "description": "manifest.json \"metadata\": design summary for file browsers and library views, readable without design.json. Every member is optional (older files have none); readers ignore members with a wrong type. design.json is the source of truth.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "DesignMeta.name." },
+        "author": { "type": "string", "description": "DesignMeta.author." },
+        "machine": { "type": "string", "description": "Machine profile id." },
+        "hoop": { "type": "string", "description": "Hoop id." },
+        "fabric": { "type": "string", "description": "Fabric profile id." },
+        "width_mm": { "type": "number", "description": "Width of the stitched area (needle penetrations, jumps excluded)." },
+        "height_mm": { "type": "number", "description": "Height of the stitched area." },
+        "stitch_count": { "type": "integer", "minimum": 0 },
+        "color_count": { "type": "integer", "minimum": 0, "description": "Color blocks (thread changes + 1)." },
+        "trim_count": { "type": "integer", "minimum": 0 },
+        "threads": { "type": "array", "items": { "$ref": "#/$defs/Thread" }, "description": "Threads in sewing order, one per color block." },
+        "app_version": { "type": "string", "description": "Version of the Kasnak that wrote the file, e.g. \"0.1.0\"." },
+        "defaults_version": { "type": "integer", "minimum": 1, "description": "Generation of stitch defaults the design was made with. Missing = 1." }
       }
     },
     "Design": {
@@ -214,7 +234,8 @@
             "baseline": { "$ref": "#/$defs/Baseline", "default": { "type": "straight" } },
             "align": { "enum": ["left", "center", "right"], "default": "center" },
             "glyph_stitch": { "enum": ["auto", "satin", "fill", "run"], "default": "auto" },
-            "weight": { "type": "number", "default": 1.0, "description": "1.0 = normal, > 1 bolder." }
+            "weight": { "type": "number", "default": 1.0, "description": "1.0 = normal, > 1 bolder." },
+            "angle_deg": { "type": ["number", "null"], "default": null, "description": "Glyph stitch angle in each glyph's frame; null = automatic." }
           }
         },
         {
@@ -249,7 +270,9 @@
             "pull_comp_percent": { "type": "number", "default": 0.0 },
             "short_stitches": { "type": "boolean", "default": true },
             "split_width": { "type": "number", "default": 7.0 },
-            "width": { "type": "number", "default": 3.0, "description": "Column width for open paths (satin centre line)." }
+            "width": { "type": "number", "default": 3.0, "description": "Column width when the path is a centre line: open paths, and closed paths with centre_line." },
+            "centre_line": { "type": "boolean", "default": false, "description": "Sew a closed path as a border loop of `width` along it instead of filling the shape with automatic columns." },
+            "angle_deg": { "type": ["number", "null"], "default": null, "description": "null = automatic (stitches turn with the column); a number = fixed stitch angle in degrees (0 = horizontal, positive = clockwise on screen)." }
           }
         },
         {

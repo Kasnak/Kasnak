@@ -28,7 +28,15 @@ centre (see `kasnak-core`).
   "version": 1,
   "min_reader_version": 1,
   "app": "kasnak 0.1.0",
-  "created": "2026-10-17T12:00:00Z"
+  "created": "2026-10-17T12:00:00Z",
+  "metadata": {
+    "title": "Rose", "author": "Ayşe", "machine": "generic-vp3", "hoop": "100x100",
+    "fabric": "woven-cotton", "width_mm": 82.4, "height_mm": 61.0,
+    "stitch_count": 12408, "color_count": 3, "trim_count": 5,
+    "threads": [ { "color": "#c8102e", "name": "Poppy", "brand": "Isacord 40", "code": "1902" } ],
+    "app_version": "0.1.0",
+    "defaults_version": 1
+  }
 }
 ```
 
@@ -39,11 +47,44 @@ centre (see `kasnak-core`).
 | `min_reader_version` | integer, optional | Oldest reader that can open the file safely. Missing = `version`. |
 | `app` | string | Writer and its version. Informational. |
 | `created` | string, optional | RFC 3339 UTC time the file was written. Omitted when no clock is available (WebAssembly falls back to `meta.modified`). |
+| `metadata` | object, optional | Design summary, see below. |
 
 The manifest is the first zip entry and stored uncompressed, so file-type sniffers find
 `"format": "kasnak-design"` within the first few hundred bytes (`PK\x03\x04` … `manifest.json` …).
 
 Unknown manifest members are preserved on load → save (see *Forward compatibility*).
+
+### `metadata` (design summary)
+
+A summary that file browsers and a library view can show without parsing `design.json` or
+regenerating stitches (`read_metadata()` decompresses only `manifest.json`). **Every member
+is optional** — files written before it existed have no `metadata`, and readers must treat
+missing members as unknown. `design.json` stays the source of truth; a member with a wrong
+type is ignored (it never prevents opening the design).
+
+| Member | Type | Source |
+|---|---|---|
+| `title`, `author` | string | `DesignMeta.name` / `.author` (omitted when empty) |
+| `machine`, `hoop`, `fabric` | string | `DesignSettings` ids |
+| `width_mm`, `height_mm` | number | stitched area (needle penetrations; jumps excluded) |
+| `stitch_count`, `trim_count` | integer | planned stitch pattern |
+| `color_count` | integer | color blocks = thread changes + 1 |
+| `threads` | array of Thread | threads in sewing order, one per block (color, name, brand, code) |
+| `app_version` | string | version of the Kasnak that wrote the file |
+| `defaults_version` | integer ≥ 1 | generation of stitch defaults the design was made with |
+
+Title, author, machine, hoop, fabric and `app_version` are always written from the design
+and the writing build. The size, counts and thread list come from the planned stitch
+pattern, which only the engine has: it passes `KasMetadata::from_pattern(&pattern)` to
+`save_kas_with_metadata`; the plain `save_kas` / `save_kas_with_extras` omit them.
+
+`defaults_version` (current generation: `DEFAULTS_VERSION` = 1) records which generation of
+default stitch parameters the design was made with, so that tuning the defaults later can be
+applied to new designs only. It is kept through load → save (`KasExtras` carries the loaded
+value; an explicit value passed to `save_kas_with_metadata` wins); a file without it counts
+as generation 1; a new design gets the current generation. Unknown members of a loaded
+summary are exposed (`KasMetadata::extra`) but not written back, because a summary from a
+newer version would be stale after editing.
 
 ## `design.json`
 
@@ -170,7 +211,8 @@ Sizes are checked on the bytes actually decompressed (declared sizes in zip head
 so zip bombs stop at the limit. CRCs are verified. Encrypted entries are rejected. Entry names
 with `..`, absolute paths or backslashes are not kept. JSON nesting is bounded by
 `serde_json`'s recursion limit. `load_kas` decompresses only the manifest, the design and the
-preview; `read_manifest` / `read_preview` / `kas_thumbnail` decompress only what they return.
+preview; `read_manifest` / `read_metadata` / `read_preview` / `kas_thumbnail` decompress only
+what they return.
 
 ## Rust API (`kasnak-file`)
 
@@ -180,12 +222,17 @@ pub fn load_kas(bytes: &[u8]) -> Result<Design>;                                
 pub fn load_kas_file(bytes: &[u8]) -> Result<KasFile>;
 pub fn load_kas_file_with_limits(bytes: &[u8], limits: &Limits) -> Result<KasFile>;
 pub fn save_kas_with_extras(design: &Design, preview_png: Option<&[u8]>, extras: &KasExtras) -> Result<Vec<u8>>;
+pub fn save_kas_with_metadata(design: &Design, preview_png: Option<&[u8]>, extras: &KasExtras,
+                              metadata: &KasMetadata) -> Result<Vec<u8>>;
 pub fn read_manifest(bytes: &[u8]) -> Result<Manifest>;
+pub fn read_metadata(bytes: &[u8]) -> Result<KasMetadata>;            // manifest.json only
 pub fn read_preview(bytes: &[u8]) -> Option<Vec<u8>>;
 pub fn kas_thumbnail(bytes: &[u8]) -> Option<Vec<u8>>;
 ```
 
-Constants: `FORMAT_ID`, `KAS_VERSION`, `MANIFEST_ENTRY`, `DESIGN_ENTRY`, `PREVIEW_ENTRY`,
+Helpers: `KasMetadata::from_pattern(&StitchPattern)`, `KasFile::metadata()`,
+`KasFile::defaults_version()`, `KasExtras::defaults_version()`.
+Constants: `FORMAT_ID`, `KAS_VERSION`, `DEFAULTS_VERSION`, `MANIFEST_ENTRY`, `DESIGN_ENTRY`, `PREVIEW_ENTRY`,
 `ASSETS_DIR`, `CACHE_DIR`. The crate builds for `wasm32-unknown-unknown` (pure-Rust deflate,
 no wall clock on the web).
 

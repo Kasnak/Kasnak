@@ -34,9 +34,14 @@ impl Canvas {
         if a <= 0.0 {
             return;
         }
-        let a = a.min(1.0);
-        let inv = 1.0 - a;
         let d = &mut self.data[i..i + 4];
+        if a >= 1.0 {
+            // Opaque: replace.
+            let c = |v: f32| (v * 255.0 + 0.5) as u8;
+            d.copy_from_slice(&[c(rgb[0]), c(rgb[1]), c(rgb[2]), 255]);
+            return;
+        }
+        let inv = 1.0 - a;
         d[0] = (rgb[0] * a * 255.0 + d[0] as f32 * inv + 0.5) as u8;
         d[1] = (rgb[1] * a * 255.0 + d[1] as f32 * inv + 0.5) as u8;
         d[2] = (rgb[2] * a * 255.0 + d[2] as f32 * inv + 0.5) as u8;
@@ -73,6 +78,9 @@ impl Canvas {
             return;
         }
         let outer2 = outer * outer;
+        // Pixels closer than this are fully covered (no square root needed).
+        let inner = (outer - soft).max(0.0);
+        let inner2 = inner * inner;
         let inv_r = 1.0 / r;
         let inv_soft = 1.0 / soft;
         let row_bytes = self.w * 4;
@@ -104,7 +112,7 @@ impl Canvas {
                 if d2 >= outer2 {
                     continue;
                 }
-                let cov = ((outer - d2.sqrt()) * inv_soft).min(1.0);
+                let cov = if d2 <= inner2 { 1.0 } else { ((outer - d2.sqrt()) * inv_soft).min(1.0) };
                 let (rgb, alpha) = shader((across * inv_r).clamp(-1.0, 1.0), along);
                 self.blend(row + x * 4, rgb, cov * alpha);
             }

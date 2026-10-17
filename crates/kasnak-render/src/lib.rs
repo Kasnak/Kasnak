@@ -7,7 +7,9 @@
 //! ## Design
 //! - **Fit:** the image is exactly `width_px × height_px`. The drawn geometry (stitches, plus
 //!   jumps when shown) is scaled uniformly to fit inside the area left by `padding_px` and
-//!   centred. [`RgbaImage::px_per_mm`] / [`RgbaImage::origin_px`] report the mapping.
+//!   centred, but never magnified beyond [`MAX_PX_PER_MM`] (tiny designs stay small in the
+//!   middle of the image). [`RgbaImage::px_per_mm`] / [`RgbaImage::origin_px`] report the
+//!   mapping.
 //! - **Stitches:** every stitch is an anti-aliased capsule (line with round caps) of thread
 //!   width ([`FLAT_THREAD_WIDTH_MM`] / [`REALISTIC_THREAD_WIDTH_MM`], at least 1 px), drawn in
 //!   command order so later stitches cover earlier ones. Colors follow
@@ -76,6 +78,10 @@ pub const FLAT_THREAD_WIDTH_MM: f64 = 0.35;
 pub const REALISTIC_THREAD_WIDTH_MM: f64 = 0.4;
 /// Maximum image side (pixels).
 pub const MAX_SIDE_PX: u32 = 16_384;
+/// Maximum magnification (pixels per mm). Designs that would be magnified more (tiny
+/// extents) are drawn at this scale, centred, with the output size unchanged; a thread is then
+/// at most 20 px wide, which bounds the cost of every stitch.
+pub const MAX_PX_PER_MM: f64 = 50.0;
 /// Maximum number of pixels of one image.
 pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
@@ -218,7 +224,9 @@ fn fit(bounds: Rect, thread_mm: f64, w: u32, h: u32, padding: u32) -> (f64, (f64
     let bw = bounds.width() + thread_mm;
     let bh = bounds.height() + thread_mm;
     let scale = (avail_w / bw).min(avail_h / bh);
-    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    // Never magnify beyond MAX_PX_PER_MM: tiny designs would otherwise get threads hundreds of
+    // pixels wide and every stitch would cost a large part of the image.
+    let scale = if scale.is_finite() && scale > 0.0 { scale.min(MAX_PX_PER_MM) } else { 1.0 };
     let c = bounds.center();
     (scale, (w / 2.0 - c.x * scale, h / 2.0 - c.y * scale))
 }
@@ -521,7 +529,7 @@ mod tests {
         assert!((s - 5.0).abs() < 1e-9);
         // Degenerate: a single point.
         let (s, _) = fit(Rect::from_xywh(3.0, 3.0, 0.0, 0.0), 0.4, 100, 100, 10);
-        assert!(s.is_finite() && s > 0.0);
+        assert_eq!(s, MAX_PX_PER_MM, "tiny extents are not magnified without bound");
         let (s, o) = fit(Rect::EMPTY, 0.4, 100, 50, 10);
         assert_eq!((s, o), (1.0, (50.0, 25.0)));
     }

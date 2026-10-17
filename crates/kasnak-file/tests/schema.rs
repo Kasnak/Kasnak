@@ -241,6 +241,12 @@ fn rich_design() -> Design {
     for (i, s) in stitches.into_iter().enumerate() {
         d.objects.push(Object::new(Shape::Points { points: vec![] }, s, i));
     }
+    // Optional values set (numbers instead of null).
+    d.objects.push(Object::new(
+        Shape::Text(TextSpec { angle_deg: Some(10.0), ..Default::default() }),
+        StitchKind::Satin(SatinParams { centre_line: true, angle_deg: Some(30.0), ..Default::default() }),
+        0,
+    ));
     d
 }
 
@@ -304,5 +310,24 @@ fn manifest_matches_the_schema() {
     let m = kasnak_file::Manifest::current(Some("2026-10-17T00:00:00Z".into()));
     let mut errors = Vec::new();
     v.validate(v.resolve("#/$defs/Manifest"), &serde_json::to_value(&m).unwrap(), "manifest", &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+
+    // A manifest written with a full metadata section (every member set).
+    let mut d = rich_design();
+    d.meta.author = "A".into();
+    d.settings.hoop = Some("h".into());
+    let pattern = kasnak_core::StitchPattern {
+        commands: vec![StitchCmd::new(0.0, 0.0, CmdKind::Stitch), StitchCmd::new(1.0, 2.0, CmdKind::Stitch)],
+        threads: vec![Thread { brand: Some("B".into()), code: Some("1".into()), ..Thread::default() }],
+        name: String::new(),
+    };
+    let meta = kasnak_file::KasMetadata::from_pattern(&pattern);
+    let bytes =
+        kasnak_file::save_kas_with_metadata(&d, None, &kasnak_file::KasExtras::default(), &meta).unwrap();
+    let manifest = serde_json::to_value(kasnak_file::read_manifest(&bytes).unwrap()).unwrap();
+    let section = manifest["metadata"].as_object().unwrap();
+    assert_eq!(section.len(), 13, "every metadata member is written: {section:?}");
+    let mut errors = Vec::new();
+    v.validate(v.resolve("#/$defs/Manifest"), &manifest, "manifest", &mut errors);
     assert!(errors.is_empty(), "{errors:?}");
 }

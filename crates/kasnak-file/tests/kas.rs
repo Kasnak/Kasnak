@@ -442,3 +442,99 @@ fn non_finite_numbers_are_refused_on_save() {
     d.settings.travel_threshold = f64::INFINITY;
     assert!(save_kas(&d, None).is_err());
 }
+
+#[test]
+fn metadata_is_written_and_read_without_the_design() {
+    use kasnak_core::{Rgb, StitchPattern};
+    use kasnak_file::{DEFAULTS_VERSION, KasExtras, KasMetadata, read_metadata, save_kas_with_metadata};
+    let d = sample_design();
+    let mut red = Thread::new(Rgb::new(200, 0, 0), "Red");
+    red.brand = Some("Isacord 40".into());
+    red.code = Some("1902".into());
+    let pattern = StitchPattern {
+        commands: vec![
+            StitchCmd::new(0.0, 0.0, CmdKind::Stitch),
+            StitchCmd::new(40.0, 25.0, CmdKind::Stitch),
+            StitchCmd::new(40.0, 25.0, CmdKind::Trim),
+            StitchCmd::new(40.0, 25.0, CmdKind::ColorChange),
+            StitchCmd::new(5.0, 5.0, CmdKind::Stitch),
+        ],
+        threads: vec![red.clone(), Thread::new(Rgb::new(0, 0, 200), "Blue")],
+        name: String::new(),
+    };
+    let bytes = save_kas_with_metadata(&d, None, &KasExtras::default(), &KasMetadata::from_pattern(&pattern))
+        .unwrap();
+    let m = read_metadata(&bytes).unwrap();
+    assert_eq!(m.title.as_deref(), Some(d.meta.name.as_str()));
+    assert_eq!(m.author.as_deref(), Some("io team"));
+    assert_eq!(m.machine.as_deref(), Some(d.settings.machine.as_str()));
+    assert_eq!(m.hoop, None);
+    assert_eq!(m.fabric.as_deref(), Some(d.settings.fabric.as_str()));
+    assert_eq!((m.width_mm, m.height_mm), (Some(40.0), Some(25.0)));
+    assert_eq!((m.stitch_count, m.color_count, m.trim_count), (Some(3), Some(2), Some(1)));
+    let threads = m.threads.clone().unwrap();
+    assert_eq!(threads[0], red, "brand and code kept");
+    assert_eq!(m.app_version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(m.defaults_version, Some(DEFAULTS_VERSION));
+    assert_eq!(load_kas_file(&bytes).unwrap().metadata(), m);
+    assert_eq!(load_kas(&bytes).unwrap(), d);
+
+    // The frozen save writes the design-derived members only.
+    let plain = read_metadata(&save_kas(&d, None).unwrap()).unwrap();
+    assert_eq!(plain.title, m.title);
+    assert_eq!(plain.stitch_count, None);
+    assert_eq!(plain.defaults_version, Some(DEFAULTS_VERSION));
+
+    // read_metadata never touches design.json (here: not even valid JSON).
+    let man = String::from_utf8(read_manifest_bytes(&bytes)).unwrap();
+    let broken = make_zip(&[("manifest.json", man.as_bytes()), ("design.json", b"{ not json")]);
+    assert_eq!(read_metadata(&broken).unwrap(), m);
+    assert!(load_kas(&broken).is_err());
+    assert!(read_metadata(b"garbage").is_err());
+}
+
+/// The raw manifest.json of a .kas file.
+fn read_manifest_bytes(kas: &[u8]) -> Vec<u8> {
+    let mut z = zip::ZipArchive::new(Cursor::new(kas)).unwrap();
+    let mut f = z.by_name("manifest.json").unwrap();
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut f, &mut out).unwrap();
+    out
+}
+
+#[test]
+fn metadata_is_optional_and_lenient() {
+    use kasnak_file::{KasMetadata, read_metadata, save_kas_with_metadata};
+    let d = sample_design();
+    let design = serde_json::to_vec(&d).unwrap();
+    // Older file: no metadata.
+    let old = make_zip(&[("manifest.json", &manifest(1, None)), ("design.json", &design)]);
+    assert_eq!(read_metadata(&old).unwrap(), KasMetadata::default());
+    let f = load_kas_file(&old).unwrap();
+    assert_eq!(f.defaults_version(), 1, "files without the field are generation 1");
+    let resaved = save_kas_with_extras(&f.design, None, &f.extras).unwrap();
+    assert_eq!(read_metadata(&resaved).unwrap().defaults_version, Some(1));
+
+    // A file made with another defaults generation keeps it through load → save.
+    let mut m: Value = serde_json::from_slice(&manifest(1, None)).unwrap();
+    m["metadata"] = json!({ "defaults_version": 3, "stitch_count": "lots", "future_member": [1] });
+    let gen3 = make_zip(&[("manifest.json", &serde_json::to_vec(&m).unwrap()), ("design.json", &design)]);
+    let f = load_kas_file(&gen3).unwrap();
+    assert_eq!(f.defaults_version(), 3);
+    let meta = f.metadata();
+    assert_eq!(meta.stitch_count, None, "malformed member ignored");
+    assert!(meta.extra.contains_key("future_member"));
+    let resaved = read_metadata(&save_kas_with_extras(&f.design, None, &f.extras).unwrap()).unwrap();
+    assert_eq!(resaved.defaults_version, Some(3));
+    assert!(resaved.extra.is_empty(), "stale unknown summary members are not written back");
+    // An explicit value wins.
+    let explicit = KasMetadata { defaults_version: Some(2), ..Default::default() };
+    let b = save_kas_with_metadata(&f.design, None, &f.extras, &explicit).unwrap();
+    assert_eq!(read_metadata(&b).unwrap().defaults_version, Some(2));
+
+    // A metadata section of the wrong type does not prevent opening the design.
+    m["metadata"] = json!("garbage");
+    let odd = make_zip(&[("manifest.json", &serde_json::to_vec(&m).unwrap()), ("design.json", &design)]);
+    assert_eq!(load_kas(&odd).unwrap(), d);
+    assert_eq!(read_metadata(&odd).unwrap(), KasMetadata::default());
+}

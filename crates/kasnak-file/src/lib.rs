@@ -7,7 +7,7 @@
 //! A `.kas` file is a zip archive:
 //!
 //! ```text
-//! manifest.json   {"format":"kasnak-design","version":1,"min_reader_version":1,"app":"kasnak 0.1.0","created":"…"}
+//! manifest.json   {"format":"kasnak-design","version":1,"min_reader_version":1,"app":…,"created":…,"metadata":{…}}
 //! design.json     serde JSON of kasnak_core::Design (deflated)
 //! preview.png     optional thumbnail (stored)
 //! assets/…        reserved (images, embedded fonts); kept verbatim on load → save
@@ -20,6 +20,12 @@
 //! error unless their `min_reader_version` says this version can still read them.
 //! The legacy development format (a bare `Design` JSON document, "version 0") is accepted by
 //! [`load_kas`].
+//!
+//! ## Metadata
+//! `manifest.json` may carry a design summary ([`KasMetadata`]: title, author, machine, hoop,
+//! fabric, size, counts, threads, app version, `defaults_version`) so file browsers can show
+//! it via [`read_metadata`] without touching `design.json`. The engine supplies the stitch
+//! statistics with [`save_kas_with_metadata`]; all members are optional when reading.
 //!
 //! ## Forward compatibility
 //! [`load_kas_file`] returns the design together with [`KasExtras`]: unknown `design.json`
@@ -41,12 +47,14 @@
 mod container;
 mod extras;
 mod manifest;
+mod metadata;
 mod migrate;
 mod timestamp;
 
 pub use container::Limits;
 pub use extras::KasExtras;
 pub use manifest::Manifest;
+pub use metadata::{DEFAULTS_VERSION, KasMetadata};
 
 use container::{RawKas, Want};
 use kasnak_core::{Design, Error, Result};
@@ -85,6 +93,19 @@ pub struct KasFile {
     pub legacy_json: bool,
 }
 
+impl KasFile {
+    /// The design summary stored in the manifest (all members `None` for older files).
+    pub fn metadata(&self) -> KasMetadata {
+        self.manifest.metadata.clone().unwrap_or_default()
+    }
+
+    /// Generation of stitch defaults the design was made with. Files written before
+    /// `defaults_version` existed count as generation 1.
+    pub fn defaults_version(&self) -> u32 {
+        self.extras.defaults_version.unwrap_or(1)
+    }
+}
+
 /// Serialise a design to `.kas` bytes. `preview_png` is stored as `preview.png` when given.
 ///
 /// A preview that is not a PNG (or larger than [`Limits::max_preview_bytes`]) is silently left
@@ -96,10 +117,31 @@ pub fn save_kas(design: &Design, preview_png: Option<&[u8]>) -> Result<Vec<u8>> 
 }
 
 /// Like [`save_kas`], and also writes back the unknown data of a previously loaded file.
+///
+/// The manifest metadata gets the members that come from the design (title, author,
+/// machine, hoop, fabric), the app version and the defaults generation, but no stitch
+/// statistics; use [`save_kas_with_metadata`] to add those.
 pub fn save_kas_with_extras(
     design: &Design,
     preview_png: Option<&[u8]>,
     extras: &KasExtras,
+) -> Result<Vec<u8>> {
+    save_kas_with_metadata(design, preview_png, extras, &KasMetadata::default())
+}
+
+/// Like [`save_kas_with_extras`], with a design summary for `manifest.json`.
+///
+/// The caller supplies what only the planned stitch pattern knows — typically
+/// [`KasMetadata::from_pattern`]: `width_mm`, `height_mm`, `stitch_count`, `color_count`,
+/// `trim_count`, `threads` — and optionally `defaults_version`. Title, author, machine,
+/// hoop, fabric and app version are always taken from `design` and this build. If
+/// `defaults_version` is `None`, the value of the loaded file (`extras`) is kept, or
+/// [`DEFAULTS_VERSION`] for a new design.
+pub fn save_kas_with_metadata(
+    design: &Design,
+    preview_png: Option<&[u8]>,
+    extras: &KasExtras,
+    metadata: &KasMetadata,
 ) -> Result<Vec<u8>> {
     let design_json = if extras.has_unknown_fields() {
         let mut value = serde_json::to_value(design)?;
@@ -120,6 +162,8 @@ pub fn save_kas_with_extras(
     let now = timestamp::now_utc();
     let created = now.map(|t| t.rfc3339()).or_else(|| design.meta.modified.clone());
     let mut manifest = Manifest::current(created);
+    let defaults = extras.defaults_version.unwrap_or(DEFAULTS_VERSION);
+    manifest.metadata = Some(metadata.clone().complete(design, defaults));
     for (k, v) in extras.manifest_extra() {
         manifest.extra.entry(k.clone()).or_insert_with(|| v.clone());
     }
@@ -161,6 +205,12 @@ pub fn read_manifest(bytes: &[u8]) -> Result<Manifest> {
     let raw = container::read_zip(bytes, &Limits::default(), Want::Manifest)?;
     let manifest = raw.manifest.ok_or_else(|| Error::Parse("the .kas file has no manifest.json".into()))?;
     Manifest::parse(&manifest)
+}
+
+/// Read only the design summary from `manifest.json` (cheap: nothing else is decompressed).
+/// Files without a `metadata` section return an all-`None` summary.
+pub fn read_metadata(bytes: &[u8]) -> Result<KasMetadata> {
+    Ok(read_manifest(bytes)?.metadata.unwrap_or_default())
 }
 
 /// The stored `preview.png` bytes, if the file is a `.kas` container that has one.
@@ -214,7 +264,7 @@ fn load(bytes: &[u8], limits: &Limits, want_extras: bool) -> Result<KasFile> {
         let (design, unknown) = design_from_value(&value, want_extras)?;
         let manifest =
             Manifest { version: 0, min_reader_version: None, app: String::new(), ..Manifest::current(None) };
-        let extras = KasExtras { unknown_design: unknown, ..KasExtras::default() };
+        let extras = KasExtras { unknown_design: unknown, defaults_version: Some(1), ..KasExtras::default() };
         Ok(KasFile { design, manifest, preview_png: None, extras, legacy_json: true })
     } else {
         Err(not_kas())
@@ -240,8 +290,13 @@ fn load_container(raw: RawKas, want_extras: bool) -> Result<KasFile> {
         design_from_value(&value, want_extras)?
     };
 
-    let extras =
-        KasExtras { unknown_design: unknown, manifest_extra: manifest.extra.clone(), entries: others };
+    let extras = KasExtras {
+        unknown_design: unknown,
+        manifest_extra: manifest.extra.clone(),
+        // Files written before the field existed were made with generation 1.
+        defaults_version: Some(manifest.metadata.as_ref().and_then(|m| m.defaults_version).unwrap_or(1)),
+        entries: others,
+    };
     Ok(KasFile { design, manifest, preview_png: preview, extras, legacy_json: false })
 }
 

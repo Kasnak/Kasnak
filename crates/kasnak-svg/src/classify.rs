@@ -140,12 +140,10 @@ fn classify_fill(ring: Option<&Ring>, area: f64, perimeter: f64, axis: (f64, f64
 ///
 /// - Narrow strokes are runs (bean stitch from [`BEAN_MIN_STROKE_MM`]); closed paths stay
 ///   closed.
-/// - Wider strokes are satin. Open subpaths become one centre-line satin
-///   (`SatinParams::width`). A closed subpath cannot be a centre line (a closed satin *path*
-///   means "fill the enclosed area"), so each closed stroke becomes a `Shape::Column` whose
-///   two closed rails are the stroke's outer and inner edges — a satin ring. If the ring's
-///   hole would close up (the stroke is wider than the shape), it becomes a fill of the
-///   stroke's outer edge instead.
+/// - Wider strokes are one satin whose path is the stroke's centre line
+///   (`SatinParams::width`); if any subpath is closed, `centre_line` is set so closed
+///   subpaths are sewn as border loops instead of filled areas. A closed subpath whose
+///   stroke is so wide that no hole remains becomes a fill of the stroke's outer edge.
 pub(crate) fn stroke_objects(path: &Path, width_mm: f64) -> Vec<Planned> {
     let path = close_touching_ends(path);
     let length: f64 = path.flatten(FLATTEN_TOL).iter().map(|p| p.length()).sum();
@@ -163,31 +161,34 @@ pub(crate) fn stroke_objects(path: &Path, width_mm: f64) -> Vec<Planned> {
     let width = round_tenth(width_mm.min(SATIN_MAX_STROKE_MM));
     let note = (width_mm > SATIN_MAX_STROKE_MM)
         .then(|| format!("stroke {width_mm:.1} mm narrowed to {SATIN_MAX_STROKE_MM:.0} mm"));
-    let satin = StitchKind::Satin(SatinParams { width, ..Default::default() });
 
-    // Keep the subpath order: runs of open subpaths share one centre-line object.
-    let mut out = Vec::new();
-    let mut open: Vec<SubPath> = Vec::new();
-    let flush = |open: &mut Vec<SubPath>, out: &mut Vec<Planned>| {
-        if !open.is_empty() {
-            let path = Path { subpaths: std::mem::take(open) };
-            out.push(Planned { shape: Shape::Path { path }, stitch: satin.clone(), note: None });
-        }
-    };
+    // One centre-line satin for all subpaths (`centre_line` makes closed ones border loops);
+    // rings too small for their stroke width become fills of their outer edge.
+    let mut centre: Vec<SubPath> = Vec::new();
+    let mut solid: Vec<Planned> = Vec::new();
     for sp in &path.subpaths {
-        if !sp.closed {
-            open.push(sp.clone());
-            continue;
+        if sp.closed {
+            let single = Path { subpaths: vec![sp.clone()] };
+            let Some(pts) = single.flatten(FLATTEN_TOL).pop().map(|p| p.points) else { continue };
+            if pts.len() >= 3
+                && let Some(fills) = solid_ring(&pts, width)
+            {
+                solid.extend(fills);
+                continue;
+            }
         }
-        flush(&mut open, &mut out);
-        let single = Path { subpaths: vec![sp.clone()] };
-        let Some(pts) = single.flatten(FLATTEN_TOL).pop().map(|p| p.points) else { continue };
-        if pts.len() < 3 {
-            continue;
-        }
-        out.extend(ring_satin(&pts, width, &satin));
+        centre.push(sp.clone());
     }
-    flush(&mut open, &mut out);
+    let mut out = Vec::new();
+    if !centre.is_empty() {
+        let centre_line = centre.iter().any(|s| s.closed);
+        out.push(Planned {
+            shape: Shape::Path { path: Path { subpaths: centre } },
+            stitch: StitchKind::Satin(SatinParams { width, centre_line, ..Default::default() }),
+            note: None,
+        });
+    }
+    out.extend(solid);
 
     let total = out.len();
     for (k, p) in out.iter_mut().enumerate() {
@@ -221,28 +222,18 @@ fn close_touching_ends(path: &Path) -> Path {
     }
 }
 
-/// A satin ring along the closed centre line `pts` (or a fill when the hole closes up).
-fn ring_satin(pts: &[Point], width: f64, satin: &StitchKind) -> Vec<Planned> {
+/// If a closed stroke of `width` along `pts` leaves no hole (the stroke is wider than the
+/// shape), the fill objects for its outer edge; otherwise `None` (sew it as a border loop).
+fn solid_ring(pts: &[Point], width: f64) -> Option<Vec<Planned>> {
     let half = width / 2.0;
+    if max_inscribed_radius(&Ring::new(pts.to_vec()), half / 4.0) > half * 1.05 {
+        return None;
+    }
     let a = offset_closed(pts, half);
     let b = offset_closed(pts, -half);
-    let (outer, inner) =
-        if Ring::new(a.clone()).area.abs() >= Ring::new(b.clone()).area.abs() { (a, b) } else { (b, a) };
-    let centre = Ring::new(pts.to_vec());
-    if max_inscribed_radius(&centre, half / 4.0) <= half * 1.05 {
-        return fill_objects(&Path::polyline(&outer, true), false);
-    }
-    vec![Planned {
-        shape: Shape::Column {
-            rail_a: Path::polyline(&outer, true),
-            rail_b: Path::polyline(&inner, true),
-            rungs: Vec::new(),
-        },
-        stitch: satin.clone(),
-        note: None,
-    }]
+    let outer = if Ring::new(a.clone()).area.abs() >= Ring::new(b.clone()).area.abs() { a } else { b };
+    Some(fill_objects(&Path::polyline(&outer, true), false))
 }
-
 /// Offset a closed polyline by `d` (positive = to the left of the direction of travel in a
 /// Y-down system) with mitred corners, limited to twice the offset.
 fn offset_closed(pts: &[Point], d: f64) -> Vec<Point> {
@@ -369,24 +360,21 @@ mod tests {
 
     #[test]
     fn closed_strokes() {
+        let centre_line = |p: &Planned| match &p.stitch {
+            StitchKind::Satin(s) => s.centre_line,
+            other => panic!("{other:?}"),
+        };
         let ring = Path::rect(0.0, 0.0, 10.0, 10.0);
         // Run: stays a closed path.
         let r = stroke_objects(&ring, 0.3);
         assert!(path(&r[0]).is_closed());
-        // Satin: a column with closed rails 1.5 mm outside and inside the centre line.
+        // Satin: the closed path itself, sewn as a border loop of the stroke width.
         let s = stroke_objects(&ring, 3.0);
         assert_eq!(s.len(), 1);
-        match &s[0].shape {
-            Shape::Column { rail_a, rail_b, rungs } => {
-                assert!(rail_a.is_closed() && rail_b.is_closed() && rungs.is_empty());
-                let (a, b) = (rail_a.bounds(), rail_b.bounds());
-                assert!((a.width() - 13.0).abs() < 1e-9, "{a:?}");
-                assert!((b.width() - 7.0).abs() < 1e-9, "{b:?}");
-            }
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(kind(&s[0]), "satin");
-        // An open path whose ends meet is a ring too.
+        assert!(path(&s[0]).is_closed());
+        assert_eq!(path(&s[0]), &ring, "curves and nodes are kept");
+        assert!(centre_line(&s[0]));
+        // An open path whose ends meet is a loop too.
         let pts = [
             Point::new(0.0, 0.0),
             Point::new(10.0, 0.0),
@@ -395,18 +383,22 @@ mod tests {
             Point::new(0.0, 0.0),
         ];
         let s = stroke_objects(&Path::polyline(&pts, false), 3.0);
-        assert!(matches!(s[0].shape, Shape::Column { .. }));
+        assert!(path(&s[0]).is_closed() && centre_line(&s[0]));
+        assert_eq!(path(&s[0]).subpaths[0].nodes.len(), 4);
+        // Open strokes do not need the flag.
+        let s = stroke_objects(&Path::polyline(&pts[..3], false), 3.0);
+        assert!(!centre_line(&s[0]));
         // Stroke wider than the ring's hole: filled outer edge.
         let s = stroke_objects(&Path::rect(0.0, 0.0, 4.0, 4.0), 5.0);
         assert_eq!(kind(&s[0]), "fill");
         assert!((path(&s[0]).bounds().width() - 9.0).abs() < 1e-9);
-        // Mixed open and closed subpaths: one object each, in order.
+        // Mixed open and closed subpaths: one satin object with both.
         let mut mixed = Path::polyline(&[Point::new(0.0, 20.0), Point::new(20.0, 20.0)], false);
         mixed.subpaths.push(ring.subpaths[0].clone());
         let s = stroke_objects(&mixed, 2.0);
-        assert_eq!(s.len(), 2);
-        assert!(matches!(s[0].shape, Shape::Path { .. }) && matches!(s[1].shape, Shape::Column { .. }));
-        assert_eq!(s[1].note.as_deref(), Some("part 2 of 2"));
+        assert_eq!(s.len(), 1);
+        assert_eq!(path(&s[0]).subpaths.len(), 2);
+        assert!(centre_line(&s[0]));
     }
 
     #[test]
