@@ -115,6 +115,16 @@ export function TestBench({ engine }: { engine: EngineApi }) {
     };
   }, [engine, refresh, note]);
 
+  // changes made outside this page (WebMCP tools, document restored after an engine crash)
+  useEffect(
+    () =>
+      engine.onDocumentChanged?.((e) => {
+        note(`Document changed (${e.source}${e.label ? `: ${e.label}` : ''})`, e.source === 'engine-restart');
+        void refresh();
+      }),
+    [engine, refresh, note],
+  );
+
   // autosave (debounced) after document changes
   const revision = snap?.state.revision;
   const canUndo = snap?.state.canUndo;

@@ -91,3 +91,63 @@ describe('autosave and recovery', () => {
     expect(await createWebHost().takeRecovery()).toBeNull();
   });
 });
+
+describe('per-document autosave (tabs)', () => {
+  it('keeps one autosave per document key and clears them separately', async () => {
+    const host = createWebHost();
+    await host.autosave('A', new Uint8Array([1]), 'doc-a');
+    await host.autosave('B', new Uint8Array([2]), 'doc-b');
+    await host.autosave('Legacy', new Uint8Array([3]));
+    expect((await host.currentAutosave('doc-a'))?.name).toBe('A');
+    expect((await host.currentAutosave('doc-b'))?.name).toBe('B');
+    expect((await host.currentAutosave())?.name).toBe('Legacy');
+    await host.clearRecovery('doc-a');
+    expect(await host.currentAutosave('doc-a')).toBeNull();
+    expect((await host.currentAutosave('doc-b'))?.name).toBe('B');
+  });
+
+  it('takeRecoveries returns every document of closed sessions, each once', async () => {
+    const closed = createWebHost();
+    await closed.autosave('Tab 1', new Uint8Array([1]), 'k1');
+    await new Promise((r) => setTimeout(r, 2));
+    await closed.autosave('Tab 2', new Uint8Array([2]), 'k2');
+    await closed.autosave('Old single', new Uint8Array([3]));
+
+    const me = createWebHost();
+    const recs = await me.takeRecoveries();
+    expect(recs.map((r) => r.name).sort()).toEqual(['Old single', 'Tab 1', 'Tab 2']);
+    expect(recs.find((r) => r.name === 'Tab 1')?.docKey).toBe('k1');
+    const legacy = recs.find((r) => r.name === 'Old single')!;
+    expect(legacy.docKey).toMatch(/^recovered-/);
+    // adopted by `me` (still open in a real browser): the clear calls dispose of them
+    for (const r of recs) await me.clearRecovery(r.docKey);
+    expect(await createWebHost().takeRecoveries()).toEqual([]);
+  });
+});
+
+describe('files from the OS (launchQueue)', () => {
+  it('delivers launched files to onOpenFiles, also when they arrive before the listener', async () => {
+    let consumer: ((p: { files: { getFile(): Promise<File> }[] }) => void) | null = null;
+    Object.defineProperty(window, 'launchQueue', {
+      value: { setConsumer: (c: typeof consumer) => (consumer = c) },
+      configurable: true,
+    });
+    try {
+      const host = createWebHost();
+      expect(typeof host.onOpenFiles).toBe('function');
+      const file = new File([new Uint8Array([9, 8])], 'rose.dst');
+      consumer!({ files: [{ getFile: async () => file }] });
+      await new Promise((r) => setTimeout(r, 10));
+      const got: string[] = [];
+      const off = host.onOpenFiles!((files) => got.push(...files.map((f) => `${f.name}:${f.bytes.length}`)));
+      expect(got).toEqual(['rose.dst:2']);
+      consumer!({ files: [{ getFile: async () => new File(['x'], 'b.kas') }] });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(got).toEqual(['rose.dst:2', 'b.kas:1']);
+      off();
+    } finally {
+      Reflect.deleteProperty(window, 'launchQueue');
+    }
+    expect(createWebHost().onOpenFiles).toBeUndefined();
+  });
+});

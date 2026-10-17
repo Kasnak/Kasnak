@@ -2,7 +2,6 @@ import { createRoot } from 'react-dom/client';
 import { createWasmEngine, DESKTOP_APP_URL, type WasmEngineApi } from '@kasnak/engine-wasm';
 import { App } from './App';
 import { registerServiceWorker } from './pwa';
-import { createRestartChannel } from './restart';
 
 declare global {
   interface Window {
@@ -41,9 +40,8 @@ async function boot(): Promise<void> {
   // Dev: when HMR re-runs this module, unmount and stop the old worker first.
   import.meta.hot?.dispose(() => {
     root.unmount();
-    engine?.dispose();
+    void engine?.dispose();
   });
-  const restarts = createRestartChannel();
   try {
     engine = await createWasmEngine({
       onRestart: (info) => {
@@ -53,14 +51,13 @@ async function boot(): Promise<void> {
           })`,
           info.error,
         );
-        restarts.emit(info);
       },
     });
     if (import.meta.env.DEV) {
       window.__kasnak = engine;
       console.info(`[kasnak] wasm engine ${engine.version} ready`);
     }
-    root.render(<App engine={engine} restarts={restarts} />);
+    root.render(<App engine={engine} />);
   } catch (error) {
     console.error('[kasnak] engine failed to start', error);
     root.render(<StartupError error={error} />);

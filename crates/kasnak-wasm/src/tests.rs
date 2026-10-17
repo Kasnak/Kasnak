@@ -328,3 +328,249 @@ fn web_error_from_core_error() {
     assert_eq!(e.message, "parse error: bad");
     assert_eq!(e.to_string(), "ParseError: parse error: bad");
 }
+
+// ----- agent tools (WebMCP) ---------------------------------------------------------------
+
+mod tools {
+    use super::*;
+    use crate::tools::{WebToolOutput, base64_encode, parse_tool_options};
+    use kasnak_tools::ToolOutput;
+
+    #[test]
+    fn base64_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(&[0xff, 0xfe, 0x00]), "//4A");
+    }
+
+    #[test]
+    fn options_never_offer_file_tools() {
+        let o = parse_tool_options(r#"{"vision": true, "files": true}"#).unwrap();
+        assert!(o.vision && !o.files);
+        assert!(!parse_tool_options("").unwrap().vision);
+        assert_eq!(parse_tool_options("{bad").unwrap_err().name, "ParseError");
+        let core = EngineCore::new();
+        let with_files: serde_json::Value =
+            serde_json::from_str(&core.tool_definitions_json(r#"{"vision": true, "files": true}"#).unwrap())
+                .unwrap();
+        let without: serde_json::Value =
+            serde_json::from_str(&core.tool_definitions_json(r#"{"vision": true}"#).unwrap()).unwrap();
+        assert!(with_files.is_array());
+        assert_eq!(with_files, without);
+    }
+
+    #[test]
+    fn unknown_tool_lists_available_tools() {
+        let mut core = EngineCore::new();
+        let e = core.call_tool_json("no_such_tool", "{}", "[]", "").unwrap_err();
+        assert_eq!(e.name, "InvalidInputError");
+        assert!(e.message.contains("unknown tool `no_such_tool`"), "{e}");
+        assert_eq!(core.call_tool_json("x", "{bad", "[]", "").unwrap_err().name, "ParseError");
+        assert_eq!(core.call_tool_json("x", "{}", "[\"nope\"]", "").unwrap_err().name, "ParseError");
+    }
+
+    /// Every read-only tool without required arguments runs and leaves the document unchanged
+    /// (vacuous until kasnak-tools defines tools).
+    #[test]
+    fn read_only_tools_do_not_change_the_document() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+        let defs: Vec<kasnak_tools::ToolDef> =
+            serde_json::from_str(&core.tool_definitions_json(r#"{"vision": true}"#).unwrap()).unwrap();
+        for d in defs.iter().filter(|d| d.read_only) {
+            let required = d.input_schema.get("required").and_then(|r| r.as_array()).map_or(0, |r| r.len());
+            if required > 0 {
+                continue;
+            }
+            let rev = core.state().revision;
+            match core.call_tool_json(&d.name, "{}", "[]", r#"{"vision": true}"#) {
+                Ok(json) => {
+                    let out: WebToolOutput = serde_json::from_str(&json).unwrap();
+                    assert!(!out.changed, "{} changed the document", d.name);
+                    assert_eq!(out.revision, rev);
+                }
+                Err(e) => assert_ne!(e.name, "LimitError", "{}: {e}", d.name),
+            }
+            assert_eq!(core.state().revision, rev, "{}", d.name);
+        }
+    }
+
+    /// A fake mutating tool: adds `object` with one command, like kasnak-tools does.
+    fn adding_tool(object: Object) -> impl Fn(&mut kasnak_engine::Engine) -> kasnak_core::Result<ToolOutput> {
+        move |engine| {
+            let cmd = Command::AddObject { object: object.clone(), index: None };
+            engine.apply(cmd.clone())?;
+            Ok(ToolOutput { text: "added".into(), command: Some(cmd), ..Default::default() })
+        }
+    }
+
+    #[test]
+    fn mutating_tool_is_one_undo_step_on_the_live_engine() {
+        let mut core = EngineCore::new();
+        let rev = core.state().revision;
+        let out = core.run_mutating(adding_tool(fill_square(0.0, 0.0, 10.0))).unwrap();
+        assert_eq!(out.text, "added");
+        let s = core.state();
+        assert_eq!(s.revision, rev + 1, "exactly one apply on the live engine");
+        assert_eq!(s.undo_label.as_deref(), Some("Add object"));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&core.design_json().unwrap()).unwrap()["objects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        core.undo().unwrap();
+        assert!(!core.state().can_undo);
+    }
+
+    #[test]
+    fn mutating_tool_respects_web_limits() {
+        let mut core = EngineCore::new();
+        core.set_limits(Limits { max_stitches: None, max_objects: Some(1) });
+        core.run_mutating(adding_tool(fill_square(0.0, 0.0, 5.0))).unwrap();
+        let rev = core.state().revision;
+        let e = core.run_mutating(adding_tool(fill_square(10.0, 0.0, 5.0))).unwrap_err();
+        assert_eq!(e.name, WebError::LIMIT);
+        assert_eq!(core.state().revision, rev, "nothing applied");
+    }
+
+    #[test]
+    fn tools_without_commands_run_on_the_live_engine() {
+        let mut core = EngineCore::new();
+        // changes the document but reports no command (contract violation): re-run live
+        let sneaky = |engine: &mut kasnak_engine::Engine| {
+            engine.apply(Command::AddObject { object: run_line(5.0), index: None })?;
+            Ok(ToolOutput { text: "sneaky".into(), ..Default::default() })
+        };
+        let rev = core.state().revision;
+        core.run_mutating(sneaky).unwrap();
+        assert_eq!(core.state().revision, rev + 1);
+        // no change at all: nothing happens
+        let noop =
+            |_: &mut kasnak_engine::Engine| Ok(ToolOutput { text: "noop".into(), ..Default::default() });
+        core.run_mutating(noop).unwrap();
+        assert_eq!(core.state().revision, rev + 1);
+        // a failing tool applies nothing
+        let failing = |_: &mut kasnak_engine::Engine| -> kasnak_core::Result<ToolOutput> {
+            Err(kasnak_core::Error::Invalid("angle must be 0..180".into()))
+        };
+        let e = core.run_mutating(failing).unwrap_err();
+        assert_eq!(e.name, "InvalidInputError");
+        assert!(e.message.contains("angle must be"));
+        assert_eq!(core.state().revision, rev + 1);
+    }
+
+    #[test]
+    fn history_tools_work_on_the_live_engine_under_limits() {
+        let mut core = EngineCore::new();
+        core.set_limits(Limits { max_stitches: Some(30_000), max_objects: Some(50) });
+        core.run_mutating(adding_tool(fill_square(0.0, 0.0, 5.0))).unwrap();
+        let undo = |engine: &mut kasnak_engine::Engine| {
+            engine.undo();
+            Ok(ToolOutput { text: "undone".into(), ..Default::default() })
+        };
+        let rev = core.state().revision;
+        core.run_mutating(undo).unwrap();
+        assert!(core.state().revision > rev);
+        assert!(!core.state().can_undo, "undo happened on the live history");
+    }
+
+    fn call(core: &mut EngineCore, name: &str, args: serde_json::Value) -> Result<WebToolOutput, WebError> {
+        core.call_tool_json(name, &args.to_string(), "[]", r#"{"vision": true}"#)
+            .map(|json| serde_json::from_str(&json).unwrap())
+    }
+
+    fn object_count(core: &EngineCore) -> usize {
+        serde_json::from_str::<serde_json::Value>(&core.design_json().unwrap()).unwrap()["objects"]
+            .as_array()
+            .unwrap()
+            .len()
+    }
+
+    /// The real kasnak-tools set through the web bridge (skipped while it has no tools).
+    #[test]
+    fn real_tools_through_the_bridge() {
+        let mut core = EngineCore::new();
+        core.set_limits(Limits { max_stitches: Some(30_000), max_objects: Some(1) });
+        let defs = kasnak_tools::definitions(&parse_tool_options(r#"{"vision": true}"#).unwrap());
+        let has = |n: &str| defs.iter().any(|d| d.name == n);
+        if !has("add_shape") {
+            eprintln!("skipped: kasnak-tools has no add_shape yet");
+            return;
+        }
+        assert!(
+            defs.iter().all(|d| d.name != "open_file" && d.name != "save_design"),
+            "no file tools on the web"
+        );
+
+        // mutating: one undo step with the command's label
+        let rev = core.state().revision;
+        let out = call(
+            &mut core,
+            "add_shape",
+            serde_json::json!({"shape": "ellipse", "width": 20, "stitch": "satin"}),
+        )
+        .unwrap();
+        assert!(out.changed && out.command.is_some(), "{out:?}");
+        assert_eq!(out.revision, rev + 1);
+        assert_eq!(out.label.as_deref(), core.state().undo_label.as_deref());
+        assert_eq!(object_count(&core), 1);
+
+        // limits: a second object is refused and nothing changes
+        let e = call(&mut core, "add_shape", serde_json::json!({"shape": "rect"})).unwrap_err();
+        assert_eq!(e.name, WebError::LIMIT, "{e}");
+        assert_eq!(core.state().revision, rev + 1);
+
+        // bad arguments: a message for the model, nothing applied
+        let e = call(&mut core, "add_shape", serde_json::json!({"shape": "blob"})).unwrap_err();
+        assert!(!e.message.is_empty());
+        assert_eq!(core.state().revision, rev + 1);
+
+        // read-only tools
+        let d = call(&mut core, "get_design", serde_json::json!({})).unwrap();
+        assert!(!d.changed && !d.text.is_empty());
+        if has("render_preview") {
+            let p = call(&mut core, "render_preview", serde_json::json!({"size_px": 256})).unwrap();
+            assert!(p.image_png_base64.as_deref().unwrap_or("").starts_with("iVBORw0K"), "PNG as base64");
+            assert!(!p.changed);
+        }
+        if has("export_design") {
+            let x = call(&mut core, "export_design", serde_json::json!({"format": "dst"})).unwrap();
+            assert!(!x.changed && x.text.len() > 100, "base64 export: {}", &x.text[..x.text.len().min(120)]);
+        }
+
+        // undo / redo tools: no command, but the revision moves (→ document event)
+        if has("undo") && has("redo") {
+            let u = call(&mut core, "undo", serde_json::json!({})).unwrap();
+            assert!(u.changed && u.command.is_none() && u.label.is_some(), "{u:?}");
+            assert_eq!(object_count(&core), 0);
+            let r = call(&mut core, "redo", serde_json::json!({})).unwrap();
+            assert!(r.changed);
+            assert_eq!(object_count(&core), 1);
+        }
+    }
+}
+
+#[test]
+fn assets_and_emb() {
+    let mut core = EngineCore::new();
+    core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+    let png = match core.render_png(r#"{"width_px": 32, "height_px": 32}"#) {
+        Ok(p) => p,
+        Err(e) if e.name == "NotImplementedError" => return,
+        Err(e) => panic!("{e}"),
+    };
+    let name = core.put_asset(&png, "trace.png").unwrap();
+    assert!(name.ends_with(".png"), "{name}");
+    assert_eq!(core.put_asset(&png, "again.png").unwrap(), name, "content-addressed");
+    assert_eq!(core.get_asset(&name).unwrap(), png);
+    assert_eq!(core.get_asset("backdrop-nope.png").unwrap_err().name, "InvalidInputError");
+    assert_eq!(core.put_asset(b"not an image", "x.png").unwrap_err().name, "InvalidInputError");
+    // EMB: garbage is refused with a readable error (vendor design data is never read)
+    let e = EngineCore::read_emb(b"definitely not an emb file").unwrap_err();
+    assert!(!e.message.is_empty());
+}

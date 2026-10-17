@@ -29,11 +29,13 @@
 mod core;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 pub use crate::core::{
     DocState, EngineCore, Limits, PATTERN_FRAME_VERSION, PATTERN_HEADER_LEN, PATTERN_MAGIC, WebError,
     WebResult, decode_frame, frame_pattern,
 };
+pub use crate::tools::{WebToolOutput, base64_encode, parse_tool_options};
 
 use std::sync::Mutex;
 use wasm_bindgen::prelude::*;
@@ -270,5 +272,48 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = importSvg)]
     pub fn import_svg(&mut self, svg: &str, options: &str) -> JsResult<String> {
         js(self.core.import_svg(svg, options))
+    }
+
+    // ----- assets (tracing backdrop, D-36) and EMB preview (D-34) ---------------------------
+
+    /// Store image bytes as an asset; returns its content-addressed name (max 25 MB).
+    #[wasm_bindgen(js_name = putAsset)]
+    pub fn put_asset(&mut self, bytes: &[u8], file_name: &str) -> JsResult<String> {
+        js(self.core.put_asset(bytes, file_name))
+    }
+
+    /// Bytes of a stored asset.
+    #[wasm_bindgen(js_name = getAsset)]
+    pub fn get_asset(&self, name: &str) -> JsResult<Vec<u8>> {
+        js(self.core.get_asset(name))
+    }
+
+    /// EMB metadata + preview frame (see `EngineCore::read_emb`).
+    #[wasm_bindgen(js_name = readEmb)]
+    pub fn read_emb(&self, bytes: &[u8]) -> JsResult<Vec<u8>> {
+        js(EngineCore::read_emb(bytes))
+    }
+
+    // ----- agent tools (WebMCP, PLAN.md D-32) -----------------------------------------------
+
+    /// `ToolDef[]` JSON (kasnak-tools); `options` is `{ "vision": bool }` (no file tools).
+    #[wasm_bindgen(js_name = toolDefinitions)]
+    pub fn tool_definitions(&self, options: &str) -> JsResult<String> {
+        js(self.core.tool_definitions_json(options))
+    }
+
+    /// Agent guide text (MCP instructions).
+    #[wasm_bindgen(js_name = toolInstructions)]
+    pub fn tool_instructions(&self) -> String {
+        EngineCore::tool_instructions()
+    }
+
+    /// Run a tool: `args` JSON object, `selection` JSON array of object ids, `options` as for
+    /// `toolDefinitions`. Mutating tools are one undo step and respect the web limits.
+    /// Returns `WebToolOutput` JSON (`text`, `image_png_base64`, `command`, `changes`,
+    /// `changed`, `label`, `revision`).
+    #[wasm_bindgen(js_name = callTool)]
+    pub fn call_tool(&mut self, name: &str, args: &str, selection: &str, options: &str) -> JsResult<String> {
+        js(self.core.call_tool_json(name, args, selection, options))
     }
 }

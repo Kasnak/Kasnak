@@ -1,7 +1,7 @@
 // Messages between the main thread (client.ts) and the engine worker (worker.ts).
 //
 //   main → worker   { type: 'init', limits }                 once, first message
-//                   { id, method, args }                     one per EngineApi call
+//                   { id, doc, method, args }                one per EngineApi call; doc = document id
 //   worker → main   { type: 'ready', version }               after the wasm module is instantiated
 //                   { type: 'init-error', message }          instantiation failed
 //                   { id, ok: true, result }                 call succeeded
@@ -9,12 +9,17 @@
 //
 // Calls are handled strictly in order. Binary results (Uint8Array / ArrayBuffer / PatternData)
 // are transferred, not copied. Binary arguments are copied (callers keep their buffers).
+//
+// The worker hosts one engine (WasmEngine) per open document (tabs, D-39): `createDoc` /
+// `closeDoc` add and free them; every other call runs on the engine of `doc`. A Rust panic
+// kills all of them (one wasm instance); the client then restores every open document.
 
 import type {
   Command,
   Design,
   DesignStats,
   DocState,
+  EmbInfo,
   FabricProfile,
   FontList,
   Format,
@@ -37,6 +42,10 @@ export interface EngineLimits {
 
 /** Every worker method: argument tuple and result type. */
 export interface WorkerMethods {
+  /** Create the engine of a new document (`doc`), with the init limits. */
+  createDoc: { args: []; result: void };
+  /** Free the engine of `doc`. */
+  closeDoc: { args: []; result: void };
   state: { args: []; result: DocState };
   design: { args: []; result: Design };
   newDesign: { args: []; result: DocState };
@@ -66,6 +75,48 @@ export interface WorkerMethods {
   debugPanic: { args: []; result: void };
   /** Crash recovery: replace the document with a design, clearing history (no limits). */
   loadDesign: { args: [design: Design]; result: DocState };
+  /** Tracing backdrop assets (D-36) and EMB preview (D-34). */
+  putAsset: { args: [bytes: Uint8Array, fileName: string]; result: string };
+  getAsset: { args: [name: string]; result: Uint8Array };
+  readEmb: { args: [bytes: Uint8Array]; result: EmbInfo };
+  /** Agent tools (kasnak-tools, D-32); never file tools on the web. */
+  toolDefinitions: { args: [options: ToolOptions]; result: ToolDef[] };
+  toolInstructions: { args: []; result: string };
+  /** Run a tool; mutating tools are one undo step and respect the web limits. */
+  callTool: { args: [name: string, args: unknown, selection: ObjectId[], options: ToolOptions]; result: ToolResult };
+}
+
+/** kasnak-tools `ToolOptions` (the web never offers file tools). */
+export interface ToolOptions {
+  /** Offer `render_preview` (results carry a PNG). */
+  vision: boolean;
+}
+
+/** kasnak-tools `ToolDef` (serde JSON). */
+export interface ToolDef {
+  name: string;
+  title: string;
+  description: string;
+  /** JSON Schema of the arguments. */
+  input_schema: Record<string, unknown>;
+  read_only: boolean;
+  destructive: boolean;
+}
+
+/** crates/kasnak-wasm `WebToolOutput`. */
+export interface ToolResult {
+  /** Result for the model. */
+  text: string;
+  /** PNG (e.g. render_preview) as base64. */
+  image_png_base64?: string;
+  command?: Command;
+  changes: string[];
+  /** One undo step was added. */
+  changed: boolean;
+  /** Undo label of the change. */
+  label: string | null;
+  /** Document revision after the call. */
+  revision: number;
 }
 
 export type WorkerMethod = keyof WorkerMethods;
@@ -77,6 +128,8 @@ export interface InitMessage {
 
 export interface CallMessage<M extends WorkerMethod = WorkerMethod> {
   id: number;
+  /** Document (engine) the call runs on. */
+  doc: string;
   method: M;
   args: WorkerMethods[M]['args'];
 }

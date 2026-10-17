@@ -16,3 +16,15 @@ export { WEB_FEATURES, DESKTOP_APP_URL } from './features';
 export { createWebHost, downloadBytes, type AutosaveSnapshot, type WebHost, type WebHostOptions } from './host';
 export { decodePatternFrame, encodePatternFrame } from './frame';
 export { ERROR_NAMES, isLimitError, namedError, type EngineLimits, type WireError } from './protocol';
+export {
+  WebMcp,
+  findModelContext,
+  registerTools,
+  toolResultContent,
+  GUIDE_TOOL,
+  MCP_ENABLED_SETTING,
+  type McpToolResult,
+  type ModelContextLike,
+  type WebMcpTool,
+} from './mcp';
+export type { ToolDef, ToolOptions, ToolResult } from './protocol';

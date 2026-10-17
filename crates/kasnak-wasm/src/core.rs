@@ -26,7 +26,7 @@ impl WebError {
         WebError { name, message: message.into() }
     }
 
-    fn parse(what: &str, e: impl std::fmt::Display) -> Self {
+    pub(crate) fn parse(what: &str, e: impl std::fmt::Display) -> Self {
         WebError::new("ParseError", format!("invalid {what}: {e}"))
     }
 }
@@ -152,11 +152,11 @@ pub fn decode_frame(bytes: &[u8]) -> WebResult<DecodedFrame<'_>> {
 
 // ----- helpers -----------------------------------------------------------------------------
 
-fn to_json<T: Serialize + ?Sized>(v: &T) -> WebResult<String> {
+pub(crate) fn to_json<T: Serialize + ?Sized>(v: &T) -> WebResult<String> {
     serde_json::to_string(v).map_err(|e| WebError::new("EngineError", format!("JSON encoding failed: {e}")))
 }
 
-fn parse_id(id: &str) -> WebResult<ObjectId> {
+pub(crate) fn parse_id(id: &str) -> WebResult<ObjectId> {
     ObjectId::parse_str(id.trim()).map_err(|e| WebError::parse("object id", e))
 }
 
@@ -215,8 +215,8 @@ const DESKTOP_HINT: &str = "Get the free Kasnak desktop app for larger designs."
 
 /// The engine as seen from JS, minus the JS types.
 pub struct EngineCore {
-    engine: Engine,
-    limits: Limits,
+    pub(crate) engine: Engine,
+    pub(crate) limits: Limits,
     system_fonts: bool,
 }
 
@@ -273,6 +273,44 @@ impl EngineCore {
         self.state_json()
     }
 
+    /// Store image bytes as a design asset (tracing backdrop, D-36); returns its
+    /// content-addressed name. At most `kasnak_engine::MAX_ASSET_BYTES` (25 MB).
+    pub fn put_asset(&mut self, bytes: &[u8], file_name: &str) -> WebResult<String> {
+        Ok(self.engine.put_asset(bytes, file_name)?)
+    }
+
+    /// Bytes of a stored asset.
+    pub fn get_asset(&self, name: &str) -> WebResult<Vec<u8>> {
+        self.engine
+            .asset(name)
+            .map(|a| a.as_ref().clone())
+            .ok_or_else(|| WebError::new("InvalidInputError", format!("no asset named {name}")))
+    }
+
+    /// EMB preview and metadata (D-34) as a frame: `u32` LE length of the metadata JSON
+    /// (`title`, `author`, `subject`, `comments`, `created`, `modified`), the JSON, then the
+    /// preview JPEG bytes (empty when the file has none).
+    pub fn read_emb(bytes: &[u8]) -> WebResult<Vec<u8>> {
+        let info = Engine::read_emb(bytes)?;
+        let meta = serde_json::json!({
+            "title": info.title,
+            "author": info.author,
+            "subject": info.subject,
+            "comments": info.comments,
+            "created": info.created,
+            "modified": info.modified,
+        });
+        let json = to_json(&meta)?;
+        let jpeg = info.preview_jpeg.unwrap_or_default();
+        let len =
+            u32::try_from(json.len()).map_err(|_| WebError::new("EngineError", "EMB metadata too large"))?;
+        let mut out = Vec::with_capacity(4 + json.len() + jpeg.len());
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(json.as_bytes());
+        out.extend_from_slice(&jpeg);
+        Ok(out)
+    }
+
     /// Replace the document with `design` (`Design` JSON) and clear history. Used to restore
     /// the last displayed document after an engine crash; no limits apply (like opening a file).
     pub fn load_design_json(&mut self, design: &str) -> WebResult<String> {
@@ -291,7 +329,7 @@ impl EngineCore {
         self.state_json()
     }
 
-    fn check_limits(&mut self, cmd: &Command) -> WebResult<()> {
+    pub(crate) fn check_limits(&mut self, cmd: &Command) -> WebResult<()> {
         self.check_object_limit(cmd)?;
         self.check_stitch_limit(cmd)
     }

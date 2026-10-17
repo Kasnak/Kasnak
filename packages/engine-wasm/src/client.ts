@@ -1,14 +1,20 @@
 // Main-thread side: `createWasmEngine()` starts the engine worker and exposes it as EngineApi.
+//
+// One worker hosts one engine per open document (tabs, D-39). A `WebSession` owns the worker,
+// the host, WebMCP and caches shared by all documents; each document gets its own EngineApi
+// object (`documentId`, own undo history, own web limits, own onDocumentChanged listeners).
 
 import type {
   Command,
   Design,
+  DocumentChangedEvent,
   EngineApi,
   FabricProfile,
   Features,
   FontList,
   Format,
   HostApi,
+  McpApi,
   MachineProfile,
   ObjectId,
   Point,
@@ -19,6 +25,7 @@ import type {
 } from '@kasnak/engine-api';
 import { WEB_FEATURES } from './features';
 import { createWebHost, type WebHost } from './host';
+import { WebMcp, type ModelContextLike } from './mcp';
 import {
   ERROR_NAMES,
   namedError,
@@ -30,18 +37,20 @@ import {
   type WorkerToMain,
 } from './protocol';
 
-/** Where the document came from after an engine restart. */
+/** Where a document came from after an engine restart. */
 export type RestoreSource =
   /** The last document the UI read with `design()` (nothing or almost nothing lost). */
   | 'live'
-  /** This tab's last autosave (used when the live document crashed the engine again). */
+  /** The document's last autosave (used when the live document crashed the engine again). */
   | 'autosave';
 
-/** Reported by `onRestart` after the engine crashed and was restarted. */
+/** Reported by `onRestart`, once per open document, after the engine crashed and restarted. */
 export interface RestartInfo {
+  /** The document (tab) this report is about. */
+  documentId: string;
   /** `source !== null`. */
   restored: boolean;
-  /** null: nothing could be restored, the engine starts with an empty design. */
+  /** null: nothing could be restored, the document starts with an empty design. */
   source: RestoreSource | null;
   /** RFC 3339 time of the restored state; null when nothing was restored. */
   savedAt: string | null;
@@ -49,6 +58,11 @@ export interface RestartInfo {
   crashes: number;
   /** The crash (`EngineCrashedError`, message includes the Rust panic). */
   error: Error;
+  /**
+   * An `onDocumentChanged` listener (the UI) of this document existed when the restore
+   * finished; it gets { source: 'engine-restart' } and resyncs itself.
+   */
+  uiNotified: boolean;
 }
 
 export interface WasmEngineOptions {
@@ -59,11 +73,38 @@ export interface WasmEngineOptions {
   /** Create the worker (default: the bundled module worker). */
   createWorker?: () => Worker;
   /**
-   * Called after the engine crashed, was restarted and the document restored. History is gone
-   * and the revision restarts, so the UI must reload its document state (apps/web remounts
-   * KasnakApp) and should tell the user.
+   * Called per open document after the engine crashed, was restarted and the documents were
+   * restored. History is gone and revisions restart. onDocumentChanged listeners also get
+   * { source: 'engine-restart' } and resync themselves; this callback is for logging.
    */
   onRestart?: (info: RestartInfo) => void;
+  /** WebMCP model context lookup (default: document/navigator.modelContext; tests inject a fake). */
+  modelContext?: () => ModelContextLike | null;
+}
+
+/** EngineApi of one web document, plus web extras. */
+export interface WasmEngineApi extends EngineApi {
+  readonly platform: 'web';
+  readonly host: HostApi;
+  /** Kasnak version of the wasm engine. */
+  readonly version: string;
+  /** WebMCP access for AI agents in the browser (D-32), shared by all documents. */
+  readonly mcp: McpApi;
+  readonly documentId: string;
+  onDocumentChanged(listener: (event: DocumentChangedEvent) => void): () => void;
+  /** A new, empty document (tab) in the same worker, sharing host and WebMCP. */
+  createDocument(): Promise<WasmEngineApi>;
+  /** This document became the active tab: WebMCP tools act on it. */
+  activate(): Promise<void>;
+  /** Close this document and free its engine (refused for the last open document). */
+  closeDocument(): Promise<void>;
+  /** Tear everything down: unregister WebMCP tools and terminate the worker (all documents). */
+  dispose(): Promise<void>;
+  /**
+   * Testing only: make the engine panic. The call rejects with `EngineCrashedError`, the worker
+   * restarts and every open document is restored (`onRestart` reports the outcome).
+   */
+  debugCrash(): Promise<void>;
 }
 
 interface Pending {
@@ -73,11 +114,38 @@ interface Pending {
 
 type Restored = Pick<RestartInfo, 'source' | 'savedAt'>;
 
+/** Largest asset (backdrop image) accepted, like the engine (`MAX_ASSET_BYTES`). */
+export const MAX_ASSET_BYTES = 25 * 2 ** 20;
+/** Main-thread copy of recent assets kept for crash restores. */
+const ASSET_CACHE_BYTES = 25 * 2 ** 20;
 /** Crashes closer together than this escalate to an older restore source. */
 const CRASH_WINDOW_MS = 60_000;
 
 function defaultWorker(): Worker {
   return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'kasnak-engine' });
+}
+
+function newDocumentId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+type Post = <M extends WorkerMethod>(
+  doc: string,
+  method: M,
+  args: WorkerMethods[M]['args'],
+) => Promise<WorkerMethods[M]['result']>;
+
+interface RecoverContext {
+  /** 0 = newest restore source; higher = older/safer after repeated crashes. */
+  level: number;
+  crashes: number;
+  cause: Error;
+  /** False when a newer crash superseded this restart (it reports itself). */
+  current(): boolean;
 }
 
 /** RPC over one engine worker, restarting it if the engine crashes. */
@@ -94,9 +162,8 @@ class EngineWorker {
   constructor(
     private readonly create: () => Worker,
     private readonly limits: EngineLimits,
-    /** Restore the document; `level` 0 = newest source, higher = older/safer after repeated crashes. */
-    private readonly recover: (call: EngineWorker['post'], level: number) => Promise<Restored>,
-    private readonly onRestart?: (info: RestartInfo) => void,
+    /** Recreate and restore the documents in a fresh worker, then report. */
+    private readonly recover: (post: Post, ctx: RecoverContext) => Promise<void>,
   ) {}
 
   /** Start a worker; resolves when the wasm module is ready. */
@@ -149,7 +216,7 @@ class EngineWorker {
   }
 
   /**
-   * Terminate the crashed worker, start a new one and restore the document. Crashes within
+   * Terminate the crashed worker, start a new one and restore the documents. Crashes within
    * CRASH_WINDOW_MS of each other escalate the restore level (live document → autosave →
    * empty), so a document that crashes the engine cannot cause a restart loop.
    */
@@ -162,34 +229,43 @@ class EngineWorker {
     const crashes = this.crashTimes.length;
     const gen = ++this.restartGen;
     this.gate = (async () => {
-      let restored: Restored = { source: null, savedAt: null };
       try {
         await this.start();
-        restored = await this.recover(this.post.bind(this), crashes - 1);
       } catch {
-        restored = { source: null, savedAt: null };
+        return;
       }
-      // A newer crash (e.g. during the restore) supersedes this restart and reports itself.
-      if (gen !== this.restartGen) return;
-      this.onRestart?.({ ...restored, restored: restored.source !== null, crashes, error: cause });
+      await this.recover(this.post.bind(this) as Post, {
+        level: crashes - 1,
+        crashes,
+        cause,
+        current: () => gen === this.restartGen,
+      }).catch(() => undefined);
     })();
   }
 
   /** Post a call immediately (no gate). */
-  post<M extends WorkerMethod>(method: M, args: WorkerMethods[M]['args']): Promise<WorkerMethods[M]['result']> {
+  post<M extends WorkerMethod>(
+    doc: string,
+    method: M,
+    args: WorkerMethods[M]['args'],
+  ): Promise<WorkerMethods[M]['result']> {
     const worker = this.worker;
     if (!worker) return Promise.reject(namedError(ERROR_NAMES.crashed, 'The engine is restarting.'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      const msg: CallMessage<M> = { id, method, args };
+      const msg: CallMessage<M> = { id, doc, method, args };
       worker.postMessage(msg);
     });
   }
 
-  /** Call an engine method (in order, after startup/recovery). */
-  call<M extends WorkerMethod>(method: M, ...args: WorkerMethods[M]['args']): Promise<WorkerMethods[M]['result']> {
-    const run = () => this.post(method, args);
+  /** Call an engine method of document `doc` (in order, after startup/recovery). */
+  call<M extends WorkerMethod>(
+    doc: string,
+    method: M,
+    ...args: WorkerMethods[M]['args']
+  ): Promise<WorkerMethods[M]['result']> {
+    const run = () => this.post(doc, method, args);
     return this.gate.then(run, run);
   }
 
@@ -200,143 +276,297 @@ class EngineWorker {
   }
 }
 
-/** EngineApi of the web edition, plus `dispose()` and the engine version. */
-export interface WasmEngineApi extends EngineApi {
-  readonly platform: 'web';
-  readonly host: HostApi;
-  /** Kasnak version of the wasm engine. */
-  readonly version: string;
-  /** Terminate the worker. */
-  dispose(): void;
+/** One open document. */
+interface DocRecord {
+  id: string;
   /**
-   * Testing only: make the engine panic. The call rejects with `EngineCrashedError`, the worker
-   * restarts and the document is restored (`onRestart` reports the outcome).
+   * The last design the UI read: the first choice when restoring after a crash (the UI reads
+   * design() after every change, so this loses nothing or almost nothing). Same object the UI
+   * holds, so it costs no extra memory.
    */
-  debugCrash(): Promise<void>;
+  live: { design: Design; at: number } | null;
+  listeners: Set<(event: DocumentChangedEvent) => void>;
+  api: WasmEngineApi;
 }
 
-/**
- * Start the Kasnak engine (WebAssembly in a module Web Worker) and return the web EngineApi.
- * Rejects if the worker or the wasm module cannot be loaded.
- */
-export async function createWasmEngine(options: WasmEngineOptions = {}): Promise<WasmEngineApi> {
-  const host = options.host ?? createWebHost();
-  const features: Features = { ...WEB_FEATURES, ...options.features };
+/** Ask once (per session), with the caller's document. */
+function once<T>(f: (doc: string) => Promise<T>): (doc: string) => Promise<T> {
+  let p: Promise<T> | null = null;
+  return (doc) => {
+    p ??= f(doc).catch((e: unknown) => {
+      p = null;
+      throw e;
+    });
+    return p;
+  };
+}
 
-  // The last document the UI read: the first choice when restoring after a crash (the UI reads
-  // design() after every change, so this loses nothing or almost nothing). Same object the UI
-  // holds, so it costs no extra memory.
-  let live: { design: Design; at: number } | null = null;
+/** Worker, host, WebMCP and caches shared by all open documents. */
+class WebSession {
+  readonly docs = new Map<string, DocRecord>();
+  private active: string | null = null;
+  readonly host: HostApi;
+  readonly features: Features;
+  readonly rpc: EngineWorker;
+  readonly mcp: WebMcp;
+  /**
+   * Assets (backdrop images) this page put or read, newest last, ≤ ASSET_CACHE_BYTES in total:
+   * a live restore loads only the Design JSON, so backdrop images are put back from here.
+   */
+  private readonly assetCache = new Map<string, Uint8Array>();
+  private readonly machines: (doc: string) => Promise<MachineProfile[]>;
+  private readonly fabrics: (doc: string) => Promise<FabricProfile[]>;
+  private readonly threadCharts: (doc: string) => Promise<ThreadChart[]>;
+  private readonly fonts: (doc: string) => Promise<FontList>;
 
-  /** level 0: live document → level 1: this tab's autosave → level ≥ 2: empty design. */
-  const recover = async (post: EngineWorker['post'], level: number): Promise<Restored> => {
-    if (level === 0 && live) {
+  constructor(private readonly options: WasmEngineOptions) {
+    this.host = options.host ?? createWebHost();
+    this.features = { ...WEB_FEATURES, ...options.features };
+    this.rpc = new EngineWorker(
+      options.createWorker ?? defaultWorker,
+      { maxStitches: this.features.maxStitches, maxObjects: this.features.maxObjects },
+      (post, ctx) => this.recover(post, ctx),
+    );
+    const rpc = this.rpc;
+    this.machines = once((doc) => rpc.call(doc, 'machines'));
+    this.fabrics = once((doc) => rpc.call(doc, 'fabrics'));
+    this.threadCharts = once((doc) => rpc.call(doc, 'threadCharts'));
+    this.fonts = once((doc) =>
+      rpc.call(doc, 'fonts').then((f) => (this.features.systemFonts ? f : { builtin: f.builtin, system: [] })),
+    );
+    // WebMCP acts on the active document.
+    this.mcp = new WebMcp({
+      host: this.host,
+      definitions: (opts) => rpc.call(this.activeId(), 'toolDefinitions', opts),
+      instructions: () => rpc.call(this.activeId(), 'toolInstructions'),
+      call: (name, args, opts) => rpc.call(this.activeId(), 'callTool', name, args, [], opts),
+      documentChanged: (event) => this.emit(this.activeId(), event),
+      modelContext: options.modelContext,
+    });
+  }
+
+  activeId(): string {
+    if (this.active && this.docs.has(this.active)) return this.active;
+    const first = this.docs.keys().next();
+    if (first.done) throw namedError('EngineClosedError', 'No document is open.');
+    return first.value;
+  }
+
+  emit(doc: string, event: DocumentChangedEvent): void {
+    for (const l of [...(this.docs.get(doc)?.listeners ?? [])]) {
       try {
-        await post('loadDesign', [live.design]);
-        return { source: 'live', savedAt: new Date(live.at).toISOString() };
+        l(event);
+      } catch (e) {
+        console.error('[kasnak] onDocumentChanged listener failed', e);
+      }
+    }
+  }
+
+  private rememberAsset(name: string, bytes: Uint8Array): void {
+    if (bytes.byteLength > ASSET_CACHE_BYTES) return;
+    this.assetCache.delete(name);
+    this.assetCache.set(name, bytes);
+    let total = 0;
+    for (const b of this.assetCache.values()) total += b.byteLength;
+    for (const [k, b] of this.assetCache) {
+      if (total <= ASSET_CACHE_BYTES) break;
+      this.assetCache.delete(k);
+      total -= b.byteLength;
+    }
+  }
+
+  /** A new document with its own engine in the worker. */
+  async openDocument(): Promise<WasmEngineApi> {
+    const id = newDocumentId();
+    await this.rpc.call(id, 'createDoc');
+    const rec: DocRecord = { id, live: null, listeners: new Set(), api: null as unknown as WasmEngineApi };
+    rec.api = this.makeApi(rec);
+    this.docs.set(id, rec);
+    return rec.api;
+  }
+
+  async closeDocument(id: string): Promise<void> {
+    if (!this.docs.has(id)) return;
+    if (this.docs.size <= 1) throw namedError('InvalidInputError', 'The last open document cannot be closed.');
+    this.docs.delete(id);
+    if (this.active === id) this.active = null;
+    await this.rpc.call(id, 'closeDoc').catch(() => undefined);
+  }
+
+  async dispose(): Promise<void> {
+    await this.mcp.shutdown().catch(() => undefined);
+    this.rpc.terminate();
+  }
+
+  /** level 0: live document → level 1: its autosave → level ≥ 2: empty design. */
+  private async restoreDoc(post: Post, rec: DocRecord, level: number, first: boolean): Promise<Restored> {
+    if (level === 0 && rec.live) {
+      try {
+        await post(rec.id, 'loadDesign', [rec.live.design]);
+        const backdrop = rec.live.design.backdrop?.asset;
+        const bytes = backdrop ? this.assetCache.get(backdrop) : undefined;
+        if (backdrop && bytes) await post(rec.id, 'putAsset', [bytes, backdrop]).catch(() => undefined);
+        return { source: 'live', savedAt: new Date(rec.live.at).toISOString() };
       } catch {
         // fall back to the autosave
       }
     }
     if (level <= 1) {
-      const snapshot = await (host as Partial<WebHost>).currentAutosave?.();
+      const host = this.host as Partial<WebHost>;
+      // Per-document autosave (docKey = documentId); the first document also accepts the
+      // single legacy autosave of a UI that does not pass docKeys.
+      const snapshot = (await host.currentAutosave?.(rec.id)) ?? (first ? await host.currentAutosave?.() : null);
       if (snapshot) {
         const name = /\.kas$/i.test(snapshot.name) ? snapshot.name : `${snapshot.name || 'recovered'}.kas`;
-        await post('openFile', [name, snapshot.bytes]);
+        await post(rec.id, 'openFile', [name, snapshot.bytes]);
         return { source: 'autosave', savedAt: snapshot.savedAt };
       }
     }
     return { source: null, savedAt: null };
-  };
+  }
 
-  const onRestart = (info: RestartInfo): void => {
-    // Keep the autosave in step with a restored live document, so a reload offers this state
-    // rather than an older one. Runs through the normal call path: if the document crashes the
-    // engine again, the next restart escalates to the (untouched) older autosave.
-    if (info.source === 'live' && live) {
-      const name = live.design.meta.name || 'Untitled';
-      void api
-        .saveKas()
-        .then((kas) => host.autosave(name, kas))
-        .catch(() => undefined);
+  /** Recreate every open document in the fresh worker, restore it, then report per document. */
+  private async recover(post: Post, ctx: RecoverContext): Promise<void> {
+    const results: [DocRecord, Restored][] = [];
+    let first = true;
+    for (const rec of this.docs.values()) {
+      let restored: Restored = { source: null, savedAt: null };
+      try {
+        await post(rec.id, 'createDoc', []);
+        restored = await this.restoreDoc(post, rec, ctx.level, first);
+      } catch {
+        restored = { source: null, savedAt: null };
+      }
+      first = false;
+      results.push([rec, restored]);
     }
-    options.onRestart?.(info);
-  };
-
-  const rpc = new EngineWorker(
-    options.createWorker ?? defaultWorker,
-    { maxStitches: features.maxStitches, maxObjects: features.maxObjects },
-    recover,
-    onRestart,
-  );
-  await rpc.start();
-
-  // Static catalogs: ask once.
-  const once = <T>(f: () => Promise<T>): (() => Promise<T>) => {
-    let p: Promise<T> | null = null;
-    return () => {
-      p ??= f().catch((e: unknown) => {
-        p = null;
-        throw e;
+    if (!ctx.current()) return;
+    // Runs inside the restart gate: engine calls made here run right after it opens.
+    for (const [rec, restored] of results) {
+      // Keep the autosave in step with a restored live document, so a reload offers this
+      // state. Through the normal call path: if the document crashes the engine again, the
+      // next restart escalates to the (untouched) older autosave.
+      if (restored.source === 'live' && rec.live) {
+        const name = rec.live.design.meta.name || 'Untitled';
+        void rec.api
+          .saveKas()
+          .then((kas) => this.host.autosave(name, kas, rec.id))
+          .catch(() => undefined);
+      }
+      const uiNotified = rec.listeners.size > 0;
+      void rec.api
+        .state()
+        .then((s) => this.emit(rec.id, { revision: s.revision, source: 'engine-restart', label: restored.source }))
+        .catch(() => undefined);
+      this.options.onRestart?.({
+        documentId: rec.id,
+        ...restored,
+        restored: restored.source !== null,
+        crashes: ctx.crashes,
+        error: ctx.cause,
+        uiNotified,
       });
-      return p;
-    };
-  };
-  const machines = once<MachineProfile[]>(() => rpc.call('machines'));
-  const fabrics = once<FabricProfile[]>(() => rpc.call('fabrics'));
-  const threadCharts = once<ThreadChart[]>(() => rpc.call('threadCharts'));
-  const fonts = once<FontList>(() =>
-    rpc.call('fonts').then((f) => (features.systemFonts ? f : { builtin: f.builtin, system: [] })),
-  );
+    }
+  }
 
-  const api: WasmEngineApi = {
-    platform: 'web',
-    features,
-    host,
-    ai: null,
-    version: rpc.version,
-    dispose: () => rpc.terminate(),
-    debugCrash: () => rpc.call('debugPanic'),
+  private makeApi(rec: DocRecord): WasmEngineApi {
+    const rpc = this.rpc;
+    const doc = rec.id;
+    return {
+      platform: 'web',
+      features: this.features,
+      host: this.host,
+      ai: null,
+      mcp: this.mcp,
+      documentId: doc,
+      version: rpc.version,
+      onDocumentChanged: (listener) => {
+        rec.listeners.add(listener);
+        return () => {
+          rec.listeners.delete(listener);
+        };
+      },
+      createDocument: () => this.openDocument(),
+      activate: async () => {
+        if (this.docs.has(doc)) this.active = doc;
+      },
+      closeDocument: () => this.closeDocument(doc),
+      dispose: () => this.dispose(),
+      debugCrash: () => rpc.call(doc, 'debugPanic'),
 
-    state: () => rpc.call('state'),
-    design: () =>
-      rpc.call('design').then((design) => {
-        live = { design, at: Date.now() };
-        return design;
-      }),
-    newDesign: () => rpc.call('newDesign'),
-    apply: (command: Command) => rpc.call('apply', command),
-    undo: () => rpc.call('undo'),
-    redo: () => rpc.call('redo'),
-    autoSequence: () => rpc.call('autoSequence'),
+      state: () => rpc.call(doc, 'state'),
+      design: () =>
+        rpc.call(doc, 'design').then((design) => {
+          rec.live = { design, at: Date.now() };
+          return design;
+        }),
+      newDesign: () => rpc.call(doc, 'newDesign'),
+      apply: (command: Command) => rpc.call(doc, 'apply', command),
+      undo: () => rpc.call(doc, 'undo'),
+      redo: () => rpc.call(doc, 'redo'),
+      autoSequence: () => rpc.call(doc, 'autoSequence'),
 
-    pattern: () => rpc.call('pattern'),
-    previewPattern: (command: Command) => rpc.call('previewPattern', command),
-    objectStitches: (id: ObjectId) => rpc.call('objectStitches', id),
-    objectOutlines: (id: ObjectId) => rpc.call('objectOutlines', id),
-    objectBounds: () => rpc.call('objectBounds'),
-    hitTest: (point: Point, tolerance: number) => rpc.call('hitTest', point.x, point.y, tolerance),
-    objectsInRect: (rect: Rect) => rpc.call('objectsInRect', rect.min.x, rect.min.y, rect.max.x, rect.max.y),
-    stats: () => rpc.call('stats'),
-    validate: () => rpc.call('validate'),
+      pattern: () => rpc.call(doc, 'pattern'),
+      previewPattern: (command: Command) => rpc.call(doc, 'previewPattern', command),
+      objectStitches: (id: ObjectId) => rpc.call(doc, 'objectStitches', id),
+      objectOutlines: (id: ObjectId) => rpc.call(doc, 'objectOutlines', id),
+      objectBounds: () => rpc.call(doc, 'objectBounds'),
+      hitTest: (point: Point, tolerance: number) => rpc.call(doc, 'hitTest', point.x, point.y, tolerance),
+      objectsInRect: (rect: Rect) =>
+        rpc.call(doc, 'objectsInRect', rect.min.x, rect.min.y, rect.max.x, rect.max.y),
+      stats: () => rpc.call(doc, 'stats'),
+      validate: () => rpc.call(doc, 'validate'),
 
-    machines,
-    fabrics,
-    threadCharts,
-    fonts,
+      machines: () => this.machines(doc),
+      fabrics: () => this.fabrics(doc),
+      threadCharts: () => this.threadCharts(doc),
+      fonts: () => this.fonts(doc),
 
-    openFile: (fileName: string, bytes: Uint8Array) => rpc.call('openFile', fileName, bytes),
-    saveKas: () => rpc.call('saveKas'),
-    exportMachine: (format: Format) => rpc.call('exportMachine', format),
-    renderPng: (options: Partial<RenderOptions>) => rpc.call('renderPng', options ?? {}),
-    importSvg: (svg: string, options: Partial<SvgImportOptions>) => rpc.call('importSvg', svg, options ?? {}),
-    autoDigitize: () =>
-      Promise.reject(
-        namedError(
-          ERROR_NAMES.unsupported,
-          'Auto-digitizing is not available in Kasnak Web. Get the free Kasnak desktop app to use it.',
+      openFile: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'openFile', fileName, bytes),
+      saveKas: () => rpc.call(doc, 'saveKas'),
+      exportMachine: (format: Format) => rpc.call(doc, 'exportMachine', format),
+      renderPng: (options: Partial<RenderOptions>) => rpc.call(doc, 'renderPng', options ?? {}),
+      importSvg: (svg: string, options: Partial<SvgImportOptions>) =>
+        rpc.call(doc, 'importSvg', svg, options ?? {}),
+      readEmb: (bytes: Uint8Array) => rpc.call(doc, 'readEmb', bytes),
+      putAsset: async (bytes: Uint8Array, fileName: string) => {
+        // Same cap as the engine, checked before copying the bytes into wasm memory.
+        if (bytes.byteLength > MAX_ASSET_BYTES) {
+          throw namedError(
+            'InvalidInputError',
+            `${fileName} is too large (${Math.ceil(bytes.byteLength / 2 ** 20)} MB; the limit is ${MAX_ASSET_BYTES / 2 ** 20} MB)`,
+          );
+        }
+        const name = await rpc.call(doc, 'putAsset', bytes, fileName);
+        this.rememberAsset(name, bytes);
+        return name;
+      },
+      getAsset: async (name: string) => {
+        const bytes = await rpc.call(doc, 'getAsset', name);
+        this.rememberAsset(name, bytes);
+        return bytes;
+      },
+      autoDigitize: () =>
+        Promise.reject(
+          namedError(
+            ERROR_NAMES.unsupported,
+            'Auto-digitizing is not available in Kasnak Web. Get the free Kasnak desktop app to use it.',
+          ),
         ),
-      ),
-  };
-  return api;
+    };
+  }
+}
+
+/**
+ * Start the Kasnak engine (WebAssembly in a module Web Worker) and return the web EngineApi of
+ * the first document; more documents (tabs) come from `createDocument()`.
+ * Rejects if the worker or the wasm module cannot be loaded.
+ */
+export async function createWasmEngine(options: WasmEngineOptions = {}): Promise<WasmEngineApi> {
+  const session = new WebSession(options);
+  await session.rpc.start();
+  const first = await session.openDocument();
+  // Re-register the agent tools if the user turned WebMCP on in an earlier session.
+  void session.mcp.restore().catch(() => undefined);
+  return first;
 }

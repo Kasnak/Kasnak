@@ -9,7 +9,7 @@
 //   24  N*12 stitch buffer ([f32 x, f32 y, u32 kind | block << 8], docs/contracts.md)
 //   ..  T    UTF-8 JSON array of Thread
 
-import type { PatternData, Thread } from '@kasnak/engine-api';
+import type { EmbInfo, PatternData, Thread } from '@kasnak/engine-api';
 
 export const PATTERN_MAGIC = 0x5441504b; // "KPAT" as a little-endian u32
 export const PATTERN_FRAME_VERSION = 1;
@@ -33,6 +33,25 @@ export function decodePatternFrame(bytes: Uint8Array): PatternData {
   const buffer = bytes.slice(PATTERN_HEADER_LEN, cmdEnd).buffer;
   const threads = JSON.parse(utf8.decode(bytes.subarray(cmdEnd))) as Thread[];
   return { revision, buffer, threads };
+}
+
+/**
+ * Decode `WasmEngine.readEmb()`: u32 LE metadata-JSON length, the JSON (`title`, `author`,
+ * `subject`, `comments`, …), then the preview JPEG (empty = none).
+ */
+export function decodeEmbFrame(bytes: Uint8Array): EmbInfo {
+  if (bytes.byteLength < 4) throw new Error('bad EMB frame: too short');
+  const len = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
+  if (4 + len > bytes.byteLength) throw new Error('bad EMB frame: length');
+  const meta = JSON.parse(utf8.decode(bytes.subarray(4, 4 + len))) as Record<string, string | null>;
+  const jpeg = bytes.slice(4 + len);
+  return {
+    title: meta.title ?? null,
+    author: meta.author ?? null,
+    subject: meta.subject ?? null,
+    comments: meta.comments ?? null,
+    previewJpeg: jpeg.byteLength > 0 ? jpeg : null,
+  };
 }
 
 /** Build a frame (the inverse of `decodePatternFrame`; used by tests and tools). */

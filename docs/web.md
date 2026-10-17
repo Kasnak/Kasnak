@@ -41,7 +41,7 @@ to WebAssembly. There is no server: the build is a static site that works offlin
 | direction | message |
 |---|---|
 | main → worker | `{ type: 'init', limits: { maxStitches, maxObjects } }` (first message) |
-| main → worker | `{ id, method, args }` — `method` ∈ `WorkerMethods` (typed args/results) |
+| main → worker | `{ id, doc, method, args }` — `doc` = document id, `method` ∈ `WorkerMethods` (typed args/results) |
 | worker → main | `{ type: 'ready', version }` / `{ type: 'init-error', message }` |
 | worker → main | `{ id, ok: true, result }` / `{ id, ok: false, error: { name, message, fatal } }` |
 
@@ -81,18 +81,55 @@ cannot cause a restart loop):
 2. **autosave**: this tab's last autosave (`WebHost.currentAutosave()`).
 3. **empty** design.
 
-Then `options.onRestart(RestartInfo)` reports `{ restored, source: 'live' | 'autosave' | null,
-savedAt, crashes, error }`. History is gone and the revision restarts at 1.
+Then `onDocumentChanged` listeners get `{ revision, source: 'engine-restart', label: 'live' |
+'autosave' | null }` and `options.onRestart(RestartInfo)` reports `{ restored, source, savedAt,
+crashes, error, uiNotified }`. History is gone and the revision restarts at 1.
 
-`apps/web` (QA bug B6) then **remounts `KasnakApp`** (React `key`) so its store reloads the
-document, and shows a non-blocking, dismissable notice in the UI language (setting
-`ui.language`, else the browser language; EN/TR), e.g. "The engine restarted after an error. Your
-work was restored as it was at 11:42:55. Changes since then may be lost. Undo history was
-cleared." For the remounted instance the host suppresses, once, the recovery dialog and the
-default-machine step of the UI's `init()` (they must not run on a restored document). The UI's
-view (zoom, selection, file name) resets and the restored document counts as unsaved-clean;
-a UI hook to resync in place is requested from the PM. `engine.debugCrash()` triggers this path
-on purpose (tested in the browser and in `client.test.ts`).
+The UI (`@kasnak/ui` controller) and the `?bench` page subscribe to `onDocumentChanged`: they
+re-read the document in place (view and file name kept, marked unsaved) and the UI shows its
+own translated restart notice (QA bug B6). `apps/web` only logs `onRestart`.
+`engine.debugCrash()` triggers this path on purpose (tested in the browser and in
+`client.test.ts`).
+
+## WebMCP: AI agents in the browser (PLAN.md D-32)
+
+Kasnak Web offers the shared agent tool set (`crates/kasnak-tools`, the same tools as the desktop
+MCP server and the in-app assistant) to AI agents running in the browser, through **WebMCP**.
+It is **off by default**; the user turns it on in Settings (`engine.mcp.setEnabled(true)`, saved
+as the host setting `mcp.enabled` and re-applied on the next visit).
+
+- **Engine side** (`crates/kasnak-wasm/src/tools.rs`): `toolDefinitions({ vision })` returns
+  `ToolDef[]` with `files: false` (no file-system tools; export tools return base64);
+  `callTool(name, args, selection, options)` returns `{ text, image_png_base64?, command?, changes,
+  changed, label, revision }`. A **mutating tool is one undo step**: it first runs on a scratch
+  copy and the command it reports must pass the web limit check (`LimitError` otherwise, nothing
+  applied); then it runs on the live engine, applying that one command (undo/redo tools move
+  through history instead). `changed` = the revision moved (so undo/redo count), `label` = the
+  command's undo label, else the tool title. Read-only tools run once, on the live engine.
+  Unknown tools fail with a message listing the available ones.
+- **Adapter** (`packages/engine-wasm/src/mcp.ts`, `engine.mcp: McpApi`): when enabled and a model
+  context exists, every tool is registered with `name`, `title`, `description`, `inputSchema` and
+  `annotations` (`readOnlyHint`, `destructiveHint`), plus a read-only `kasnak_guide` tool that
+  returns the agent guide (`kasnak-tools::instructions`; WebMCP has no server instructions).
+  `execute(input)` calls the worker and returns MCP content: a text part (result + change lines)
+  and an `image` part (`image/png`, base64) for previews. Errors (bad arguments, limits) come back
+  as `isError: true` text so the agent sees the message. After a mutating call the adapter emits
+  `onDocumentChanged({ revision, source: 'mcp', label })` whenever the revision moved; the UI
+  re-reads the document and offers Undo. Calls
+  made by agents are listed in `status().activity` (newest first, max 50). The selection passed
+  to tools is empty (agents address objects by id).
+- **API detection** (the standard is still moving): `document.modelContext.registerTool(tool,
+  { signal })` (current draft; unregister = abort), `navigator.modelContext.registerTool(tool)`
+  (Chrome preview; an `{ unregister() }` result is used when returned), and the older
+  `provideContext({ tools })` / `clearContext()` (MCP-B style polyfills). `status().available`
+  says whether one was found; `enabled` means "tools are registered" (false while unavailable,
+  but the saved choice applies when it becomes available). `regenerateToken()` is a no-op.
+
+**Trying it:** use a browser with WebMCP, e.g. Chrome Canary 146+ with the "WebMCP for testing"
+flag (`chrome://flags`, then relaunch), or a WebMCP polyfill/extension (MCP-B). Open Kasnak Web
+over https or `localhost`, turn on "AI apps (MCP)" in Settings, then ask the browser's agent to
+"use the Kasnak tools to add a satin circle" — or, in dev builds, inspect from the console:
+`await __kasnak.mcp.setEnabled(true)`, `await __kasnak.mcp.status()`.
 
 ## Web HostApi (`packages/engine-wasm/src/host.ts`)
 
@@ -101,13 +138,42 @@ on purpose (tested in the browser and in `client.test.ts`).
 | `openFile` | hidden `<input type=file accept=…>`; `cancel` event (and a focus fallback) → `null` |
 | `saveFile` | `showSaveFilePicker` when available (AbortError → `null`; other errors fall back), else a download via `<a download>`; `path` is ignored |
 | `loadSetting` / `saveSetting` | `localStorage` key `kasnak:setting:<key>`, JSON; every access in try/catch; `null` removes |
-| `autosave` | IndexedDB `kasnak-web` / store `autosave`, one record per tab session (`{ session, name, savedAt, bytes }`); localStorage (base64) fallback when IndexedDB is unavailable |
-| `takeRecovery` | newest autosave of a session that is **no longer open** (open tabs hold a Web Lock `kasnak-session:<id>`); it is adopted as this tab's autosave so it is offered once; orphans older than 30 days are dropped |
-| `clearRecovery` | deletes this tab's autosave |
+| `autosave(name, kas, docKey?)` | IndexedDB `kasnak-web` / store `autosave`, one record per (page session, document): key `<session>|<docKey>`, or `<session>` for the single legacy autosave without `docKey` (`{ session: key, owner, docKey, name, savedAt, bytes }`); localStorage (base64) fallback when IndexedDB is unavailable |
+| `takeRecoveries()` | every autosave of sessions that are **no longer open** (open pages hold a Web Lock `kasnak-session:<id>`), newest first, each with its `docKey` (legacy records get `recovered-<session>`); they are adopted by this page so each is offered once; orphans older than 30 days are dropped |
+| `takeRecovery()` | the newest of those, adopted as this page's legacy autosave |
+| `clearRecovery(docKey?)` | deletes this page's autosave of `docKey` (or the legacy one) |
+| `onOpenFiles` | only when the browser has the PWA File Handling API: files the OS opens with the installed app (`file_handlers` in the manifest, `launch_handler: focus-existing`) via `window.launchQueue`; files that arrive before a listener subscribes are kept for it |
 | `openUrl` | `window.open(url, '_blank', 'noopener,noreferrer')`; only http(s)/mailto |
 
-Closing a tab with unsaved changes counts as "not closed cleanly": the next visit offers recovery
-unless the UI called `clearRecovery()` after a save.
+Closing a page with unsaved changes counts as "not closed cleanly": the next visit offers recovery
+unless the UI called `clearRecovery(docKey)` after a save.
+
+## Documents / tabs (D-39)
+
+`createWasmEngine()` returns the EngineApi of the first document; `createDocument()` adds one.
+All documents share one worker, the host, WebMCP and the catalogs; each has its own engine in
+the worker (`createDoc` / `closeDoc` protocol calls; every request carries `doc`), its own undo
+history, its own web limits (50 objects / 30,000 stitches **per document**), its own
+`onDocumentChanged` listeners and its own crash-restore cache. `documentId` (a UUID) is the
+autosave `docKey`. `activate()` marks the active tab: WebMCP tool calls and their
+`{ source: 'mcp' }` events go to it (before any `activate()`, the first open document).
+`closeDocument()` frees the engine; the last open document cannot be closed. `dispose()` tears
+down the whole session (all documents, WebMCP registrations, worker).
+
+A crash kills every engine (one wasm instance): the restart recreates **every open document**
+under its id, restores each (live → its autosave → empty; the first document also accepts the
+legacy autosave) and reports per document (`onRestart` with `documentId`, `engine-restart`
+event to that document's listeners).
+
+## Backdrop assets and EMB preview (D-36, D-34)
+
+- `putAsset(bytes, fileName)` stores a tracing image (PNG/JPEG/WebP/BMP/GIF, ≤ 25 MB, checked in
+  the adapter before the bytes are copied into wasm memory) and returns its content-addressed
+  name; `getAsset(name)` returns the bytes. The adapter keeps a ≤ 25 MB main-thread copy of
+  recently used assets so a crash restore of the live document can put the backdrop back.
+- `readEmb(bytes)` returns `{ title, author, subject, comments, previewJpeg }` (vendor design
+  data is never read). The worker frames it as `u32` JSON length + JSON + JPEG.
+- `digitizeBackdropRegion` is not offered on the web (no image pipeline in the `.wasm`).
 
 ## Features and limits
 
@@ -197,4 +263,5 @@ dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `Kas
 - The stitch-limit check plans the design twice per object-changing `apply`; fine for lite
   designs, could reuse the engine's object cache once `preview_pattern` does.
 - `openFile` on the web reads the whole file into memory (no size cap beyond the engine's own).
-- After a crash restart the undo history is lost and KasnakApp is remounted (view, selection and file name reset) until the UI can resync in place.
+- After a crash restart the undo history is lost (the document itself is restored).
+- WebMCP tools always get an empty selection; no per-origin `exposedTo` restriction is set.

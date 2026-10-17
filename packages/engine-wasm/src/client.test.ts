@@ -1,6 +1,7 @@
-// Crash recovery of createWasmEngine with a fake worker speaking the worker protocol.
+// createWasmEngine with a fake worker speaking the worker protocol: documents (tabs, D-39) and
+// crash recovery.
 import { describe, expect, it } from 'vitest';
-import type { Design, HostApi } from '@kasnak/engine-api';
+import type { Design, DocumentChangedEvent, HostApi } from '@kasnak/engine-api';
 import { createWasmEngine, type RestartInfo } from './client';
 import type { MainToWorker, WorkerToMain } from './protocol';
 
@@ -12,12 +13,12 @@ const design = (name: string, objects = 0): Design =>
     objects: Array.from({ length: objects }, (_, i) => ({ id: `o${i}` })),
   }) as unknown as Design;
 
-/** Fake engine worker; `crash` lists methods that panic. Records every call. */
+/** Fake engine worker: one design per document; `crash` lists methods that panic. */
 class FakeWorker {
   static all: FakeWorker[] = [];
   static crash = new Set<string>();
-  calls: { method: string; args: unknown[] }[] = [];
-  doc: Design = design('Untitled');
+  calls: { doc: string; method: string; args: unknown[] }[] = [];
+  docs = new Map<string, Design>();
   private listeners: ((e: { data: WorkerToMain }) => void)[] = [];
   terminated = false;
   constructor() {
@@ -35,16 +36,26 @@ class FakeWorker {
   postMessage(msg: MainToWorker) {
     queueMicrotask(() => {
       if ('type' in msg) return this.emit({ type: 'ready', version: 'test' });
-      const { id, method, args } = msg;
-      this.calls.push({ method, args: args as unknown[] });
-      if (FakeWorker.crash.has(method)) {
-        return this.emit({ id, ok: false, error: { name: 'EngineCrashedError', message: `panic in ${method}`, fatal: true } });
+      const { id, doc, method, args } = msg;
+      this.calls.push({ doc, method, args: args as unknown[] });
+      const fail = (name: string, message: string, fatal = false) =>
+        this.emit({ id, ok: false, error: { name, message, fatal } });
+      if (FakeWorker.crash.has(method)) return fail('EngineCrashedError', `panic in ${method}`, true);
+      if (method === 'createDoc') {
+        if (this.docs.has(doc)) return fail('InvalidInputError', 'exists');
+        this.docs.set(doc, design('Untitled'));
+        return this.emit({ id, ok: true, result: undefined });
       }
+      if (method === 'closeDoc') {
+        this.docs.delete(doc);
+        return this.emit({ id, ok: true, result: undefined });
+      }
+      if (!this.docs.has(doc)) return fail('InvalidInputError', `unknown document ${doc}`);
       const state = { revision: 1, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
       let result: unknown = state;
-      if (method === 'design') result = this.doc;
-      else if (method === 'loadDesign') this.doc = args[0] as Design;
-      else if (method === 'openFile') this.doc = design(`from ${String(args[0])}`);
+      if (method === 'design') result = this.docs.get(doc);
+      else if (method === 'loadDesign') this.docs.set(doc, args[0] as Design);
+      else if (method === 'openFile') this.docs.set(doc, design(`from ${String(args[0])}`));
       else if (method === 'saveKas') result = new Uint8Array([7]);
       this.emit({ id, ok: true, result });
     });
@@ -52,20 +63,52 @@ class FakeWorker {
 }
 
 function fakeHost() {
-  const autosaves: { name: string; bytes: Uint8Array }[] = [];
+  const autosaves: { name: string; bytes: Uint8Array; docKey?: string }[] = [];
   const host = {
     autosaves,
-    async currentAutosave() {
+    async currentAutosave(docKey?: string) {
+      if (docKey) return null; // only the legacy autosave exists in this fake
       return { name: 'Rose', savedAt: '2026-10-17T10:00:00.000Z', bytes: new Uint8Array([1, 2]) };
     },
-    async autosave(name: string, bytes: Uint8Array) {
-      autosaves.push({ name, bytes });
+    async autosave(name: string, bytes: Uint8Array, docKey?: string) {
+      autosaves.push({ name, bytes, docKey });
     },
+    async loadSetting() {
+      return null;
+    },
+    async saveSetting() {},
   };
   return host as unknown as HostApi & { autosaves: typeof autosaves };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const start = (onRestart?: (i: RestartInfo) => void, host = fakeHost()) =>
+  createWasmEngine({ host, createWorker: () => new FakeWorker() as unknown as Worker, onRestart });
+
+describe('documents (tabs)', () => {
+  it('gives every document its own engine and closes all but the last', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set();
+    const a = await start();
+    const b = await a.createDocument();
+    expect(a.documentId).not.toBe(b.documentId);
+    expect(b.mcp).toBe(a.mcp);
+    expect(b.host).toBe(a.host);
+    const w = FakeWorker.all[0];
+    w.docs.set(a.documentId, design('A', 1));
+    w.docs.set(b.documentId, design('B', 2));
+    expect((await a.design()).meta.name).toBe('A');
+    expect((await b.design()).meta.name).toBe('B');
+    expect(w.calls.filter((c) => c.method === 'createDoc').map((c) => c.doc)).toEqual([a.documentId, b.documentId]);
+
+    await b.closeDocument();
+    expect(w.docs.has(b.documentId)).toBe(false);
+    await expect(b.state()).rejects.toMatchObject({ name: 'InvalidInputError' });
+    await expect(a.closeDocument()).rejects.toMatchObject({ name: 'InvalidInputError' });
+    await a.dispose();
+    expect(w.terminated).toBe(true);
+  });
+});
 
 describe('engine crash recovery', () => {
   it('restores the live document, then the autosave, then starts empty', async () => {
@@ -73,23 +116,19 @@ describe('engine crash recovery', () => {
     FakeWorker.crash = new Set(['debugPanic']);
     const host = fakeHost();
     const restarts: RestartInfo[] = [];
-    const engine = await createWasmEngine({
-      host,
-      createWorker: () => new FakeWorker() as unknown as Worker,
-      onRestart: (i) => restarts.push(i),
-    });
-    FakeWorker.all[0].doc = design('Live work', 3);
+    const engine = await start((i) => restarts.push(i), host);
+    FakeWorker.all[0].docs.set(engine.documentId, design('Live work', 3));
     expect((await engine.design()).objects).toHaveLength(3); // the UI reads the document
 
-    // 1st crash: the live document is loaded into the new worker
+    // 1st crash: the live document is loaded into a new engine for the same document id
     await expect(engine.debugCrash()).rejects.toMatchObject({ name: 'EngineCrashedError' });
     expect((await engine.design()).meta.name).toBe('Live work');
     await tick();
-    expect(restarts[0]).toMatchObject({ restored: true, source: 'live', crashes: 1 });
+    expect(restarts[0]).toMatchObject({ documentId: engine.documentId, restored: true, source: 'live', crashes: 1 });
     expect(FakeWorker.all[0].terminated).toBe(true);
-    expect(FakeWorker.all[1].calls[0]).toMatchObject({ method: 'loadDesign' });
-    // ...and the autosave is brought in step with it
-    expect(host.autosaves).toEqual([{ name: 'Live work', bytes: new Uint8Array([7]) }]);
+    expect(FakeWorker.all[1].calls.slice(0, 2).map((c) => c.method)).toEqual(['createDoc', 'loadDesign']);
+    // ...and the document's autosave is brought in step with it
+    expect(host.autosaves).toEqual([{ name: 'Live work', bytes: new Uint8Array([7]), docKey: engine.documentId }]);
 
     // 2nd crash within a minute: the live document may be the culprit, use the autosave
     await expect(engine.debugCrash()).rejects.toMatchObject({ name: 'EngineCrashedError' });
@@ -101,19 +140,49 @@ describe('engine crash recovery', () => {
     expect((await engine.design()).meta.name).toBe('Untitled');
     expect(restarts[2]).toMatchObject({ restored: false, source: null, savedAt: null, crashes: 3 });
     expect(FakeWorker.all).toHaveLength(4);
-    engine.dispose();
+    await engine.dispose();
+  });
+
+  it('restores every open document and tells each one', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set(['debugPanic']);
+    const restarts: RestartInfo[] = [];
+    const a = await start((i) => restarts.push(i));
+    const b = await a.createDocument();
+    const w = FakeWorker.all[0];
+    w.docs.set(a.documentId, design('A', 1));
+    w.docs.set(b.documentId, design('B', 2));
+    await a.design();
+    await b.design();
+    const events: [string, DocumentChangedEvent][] = [];
+    a.onDocumentChanged((e) => events.push(['a', e]));
+    b.onDocumentChanged((e) => events.push(['b', e]));
+
+    await expect(b.debugCrash()).rejects.toMatchObject({ name: 'EngineCrashedError' });
+    expect((await a.design()).meta.name).toBe('A');
+    expect((await b.design()).meta.name).toBe('B');
+    await tick();
+    expect(restarts.map((r) => [r.documentId, r.source, r.uiNotified])).toEqual([
+      [a.documentId, 'live', true],
+      [b.documentId, 'live', true],
+    ]);
+    expect(events).toEqual([
+      ['a', { revision: 1, source: 'engine-restart', label: 'live' }],
+      ['b', { revision: 1, source: 'engine-restart', label: 'live' }],
+    ]);
+    await a.dispose();
   });
 
   it('rejects calls that were pending when the engine crashed', async () => {
     FakeWorker.all = [];
     FakeWorker.crash = new Set(['pattern']);
-    const engine = await createWasmEngine({ host: fakeHost(), createWorker: () => new FakeWorker() as unknown as Worker });
+    const engine = await start();
     const results = await Promise.allSettled([engine.pattern(), engine.stats()]);
     expect(results[0]).toMatchObject({ status: 'rejected', reason: { name: 'EngineCrashedError' } });
     // stats was queued behind the crash: it either failed with the crash or ran on the new worker
     expect(['fulfilled', 'rejected']).toContain(results[1].status);
     FakeWorker.crash = new Set();
     await expect(engine.state()).resolves.toMatchObject({ revision: 1 });
-    engine.dispose();
+    await engine.dispose();
   });
 });

@@ -1,6 +1,12 @@
 // HostApi for the browser: file dialogs via <input type=file>, saving via the File System Access
 // API when available (else a download), settings in localStorage, autosave/recovery in IndexedDB
-// (localStorage fallback), external links via window.open.
+// (localStorage fallback), external links via window.open, files from the OS via the PWA File
+// Handling API (launchQueue).
+//
+// Autosaves (D-39 tabs): one record per (browser-tab session, document). Record key:
+// `<session>` for the single legacy autosave (no docKey), `<session>|<docKey>` per document.
+// A session holds a Web Lock while its page is open, so its autosaves are never offered as
+// recoveries to other pages.
 
 import type { FileFilter, HostApi, PickedFile, RecoveryInfo, SavedFile } from '@kasnak/engine-api';
 
@@ -20,18 +26,28 @@ export interface AutosaveSnapshot {
 
 /** The web HostApi plus web-only helpers. */
 export interface WebHost extends HostApi {
-  /** Id of this tab's session (autosave key). */
+  /** Id of this page's session (autosave key prefix). */
   readonly sessionId: string;
-  /** The latest autosave written by this tab, if any. */
-  currentAutosave(): Promise<AutosaveSnapshot | null>;
+  /** The latest autosave this page wrote for `docKey` (or the legacy single autosave). */
+  currentAutosave(docKey?: string): Promise<AutosaveSnapshot | null>;
+  takeRecoveries(): Promise<(RecoveryInfo & { docKey: string })[]>;
 }
 
 interface AutosaveRecord {
+  /** Store key: `<owner>` (legacy) or `<owner>|<docKey>`. */
   session: string;
+  /** Session that wrote it (absent in legacy records: = `session`). */
+  owner?: string;
+  /** Document key (absent/null in legacy records). */
+  docKey?: string | null;
   name: string;
   savedAt: string;
   bytes: Uint8Array;
 }
+
+const ownerOf = (r: AutosaveRecord): string => r.owner ?? r.session.split('|')[0];
+const docKeyOf = (r: AutosaveRecord): string | null =>
+  r.docKey ?? (r.session.includes('|') ? r.session.slice(r.session.indexOf('|') + 1) : null);
 
 const STORE = 'autosave';
 const LOCK_PREFIX = 'kasnak-session:';
@@ -53,6 +69,17 @@ function newSessionId(): string {
   } catch {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   }
+}
+
+/** Bytes of a File/Blob (FileReader fallback for environments without Blob.arrayBuffer). */
+function fileBytes(file: Blob): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer().then((b) => new Uint8Array(b));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error ?? new Error('could not read the file'));
+    reader.readAsArrayBuffer(file);
+  });
 }
 
 function acceptAttribute(filters: FileFilter[]): string {
@@ -291,6 +318,55 @@ async function liveSessions(): Promise<Set<string>> {
   return out;
 }
 
+// ----- files from the OS (PWA File Handling API) -------------------------------------------
+
+interface LaunchParamsLike {
+  files?: readonly { kind?: string; getFile(): Promise<File> }[];
+}
+interface LaunchQueueLike {
+  setConsumer(consumer: (params: LaunchParamsLike) => void): void;
+}
+
+/**
+ * `onOpenFiles` backed by `window.launchQueue` (installed PWA opened with files, see
+ * `file_handlers` in the web manifest), or null when the browser has no File Handling API.
+ * Files that arrive before anyone listens are kept and delivered to the first listener.
+ */
+function launchQueueFiles(): HostApi['onOpenFiles'] | null {
+  const queue =
+    typeof window !== 'undefined' ? (window as Window & { launchQueue?: LaunchQueueLike }).launchQueue : undefined;
+  if (!queue || typeof queue.setConsumer !== 'function') return null;
+  const listeners = new Set<(files: PickedFile[]) => void>();
+  let pending: PickedFile[] = [];
+  queue.setConsumer((params) => {
+    void (async () => {
+      const picked: PickedFile[] = [];
+      for (const handle of params.files ?? []) {
+        try {
+          const file = await handle.getFile();
+          picked.push({ name: file.name, bytes: await fileBytes(file) });
+        } catch {
+          // unreadable entry (e.g. a directory): skip
+        }
+      }
+      if (picked.length === 0) return;
+      if (listeners.size === 0) pending = pending.concat(picked);
+      for (const l of listeners) l(picked);
+    })();
+  });
+  return (listener) => {
+    listeners.add(listener);
+    if (pending.length > 0) {
+      const p = pending;
+      pending = [];
+      listener(p);
+    }
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+}
+
 // ----- the host ----------------------------------------------------------------------------
 
 /** Create the web HostApi. */
@@ -301,6 +377,31 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
   holdSessionLock(sessionId);
 
   const settingKey = (key: string) => `${prefix}setting:${key}`;
+  /** Store key of this session's autosave for `docKey` (legacy single autosave without). */
+  const keyFor = (docKey?: string | null) => (docKey ? `${sessionId}|${docKey}` : sessionId);
+
+  /** Autosaves of sessions that are no longer open (newest first); drops very old ones. */
+  const orphans = async (): Promise<AutosaveRecord[]> => {
+    const live = await liveSessions();
+    const now = Date.now();
+    const out: AutosaveRecord[] = [];
+    for (const r of await store.all()) {
+      const owner = ownerOf(r);
+      if (owner === sessionId || live.has(owner)) continue;
+      if (now - Date.parse(r.savedAt) > MAX_AGE_MS) await store.delete(r.session);
+      else out.push(r);
+    }
+    return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  };
+
+  /** Move an orphan under this session (offered once; never overwrites this page's own). */
+  const adopt = async (r: AutosaveRecord, docKey: string | null): Promise<void> => {
+    const key = keyFor(docKey);
+    if (!(await store.get(key))) await store.put({ ...r, session: key, owner: sessionId, docKey });
+    await store.delete(r.session);
+  };
+
+  const onOpenFiles = launchQueueFiles();
 
   const host: WebHost = {
     sessionId,
@@ -308,7 +409,7 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
     async openFile({ filters }): Promise<PickedFile | null> {
       const file = await pickFile(acceptAttribute(filters));
       if (!file) return null;
-      return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+      return { name: file.name, bytes: await fileBytes(file) };
     },
 
     async saveFile({ defaultName, filters, data }): Promise<SavedFile | null> {
@@ -353,9 +454,16 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
       }
     },
 
-    async autosave(name: string, kas: Uint8Array): Promise<void> {
+    async autosave(name: string, kas: Uint8Array, docKey?: string): Promise<void> {
       try {
-        await store.put({ session: sessionId, name, savedAt: new Date().toISOString(), bytes: new Uint8Array(kas) });
+        await store.put({
+          session: keyFor(docKey),
+          owner: sessionId,
+          docKey: docKey ?? null,
+          name,
+          savedAt: new Date().toISOString(),
+          bytes: new Uint8Array(kas),
+        });
       } catch {
         // best effort
       }
@@ -363,30 +471,34 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
 
     async takeRecovery(): Promise<RecoveryInfo | null> {
       try {
-        const live = await liveSessions();
-        const now = Date.now();
-        const orphans: AutosaveRecord[] = [];
-        for (const r of await store.all()) {
-          if (r.session === sessionId || live.has(r.session)) continue;
-          if (now - Date.parse(r.savedAt) > MAX_AGE_MS) await store.delete(r.session);
-          else orphans.push(r);
-        }
-        orphans.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
-        const newest = orphans[0];
+        const newest = (await orphans())[0];
         if (!newest) return null;
-        // Adopt it: it becomes this tab's autosave, so it is offered once and clearRecovery()
-        // (or the next autosave) disposes of it. Never overwrite this tab's own autosave.
-        if (!(await store.get(sessionId))) await store.put({ ...newest, session: sessionId });
-        await store.delete(newest.session);
+        // Adopted as this page's single (legacy) autosave: clearRecovery() disposes of it.
+        await adopt(newest, null);
         return { savedAt: newest.savedAt, name: newest.name, bytes: newest.bytes };
       } catch {
         return null;
       }
     },
 
-    async clearRecovery(): Promise<void> {
+    async takeRecoveries(): Promise<(RecoveryInfo & { docKey: string })[]> {
       try {
-        await store.delete(sessionId);
+        const out: (RecoveryInfo & { docKey: string })[] = [];
+        for (const r of await orphans()) {
+          // Legacy records get a key of their own so clearRecovery(docKey) can drop them.
+          const docKey = docKeyOf(r) ?? `recovered-${ownerOf(r)}`;
+          await adopt(r, docKey);
+          out.push({ docKey, savedAt: r.savedAt, name: r.name, bytes: r.bytes });
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    },
+
+    async clearRecovery(docKey?: string): Promise<void> {
+      try {
+        await store.delete(keyFor(docKey));
       } catch {
         // best effort
       }
@@ -403,14 +515,15 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
       window.open(parsed.href, '_blank', 'noopener,noreferrer');
     },
 
-    async currentAutosave(): Promise<AutosaveSnapshot | null> {
+    async currentAutosave(docKey?: string): Promise<AutosaveSnapshot | null> {
       try {
-        const r = await store.get(sessionId);
+        const r = await store.get(keyFor(docKey));
         return r ? { name: r.name, savedAt: r.savedAt, bytes: r.bytes } : null;
       } catch {
         return null;
       }
     },
   };
+  if (onOpenFiles) host.onOpenFiles = onOpenFiles;
   return host;
 }
