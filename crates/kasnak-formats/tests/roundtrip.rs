@@ -98,13 +98,17 @@ fn long_jumps_are_split_within_profile_and_format_limits() {
                 let (dx, dy) = (c.x - prev.0, c.y - prev.1);
                 let len = dx.hypot(dy);
                 assert!(len <= m.max_jump + 1e-9, "{format:?}: jump of {len} mm > {}", m.max_jump);
-                assert!(dx.abs() <= 12.7 + 1e-9 && dy.abs() <= 12.7 + 1e-9, "{format:?}");
+                if format != Format::Vp3 {
+                    // Byte-sized move records; VP3 has long-move records (see max_jump).
+                    assert!(dx.abs() <= 12.7 + 1e-9 && dy.abs() <= 12.7 + 1e-9, "{format:?}");
+                }
             }
             if c.is_move() {
                 prev = (c.x, c.y);
             }
         }
-        assert!(jumps >= 12, "{format:?}: {jumps} jumps");
+        let min_jumps = if format == Format::Vp3 { 3 } else { 12 };
+        assert!(jumps >= min_jumps, "{format:?}: {jumps} jumps");
     }
 }
 
