@@ -26,7 +26,7 @@ use crate::WriteOptions;
 use crate::common::{
     Builder, Cursor, FormatSpec, Op, check_input_size, finish_pattern, parse_err, prepare, transliterate,
 };
-use kasnak_core::{CmdKind, MachineProfile, Result, Rgb, StitchPattern, Thread};
+use kasnak_core::{CmdKind, MachineProfile, Result, Rgb, StitchCmd, StitchPattern, Thread};
 
 pub(crate) const SPEC: FormatSpec = FormatSpec {
     max_stitch_axis: 127,
@@ -50,6 +50,10 @@ const THREAD_TYPE: u8 = 5;
 const THREAD_WEIGHT: u8 = 40;
 /// Longest string written into 8-bit string fields.
 const MAX_STR: usize = 255;
+/// Reader heuristic: a run of jumps (long moves) that directly follows a stitch and travels at least
+/// this far (straight line from the last stitch to the end of the run, mm) is read as a trim
+/// followed by the jump. VP3 has no documented trim code, but machines cut such jump stitches.
+pub(crate) const VP3_TRIM_MIN_TRAVEL_MM: f64 = 3.0;
 
 /// 0.1 mm units → µm.
 fn um(v: i64) -> i64 {
@@ -310,7 +314,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
         pos = hoop_end;
     }
     b.push(CmdKind::End)?;
-    Ok(finish_pattern(b.into_commands(), Some(threads), String::new()))
+    Ok(finish_pattern(infer_trims(b.into_commands()), Some(threads), String::new()))
 }
 
 /// Parse one thread block at `at`; returns the position after the block.
@@ -391,4 +395,68 @@ fn read_block(
 
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
     bytes.starts_with(&MAGIC[..5])
+}
+
+/// Insert a `Trim` before every run of jumps that follows a stitch and travels at least
+/// [`VP3_TRIM_MIN_TRAVEL_MM`] (see there). Jumps to a color block's start follow a color change,
+/// not a stitch, and are left alone (the color change implies the cut).
+fn infer_trims(cmds: Vec<StitchCmd>) -> Vec<StitchCmd> {
+    let mut out = Vec::with_capacity(cmds.len() + cmds.len() / 32);
+    let mut i = 0;
+    while i < cmds.len() {
+        if cmds[i].kind == CmdKind::Jump && i > 0 && cmds[i - 1].kind == CmdKind::Stitch {
+            let from = cmds[i - 1];
+            let mut j = i;
+            while j < cmds.len() && cmds[j].kind == CmdKind::Jump {
+                j += 1;
+            }
+            let to = cmds[j - 1];
+            if (to.x - from.x).hypot(to.y - from.y) >= VP3_TRIM_MIN_TRAVEL_MM - 1e-9 {
+                out.push(StitchCmd::new(from.x, from.y, CmdKind::Trim));
+            }
+            out.extend_from_slice(&cmds[i..j]);
+            i = j;
+        } else {
+            out.push(cmds[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(k: CmdKind, x: f64, y: f64) -> StitchCmd {
+        StitchCmd::new(x, y, k)
+    }
+
+    #[test]
+    fn trims_are_inferred_before_long_travels_only() {
+        use CmdKind::*;
+        let cmds = vec![
+            c(Jump, 5.0, 0.0), // from the origin: no preceding stitch
+            c(Stitch, 5.0, 0.0),
+            c(Stitch, 6.0, 0.0),
+            c(Jump, 8.0, 0.0), // 2 mm: sewn as a jump stitch, no trim
+            c(Stitch, 8.0, 0.0),
+            c(Jump, 10.0, 0.0), // two pieces, 3 mm in total: trim
+            c(Jump, 11.0, 0.0),
+            c(Stitch, 11.0, 0.0),
+            c(Jump, 20.0, 0.0), // out and back: travels 0 mm, no trim
+            c(Jump, 11.0, 0.0),
+            c(Stitch, 11.0, 0.0),
+            c(ColorChange, 11.0, 0.0),
+            c(Jump, 40.0, 0.0), // block start after a color change: no trim
+            c(Stitch, 40.0, 0.0),
+            c(End, 40.0, 0.0),
+        ];
+        let out = infer_trims(cmds.clone());
+        let trims: Vec<usize> =
+            out.iter().enumerate().filter(|(_, c)| c.kind == Trim).map(|(i, _)| i).collect();
+        assert_eq!(trims, vec![5]);
+        assert_eq!((out[5].x, out[5].y), (8.0, 0.0)); // at the last stitch
+        assert_eq!(out.len(), cmds.len() + 1);
+    }
 }

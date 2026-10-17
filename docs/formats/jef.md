@@ -44,7 +44,8 @@ Hoop codes (sewing field in mm): 0 = 110 × 110, 1 = 50 × 50, 2 = 140 × 200, 3
 | `Stop` | `80 01 00 00` + same palette index repeated | `Stop` |
 | `End` | `80 10` | `End` |
 
-Threads map to the 78-entry Janome palette with CIEDE2000 (a thread that is a `janome-jef`
+Threads map to the 78-entry Janome palette with `kasnak_threads::palette_distance` (CIEDE2000
+with kL = 2, no rotation term; see [threads.md](threads.md)) (a thread that is a `janome-jef`
 chart entry keeps its index).
 
 ## Notes and decisions

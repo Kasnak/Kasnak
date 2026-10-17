@@ -15,6 +15,11 @@ pub fn rgb_to_xyz(c: Rgb) -> [f64; 3];
 pub fn xyz_to_lab(xyz: [f64; 3]) -> Lab;
 pub fn rgb_to_lab(c: Rgb) -> Lab;
 pub fn ciede2000_lab(a: Lab, b: Lab) -> f64;
+pub fn ciede2000_lab_weighted(a: Lab, b: Lab, kl: f64, kc: f64, kh: f64) -> f64;
+pub fn palette_distance(a: Rgb, b: Rgb) -> f64;          // fixed-palette metric (below)
+pub fn palette_distance_lab(a: Lab, b: Lab) -> f64;
+pub fn nearest_palette_thread(color: Rgb, chart: &[Thread]) -> Option<usize>;
+pub const PALETTE_KL: f64 = 2.0;
 pub fn nearest_color(color: Rgb, colors: impl IntoIterator<Item = Rgb>) -> Option<usize>;
 pub fn chart_by_id(id: &str) -> Option<ThreadChart>;
 pub fn extended_palette() -> Vec<Thread>;
@@ -39,9 +44,32 @@ pub const CHART_BASIC, CHART_EXTENDED, CHART_PEC, CHART_JEF, PEC_BRAND, JEF_BRAN
    Dalal (2005) to 1e-4, both argument orders.
 
 `nearest_thread` converts the query once and returns the first index with the smallest ΔE00
-(ties → lowest index). Note that CIEDE2000 is designed for small differences: when nothing in a
-chart is close, it weighs lightness strongly and can pick a less saturated entry (e.g. a vivid
-azure maps to Janome "Bright Blue"). That is the specified behaviour (PLAN.md §12.1).
+(ties → lowest index). Use it for thread charts where a close match exists (brand charts).
+
+### Fixed-palette mapping (PEC, JEF) — decision 2026-10-17
+
+CIEDE2000 is calibrated for small differences, but the nearest entry of a 64/78-color machine
+palette is often far away. Two artefacts showed up in QA:
+
+- In the blue region the rotation term R_T can cancel most of a large distance: royal blue
+  #0047ab was mapped to PEC "Peacock Blue" (#23465f, a dull teal) — R_T removed ≈ 250 of ≈ 370
+  in the squared sum.
+- With full lightness weight, dark or grey entries beat entries of the right hue (purple
+  #6d2077 → PEC "Prussian Blue", hunter green → Black).
+
+So the format writers (and the PES v5/v6 body-thread mapping) use `palette_distance`:
+**CIEDE2000 with the textile parametric factor kL = 2** (CIE practice for textiles: lightness
+differences count half, so hue and chroma weigh relatively more) **and without R_T**. For close
+matches it ranks like ΔE00 (every palette color still maps to itself). Results: royal blue →
+PEC "Blue" / JEF "Navy Blue", purple → PEC "Purple" / JEF "Royal Purple", hunter green → PEC
+"Deep Green". Alternatives evaluated and rejected (compare with
+`cargo run -p kasnak-threads --example palette_map`): plain ΔE00, ΔE00 plus a CIE76 hue term
+(it favours neutral entries: olive → Dark Gray), ΔE00 without R_T only (purple still → Prussian
+Blue), CIE76 (over-weights chroma: red → Deep Rose).
+
+The second QA case, red #c8102e → Janome "Dark Brown", is **not** an error: that entry's RGB
+(165, 42, 42) is a deep red of nearly the same hue, and every metric picks it; only the
+published name is surprising.
 
 ## Built-in charts (`builtin_charts()`, in this order)
 
@@ -54,10 +82,23 @@ azure maps to Janome "Bright Blue"). That is the specified behaviour (PLAN.md §
 
 The fixed palettes are interoperability facts copied as data (names and RGB values) from the
 public format descriptions on the EduTech Wiki ("Embroidery format PEC" / "Embroidery format
-JEF"); the source is named in `charts.rs`. In the public JEF table the names of entries 73–76
-do not match their RGB values; they are kept verbatim because the RGB value is what defines the
-index. PEC entries 62–64 are applique markers and are excluded from automatic matching
-(`PEC_MATCHABLE = 61`).
+JEF"); the source is named in `charts.rs`. Both tables were re-verified entry by entry (index ↔
+name ↔ RGB) against the pages' raw wiki source on 2026-10-17: PEC is identical. In the JEF
+table the RGB values are kept as published (the RGB value is what other software associates
+with an index), but four published **names** contradict their colors and are corrected:
+
+| JEF index | RGB | Published name | Kasnak name |
+|---|---|---|---|
+| 73 | 255, 229, 5 (yellow) | Ocean Blue | Yellow Ocher (swapped with 76) |
+| 74 | 250, 122, 122 (light red) | Sepia (duplicate of 57) | Light Coral |
+| 75 | 107, 224, 0 (green) | Royal Purple (duplicate of 41) | Bright Green |
+| 76 | 56, 108, 174 (blue) | Yellow Ocher | Ocean Blue (swapped with 73) |
+
+The source's "Nave Blue" (30) is a typo for "Navy Blue". A test (`chart_names_match_their_colors`)
+checks every built-in chart: the head color word of a name (blue, yellow, green, red, pink,
+purple/violet/lilac, brown, orange, gold, grey, white, black) must fit the entry's hue,
+saturation and value. PEC entries 62–64 are applique markers and are excluded from automatic
+matching (`PEC_MATCHABLE = 61`).
 
 `default_threads(n)` gives threads for formats without colors (DST, EXP): the basic colors
 ordered for contrast on a light background (Royal Blue, Red, Green, Orange, Purple, Black,

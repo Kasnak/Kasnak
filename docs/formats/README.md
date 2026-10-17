@@ -52,7 +52,7 @@ Library code has no clock and no filesystem access (it runs in WebAssembly); cal
 |---|---|---|---|---|---|
 | `Stitch` | record, ±12.1 mm | `dx dy`, ±12.7 mm | short (±6.3 mm) or long (±204.7 mm) form | `dx dy`, ±12.7 mm | `dx dy`, ±12.7 mm |
 | `Jump` | jump bit, ±12.1 mm | long move `80 01 x16 y16 80 02` | long form + jump flag `0x10` | `80 02 dx dy` | `80 04 dx dy` |
-| `Trim` (`Command`) | 3 jumps that cancel out | none documented → carried by the following jump | trim flag `0x20` on the next move (or a zero move) | `80 02 00 00` (zero jump) | none documented → dropped |
+| `Trim` (`Command`) | 3 jumps that cancel out | none documented → carried by the following jump; the reader infers a trim before jumps of ≥ 3 mm after a stitch | trim flag `0x20` on the next move (or a zero move) | `80 02 00 00` (zero jump) | none documented → dropped |
 | `Trim` (`Jumps{n}`) | n cancelling jumps | n long moves | n jumps | n jumps | n jumps |
 | `ColorChange` | jump+stop bits (`C3`) | new thread block | `FE B0 xx` + next palette index | `80 01 00 00` + next palette index | `80 01 00 00` |
 | `Stop` | as color change | new block, same thread | `FE B0 xx`, same palette index repeated | `80 01 00 00`, same index repeated | as color change |
@@ -63,7 +63,9 @@ Reading reverses the table. Where a format stores colors (VP3, PES, JEF), a colo
 EXP cannot tell a stop from a color change: both read back as `ColorChange`, and the reader
 assigns distinct default threads (`kasnak_threads::default_threads`). DST reads a run of
 **3 or more consecutive jump records** as a trim (that is what the machines do) and returns
-`Trim` + one jump to the end of the run.
+`Trim` + one jump to the end of the run. VP3 has no trim code, so its reader inserts a `Trim`
+before a run of jumps that follows a stitch and travels ≥ 3 mm (`VP3_TRIM_MIN_TRAVEL_MM`, see
+[vp3.md](vp3.md)); conversions VP3 → DST/PES/JEF therefore keep their cuts.
 
 ## Writing pipeline
 
@@ -84,8 +86,9 @@ All writers share one preparation step (`common::prepare`):
 5. **Split moves** — jumps longer than `max_jump` (clamped to 1 mm … format limit) or the
    per-record limit become several equal jumps; stitches longer than the per-record limit
    become several equal stitches. Stitch *length* policy (`max_stitch`) is the planner's job.
-6. **Palettes** — PEC and JEF map each thread to the CIEDE2000-nearest palette entry (a thread
-   that *is* a palette entry — brand `Brother PEC palette` / `Janome JEF palette` and a numeric
+6. **Palettes** — PEC and JEF map each thread to the nearest palette entry by
+   `kasnak_threads::palette_distance` (CIEDE2000 with kL = 2 and without the rotation term, which
+   keeps hue when no entry is close; see [threads.md](threads.md)) (a thread that *is* a palette entry — brand `Brother PEC palette` / `Janome JEF palette` and a numeric
    code — keeps its exact index; PEC applique entries 62–64 are never chosen automatically).
 
 The round-trip tests compare patterns in this canonical form (see `tests/common/mod.rs`).

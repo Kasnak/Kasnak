@@ -1,0 +1,5 @@
+# Third-party corpus files must not be committed (clean-room rule). Keep this folder's
+# README and this .gitignore; ignore every sample dropped here.
+*
+!.gitignore
+!README.md

@@ -193,7 +193,7 @@ fn map_body_threads(indices: &[u8], body: &[Thread]) -> Vec<Thread> {
     let matchable = &palette[..kasnak_threads::PEC_MATCHABLE];
     let nearest: Vec<u8> = body
         .iter()
-        .map(|t| kasnak_threads::nearest_thread(t.color, matchable).map_or(0, |i| i as u8 + 1))
+        .map(|t| kasnak_threads::nearest_palette_thread(t.color, matchable).map_or(0, |i| i as u8 + 1))
         .collect();
     let mut next = 0usize;
     let mut last: Option<usize> = None;
@@ -354,6 +354,20 @@ fn build_pec(prep: &Prepared, name: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// PES v1 hoop codes with their sewing field (width, height in 0.1 mm), smallest first. Version 1
+/// only distinguishes these two (any non-zero code means 130 × 180).
+const PES_V1_HOOPS: [(u16, i64, i64); 2] = [(0, 1000, 1000), (1, 1300, 1800)];
+
+/// Hoop code for the PES v1 header: the smallest standard hoop the design (`width` × `height`,
+/// 0.1 mm) fits in, or the largest one when none fits. Larger hoops (160 × 260, 200 × 300, …)
+/// cannot be expressed in v1; the real design size is in the PEC header, which machines use.
+pub(crate) fn pes_v1_hoop(width: i64, height: i64) -> u16 {
+    PES_V1_HOOPS
+        .iter()
+        .find(|&&(_, hw, hh)| width <= hw && height <= hh)
+        .map_or(PES_V1_HOOPS[PES_V1_HOOPS.len() - 1].0, |h| h.0)
+}
+
 /// Write a PES v1 file (minimal PES header + PEC block).
 pub(crate) fn write(
     pattern: &StitchPattern,
@@ -363,12 +377,11 @@ pub(crate) fn write(
     let prep = prepare(pattern, machine, &SPEC)?;
     let name = opts.name.as_deref().unwrap_or(&pattern.name);
     let pec = build_pec(&prep, name)?;
-    let bounds = prep.bounds(false);
-    let small = bounds.is_none_or(|b| b.width() <= 1000 && b.height() <= 1000);
+    let (w, h) = prep.bounds(false).map_or((0, 0), |b| (b.width(), b.height()));
     let mut out = Vec::with_capacity(PES_V1_HEADER_LEN + pec.len());
     out.extend_from_slice(b"#PES0001");
     out.extend_from_slice(&(PES_V1_HEADER_LEN as u32).to_le_bytes());
-    out.extend_from_slice(&(if small { 0u16 } else { 1u16 }).to_le_bytes()); // hoop: 0 = 100×100, 1 = 130×180
+    out.extend_from_slice(&pes_v1_hoop(w, h).to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes()); // use existing design area colors
     out.extend_from_slice(&0u16.to_le_bytes()); // number of PES design objects: none
     out.extend_from_slice(&[0, 0, 0, 0]); // end of PES objects
@@ -544,4 +557,20 @@ pub(crate) fn read_thumbnails(bytes: &[u8]) -> Result<Vec<Vec<Vec<bool>>>> {
         images.push(img);
     }
     Ok(images)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pes_v1_hoop_is_smallest_fitting_or_largest() {
+        assert_eq!(pes_v1_hoop(0, 0), 0);
+        assert_eq!(pes_v1_hoop(1000, 1000), 0);
+        assert_eq!(pes_v1_hoop(1001, 500), 1);
+        assert_eq!(pes_v1_hoop(1300, 1800), 1);
+        // 150 mm does not fit any v1 hoop: the largest code (130 × 180) is used.
+        assert_eq!(pes_v1_hoop(1500, 1000), 1);
+        assert_eq!(pes_v1_hoop(2000, 3000), 1);
+    }
 }

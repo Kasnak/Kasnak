@@ -37,7 +37,10 @@ pub use charts::{
     CHART_BASIC, CHART_EXTENDED, CHART_JEF, CHART_PEC, JEF_BRAND, PEC_BRAND, PEC_MATCHABLE, chart_by_id,
     default_threads, extended_palette, jef_palette, jef_thread, pec_palette, pec_thread,
 };
-pub use color::{Lab, ciede2000_lab, rgb_to_lab, rgb_to_xyz, srgb_to_linear, xyz_to_lab};
+pub use color::{
+    Lab, PALETTE_KL, ciede2000_lab, ciede2000_lab_weighted, palette_distance_lab, rgb_to_lab, rgb_to_xyz,
+    srgb_to_linear, xyz_to_lab,
+};
 
 /// A named collection of threads (a brand's color card or a machine palette).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +75,30 @@ pub fn nearest_color(color: Rgb, colors: impl IntoIterator<Item = Rgb>) -> Optio
     let mut best: Option<(usize, f64)> = None;
     for (i, c) in colors.into_iter().enumerate() {
         let d = if c == color { 0.0 } else { ciede2000_lab(lab, rgb_to_lab(c)) };
+        if best.is_none_or(|(_, bd)| d < bd) {
+            best = Some((i, d));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// Distance for mapping onto fixed format palettes (see [`palette_distance_lab`]).
+pub fn palette_distance(a: Rgb, b: Rgb) -> f64 {
+    if a == b {
+        return 0.0;
+    }
+    palette_distance_lab(rgb_to_lab(a), rgb_to_lab(b))
+}
+
+/// Index of the closest thread of a small **fixed** palette (PEC, JEF) to `color`, using
+/// [`palette_distance`] (CIEDE2000 with kL = 2 and no rotation term, which keeps hue when no
+/// entry is close).
+/// Ties resolve to the lowest index; `None` for an empty chart.
+pub fn nearest_palette_thread(color: Rgb, chart: &[Thread]) -> Option<usize> {
+    let lab = rgb_to_lab(color);
+    let mut best: Option<(usize, f64)> = None;
+    for (i, t) in chart.iter().enumerate() {
+        let d = if t.color == color { 0.0 } else { palette_distance_lab(lab, rgb_to_lab(t.color)) };
         if best.is_none_or(|(_, bd)| d < bd) {
             best = Some((i, d));
         }
@@ -164,5 +191,117 @@ mod tests {
             assert_ne!(w[0].color, w[1].color);
         }
         assert!(default_threads(0).is_empty());
+    }
+
+    /// HSV of an sRGB color: hue in degrees, saturation and value in 0..=1.
+    fn hsv(c: Rgb) -> (f64, f64, f64) {
+        let (r, g, b) = (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0);
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        let h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / d + 2.0)
+        } else {
+            60.0 * ((r - g) / d + 4.0)
+        };
+        (h, if max == 0.0 { 0.0 } else { d / max }, max)
+    }
+
+    /// Whether a basic color word is plausible for `c` (`None` = word not checked).
+    fn word_fits(word: &str, c: Rgb) -> Option<bool> {
+        let (h, s, v) = hsv(c);
+        let hue = |lo: f64, hi: f64| if lo <= hi { (lo..=hi).contains(&h) } else { h >= lo || h <= hi };
+        Some(match word {
+            "blue" => s >= 0.1 && hue(170.0, 275.0),
+            "yellow" => s >= 0.3 && hue(40.0, 75.0),
+            "green" => s >= 0.1 && hue(60.0, 185.0),
+            "red" => s >= 0.4 && hue(330.0, 30.0),
+            "pink" | "rose" => hue(290.0, 30.0),
+            "purple" | "violet" | "lilac" | "lavender" | "magenta" | "fuchsia" => hue(250.0, 340.0),
+            "brown" => hue(345.0, 60.0),
+            "orange" => s >= 0.5 && hue(5.0, 50.0),
+            "gold" => hue(30.0, 60.0),
+            "grey" | "gray" | "silver" | "pewter" => s <= 0.25,
+            "white" | "ivory" => v >= 0.85 && s <= 0.2,
+            "black" => v <= 0.2,
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn chart_names_match_their_colors() {
+        // The last basic color word of a name (its head: "Yellow Green" is a green, "Violet Blue"
+        // a blue) must describe the RGB value. Catches swapped or shifted names.
+        for chart in builtin_charts() {
+            for (i, t) in chart.threads.iter().enumerate() {
+                let lower = t.name.to_lowercase();
+                let words: Vec<&str> = lower.split(|c: char| !c.is_alphabetic()).collect();
+                if let Some(ok) = words.iter().rev().find_map(|w| word_fits(w, t.color)) {
+                    assert!(
+                        ok,
+                        "{} entry {} \"{}\" has color {} (hsv {:?})",
+                        chart.id,
+                        i + 1,
+                        t.name,
+                        t.color,
+                        hsv(t.color)
+                    );
+                }
+            }
+        }
+        // The checker itself rejects the published (wrong) JEF names 73 and 76.
+        assert_eq!(word_fits("blue", Rgb::new(255, 229, 5)), Some(false));
+        assert_eq!(word_fits("yellow", Rgb::new(56, 108, 174)), Some(false));
+        assert_eq!(word_fits("purple", Rgb::new(107, 224, 0)), Some(false));
+    }
+
+    fn pec_name(c: Rgb) -> String {
+        let pec = pec_palette();
+        pec[nearest_palette_thread(c, &pec[..PEC_MATCHABLE]).unwrap()].name.clone()
+    }
+
+    fn jef_name(c: Rgb) -> String {
+        let jef = jef_palette();
+        jef[nearest_palette_thread(c, &jef).unwrap()].name.clone()
+    }
+
+    #[test]
+    fn palette_metric_keeps_hue_for_far_matches() {
+        // QA case: plain ΔE00 maps royal blue to the dull teal "Peacock Blue".
+        let royal = Rgb::new(0x00, 0x47, 0xab);
+        assert_eq!(pec_palette()[nearest_thread(royal, &pec_palette()).unwrap()].name, "Peacock Blue");
+        assert_eq!(pec_name(royal), "Blue");
+        assert_eq!(jef_name(royal), "Navy Blue");
+        // Other hue-keeping cases that plain ΔE00 gets wrong.
+        assert_eq!(pec_name(Rgb::new(0x6d, 0x20, 0x77)), "Purple");
+        assert_eq!(jef_name(Rgb::new(0x6d, 0x20, 0x77)), "Royal Purple");
+        assert_eq!(pec_name(Rgb::new(0x1d, 0x3b, 0x26)), "Deep Green"); // not Black
+        assert_eq!(pec_name(Rgb::new(0x6a, 0x8a, 0xd8)), "Corn Flower Blue");
+        // QA case: red #c8102e → Janome "Dark Brown" is genuine: that entry's RGB (165, 42, 42)
+        // is a deep red of almost the same hue (every metric agrees); only the name is surprising.
+        let red = Rgb::new(0xc8, 0x10, 0x2e);
+        assert_eq!(jef_name(red), "Dark Brown");
+        assert!((hsv(red).0 - 360.0).abs().min(hsv(red).0) < 15.0 && hsv(Rgb::new(165, 42, 42)).0 < 1.0);
+        assert_eq!(pec_name(red), "Red");
+        // Exact palette colors still map to themselves, and close colors keep ΔE00's choice.
+        for t in &pec_palette()[..PEC_MATCHABLE] {
+            assert_eq!(
+                pec_palette()[nearest_palette_thread(t.color, &pec_palette()).unwrap()].color,
+                t.color
+            );
+        }
+        for t in jef_palette() {
+            assert_eq!(
+                jef_palette()[nearest_palette_thread(t.color, &jef_palette()).unwrap()].color,
+                t.color
+            );
+        }
+        assert_eq!(pec_name(Rgb::new(250, 5, 5)), "Red");
+        assert_eq!(pec_name(Rgb::new(10, 10, 10)), "Black");
+        assert_eq!(palette_distance(red, red), 0.0);
     }
 }

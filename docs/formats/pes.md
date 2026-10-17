@@ -13,7 +13,7 @@ non-Brother software read only the PEC block.
 |---|---|---|
 | 0 | 8 | `#PES0001` |
 | 8 | u32 LE | PEC offset = 22 |
-| 12 | u16 LE | hoop: 0 = 100 × 100 mm (design fits), 1 = 130 × 180 mm |
+| 12 | u16 LE | hoop: the smallest v1 hoop the design size fits — 0 = 100 × 100 mm, 1 = 130 × 180 mm — or 1 (the largest v1 can express) when neither fits |
 | 14 | u16 | 0 (use existing design area colors) |
 | 16 | u16 | 0 PES objects |
 | 18 | 4 | `00 00 00 00` (end of objects) |
@@ -22,6 +22,13 @@ non-Brother software read only the PEC block.
 This is the documented "blank document" v1 form: PE-Design opens it as an empty design, every
 machine and other program reads the PEC block. **Reading** accepts any `#PESxxxx` version (the
 PEC offset is always at byte 8) and standalone `#PEC0001` files.
+
+**Hoop field:** version 1 can only say 100 × 100 (0) or 130 × 180 (any other value). Kasnak
+writes the smallest of the two that the design size fits, else the largest (130 × 180) — a
+150 mm design therefore says 130 × 180. Larger Brother hoops (160 × 260, 200 × 300, …) cannot be
+expressed in v1; the true design width/height are in the PEC header (section 2), which is what
+machines use to check and centre the design. Writing a v5/v6 header (which has an explicit hoop
+size) would require PES design objects whose layout is not reliably documented (see Known gaps).
 
 ## PEC block
 
@@ -73,7 +80,8 @@ If either coordinate needs the long form or carries a flag, both are written lon
 | `Stop` | `FE B0 xx`, same palette index repeated | `Stop` |
 | `End` | `FF` | `End` |
 
-Threads are mapped to the 64-color PEC palette with CIEDE2000 (entries 62–64, the applique
+Threads are mapped to the 64-color PEC palette with `kasnak_threads::palette_distance` (CIEDE2000
+with kL = 2, no rotation term; see [threads.md](threads.md)) (entries 62–64, the applique
 markers, are only used when a thread is explicitly that palette entry). Two different threads
 that map to the same palette color become a pause (read back as `Stop`).
 

@@ -80,6 +80,18 @@ fn hue_deg(b: f64, a: f64) -> f64 {
 
 /// CIEDE2000 color difference ΔE00 between two CIELAB colors (kL = kC = kH = 1).
 pub fn ciede2000_lab(c1: Lab, c2: Lab) -> f64 {
+    ciede2000_lab_weighted(c1, c2, 1.0, 1.0, 1.0)
+}
+
+/// CIEDE2000 with the parametric factors kL, kC, kH (e.g. kL = 2 is common practice for
+/// textiles: lightness differences count half). Factors must be positive.
+pub fn ciede2000_lab_weighted(c1: Lab, c2: Lab, kl: f64, kc: f64, kh: f64) -> f64 {
+    ciede2000_core(c1, c2, kl, kc, kh, true)
+}
+
+/// CIEDE2000 steps 1–3 with parametric factors; `rotation` enables the blue-region rotation
+/// term R_T (always on for standard ΔE00).
+fn ciede2000_core(c1: Lab, c2: Lab, kl: f64, kc: f64, kh: f64, rotation: bool) -> f64 {
     let pow25_7 = 25.0f64.powi(7);
 
     // Step 1: C', h'.
@@ -137,12 +149,28 @@ pub fn ciede2000_lab(c1: Lab, c2: Lab) -> f64 {
     let s_l = 1.0 + 0.015 * l50 / (20.0 + l50).sqrt();
     let s_c = 1.0 + 0.045 * c_bar_p;
     let s_h = 1.0 + 0.015 * c_bar_p * t;
-    let r_t = -(2.0 * d_theta).to_radians().sin() * r_c;
+    let r_t = if rotation { -(2.0 * d_theta).to_radians().sin() * r_c } else { 0.0 };
 
-    let dl = d_lp / s_l;
-    let dc = d_cp / s_c;
-    let dh = d_hp / s_h;
+    let dl = d_lp / (kl * s_l);
+    let dc = d_cp / (kc * s_c);
+    let dh = d_hp / (kh * s_h);
     (dl * dl + dc * dc + dh * dh + r_t * dc * dh).max(0.0).sqrt()
+}
+
+/// Lightness weight kL used by [`palette_distance_lab`] (CIE textile practice: kL = 2).
+pub const PALETTE_KL: f64 = 2.0;
+
+/// Distance used to map colors onto small **fixed** palettes (PEC, JEF): CIEDE2000 with the
+/// textile parametric factor kL = 2 ([`PALETTE_KL`], lightness differences count half, so hue
+/// and chroma weigh relatively more) and **without** the blue-region rotation term R_T.
+///
+/// Why: CIEDE2000 is calibrated for small differences, but the nearest entry of a 64/78-color
+/// palette is often far away. There, R_T can cancel most of the distance in the blue region
+/// (royal blue #0047ab ranked PEC "Peacock Blue" #23465f, a dull teal, first), and the full
+/// lightness weight lets dark or grey entries win over entries of the right hue. For close
+/// matches the ranking is essentially that of ΔE00. See `docs/formats/threads.md`.
+pub fn palette_distance_lab(c1: Lab, c2: Lab) -> f64 {
+    ciede2000_core(c1, c2, PALETTE_KL, 1.0, 1.0, false)
 }
 
 #[cfg(test)]

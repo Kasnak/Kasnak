@@ -149,11 +149,16 @@ fn trims_follow_the_machine_profile() {
     assert_eq!(trims(Format::Dst, TrimMode::Jumps { count: 5 }), 1);
     // No documented trim code: the jump carries it.
     assert_eq!(trims(Format::Exp, TrimMode::Command), 0);
-    assert_eq!(trims(Format::Vp3, TrimMode::Command), 0);
-    // TrimMode::None drops trims everywhere.
-    for f in Format::ALL {
+    // VP3: the reader infers the trim from the 6 mm jump that follows a stitch (≥ 3 mm).
+    assert_eq!(trims(Format::Vp3, TrimMode::Command), 1);
+    // TrimMode::None drops trims everywhere (VP3 still infers one from the long jump).
+    for f in [Format::Dst, Format::Pes, Format::Jef, Format::Exp] {
         assert_eq!(trims(f, TrimMode::None), 0, "{f:?}");
     }
+    assert_eq!(trims(Format::Vp3, TrimMode::None), 1);
+    // A short (2 mm) VP3 travel is not trimmed.
+    let short = simple(&[(Stitch, 0.0, 0.0), (Stitch, 2.0, 0.0), (Jump, 4.0, 0.0), (Stitch, 4.0, 0.0)], 1);
+    assert_eq!(roundtrip(Format::Vp3, &short, &machine_for(Format::Vp3)).trim_count(), 0);
     // DST: Jumps{count} writes exactly `count` extra jump records.
     let len = |t: TrimMode| write(Format::Dst, &p, &with_trim(machine_for(Format::Dst), t)).unwrap().len();
     assert_eq!(len(TrimMode::Jumps { count: 3 }) - len(TrimMode::None), 9);

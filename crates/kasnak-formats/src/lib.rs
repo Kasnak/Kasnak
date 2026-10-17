@@ -34,7 +34,8 @@
 //!    split into equal jumps; stitches longer than the per-record limit into equal stitches.
 //! 6. `ColorChange` and `Stop` are both written as the format's color change; formats that store
 //!    colors repeat the same thread for a stop. Fixed-palette formats (PEC, JEF) map threads to
-//!    the palette with CIEDE2000 (`kasnak-threads`).
+//!    the palette with `kasnak_threads::palette_distance` (CIEDE2000 with kL = 2 and without the
+//!    rotation term, so far matches keep their hue).
 //!
 //! ## Limits
 //! - Readers reject inputs over 64 MiB and stop after 4 million commands; they never panic on
@@ -259,7 +260,8 @@ pub fn pec_thumbnails(bytes: &[u8]) -> Result<Vec<Vec<Vec<bool>>>> {
 }
 
 /// Index (1-based) of `thread` in a fixed format palette: the thread's own code when it is a
-/// palette entry of `brand`, otherwise the CIEDE2000-nearest of the first `matchable` entries.
+/// palette entry of `brand`, otherwise the nearest of the first `matchable` entries by
+/// [`kasnak_threads::palette_distance`] (CIEDE2000, kL = 2, no rotation term).
 pub(crate) fn palette_index(thread: &Thread, palette: &[Thread], brand: &str, matchable: usize) -> usize {
     if thread.brand.as_deref() == Some(brand)
         && let Some(code) = thread.code.as_deref().and_then(|c| c.trim().parse::<usize>().ok())
@@ -268,7 +270,7 @@ pub(crate) fn palette_index(thread: &Thread, palette: &[Thread], brand: &str, ma
         return code;
     }
     let candidates = &palette[..matchable.min(palette.len())];
-    kasnak_threads::nearest_thread(thread.color, candidates).map(|i| i + 1).unwrap_or(1)
+    kasnak_threads::nearest_palette_thread(thread.color, candidates).map(|i| i + 1).unwrap_or(1)
 }
 
 #[cfg(test)]

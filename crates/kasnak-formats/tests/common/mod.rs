@@ -227,13 +227,14 @@ pub fn color_expectation(format: Format, original: &Thread) -> Option<Thread> {
         Format::Vp3 => Some(original.clone()),
         Format::Pes => {
             let pal = kasnak_threads::pec_palette();
-            let i = kasnak_threads::nearest_thread(original.color, &pal[..kasnak_threads::PEC_MATCHABLE])
-                .unwrap();
+            let i =
+                kasnak_threads::nearest_palette_thread(original.color, &pal[..kasnak_threads::PEC_MATCHABLE])
+                    .unwrap();
             Some(pal[i].clone())
         }
         Format::Jef => {
             let pal = kasnak_threads::jef_palette();
-            let i = kasnak_threads::nearest_thread(original.color, &pal).unwrap();
+            let i = kasnak_threads::nearest_palette_thread(original.color, &pal).unwrap();
             Some(pal[i].clone())
         }
     }

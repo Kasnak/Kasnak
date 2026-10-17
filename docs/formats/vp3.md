@@ -73,7 +73,7 @@ N-WStr  producer ("Produced by Kasnak")
 |---|---|---|
 | `Stitch` | `dx dy`, split at ±12.7 mm per axis | `Stitch` |
 | `Jump` | long move(s), split at `max_jump` (12.7 mm in the VP3 profiles) | `Jump` |
-| `Trim` | nothing extra: the travel after a trim is a long move (jump stitch); the machine cuts jump stitches according to its own setting | — |
+| `Trim` | nothing extra: the travel after a trim is a long move (jump stitch); the machine cuts jump stitches according to its own setting | inferred: `Trim` before a run of long moves that follows a stitch and travels ≥ 3 mm (see below) |
 | `ColorChange` | new thread block with the next thread | `ColorChange` |
 | `Stop` | new thread block with the **same** thread (the machine stops between blocks) | `Stop` (identical thread) |
 | `End` | `80 03` at the end of the last run | `End` |
@@ -99,6 +99,18 @@ thread change). The reader inserts a `Jump` to each block start.
    needle". Kasnak writes it relative to the centre (and centres are usually ≈ 0 for designs
    placed in the hoop centre, so both readings agree in practice).
 6. Producer string is "Produced by Kasnak" (machines are not known to check it).
+
+## Reading trims (heuristic)
+
+Because VP3 stores no trims, the reader infers them so that converting a VP3 file to DST, PES
+or JEF keeps its cuts: a run of consecutive long moves (jumps) that directly follows a stitch
+and whose travel — the straight-line distance from that stitch to the end of the run — is at
+least `VP3_TRIM_MIN_TRAVEL_MM` = **3 mm** gets a `Trim` at the stitch, before the jumps. The
+straight-line travel (not the summed jump lengths) is used because it is the length of thread
+that would be left; it is the more conservative choice (an out-and-back route is not trimmed).
+Jumps to a color block's start follow a color change and get no trim (the color change implies
+the cut). 3 mm matches the common "trim jumps longer than about 3 mm" machine default. Shorter
+jumps stay plain `Jump`s.
 
 ## Reader robustness
 

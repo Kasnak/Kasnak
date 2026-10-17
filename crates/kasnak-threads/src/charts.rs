@@ -101,9 +101,15 @@ pub const PEC_MATCHABLE: usize = 61;
 ///
 /// Interoperability fact. Source: the public JEF format description on the EduTech Wiki
 /// ("Embroidery format JEF", University of Geneva), color table; names and RGB values as
-/// listed there. Note: in that public table the names of entries 73–76 do not describe their
-/// RGB values (e.g. "Ocean Blue" is yellow); they are kept verbatim because the RGB values are
-/// what machines and other software use for the index.
+/// listed there (verified against the page's raw source, 2026-10-17). The RGB value is what
+/// machines and other software associate with an index, so all RGB values are kept as published.
+/// In the published table four names contradict their RGB values; Kasnak corrects only the names:
+/// - 73 (255, 229, 5) is listed as "Ocean Blue" and 76 (56, 108, 174) as "Yellow Ocher": the
+///   two names are evidently swapped, so 73 = "Yellow Ocher", 76 = "Ocean Blue".
+/// - 74 (250, 122, 122) is listed as "Sepia" (a duplicate of 57) and 75 (107, 224, 0) as
+///   "Royal Purple" (a duplicate of 41); they get descriptive Kasnak names "Light Coral" and
+///   "Bright Green".
+/// - The published "Nave Blue" (30) is a typo for "Navy Blue".
 const JEF_TABLE: [(&str, [u8; 3]); 78] = [
     ("Black", [0, 0, 0]),
     ("White", [255, 255, 255]),
@@ -177,10 +183,10 @@ const JEF_TABLE: [(&str, [u8; 3]); 78] = [
     ("Beige", [198, 170, 66]),
     ("Honey Dew", [236, 176, 44]),
     ("Tangerine", [248, 128, 64]),
-    ("Ocean Blue", [255, 229, 5]),
-    ("Sepia", [250, 122, 122]),
-    ("Royal Purple", [107, 224, 0]),
-    ("Yellow Ocher", [56, 108, 174]),
+    ("Yellow Ocher", [255, 229, 5]), // published as "Ocean Blue" (swapped with 76)
+    ("Light Coral", [250, 122, 122]), // published as "Sepia"
+    ("Bright Green", [107, 224, 0]), // published as "Royal Purple"
+    ("Ocean Blue", [56, 108, 174]),  // published as "Yellow Ocher" (swapped with 73)
     ("Beige Grey", [208, 186, 176]),
     ("Bamboo", [227, 190, 129]),
 ];

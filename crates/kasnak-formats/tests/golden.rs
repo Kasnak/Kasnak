@@ -181,7 +181,8 @@ fn jef_header_fields() {
     assert_eq!([i32le(&b, 0x34), i32le(&b, 0x38), i32le(&b, 0x3C), i32le(&b, 0x40)], [450, 500, 450, 475]);
     // Palette indices: CIEDE2000-nearest Janome entries.
     let pal = kasnak_threads::jef_palette();
-    let idx = |t: &kasnak_core::Thread| kasnak_threads::nearest_thread(t.color, &pal).unwrap() as u32 + 1;
+    let idx =
+        |t: &kasnak_core::Thread| kasnak_threads::nearest_palette_thread(t.color, &pal).unwrap() as u32 + 1;
     assert_eq!([u32le(&b, 0x74), u32le(&b, 0x78)], [idx(&p.threads[0]), idx(&p.threads[1])]);
     assert_eq!([u32le(&b, 0x7C), u32le(&b, 0x80)], [0x0D, 0x0D]);
     assert_eq!(&b[b.len() - 2..], &[0x80, 0x10]);
