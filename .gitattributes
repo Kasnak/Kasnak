@@ -12,3 +12,8 @@
 *.ttf binary
 *.otf binary
 *.wasm binary
+*.pec binary
+*.webp binary
+*.bmp binary
+*.gif binary
+*.woff2 binary

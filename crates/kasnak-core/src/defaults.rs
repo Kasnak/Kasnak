@@ -25,6 +25,7 @@ pub fn default_palette() -> Vec<Thread> {
     .collect()
 }
 
+#[allow(clippy::too_many_arguments)] // private table-builder; a struct literal per profile would be noisier
 fn machine(
     id: &str,
     brand: &str,
