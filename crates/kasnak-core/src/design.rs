@@ -1,8 +1,8 @@
 //! The design document.
 
 use crate::object::{Object, ObjectId};
-use crate::profile::{FabricProfile, Hoop};
-use crate::thread::Thread;
+use crate::profile::{FabricProfile, Hoop, MachineProfile};
+use crate::thread::{Rgb, Thread};
 use serde::{Deserialize, Serialize};
 
 /// Version of the `design.json` schema inside `.kas` files.
@@ -59,6 +59,19 @@ pub struct DesignSettings {
     /// Longest stitch of hidden travel runs (mm, SQ-07). Default 2.5.
     #[serde(default = "default_travel_length")]
     pub travel_length: f64,
+    /// Fabric (background) colour of the main colorway, for previews, worksheets and AI colour
+    /// choices (CO-08). `None` = the app's default fabric colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fabric_color: Option<Rgb>,
+    /// Needle assignment for multi-needle machines (CO-14): `needles[slot]` = needle number for
+    /// palette slot `slot` (1-based; 0 or missing = not assigned). Shown on worksheets; writers
+    /// use it where a format stores needles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needles: Vec<u8>,
+    /// A user-defined machine profile (OU-03, D-44), copied into the design. Used instead of the
+    /// built-in machines when `machine == custom_machine.id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_machine: Option<MachineProfile>,
 }
 
 fn first_defaults_version() -> u32 {
@@ -84,6 +97,9 @@ impl Default for DesignSettings {
             start: Anchor::Auto,
             end: Anchor::Auto,
             travel_length: default_travel_length(),
+            fabric_color: None,
+            needles: Vec::new(),
+            custom_machine: None,
         }
     }
 }
@@ -176,6 +192,22 @@ pub struct Design {
     /// Guide lines (CV-05); never stitched.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<Guide>,
+    /// Alternative colour versions of the design (CO-08, D-49). The palette itself is the main
+    /// colorway; each entry here overrides palette slots. Objects keep their palette indices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colorways: Vec<Colorway>,
+}
+
+/// An alternative colour version of a design (CO-08, D-49).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Colorway {
+    pub name: String,
+    /// `threads[slot]` replaces palette slot `slot`; `None` or a missing entry = same as the
+    /// palette. Entries beyond the palette length are ignored.
+    pub threads: Vec<Option<Thread>>,
+    /// Fabric colour of this version; `None` = `settings.fabric_color`.
+    pub fabric_color: Option<Rgb>,
 }
 
 /// A tracing image placed under the design (PLAN.md D-36). The image bytes are a `.kas`
@@ -231,6 +263,7 @@ impl Design {
             backdrop: None,
             groups: Vec::new(),
             guides: Vec::new(),
+            colorways: Vec::new(),
         }
     }
 
@@ -275,6 +308,21 @@ impl Design {
                 break;
             }
         }
+    }
+
+    /// The palette as seen in colorway `index` (`None` or an unknown index = the main palette).
+    pub fn colorway_palette(&self, index: Option<usize>) -> Vec<Thread> {
+        let Some(cw) = index.and_then(|i| self.colorways.get(i)) else { return self.palette.clone() };
+        self.palette
+            .iter()
+            .enumerate()
+            .map(|(i, t)| cw.threads.get(i).cloned().flatten().unwrap_or_else(|| t.clone()))
+            .collect()
+    }
+
+    /// Fabric colour of colorway `index` (`None` = main): the colorway's own, else the design's.
+    pub fn colorway_fabric(&self, index: Option<usize>) -> Option<Rgb> {
+        index.and_then(|i| self.colorways.get(i)).and_then(|c| c.fabric_color).or(self.settings.fabric_color)
     }
 
     /// The group an object belongs to directly, if any.
@@ -454,6 +502,32 @@ mod tests {
         ];
         d.prune_groups();
         assert!(d.groups.iter().any(|g| g.id == g1));
+    }
+
+    #[test]
+    fn colorways_override_palette_slots() {
+        let mut d = Design::new();
+        let navy = Thread::new(crate::thread::Rgb::new(0, 0, 128), "Navy");
+        d.settings.fabric_color = Some(crate::thread::Rgb::new(255, 255, 255));
+        d.colorways.push(Colorway {
+            name: "Navy".into(),
+            threads: vec![None, Some(navy.clone())],
+            fabric_color: Some(crate::thread::Rgb::new(10, 10, 10)),
+        });
+        let main = d.colorway_palette(None);
+        let alt = d.colorway_palette(Some(0));
+        assert_eq!(main, d.palette);
+        assert_eq!(alt.len(), d.palette.len(), "same length as the palette");
+        assert_eq!(alt[0], d.palette[0], "missing override = palette thread");
+        assert_eq!(alt[1], navy);
+        assert_eq!(alt[2], d.palette[2], "entries beyond the overrides follow the palette");
+        assert_eq!(d.colorway_palette(Some(7)), d.palette, "unknown colorway = main");
+        assert_eq!(d.colorway_fabric(Some(0)), Some(crate::thread::Rgb::new(10, 10, 10)));
+        assert_eq!(d.colorway_fabric(None), Some(crate::thread::Rgb::new(255, 255, 255)));
+        let json = serde_json::to_string(&d).unwrap();
+        let back: Design = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, d);
+        assert!(!serde_json::to_string(&Design::new()).unwrap().contains("colorways"));
     }
 
     #[test]

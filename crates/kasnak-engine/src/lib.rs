@@ -1229,6 +1229,7 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
             design.prune_groups();
         }
         Command::SetGuides { guides } => design.guides = guides,
+        Command::SetColorways { colorways } => design.colorways = colorways,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_command(design, c)?;

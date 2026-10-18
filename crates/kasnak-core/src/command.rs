@@ -40,6 +40,8 @@ pub enum Command {
     SetGroups { groups: Vec<crate::design::Group> },
     /// Replace the guide lines (CV-05).
     SetGuides { guides: Vec<crate::design::Guide> },
+    /// Replace the alternative colorways (CO-08, D-49).
+    SetColorways { colorways: Vec<crate::design::Colorway> },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -68,6 +70,7 @@ impl Command {
             Command::SetBackdrop { .. } => "Change backdrop".into(),
             Command::SetGroups { .. } => "Change groups".into(),
             Command::SetGuides { .. } => "Change guides".into(),
+            Command::SetColorways { .. } => "Change colorways".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

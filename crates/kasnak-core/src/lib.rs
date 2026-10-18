@@ -26,8 +26,8 @@ pub mod thread;
 
 pub use command::Command;
 pub use design::{
-    Anchor, Backdrop, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings, Group, GroupId, Guide,
-    GuideOrientation,
+    Anchor, Backdrop, Colorway, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings, Group, GroupId,
+    Guide, GuideOrientation,
 };
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};

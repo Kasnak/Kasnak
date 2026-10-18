@@ -11,22 +11,26 @@ import type {
   DensityGrid,
   Design,
   DesignStats,
+  ExportOptions,
   FabricProfile,
   FontList,
   ImageInfo,
   Format,
   JoinStyle,
   MachineProfile,
+  MachineImportOptions,
   ObjectId,
   Path,
   Point,
   Polyline,
   Rect,
   RenderOptions,
+  ReportRequest,
   SvgImportOptions,
   Thread,
   ThreadChart,
   Warning,
+  VectorExportOptions,
 } from './types';
 
 /** Undo/redo state after any document operation. */
@@ -128,6 +132,14 @@ export interface HostApi {
    * so the file name and path are kept for Save.
    */
   startupFile?(): Promise<PickedFile | null>;
+  /** Optional (desktop, K3): the design library (D-52). */
+  library?: LibraryApi;
+  /** Optional (desktop, MC-05): removable drives for "Save to USB stick". */
+  removableDrives?(): Promise<{ path: string; label: string }[]>;
+  /** Optional (desktop): write bytes to a full path chosen earlier (export sets, USB targets). */
+  writeFile?(path: string, data: Uint8Array): Promise<void>;
+  /** Optional (desktop): reveal a file in the system file manager (export history, OU-14). */
+  revealPath?(path: string): Promise<void>;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------
@@ -176,6 +188,11 @@ export interface AiApi {
   listModels(id: string): Promise<string[]>;
   /** One assistant turn on the current document (not modified; see AiTurn.proposal). */
   chat(providerId: string, messages: AiChatMessage[], selection: ObjectId[]): Promise<AiTurn>;
+  /**
+   * Optional (AD-10): ask a vision model to improve auto-digitized regions (stitch type, angle,
+   * order) using the source `image`. Returns a proposal like chat; nothing is applied.
+   */
+  suggestRegions?(providerId: string, image: Uint8Array, regions: ObjectId[]): Promise<AiTurn>;
 }
 
 // ----- MCP: let external AI apps use Kasnak (D-32) ---------------------------------------
@@ -291,9 +308,9 @@ export interface EngineApi {
 
   // files
   /** .kas replaces the document; .svg and machine files are added. Returns new object ids. */
-  openFile(fileName: string, bytes: Uint8Array): Promise<ObjectId[]>;
+  openFile(fileName: string, bytes: Uint8Array, options?: MachineImportOptions): Promise<ObjectId[]>;
   saveKas(): Promise<Uint8Array>;
-  exportMachine(format: Format): Promise<Uint8Array>;
+  exportMachine(format: Format, options?: ExportOptions): Promise<Uint8Array>;
   renderPng(options: Partial<RenderOptions>): Promise<Uint8Array>;
   importSvg(svg: string, options: Partial<SvgImportOptions>): Promise<ObjectId[]>;
   /** Desktop only (features.autoDigitize). */
@@ -341,6 +358,73 @@ export interface EngineApi {
    * (0.5–5); the engine may enlarge it to stay under ~1 M cells.
    */
   densityGrid?(cell: number): Promise<DensityGrid>;
+
+  // ----- wave K3 (D-49…D-52) -----
+  /** Optional: a printable PDF (worksheet, approval sheet, true-size placement print). */
+  report?(request: ReportRequest): Promise<Uint8Array>;
+  /** Optional: SVG / DXF of outlines, stitch lines or appliqué cut pieces (OU-11, AP-05). */
+  exportVector?(options: VectorExportOptions): Promise<Uint8Array>;
+  /** Optional: import PDF / AI vector artwork like SVG (IO-02). One undo step. */
+  importVector?(fileName: string, bytes: Uint8Array, options: Partial<SvgImportOptions>): Promise<ObjectId[]>;
+  /**
+   * Optional: the user's own thread charts (CO-05, D-51) for this session, so engine calls that
+   * take a chart id (auto-digitize, import options, reports) also find them. Replaces the list.
+   */
+  setUserCharts?(charts: ThreadChart[]): Promise<void>;
+}
+
+// ----- design library (desktop host, LB-01…LB-11, D-52) -------------------------------------
+
+/** One design file found in a library folder. Metadata comes from .kas metadata (D-31) or the machine file. */
+export interface LibraryEntry {
+  path: string;
+  name: string;
+  /** Lower-case extension without dot. */
+  ext: string;
+  size_bytes: number;
+  /** RFC 3339. */
+  modified: string;
+  width_mm: number | null;
+  height_mm: number | null;
+  stitch_count: number | null;
+  color_count: number | null;
+  threads: Thread[];
+  machine: string | null;
+  hoop: string | null;
+  /** Error text when the file could not be read. */
+  error: string | null;
+}
+
+export interface ConvertResult {
+  path: string;
+  /** Written file, or null on error. */
+  output: string | null;
+  error: string | null;
+}
+
+export interface LibraryApi {
+  /** Watched folders. */
+  folders(): Promise<string[]>;
+  /** Ask the user for a folder and add it; null = cancelled. */
+  addFolder(): Promise<string | null>;
+  removeFolder(path: string): Promise<void>;
+  /** Scan watched folders (or one folder), recursively; progress via the optional callback. */
+  scan(folder?: string, onProgress?: (done: number, total: number) => void): Promise<LibraryEntry[]>;
+  /** JPEG/PNG thumbnail of a design file (from the .kas thumbnail or rendered), or null. */
+  thumbnail(path: string, sizePx: number): Promise<Uint8Array | null>;
+  /** Read a file for opening in a tab. */
+  open(path: string): Promise<PickedFile>;
+  /** Batch-convert files to a machine format (LB-03); output next to each file or in `outDir`. */
+  convert(
+    paths: string[],
+    format: Format,
+    options?: { outDir?: string; machine?: string; import?: MachineImportOptions },
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<ConvertResult[]>;
+  /** PDF contact sheet of the files (LB-04). */
+  contactSheet(paths: string[], options?: { page?: 'a4' | 'letter'; language?: 'en' | 'tr' }): Promise<Uint8Array>;
+  /** Reveal a file or folder in the system file manager. */
+  reveal(path: string): Promise<void>;
 }
 
 /**

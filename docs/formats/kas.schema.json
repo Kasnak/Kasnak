@@ -63,6 +63,12 @@
           "items": { "$ref": "#/$defs/Guide" },
           "default": [],
           "description": "Guide lines (CV-05); never stitched. Omitted when empty."
+        },
+        "colorways": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Colorway" },
+          "default": [],
+          "description": "Alternative colour versions (CO-08, D-49); the palette is the main colorway. Omitted when empty."
         }
       }
     },
@@ -100,7 +106,18 @@
         },
         "start": { "$ref": "#/$defs/Anchor" },
         "end": { "$ref": "#/$defs/Anchor" },
-        "travel_length": { "type": "number", "default": 2.5, "description": "Longest hidden-travel stitch (mm)." }
+        "travel_length": { "type": "number", "default": 2.5, "description": "Longest hidden-travel stitch (mm)." },
+        "fabric_color": { "oneOf": [{ "$ref": "#/$defs/Color" }, { "type": "null" }], "description": "Fabric colour of the main colorway; omitted when unset." },
+        "needles": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "default": [],
+          "description": "Needle per palette slot (1-based; 0 = unassigned, CO-14). Omitted when empty."
+        },
+        "custom_machine": {
+          "oneOf": [{ "$ref": "#/$defs/MachineProfile" }, { "type": "null" }],
+          "description": "User machine profile (OU-03, D-44); used when machine = custom_machine.id. Omitted when none."
+        }
       }
     },
     "Color": {
@@ -552,6 +569,63 @@
         },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "handmade" }, "randomness": { "type": "number", "default": 0.5 } } }
       ]
+    },
+    "Colorway": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "default": "" },
+        "threads": {
+          "type": "array",
+          "default": [],
+          "items": { "oneOf": [{ "$ref": "#/$defs/Thread" }, { "type": "null" }] },
+          "description": "threads[slot] replaces palette slot slot; null or missing = same as the palette."
+        },
+        "fabric_color": { "oneOf": [{ "$ref": "#/$defs/Color" }, { "type": "null" }], "default": null }
+      }
+    },
+    "MachineProfile": {
+      "type": "object",
+      "required": [
+        "id",
+        "brand",
+        "model",
+        "formats",
+        "needles",
+        "trimmer",
+        "color_change",
+        "trim_mode",
+        "max_stitch",
+        "min_stitch",
+        "max_jump",
+        "trim_threshold",
+        "hoops"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "formats": { "type": "array", "items": { "type": "string" } },
+        "needles": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "trimmer": { "type": "boolean" },
+        "color_change": { "enum": ["stop", "needle_change"] },
+        "trim_mode": {
+          "oneOf": [
+            { "type": "object", "required": ["type"], "properties": { "type": { "const": "command" } } },
+            {
+              "type": "object",
+              "required": ["type", "count"],
+              "properties": { "type": { "const": "jumps" }, "count": { "type": "integer", "minimum": 0, "maximum": 255 } }
+            },
+            { "type": "object", "required": ["type"], "properties": { "type": { "const": "none" } } }
+          ]
+        },
+        "max_stitch": { "type": "number" },
+        "min_stitch": { "type": "number" },
+        "max_jump": { "type": "number" },
+        "trim_threshold": { "type": "number" },
+        "hoops": { "type": "array", "items": { "$ref": "#/$defs/Hoop" } },
+        "notes": { "type": "string", "default": "" }
+      }
     }
   }
 }

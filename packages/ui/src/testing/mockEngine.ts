@@ -736,6 +736,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           return 'Change groups';
         case 'set_guides':
           return 'Change guides';
+        case 'set_colorways':
+          return 'Change colorways';
       }
     };
 
@@ -800,6 +802,9 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           break;
         case 'set_guides':
           d.guides = clone(c.guides);
+          break;
+        case 'set_colorways':
+          d.colorways = clone(c.colorways);
           break;
         case 'batch':
           for (const sub of c.commands) applyTo(d, sub);

@@ -301,3 +301,34 @@ Defaults: `defaultStipple`, `defaultCross`, `defaultOpenFill`, `knockdownParams`
   passes `design.settings.defaults_version` and keys its stitch cache on it.
 - `LockStyle::RunBack`, `LockSettings::{tie_off_style, tie_off_length, tie_off_count}` and
   `LockSettings::tie_off_settings()`.
+
+---
+
+## Wave K3 (2026-10-18, D-49…D-52): production, threads and output
+
+### kasnak-core (done, PM)
+- `Design::colorways: Vec<Colorway>`, `Colorway { name, threads: Vec<Option<Thread>>, fabric_color }`,
+  `Command::SetColorways`, `Design::colorway_palette(index)`, `Design::colorway_fabric(index)` (D-49).
+- `DesignSettings::{fabric_color, needles, custom_machine}` (CO-08, CO-14, OU-03).
+
+### @kasnak/engine-api (done, PM)
+Types: `Colorway`, `ThreadUsage` (+ optional `DesignStats.thread_usage`), `ExportOptions`,
+`MachineImportOptions`, `VectorExportOptions`, `ReportKind`, `ReportRequest`, `RenderOptions.colorway`,
+`LibraryEntry`, `ConvertResult`, `LibraryApi`; command `set_colorways`.
+EngineApi: `openFile(fileName, bytes, options?)`, `exportMachine(format, options?)`, optional
+`report`, `exportVector`, `importVector`, `setUserCharts`. HostApi: optional `library`,
+`removableDrives`, `writeFile`, `revealPath`. AiApi: optional `suggestRegions` (AD-10).
+Binary fields (`ReportRequest.logo`, `mockup_png`, results) travel as binary in both adapters, never
+as JSON number arrays.
+
+### Rust owners (to implement; serde JSON must match the TypeScript above)
+- **formats** (`kasnak-formats`, `kasnak-threads`): `MachineImportOptions` and reading with options;
+  more readers (OU-02, read first, write only when verified); a `Point` start anchor kept in written
+  files (SQ-11); needles where a format stores them; user charts: CSV / `.kasthreads` parse + write,
+  chart-to-chart conversion table.
+- **io** (`kasnak-report` new, `kasnak-svg`, `kasnak-render`, `kasnak-file`): PDF reports and contact
+  sheets (D-50); SVG / DXF export of outlines, stitches and appliqué pieces; PDF / AI vector import;
+  renders, thumbnails and `.kas` metadata use needle-drop bounds (not anchor moves).
+- **engine** (`kasnak-engine`): thread usage in stats; colorway in render / export / report;
+  `custom_machine` lookup; `set_user_charts`; forwarding `report`, `export_vector`, `import_vector`,
+  machine import with options; a pure `convert_file` helper for batch conversion.

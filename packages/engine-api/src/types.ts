@@ -376,6 +376,21 @@ export interface DesignSettings {
   end?: Anchor;
   /** Longest hidden-travel stitch (mm, SQ-07). Missing = 2.5. */
   travel_length?: number;
+  /** Fabric colour of the main colorway ('#rrggbb', CO-08); null = app default. */
+  fabric_color?: string | null;
+  /** Needle per palette slot for multi-needle machines (1-based; 0 / missing = unassigned, CO-14). */
+  needles?: number[];
+  /** User machine profile copied into the design (OU-03, D-44); used when `machine === custom_machine.id`. */
+  custom_machine?: MachineProfile | null;
+}
+
+/** Alternative colour version of a design (CO-08, D-49). The palette is the main colorway. */
+export interface Colorway {
+  name: string;
+  /** threads[slot] replaces palette slot `slot`; null / missing = same as the palette. */
+  threads: (Thread | null)[];
+  /** Fabric colour of this version; null = settings.fabric_color. */
+  fabric_color?: string | null;
 }
 
 /** Design origin (0,0) is the hoop centre. */
@@ -391,6 +406,8 @@ export interface Design {
   groups?: Group[];
   /** Guide lines (CV-05). Missing = none. */
   guides?: Guide[];
+  /** Alternative colorways (CO-08, D-49). Missing = none. */
+  colorways?: Colorway[];
 }
 
 /** Tracing image placed under the design; bytes are an engine asset (D-36). */
@@ -421,6 +438,7 @@ export type Command =
   | { type: 'set_backdrop'; backdrop: Backdrop | null }
   | { type: 'set_groups'; groups: Group[] }
   | { type: 'set_guides'; guides: Guide[] }
+  | { type: 'set_colorways'; colorways: Colorway[] }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------
@@ -484,6 +502,19 @@ export interface DesignStats {
   width_mm: number;
   height_mm: number;
   estimated_seconds: number;
+  /** Thread used per palette slot (CO-13), in sewing order of first use. Missing in older engines. */
+  thread_usage?: ThreadUsage[];
+}
+
+/** Thread consumption of one palette slot (CO-13). */
+export interface ThreadUsage {
+  /** Palette index. */
+  thread: number;
+  stitches: number;
+  /** Top thread length in metres (stitch path + take-up allowance per penetration). */
+  top_m: number;
+  /** Estimated bobbin thread in metres. */
+  bobbin_m: number;
 }
 
 export type Severity = 'info' | 'warning' | 'error';
@@ -610,4 +641,54 @@ export interface RenderOptions {
   realistic: boolean;
   show_jumps: boolean;
   padding_px: number;
+  /** Render colorway `n` (CO-08); null / missing = main palette. */
+  colorway?: number | null;
+}
+
+/** Machine-file export options (K3). */
+export interface ExportOptions {
+  /** Write colorway `n` (CO-08); null = main palette. */
+  colorway?: number | null;
+}
+
+/** Options for opening machine files (IO-07). All optional; missing = keep the file as it is. */
+export interface MachineImportOptions {
+  /** Drop stitches shorter than this (mm); 0 = keep all. */
+  min_stitch?: number;
+  /** Merge consecutive colour blocks of the same colour. */
+  merge_same_color?: boolean;
+  /** Map the file's colours to this thread chart id; null = keep. */
+  thread_chart?: string | null;
+  /** Read past recoverable errors (truncated or odd files) instead of failing. */
+  lenient?: boolean;
+}
+
+/** Vector export (OU-11, AP-05). */
+export interface VectorExportOptions {
+  format: 'svg' | 'dxf';
+  /** outlines = object outlines; stitches = stitch lines; applique_pieces = cut lines of appliqué fabric pieces. */
+  content: 'outlines' | 'stitches' | 'applique_pieces';
+  /** Mirror horizontally (for cutting from the back of the fabric). */
+  mirror?: boolean;
+  colorway?: number | null;
+}
+
+export type ReportKind = 'worksheet' | 'approval' | 'placement';
+
+/** A printable PDF report (OU-04 worksheet, OU-05 approval sheet, OU-07 true-size placement print). */
+export interface ReportRequest {
+  kind: ReportKind;
+  colorway?: number | null;
+  page?: 'a4' | 'letter';
+  units?: 'mm' | 'inch';
+  language?: 'en' | 'tr';
+  /** Company name and logo (PNG / JPEG bytes) for the header (OU-06). */
+  company?: string;
+  logo?: Uint8Array | null;
+  customer?: string;
+  notes?: string;
+  /** Approval sheet: product mock-up rendered by the UI (D-37), PNG bytes. */
+  mockup_png?: Uint8Array | null;
+  /** Sections to include; missing = the kind's defaults. */
+  sections?: Partial<Record<'picture' | 'colors' | 'sequence' | 'stops' | 'fabric' | 'hoop' | 'needles' | 'thread_usage' | 'notes', boolean>>;
 }
