@@ -2456,6 +2456,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "kasnak-core",
+ "kasnak-threads",
  "serde",
  "serde_json",
 ]
@@ -2550,6 +2551,7 @@ dependencies = [
  "base64 0.22.1",
  "kasnak-core",
  "kasnak-engine",
+ "kasnak-threads",
  "serde",
  "serde_json",
 ]

@@ -11,7 +11,12 @@ heavy CV crates). Every algorithm is written from scratch (clean room). See `PLA
 pub struct AutoDigitizeOptions {
     width_mm, max_colors, remove_background, detail, min_region_mm2,
     outlines, style, line_art, outline_color, outline_width_mm, outline_style,
+    // wave K1 (D-46): defaults leave the output unchanged
+    crop: Option<CropRect>, brightness, contrast, sharpen, thread_chart: Option<String>,
+    region_mode: RegionMode,
 }
+pub struct CropRect { x, y, width, height }            // image pixels, f64
+pub enum RegionMode { Fill, Satin, CentreRun, OutlineRun } // "fill" | "satin" | "centre_run" | "outline_run"
 pub fn auto_digitize(image_bytes: &[u8], options: &AutoDigitizeOptions) -> Result<(Vec<Object>, Vec<Thread>)>;
 // additions
 pub struct ImageInfo { width_px, height_px, has_transparency, background: Option<Rgb>,
@@ -22,6 +27,10 @@ pub fn digitize_region(image_bytes: &[u8], pixel: (u32, u32), mm_per_px: f64,
 pub const DEFAULT_REGION_TOLERANCE: f64 = 12.0;
 pub const MAX_COLORS: usize = 32;       // max_colors is clamped to this
 pub const AUTO_MAX_COLORS: usize = 12;  // max_colors = 0 means "automatic, up to 12"
+// wave K1: live color-reduction preview (also Engine::preview_colors)
+pub fn preview_colors(image_bytes: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>;
+pub struct ColorPreview { png: Vec<u8>, width_px, height_px, palette: Vec<String>, thread_names: Vec<String> }
+pub const PREVIEW_MAX_SIDE: usize = 512; pub const PREVIEW_MAX_PIXELS: usize = 200_000;
 ```
 
 Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums are
@@ -40,6 +49,12 @@ Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums
 | `outline_color` | `"#rrggbb"` or `null` | `null` | Contour thread. `null` = the image's darkest line-art color if it has line art, else `#1b1b1b`. |
 | `outline_style` | `"run"` \| `"bean"` \| `"satin"` | `"bean"` | Contour stitch (bean = triple run). |
 | `outline_width_mm` | number (0.3–10) | `0.9` | Contour width for `"satin"`. |
+| `crop` | `{x, y, width, height}` (image px) or `null` | `null` | Applied first (AD-03), after EXIF orientation; fractional edges round outwards, parts outside the image are ignored; empty / fully outside = error. Not used by `digitize_region`. |
+| `brightness` | -1..1 | `0` | Mid-tone curve on L* (white and black stay), AD-04. See *Image adjustments*. |
+| `contrast` | -1..1 | `0` | Lightness and chroma × `(1+c)/(1−c)` around the middle of the artwork's lightness range. |
+| `sharpen` | 0..1 | `0` | Unsharp mask on the denoised working image (coring: noise is left alone). |
+| `thread_chart` | chart id or `null` | `null` | Match the colors to that chart while digitizing (AD-05); the threads are the chart's (brand, code, name). Unknown id = error; `""` = none. |
+| `region_mode` | `"fill"` | `"satin"` | `"centre_run"` | `"outline_run"` | `"fill"` | `digitize_region` only (IN-20). See *Click-to-digitize modes*. |
 
 `auto_digitize` output:
 - objects are **centred on the origin** (design origin = hoop centre) and the content is exactly
@@ -63,10 +78,13 @@ the clicked 3×3 neighbourhood; anti-aliased edge pixels that are more seed than
 are added) and runs the same pipeline on that mask only — fill, satin columns or run lines,
 holes kept (holes below `min_region_mm2` are filled). Coordinates are **image pixel space ×
 `mm_per_px`**, image top-left at (0, 0), after EXIF orientation; the engine maps them into
-design coordinates. Only `detail`, `min_region_mm2` and the contour options (`outlines`,
-`outline_color`, `outline_style`, `outline_width_mm`) are used. `tolerance` ≤ 0 or not finite
-means 12. One thread: the region's mean color, plus the contour thread (default `#1b1b1b`) with
-`outlines` (the region's boundary; skipped when the region is as dark as the contour color).
+design coordinates. Only `detail`, `min_region_mm2`, the contour options (`outlines`,
+`outline_color`, `outline_style`, `outline_width_mm`), `thread_chart` and `region_mode` are
+used (no crop or adjustments: the backdrop is used as it is). `tolerance` ≤ 0 or not finite
+means 12. One thread: the region's mean color (or its nearest chart thread), plus the contour
+thread (default `#1b1b1b`) with `outlines` in the `fill` and `satin` modes (the region's
+boundary; skipped when the region is as dark as the contour color). `region_mode`: see
+*Click-to-digitize modes*.
 
 Errors (`kasnak_core::Error`): undecodable / truncated data → `Parse`; unknown format →
 `Unsupported`; too large, zero size, invalid `width_mm` (≤ 0, NaN, > 10 m), invalid
@@ -91,7 +109,7 @@ clamped, not errors. Library code never panics on hostile input.
 | 8 | Classification | `classify` | Exact Euclidean distance transform to region boundaries; at ridge pixels the local stroke width is `2·(dt + ½)`. `typ` = 75th percentile, `line` = 90th percentile; elongation = `area / typ²`. Rules below. |
 | 9 | Line art → columns | `columns`, `skeleton` | See *Satin columns*. |
 | 10 | Order | `order` | See *Sewing order*. |
-| 11 | Overlap | `distance::grow_region` | Each fill grows (geodesic 5×5 chamfer distance, within ~2 % of Euclidean) into the touching objects sewn **after** it: by the overlap distance under fills and satin shapes, and under line art (columns, satin lines, runs) **up to the line's medial axis plus an underlap** of `min(overlap, ¼ width)` — per pixel, `d ≤ dt + 1 + u` — so the satin covers the seam with margin and no fill shows outside it. Under fills the growth stops at the typical half width of a line region (a blob in a network is not a stroke). **Small holes** (≤ 6 mm²) made only of fills sewn later are filled: the iris continues under its pupil, so the ring keeps its width when the pupil's stitches spread. A fill sewn after a small detail it surrounds (the color order could not put the detail on top) keeps a 0.2 mm margin from it (about its pull compensation). A fill sewn after a touching satin (or, in illustrations, a run line) still overlaps its edge by the overlap distance. Nothing grows into the background. |
+| 11 | Overlap | `distance::grow_region` | Each fill grows (geodesic 5×5 chamfer distance, within ~2 % of Euclidean) into the touching objects sewn **after** it: by the overlap distance under fills and satin shapes, and under line art (columns, satin lines, runs) **up to the line's medial axis plus an underlap** of `min(overlap, ¼ width)` — per pixel, `d ≤ dt + 1 + u` — so the satin covers the seam with margin and no fill shows outside it, but **at most 0.7 mm** under a border between this fill and something else: with the fill's 0.2 mm pull compensation the rows tuck **0.9 mm** under the border, as in the professional reference designs (`docs/quality/reference-metrics.md` §3, PLAN D-48; it was ≈ 1.5 mm). A line lying inside the fill (sharing ≥ 75 % of its outline with it, e.g. a smile across a face) keeps the old rule, so the fill stays continuous underneath instead of getting a slit. Under fills the growth stops at the typical half width of a line region (a blob in a network is not a stroke). **Small holes** (≤ 6 mm²) made only of fills sewn later are filled: the iris continues under its pupil, so the ring keeps its width when the pupil's stitches spread. A fill sewn after a small detail it surrounds (the color order could not put the detail on top) keeps a 0.2 mm margin from it (about its pull compensation). A fill sewn after a touching satin (or, in illustrations, a run line) still overlaps its edge by the overlap distance. Nothing grows into the background. |
 | 12 | Vectorise | `trace` | Crack following along pixel edges (inside on the right, right turn first at saddles = 4-connectivity); vertices are pixel-edge **midpoints**. Corner-preserving smoothing (corners = local maxima of the turning angle over ±4 samples above 40°; other vertices get [1 2 1]/4 passes); points on the image frame stay put. Douglas–Peucker. Bezier: vertices turning more than `corner_deg` (and frame points) are corners, the others get Catmull-Rom tangents (handles ⅓ of the adjacent segment). |
 | 13 | Lines | `skeleton` | Zhang–Suen thinning (candidate-list implementation: cost ∝ area, not area × width), redundant staircase pixels removed (Yokoi number = 1). Graph: node pixels (degree ≠ 2) clustered; spurs pruned (relative to the local stroke radius for line art); short edges between junction nodes contracted; pass-through nodes merged. **Satin lines** (0.8–1.2 mm) and **columns**: strokes without retracing — edge ends paired at each node by straightest continuation measured past the junction zone (bend < 60° at junctions). **Run lines** (< 0.8 mm): one Chinese-postman trail per component. Networks with more than 64 branch ends (a whole picture's boundaries, hatching) give strokes without a limit instead of nothing. Lines shorter than 1 mm are dropped. Running-stitch length follows the curve: `√(0.8 · R)` for the typical (20th percentile) radius of curvature R, between 0.8 mm and the base length, so a 2 mm iris ring stays round. |
 | 13a | Line-art objects | `lines::mask_lines`, `lines::bridge` | Per line color: the mask is closed (dilate + erode 1 px) so 1–2 px breaks vanish, thinned and split into pieces per network — trails (runs) below 0.8 mm width, strokes (satin centre lines of the measured width, `centre_line = true`) from 0.8 mm. Stitch by width: **run** (< 0.5 mm), **bean** ×3 (0.5–0.8 mm), **satin line** (≥ 0.8 mm). Pieces shorter than `lerp(2.5, 1.5, detail)` mm are dropped; open ends closer than 1.2 mm are joined (same stitch class). |
@@ -163,6 +181,105 @@ line art:
   predecessors are done (nearest bounding box first, so short jumps without trims); a color is
   split only when hard constraints force it.
 - Line art and contours: see stage 14.
+
+## Wave K1: crop, adjustments, thread charts (AD-03, AD-04, AD-05)
+
+**Defaults change nothing.** With `crop: null`, brightness / contrast / sharpen `0`,
+`thread_chart: null` and `region_mode: "fill"` no new code runs; the output is bit-identical to
+the code before these options (checked on 792 cases — the owner's anime and goat images, every
+sample, six option sets, 60 clicks — against the previous version built from git, see
+*Testing*). The only deliberate output change of the wave is the 0.9 mm fill-to-border overlap
+(stage 11, D-48).
+
+**Crop** (`adjust::crop`) cuts the decoded image before the background detection, so the
+background, the content box and `width_mm` refer to the cropped part.
+
+**Image adjustments** (`adjust.rs`) work in CIELAB on the *denoised* working image (after the
+bilateral filter), so compression noise is smoothed before it could be amplified:
+
+| Option | Operation |
+|---|---|
+| `brightness` b | `L' = 100 · (L/100)^(3^-b)` — mid-tones only, white and black stay |
+| `contrast` c | `k = (1+c)/(1−c)`; `L' = p + (L − p)·k`, `a' = a·k`, `b' = b·k` around the pivot `p` = middle of the 5th–95th percentile of the artwork's L\* (chroma capped at 110) |
+| `sharpen` s | unsharp mask on L\*, a\*, b\*, gain `2s`, σ = 1 working px (the enlargement for small images, ≤ 3), coring `min(1, |d|/4 ΔE)²` |
+
+The adjustments **recolor** the artwork; its structure is decided on the colors before them:
+the background and content box (on the original 1024 px raster), the line art and the
+automatic color count (`max_colors` 0: k is found on the unadjusted colors, then the adjusted
+colors are clustered with that k). Background and line-art colors follow the tone curve. So a
+contrast slider fixes faded colors without splitting the artwork into extra colors or turning
+JPEG blocks into line art.
+
+Measured on "messy" artwork (synthetic logos faded 45 % towards grey paper, blurred, ±7 levels
+of noise, JPEG q30; `tests/adjustments.rs`), with the color count set and `brightness −0.2,
+contrast 0.3, sharpen 0.5`, against the digitization of the clean artwork:
+
+| Artwork | Shapes agree (0.5 mm grid) | Thread color error ΔE00 (mean) | Objects |
+|---|---|---|---|
+| 4-color logo | 0.747 → 0.749 | **15.4 → 7.6** | 9 → 11 |
+| 2-color badge | 0.996 → 0.980 | **25.7 → 11.6** | 2 → 4 |
+
+Contrast alone (0.5) gives 15.4 → 8.5 and 25.7 → 12.3. Sharpening changes the shapes little on
+these images (agreement ±0.01): the bilateral filter and the anti-aliasing logic already handle
+soft edges; it narrows blurred borders on photos. Very strong contrast (≥ 0.5) on very noisy
+images still adds small fragments — visible in the preview.
+
+**Thread charts** (`chart.rs`): every color cluster is matched to the nearest thread of the
+chart — CIEDE2000 for the Kasnak charts, the hue-keeping palette metric (CIEDE2000 with kL = 2
+and no rotation term) for the fixed machine palettes PEC (first 61 entries) and JEF, exactly as
+the PES/JEF writers map colors, so the file shows what the dialog showed. Clusters on the same
+thread are merged **before** segmentation (one region, not two touching regions of one
+thread); line-art and contour colors reuse a cluster on the same thread. The color heuristics
+keep working on the image colors; only the returned threads (color, name, brand, code) come
+from the chart, one per chart entry. `""` means no chart; an unknown id is an `Invalid` error
+listing the known ids.
+
+## Color preview (`preview_colors`, AD-04)
+
+The color half of `auto_digitize` (crop, adjustments, background removal, line art, color
+reduction with `max_colors`, chart matching, small-region merging) on a working image of at
+most 512 px per side and 200 000 px in all, painted with the final colors (line art in its
+color, background transparent): `ColorPreview { png, width_px, height_px, palette (largest
+area first, contour color last), thread_names (chart only) }`. The PNG covers the whole cropped
+image (its aspect ratio), so it can be shown in place of the image.
+
+- Same steps, lower resolution: background and content box exactly as auto-digitize (same
+  1024 px raster); the working image is that raster resampled to the preview size (no second
+  pass over the full image), denoised with σ scaled to the resolution; the thresholds are in
+  millimetres. Line art is detected at up to the 1024 px resolution (strokes thinner than a
+  preview pixel would vanish) and drawn at least one preview pixel wide.
+- Cache (last image only, ≤ 12 MP): decoded image, 1024 px raster of the crop, background and
+  content box, the denoised working image *before* adjustments, the high-resolution line art.
+  A brightness / contrast / sharpen / colors / chart change only re-runs the adjustment and the
+  color analysis.
+
+Timings (release, this dev machine with 6 cores at 65–100 % load from other builds; wall clock,
+median of 20 slider steps):
+
+| Image | First call | Slider drag (contrast) | + sharpen 0.5 | 12 colors, detail 1, PEC chart |
+|---|---|---|---|---|
+| 2100 × 1950 PNG illustration (owner's) | 157–260 ms | **74 ms** | 88 ms | 94 ms |
+| 1600 × 1600 JPEG logo (owner's) | 134–330 ms | **29–53 ms** | 96 ms | 46 ms |
+| 2000 × 2000 JPEG (synthetic, ignored test) | 196 ms | **61 ms** (max 65) | | |
+
+CPU time per slider step (process CPU, so other builds do not count): 55–85 ms. The first call
+decodes (30–40 ms for these files) and builds the cached rasters. Not measured in WebAssembly
+(expect roughly 1.5–2× native).
+
+## Click-to-digitize modes (`region_mode`, IN-20)
+
+| Mode | Result |
+|---|---|
+| `fill` (default) | As before: fill, satin columns for strokes, run lines for hairlines. |
+| `satin` | Thin lines (≤ 1.2 mm, elongated) → satin lines along the centre, their measured width (≥ 0.8 mm). Strokes up to **8 mm** typical width → satin columns along the skeleton with their own variable width (columns ≤ 8 mm; uncovered junction blobs as one small fill underneath) when they cover the region well (≤ 25 % uncovered, ≤ 20 % double); otherwise one closed-shape satin (the stitch generator finds its columns). A region wider than 8 mm is refused (`Invalid`: "too wide for satin … use fill"). Contour as in `fill`. |
+| `centre_run` | The skeleton as running stitch: one trail per stroke network (branches retraced), bean (×3) from 0.5 mm stroke width, stitch length from the curvature. The centre line is smoothed over about a quarter of the stroke width (`width²/8` [1 2 1] passes), so the pixel steps of the skeleton do not show; corners stay. A round blob has no centre line → `Invalid` ("use fill or outline run"). |
+| `outline_run` | The region boundary (outer edge, then holes) as one running-stitch object, traced along the pixel cracks of the anti-aliased mask, smoothed and simplified like every other path; corners stay sharp. |
+
+Measured (`tests/region_modes.rs`, 0.1 mm per px): outline run of a 10 mm circle — max radial
+error 0.083 mm, total turning 360.0° (no back-and-forth); of a square ring — within 0.04 mm of
+the edges with sharp corners; centre run of a 3 mm stroke at 27° — 2 nodes, 0.004 mm from the
+true centre line, 0.00° turning; of a 2 mm ring (r 11 mm) — max radial error 0.086 mm, 360.0°
+turning; a 3 mm curved stroke in satin mode → columns of 3.0 ± 0.4 mm.
 
 ## Parameters
 
@@ -237,7 +354,8 @@ duplicating the line-art lines.
 - Performance (release, 1000 × 1000 logo, detail 1): ≈ 0.6–1.2 s on a busy dev machine
   (ignored test `timing_1000px_logo_under_two_seconds`, budget 2 s); the 2100 px illustration
   above ≈ 1.2 s.
-- Single-threaded, no filesystem, compiles for `wasm32-unknown-unknown`.
+- Single-threaded, no filesystem, compiles for `wasm32-unknown-unknown`. `preview_colors` keeps
+  the last image (≤ 12 MP, ≈ 48 MB decoded plus ≤ 20 MB of rasters) in a process-wide cache.
 
 ## Known gaps / ideas
 
@@ -255,7 +373,14 @@ duplicating the line-art lines.
 - Wedge-like satin pieces and stars stay fills; very short strokes between nearby junctions
   are left to the junction fill.
 - Light hair highlights close to the hair color merge into it at 12 colors.
-- Thread colors are the cluster colors; mapping to a thread chart is left to the caller.
+- Without `thread_chart` the thread colors are the cluster colors.
+- Preview vs. auto-digitize: the same analysis at a lower resolution, so details at the
+  resolution limit can differ (a 0.8 mm white hairline on a colored bar stays a separate color in
+  the preview, while auto-digitize at full resolution merges it into the page background).
+- Adjustments do not rescue line art that is too faint for the line-art pass (it is detected on
+  the colors before them); `line_art: "on"` still needs dark strokes.
+- Satin mode measures width with the region's 75th-percentile stroke width; a region that is a
+  narrow stroke with one wide blob may be refused or split into columns plus a fill.
 
 ## Testing
 
@@ -278,13 +403,32 @@ duplicating the line-art lines.
   small eye details on top (skin → white → iris → pupil, iris without a pupil hole), contours
   (one contrasting block, shared edge once, satin style and color, a brick wall with many
   junctions) and the option serde names.
+- Wave K1: `tests/defaults_unchanged.rs` — golden output of every PNG sample (two option sets,
+  three clicks) recorded before the K1 options (`tests/golden/defaults.txt`; counts exact,
+  numbers ± 0.02 so platform math libraries cannot fail it; re-recorded once for the 0.9 mm
+  overlap, which changed only fill outlines next to borders), the new fields spelled out with
+  neutral values (and a whole-image crop, an empty chart id) give identical output, and the JSON
+  names match `packages/engine-api/src/types.ts`. `tests/adjustments.rs` — crop, messy-artwork
+  color restoration (numbers above), automatic color count unchanged by contrast, chart threads
+  (all four charts, CIEDE2000-nearest), preview (size, transparency, palette = digitized
+  colors, chart names, crop aspect, cache determinism, adjustments follow auto-digitize) and an
+  ignored 2000 px timing test (median slider step < 150 ms). `tests/region_modes.rs` — the four
+  modes with the geometry numbers above, satin refusal over 8 mm, chart on a clicked region.
+- Full-precision regression check (developer tool, private images stay local):
+  `cargo run -p kasnak-image --release --example fingerprint -- <images> --click X,Y …` prints an
+  FNV hash of the complete output per image and option set; compare it with the same tool built
+  from the previous version of the crate.
 - Visual review tool (outputs go to `target-image/`, never commit them):
 
   ```sh
   cargo run -p kasnak-image --release --example digitize_preview -- <image> [--width MM] [--colors N] [--detail D] [--outlines] [--keep-bg] [--scale PX_PER_MM] [--line-art auto|on|off] [--style auto|logo|illustration|photo]
   cargo run -p kasnak-image --release --example digitize_preview -- --synthetic
   cargo run -p kasnak-image --release --example digitize_preview -- --stress
+  cargo run -p kasnak-image --release --example digitize_preview -- --write-messy <dir>
+  cargo run -p kasnak-image --release --example color_preview -- <image> [--colors N] [--contrast C] [--brightness B] [--sharpen S] [--chart ID] [--crop X,Y,W,H] [--runs N] [--sweep]
   ```
 
   It writes `<name>.svg`, `<name>.preview.png` (fills flat, satin hatched, columns with their
-  stitch direction) and a copy of the source.
+  stitch direction) and a copy of the source; `digitize_preview` also takes `--brightness`,
+  `--contrast`, `--sharpen`, `--chart`. `color_preview` writes `<name>.colors.png` and prints
+  preview timings (`--sweep` changes the contrast on every run, like a slider drag).

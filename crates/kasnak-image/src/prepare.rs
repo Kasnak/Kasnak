@@ -7,6 +7,7 @@
 //!    anti-aliased edges give smooth contours).
 //! 3. Colors are converted to CIELAB and denoised with a small bilateral filter.
 
+use crate::adjust::{Adjust, Tone};
 use crate::color::{Lab, lab_to_rgb, rgb_to_lab};
 use crate::raster::{Decoded, PxRect, Raster, box_reduce, resample};
 use kasnak_core::{Error, Result, Rgb};
@@ -256,6 +257,7 @@ pub(crate) fn content_bbox(r: &Raster, bg: Option<&Background>) -> Option<PxRect
 }
 
 /// The working image: CIELAB colors, opacity and the foreground mask at working resolution.
+#[derive(Clone)]
 pub(crate) struct Working {
     pub w: usize,
     pub h: usize,
@@ -280,20 +282,20 @@ pub(crate) struct WorkParams {
     pub max_side: f64,
 }
 
-/// Build the working image for the content region of `img`.
-pub(crate) fn build_working(
-    img: &Decoded,
+/// Working scale (working pixels per source pixel) for the content box `preview_bbox` of the
+/// preview, and the source-pixel crop (content plus a margin of ~3 working pixels).
+pub(crate) fn working_box(
+    img_size: (usize, usize),
     preview_bbox: PxRect,
     preview_factor: usize,
-    bg: Option<Background>,
     params: &WorkParams,
-) -> Result<Working> {
+) -> (PxRect, f64) {
     let f = preview_factor.max(1);
     // Content box in source pixels.
     let cx0 = preview_bbox.x0 * f;
     let cy0 = preview_bbox.y0 * f;
-    let cx1 = (preview_bbox.x1 * f).min(img.width);
-    let cy1 = (preview_bbox.y1 * f).min(img.height);
+    let cx1 = (preview_bbox.x1 * f).min(img_size.0);
+    let cy1 = (preview_bbox.y1 * f).min(img_size.1);
     let (cw, ch) = ((cx1 - cx0).max(1) as f64, (cy1 - cy0).max(1) as f64);
     let long_src = cw.max(ch);
     let target_long =
@@ -304,9 +306,35 @@ pub(crate) fn build_working(
     let crop = PxRect {
         x0: cx0.saturating_sub(margin),
         y0: cy0.saturating_sub(margin),
-        x1: (cx1 + margin).min(img.width),
-        y1: (cy1 + margin).min(img.height),
+        x1: (cx1 + margin).min(img_size.0),
+        y1: (cy1 + margin).min(img_size.1),
     };
+    (crop, scale)
+}
+
+/// Build the working image for the content region of `img`. `adjust` (brightness / contrast
+/// / sharpen) is applied to the denoised CIELAB colors after the background mask.
+pub(crate) fn build_working(
+    img: &Decoded,
+    preview_bbox: PxRect,
+    preview_factor: usize,
+    bg: Option<Background>,
+    params: &WorkParams,
+    adjust: Option<&Adjust>,
+) -> Result<(Working, Option<Before>)> {
+    let (crop, scale) = working_box((img.width, img.height), preview_bbox, preview_factor, params);
+    build_working_region(img, crop, scale, bg, adjust)
+}
+
+/// Build the working image for the source-pixel box `crop` of `img` at `scale` working pixels
+/// per source pixel.
+pub(crate) fn build_working_region(
+    img: &Decoded,
+    crop: PxRect,
+    scale: f64,
+    bg: Option<Background>,
+    adjust: Option<&Adjust>,
+) -> Result<(Working, Option<Before>)> {
     let ww = ((crop.width() as f64 * scale).round() as usize).max(1);
     let wh = ((crop.height() as f64 * scale).round() as usize).max(1);
     if ww * wh > 4_000_000 {
@@ -317,6 +345,41 @@ pub(crate) fn build_working(
     let reduced = box_reduce(img, crop, g);
     let raster = resample(&reduced, ww, wh);
     drop(reduced);
+    Ok(working_from(raster, scale, bg, adjust, DENOISE_SIGMA))
+}
+
+/// CIELAB conversion, denoising, the foreground mask and the adjustments of a working raster
+/// (`scale` = working pixels per source pixel). Also returns the colors before the adjustments
+/// and the tone curve (when there are adjustments).
+pub(crate) fn working_from(
+    raster: Raster,
+    scale: f64,
+    bg: Option<Background>,
+    adjust: Option<&Adjust>,
+    denoise_sigma: f32,
+) -> (Working, Option<Before>) {
+    let mut w = working_base(raster, scale, bg, denoise_sigma);
+    let before = adjust.map(|a| adjust_working(&mut w, a));
+    (w, before)
+}
+
+/// The working colors before brightness / contrast / sharpen and the tone curve applied: the
+/// structure of the artwork (line art, automatic color count) is decided on the colors before
+/// the adjustments, which only recolor it.
+pub(crate) struct Before {
+    pub lab: Vec<Lab>,
+    pub tone: Option<Tone>,
+}
+
+/// CIELAB conversion, denoising and the foreground mask of a working raster (no adjustments;
+/// the live preview keeps this while the adjustment sliders move).
+pub(crate) fn working_base(
+    raster: Raster,
+    scale: f64,
+    bg: Option<Background>,
+    denoise_sigma: f32,
+) -> Working {
+    let (ww, wh) = (raster.w, raster.h);
     let n = ww * wh;
     let mut lab = vec![Lab::default(); n];
     let mut opaque = vec![false; n];
@@ -327,17 +390,40 @@ pub(crate) fn build_working(
             lab[i] = rgb_to_lab(c[0], c[1], c[2]);
         }
     }
-    let lab = bilateral(&lab, &opaque, ww, wh);
+    let lab = bilateral_sigma(&lab, &opaque, ww, wh, denoise_sigma);
     let bgmask = background_mask(ww, wh, &|i| opaque[i], &|i| lab[i], bg.as_ref());
     let fg: Vec<bool> = (0..n).map(|i| opaque[i] && !bgmask[i]).collect();
-    Ok(Working { w: ww, h: wh, lab, opaque, fg, bg, upscale: scale })
+    Working { w: ww, h: wh, lab, opaque, fg, bg, upscale: scale }
+}
+
+/// Brightness / contrast / sharpen on the denoised colors (noise is not amplified). The
+/// background was found on the original colors; its color follows the adjustment. Returns the
+/// colors before the adjustment (the automatic color count is decided on them).
+pub(crate) fn adjust_working(w: &mut Working, a: &Adjust) -> Before {
+    let lab = w.lab.clone();
+    let tone = a.apply(&mut w.lab, &w.opaque, &w.fg, w.w, w.h, w.upscale);
+    if let (Some(t), Some(b)) = (&tone, &mut w.bg) {
+        b.lab = t.apply(b.lab);
+        b.rgb = lab_to_rgb(b.lab);
+    }
+    Before { lab, tone }
 }
 
 /// Edge-preserving 5×5 bilateral filter in CIELAB (σs = 1.5 px, σr = 5 ΔE).
 /// Transparent pixels neither contribute nor change.
+#[cfg(test)]
 pub(crate) fn bilateral(lab: &[Lab], opaque: &[bool], w: usize, h: usize) -> Vec<Lab> {
-    const R: isize = 2;
-    const SIGMA_S: f32 = 1.5;
+    bilateral_sigma(lab, opaque, w, h, DENOISE_SIGMA)
+}
+
+/// Spatial σ (pixels) of the working-image bilateral filter.
+pub(crate) const DENOISE_SIGMA: f32 = 1.5;
+
+/// [`bilateral`] with spatial σ `sigma_s` (window 5×5, or 3×3 for σ ≤ 1). The live preview
+/// works at a lower resolution than auto-digitize and scales σ with it, so the filter covers
+/// the same part of the image.
+pub(crate) fn bilateral_sigma(lab: &[Lab], opaque: &[bool], w: usize, h: usize, sigma_s: f32) -> Vec<Lab> {
+    let big_r: isize = if sigma_s <= 1.0 { 1 } else { 2 };
     const SIGMA_R: f32 = 5.0;
     const LUT_SCALE: f32 = 4.0;
     let max_d2 = (3.0 * SIGMA_R) * (3.0 * SIGMA_R);
@@ -345,51 +431,58 @@ pub(crate) fn bilateral(lab: &[Lab], opaque: &[bool], w: usize, h: usize) -> Vec
     let range_lut: Vec<f32> =
         (0..lut_len).map(|i| (-(i as f32 / LUT_SCALE) / (2.0 * SIGMA_R * SIGMA_R)).exp()).collect();
     let mut spatial = [[0f32; 5]; 5];
-    for dy in -R..=R {
-        for dx in -R..=R {
-            spatial[(dy + R) as usize][(dx + R) as usize] =
-                (-((dx * dx + dy * dy) as f32) / (2.0 * SIGMA_S * SIGMA_S)).exp();
+    for dy in -big_r..=big_r {
+        for dx in -big_r..=big_r {
+            spatial[(dy + big_r) as usize][(dx + big_r) as usize] =
+                (-((dx * dx + dy * dy) as f32) / (2.0 * sigma_s * sigma_s)).exp();
         }
     }
     let mut out = lab.to_vec();
+    // Same order of operations as a plain double loop (bit-identical results); slices instead
+    // of per-tap index arithmetic and bounds checks.
+    let r = big_r as usize;
     for y in 0..h {
+        let (ylo, yhi) = (y.saturating_sub(r), (y + r).min(h - 1));
         for x in 0..w {
             let i = y * w + x;
             if !opaque[i] {
                 continue;
             }
             let c = lab[i];
-            let ylo = (y as isize - R).max(0) as usize;
-            let yhi = (y as isize + R).min(h as isize - 1) as usize;
-            let xlo = (x as isize - R).max(0) as usize;
-            let xhi = (x as isize + R).min(w as isize - 1) as usize;
+            let (xlo, xhi) = (x.saturating_sub(r), (x + r).min(w - 1));
             // Exact shortcut: a uniform window (common in logos) filters to itself.
-            let uniform =
-                (ylo..=yhi).all(|yy| (xlo..=xhi).all(|xx| opaque[yy * w + xx] && lab[yy * w + xx] == c));
+            let uniform = (ylo..=yhi).all(|yy| {
+                let row = yy * w;
+                opaque[row + xlo..=row + xhi].iter().all(|&o| o)
+                    && lab[row + xlo..=row + xhi].iter().all(|&q| q == c)
+            });
             if uniform {
                 continue;
             }
-            let (mut sl, mut sa, mut sb, mut sw) = (0f32, 0f32, 0f32, 0f32);
+            // Sums of l, a, b and the weight as four independent lanes (each in the same order
+            // as scalar sums; 1.0 · w = w exactly).
+            let mut acc = [0f32; 4];
             for yy in ylo..=yhi {
-                let srow = &spatial[(yy as isize - y as isize + R) as usize];
-                for xx in xlo..=xhi {
-                    let j = yy * w + xx;
-                    if !opaque[j] {
+                let row = yy * w;
+                let taps = &spatial[yy + r - y][xlo + r - x..=xhi + r - x];
+                let qs = &lab[row + xlo..=row + xhi];
+                let os = &opaque[row + xlo..=row + xhi];
+                for ((q, &o), &sp) in qs.iter().zip(os).zip(taps) {
+                    if !o {
                         continue;
                     }
-                    let q = lab[j];
-                    let d2 = c.dist2(q);
+                    let d2 = c.dist2(*q);
                     if d2 >= max_d2 {
                         continue;
                     }
-                    let wgt =
-                        srow[(xx as isize - x as isize + R) as usize] * range_lut[(d2 * LUT_SCALE) as usize];
-                    sl += q.l * wgt;
-                    sa += q.a * wgt;
-                    sb += q.b * wgt;
-                    sw += wgt;
+                    let wgt = sp * range_lut[(d2 * LUT_SCALE) as usize];
+                    let v = [q.l, q.a, q.b, 1.0];
+                    for k in 0..4 {
+                        acc[k] += v[k] * wgt;
+                    }
                 }
             }
+            let [sl, sa, sb, sw] = acc;
             if sw > 0.0 {
                 out[i] = Lab::new(sl / sw, sa / sw, sb / sw);
             }
@@ -433,6 +526,29 @@ mod tests {
         assert!(info.has_transparency);
         assert!(info.bg.is_none());
         assert_eq!(content_bbox(&r, None).unwrap().width(), 9);
+    }
+
+    #[test]
+    #[ignore = "timing; run with --release -- --ignored --nocapture"]
+    fn bilateral_timing_512() {
+        let (w, h) = (512, 512);
+        let mut rng = crate::quantize::Rng::new(9);
+        let lab: Vec<Lab> = (0..w * h)
+            .map(|i| {
+                let base = if (i % w) < w / 2 { 50.0 } else { 70.0 };
+                Lab::new(base + rng.next_f64() as f32 * 6.0, 10.0 + rng.next_f64() as f32 * 4.0, -5.0)
+            })
+            .collect();
+        let opaque = vec![true; w * h];
+        let mut best = f64::MAX;
+        let mut check = 0f32;
+        for _ in 0..5 {
+            let t = std::time::Instant::now();
+            let out = bilateral(&lab, &opaque, w, h);
+            best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+            check = out.iter().map(|c| c.l + c.a).sum();
+        }
+        println!("bilateral 512x512: {best:.1} ms (checksum {check})");
     }
 
     #[test]

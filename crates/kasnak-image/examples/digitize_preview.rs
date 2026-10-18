@@ -7,6 +7,9 @@
 //! cargo run -p kasnak-image --release --example digitize_preview -- --write-samples <dir>
 //!
 //! options: --width MM  --colors N  --detail D  --min-region MM2  --outlines  --keep-bg  --out DIR
+//!          --brightness B  --contrast C  --sharpen S  --chart ID
+//! cargo run -p kasnak-image --release --example digitize_preview -- --write-messy <dir>
+//! (writes "messy" JPEG versions of the synthetic logos: faded, blurred, noisy, q30)
 //! ```
 //! Default output directory: `<workspace>/target-image/auto-digitize/`.
 
@@ -49,6 +52,21 @@ fn main() {
                 opts.line_art = serde_json::from_str(&format!("\"{}\"", val())).expect("auto|on|off")
             }
             "--style" => opts.style = serde_json::from_str(&format!("\"{}\"", val())).expect("style"),
+            "--brightness" => opts.brightness = val().parse().expect("brightness"),
+            "--contrast" => opts.contrast = val().parse().expect("contrast"),
+            "--sharpen" => opts.sharpen = val().parse().expect("sharpen"),
+            "--chart" => opts.thread_chart = Some(val()),
+            "--write-messy" => {
+                let dir = PathBuf::from(val());
+                std::fs::create_dir_all(&dir).expect("create dir");
+                for (name, c) in
+                    [("messy_complex_logo.jpg", complex_logo(800)), ("messy_badge_logo.jpg", badge_logo(800))]
+                {
+                    std::fs::write(dir.join(name), messy(&c, 0.45, 2, 7, 30)).expect("write");
+                    println!("wrote {}", dir.join(name).display());
+                }
+                return;
+            }
             "--out" => out_dir = PathBuf::from(val()),
             "--synthetic" => inputs.extend(synthetic()),
             "--stress" => inputs.push(("photo_like.jpg".to_string(), photo_like(1200, 900).jpeg(85))),

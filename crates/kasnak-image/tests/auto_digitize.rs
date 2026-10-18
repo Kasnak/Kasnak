@@ -766,9 +766,9 @@ fn layers_background_then_subject_then_line_art() {
 }
 
 #[test]
-fn fills_underlap_line_art_by_half_the_column_width() {
-    // Red disc r = 150 px framed by a black ring 150..180 px: the ring's centre line is at
-    // 165 px. The content is 360 px wide -> 72 mm, so 0.2 mm per px.
+fn fills_tuck_under_line_art_like_the_reference() {
+    // Red disc r = 150 px framed by a black ring 150..180 px (6 mm wide). The content is
+    // 360 px wide -> 72 mm, so 0.2 mm per px; the ring's inner edge is at 30 mm.
     let mut c = Canvas::new(400, 400, WHITE);
     c.fill(&circle(200.0, 200.0, 180.0), BLACK);
     c.fill(&circle(200.0, 200.0, 150.0), RED);
@@ -779,13 +779,12 @@ fn fills_underlap_line_art_by_half_the_column_width() {
     let StitchKind::Satin(sp) = &ring.stitch else { panic!() };
     let w = sp.width; // ≈ 6 mm
     assert!((w - 6.0).abs() < 0.8, "ring column width {w}");
-    let centre = 165.0 * 0.2;
+    // The fill shape reaches 0.7 mm under the ring; its rows add 0.2 mm pull compensation, so
+    // the stitches tuck 0.9 mm under the border like the professional reference (PLAN D-48).
+    let edge = 150.0 * 0.2;
     for q in &path_of(fill).flatten(0.01)[0].points {
         let r = q.length();
-        // Reaches the column's centre line (half the satin width under it) ...
-        assert!(r > centre - 0.25, "fill stops short of the ring centre: r = {r}");
-        // ... but stays well inside the satin.
-        assert!(r < centre + w / 4.0 + 0.2, "fill sticks out of the satin: r = {r}");
+        assert!((r - (edge + 0.7)).abs() < 0.25, "fill edge at r = {r}, expected {}", edge + 0.7);
     }
     // Sewing order: fill first, ring on top.
     assert!(

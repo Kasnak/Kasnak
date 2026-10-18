@@ -34,10 +34,11 @@
 //!    fills they touch; small details preferably on top of the region around them); fills by
 //!    depth (the color whose fills span the largest hull — a background circle — first); line
 //!    art and contours last, chained to minimise jumps.
-//! 9. **Vectorise**: every fill grows under the touching objects sewn after it (overlap, and
-//!    up to the medial axis of line art so the satin covers the seam), is traced along pixel
-//!    cracks with holes, simplified (Douglas–Peucker) and smoothed into cubic Bezier nodes.
-//!    Outer rings run clockwise on screen, holes counter-clockwise.
+//! 9. **Vectorise**: every fill grows under the touching objects sewn after it (overlap; under
+//!    a satin border 0.9 mm once stitched, as in professional designs — PLAN D-48 — or up to
+//!    the medial axis of a narrow line), is traced along pixel cracks with holes, simplified
+//!    (Douglas–Peucker) and smoothed into cubic Bezier nodes. Outer rings run clockwise on
+//!    screen, holes counter-clockwise.
 //! 10. **Contours** (`outlines`): every visible region boundary once, in one contrasting
 //!     thread, sewn last.
 //!
@@ -50,15 +51,26 @@
 //!
 //! Additions: [`analyze_image`], [`ImageInfo`], [`digitize_region`] (click-to-digitize on a
 //! tracing backdrop, image pixel space).
+//!
+//! Wave K1 (D-46): `AutoDigitizeOptions::{crop, brightness, contrast, sharpen, thread_chart,
+//! region_mode}` ([`CropRect`], [`RegionMode`]; all `#[serde(default)]`, defaults leave the
+//! output unchanged), [`preview_colors`] / [`ColorPreview`] (live color-reduction preview).
+//! Crop is applied first; brightness / contrast / sharpen recolor the denoised working image
+//! (line art, background and the automatic color count are decided on the colors before
+//! them); a thread chart replaces the colors by the nearest chart threads while digitizing.
 
+mod adjust;
+mod chart;
 mod classify;
 mod color;
 mod columns;
 mod distance;
 mod lineart;
 mod lines;
+mod modes;
 mod order;
 mod prepare;
+mod preview;
 mod quantize;
 mod raster;
 mod region;
@@ -66,6 +78,10 @@ mod segment;
 mod skeleton;
 mod trace;
 
+pub use preview::preview_colors;
+
+use adjust::Adjust;
+use chart::ChartMatcher;
 use classify::{Class, ClassParams, Classification, RegionClass};
 use distance::LocalMask;
 use kasnak_core::{
@@ -105,6 +121,22 @@ pub struct AutoDigitizeOptions {
     pub outline_style: OutlineStyle,
     /// Contour width (mm) for `OutlineStyle::Satin`.
     pub outline_width_mm: f64,
+    // ----- wave K1 image track (D-46). Defaults leave the image and the output unchanged. -----
+    /// Crop in image pixels (after EXIF orientation), applied first; `None` = whole image
+    /// (AD-03). Not used by [`digitize_region`] (the backdrop is used as it is).
+    pub crop: Option<CropRect>,
+    /// Brightness, -1..1, 0 = unchanged: a mid-tone curve (white and black stay) (AD-04).
+    pub brightness: f64,
+    /// Contrast around mid-grey, -1..1, 0 = unchanged (AD-04).
+    pub contrast: f64,
+    /// Sharpening, 0..1, 0 = off: unsharp mask at the analysis scale (AD-04).
+    pub sharpen: f64,
+    /// Match the digitized colors to this thread chart (`kasnak-threads` chart id) while
+    /// digitizing; the returned threads are the chart's threads (brand, code, name). `None` =
+    /// image colors (AD-05). Unknown ids are an error.
+    pub thread_chart: Option<String>,
+    /// [`digitize_region`] only (IN-20): what the clicked region becomes.
+    pub region_mode: RegionMode,
 }
 
 impl Default for AutoDigitizeOptions {
@@ -121,8 +153,58 @@ impl Default for AutoDigitizeOptions {
             outline_color: None,
             outline_style: OutlineStyle::Bean,
             outline_width_mm: 0.9,
+            crop: None,
+            brightness: 0.0,
+            contrast: 0.0,
+            sharpen: 0.0,
+            thread_chart: None,
+            region_mode: RegionMode::Fill,
         }
     }
+}
+
+/// Crop rectangle in image pixels (`AutoDigitizeOptions::crop`): top-left corner and size,
+/// after EXIF orientation. Fractional edges round outwards; parts outside the image are
+/// ignored; an empty or fully outside rectangle is an error.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CropRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// What a clicked region becomes in [`digitize_region`] (`AutoDigitizeOptions::region_mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionMode {
+    /// Automatic, as before the modes existed: fills, satin columns for strokes, run lines for
+    /// hairlines.
+    #[default]
+    Fill,
+    /// Satin: strokes become satin columns along their centre line with their own width (thin
+    /// lines satin lines of at least 0.8 mm); a region up to 8 mm wide that cannot be split
+    /// into columns becomes a closed-shape (automatic) satin. Wider regions are an error.
+    Satin,
+    /// Centre-line run: the skeleton of the region as smooth running stitch (bean from 0.5 mm
+    /// stroke width).
+    CentreRun,
+    /// Outline run: the region boundary (outer edge and holes) as a smooth running stitch.
+    OutlineRun,
+}
+
+/// The color-reduced image as [`auto_digitize`] sees it ([`preview_colors`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ColorPreview {
+    /// PNG (RGBA, background transparent) of the whole cropped image, longest side ≤ 512 px.
+    pub png: Vec<u8>,
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Final colors (`"#rrggbb"`), largest area first; thread colors when matched to a chart.
+    /// The contour color (with `outlines`) comes last.
+    pub palette: Vec<String>,
+    /// Thread names in palette order when matched to a chart, else empty.
+    pub thread_names: Vec<String>,
 }
 
 /// Kind of artwork (`AutoDigitizeOptions::style`).
@@ -221,12 +303,24 @@ const UNDER_HOLE_MM2: f64 = 6.0;
 /// Margin (mm) a fill keeps from a small detail that had to be sewn before it (about the
 /// fill's pull compensation).
 const DETAIL_MARGIN_MM: f64 = 0.2;
+/// How far a fill reaches under a satin border sewn after it (line art: satin columns, satin
+/// lines, runs), measured on the stitches: 0.9 mm, as in the professional reference designs
+/// (`docs/quality/reference-metrics.md` §3, PLAN D-48; it was ≈ 1.5 mm before). The fill shape
+/// stops the fill's pull compensation short of it, since the rows are extended by that much.
+/// Narrow borders keep the rule "up to the medial axis plus a small underlap", which reaches
+/// less.
+const FILL_UNDER_BORDER_MM: f64 = 0.9;
+/// A line sharing at least this share of its outline with one fill lies inside that fill (fill
+/// on both sides): the fill stays continuous under it instead of tucking under a border.
+const INSIDE_LINE_SHARE: f64 = 0.75;
 
 /// Validated options plus derived tuning values.
 #[derive(Clone)]
 struct Settings {
     width_mm: f64,
     k: usize,
+    /// `max_colors` 0: the color count is chosen from the image.
+    auto_colors: bool,
     remove_background: bool,
     detail: f64,
     min_region_mm2: f64,
@@ -258,6 +352,7 @@ impl Settings {
         Ok(Settings {
             width_mm: o.width_mm,
             k,
+            auto_colors: o.max_colors == 0,
             remove_background: o.remove_background,
             detail,
             min_region_mm2,
@@ -368,13 +463,18 @@ pub fn auto_digitize(
     options: &AutoDigitizeOptions,
 ) -> Result<(Vec<Object>, Vec<Thread>)> {
     let mut s = Settings::new(options)?;
-    let img = raster::decode(image_bytes)?;
+    let chart = ChartMatcher::from_id(options.thread_chart.as_deref())?;
+    let adjust = Adjust::new(options.brightness, options.contrast, options.sharpen);
+    let mut img = raster::decode(image_bytes)?;
+    if let Some(c) = &options.crop {
+        img = adjust::crop(&img, adjust::crop_box(c, img.width, img.height)?);
+    }
     let (preview, factor) = prepare::preview(&img, PREVIEW_SIDE);
     let bg = prepare::detect_background(&preview, s.remove_background).bg;
     let bbox = prepare::content_bbox(&preview, bg.as_ref()).ok_or_else(no_content)?;
     drop(preview);
     let aspect = bbox.height() as f64 / bbox.width().max(1) as f64;
-    let mut work = prepare::build_working(
+    let (work, raw) = prepare::build_working(
         &img,
         bbox,
         factor,
@@ -384,66 +484,12 @@ pub fn auto_digitize(
             px_mm: s.px_target_mm(),
             max_side: s.max_side(),
         },
+        adjust.as_ref(),
     )?;
     drop(img);
-    let (w, h) = (work.w, work.h);
-
-    // Pixel size estimate from the foreground box (final scale is computed after cleanup).
-    let fg_box = |fg: &[bool]| {
-        let (mut x0, mut x1) = (usize::MAX, 0);
-        for y in 0..h {
-            for x in 0..w {
-                if fg[y * w + x] {
-                    x0 = x0.min(x);
-                    x1 = x1.max(x + 1);
-                }
-            }
-        }
-        (x0 < x1).then_some(x1 - x0)
-    };
-    let fg_w = fg_box(&work.fg).ok_or_else(no_content)?;
-    let px_est = s.width_mm / fg_w as f64;
-    let min_px = (s.min_region_mm2 / (px_est * px_est)).max(1.0);
-
-    let line_layer = detect_line_art(&s, &work, px_est, s.width_mm * (1.0 + aspect));
-    if s.style == DigitizeStyle::Auto {
-        s.style = if line_layer.is_some() { DigitizeStyle::Illustration } else { DigitizeStyle::Logo };
-    }
-    if let Some(layer) = &line_layer {
-        // The anti-aliasing halo is about one source pixel wide (more when upscaled).
-        let halo = work.upscale.max(1.0).ceil() as usize;
-        lineart::inpaint(&mut work, &layer.mask, halo);
-    }
-
-    let min_salient = (min_px * s.salient_factor()).max(1.0);
-    let q = quantize::quantize(
-        &work,
-        &QuantParams { k: s.k, merge_de00: MERGE_DE00, min_cluster_px: min_salient.ceil() as usize },
-    );
-    if q.centers.is_empty() {
-        return Err(no_content());
-    }
-    let bg_lab = work.bg.map(|b| b.lab);
-    let color_of = |c: u16| if c == BG { bg_lab } else { q.centers.get(c as usize).copied() };
-    let seg0 = segment::segment(&q.labels, w, h);
-    let labels = segment::merge_small(&q.labels, &seg0, min_px, Some((&color_of, min_salient)));
-    drop(seg0);
-    let mut seg = segment::segment(&labels, w, h);
-    // Anti-aliasing fringes between two colors (≈ 1–2 source pixels wide).
-    let fringe_half_width = work.upscale.max(1.0);
-    if let Some(l2) = segment::merge_fringes(&labels, &seg, &color_of, fringe_half_width) {
-        let s2 = segment::segment(&l2, w, h);
-        let l3 = segment::merge_small(&l2, &s2, min_px, Some((&color_of, min_salient)));
-        seg = segment::segment(&l3, w, h);
-    }
-    // Illustrations: thin color slivers (shading strokes thinner than a satin line, left-overs
-    // of anti-aliasing around the removed line art) merge into their dominant neighbour.
-    if s.style == DigitizeStyle::Illustration
-        && let Some(l2) = merge_thin_regions(&seg, px_est, &color_of)
-    {
-        seg = segment::segment(&l2, w, h);
-    }
-    drop(work);
+    let a = analyze_colors(s, work, raw, None, aspect, chart.as_ref())?;
+    let (seg, line_layer, w, h) = (a.seg, a.line_layer, a.w, a.h);
+    s = a.s;
 
     // Final scale and centre from the cleaned-up foreground (and the line art).
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0, 0);
@@ -470,54 +516,11 @@ pub fn auto_digitize(
     let to_mm = |p: &(f64, f64)| Point::new((p.0 - cx) * px_mm, (p.1 - cy) * px_mm);
 
     let classes = classify::classify(&seg, px_mm, &ClassParams::default());
-    let mut centers = q.centers.clone();
+    let mut centers = a.centers;
     // Thread indices of the line art (per line color) and of the contour, decided before the
     // regions are ordered: regions of those colors go last and join the line block.
-    // A line color that would exceed `max_colors` uses the closest region color instead when
-    // that is similar enough (black outlines in a near-black navy).
-    let used_colors = {
-        let mut used: Vec<u16> = seg.regions.iter().filter(|r| !r.is_bg()).map(|r| r.color).collect();
-        used.sort_unstable();
-        used.dedup();
-        used
-    };
-    let line_color_idx: Vec<usize> = line_layer
-        .as_ref()
-        .map(|l| {
-            let mut n_used = used_colors.len();
-            l.colors
-                .iter()
-                .map(|&c| {
-                    let nearest = used_colors.iter().map(|&u| u as usize).min_by(|&a, &b| {
-                        color::ciede2000(centers[a], c).total_cmp(&color::ciede2000(centers[b], c))
-                    });
-                    match nearest {
-                        Some(i)
-                            if n_used >= s.k && color::ciede2000(centers[i], c) < LINE_COLOR_SUBST_DE00 =>
-                        {
-                            i
-                        }
-                        _ => {
-                            let before = centers.len();
-                            let i = color_index(&mut centers, c);
-                            if centers.len() > before {
-                                n_used += 1;
-                            }
-                            i
-                        }
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    // The darkest line color (outlines) is also the automatic contour color.
-    let line_color =
-        line_layer.as_ref().and_then(|l| l.colors.iter().copied().min_by(|a, b| a.l.total_cmp(&b.l)));
-    let contour_idx = s.outlines.then(|| {
-        let contour =
-            s.outline_color.map(color::rgb8_to_lab).or(line_color).unwrap_or(color::rgb8_to_lab(CONTOUR_RGB));
-        color_index(&mut centers, contour)
-    });
+    let line_color_idx = line_color_indices(line_layer.as_ref(), &seg, &mut centers, s.k, chart.as_ref());
+    let contour_idx = contour_index(&s, line_layer.as_ref(), &mut centers, chart.as_ref());
     let late: Vec<usize> = line_color_idx.iter().copied().chain(contour_idx).collect();
     let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &late);
     let vec = Vectorize {
@@ -564,7 +567,199 @@ pub fn auto_digitize(
     if objects.is_empty() {
         return Err(no_content());
     }
-    Ok(assign_threads(objects, &centers))
+    Ok(assign_threads(objects, &centers, chart.as_ref()))
+}
+
+/// The color analysis of [`auto_digitize`], shared with [`preview_colors`]: line art,
+/// color reduction (and chart matching) and the cleaned-up segmentation of a working image.
+struct Analysis {
+    /// Settings with the style resolved (`auto` → illustration or logo).
+    s: Settings,
+    seg: segment::Segmentation,
+    /// Region colors (`Region::color` indexes them).
+    centers: Vec<color::Lab>,
+    line_layer: Option<lineart::LineArtLayer>,
+    w: usize,
+    h: usize,
+}
+
+/// Line art, color reduction and segmentation of `work` (`aspect` = content height / width).
+/// `before`: the working colors before brightness / contrast / sharpen, when adjusted — the
+/// line art and the automatic color count (`max_colors` 0) are decided on them, so an
+/// adjustment recolors the artwork but does not change its structure. `lines`: a line-art
+/// layer found elsewhere (the live preview detects it at a higher resolution), or `None` to
+/// detect it here.
+fn analyze_colors(
+    mut s: Settings,
+    mut work: prepare::Working,
+    before: Option<prepare::Before>,
+    lines: Option<Option<lineart::LineArtLayer>>,
+    aspect: f64,
+    chart: Option<&ChartMatcher>,
+) -> Result<Analysis> {
+    let (w, h) = (work.w, work.h);
+
+    // Pixel size estimate from the foreground box (final scale is computed after cleanup).
+    let fg_box = |fg: &[bool]| {
+        let (mut x0, mut x1) = (usize::MAX, 0);
+        for y in 0..h {
+            for x in 0..w {
+                if fg[y * w + x] {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x + 1);
+                }
+            }
+        }
+        (x0 < x1).then_some(x1 - x0)
+    };
+    let fg_w = fg_box(&work.fg).ok_or_else(no_content)?;
+    let px_est = s.width_mm / fg_w as f64;
+    let min_px = (s.min_region_mm2 / (px_est * px_est)).max(1.0);
+
+    let mut line_layer = match lines {
+        Some(layer) => layer,
+        None => match &before {
+            // Detected on the colors before the adjustments.
+            Some(b) => {
+                let adjusted = std::mem::replace(&mut work.lab, b.lab.clone());
+                let layer = detect_line_art(&s, &work, px_est, s.width_mm * (1.0 + aspect));
+                work.lab = adjusted;
+                layer
+            }
+            None => detect_line_art(&s, &work, px_est, s.width_mm * (1.0 + aspect)),
+        },
+    };
+    // Line colors follow brightness / contrast.
+    if let (Some(layer), Some(prepare::Before { tone: Some(t), .. })) = (&mut line_layer, &before) {
+        for c in &mut layer.colors {
+            *c = t.apply(*c);
+        }
+    }
+    if s.style == DigitizeStyle::Auto {
+        s.style = if line_layer.is_some() { DigitizeStyle::Illustration } else { DigitizeStyle::Logo };
+    }
+    if let Some(layer) = &line_layer {
+        // The anti-aliasing halo is about one source pixel wide (more when upscaled).
+        let halo = work.upscale.max(1.0).ceil() as usize;
+        lineart::inpaint(&mut work, &layer.mask, halo);
+    }
+
+    let min_salient = (min_px * s.salient_factor()).max(1.0);
+    let params = |k| QuantParams { k, merge_de00: MERGE_DE00, min_cluster_px: min_salient.ceil() as usize };
+    let k = match before {
+        Some(b) if s.auto_colors => {
+            let mut raw = work.clone();
+            raw.lab = b.lab;
+            if let Some(layer) = &line_layer {
+                lineart::inpaint(&mut raw, &layer.mask, work.upscale.max(1.0).ceil() as usize);
+            }
+            quantize::quantize(&raw, &params(s.k)).centers.len().max(1)
+        }
+        _ => s.k,
+    };
+    let mut q = quantize::quantize(&work, &params(k));
+    if q.centers.is_empty() {
+        return Err(no_content());
+    }
+    // Thread chart: clusters on the same thread become one color before segmentation.
+    if let Some(m) = chart {
+        m.merge_clusters(&mut q);
+    }
+    let bg_lab = work.bg.map(|b| b.lab);
+    let color_of = |c: u16| if c == BG { bg_lab } else { q.centers.get(c as usize).copied() };
+    let seg0 = segment::segment(&q.labels, w, h);
+    let labels = segment::merge_small(&q.labels, &seg0, min_px, Some((&color_of, min_salient)));
+    drop(seg0);
+    let mut seg = segment::segment(&labels, w, h);
+    // Anti-aliasing fringes between two colors (≈ 1–2 source pixels wide).
+    let fringe_half_width = work.upscale.max(1.0);
+    if let Some(l2) = segment::merge_fringes(&labels, &seg, &color_of, fringe_half_width) {
+        let s2 = segment::segment(&l2, w, h);
+        let l3 = segment::merge_small(&l2, &s2, min_px, Some((&color_of, min_salient)));
+        seg = segment::segment(&l3, w, h);
+    }
+    // Illustrations: thin color slivers (shading strokes thinner than a satin line, left-overs
+    // of anti-aliasing around the removed line art) merge into their dominant neighbour.
+    if s.style == DigitizeStyle::Illustration
+        && let Some(l2) = merge_thin_regions(&seg, px_est, &color_of)
+    {
+        seg = segment::segment(&l2, w, h);
+    }
+    drop(work);
+    Ok(Analysis { s, seg, centers: q.centers, line_layer, w, h })
+}
+
+/// Color index (into `centers`, extended as needed) of every line-art color. A line color that
+/// would exceed `max_colors` (`k`) uses the closest region color instead when that is similar
+/// enough (black outlines in a near-black navy).
+fn line_color_indices(
+    line_layer: Option<&lineart::LineArtLayer>,
+    seg: &segment::Segmentation,
+    centers: &mut Vec<color::Lab>,
+    k: usize,
+    chart: Option<&ChartMatcher>,
+) -> Vec<usize> {
+    let used_colors = {
+        let mut used: Vec<u16> = seg.regions.iter().filter(|r| !r.is_bg()).map(|r| r.color).collect();
+        used.sort_unstable();
+        used.dedup();
+        used
+    };
+    line_layer
+        .map(|l| {
+            let mut n_used = used_colors.len();
+            l.colors
+                .iter()
+                .map(|&c| {
+                    let nearest = used_colors.iter().map(|&u| u as usize).min_by(|&a, &b| {
+                        color::ciede2000(centers[a], c).total_cmp(&color::ciede2000(centers[b], c))
+                    });
+                    match nearest {
+                        Some(i) if n_used >= k && color::ciede2000(centers[i], c) < LINE_COLOR_SUBST_DE00 => {
+                            i
+                        }
+                        _ => {
+                            let before = centers.len();
+                            let i = color_index_in(centers, c, chart);
+                            if centers.len() > before {
+                                n_used += 1;
+                            }
+                            i
+                        }
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Color index of the contour thread (with `outlines`): `outline_color`, else the darkest
+/// line-art color, else #1b1b1b.
+fn contour_index(
+    s: &Settings,
+    line_layer: Option<&lineart::LineArtLayer>,
+    centers: &mut Vec<color::Lab>,
+    chart: Option<&ChartMatcher>,
+) -> Option<usize> {
+    // The darkest line color (outlines) is also the automatic contour color.
+    let line_color = line_layer.and_then(|l| l.colors.iter().copied().min_by(|a, b| a.l.total_cmp(&b.l)));
+    s.outlines.then(|| {
+        let contour =
+            s.outline_color.map(color::rgb8_to_lab).or(line_color).unwrap_or(color::rgb8_to_lab(CONTOUR_RGB));
+        color_index_in(centers, contour, chart)
+    })
+}
+
+/// [`color_index`], but with a thread chart a color matching the same thread as an existing
+/// one reuses it.
+fn color_index_in(centers: &mut Vec<color::Lab>, c: color::Lab, chart: Option<&ChartMatcher>) -> usize {
+    if let Some(m) = chart {
+        let t = m.nearest(c);
+        if let Some(i) = (0..centers.len()).find(|&i| m.nearest(centers[i]) == t) {
+            return i;
+        }
+    }
+    color_index(centers, c)
 }
 
 /// Widest stroke handled as line art (mm); wider dark strokes go through the region pipeline
@@ -892,8 +1087,12 @@ pub const DEFAULT_REGION_TOLERANCE: f64 = 12.0;
 ///
 /// Coordinates are **image pixel space × `mm_per_px`**, with the image's top-left corner at
 /// (0, 0) (after EXIF orientation); the caller maps them into design coordinates. From
-/// `options` only `detail`, `min_region_mm2` and `outlines` are used. `tolerance` ≤ 0 or not
-/// finite means [`DEFAULT_REGION_TOLERANCE`]. Returns one thread (the region's mean color).
+/// `options` only `detail`, `min_region_mm2`, the contour options (`outlines`,
+/// `outline_color`, `outline_style`, `outline_width_mm`), `thread_chart` and `region_mode`
+/// are used (no crop or adjustments: the backdrop is used as it is). `region_mode` decides what
+/// the region becomes (see [`RegionMode`]); the contour is added in the `fill` and `satin`
+/// modes. `tolerance` ≤ 0 or not finite means [`DEFAULT_REGION_TOLERANCE`]. Returns one
+/// thread (the region's mean color, or its nearest chart thread), plus the contour thread.
 pub fn digitize_region(
     image_bytes: &[u8],
     pixel: (u32, u32),
@@ -905,6 +1104,7 @@ pub fn digitize_region(
         return Err(Error::Invalid(format!("mm_per_px must be a positive number, got {mm_per_px}")));
     }
     let tol = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { DEFAULT_REGION_TOLERANCE };
+    let chart = ChartMatcher::from_id(options.thread_chart.as_deref())?;
     let img = raster::decode(image_bytes)?;
     let sel = region::select(&img, (pixel.0 as usize, pixel.1 as usize), tol as f32)?;
     let bb = sel.bbox;
@@ -960,24 +1160,41 @@ pub fn digitize_region(
     // is as dark as the contour color).
     let contour_idx = s.outlines.then(|| {
         let c = color::rgb8_to_lab(s.outline_color.unwrap_or(CONTOUR_RGB));
-        color_index(&mut centers, c)
+        color_index_in(&mut centers, c, chart.as_ref())
     });
-    let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &[]);
+    let vec = Vectorize {
+        tol_px: (s.tolerance_mm() / px_mm).max(0.8),
+        corner_deg: s.corner_deg(),
+        smooth_iterations: s.smooth_iterations(),
+        frame: (ww as f64, wh as f64),
+    };
+    let mode = options.region_mode;
+    let mut objects = match mode {
+        RegionMode::Fill => build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &[]),
+        _ => modes::region_objects(&s, mode, &seg, &classes, &centers, px_mm, &vec, &to_mm)?,
+    };
     if let Some(ci) = contour_idx
         && !objects.is_empty()
+        && matches!(mode, RegionMode::Fill | RegionMode::Satin)
     {
-        let vec = Vectorize {
-            tol_px: (s.tolerance_mm() / px_mm).max(0.8),
-            corner_deg: s.corner_deg(),
-            smooth_iterations: s.smooth_iterations(),
-            frame: (ww as f64, wh as f64),
-        };
         objects.extend(contour_objects(&s, &seg, &classes, &centers, ci, None, px_mm, &vec, &to_mm));
     }
     if objects.is_empty() {
         return Err(Error::Invalid("the selected region is too small to digitize".into()));
     }
-    Ok(assign_threads(objects, &centers))
+    Ok(assign_threads(objects, &centers, chart.as_ref()))
+}
+
+/// Satin-column decomposition parameters at `px_mm` (working pixel size).
+fn column_params(s: &Settings, px_mm: f64) -> columns::ColumnParams {
+    columns::ColumnParams {
+        step_px: (0.4 / px_mm).max(1.0),
+        rung_spacing_px: (2.5 / px_mm).max(3.0),
+        max_half_px: COLUMN_MAX_MM * 0.5 / px_mm,
+        min_len_px: (1.0 / px_mm).max(3.0),
+        leftover_min_px: (0.25 / (px_mm * px_mm)).max(4.0),
+        overlap_px: s.overlap_mm() / px_mm,
+    }
 }
 
 /// What an ordered item produces.
@@ -999,14 +1216,7 @@ fn build_objects(
     late_colors: &[usize],
 ) -> Vec<Object> {
     let n = seg.regions.len();
-    let column_params = columns::ColumnParams {
-        step_px: (0.4 / px_mm).max(1.0),
-        rung_spacing_px: (2.5 / px_mm).max(3.0),
-        max_half_px: COLUMN_MAX_MM * 0.5 / px_mm,
-        min_len_px: (1.0 / px_mm).max(3.0),
-        leftover_min_px: (0.25 / (px_mm * px_mm)).max(4.0),
-        overlap_px: s.overlap_mm() / px_mm,
-    };
+    let column_params = column_params(s, px_mm);
     // Stroke-like regions become satin columns when the columns cover most of them; a shape
     // with a big core (a star) stays a fill.
     // Holes: an outline network framing other regions.
@@ -1141,6 +1351,9 @@ fn build_objects(
         frame: (seg.w as f64, seg.h as f64),
     };
     let overlap_px = (s.overlap_mm() / px_mm) as f32;
+    // Wide borders: the fill tucks FILL_UNDER_BORDER_MM under them once stitched (its rows are
+    // extended by the fill's pull compensation), not up to their medial axis.
+    let under_border_px = ((FILL_UNDER_BORDER_MM - FillParams::default().pull_comp) / px_mm) as f32;
     // How far (px) a fill may reach past the medial axis of line art `qc` sewn on top of it.
     let underlap_px = |qc: &RegionClass| -> f32 {
         let w = if qc.class == Class::Run { qc.line_width_mm } else { qc.width_mm };
@@ -1193,7 +1406,19 @@ fn build_objects(
                         };
                         // Under fills and satin shapes: the overlap. Under line art (columns,
                         // satin lines, runs): up to its medial axis plus a small underlap, so
-                        // the line covers the seam and no fill shows outside it.
+                        // the line covers the seam and no fill shows outside it — at most
+                        // FILL_UNDER_BORDER_MM (stitched) under a border between this fill and
+                        // something else. A line inside this fill (a smile across a face: the
+                        // fill on both sides) keeps the fill continuous underneath.
+                        let border_cap = |q: u32| -> f32 {
+                            let total: u32 = seg.adj[q as usize].values().sum();
+                            let shared = seg.adj[q as usize].get(&r).copied().unwrap_or(0);
+                            if shared as f64 >= INSIDE_LINE_SHARE * total as f64 {
+                                f32::INFINITY
+                            } else {
+                                under_border_px
+                            }
+                        };
                         let radius = |q: u32| -> Option<f32> {
                             // A fill sewn after a touching satin piece still overlaps its edge.
                             if later(q).is_none()
@@ -1206,7 +1431,7 @@ fn build_objects(
                             }
                             let qc = later(q)?;
                             Some(if is_line(qc) {
-                                qc.max_dt_px.min(half_px(qc)) + 1.0 + underlap_px(qc)
+                                (qc.max_dt_px.min(half_px(qc)) + 1.0 + underlap_px(qc)).min(border_cap(q))
                             } else {
                                 overlap_px
                             })
@@ -1214,7 +1439,7 @@ fn build_objects(
                         let limit = |q: u32, gi: usize| -> f32 {
                             match later(q) {
                                 Some(qc) if is_line(qc) => {
-                                    cls.dt[gi].min(half_px(qc)) + 1.0 + underlap_px(qc)
+                                    (cls.dt[gi].min(half_px(qc)) + 1.0 + underlap_px(qc)).min(border_cap(q))
                                 }
                                 _ => f32::INFINITY,
                             }
@@ -1515,10 +1740,31 @@ fn rings_to_path(
     Some(Path { subpaths: outer.into_iter().chain(holes).map(|(_, sp)| sp).collect() })
 }
 
-/// Replace color indices by thread indices (threads ordered by first use).
-fn assign_threads(mut objects: Vec<Object>, centers: &[color::Lab]) -> (Vec<Object>, Vec<Thread>) {
+/// Replace color indices by thread indices (threads ordered by first use). With a chart the
+/// threads are the chart's threads nearest to the colors (colors on one thread share it).
+fn assign_threads(
+    mut objects: Vec<Object>,
+    centers: &[color::Lab],
+    chart: Option<&ChartMatcher>,
+) -> (Vec<Object>, Vec<Thread>) {
     let mut map = vec![usize::MAX; centers.len()];
     let mut threads: Vec<Thread> = Vec::new();
+    if let Some(m) = chart {
+        let mut chart_of_thread: Vec<usize> = Vec::new();
+        for o in &mut objects {
+            let c = o.thread;
+            if map[c] == usize::MAX {
+                let t = m.nearest(centers[c]);
+                map[c] = chart_of_thread.iter().position(|&x| x == t).unwrap_or_else(|| {
+                    chart_of_thread.push(t);
+                    threads.push(m.threads[t].clone());
+                    threads.len() - 1
+                });
+            }
+            o.thread = map[c];
+        }
+        return (objects, threads);
+    }
     let mut used_names: Vec<String> = Vec::new();
     for o in &mut objects {
         let c = o.thread;
@@ -1560,12 +1806,13 @@ pub fn analyze_image(image_bytes: &[u8]) -> Result<ImageInfo> {
     };
     out.content_width_px = ((bbox.width() * factor) as u32).min(out.width_px);
     out.content_height_px = ((bbox.height() * factor) as u32).min(out.height_px);
-    let work = prepare::build_working(
+    let (work, _) = prepare::build_working(
         &img,
         bbox,
         factor,
         info.bg,
         &WorkParams { long_mm: 360.0, px_mm: 1.0, max_side: 360.0 },
+        None,
     )?;
     drop(img);
     let fg_count = work.fg.iter().filter(|&&f| f).count();

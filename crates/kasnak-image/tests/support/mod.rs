@@ -201,3 +201,67 @@ pub fn complex_logo(size: u32) -> Canvas {
     );
     c
 }
+
+/// "Messy" artwork: the canvas washed out towards a warm grey paper (`fade` 0..1), blurred
+/// (box blur of radius `blur` px, twice), with ±`noise` levels of deterministic noise, saved
+/// as a low-quality JPEG — like a phone photo of a printed logo.
+pub fn messy(c: &Canvas, fade: f64, blur: u32, noise: i32, quality: u8) -> Vec<u8> {
+    let (w, h) = (c.img.width(), c.img.height());
+    let paper = [228.0, 222.0, 205.0];
+    let mut px: Vec<[f64; 3]> = c
+        .img
+        .pixels()
+        .map(|p| {
+            let mut o = [0.0; 3];
+            for k in 0..3 {
+                o[k] = p[k] as f64 * (1.0 - fade) + paper[k] * fade;
+            }
+            o
+        })
+        .collect();
+    for _ in 0..2 {
+        px = box_blur(&px, w as usize, h as usize, blur as usize);
+    }
+    let mut seed = 0x9E37_79B9u32;
+    let mut out = Canvas::new(w, h, WHITE);
+    for (i, p) in px.iter().enumerate() {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let n = (seed % (2 * noise as u32 + 1)) as f64 - noise as f64;
+        let v = |k: usize| (p[k] + n).round().clamp(0.0, 255.0) as u8;
+        out.img.put_pixel(i as u32 % w, i as u32 / w, image::Rgba([v(0), v(1), v(2), 255]));
+    }
+    out.jpeg(quality)
+}
+
+fn box_blur(px: &[[f64; 3]], w: usize, h: usize, r: usize) -> Vec<[f64; 3]> {
+    if r == 0 {
+        return px.to_vec();
+    }
+    let pass = |src: &[[f64; 3]], horizontal: bool| -> Vec<[f64; 3]> {
+        let mut out = vec![[0.0; 3]; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0.0; 3];
+                let mut n = 0.0;
+                for d in -(r as isize)..=(r as isize) {
+                    let (xx, yy) =
+                        if horizontal { (x as isize + d, y as isize) } else { (x as isize, y as isize + d) };
+                    if xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize {
+                        continue;
+                    }
+                    let q = src[yy as usize * w + xx as usize];
+                    for k in 0..3 {
+                        acc[k] += q[k];
+                    }
+                    n += 1.0;
+                }
+                out[y * w + x] = [acc[0] / n, acc[1] / n, acc[2] / n];
+            }
+        }
+        out
+    };
+    let tmp = pass(px, true);
+    pass(&tmp, false)
+}
