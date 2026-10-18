@@ -3,8 +3,10 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Search } from 'lucide-react';
-import { useAppStore, useController } from '../../app/context';
+import { Pin, Search } from 'lucide-react';
+import { useApp, useAppStore, useController } from '../../app/context';
+// ui-shell (CU-05): pin commands to the quick strip from the palette
+import { togglePin } from '../shell/QuickStrip';
 import { useActions } from '../../app/useActions';
 import { formatCombo } from '../../app/actions';
 
@@ -25,6 +27,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const state = store.getState();
+  const pinned = useApp((s) => s.quickStrip);
   const items = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean);
     return actions
@@ -73,6 +76,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 } else if (e.key === 'ArrowUp') {
                   e.preventDefault();
                   setActive((a) => Math.max(0, a - 1));
+                } else if (e.key === 'Enter' && e.altKey) {
+                  // Alt+Enter pins / unpins the highlighted command (quick strip, CU-05).
+                  e.preventDefault();
+                  if (items[active]) togglePin(c, items[active].a.id);
                 } else if (e.key === 'Enter') {
                   e.preventDefault();
                   run(active);
@@ -98,6 +105,22 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                   <span className="k-menu-label">{x.label}</span>
                   <span className="k-palette-group">{x.group}</span>
                   {x.a.keys?.[0] && <kbd className="k-kbd">{formatCombo(x.a.keys[0])}</kbd>}
+                  <button
+                    type="button"
+                    className={`k-icon-btn small k-palette-pin${pinned.includes(x.a.id) ? ' active' : ''}`}
+                    aria-pressed={pinned.includes(x.a.id)}
+                    aria-label={pinned.includes(x.a.id) ? t('shell.quick.unpin') : t('shell.quick.pin')}
+                    title={`${pinned.includes(x.a.id) ? t('shell.quick.unpin') : t('shell.quick.pin')} (Alt+Enter)`}
+                    tabIndex={-1}
+                    // Keyboard: Alt+Enter; kept out of the option's accessible name.
+                    aria-hidden
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      togglePin(c, x.a.id);
+                    }}
+                  >
+                    <Pin size={13} />
+                  </button>
                 </li>
               );
             })}

@@ -4,9 +4,9 @@
 // that list). A paste merges those threads into the target palette — identical threads are
 // reused — and remaps the objects' thread indices, all in one undo step. A text form
 // (`kasnak-objects/v1:` + JSON) goes to the system clipboard so paste also works between
-// windows and instances.
+// windows and instances; it also carries the copied objects' groups (D-43) when they have any.
 
-import { newId, type Command, type Design, type KObject, type Point, type Rect, type Thread } from '@kasnak/engine-api';
+import { newId, type Command, type Design, type Group, type KObject, type Point, type Rect, type Thread } from '@kasnak/engine-api';
 import { rectCenter, unionRects } from './geometry';
 import { deepClone } from './objects';
 import type { ClipboardData } from '../store/store';
@@ -72,10 +72,54 @@ export function centringDelta(data: ClipboardData, center: Point): Point {
   return { x: center.x - c.x, y: center.y - c.y };
 }
 
-/** Text form for the system clipboard. */
+/**
+ * Text form for the system clipboard. ui-arrange (K1): `groups` (D-43) is written only when the
+ * copied objects have groups; builds without it ignore the field, so the format stays `v1`.
+ */
 export function serializeClipboard(data: ClipboardData): string {
-  const { stamp, objects, threads, bounds, machine } = data;
-  return CLIPBOARD_PREFIX + JSON.stringify({ stamp, objects, threads, bounds, machine });
+  const { stamp, objects, threads, bounds, machine, groups } = data;
+  return CLIPBOARD_PREFIX + JSON.stringify(groups?.length ? { stamp, objects, threads, bounds, machine, groups } : { stamp, objects, threads, bounds, machine });
+}
+
+/** Most groups read from clipboard text (hostile / corrupted data stays bounded). */
+const MAX_CLIPBOARD_GROUPS = 10_000;
+
+/**
+ * Groups from clipboard text, checked leniently: malformed entries are dropped (the objects still
+ * paste), members are limited to the copied objects (each in one group at most) and parents to
+ * groups that came along. Undefined when there are none (text from older builds).
+ */
+function parseGroups(raw: unknown, objectIds: Set<string>): Group[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const used = new Set<string>();
+  const groups: Group[] = [];
+  for (const g of raw.slice(0, MAX_CLIPBOARD_GROUPS)) {
+    if (!g || typeof g !== 'object') continue;
+    const { id, name, parent, members, collapsed } = g as Record<string, unknown>;
+    if (typeof id !== 'string' || !id || seen.has(id) || !Array.isArray(members)) continue;
+    seen.add(id);
+    const own = members.filter((m): m is string => typeof m === 'string' && objectIds.has(m) && !used.has(m) && (used.add(m), true));
+    groups.push({
+      id,
+      name: typeof name === 'string' ? name : '',
+      parent: typeof parent === 'string' ? parent : null,
+      members: own,
+      ...(typeof collapsed === 'boolean' ? { collapsed } : {}),
+    });
+  }
+  for (const g of groups) if (g.parent && (!seen.has(g.parent) || g.parent === g.id)) g.parent = null;
+  // Drop empty groups (and repeat: a parent can become empty once its children are gone).
+  let out = groups;
+  for (;;) {
+    const parents = new Set(out.flatMap((g) => (g.parent ? [g.parent] : [])));
+    const next = out.filter((g) => g.members.length > 0 || parents.has(g.id));
+    if (next.length === out.length) break;
+    out = next;
+  }
+  const ids = new Set(out.map((g) => g.id));
+  for (const g of out) if (g.parent && !ids.has(g.parent)) g.parent = null;
+  return out.length ? out : undefined;
 }
 
 /** Parse the system clipboard text; null when it is not (valid) Kasnak objects. */
@@ -89,7 +133,7 @@ export function parseClipboard(text: string | null | undefined): ClipboardData |
     );
     const okThreads = v.threads.every((t) => t && typeof t.color === 'string' && typeof t.name === 'string');
     if (!okObjects || !okThreads || v.objects.length === 0) return null;
-    return {
+    const data: ClipboardData = {
       stamp: v.stamp,
       objects: v.objects,
       threads: v.threads,
@@ -98,6 +142,10 @@ export function parseClipboard(text: string | null | undefined): ClipboardData |
       machine: v.machine ?? null,
       pastes: 0,
     };
+    // ui-arrange (K1): groups of the copied objects (absent in text from older builds).
+    const groups = parseGroups((v as { groups?: unknown }).groups, new Set(v.objects.map((o) => o.id)));
+    if (groups) data.groups = groups;
+    return data;
   } catch {
     return null;
   }

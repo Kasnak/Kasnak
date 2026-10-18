@@ -3,7 +3,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../../app/context';
-import { ADVANCED_FILLS, NEW_FILL_KINDS, NEW_LINE_KINDS, type NewFillKind, type NewLineKind } from '../../lib/newStitch';
+import { ADVANCED_FILLS, NEW_FILL_KINDS, NEW_LINE_KINDS, WIDTH_LINES, type NewFillKind, type NewLineKind } from '../../lib/newStitch';
 import { NumberInput } from '../common/NumberInput';
 import { FieldRow, Section, Select } from '../common/controls';
 
@@ -39,7 +39,7 @@ export function NewStitchChip({ fills, lines }: { fills: boolean; lines: boolean
           <Select<NewLineKind> ariaLabel={t('newStitch.lines')} value={newLine} options={choices.lines} onChange={(v) => c.setNewStitch({ newLine: v })} />
         </label>
       )}
-      {lines && newLine === 'satin' && (
+      {lines && WIDTH_LINES.includes(newLine) && (
         <label className="k-inline-field">
           {t('newStitch.width')}
           <NumberInput value={width} min={0.5} max={12} step={0.5} decimals={1} unit={t('units.mm')} ariaLabel={t('newStitch.width')} onCommit={(v) => c.setNewStitch({ newLineWidth: v })} />
@@ -66,7 +66,7 @@ export function NewStitchSection() {
       <FieldRow label={t('newStitch.lines')} htmlFor="k-new-line">
         <Select<NewLineKind> id="k-new-line" ariaLabel={t('newStitch.lines')} value={newLine} options={choices.lines} onChange={(v) => c.setNewStitch({ newLine: v })} />
       </FieldRow>
-      {newLine === 'satin' && (
+      {WIDTH_LINES.includes(newLine) && (
         <FieldRow label={t('newStitch.width')}>
           <NumberInput value={width} min={0.5} max={12} step={0.5} decimals={1} unit={t('units.mm')} ariaLabel={t('newStitch.width')} onCommit={(v) => c.setNewStitch({ newLineWidth: v })} />
         </FieldRow>

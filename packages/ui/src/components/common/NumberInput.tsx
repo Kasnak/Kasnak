@@ -1,8 +1,15 @@
 // Numeric input with live preview and a single commit (Enter / blur / idle after arrow keys).
 // Accepts both "." and "," as decimal separator (Turkish uses a comma).
+//
+// Lengths (CV-07): a field whose unit is millimetres (`unit` = "mm", or `length`) shows and accepts
+// the user's unit preference — mm, decimal inches or inch fractions — while every prop and callback
+// stays in millimetres (the engine works in mm, D-11). Typed units win ("5mm", "1/2 in").
+// Multi-selections pass `mixed` to show an empty field with a "Mixed" placeholder.
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatLength, isInch, parseLength, roundLength, stepLength, toUnit, usesFractions, type LengthUnit } from '../../lib/units';
+import { useLengthUnit } from './useLengthUnit';
 
 export interface NumberInputProps {
   value: number;
@@ -14,6 +21,10 @@ export interface NumberInputProps {
   ariaLabel: string;
   disabled?: boolean;
   id?: string;
+  /** The value is a length in mm shown in the user's unit. Default: when `unit` is millimetres. */
+  length?: boolean;
+  /** Several objects with different values: the field is empty and says "Mixed". */
+  mixed?: boolean;
   onPreview?: (v: number) => void;
   onCommit: (v: number) => void;
   /** Called when editing is abandoned (Esc) so the caller can drop its preview. */
@@ -35,6 +46,11 @@ export function parseNumber(text: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
+/** Is `unit` the millimetre unit (any language)? */
+function isMmUnit(unit: string | undefined, mmText: string): boolean {
+  return unit !== undefined && (unit === 'mm' || unit === mmText);
+}
+
 export function NumberInput({
   value,
   min,
@@ -45,23 +61,45 @@ export function NumberInput({
   ariaLabel,
   disabled,
   id,
+  length,
+  mixed = false,
   onPreview,
   onCommit,
   onCancel,
 }: NumberInputProps) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const pref = useLengthUnit();
+  const isLength = length ?? isMmUnit(unit, t('units.mm'));
+  const lu: LengthUnit = isLength ? pref : 'mm';
+  const inch = isInch(lu);
+  // Fine fields (density, compensation) show decimal inches even in fraction mode.
+  const shownUnit: LengthUnit = lu === 'in-frac' && !usesFractions(lu, step) ? 'in' : lu;
+  const unitText = inch ? t('units.in') : unit;
+  const locale = i18n.language;
+
   const fmt = (v: number) =>
-    new Intl.NumberFormat(i18n.language, { maximumFractionDigits: decimals, useGrouping: false }).format(v);
-  const [text, setText] = useState(fmt(value));
+    inch
+      ? formatLength(v, shownUnit, { locale, decimals, denominator: 64, fractionTolerance: 0.5 * 10 ** -decimals })
+      : new Intl.NumberFormat(locale, { maximumFractionDigits: decimals, useGrouping: false }).format(v);
+  const parse = (s: string) => (isLength ? parseLength(s, shownUnit) : parseNumber(s));
+  const clamp = (v: number) => {
+    if (!inch) return clampStep(v, min, max, decimals);
+    let x = v;
+    if (min !== undefined) x = Math.max(min, x);
+    if (max !== undefined) x = Math.min(max, x);
+    return roundLength(x, lu, decimals);
+  };
+
+  const [text, setText] = useState(mixed ? '' : fmt(value));
   const editing = useRef(false);
   const dirty = useRef(false);
   const pending = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!editing.current) setText(fmt(value));
+    if (!editing.current) setText(mixed ? '' : fmt(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, i18n.language]);
+  }, [value, locale, lu, mixed]);
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
@@ -72,12 +110,12 @@ export function NumberInput({
     timer.current = null;
     pending.current = null;
     if (v === null) {
-      setText(fmt(value));
+      setText(mixed ? '' : fmt(value));
       dirty.current = false;
       onCancel?.();
       return;
     }
-    const c = clampStep(v, min, max, decimals);
+    const c = clamp(v);
     setText(fmt(c));
     // `value` may already show a live preview, so commit whenever the user changed something.
     if (dirty.current) onCommit(c);
@@ -86,8 +124,9 @@ export function NumberInput({
   };
 
   const nudge = (dir: number, big: boolean) => {
-    const base = pending.current ?? parseNumber(text) ?? value;
-    const v = clampStep(base + dir * step * (big ? 10 : 1), min, max, decimals);
+    const base = pending.current ?? parse(text) ?? value;
+    const raw = isLength ? stepLength(base, dir, step, shownUnit, big) : base + dir * step * (big ? 10 : 1);
+    const v = clamp(raw);
     pending.current = v;
     dirty.current = true;
     setText(fmt(v));
@@ -96,17 +135,21 @@ export function NumberInput({
     timer.current = setTimeout(() => commit(pending.current), 700);
   };
 
+  const shown = (v: number | undefined) => (v === undefined ? undefined : inch ? Math.round(toUnit(v, lu) * 10000) / 10000 : v);
+
   return (
-    <span className={`k-number${disabled ? ' disabled' : ''}`}>
+    <span className={`k-number${disabled ? ' disabled' : ''}${mixed ? ' mixed' : ''}`}>
       <input
         id={id}
         type="text"
         inputMode="decimal"
         aria-label={ariaLabel}
         role="spinbutton"
-        aria-valuenow={value}
-        aria-valuemin={min}
-        aria-valuemax={max}
+        aria-valuenow={mixed ? undefined : shown(value)}
+        aria-valuetext={mixed ? t('props.mixed') : unitText ? `${fmt(value)} ${unitText}` : undefined}
+        aria-valuemin={shown(min)}
+        aria-valuemax={shown(max)}
+        placeholder={mixed ? t('props.mixed') : undefined}
         disabled={disabled}
         value={text}
         onFocus={(e) => {
@@ -115,18 +158,18 @@ export function NumberInput({
         }}
         onBlur={() => {
           editing.current = false;
-          commit(pending.current ?? parseNumber(text));
+          commit(pending.current ?? parse(text));
         }}
         onChange={(e) => {
           setText(e.target.value);
           dirty.current = true;
-          const v = parseNumber(e.target.value);
+          const v = parse(e.target.value);
           if (v !== null && (min === undefined || v >= min) && (max === undefined || v <= max)) onPreview?.(v);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            commit(pending.current ?? parseNumber(text));
+            commit(pending.current ?? parse(text));
             (e.target as HTMLInputElement).select();
           } else if (e.key === 'Escape') {
             e.preventDefault();
@@ -140,7 +183,7 @@ export function NumberInput({
           }
         }}
       />
-      {unit && <span className="k-number-unit">{unit}</span>}
+      {unitText && <span className="k-number-unit">{unitText}</span>}
     </span>
   );
 }

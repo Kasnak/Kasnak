@@ -27,6 +27,10 @@ import { createAutoScroller } from './autoScroll';
 import { EDGE_SNAP_PX, snapWorldToEdge } from './edgeSnap';
 import { movePoint, placePoint, removeLastPoint, setHandle, snapHandleAngle, tensionFor, traceNodes, type TracePoint } from './spline';
 import { loadTracePrefs } from './tracePrefs';
+// ui-canvas (K1): magnetic snapping (CV-06) and continuing a line (IN-13)
+import { showSnapHint, snapPoint } from './snap';
+import { commitContinued, hitContinueEnd, joinContinued, type ContinueBase } from './continuePath';
+import type { PathNode as KPathNode } from '@kasnak/engine-api';
 import type { TracePreview, TraceSnapKind } from './traceModel';
 import type { CanvasPointer, Tool, ToolContext } from './types';
 
@@ -73,6 +77,8 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
   let previewShown: 'close' | 'live' | null = null;
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
   let unsub: (() => void) | null = null;
+  /** IN-13: continuing the selected open line from this end. */
+  let base: ContinueBase | null = null;
 
   const prefs = () => ctx.state().tracePrefs;
   const tension = () => tensionFor(prefs().smoothness);
@@ -115,19 +121,41 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
   };
 
   /** Edge snapping unless Alt / Ctrl (free placement). */
-  const freePosition = (world: Point, m: Mods): { p: Point; snap: TraceSnapKind | null } => {
+  /**
+   * Free placement: other objects' points, centres / edges and guides (CV-06) win; then the
+   * tracing image's edges; then the grid. Alt or Ctrl = no snapping at all.
+   */
+  const freePosition = (world: Point, m: Mods, dragged = -1): { p: Point; snap: TraceSnapKind | null } => {
     if (!m.alt && !m.mod) {
+      const sn = snapPoint(ctx, world, { extraPoints: points.filter((_, i) => i !== dragged).map((pt) => pt.p) });
+      const gridOnly = !!sn.hint && !sn.hint.point && (sn.hint.x?.kind ?? 'grid') === 'grid' && (sn.hint.y?.kind ?? 'grid') === 'grid';
+      if (sn.hint && !gridOnly) {
+        showSnapHint(ctx, sn.hint);
+        return { p: sn.p, snap: null };
+      }
       const e = snapWorldToEdge(ctx, world, EDGE_SNAP_PX, refresh);
-      if (e) return { p: e, snap: 'edge' };
+      if (e) {
+        showSnapHint(ctx, null);
+        return { p: e, snap: 'edge' };
+      }
+      showSnapHint(ctx, sn.hint);
+      return { p: sn.p, snap: null };
     }
+    showSnapHint(ctx, null);
     return { p: world, snap: null };
   };
 
   /** Where a click would put the next point: close magnet > Shift constraint > edge snap > pointer. */
   const effective = (world: Point, screen: Point, m: Mods): { p: Point; snap: TraceSnapKind | null } => {
-    if (inMagnet(screen)) return { p: { ...points[0].p }, snap: 'close' };
+    if (inMagnet(screen)) {
+      showSnapHint(ctx, null);
+      return { p: { ...points[0].p }, snap: 'close' };
+    }
     const last = points[points.length - 1];
-    if (m.shift && last) return { p: constrain45(last.p, world), snap: null };
+    if (m.shift && last) {
+      showSnapHint(ctx, null);
+      return { p: constrain45(last.p, world), snap: null };
+    }
     return freePosition(world, m);
   };
 
@@ -194,7 +222,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     if (showPointer && !dragNode && cursor) readout = { length: dist(last.p, cursor), angle: angleOf(last.p, cursor), close: closing };
     setPreview({
       kind: 'trace',
-      path: { subpaths: [{ closed: closing, nodes }] },
+      path: { subpaths: [{ closed: closing, nodes: base ? [...base.nodes.slice(0, -1), ...nodes] : nodes }] },
       closed: closing,
       pending,
       points: points.map((pt) => ({ p: pt.p, curve: pt.curve, explicit: !!pt.handle })),
@@ -273,6 +301,8 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
   };
 
   const resetDrawing = () => {
+    base = null;
+    showSnapHint(ctx, null);
     points = [];
     cursor = null;
     raw = null;
@@ -298,7 +328,17 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
   const finish = async () => {
     if (points.length < minPoints) return;
     const pts = points;
+    const b = base;
     resetDrawing();
+    if (b) {
+      // IN-13: the continued line goes back into its object (one undo step)
+      lastScreen = null;
+      setPreview(null);
+      const nodes: KPathNode[] = traceNodes(pts, { closed: false, tension: tension() });
+      const ok = await commitContinued(ctx, b, joinContinued(b, nodes));
+      if (ok) ctx.controller.setTool('select');
+      return;
+    }
     lastScreen = null;
     setPreview(null);
     const s = ctx.state();
@@ -358,6 +398,20 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
       publish();
       return;
     }
+    if (!closed && !points.length && e.button === 0) {
+      const b = hitContinueEnd(ctx, e.screen);
+      if (b) {
+        // continue the selected open line from this end (its end point becomes the first point)
+        const end = b.nodes[b.nodes.length - 1];
+        const handle = end.kind !== 'corner' && end.h_in ? { x: 2 * end.p.x - end.h_in.x, y: 2 * end.p.y - end.h_in.y } : undefined;
+        justClosed = null;
+        base = b;
+        points = [{ p: { ...end.p }, curve: end.kind !== 'corner', handle }];
+        cursor = { ...end.p };
+        publish();
+        return;
+      }
+    }
     const r = effective(e.world, e.screen, mods);
     add(r.p, e.button === 2 || e.alt || nextCurve());
     press = { kind: 'new', index: points.length - 1, start: e.screen, dragging: false };
@@ -387,7 +441,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
           press.moved = true;
           pushUndo();
         }
-        const r = freePosition(e.world, mods);
+        const r = freePosition(e.world, mods, press.index);
         points = movePoint(points, press.index, r.p);
         cursor = r.p;
         snap = r.snap;

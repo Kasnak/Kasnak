@@ -1,4 +1,8 @@
 // Select / move / scale / rotate tool, plus the on-canvas fill-angle handle and marquee.
+// K1 (ui-canvas): magnetic snapping while moving / scaling (tools/snap.ts; Alt = free, Ctrl when
+// scaling), guides (drag on empty canvas, double-click to type), lasso (Alt-drag on empty canvas)
+// and crossing line (Ctrl+Alt-drag), Alt-click walks down stacked objects (with a chooser), and
+// corner-radius handles on a selected rectangle (drag = all corners, Alt = one).
 
 import type { Affine, Backdrop, ObjectId, Point } from '@kasnak/engine-api';
 import { backdropContains, moveBackdrop, resizeBackdrop, rotateBackdrop } from '../lib/backdrop';
@@ -29,6 +33,12 @@ import {
 } from './handles';
 import type { CanvasPointer, Tool, ToolContext } from './types';
 import { cmdLabel } from '../app/labels';
+import type { Rect } from '@kasnak/engine-api';
+import { showSnapHint, snapBox, snapPoint } from './snap';
+import { endGuideDrag, guideAt, moveGuideDrag, startGuideDrag, type GuideDrag } from './guides';
+import { radiusFromPointer, radiusHandles, selectedRoundedRect, withRadius, type SelectedRoundedRect } from './roundedRect';
+import { nextInStack, objectsByStroke, objectsUnder } from './lasso';
+import type { MarksPreview } from './marks';
 
 const DRAG_THRESHOLD_PX = 3;
 
@@ -41,15 +51,21 @@ type Mode =
       hit: ObjectId | null | undefined; // undefined = hit test in flight
       last: CanvasPointer;
       dragging: boolean;
+      /** A guide under the press (dragged when no object is hit). */
+      guide: number | null;
     }
-  | { kind: 'move'; start: Point; ids: ObjectId[]; m: Affine }
+  | { kind: 'move'; start: Point; ids: ObjectId[]; m: Affine; box: Rect | null }
   | { kind: 'marquee'; start: Point; add: boolean }
   | { kind: 'scale'; handle: HandleId; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
   | { kind: 'rotate'; center: Point; startAngle: number; ids: ObjectId[]; m: Affine }
   | { kind: 'skew'; axis: 'x' | 'y'; start: Point; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
   | { kind: 'angle'; id: ObjectId; angle: number; moved: boolean }
   | { kind: 'pin'; id: ObjectId; which: 'entry' | 'exit'; p: Point }
-  | { kind: 'backdrop'; op: 'move' | 'resize' | 'rotate'; start: Point; orig: Backdrop; corner: number; startAngle: number; cur: Backdrop; moved: boolean };
+  | { kind: 'backdrop'; op: 'move' | 'resize' | 'rotate'; start: Point; orig: Backdrop; corner: number; startAngle: number; cur: Backdrop; moved: boolean }
+  // K1
+  | { kind: 'guide'; drag: GuideDrag }
+  | { kind: 'radius'; rr: SelectedRoundedRect; corner: number; r: number; moved: boolean }
+  | { kind: 'stroke'; points: Point[]; crossing: boolean; add: boolean };
 
 export function createSelectTool(ctx: ToolContext): Tool {
   let mode: Mode = { kind: 'idle' };
@@ -131,14 +147,20 @@ export function createSelectTool(ctx: ToolContext): Tool {
   const beginDrag = (p: Extract<Mode, { kind: 'pending' }>) => {
     const s = ctx.state();
     if (p.inside) {
-      mode = { kind: 'move', start: p.start.world, ids: movable(), m: translation(0, 0) };
+      mode = { kind: 'move', start: p.start.world, ids: movable(), m: translation(0, 0), box: selectionBox(ctx.state()) };
     } else if (p.hit) {
       const hit = p.hit;
       if (!s.selection.includes(hit)) {
         if (p.start.shift) ctx.controller.select([...s.selection, hit]);
         else ctx.controller.select([hit]);
       }
-      mode = { kind: 'move', start: p.start.world, ids: movable(), m: translation(0, 0) };
+      mode = { kind: 'move', start: p.start.world, ids: movable(), m: translation(0, 0), box: selectionBox(ctx.state()) };
+    } else if (p.guide !== null) {
+      const drag = startGuideDrag(ctx, p.guide);
+      if (drag) mode = { kind: 'guide', drag };
+    } else if (p.start.alt) {
+      // SE-02: Alt-drag = lasso, Ctrl+Alt-drag = crossing line
+      mode = { kind: 'stroke', points: [p.start.world], crossing: p.start.mod, add: p.start.shift };
     } else {
       const b = editableBackdrop();
       if (!(b && backdropContains(b, p.start.world) && startBackdrop('move', p.start.world))) {
@@ -157,8 +179,34 @@ export function createSelectTool(ctx: ToolContext): Tool {
           if (Math.abs(dx) > Math.abs(dy)) dy = 0;
           else dx = 0;
         }
+        // CV-06: the moved box snaps to guides, other objects, the hoop and the grid (Alt = free)
+        if (mode.box) {
+          const moved = { min: { x: mode.box.min.x + dx, y: mode.box.min.y + dy }, max: { x: mode.box.max.x + dx, y: mode.box.max.y + dy } };
+          const sn = snapBox(ctx, moved, { bypass: e.alt, exclude: new Set(mode.ids) });
+          if (!(e.shift && dy === 0)) dy += sn.dy;
+          if (!(e.shift && dx === 0)) dx += sn.dx;
+          showSnapHint(ctx, sn.hint);
+        }
         mode.m = translation(dx, dy);
         if (mode.ids.length) preview(mode.ids, mode.m);
+        break;
+      }
+      case 'guide':
+        mode.drag = moveGuideDrag(ctx, mode.drag, e.world, e.screen, { alt: e.alt, shift: e.shift });
+        break;
+      case 'radius': {
+        mode.r = radiusFromPointer(mode.rr, mode.corner, e.world);
+        if (e.shift) mode.r = Math.round(mode.r * 2) / 2;
+        mode.moved = true;
+        const o = withRadius(mode.rr, mode.r, e.alt ? mode.corner : null);
+        ctx.controller.preview({ type: 'update_object', object: o });
+        break;
+      }
+      case 'stroke': {
+        const last = mode.points[mode.points.length - 1];
+        if (dist(ctx.toScreen(last), e.screen) >= 3) mode.points.push(e.world);
+        const marks: MarksPreview = { kind: 'marks', polylines: [{ points: mode.points.slice(), closed: !mode.crossing, cls: mode.crossing ? 'k-mark-crossing' : 'k-mark-lasso' }] };
+        ctx.store.setState({ toolPreview: marks });
         break;
       }
       case 'marquee':
@@ -169,6 +217,10 @@ export function createSelectTool(ctx: ToolContext): Tool {
         const piv = e.alt ? mode.center : anchor;
         const usesX = handle !== 'n' && handle !== 's';
         const usesY = handle !== 'e' && handle !== 'w';
+        // CV-06: the dragged handle snaps (Alt scales from the centre here, so Ctrl = free)
+        const sn = snapPoint(ctx, e.world, { bypass: e.mod, exclude: new Set(mode.ids), axes: usesX && usesY ? 'xy' : usesX ? 'x' : 'y' });
+        showSnapHint(ctx, sn.hint);
+        e = { ...e, world: sn.p };
         const denomX = origin.x - piv.x;
         const denomY = origin.y - piv.y;
         let sx = usesX && Math.abs(denomX) > 1e-6 ? (e.world.x - piv.x) / denomX : 1;
@@ -279,6 +331,29 @@ export function createSelectTool(ctx: ToolContext): Tool {
     void pump();
   };
 
+  /** IN-02: corner-radius handle of a selected rectangle under the pointer. */
+  const radiusHandleAt = (screen: Point): { rr: SelectedRoundedRect; corner: number } | null => {
+    const rr = selectedRoundedRect(ctx.state());
+    if (!rr) return null;
+    const h = radiusHandles(rr, ctx.toScreen).find((x) => dist(x.screen, screen) <= HANDLE_HIT_PX - 2);
+    return h ? { rr, corner: h.corner } : null;
+  };
+
+  /** SE-04: select the next object down the stack under the pointer and offer a chooser. */
+  const stackPick = async (e: CanvasPointer) => {
+    const stack = await objectsUnder(ctx, e.world, ctx.px(5));
+    const s = ctx.state();
+    const cur = s.selection.length === 1 ? s.selection[0] : null;
+    const next = nextInStack(stack, cur);
+    if (!next) {
+      if (!e.shift) ctx.controller.select([]);
+      return;
+    }
+    if (e.shift) ctx.controller.toggleSelect(next);
+    else ctx.controller.select([next], { exact: true });
+    ctx.store.setState({ stackChooser: stack.length > 1 ? { at: e.screen, ids: stack } : null });
+  };
+
   const tool: Tool = {
     id: 'select',
     get cursor() {
@@ -336,10 +411,16 @@ export function createSelectTool(ctx: ToolContext): Tool {
         }
         return;
       }
+      const rh = radiusHandleAt(e.screen);
+      if (rh) {
+        mode = { kind: 'radius', rr: rh.rr, corner: rh.corner, r: rh.rr.rect.radii[rh.corner], moved: false };
+        return;
+      }
       const bh = backdropHandleAt(e.screen);
       if (bh && startBackdrop(bh.op, e.world, bh.corner)) return;
-      const inside = !!sb && !e.shift && rectContainsPoint(sb.box, e.world, ctx.px(2)) && movable().length > 0;
-      const pending: Extract<Mode, { kind: 'pending' }> = { kind: 'pending', start: e, inside, hit: undefined, last: e, dragging: false };
+      if (s.stackChooser) ctx.store.setState({ stackChooser: null });
+      const inside = !!sb && !e.shift && !e.alt && rectContainsPoint(sb.box, e.world, ctx.px(2)) && movable().length > 0;
+      const pending: Extract<Mode, { kind: 'pending' }> = { kind: 'pending', start: e, inside, hit: undefined, last: e, dragging: false, guide: guideAt(ctx, e.screen) };
       mode = pending;
       void ctx.controller
         .hitTest(e.world, ctx.px(5))
@@ -367,7 +448,13 @@ export function createSelectTool(ctx: ToolContext): Tool {
                   : 'nesw-resize'
                 : b && !ctx.state().hover && backdropContains(b, e.world)
                   ? 'move'
-                  : 'default';
+                  : radiusHandleAt(e.screen)
+                    ? 'nwse-resize'
+                    : (() => {
+                        const gi = ctx.state().hover ? null : guideAt(ctx, e.screen);
+                        const g = gi === null ? null : ctx.state().design?.guides?.[gi];
+                        return g ? (g.orientation === 'vertical' ? 'col-resize' : 'row-resize') : 'default';
+                      })();
         queueHover(e.world);
         return;
       }
@@ -387,6 +474,11 @@ export function createSelectTool(ctx: ToolContext): Tool {
       const s = ctx.state();
       switch (m.kind) {
         case 'pending': {
+          if (m.start.alt && !m.start.mod) {
+            // SE-04: Alt-click walks down the objects under the pointer
+            void stackPick(m.start);
+            break;
+          }
           const finish = (hit: ObjectId | null) => {
             if (hit) {
               if (e.shift) ctx.controller.toggleSelect(hit);
@@ -398,10 +490,27 @@ export function createSelectTool(ctx: ToolContext): Tool {
             void ctx.controller.hitTest(m.start.world, ctx.px(5)).then(finish);
           break;
         }
+        case 'guide':
+          void endGuideDrag(ctx, m.drag);
+          break;
+        case 'radius': {
+          if (!m.moved) break;
+          const o = withRadius(m.rr, m.r, e.alt ? m.corner : null);
+          void ctx.controller.updateObjects([o.id], () => o, cmdLabel('canvasK1.cmd_cornerRadius'), { endPreview: true });
+          break;
+        }
+        case 'stroke': {
+          ctx.store.setState({ toolPreview: null });
+          const pts = [...m.points, e.world];
+          const add = m.add;
+          void objectsByStroke(ctx, pts, m.crossing).then((ids) => ctx.controller.select(add ? [...new Set([...ctx.state().selection, ...ids])] : ids));
+          break;
+        }
         case 'move':
         case 'scale':
         case 'skew':
         case 'rotate': {
+          showSnapHint(ctx, null);
           const moved = m.m.some((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]) > 1e-9);
           if (!moved || m.ids.length === 0) {
             ctx.controller.cancelPreview();
@@ -460,9 +569,16 @@ export function createSelectTool(ctx: ToolContext): Tool {
       void ctx.controller
         .hitTest(e.world, ctx.px(5))
         .then((hit) => {
-          if (!hit) return;
+          if (!hit) {
+            // CV-05: double-click a guide to type its position
+            const gi = guideAt(ctx, e.screen);
+            if (gi !== null) ctx.store.setState({ guideEdit: gi });
+            return;
+          }
           const o = ctx.state().design?.objects.find((x) => x.id === hit);
           if (!o) return;
+          // ui-arrange (groups, AR-08): the first double-click on a group member enters the group
+          if (ctx.controller.enterGroupAt(hit)) return;
           ctx.controller.select([hit]);
           // Text on a straight line / arc: edit its words; everything else (paths, satin columns,
           // text on a path, stitch-only objects): Reshape.
@@ -491,8 +607,9 @@ export function createSelectTool(ctx: ToolContext): Tool {
       if (mode.kind === 'move' || mode.kind === 'scale' || mode.kind === 'skew' || mode.kind === 'rotate' || mode.kind === 'angle') {
         ctx.controller.cancelPreview();
       }
+      if (mode.kind === 'radius' && mode.moved) ctx.controller.cancelPreview();
       mode = { kind: 'idle' };
-      ctx.store.setState({ toolPreview: null, dragTransform: null, dragAngle: null, dragPin: null, backdropDrag: null });
+      ctx.store.setState({ toolPreview: null, dragTransform: null, dragAngle: null, dragPin: null, backdropDrag: null, guideDrag: null, snapHint: null });
     },
   };
   return tool;

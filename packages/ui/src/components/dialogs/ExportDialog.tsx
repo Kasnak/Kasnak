@@ -11,6 +11,7 @@ import { currentMachine, suggestedStem } from '../../store/store';
 import { SeverityIcon } from '../shell/StatusBar';
 import { durationText } from '../../app/time';
 import { warningText } from '../../app/labels';
+import { fixesFor } from '../../shell/fixes';
 
 export function ExportDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -107,9 +108,24 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <div>
             <strong>{t('export.checks', { errors: errors.length, warnings: warns.length })}</strong>
             <ul className="k-compact-list">
-              {[...errors, ...warns].slice(0, 5).map((w, i) => (
-                <li key={i}>{warningText(t, i18n.language, w)}</li>
-              ))}
+              {[...errors, ...warns].slice(0, 5).map((w, i) => {
+                // ui-shell (CV-22): one-click fixes right where the problem is reported
+                const fixes = fixesFor(c, w, warnings).filter((f) => f.id !== 'select' && f.id !== 'show');
+                return (
+                  <li key={i}>
+                    {warningText(t, i18n.language, w)}
+                    {fixes.length > 0 && (
+                      <span className="k-warning-fixes inline">
+                        {fixes.map((f) => (
+                          <button key={f.id} type="button" className="k-btn small k-fix-btn" title={f.hint ? t(f.hint) : undefined} onClick={() => void f.run()}>
+                            {t(f.label)}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             <span className="k-muted">{t('export.checksHint')}</span>
           </div>

@@ -13,6 +13,7 @@ import {
   type SegmentList,
 } from './segments';
 import { buildSimulationIndex, createNeedleState, writeNeedleState, type SimulationIndex } from './simulation';
+import { buildFunctionMarkers, buildNeedlePoints, markerCountAtProgress, type PointList } from './markers';
 import {
   computeFrameStyle,
   createFrameStyle,
@@ -27,7 +28,7 @@ import {
   mergeOptions,
   type ResolvedSimulation,
 } from './style';
-import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, StitchBufferSource, ViewState } from './types';
+import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, OutlineLine, StitchBufferSource, ViewState } from './types';
 import { isValidView } from './view';
 
 const EMPTY: SegmentList = {
@@ -60,6 +61,10 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
   let overlay: SegmentList = EMPTY;
   let loose: LooseThreadList = EMPTY_LOOSE;
   let decoded: DecodedStitches | null = null;
+  // Display-filter layers (built on demand while their option is on).
+  let points: PointList | null = null;
+  let markers: PointList | null = null;
+  let outlines: readonly OutlineLine[] = [];
   let simIndex: SimulationIndex | null = null;
   let sim: ResolvedSimulation | null = null;
   let markerInk = 'rgb(33 38 46)';
@@ -144,6 +149,106 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
       inPath++;
     }
     if (inPath > 0) ctx.stroke();
+  }
+
+  /** Outlines: halo then line, screen-constant widths. */
+  function drawOutlines(dpr: number): void {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const ox = (cssWidth / 2 - view.centerX * view.zoom) * dpr;
+    const oy = (cssHeight / 2 - view.centerY * view.zoom) * dpr;
+    const k = view.zoom * dpr;
+    ctx.lineJoin = 'round';
+    for (const pass of [0, 1]) {
+      for (const l of outlines) {
+        const p = l.points;
+        const n = Math.floor(p.length / 2);
+        if (n < 2) continue;
+        const c = parseHexColor(l.color) ?? [90, 90, 90, 255];
+        const light = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 > 0.62;
+        ctx.globalAlpha = pass === 0 ? 0.8 : 1;
+        ctx.strokeStyle = pass === 0 ? (light ? 'rgb(20 22 26)' : 'rgb(255 255 255)') : rgbCss(c[0], c[1], c[2]);
+        ctx.lineWidth = (pass === 0 ? 3.4 : 1.4) * dpr;
+        ctx.beginPath();
+        ctx.moveTo(p[0] * k + ox, p[1] * k + oy);
+        for (let i = 1; i < n; i++) ctx.lineTo(p[i * 2] * k + ox, p[i * 2 + 1] * k + oy);
+        if (l.closed) ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function ensureFilterLayers(): void {
+    if (options.needlePoints === true && points === null && decoded) points = buildNeedlePoints(decoded);
+    if (options.functionMarkers === true && markers === null && decoded) markers = buildFunctionMarkers(decoded);
+  }
+
+  /** Needle points: a dark dot with a light halo at each penetration (screen-sized). */
+  function drawPoints(list: PointList, n: number, dpr: number): void {
+    const s = frame;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const ox = (cssWidth / 2 - view.centerX * view.zoom) * dpr;
+    const oy = (cssHeight / 2 - view.centerY * view.zoom) * dpr;
+    const k = view.zoom * dpr;
+    for (const [style, r, a] of [
+      [markerHalo, s.pointRadiusPx + 0.9 * dpr, 0.75 * s.pointAlpha],
+      [markerInk, s.pointRadiusPx, s.pointAlpha],
+    ] as const) {
+      ctx.globalAlpha = a;
+      ctx.fillStyle = style;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = list.coords[i * 2] * k + ox;
+        const y = list.coords[i * 2 + 1] * k + oy;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+  }
+
+  /** Function markers: trim (red, ×), stop (amber, pause bars), colour change (next thread colour). */
+  function drawMarkers(list: PointList, n: number, dpr: number): void {
+    const R = frame.markerRadiusPx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = options.dimmed === true ? 0.6 : 1;
+    ctx.lineCap = 'round';
+    const ox = (cssWidth / 2 - view.centerX * view.zoom) * dpr;
+    const oy = (cssHeight / 2 - view.centerY * view.zoom) * dpr;
+    const k = view.zoom * dpr;
+    for (let i = 0; i < n; i++) {
+      const x = list.coords[i * 2] * k + ox + list.slot[i] * (2 * R + 2 * dpr);
+      const y = list.coords[i * 2 + 1] * k + oy;
+      const kind = list.kind[i];
+      ctx.fillStyle = 'rgb(20 23 28)';
+      ctx.beginPath();
+      ctx.arc(x, y, R + 1.4 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgb(255 255 255)';
+      ctx.beginPath();
+      ctx.arc(x, y, R + 0.4 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = kind === 2 ? 'rgb(204 33 33)' : kind === 4 ? 'rgb(204 107 5)' : stitchCss[list.block[i] % stitchCss.length];
+      ctx.beginPath();
+      ctx.arc(x, y, R - 1.2 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgb(255 255 255)';
+      ctx.lineWidth = Math.max(0.22 * R, 1.6 * dpr);
+      ctx.beginPath();
+      if (kind === 2) {
+        const q = 0.42 * R;
+        ctx.moveTo(x - q, y - q);
+        ctx.lineTo(x + q, y + q);
+        ctx.moveTo(x - q, y + q);
+        ctx.lineTo(x + q, y - q);
+      } else if (kind === 4) {
+        const q = 0.4 * R;
+        ctx.moveTo(x - 0.3 * R, y - q);
+        ctx.lineTo(x - 0.3 * R, y + q);
+        ctx.moveTo(x + 0.3 * R, y - q);
+        ctx.lineTo(x + 0.3 * R, y + q);
+      }
+      ctx.stroke();
+    }
   }
 
   function drawNeedle(dpr: number): void {
@@ -232,7 +337,7 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
     if (!haveNeedle) stitchProg.partial = false;
     const nStitches = stitchProg.full + (stitchProg.partial ? 1 : 0);
     const stitchPartial = stitchProg.partial ? stitchProg.full : -1;
-    if (nStitches > 0) {
+    if (nStitches > 0 && options.showStitches !== false) {
       ctx.globalAlpha = s.patternAlpha;
       ctx.lineWidth = (2 * s.threadHalfWidthPx) / k;
       strokeRange(stitches, 0, nStitches, stitchCss, '', stitchPartial, 0);
@@ -273,6 +378,21 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
           strokeRange(stitches, i, i + 1, null, recentCss, stitchPartial, 0);
         }
       }
+    }
+    if (outlines.length) {
+      drawOutlines(dpr);
+      ctx.setTransform(k, 0, 0, k, (cssWidth / 2 - view.centerX * view.zoom) * dpr, (cssHeight / 2 - view.centerY * view.zoom) * dpr);
+    }
+    if (options.needlePoints === true && points && points.count > 0 && s.pointAlpha > 0.01) {
+      const n = markerCountAtProgress(points, progress, total);
+      if (n > 0) drawPoints(points, n, dpr);
+      ctx.setTransform(k, 0, 0, k, (cssWidth / 2 - view.centerX * view.zoom) * dpr, (cssHeight / 2 - view.centerY * view.zoom) * dpr);
+    }
+    if (options.functionMarkers === true && markers && markers.count > 0) {
+      const n = markerCountAtProgress(markers, progress, total);
+      if (n > 0) drawMarkers(markers, n, dpr);
+      ctx.setTransform(k, 0, 0, k, (cssWidth / 2 - view.centerX * view.zoom) * dpr, (cssHeight / 2 - view.centerY * view.zoom) * dpr);
+      ctx.lineCap = 'round';
     }
     if (overlay.count > 0) {
       ctx.globalAlpha = 0.3 * overlayAlpha;
@@ -333,6 +453,9 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
       loose = segs.loose;
       commandCount = segs.commandCount;
       stitchCount = countStitches(decoded);
+      points = null;
+      markers = null;
+      ensureFilterLayers();
     },
     setOverlay(buffer: StitchBufferSource | null, color: string): void {
       if (disposed) return;
@@ -340,6 +463,10 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
       overlayCss = rgbCss(c[0], c[1], c[2]);
       overlayAlpha = c[3] / 255;
       overlay = buffer === null ? EMPTY : buildSegments(decodeStitchBuffer(buffer)).stitches;
+    },
+    setOutlines(lines: readonly OutlineLine[] | null): void {
+      if (disposed) return;
+      outlines = lines ?? [];
     },
     setView(next: ViewState): void {
       if (disposed || !isValidView(next)) return;
@@ -364,6 +491,7 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
         sim = (options.simulation as ResolvedSimulation | undefined) ?? null;
         recentCss = sim?.recentColor ?? DEFAULT_RECENT_COLOR;
       }
+      if (next.needlePoints === true || next.functionMarkers === true) ensureFilterLayers();
     },
     resize(width: number, height: number, devicePixelRatio: number): void {
       if (disposed) return;
@@ -390,6 +518,8 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
       jumps = EMPTY;
       loose = EMPTY_LOOSE;
       overlay = EMPTY;
+      points = null;
+      markers = null;
       decoded = null;
       simIndex = null;
     },
@@ -419,6 +549,7 @@ export function createNullRenderer(): KasnakStitchRenderer {
       stitchCount = countStitches(decoded);
     },
     setOverlay(): void {},
+    setOutlines(): void {},
     setView(): void {},
     setOptions(): void {},
     resize(): void {},

@@ -18,6 +18,17 @@ import { ViewModeSwitch } from './ViewModeSwitch';
 import { CanvasContextMenu } from './CanvasContextMenu';
 import { extension } from '../lib/format';
 import { Controller } from '../store/controller';
+import { displayRenderOptions } from '../shell/display'; // ui-shell (K1/K2)
+// ui-canvas (K1)
+import { endGuideDrag, moveGuideDrag, startRulerDrag, type GuideDrag } from '../tools/guides';
+import { loadSnapPrefs, showSnapHint, snapPoint } from '../tools/snap';
+import { cancelPointPick, finishPointPick } from '../lib/pointPick';
+import { trackViewHistory } from './viewHistory';
+import { applySavedCalibration } from './trueSize';
+import { Minimap } from './Minimap';
+import { GuideEditor, StackChooser, TrueSizePanel } from './K1Widgets';
+
+applySavedCalibration();
 
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 /** Simulator: stitches highlighted behind the needle. */
@@ -54,6 +65,32 @@ export function CanvasView() {
   );
 
   const tool: Tool = useMemo(() => createTool(toolId, toolCtx), [toolId, toolCtx]);
+  const pointPick = useApp((s) => s.pointPick);
+  const guideDrag = useRef<GuideDrag | null>(null);
+
+  // K1: view history (CV-01), snapping prefs (CV-06); switching tools ends a design-point pick.
+  useEffect(() => {
+    loadSnapPrefs(controller);
+    const stopHistory = trackViewHistory(controller);
+    const unsub = store.subscribe((s, prev) => {
+      if (s.tool !== prev.tool && s.pointPick) cancelPointPick(controller);
+    });
+    // Esc ends a design-point pick before the app's own Esc handling.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && store.getState().pointPick) {
+        cancelPointPick(controller);
+        showSnapHint(toolCtx, null);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      stopHistory();
+      unsub();
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [controller, store, toolCtx]);
   useEffect(() => {
     controller.activeTool = tool;
     tool.activate?.();
@@ -101,6 +138,7 @@ export function CanvasView() {
         // Needle + presser foot, untrimmed jump threads and the recent-stitch glow (renderer).
         simulation: sim ? { untrimmedJumps: true, needle: true, recent: s.simulator.highlight ? RECENT_STITCHES : 0 } : null,
         dimmed: s.tool === 'nodes',
+        ...displayRenderOptions(s), // ui-shell (K1/K2): display filters, thread look, density dimming (shell/display.ts)
       });
     };
     const schedule = () => r.requestRender();
@@ -140,7 +178,8 @@ export function CanvasView() {
         s.renderMode !== prev.renderMode ||
         s.showJumps !== prev.showJumps ||
         s.simulator !== prev.simulator ||
-        s.tool !== prev.tool
+        s.tool !== prev.tool ||
+        s.display !== prev.display // ui-shell (K1/K2): display filters
       ) {
         pushOptions();
         dirty = true;
@@ -260,7 +299,23 @@ export function CanvasView() {
       setPanning(true);
       return;
     }
-    tool.down?.(toPointer(e));
+    const p = toPointer(e);
+    // SQ-11: a design start / end point pick takes the click (lib/pointPick.ts)
+    if (e.button === 0 && store.getState().pointPick) {
+      const r = snapPoint(toolCtx, p.world, { bypass: p.alt });
+      showSnapHint(toolCtx, null);
+      void finishPointPick(controller, r.p);
+      return;
+    }
+    // CV-05: a drag out of a ruler makes a guide
+    if (e.button === 0) {
+      const g = startRulerDrag(toolCtx, p.screen, p.world);
+      if (g) {
+        guideDrag.current = g;
+        return;
+      }
+    }
+    tool.down?.(p);
     setCursor(tool.cursor);
   };
 
@@ -273,6 +328,14 @@ export function CanvasView() {
     }
     const p = toPointer(e);
     controller.pointerWorld = p.world;
+    if (guideDrag.current) {
+      guideDrag.current = moveGuideDrag(toolCtx, guideDrag.current, p.world, p.screen, { alt: p.alt, shift: p.shift });
+      return;
+    }
+    if (store.getState().pointPick) {
+      showSnapHint(toolCtx, snapPoint(toolCtx, p.world, { bypass: p.alt }).hint);
+      return;
+    }
     tool.move?.(p);
     if (!spaceDown.current) setCursor(tool.cursor);
   };
@@ -282,6 +345,12 @@ export function CanvasView() {
     if (panLast.current) {
       panLast.current = null;
       setPanning(false);
+      return;
+    }
+    if (guideDrag.current) {
+      const g = guideDrag.current;
+      guideDrag.current = null;
+      void endGuideDrag(toolCtx, g);
       return;
     }
     if (e.button === 2 && !Controller.RIGHT_CLICK_TOOLS.has(toolId)) return;
@@ -319,7 +388,7 @@ export function CanvasView() {
     else await controller.importPicked(file.name, bytes);
   };
 
-  const effectiveCursor = panning ? 'grabbing' : cursor;
+  const effectiveCursor = panning ? 'grabbing' : pointPick ? 'crosshair' : cursor;
 
   return (
     <CanvasContextMenu toPointer={(e) => toPointer(e).world}>
@@ -351,6 +420,11 @@ export function CanvasView() {
         {showRulers && <Rulers />}
         <ToolOptionsBar tool={tool} />
         <ViewModeSwitch />
+        {/* ui-canvas (K1) */}
+        <Minimap />
+        <GuideEditor />
+        <StackChooser />
+        <TrueSizePanel />
         <EmptyState />
         {dropActive && <div className="k-drop-hint">{t('canvas.dropHint')}</div>}
       </div>

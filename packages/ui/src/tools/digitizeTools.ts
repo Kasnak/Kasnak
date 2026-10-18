@@ -20,6 +20,15 @@ import { constrain45, dist, IDENTITY_AFFINE, invert, rectContainsPoint } from '.
 import { canAddHole, nextName } from '../lib/objects';
 import { currentMachine } from '../store/store';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { showSnapHint, snapPoint } from './snap';
+
+/** IN-12: triple stitches — every stitch a→b is sewn a→b→a→b. */
+export function tripleStitches(points: Point[]): Point[] {
+  if (points.length < 2) return points.slice();
+  const out: Point[] = [points[0]];
+  for (let i = 1; i < points.length; i++) out.push(points[i], points[i - 1], points[i]);
+  return out;
+}
 
 const CLOSE_PX = 9;
 
@@ -354,11 +363,20 @@ export function createManualTool(ctx: ToolContext): Tool {
     }
     ctx.store.setState({ toolPreview: { kind: 'manual', points: points.slice(), cursor: cursor ?? undefined, ...stitchLimits(ctx) } });
   };
-  const place = (e: CanvasPointer): Point => (e.shift && points.length ? constrain45(points[points.length - 1], e.world) : e.world);
+  const place = (e: CanvasPointer): Point => {
+    if (e.shift && points.length) {
+      showSnapHint(ctx, null);
+      return constrain45(points[points.length - 1], e.world);
+    }
+    const r = snapPoint(ctx, e.world, { bypass: e.alt || e.mod, extraPoints: points });
+    showSnapHint(ctx, r.hint);
+    return r.p;
+  };
   const finish = () => {
-    const pts = points;
+    const pts = ctx.state().manualTriple ? tripleStitches(points) : points;
     points = [];
     cursor = null;
+    showSnapHint(ctx, null);
     ctx.store.setState({ toolPreview: null });
     if (pts.length < 2) return;
     const s = ctx.state();
@@ -399,6 +417,7 @@ export function createManualTool(ctx: ToolContext): Tool {
     cancel() {
       points = [];
       cursor = null;
+      showSnapHint(ctx, null);
       ctx.store.setState({ toolPreview: null });
     },
   };

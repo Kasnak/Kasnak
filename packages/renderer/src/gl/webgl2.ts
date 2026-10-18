@@ -40,9 +40,19 @@ import {
   mergeOptions,
   type ResolvedSimulation,
 } from '../style';
-import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, StitchBufferSource, ViewState } from '../types';
+import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, OutlineLine, StitchBufferSource, ViewState } from '../types';
 import { isValidView } from '../view';
-import { LINE_FS, LINE_VS, NEEDLE_FS, NEEDLE_VS, THREAD_FS, THREAD_VS } from './shaders';
+import {
+  buildFunctionMarkers,
+  buildNeedlePoints,
+  MARKER_STRIDE,
+  markerCountAtProgress,
+  packMarkers,
+  packOutlines,
+  packPointsAsSegments,
+  type PointList,
+} from '../markers';
+import { LINE_FS, LINE_VS, MARKER_FS, MARKER_VS, NEEDLE_FS, NEEDLE_VS, THREAD_FS, THREAD_VS } from './shaders';
 
 /** Context attributes: analytic AA in the shaders, no stencil, premultiplied alpha. */
 export const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
@@ -95,6 +105,16 @@ interface ThreadProgram {
   instanceBase: Loc;
 }
 
+interface MarkerProgram {
+  program: WebGLProgram;
+  center: Loc;
+  clipPerMm: Loc;
+  pxPerMm: Loc;
+  radiusPx: Loc;
+  scale: Loc;
+  alpha: Loc;
+}
+
 interface NeedleProgram {
   program: WebGLProgram;
   center: Loc;
@@ -129,6 +149,7 @@ interface GpuState {
   line: LineProgram;
   thread: ThreadProgram | null; // null if the realistic shader failed to build (falls back to flat)
   needle: NeedleProgram | null; // null if the needle shader failed to build (no marker)
+  marker: MarkerProgram | null; // null if the marker shader failed to build (no function markers)
   corners: WebGLBuffer;
   indices: WebGLBuffer;
   quad: WebGLBuffer;
@@ -137,12 +158,27 @@ interface GpuState {
   jumps: GpuLayer;
   loose: GpuLayer;
   overlay: GpuLayer;
+  /** Needle points (display filter): zero-length segments drawn as discs by the line program. */
+  points: GpuLayer;
+  /** Function markers (display filter): marker instances + quad. */
+  markers: GpuLayer;
+  /** Vector outlines (display filter): line colours and their halos. */
+  outlines: GpuLayer;
+  outlineHalos: GpuLayer;
   /** Window into the stitch buffer (recent stitches); re-pointed per frame. */
   recentVao: WebGLVertexArrayObject;
   maxViewport: number;
 }
 
 const EMPTY_LAYER: LayerData = { instances: new ArrayBuffer(0), cmd: new Uint32Array(0), count: 0 };
+const EMPTY_POINTS: PointList = {
+  count: 0,
+  coords: new Float32Array(0),
+  kind: new Uint8Array(0),
+  block: new Uint32Array(0),
+  cmd: new Uint32Array(0),
+  slot: new Uint8Array(0),
+};
 const EMPTY_LOOSE: LooseThreadList = {
   count: 0,
   coords: new Float32Array(0),
@@ -239,6 +275,41 @@ function createThreadProgram(gl: WebGL2RenderingContext): ThreadProgram {
     partialEnd: u('u_partialEnd'),
     instanceBase: u('u_instanceBase'),
   };
+}
+
+function createMarkerProgram(gl: WebGL2RenderingContext): MarkerProgram {
+  const program = link(gl, MARKER_VS, MARKER_FS);
+  const u = (name: string) => gl.getUniformLocation(program, name);
+  return {
+    program,
+    center: u('u_center'),
+    clipPerMm: u('u_clipPerMm'),
+    pxPerMm: u('u_pxPerMm'),
+    radiusPx: u('u_radiusPx'),
+    scale: u('u_scale'),
+    alpha: u('u_alpha'),
+  };
+}
+
+/** VAO for marker instances: quad corners (attribute 0) + per-instance marker and colour. */
+function createMarkerLayer(gl: WebGL2RenderingContext, quad: WebGLBuffer): GpuLayer {
+  const vbo = createBuffer(gl);
+  const vao = createVao(gl);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  gl.vertexAttribDivisor(0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, MARKER_STRIDE, 0);
+  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, MARKER_STRIDE, 16);
+  gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  return { vao, vbo };
 }
 
 function createNeedleProgram(gl: WebGL2RenderingContext): NeedleProgram {
@@ -372,6 +443,13 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
   let loose: LooseThreadList = EMPTY_LOOSE;
   let looseInstances = new ArrayBuffer(0);
   let overlay: LayerData = EMPTY_LAYER;
+  // Display-filter layers, built on demand (only while their option is on) from `decoded`.
+  let points: PointList | null = null;
+  let pointData = new ArrayBuffer(0);
+  let markers: PointList | null = null;
+  let markerData = new ArrayBuffer(0);
+  let palette: Uint8Array = new Uint8Array([128, 128, 128, 255]);
+  let outlineData = { lines: new ArrayBuffer(0), halos: new ArrayBuffer(0), count: 0 };
   let decoded: DecodedStitches | null = null;
   let simIndex: SimulationIndex | null = null; // built lazily (fractional progress / simulation)
   let commandCount = 0;
@@ -430,6 +508,12 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     } catch (err) {
       console.error('[kasnak/renderer] needle shader unavailable:', err);
     }
+    let markerProgram: MarkerProgram | null = null;
+    try {
+      markerProgram = createMarkerProgram(gl);
+    } catch (err) {
+      console.error('[kasnak/renderer] marker shader unavailable:', err);
+    }
     const corners = createBuffer(gl);
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
@@ -457,6 +541,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       line,
       thread,
       needle: needleProgram,
+      marker: markerProgram,
       corners,
       indices,
       quad,
@@ -465,6 +550,10 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       jumps: createLayer(gl, corners, indices),
       loose: createLayer(gl, corners, indices),
       overlay: createLayer(gl, corners, indices),
+      points: createLayer(gl, corners, indices),
+      markers: createMarkerLayer(gl, quad),
+      outlines: createLayer(gl, corners, indices),
+      outlineHalos: createLayer(gl, corners, indices),
       recentVao: createSegmentVao(gl, corners, indices, stitchLayer.vbo),
       maxViewport: maxViewport > 0 ? maxViewport : 4096,
     };
@@ -472,7 +561,25 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     upload(gl, gpu.jumps, jumps.instances);
     upload(gl, gpu.loose, looseInstances);
     upload(gl, gpu.overlay, overlay.instances);
+    upload(gl, gpu.points, pointData);
+    upload(gl, gpu.markers, markerData);
+    upload(gl, gpu.outlines, outlineData.lines);
+    upload(gl, gpu.outlineHalos, outlineData.halos);
     applyCanvasSize();
+  }
+
+  /** Build (and upload) the display-filter layers that are switched on and not built yet. */
+  function ensureFilterLayers(): void {
+    if (options.needlePoints === true && points === null) {
+      points = decoded ? buildNeedlePoints(decoded) : EMPTY_POINTS;
+      pointData = packPointsAsSegments(points);
+      if (gpu && !lost) upload(gl, gpu.points, pointData);
+    }
+    if (options.functionMarkers === true && markers === null) {
+      markers = decoded ? buildFunctionMarkers(decoded) : EMPTY_POINTS;
+      markerData = packMarkers(markers, palette);
+      if (gpu && !lost) upload(gl, gpu.markers, markerData);
+    }
   }
 
   function freeGpu(): void {
@@ -481,7 +588,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       return;
     }
     const g = gpu;
-    for (const layer of [g.stitches, g.jumps, g.loose, g.overlay]) {
+    for (const layer of [g.stitches, g.jumps, g.loose, g.overlay, g.points, g.markers, g.outlines, g.outlineHalos]) {
       gl.deleteVertexArray(layer.vao);
       gl.deleteBuffer(layer.vbo);
     }
@@ -493,6 +600,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.deleteProgram(g.line.program);
     if (g.thread) gl.deleteProgram(g.thread.program);
     if (g.needle) gl.deleteProgram(g.needle.program);
+    if (g.marker) gl.deleteProgram(g.marker.program);
     gpu = null;
   }
 
@@ -572,8 +680,8 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     const realistic = options.mode === 'realistic' ? g.thread : null;
 
     // 1. Stitches. Realistic: shadow + thread quads per instance; the depth test keeps a run's
-    //    shadow off its own stitches (see segments.ts "runs").
-    if (nStitches > 0) {
+    //    shadow off its own stitches (see segments.ts "runs"). Hidden by the "stitches" filter.
+    if (nStitches > 0 && options.showStitches !== false) {
       const partial = stitchProg.partial ? stitchProg.full : -1;
       if (realistic) {
         useThread(realistic, s.threadHalfWidthPx, s.shadowAlpha, s.patternAlpha, 0, 0, 0, 0, partial, 0);
@@ -585,6 +693,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       } else {
         useLine(g.line);
         resetLineDraw(ld, s.threadHalfWidthPx, s.patternAlpha).partialIndex = partial;
+        ld.shade = s.flatShade; // flat thread look (CV-09)
         drawLine(g.line, g.stitches.vao, nStitches);
       }
     }
@@ -660,6 +769,51 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         ld.fadeCount = n;
         ld.partialIndex = partial;
         drawLine(g.line, g.recentVao, n);
+      }
+    }
+
+    // 3a. Outlines (display filter): a contrasting halo, then the line in its colour.
+    if (outlineData.count > 0) {
+      const dpr = W / cssWidth;
+      useLine(g.line);
+      resetLineDraw(ld, 1.7 * dpr, 0.8);
+      drawLine(g.line, g.outlineHalos.vao, outlineData.count);
+      resetLineDraw(ld, 0.7 * dpr, 1);
+      drawLine(g.line, g.outlines.vao, outlineData.count);
+    }
+
+    // 3b. Display filters: needle points (dark dot with a light halo), then function markers.
+    if (options.needlePoints === true && points && points.count > 0 && s.pointAlpha > 0.01) {
+      const n = markerCountAtProgress(points, progress, total);
+      if (n > 0) {
+        useLine(g.line);
+        resetLineDraw(ld, s.pointRadiusPx + 0.9 * (W / cssWidth), 0.75 * s.pointAlpha);
+        ld.r = marker.halo[0];
+        ld.g = marker.halo[1];
+        ld.b = marker.halo[2];
+        ld.overrideWeight = 1;
+        drawLine(g.line, g.points.vao, n);
+        resetLineDraw(ld, s.pointRadiusPx, s.pointAlpha);
+        ld.r = marker.ink[0];
+        ld.g = marker.ink[1];
+        ld.b = marker.ink[2];
+        ld.overrideWeight = 1;
+        drawLine(g.line, g.points.vao, n);
+      }
+    }
+    if (options.functionMarkers === true && markers && markers.count > 0 && g.marker) {
+      const n = markerCountAtProgress(markers, progress, total);
+      if (n > 0) {
+        const mp = g.marker;
+        gl.useProgram(mp.program);
+        gl.uniform2f(mp.center, view.centerX, view.centerY);
+        gl.uniform2f(mp.clipPerMm, clipX, clipY);
+        gl.uniform1f(mp.pxPerMm, s.pxPerMm);
+        gl.uniform1f(mp.radiusPx, s.markerRadiusPx);
+        gl.uniform1f(mp.scale, W / cssWidth);
+        gl.uniform1f(mp.alpha, options.dimmed === true ? 0.6 : 1);
+        gl.bindVertexArray(g.markers.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
       }
     }
 
@@ -784,7 +938,11 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       decoded = decodeStitchBuffer(buffer);
       simIndex = null;
       const segs = buildSegments(decoded);
-      const palette = buildPalette(threadColors ?? [], maxBlockOf(decoded) + 1);
+      palette = buildPalette(threadColors ?? [], maxBlockOf(decoded) + 1);
+      points = null;
+      markers = null;
+      pointData = new ArrayBuffer(0);
+      markerData = new ArrayBuffer(0);
       stitches = { instances: packInstances(segs.stitches, palette), cmd: segs.stitches.cmd, count: segs.stitches.count };
       jumps = { instances: packInstances(segs.jumps, palette), cmd: segs.jumps.cmd, count: segs.jumps.count };
       loose = segs.loose;
@@ -798,7 +956,10 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         upload(gl, gpu.stitches, stitches.instances);
         upload(gl, gpu.jumps, jumps.instances);
         upload(gl, gpu.loose, looseInstances);
+        upload(gl, gpu.points, pointData);
+        upload(gl, gpu.markers, markerData);
       }
+      ensureFilterLayers();
     },
 
     setOverlay(buffer: StitchBufferSource | null, color: string): void {
@@ -821,6 +982,15 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       if (gpu && !lost) upload(gl, gpu.overlay, overlay.instances);
     },
 
+    setOutlines(lines: readonly OutlineLine[] | null): void {
+      if (disposed) return;
+      outlineData = lines && lines.length ? packOutlines(lines) : { lines: new ArrayBuffer(0), halos: new ArrayBuffer(0), count: 0 };
+      if (gpu && !lost) {
+        upload(gl, gpu.outlines, outlineData.lines);
+        upload(gl, gpu.outlineHalos, outlineData.halos);
+      }
+    },
+
     setView(next: ViewState): void {
       if (disposed || !isValidView(next)) return;
       view = { centerX: next.centerX, centerY: next.centerY, zoom: next.zoom };
@@ -841,6 +1011,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         const c = parseHexColor(sim?.recentColor ?? DEFAULT_RECENT_COLOR) ?? [255, 176, 0, 255];
         recentRgb = [c[0] / 255, c[1] / 255, c[2] / 255];
       }
+      if (next.needlePoints === true || next.functionMarkers === true) ensureFilterLayers();
     },
 
     resize(width: number, height: number, devicePixelRatio: number): void {
@@ -872,6 +1043,10 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       loose = EMPTY_LOOSE;
       looseInstances = new ArrayBuffer(0);
       overlay = EMPTY_LAYER;
+      points = null;
+      markers = null;
+      pointData = new ArrayBuffer(0);
+      markerData = new ArrayBuffer(0);
       decoded = null;
       simIndex = null;
     },

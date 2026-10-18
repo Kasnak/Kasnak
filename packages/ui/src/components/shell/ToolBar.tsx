@@ -5,7 +5,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ImagePlus, Plus } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { TOOL_ICONS } from '../../app/actions';
-import { toolShortcut } from '../../tools';
+import { useShortcut } from '../../app/useActions';
 import { EMPTY_THREADS, type ToolId } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { contrastText } from '../../lib/color';
@@ -13,13 +13,35 @@ import { cmdLabel } from '../../app/labels';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
-  { id: 'select', tools: ['select', 'nodes', 'hand', 'measure'] },
-  { id: 'shapes', tools: ['rect', 'ellipse', 'polygon', 'star'] },
+  { id: 'select', tools: ['select', 'nodes', 'knife', 'hand', 'measure', 'eyedropper'] },
+  { id: 'shapes', tools: ['rect', 'ellipse', 'ring', 'polygon', 'star'] },
   { id: 'lines', tools: ['line', 'pen', 'freehand', 'satin', 'column', 'openShape'] },
-  { id: 'fills', tools: ['closedShape', 'hole', 'region'] },
+  { id: 'fills', tools: ['closedShape', 'hole', 'angleLines', 'region'] },
   { id: 'lettering', tools: ['text'] },
   { id: 'special', tools: ['manual', 'applique'] },
 ];
+
+/** One tool button: its tooltip shows the effective (user-rebindable) shortcut (CU-03). */
+function ToolButton({ id, active, onClick }: { id: ToolId; active: boolean; onClick: () => void }) {
+  const { t } = useTranslation();
+  const shortcut = useShortcut(`tool.${id}`);
+  const Icon = TOOL_ICONS[id];
+  return (
+    <IconButton
+      label={t(`tools.${id}`)}
+      tipLabel={id === 'nodes' ? t('tools.nodesTip') : undefined}
+      shortcut={shortcut}
+      active={active}
+      tabIndex={active ? 0 : -1}
+      tipSide="right"
+      className="k-tool-btn"
+      data-tool={id}
+      onClick={onClick}
+    >
+      <Icon size={19} strokeWidth={1.8} />
+    </IconButton>
+  );
+}
 
 export function ToolBar() {
   const { t } = useTranslation();
@@ -27,7 +49,10 @@ export function ToolBar() {
   const tool = useApp((s) => s.tool);
   const hasBackdrop = useApp((s) => !!s.design?.backdrop);
   const shown = (id: ToolId) =>
-    (id !== 'applique' || c.engine.features.advancedStitches) && (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region')));
+    (id !== 'applique' || c.engine.features.advancedStitches) &&
+    (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region'))) &&
+    // K1: the knife needs the engine's geometry operations
+    (id !== 'knife' || !!c.engine.geometry);
   return (
     <aside className="k-toolbar" aria-label={t('tools.title')}>
       <div
@@ -53,22 +78,7 @@ export function ToolBar() {
         {GROUPS.map((g) => (
           <div className="k-tool-group" key={g.id} role="group" aria-label={t(`toolGroups.${g.id}`)}>
             {g.tools.filter(shown).map((id) => {
-              const Icon = TOOL_ICONS[id];
-              return (
-                <IconButton
-                  key={id}
-                  label={t(`tools.${id}`)}
-                  tipLabel={id === 'nodes' ? t('tools.nodesTip') : undefined}
-                  shortcut={toolShortcut(id)}
-                  active={tool === id}
-                  tabIndex={tool === id ? 0 : -1}
-                  tipSide="right"
-                  className="k-tool-btn"
-                  onClick={() => c.setTool(id)}
-                >
-                  <Icon size={19} strokeWidth={1.8} />
-                </IconButton>
-              );
+              return <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />;
             })}
             {g.id === 'fills' && c.engine.features.autoDigitize && (
               <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => c.openDialog({ kind: 'autoDigitize' })}>

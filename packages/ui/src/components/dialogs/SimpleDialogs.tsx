@@ -7,19 +7,26 @@ import type { RecoveryInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { LANGUAGES } from '../../i18n';
 import { Modal } from '../common/Modal';
-import { FieldRow, Segmented } from '../common/controls';
-import { useActions } from '../../app/useActions';
-import { formatCombo, tabCombos } from '../../app/actions';
+import { FieldRow, NumberField, Segmented, SwitchRow } from '../common/controls';
 import { McpSection } from './McpSection';
 import { documentName, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
+// ui-shell (K1/K2): interface size / touch (CU-09), grid (CV-04), shortcuts (CU-03), quick strip (CU-05)
+import { UnitsPicker } from '../panels/UnitsPicker';
+import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../shell/install';
+import { UI_SCALE_STEPS } from '../../shell/prefs';
 
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
   const c = useController();
   const language = useApp((s) => s.language);
   const theme = useApp((s) => s.theme);
+  const uiScale = useApp((s) => s.uiScale);
+  const touchMode = useApp((s) => s.touchMode);
+  const grid = useApp((s) => s.gridPrefs);
+  const quickCount = useApp((s) => s.quickStrip.length);
+  const customKeys = useApp((s) => Object.keys(s.shortcutOverrides).length);
   return (
-    <Modal open onClose={onClose} title={t('settings.title')} size={c.engine.mcp ? 'md' : 'sm'}>
+    <Modal open onClose={onClose} title={t('settings.title')} size="md">
       <FieldRow label={t('settings.language')}>
         <Segmented<Language>
           ariaLabel={t('settings.language')}
@@ -40,6 +47,54 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
           onChange={(v) => c.setTheme(v)}
         />
       </FieldRow>
+      <h4 className="k-settings-heading">{t('shell.ui.title')}</h4>
+      <FieldRow label={t('shell.ui.scale')} stacked>
+        <Segmented<string>
+          ariaLabel={t('shell.ui.scale')}
+          value={String(uiScale)}
+          options={UI_SCALE_STEPS.map((v) => ({ value: String(v), label: `${Math.round(v * 100)} %` }))}
+          onChange={(v) => setUiScale(c, Number(v))}
+        />
+      </FieldRow>
+      <p className="k-field-hint">{t('shell.ui.scaleHint')}</p>
+      <SwitchRow label={t('shell.ui.touch')} checked={touchMode} hint={t('shell.ui.touchHint')} onChange={(v) => setTouchMode(c, v)} />
+      <UnitsPicker />
+      <h4 className="k-settings-heading">{t('shell.grid.title')}</h4>
+      <SwitchRow label={t('shell.grid.auto')} checked={grid.auto} hint={t('shell.grid.autoHint')} onChange={(v) => setGridPrefs(c, { auto: v })} />
+      {!grid.auto && (
+        <>
+          <NumberField label={t('shell.grid.spacing')} value={grid.spacing} min={0.5} max={100} step={0.5} decimals={2} unit="mm" onCommit={(v) => setGridPrefs(c, { spacing: v })} />
+          <NumberField
+            label={t('shell.grid.majorEvery')}
+            value={grid.majorEvery}
+            min={2}
+            max={20}
+            step={1}
+            decimals={0}
+            unit={t('shell.grid.lines')}
+            onCommit={(v) => setGridPrefs(c, { majorEvery: Math.round(v) })}
+          />
+        </>
+      )}
+      <p className="k-field-hint">{t('shell.grid.origin')}</p>
+      <h4 className="k-settings-heading">{t('shell.ui.shortcuts')}</h4>
+      <FieldRow label={t('shell.ui.shortcuts')}>
+        <button type="button" className="k-btn small" onClick={() => c.openDialog({ kind: 'shortcuts', edit: true })}>
+          {t('shell.ui.customise')}
+          {customKeys > 0 && <span className="k-badge accent">{customKeys}</span>}
+        </button>
+      </FieldRow>
+      <FieldRow label={t('shell.ui.quickStrip')}>
+        <span className="k-settings-inline">
+          <span className="k-badge">{quickCount}</span>
+          {quickCount > 0 && (
+            <button type="button" className="k-btn small ghost" onClick={() => setQuickStrip(c, [])}>
+              {t('shell.quick.clear')}
+            </button>
+          )}
+        </span>
+      </FieldRow>
+      <p className="k-field-hint">{t('shell.quick.hint')}</p>
       {c.engine.ai && (
         <FieldRow label={t('ai.providers')}>
           <button type="button" className="k-btn small" onClick={() => c.openDialog({ kind: 'aiProviders' })}>
@@ -147,58 +202,5 @@ export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: Re
   );
 }
 
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const c = useController();
-  const actions = useActions().filter((a) => a.keys?.length);
-  const groups = ['file', 'edit', 'view', 'tools', 'help'] as const;
-  const extra: [string, string][] = [
-    ['shortcuts.pan', t('shortcuts.panKeys')],
-    ['shortcuts.zoom', t('shortcuts.zoomKeys')],
-    ['shortcuts.nudge', t('shortcuts.nudgeKeys')],
-    ['shortcuts.constrain', 'Shift'],
-    ['shortcuts.finishPath', t('shortcuts.finishKeys')],
-    ['shortcuts.cancel', 'Esc'],
-    ...(c.tabsSupported ? ([['shortcuts.gotoTab', t('shortcuts.gotoTabKeys', { mod: formatCombo(tabCombos(c.engine.platform === 'web').goto) })]] as [string, string][]) : []),
-  ];
-  return (
-    <Modal open onClose={onClose} title={t('help.shortcuts')} size="lg">
-      <div className="k-shortcuts">
-        {groups.map((g) => (
-          <div key={g} className="k-shortcut-group">
-            <h4>{t(`menu.${g === 'tools' ? 'tools' : g}`)}</h4>
-            <dl>
-              {actions
-                .filter((a) => a.group === g)
-                .map((a) => (
-                  <div key={a.id} className="k-shortcut-row">
-                    <dt>{t(a.label)}</dt>
-                    <dd>
-                      {a.keys!.slice(0, 2).map((k) => (
-                        <kbd key={k} className="k-kbd">
-                          {formatCombo(k)}
-                        </kbd>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-          </div>
-        ))}
-        <div className="k-shortcut-group">
-          <h4>{t('shortcuts.canvas')}</h4>
-          <dl>
-            {extra.map(([k, v]) => (
-              <div key={k} className="k-shortcut-row">
-                <dt>{t(k)}</dt>
-                <dd>
-                  <kbd className="k-kbd">{v}</kbd>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-    </Modal>
-  );
-}
+// The shortcuts list and editor (CU-03) live in ShortcutsDialog.tsx (ui-shell).
+export { ShortcutsDialog } from './ShortcutsDialog';

@@ -94,6 +94,28 @@ export interface ExtendedRenderOptions extends RenderOptions {
   threadWidthMm?: number;
   /** Sewing-simulation extras; null / undefined = off. */
   simulation?: SimulationOptions | null;
+  // ----- display filters and flat thread look (CV-09, CV-10) -----
+  /** Draw the main pattern's stitches. Default true; false keeps jumps, markers, points and the overlay. */
+  showStitches?: boolean;
+  /** A small dot at every needle penetration of the main pattern (fades in from ~50 % zoom). Default false. */
+  needlePoints?: boolean;
+  /** Badges at trims (×), stops (pause) and colour changes (next thread colour). Default false. */
+  functionMarkers?: boolean;
+  /**
+   * Flat mode: round-thread shading strength 0..1 (darker rims, soft crown), so neighbouring
+   * threads stay distinguishable once a thread is a few pixels wide; threads always use their real
+   * width (`threadWidthMm` × zoom). Default 0 = solid colour. Ignored by realistic mode and Canvas2D.
+   */
+  flatShading?: number;
+}
+
+/** A vector outline drawn by `setOutlines` (display filter CV-10): world mm points. */
+export interface OutlineLine {
+  /** x0, y0, x1, y1, … in mm. */
+  points: ArrayLike<number>;
+  closed?: boolean;
+  /** CSS hex; a contrasting halo (dark or light) is chosen per line. */
+  color: string;
 }
 
 /**
@@ -102,6 +124,12 @@ export interface ExtendedRenderOptions extends RenderOptions {
  */
 export interface KasnakStitchRenderer extends StitchRenderer {
   setOptions(options: Partial<ExtendedRenderOptions>): void;
+  /**
+   * Vector outlines on top of the stitches (screen-constant 1.4 CSS px lines with a contrasting
+   * halo), e.g. a wireframe of every object. `null` / `[]` clears. Uploaded once; panning and
+   * zooming cost no upload. Ignores `progress`.
+   */
+  setOutlines(lines: readonly OutlineLine[] | null): void;
   /** Implementation in use. Canvas2D only supports flat mode. */
   readonly backend: RendererBackend;
   /** Number of `stitch` commands in the main pattern. */

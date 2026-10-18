@@ -205,6 +205,10 @@ export interface NumberFieldProps {
   onPreview?: (v: number) => void;
   onCommit: (v: number) => void;
   onCancel?: () => void;
+  /** ui-panels (K1/K2): multi-selection with different values (empty field saying "Mixed"). */
+  mixed?: boolean;
+  /** ui-panels (K1/K2): force length handling (default: unit "mm" → user's length unit). */
+  length?: boolean;
 }
 
 /** A labelled number with an optional slider. The label can be dragged to scrub the value. */
@@ -272,6 +276,8 @@ export function NumberField(p: NumberFieldProps) {
           decimals={decimals}
           unit={p.unit}
           ariaLabel={p.label}
+          mixed={p.mixed && live === null}
+          length={p.length}
           onPreview={(v) => preview(v)}
           onCommit={commit}
           onCancel={() => {
@@ -331,14 +337,30 @@ export function FieldRow({ label, children, htmlFor, stacked }: { label: string;
   );
 }
 
-export function SwitchRow({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
+export function SwitchRow({
+  label,
+  checked,
+  onChange,
+  hint,
+  mixed,
+  mixedLabel,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  hint?: string;
+  /** ui-panels (K1/K2): multi-selection with different values; `mixedLabel` is shown next to the switch. */
+  mixed?: boolean;
+  mixedLabel?: string;
+}) {
   return (
     <div className="k-field">
       <div className="k-field-row">
         <span className="k-field-label" title={hint}>
           {label}
         </span>
-        <Switch checked={checked} onChange={onChange} label={label} />
+        {mixed && mixedLabel && <span className="k-mixed-badge">{mixedLabel}</span>}
+        <Switch checked={mixed ? false : checked} onChange={(v) => onChange(mixed ? true : v)} label={label} />
       </div>
       {hint && <div className="k-field-hint">{hint}</div>}
     </div>
@@ -354,5 +376,92 @@ export function Section({ title, children, actions }: { title: string; children:
       </header>
       <div className="k-section-body">{children}</div>
     </section>
+  );
+}
+
+// ----- ui-panels (K1/K2): tile choice ------------------------------------------------------
+
+export interface TileOption<T extends string> {
+  value: T;
+  /** Short name (the accessible name). */
+  label: string;
+  /** Small picture of the choice (decorative; aria-hidden is added). */
+  icon: ReactNode;
+  /** Longer help, announced as the description and shown as the tooltip. */
+  description?: string;
+  disabled?: boolean;
+}
+
+/**
+ * A radio group of small picture tiles (stitch types, run styles, open-fill patterns, corners).
+ * Arrow keys move the choice (roving tab stop); `value` '' = nothing chosen (mixed selection).
+ * `iconOnly` hides the text (still the accessible name and tooltip).
+ */
+export function TileChoice<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  iconOnly = false,
+}: {
+  value: T | '';
+  options: TileOption<T>[];
+  onChange: (v: T) => void;
+  ariaLabel: string;
+  iconOnly?: boolean;
+}) {
+  const base = useId();
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const current = options.findIndex((o) => o.value === value);
+  const tabStop = current >= 0 ? current : Math.max(0, options.findIndex((o) => !o.disabled));
+  const move = (from: number, dir: number) => {
+    for (let k = 1; k <= options.length; k++) {
+      const i = (from + dir * k + options.length * k) % options.length;
+      if (!options[i].disabled) {
+        refs.current[i]?.focus();
+        onChange(options[i].value);
+        return;
+      }
+    }
+  };
+  return (
+    <div className={`k-tiles${iconOnly ? ' icon-only' : ''}`} role="radiogroup" aria-label={ariaLabel}>
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          aria-label={iconOnly ? o.label : undefined}
+          aria-describedby={o.description ? `${base}-d${i}` : undefined}
+          title={o.description ? `${o.label} — ${o.description}` : o.label}
+          tabIndex={i === tabStop ? 0 : -1}
+          disabled={o.disabled}
+          className={`k-tile${o.value === value ? ' on' : ''}`}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(i, 1);
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(i, -1);
+            else return;
+            e.preventDefault();
+          }}
+        >
+          <span className="k-tile-icon" aria-hidden>
+            {o.icon}
+          </span>
+          {!iconOnly && <span className="k-tile-label">{o.label}</span>}
+        </button>
+      ))}
+      {options.map((o, i) =>
+        o.description ? (
+          <span key={`d${i}`} id={`${base}-d${i}`} className="k-sr-only">
+            {o.description}
+          </span>
+        ) : null,
+      )}
+    </div>
   );
 }

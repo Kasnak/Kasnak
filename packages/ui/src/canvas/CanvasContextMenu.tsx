@@ -32,6 +32,25 @@ function MenuContent() {
       </CM.Item>
     );
   };
+  // ui-arrange (K1): a submenu of registry actions (missing ones — e.g. shaping without engine geometry — are left out).
+  const sub = (label: string, ids: (string | '-')[]) => {
+    const present = ids.filter((id) => id === '-' || actions.some((a) => a.id === id));
+    if (!present.some((id) => id !== '-')) return null;
+    return (
+      <CM.Sub>
+        <CM.SubTrigger className="k-menu-item">
+          <span className="k-menu-icon" />
+          <span className="k-menu-label">{t(label)}</span>
+          <span className="k-menu-shortcut">›</span>
+        </CM.SubTrigger>
+        <CM.Portal>
+          <CM.SubContent className="k-menu" collisionPadding={8}>
+            {present.map((id, i) => (id === '-' ? <CM.Separator key={`s${i}`} className="k-menu-sep" /> : item(id)))}
+          </CM.SubContent>
+        </CM.Portal>
+      </CM.Sub>
+    );
+  };
   return (
     <CM.Content className="k-menu" collisionPadding={8}>
       {toolItems.length > 0 && (
@@ -57,6 +76,16 @@ function MenuContent() {
           {state.tool !== 'nodes' && item('edit.reshape')}
           {item('edit.delete')}
           <CM.Separator className="k-menu-sep" />
+          {/* ui-arrange (K1): groups, shaping, sewing order, select same, stitch settings */}
+          {item('arrange.group')}
+          {item('arrange.ungroup')}
+          {sub('arr.menu.shape', ['shape.weld', 'shape.subtract', 'shape.subtractBack', 'shape.intersect', 'shape.divide', 'shape.combine', 'shape.breakApart', '-', 'shape.outline', 'shape.knockdown', '-', 'shape.closeStraight', 'shape.closeSmooth', 'shape.simplify', 'shape.removeHoles', 'shape.fillHoles'])}
+          {sub('arr.menu.order', ['arrange.orderForward', 'arrange.orderBackward', 'arrange.orderStart', 'arrange.orderEnd', '-', 'arrange.blockForward', 'arrange.blockBackward', 'arrange.blockStart', 'arrange.blockEnd', '-', 'arrange.clickOrder'])}
+          {sub('arr.menu.selectSame', ['edit.selectSameThread', 'edit.selectSameStitch', 'edit.selectSameSize'])}
+          {item('edit.copySettings')}
+          {item('edit.pasteSettings')}
+          {item('edit.hideUnselected')}
+          <CM.Separator className="k-menu-sep" />
           <CM.Sub>
             <CM.SubTrigger className="k-menu-item">
               <span className="k-menu-icon" />
@@ -66,15 +95,24 @@ function MenuContent() {
             <CM.Portal>
               <CM.SubContent className="k-menu" collisionPadding={8}>
                 {['arrange.left', 'arrange.hcenter', 'arrange.right', 'arrange.top', 'arrange.vcenter', 'arrange.bottom', 'arrange.distributeH', 'arrange.distributeV'].map(item)}
+                {/* ui-arrange (K1) */}
+                <CM.Separator className="k-menu-sep" />
+                {['arrange.sameWidth', 'arrange.sameHeight', 'arrange.sameSize'].map(item)}
               </CM.SubContent>
             </CM.Portal>
           </CM.Sub>
           {item('view.zoomSelection')}
+          {item('view.soloThread')}
         </>
       ) : (
         <>
           {item('edit.paste')}
+          {/* ui-arrange (K1) */}
+          {state.arrangeDoc.clickOrder ? item('arrange.clickOrderCancel') : null}
           {item('edit.selectAll')}
+          {state.design?.objects.some((o) => !o.visible) ? item('edit.showAll') : null}
+          {state.design?.objects.some((o) => o.locked) ? item('edit.unlockAll') : null}
+          {state.arrangeDoc.colorSolo ? item('view.soloOff') : null}
           <CM.Separator className="k-menu-sep" />
           {item('view.fit')}
           {item('view.zoom100')}

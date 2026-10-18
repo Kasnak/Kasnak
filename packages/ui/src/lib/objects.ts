@@ -67,6 +67,8 @@ export function availableStitchKinds(obj: KObject, advanced: boolean): StitchKin
   const closed = isClosedPath(s.path);
   const kinds: StitchKindName[] = closed ? ['fill', 'satin', 'run'] : ['run', 'satin'];
   if (advanced && closed) kinds.push('contour', 'applique');
+  // ui-panels (K2): stipple, cross-stitch and open fills (FS-12 / 13 / 14)
+  if (advanced && closed) kinds.push('stipple', 'cross', 'open_fill');
   return kinds;
 }
 
@@ -209,6 +211,8 @@ export type AngleKind = 'fill' | 'satin' | 'text';
 export function angleKind(obj: KObject): AngleKind | null {
   if (obj.shape.type === 'text') return 'text';
   if (obj.stitch.type === 'fill') return 'fill';
+  // ui-panels (K2): open fills have a fixed row angle like fills
+  if (obj.stitch.type === 'open_fill') return 'fill';
   if (obj.stitch.type === 'satin') return 'satin';
   return null;
 }
@@ -217,6 +221,7 @@ export function angleKind(obj: KObject): AngleKind | null {
 export function objectAngle(obj: KObject): number | null | undefined {
   if (obj.shape.type === 'text') return obj.shape.angle_deg ?? null;
   if (obj.stitch.type === 'fill') return obj.stitch.angle_deg;
+  if (obj.stitch.type === 'open_fill') return obj.stitch.angle_deg; // ui-panels (K2)
   if (obj.stitch.type === 'satin') return obj.stitch.angle_deg ?? null;
   return undefined;
 }
@@ -232,6 +237,7 @@ export function withAngle(obj: KObject, angle: number | null): KObject {
   const a = angle === null ? null : normalizeStitchAngle(angle);
   if (obj.shape.type === 'text') return { ...obj, shape: { ...obj.shape, angle_deg: a } };
   if (obj.stitch.type === 'fill') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
+  if (obj.stitch.type === 'open_fill') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } }; // ui-panels (K2)
   if (obj.stitch.type === 'satin') return { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
   return obj;
 }

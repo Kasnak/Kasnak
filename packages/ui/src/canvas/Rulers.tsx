@@ -1,25 +1,44 @@
-// Top and left rulers in millimetres (origin = hoop centre).
+// Top and left rulers in the user's length unit (origin = hoop centre). Guides (CV-05) are marked
+// on them; dragging out of a ruler makes a guide (handled by CanvasView / tools/guides.ts).
 
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApp } from '../app/context';
 import { gridSteps, visibleRect } from '../lib/view';
+import { formatLength, isInch, niceLengthStep } from '../lib/units';
+import { useLengthUnit } from '../components/common/useLengthUnit';
 
 export const RULER_SIZE = 20;
 
+/** Minor / major tick spacing (mm) at a zoom (px per mm) for a unit. */
+export function rulerSteps(zoom: number, unit: ReturnType<typeof useLengthUnit>): { minor: number; major: number } {
+  if (!isInch(unit)) return gridSteps(zoom, 8);
+  const minor = niceLengthStep(8 / zoom, unit);
+  let major = niceLengthStep(50 / zoom, unit);
+  if (Math.abs(major / minor - Math.round(major / minor)) > 1e-6) major = minor * Math.ceil(major / minor);
+  return { minor, major: Math.max(major, minor) };
+}
+
 export const Rulers = memo(function Rulers() {
+  const { i18n } = useTranslation();
   const view = useApp((s) => s.view);
   const viewport = useApp((s) => s.viewport);
+  const guides = useApp((s) => s.design?.guides);
+  const unit = useLengthUnit();
   const { zoom } = view;
-  const { minor, major } = gridSteps(zoom, 8);
+  const { minor, major } = rulerSteps(zoom, unit);
   const labelStep = major * (major * zoom < 50 ? 2 : 1);
   const vis = visibleRect(view, viewport);
   const tx = viewport.width / 2 - view.centerX * zoom;
   const ty = viewport.height / 2 - view.centerY * zoom;
+  const label = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: 2, denominator: 64 });
 
   const ticks = (from: number, to: number) => {
     const out: { v: number; major: boolean; label: boolean }[] = [];
     const start = Math.floor(from / minor) * minor;
-    for (let v = start; v <= to; v += minor) {
+    for (let k = 0; ; k++) {
+      const v = start + k * minor;
+      if (v > to) break;
       const isMajor = Math.abs(v / major - Math.round(v / major)) < 1e-6;
       const isLabel = Math.abs(v / labelStep - Math.round(v / labelStep)) < 1e-6;
       out.push({ v: Math.round(v * 1000) / 1000, major: isMajor, label: isLabel });
@@ -42,6 +61,18 @@ export const Rulers = memo(function Rulers() {
     const w = tk.major ? 8 : 4;
     yd += `M${RULER_SIZE} ${y}H${RULER_SIZE - w}`;
   }
+  // guide markers: small triangles pointing into the canvas
+  let gx = '';
+  let gy = '';
+  for (const g of guides ?? []) {
+    if (g.orientation === 'vertical') {
+      const x = g.position * zoom + tx;
+      gx += `M${x - 4} ${RULER_SIZE - 6}L${x + 4} ${RULER_SIZE - 6}L${x} ${RULER_SIZE}Z`;
+    } else {
+      const y = g.position * zoom + ty;
+      gy += `M${RULER_SIZE - 6} ${y - 4}L${RULER_SIZE - 6} ${y + 4}L${RULER_SIZE} ${y}Z`;
+    }
+  }
 
   return (
     // Decoration only: screen readers skip the ruler numbers (UX F29).
@@ -49,17 +80,19 @@ export const Rulers = memo(function Rulers() {
       <svg className="k-ruler k-ruler-top" width={viewport.width} height={RULER_SIZE} aria-hidden="true">
         <rect width={viewport.width} height={RULER_SIZE} className="k-ruler-bg" />
         <path d={xd} className="k-ruler-ticks" />
+        {gx && <path d={gx} className="k-ruler-guide" />}
         {xt
           .filter((tk) => tk.label)
           .map((tk) => (
             <text key={tk.v} x={tk.v * zoom + tx + 3} y={10} className="k-ruler-label">
-              {tk.v}
+              {label(tk.v)}
             </text>
           ))}
       </svg>
       <svg className="k-ruler k-ruler-left" width={RULER_SIZE} height={viewport.height} aria-hidden="true">
         <rect width={RULER_SIZE} height={viewport.height} className="k-ruler-bg" />
         <path d={yd} className="k-ruler-ticks" />
+        {gy && <path d={gy} className="k-ruler-guide" />}
         {yt
           .filter((tk) => tk.label)
           .map((tk) => (
@@ -70,7 +103,7 @@ export const Rulers = memo(function Rulers() {
               className="k-ruler-label"
               transform={`rotate(-90 10 ${tk.v * zoom + ty + 3})`}
             >
-              {tk.v}
+              {label(tk.v)}
             </text>
           ))}
       </svg>

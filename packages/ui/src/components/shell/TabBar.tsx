@@ -8,7 +8,8 @@ import * as CM from '@radix-ui/react-context-menu';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { useApp, useAppShallow, useController } from '../../app/context';
-import { formatCombo, tabCombos } from '../../app/actions';
+// ui-shell (CU-03): tooltips follow custom shortcuts
+import { useShortcut } from '../../app/useActions';
 import { documentName, isDirty, type TabInfo } from '../../store/store';
 
 export function TabBar() {
@@ -31,7 +32,8 @@ function Tabs() {
   const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const keys = tabCombos(c.engine.platform === 'web');
+  const closeKey = useShortcut('file.closeTab');
+  const newKey = useShortcut('file.newTab');
   const dragEnded = useRef(false);
 
   // Overflow: scroll strip + "all tabs" menu.
@@ -174,7 +176,7 @@ function Tabs() {
                   type="button"
                   className="k-tab-close"
                   aria-label={t('tabs.closeX', { name: tab.title })}
-                  title={`${t('tabs.close')} (${formatCombo(keys.close)})`}
+                  title={closeKey ? `${t('tabs.close')} (${closeKey})` : t('tabs.close')}
                   onClick={() => void c.closeTab(tab.id)}
                 >
                   <X size={13} aria-hidden />
@@ -186,7 +188,7 @@ function Tabs() {
                 <CM.Item className="k-menu-item" onSelect={() => void c.closeTab(tab.id)}>
                   <span className="k-menu-icon" />
                   <span className="k-menu-label">{t('tabs.close')}</span>
-                  <span className="k-menu-shortcut">{formatCombo(keys.close)}</span>
+                  {closeKey && <span className="k-menu-shortcut">{closeKey}</span>}
                 </CM.Item>
                 <CM.Item className="k-menu-item" disabled={tabs.length < 2} onSelect={() => void c.closeOtherTabs(tab.id)}>
                   <span className="k-menu-icon" />
@@ -230,7 +232,7 @@ function Tabs() {
           </Menu.Portal>
         </Menu.Root>
       )}
-      <button type="button" className="k-icon-btn k-tab-new" aria-label={t('tabs.new')} title={`${t('tabs.new')} (${formatCombo(keys.newTab)})`} onClick={() => void c.newTab()}>
+      <button type="button" className="k-icon-btn k-tab-new" aria-label={t('tabs.new')} title={newKey ? `${t('tabs.new')} (${newKey})` : t('tabs.new')} onClick={() => void c.newTab()}>
         <Plus size={15} aria-hidden />
       </button>
     </div>

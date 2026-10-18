@@ -299,6 +299,83 @@ switches to it.
   object type, the context menu (corner / curve point, delete points, add a point / rung here, select
   all, done — tools may add entries via `Tool.menu()`), and a chip with the selected-point count,
   Smoothness, Snap to image edges and Done.
+- **Angle lines** (IN-09) of the object show in Reshape as violet dashed lines with end dots: drag an
+  end (or several with box / Shift selection), Delete removes the selected lines.
+
+### Canvas tools, wave K1 (ui-canvas)
+
+Files: `tools/snap.ts`, `guides.ts`, `lasso.ts`, `roundedRect.ts`, `ringTool.ts`, `knifeTool.ts`,
+`mirrorTool.ts`, `eyedropperTool.ts`, `angleLines.ts`, `angleLinesTool.ts`, `continuePath.ts`,
+`marks.ts` + `marksOverlay.tsx` (generic tool marks `toolPreview` kind `marks`, and the always-on
+`K1Layer`), `K1Options.tsx` (chip parts); `canvas/viewHistory.ts`, `Minimap.tsx`, `trueSize.ts`,
+`K1Widgets.tsx` (guide field, stacked-objects chooser, true-size panel), `Rulers.tsx`. Store fields
+(marked "ui-canvas (K1)"): `snapPrefs`, `snapHint`, `guideDrag`, `guideEdit`, `stackChooser`,
+`rectRadius`, `manualTriple`, `knifeOverlap`, `trueSizeOpen`. Tests: `tools/k1.test.ts`.
+
+- **Magnetic snapping (CV-06)** for moving (the selection box: left / centre / right, top / middle /
+  bottom), scaling (the dragged handle, per axis), drawing (box tools, line, pen, measure, manual,
+  ring, knife, mirror, closed / open shape) and Reshape. Targets: other objects' points (path nodes,
+  rails, needle points; spatial hash, 8 mm cells), their centres and box edges, the hoop centre and
+  edges, guides, and the grid (minor step from ui-shell `gridSnapStep`). A point snaps to the nearest
+  point target, otherwise each axis to the nearest line; the grid only when nothing else is near.
+  Radius **6 screen px** (×1.6 in touch mode) — small enough that 2 mm moves at 4 px/mm are not
+  pulled. Hints: dashed magenta lines across the canvas and a marker (square = point, cross =
+  centre). **Alt** places freely; where Alt already means "from the centre" (box tools, scaling)
+  **Ctrl** does. Closed / open shape: points of other objects and guides win over tracing-image
+  edges, which win over the grid. Toggles in the chip ("Snap" popover: points, centres and edges,
+  guides, grid; master switch also on Ctrl+;), saved as `ui.snap`. Grid snapping is off by default.
+- **Guides (CV-05):** drag out of the top ruler (horizontal) or left ruler (vertical); drag one on empty
+  canvas with Select to move it (objects under the pointer win, so object edges on a guide stay
+  grabbable); drop it back on its ruler to delete it; double-click it to type its position (user unit,
+  bin button deletes). Guides snap while dragged (Shift = whole mm, Alt = free), are marked on the
+  rulers, and are saved in the design (`set_guides`, one undo step: Add / Move / Delete guide).
+  View menu actions: "Add centre guides" (through the hoop centre), "Remove all guides".
+- **View (CV-01, CV-02, CV-12):** "Previous view" (Alt+← desktop, Alt+Shift+← web, where Alt+←
+  switches tabs) walks back through views the user rested on (350 ms); "Zoom to hoop" (Shift+H).
+  The mini-map (top right) appears while the view moves and the design is not entirely visible,
+  hides 1.6 s later unless hovered; click or drag on it to pan. "Calibrate true size…" opens a bank
+  card (85.60 × 53.98 mm) to match on screen; saved per device (localStorage
+  `kasnak.screenPxPerMm`), it becomes `lib/view` `PX_PER_MM` so 100 % zoom (and its percentage)
+  is real millimetres.
+- **Selection (SE-02, SE-04):** Alt-drag on empty canvas = lasso (objects whose outline lies entirely
+  inside), Ctrl+Alt-drag = crossing line (objects the line crosses); Shift adds. Alt-click walks down
+  the objects under the pointer (top first, from the current selection; exact objects, no group
+  widening) and shows a chooser listing them; Esc or a click elsewhere closes it.
+- **Rounded rectangles (IN-02):** a selected rectangle (recognised from its path — any start node)
+  shows radius handles at the arc centres; drag one = all corners, Alt-drag = that corner, Shift =
+  0.5 mm steps; one undo step "Corner radius". The rectangle tool's chip has "Corner radius" for new
+  rectangles.
+- **Ring (IN-03):** drag the outer size (Shift = circle, Alt = from the centre, a click = 30 mm), then
+  move inwards for the band width (readout) and click / Enter → a satin column with the outer and
+  inner ellipse as closed rails and 8 radial rungs.
+- **Manual stitches (IN-12):** chip Single / Triple; triple sews a→b→a→b for every stitch.
+- **Continue a line (IN-13):** with one open path selected, the line, satin line, pen and open-shape
+  tools mark its ends; press on one to continue that object (from the start: the new points go before
+  it, the sewing direction is kept). Finishing updates the object: one undo step "Continue line".
+- **Mirror across a line (AR-06, Arrange menu):** drag the axis (Shift = 15°), the selection is
+  previewed mirrored; release applies, Alt on release adds mirrored copies instead.
+- **Knife (AR-15):** only when the engine has `geometry`. Drag a straight cut (Shift = 15°) or click
+  points + Enter; cuts the selected path objects, or every path object the line crosses. Pieces keep
+  the object's settings and its place in the sewing order (overlap in the chip); one undo step.
+- **Eyedropper (CO-03, I):** hover shows the colour; click an object = its thread becomes the active
+  thread; click the tracing image = the nearest palette thread (ΔE00 ≤ 8), else the nearest thread of
+  the design's chart (added), else a new thread of that colour. Shift+click also gives it to the
+  selection.
+- **Angle lines (IN-09):** tool for closed fills / satins / contours and satin columns: drag across the
+  shape (Shift = 15°), live stitch preview, one undo step per line; drag an end to move a line, click
+  a line + Delete to remove it. Stored in `Object.angle_lines` in shape coordinates. Also edited in
+  Reshape (above). The object panel offers "Draw angle lines" (`setTool('angleLines')`).
+- **Design start / end pick (SQ-11):** `lib/pointPick.ts` (ui-panels) sets the store field
+  `pointPick`; while it is set the canvas shows a crosshair and `t(pointPick.hint)`, a click calls
+  `finishPointPick(controller, point)` (snapped, Alt = free), Esc or a tool change calls
+  `cancelPointPick`. Start / end anchors (point or centre) are drawn as S / E markers.
+- **Measured (D-47):** a 56,911-stitch design in the dev harness (headless Chrome, 1366×768): during
+  move (with snapping), Reshape node drags, lasso and guide drags no pointer-move event took longer
+  than 16 ms and no main-thread task over 50 ms ran, once the engine's preview is computed off the
+  main thread as in the desktop and web engines (the mock engine computes it in JS on the main
+  thread, which alone costs up to ~146 ms per preview). The commit after release took 70–120 ms on
+  the main thread with the mock engine (pattern regeneration in JS); to be re-measured with the real
+  engines.
 
 **Add a tool:** add the id to `ToolId` (store.ts), write `createXTool(ctx)` in `tools/`, register
 it in `tools/index.ts` (`createTool`, `TOOL_KEYS`), add an icon in `app/actions.ts`
@@ -596,7 +673,7 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - The starter templates build satin borders as rings (closed path with an outer ring and a
   hole, sewn as one satin column), which works on every engine build; switching them to
   `centre_line` borders (editable width) is an option once that engine feature has shipped.
-- No UI scaling setting yet (PLAN §9.3); no rulers-to-guides, snapping, boolean ops, groups.
+- No UI scaling setting yet (PLAN §9.3); no rulers-to-guides, snapping. (Boolean ops and groups: see §14.)
 - Node editing covers path objects and satin columns (both rails); not text or imported stitches.
 - Deferred from UX review 1: F16 (thread width / caps in the flat view — renderer team), F31 live
   colour-reduction preview and F32 hover preview of the region a click would take (both need an
@@ -606,3 +683,261 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - Production sheet PDF / thread shopping list (desktop) are not exposed yet.
 - Simulator video export records in real time (the video takes as long as it plays) and needs
   MediaRecorder; there is no frame-exact (offline) encoder.
+
+## 13. Properties and design panel controls — waves K1 / K2 (ui-panels)
+
+Spec: `docs/tools-catalogue.md` (D-42), contracts D-43…D-46, quality bar D-47. Files:
+`components/panels/{K2Params, DensityProfileEditor, HoopSection, FabricSection, DesignPointsSection, UnitsPicker}.tsx`,
+`components/panels/{icons.tsx, legacy.ts, editProps.ts, actions.ts}`,
+`lib/{units, userHoops, userFabrics, stabiliser, pointPick}.ts`, `components/common/useLengthUnit.ts`.
+Tests: `lib/units.test.ts`, `components/panels/k2.test.ts`, `components/panels/K2Panels.test.tsx`.
+
+### Layout rules
+- **Smart defaults first.** Each stitch section shows the few settings people change (density,
+  stitch length, width, line look, cover, pattern) and two disclosures: **Advanced** (technical:
+  compensation, stagger, split / long satin, corners, random offset, travel inset …) and
+  **Effects** (creative, fill and satin: raised layers, rows along the column, rough edge,
+  gradient density). Every field has a plain-language hint about its effect on the sew-out.
+- **Visual choosers** (`TileChoice` in `common/controls.tsx`: a radio group of icon tiles; arrow keys
+  move the choice, roving tab stop, `value ''` = mixed): stitch type (now incl. stipple,
+  cross-stitch, open fill), run style, open-fill pattern, satin corners, appliqué cover. The icons
+  are original line drawings in `panels/icons.tsx`.
+- **Live preview:** every number field, slider, label scrub and density-curve drag previews through
+  `useObjectEdit().preview` → `controller.previewBuild` (one engine request in flight, the latest
+  pending one wins — no debounce delay) and commits one labelled undo step on release / Enter /
+  700 ms after arrow keys. Measured UI path (field change → `previewPattern` in the store, mock
+  engine, jsdom): median about 14–28 ms (`K2Panels.test.tsx`, "live preview latency"). Typing is
+  never blocked (the input keeps its own text while previews run).
+
+### Old designs (D-45)
+`panels/legacy.ts`: a K2 field missing in an older design is **shown** with its old behaviour
+(`LEGACY_DEFAULTS`: satin auto-spacing off, push compensation 0, fan corners, 1 layer …; fill random
+offset 0; appliqué cover satin; run style plain, 1 pass; connector auto; travel length 2.5 mm), while
+new objects get the recommended values from `defaultStitch`. Mutators only write the field the user
+changed (`withStitchField`, a no-op when the value is unchanged), so editing an old design never adds
+untouched fields. An old satin says it was "made before push compensation … stays off".
+
+### Object panel
+| Control | Field(s) | Notes |
+|---|---|---|
+| Line look tiles (Plain · Back · Stem · Blanket · Alternating · Hand-made) + style parameters | `RunParams.style` | stem band width; blanket tooth length / spacing / teeth on the other side; triple every n; hand-made irregularity %. Single / triple only for plain lines |
+| Passes | `RunParams.passes` | IN-11 |
+| Automatic density | `SatinParams.auto_spacing` | EF-09; typed density up to 5 mm = open zigzag (OS-07) |
+| Pull compensation + "Per side" toggle → Side A / Side B | `pull_comp` / `pull_comp_sides` | EF-07; linking again stores the average |
+| Push compensation Automatic / Set + amount | `push_comp` (null = automatic) | EF-08 |
+| Corners (tiles, centre lines only) | `corner` | EF-14 |
+| Let the machine split long stitches | `keep_long` | EF-13 (advanced stitches) |
+| Raised layers, Rows along the column (Effects) | `layers`, `along` | OS-10, OS-12 |
+| Random needle points % (fill, Advanced) | `random_offset` | FS-02 |
+| Rough edge switch → depth, randomness %, edges (satin: both / side A / side B; fill: both / row starts / row ends) | `rough_edge` | DE-01; switching on stores `defaultRoughEdge()` |
+| Gradient density switch → `DensityProfileEditor` | `density_profile` | FS-17: 2–4 draggable stops (the filled area shows how dense), presets Fade out / Fade in / Light middle, add / remove point, arrow keys on a focused stop (←/→ position, ↑ denser, ↓ lighter, Shift = fine, Delete removes; one commit 600 ms after the last key), Position % / Spacing × fields for the selected stop; factors 0.5–4 |
+| Cover stitch tiles (Satin · Blanket · Triple run · Raw edge), Cutting line first | `AppliqueParams.cover`, `cut_line` | AP-03 / AP-04; cover width only for satin / blanket, cover density only for satin |
+| Stipple: line spacing, stitch length, single / triple · Cross-stitch: cross size, each arm single / double, minimum coverage %, align to the design grid · Open fill: pattern tiles (7), angle, row spacing, stitch length, hide travel along the edge | new kinds | FS-12 / 13 / 14; advanced-stitches feature (like contour / appliqué); also in "New fills". `lib/objects` gives open fills a fixed angle (`angleKind` 'fill'), so the canvas angle knob works too |
+| Angle lines: count, Draw angle lines (`setTool('angleLines')`, ui-canvas), Clear angle lines | `Object.angle_lines` | IN-09; closed fills / satins / contours and satin columns; clearing removes the field |
+| Remove hidden stitching | `Object.remove_overlaps` | EF-20; area stitches and text |
+| After this object: Auto · Trim · Travel · Stop | `Object.connector` | SQ-06; its own section |
+
+**New lines** gain backstitch, stem stitch, blanket stitch, hand-made look and open zigzag (a satin
+line with 2 mm fixed spacing); **New fills** gain stipple, cross-stitch and open fill
+(`lib/newStitch.ts`). Palette actions: `edit.connector.auto|trim|travel|stop`,
+`edit.removeHiddenStitching`, `edit.clearAngleLines`, `view.units.mm|in|inFrac`
+(`panels/actions.ts`, registered in `app/actions.ts`).
+
+### Multi-selection (SE-14)
+With one stitch type in the selection, `MultiPanel` shows the full `StitchParams` for all objects
+(plus underlay, lock stitches and after this object); with mixed types: the stitch type tiles,
+remove hidden stitching, and underlay / locks where every object has them. A value that differs
+shows **Mixed**: number fields are empty with a "Mixed" placeholder (`NumberInput mixed`), switches
+show a "Mixed" badge (a click turns all on), selects / segmented controls / tiles show no choice. Any
+change applies to every selected object as **one** undo step.
+
+### Design panel
+- **Info and notes** (LB-10): author and notes (`set_meta`, one step "Design info"); the title is the
+  design name field.
+- **Hoop** (HO-03, D-44; `HoopSection`, `lib/userHoops.ts`): one select with the machine's hoops,
+  "My hoops" and "From this design" (a custom hoop opened on another computer); a star marks
+  favourites; "Show favourite hoops only" (the current hoop always stays listed); **Add hoop** (name,
+  sewing width / height in the user's units, rectangle / oval; 20–1500 mm) adds it to My hoops and
+  uses it. Choosing a user hoop writes `settings.hoop = id` plus a copy in `settings.custom_hoop`
+  (one undo step); `currentHoop(s)` returns that copy. Stored in the host setting `ui.hoops`
+  (`{ mine, favourites, favouritesOnly }`, sanitised on load). `hoopChoices` / `chooseHoop` are
+  reusable by other pickers (top bar).
+- **Fabric** (EF-18 / EF-19; `FabricSection`, `lib/userFabrics.ts`, `lib/stabiliser.ts`): the select
+  lists built-in fabrics, "My fabrics" and the design's own copy; a **Recommended stabiliser** card
+  (backing, topping, tip — built-in table, else the fabric it was made from, else keywords in its
+  notes, EN / TR); **Save as my fabric** (name, density factor 0.7–1.6, extra pull compensation
+  0–0.6 mm, underlay light / standard / strong, notes) saves to My fabrics (`ui.fabrics`) and uses it
+  (`settings.fabric` + a copy in `settings.custom_fabric`); editing a user fabric keeps its id ("Save
+  changes"). My fabrics: use, export (`.kasfabric` = `{ "format": "kasnak-fabric", "version": 1,
+  "fabric": {…} }` JSON via `host.saveFile`), remove; **Import fabric…** (`host.openFile`, ≤ 64 KB,
+  validated and clamped, ids forced into `user-…`).
+- **Jumps and trims ▸ Advanced:** travel stitch length 1–5 mm (`settings.travel_length`, SQ-07;
+  missing = 2.5 mm).
+- **Start and end point** (SQ-11; `DesignPointsSection`): per anchor Automatic · Hoop centre · Point.
+  "Point" starts the canvas pick at once (`lib/pointPick.ts`: store field `pointPick: { target, hint }`;
+  the canvas shows a crosshair and calls `finishPointPick(c, p)` on click, `cancelPointPick` on Esc /
+  tool switch) — one click here plus one on the canvas = one undo step; "Type X / Y" sets (0, 0)
+  instead. A point shows X / Y fields and "Pick on canvas".
+- **Units** (bottom of the panel; ui-shell also shows `UnitsPicker` in Settings ▸ Interface).
+- The thread list honours ui-arrange's `arrangeUi.hideUnusedThreads` and offers Hide / Show unused
+  threads and Remove unused threads when the design has objects and unused threads.
+
+### Units preference (CV-07)
+Store field `lengthUnit: 'mm' | 'in' | 'in-frac'` (host setting `ui.units`, loaded when the
+properties panel mounts; `setLengthUnit(c, unit)`). The engine always works in millimetres (D-11).
+- **`lib/units.ts`** (pure; shared with rulers, grid, status bar and readouts): `formatLength(mm,
+  unit, { locale, decimals, withUnit, denominator, fractionTolerance, fixed })`, `parseLength(text,
+  unit)` (numbers, `1 3/16`, `1-3/16`, `,` or `.`; an explicit unit wins: `5mm`, `0.5 cm`, `1/2 in`,
+  `2"`, `2 inç`), `toUnit` / `fromUnit`, `unitSymbol`, `inchDecimals` (mm decimals + 2, 2–4),
+  `lengthStep` / `stepLength` (arrow steps in the display unit, snapped to the inch grid),
+  `roundLength` (inch modes keep two more mm decimals, so 1/8 in stays 3.175 mm), `niceLengthStep`
+  (ruler / grid spacing: mm 1-2-5; inches 1/64 … 1/2, then 1, 2, 5 …). React: `useLengthUnit()`
+  (`components/common/useLengthUnit.ts`; 'mm' outside `<KasnakApp/>`).
+- **Every length field converts automatically:** `NumberInput` treats a field whose unit is
+  millimetres (`unit="mm"` / `t('units.mm')`, or the `length` prop) as a length — props and callbacks
+  stay in mm, the text shows the user's unit, typing parses with `parseLength`, arrow keys step on
+  the unit's grid. Inch fractions use denominators up to 1/64 when the value is a clean fraction
+  (within half the field's mm precision), else decimal inches; fine fields (mm step < 0.1: density,
+  compensation) always show decimal inches.
+
+### Lock stitches and defaults v2 (D-48)
+- Lock style choices include **Run back** (`run_back`, the v2 tie-in: stitches back along the path).
+  **Tie-off differs** (shown while tie-off is on): the "Own tie-off settings" switch writes the
+  recommended small tie-off (back and forth, 0.5 mm, 2) into `tie_off_style / _length / _count`, the
+  three fields then edit them (effective value shown), and switching off removes them (missing = same
+  as the tie-in). Multi-selection aware; only touched fields are written.
+- **Update to current defaults:** when `settings.defaults_version < DEFAULTS_VERSION`, the Design
+  panel shows a quiet notice ("Made with older stitch defaults") explaining that updating changes
+  how the design sews; **Update** sets `defaults_version = DEFAULTS_VERSION` (one `set_settings`
+  step, `DefaultsNotice.tsx`); palette action `edit.updateDefaults`.
+
+### Store additions (ui-panels)
+`lengthUnit`, `hoopPrefs`, `userFabrics`, `pointPick`; `currentHoop` / `currentFabric` return the
+design's `custom_hoop` / `custom_fabric` when it is the selected id.
+
+### Known gaps (ui-panels)
+- The real generators for the new parameters and kinds are being written by the stitch team; the
+  mock engine draws new kinds and effects with its generic fallback (the panel and the saved data are
+  complete). Preview latency was measured on the mock engine only.
+- Stipple variants (run / back / stem, FS-12) and a run "direction" (IN-11) need contract fields that
+  do not exist yet; per-corner overrides (EF-14) belong to Reshape.
+- `fabric.adjust` ("pull compensation +x mm") and engine-provided names (machine hoop names) stay in mm.
+
+## 14. Arrange, groups, shaping and selection — wave K1 (ui-arrange)
+
+Code: `src/arrange/` (`groups.ts`, `shaping.ts`, `selection.ts`, `order.ts`, `threads.ts`, `hoop.ts`,
+`clipboardImage.ts`, `actions.ts`, `ArrangeHost.tsx`, `ArrangePanels.tsx`, `state.ts`), the sewing-order
+film (`components/shell/SequencePanel.tsx`) and thin wiring in `app/actions.ts` (`createArrangeActions`,
+action group `'shape'`), `store/controller.ts` (`select(ids, { exact })`, `toggleSelect`, `enterGroupAt`,
+`disarmPaste`, groups in copy / paste / duplicate, paste after the selection), `store/store.ts`
+(`arrangeDoc` per tab in `DOC_KEYS`, `arrangeUi` shared, `ClipboardData.groups`), the canvas context menu,
+`i18n` (`arr.*`, `menu.shape`, palette keywords) and a `ui-arrange (K1)` block in `styles/index.css`.
+Every command is a registry action (menus, command palette, shortcuts, context menu) and one labelled
+undo step (`arr.cmd.*`).
+
+### Groups (AR-08, D-43)
+
+- **Ctrl+G** groups the selection (one `set_groups`), **Ctrl+Shift+G** ungroups one level (members go to
+  the parent group, child groups move up). Groups never change the sewing order; an object is in at most
+  one group; groups nest through `parent`.
+- **Selection rule** (`arrangeSelect`, called by `Controller.select`): a click, marquee, lasso or
+  Shift+click on a grouped object selects / toggles the whole top-level group. **Double-click** enters the
+  group (`enterGroupAt`, called by the select tool): its children are then clicked one by one (a child group
+  still as a whole); a second double-click goes on to Reshape. Selecting anything outside, Esc or the
+  canvas chip "Editing inside …" leaves it. `select(ids, { exact: true })` skips the widening (sewing-order
+  film, select same, Tab walk, Alt-click cycling).
+- **Film** (sequence panel): consecutive members of a group are framed with a header line — collapse
+  chevron (saved in the design, `group.collapsed`), the name (click selects the group, double-click
+  renames), eye and lock (applied to all members as one batch). A collapsed run is one compact card
+  ("3 objects") that can be dragged like a card. Nested groups nest frames; the film grows one header line
+  per nesting level (max 3). Card click = that object only (inside its group); **Shift+click** = range,
+  **Ctrl/⌘+click** = toggle.
+- **Clipboard / tabs (D-39):** copy stores the groups of the copied objects (`clipboardGroups`), paste and
+  Ctrl+D rebuild them with new group and object ids (`copyGroupsCommand`), also in another tab and in
+  "Copy whole design to new tab". The system-clipboard text form (`kasnak-objects/v1`) carries them too,
+  so groups survive a paste into another Kasnak window: `groups` is written only when there are any
+  (older builds ignore it; their text, without it, still pastes), and on reading malformed groups are
+  dropped, members limited to the copied objects and parents to groups that came along — the objects
+  always paste (`lib/clipboard.test.ts`).
+- **Performance:** one group index per design object (`WeakMap`, built in < 2 ms for 500 objects /
+  50 groups); widening a click costs < 0.1 ms, 500 ids < 0.5 ms (`arrange.test.ts`, perf tests).
+
+### Shaping (AR-09 … AR-16, IN-14 … IN-16, FS-16) — menu "Shape" (`'shape'` group)
+
+Geometry comes from the optional, pure `engine.geometry` (D-46). Without it the geometry commands are not
+offered (hidden from menus and palette); combine, close path, remove holes and an exact hole fill are pure
+path data and always available. Results are mapped back into the top object's own frame (its transform,
+stitch angle and angle lines stay valid). A command whose design changed while the engine computed is
+refused with a toast rather than overwriting newer edits; when the engine takes longer than 250 ms the busy
+card shows ("Shaping…").
+
+| Command | Shortcut | Result |
+|---|---|---|
+| Weld (join shapes) | Ctrl+Alt+U | one outline, kept on the **top** object (last in sewing order: id, place, group, stitch settings); the others are removed |
+| Cut the top shape out of the others | Ctrl+Alt+− | the lower shapes lose the top shape's area (a shape cut away completely is removed); the top stays |
+| Cut the others out of the top shape | — | the top shape loses the area of the lower ones |
+| Keep only the overlap | Ctrl+Alt+I | intersection on the top object |
+| Divide overlaps… | Ctrl+Alt+D | panel: overlap (mm, default 0.3) so pieces tuck under the shape in front; front on top; live preview |
+| Combine into one object | Ctrl+Alt+J | all closed outlines and holes in the top object (even-odd), pure path data |
+| Break apart | Ctrl+Alt+K | every island (with its own holes) / line becomes an object right after the original, same settings, same group (text: wave K4) |
+| Outline / offset… | Ctrl+Alt+O | panel around the joined outline of the selection: distance (−10…20 mm), running / triple / satin line (width) / filled ring (width); live preview; sewn after the selection in a contrasting thread |
+| Close path (straight / smooth) | — | open lines closed (smooth = automatic handles at the joint); a satin line keeps its border look; the toast offers "Make it a fill" |
+| Simplify… | — | panel: tolerance with live "Points: 120 → 34" |
+| Remove holes | — | outer outlines only |
+| Fill holes as new objects… | — | panel: exact or with overlap (mm); new objects in the active thread right after the shape, in its group |
+| Add knockdown under the selection | — | outline of the selection (or the whole design) + 2 mm as an `open_fill` with `knockdownParams()`, sewn first, in the thread closest to the fabric colour; suggested (toast) when the fabric becomes towel / fleece |
+
+Panels (`ArrangePanels.tsx`) are small non-modal cards at the top left of the canvas: every change
+previews on the canvas (`controller.preview`, only the newest request runs), **Apply** commits one undo
+step, **Cancel / Esc** drops the preview. The last values are remembered for the session.
+
+### Selection, order and clipboard
+
+| Command | Shortcut | Notes |
+|---|---|---|
+| Select same thread / stitch type / similar size (SE-03) | context menu ▸ Select same, palette | visible, unlocked objects; size = width and height within 15 % |
+| Select next / previous in sewing order (SE-05) | **Tab / Shift+Tab on the canvas** | skips hidden objects; "Add next / previous … to the selection" in the palette. Tab is handled only while the canvas has focus, so keyboard focus navigation elsewhere is untouched |
+| Show all / Unlock all / Hide unselected (SE-10) | palette, context menu | one batch each |
+| Copy / paste stitch settings (SE-13) | Ctrl+Alt+C / Ctrl+Alt+V | stitch type + parameters, underlay, lock stitches, overlap removal, connector; objects whose shape can't take the stitch type are skipped (toast) |
+| Paste (SE-07) | Ctrl+V | lands right after the selected object in the sewing order |
+| Duplicate (SE-08) | Ctrl+D | +3 mm the first time; when the copy is still selected, the next Ctrl+D repeats the offset it was moved by ("transform again"); groups copied |
+| Step and repeat… (SE-08) | Ctrl+Alt+R | panel: copies, X / Y offset (prefilled with the remembered offset), live preview |
+| Sew one step later / earlier (SQ-02) | Ctrl+] / Ctrl+[ | each selected object passes one neighbour |
+| Sew last / first | Ctrl+Shift+] / Ctrl+Shift+[ | |
+| Colour block one step later / earlier, last / first | Ctrl+Alt+] / [ (+Shift) | moves the colour blocks holding the selection |
+| Sew in click order… (SQ-03) | sequence header "Click order", palette | click objects in sewing order (a group counts as a whole); numbered badges on the canvas and the cards; Enter applies one reorder (the clicked objects start where the earliest of them was), Backspace takes the last click back, Esc cancels |
+| Make same width / height / size (AR-02) | Arrange menu, context menu ▸ Arrange | scaled about each unit's centre to the box of the **last selected** unit (a group counts as one) |
+| Rotate the design to fit the hoop (HO-04) | toast "Rotate to fit", Arrange menu | offered when the design fits the hoop only turned 90°; turns everything 90° and centres it |
+| Remove unused threads (CO-09) | palette, threads panel | objects remapped in the same step; "Hide unused threads" filters the palette list (`arrangeUi.hideUnusedThreads`, honoured by PaletteEditor) |
+| View one colour (CV-11) | click a colour-block head in the film | others dimmed (Alt+click: hidden); again / "Show all" ends it. A view mode only: the canvas draws `previewPattern` = the solo'd pattern (`soloPattern`: dimmed thread colours, or zero-length jumps; the command count is kept, so simulator indices stay valid); also "Show only this thread" for the selection |
+| Paste image (IO-10) | Ctrl+V with an image on the clipboard | the same choice as dropping an image file: tracing image or image to embroidery; Kasnak objects on the clipboard always win. "Paste image…" in the palette uses the async clipboard API where the browser allows it |
+
+### Store (ui-arrange)
+
+`arrangeDoc` (per tab): `enteredGroup`, `clickOrder` (ids clicked so far, null = off), `colorSolo`
+(`{ thread, hide }`), `lastDuplicate` (`{ sourceIds, ids, offset }`). `arrangeUi` (all tabs):
+`stitchClipboard`, `hideUnusedThreads`, `panel` (open shaping panel). `installArrange(controller)`
+(mounted by the film's `ArrangeHost`, callable from tests) installs the colour-solo sync, the rotate and
+knockdown suggestions, the image-paste listener (window capture phase) and the canvas keys.
+
+### Testing
+
+`src/arrange/arrange.test.ts` (every command against the mock engine, one undo step and its label each,
+plus performance budgets), `src/arrange/ArrangeUi.test.tsx` (film group rows, solo, click order,
+shortcuts, panels, palette), `src/testing/mockGeometry.test.ts`. The mock engine (`testing/mockEngine.ts`)
+offers `geometry` (even-odd polygon booleans by edge classification, mitred offsets and strokes, RDP
+simplify, islands, divide, knife — `testing/mockGeometry.ts`), `previewColors` (fake palette, thread-chart
+names) and `densityGrid` (ui-shell's `densityGridFromBuffer`); `createMockEngine({ geometry: false,
+previewColors: false, densityGrid: false })` gives an adapter without them.
+
+Measured (jsdom, dev machine): group index for 500 objects / 50 nested groups 0.7–1.2 ms, widening one
+click < 0.1 ms, widening 500 ids 0.1–0.3 ms, units of 500 ≈ 1 ms; colour solo of a 50k-stitch pattern:
+dim 0.15 ms, hide 9–12 ms. Geometry runs in the engine (IPC / worker), never on the UI thread.
+
+### Known gaps (ui-arrange)
+
+- Break apart / weld of **text** waits for "convert text to objects" (LT-18, wave K4); text is not offered.
+- Booleans on satin columns use the engine's column outline; the result is a closed path (rungs are lost).
+- Divide maps the engine's pieces 1:1 to the selected objects (the contract returns one path per input).
+- No dedicated MCP tools for these commands yet (D-42 asks for one per action; the AI / MCP teams own the
+  tool set).

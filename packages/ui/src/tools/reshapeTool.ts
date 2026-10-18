@@ -28,6 +28,7 @@ import type { ReshapePreview } from './reshapeModel';
 import { tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import type { CanvasPointer, Tool, ToolContext, ToolMenuItem } from './types';
+import { showSnapHint, snapPoint } from './snap';
 
 const HIT_PX = 8;
 const SEG_PX = 6;
@@ -43,6 +44,8 @@ interface Geo {
   path: Path | null;
   rungs: [Point, Point][];
   stitches: StitchCmd[];
+  /** Angle lines (IN-09), shape coordinates. */
+  lines?: [Point, Point][];
 }
 
 type Drag =
@@ -56,9 +59,11 @@ type Drag =
 const nodeKey = (sp: number, i: number) => `n${sp}.${i}`;
 const rungKey = (r: number, e: 0 | 1) => `r${r}.${e}`;
 const stitchKey = (i: number) => `s${i}`;
-function parseKey(k: string): { t: 'n'; sp: number; i: number } | { t: 'r'; r: number; e: 0 | 1 } | { t: 's'; i: number } {
+const lineKey = (l: number, e: 0 | 1) => `g${l}.${e}`;
+function parseKey(k: string): { t: 'n'; sp: number; i: number } | { t: 'r'; r: number; e: 0 | 1 } | { t: 's'; i: number } | { t: 'g'; l: number; e: 0 | 1 } {
   if (k[0] === 's') return { t: 's', i: Number(k.slice(1)) };
   const [a, b] = k.slice(1).split('.').map(Number);
+  if (k[0] === 'g') return { t: 'g', l: a, e: b as 0 | 1 };
   return k[0] === 'n' ? { t: 'n', sp: a, i: b } : { t: 'r', r: a, e: b as 0 | 1 };
 }
 const isPositional = (c: StitchCmd) => c.kind === 'stitch' || c.kind === 'jump';
@@ -152,6 +157,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       geo = { path: sh.baseline.type === 'path' ? deepClone(sh.baseline.path) : null, rungs: [], stitches: [] };
     } else if (sh.type === 'stitches') geo = { path: null, rungs: [], stitches: deepClone(sh.stitches) };
     else if (sh.type === 'points') geo = { path: null, rungs: [], stitches: sh.points.map((p) => ({ x: p.x, y: p.y, kind: 'stitch' as const })) };
+    geo.lines = deepClone(o.angle_lines ?? []);
     if (!same) sel.clear();
     else sel = new Set([...sel].filter(valid));
     invalidate();
@@ -162,12 +168,15 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const r = parseKey(k);
     if (r.t === 'n') return !!geo.path?.subpaths[r.sp]?.nodes[r.i];
     if (r.t === 'r') return !!geo.rungs[r.r];
+    if (r.t === 'g') return !!geo.lines?.[r.l];
     return !!geo.stitches[r.i] && isPositional(geo.stitches[r.i]);
   };
 
   const objectWith = (g: Geo): KObject | null => {
-    const o = ctx.state().design?.objects.find((x) => x.id === objId);
-    if (!o) return null;
+    const found = ctx.state().design?.objects.find((x) => x.id === objId);
+    if (!found) return null;
+    // Angle lines (IN-09) travel with the object; none stays "none" (unchanged objects stay equal).
+    const o: KObject = g.lines && (g.lines.length || found.angle_lines) ? { ...found, angle_lines: deepClone(g.lines) } : found;
     const sh = o.shape;
     switch (sh.type) {
       case 'path':
@@ -230,6 +239,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const r = parseKey(k);
     if (r.t === 'n') return g.path?.subpaths[r.sp]?.nodes[r.i]?.p ?? null;
     if (r.t === 'r') return g.rungs[r.r]?.[r.e] ?? null;
+    if (r.t === 'g') return g.lines?.[r.l]?.[r.e] ?? null;
     const c = g.stitches[r.i];
     return c ? { x: c.x, y: c.y } : null;
   };
@@ -239,12 +249,13 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     geo.path?.subpaths.forEach((sp, s) => sp.nodes.forEach((_, i) => out.push(nodeKey(s, i))));
     geo.rungs.forEach((_, r) => out.push(rungKey(r, 0), rungKey(r, 1)));
     geo.stitches.forEach((c, i) => isPositional(c) && out.push(stitchKey(i)));
+    geo.lines?.forEach((_, l) => out.push(lineKey(l, 0), lineKey(l, 1)));
     return out;
   };
 
   /** Move the given items by a local delta, from the snapshot `orig` (rungs on moved rail nodes follow). */
   const moveItems = (orig: Geo, keys: Iterable<string>, d: Point): Geo => {
-    const g: Geo = { path: orig.path ? deepClone(orig.path) : null, rungs: deepClone(orig.rungs), stitches: orig.stitches.map((c) => ({ ...c })) };
+    const g: Geo = { path: orig.path ? deepClone(orig.path) : null, rungs: deepClone(orig.rungs), stitches: orig.stitches.map((c) => ({ ...c })), lines: deepClone(orig.lines ?? []) };
     const tr = (p: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
     const movedRungEnds = new Set<string>();
     const ks = [...keys];
@@ -254,6 +265,9 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         if (!g.rungs[r.r]) continue;
         g.rungs[r.r][r.e] = tr(orig.rungs[r.r][r.e]);
         movedRungEnds.add(k);
+      } else if (r.t === 'g') {
+        const ol = orig.lines?.[r.l];
+        if (ol && g.lines?.[r.l]) g.lines[r.l][r.e] = tr(ol[r.e]);
       } else if (r.t === 's') {
         const c = g.stitches[r.i];
         if (c) {
@@ -319,6 +333,10 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     geo.rungs.forEach((rg, r) => {
       consider(rungKey(r, 0), rg[0]);
       consider(rungKey(r, 1), rg[1]);
+    });
+    geo.lines?.forEach((ln, l) => {
+      consider(lineKey(l, 0), ln[0]);
+      consider(lineKey(l, 1), ln[1]);
     });
     if (geo.stitches.length) {
       // many points: compare in world mm first
@@ -416,9 +434,13 @@ export function createReshapeTool(ctx: ToolContext): Tool {
 
   // ----- snapping -------------------------------------------------------------------------------
 
-  /** Snap the grabbed point (world): other points of this object (magnet) > image edges > free. */
+  /**
+   * Snap the grabbed point (world): other points of this object (magnet) > other objects' points,
+   * centres / edges and guides (CV-06) > tracing-image edges > grid > free. Alt = free.
+   */
   const snapGrab = (world: Point, screen: Point, alt: boolean, grab: string): Point => {
     snapMark = null;
+    showSnapHint(ctx, null);
     if (alt) return world;
     let best: Point | null = null;
     let bd = MAGNET_PX;
@@ -438,6 +460,12 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       snapMark = { p: best, kind: 'node' };
       return best;
     }
+    const sn = snapPoint(ctx, world, { exclude: objId ? new Set([objId]) : undefined });
+    const gridOnly = !!sn.hint && !sn.hint.point && (sn.hint.x?.kind ?? 'grid') === 'grid' && (sn.hint.y?.kind ?? 'grid') === 'grid';
+    if (sn.hint && !gridOnly) {
+      showSnapHint(ctx, sn.hint);
+      return sn.p;
+    }
     if (parseKey(grab).t === 'n') {
       const e = snapWorldToEdge(ctx, world, 10, () => publish());
       if (e) {
@@ -445,7 +473,8 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return e;
       }
     }
-    return world;
+    showSnapHint(ctx, sn.hint);
+    return sn.p;
   };
 
   // ----- overlay ----------------------------------------------------------------------------------
@@ -472,6 +501,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       }),
     );
     const rungs = geo.rungs.map((rg, r) => ({ a: W(rg[0]), b: W(rg[1]), selA: sel.has(rungKey(r, 0)), selB: sel.has(rungKey(r, 1)) }));
+    const angleLines = (geo.lines ?? []).map((ln, l) => ({ a: W(ln[0]), b: W(ln[1]), selA: sel.has(lineKey(l, 0)), selB: sel.has(lineKey(l, 1)) }));
     const stitches: Point[] = [];
     const stitchSel: number[] = [];
     geo.stitches.forEach((c, i) => {
@@ -496,6 +526,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       nodes,
       handles,
       rungs,
+      angleLines,
       stitches,
       stitchSel,
       hoverSeg,
@@ -546,7 +577,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
   const deleteSelected = (): boolean => {
     if (!sel.size) return false;
     flushNudge();
-    const g: Geo = { path: geo.path ? deepClone(geo.path) : null, rungs: deepClone(geo.rungs), stitches: geo.stitches.map((c) => ({ ...c })) };
+    const g: Geo = { path: geo.path ? deepClone(geo.path) : null, rungs: deepClone(geo.rungs), stitches: geo.stitches.map((c) => ({ ...c })), lines: deepClone(geo.lines ?? []) };
     const parsed = [...sel].map(parseKey);
     // stitches
     const sIdx = new Set(parsed.filter((r) => r.t === 's').map((r) => (r as { i: number }).i));
@@ -561,6 +592,8 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     }
     // rungs
     const rIdx = new Set(parsed.filter((r) => r.t === 'r').map((r) => (r as { r: number }).r));
+    const gIdx = new Set(parsed.filter((r) => r.t === 'g').map((r) => (r as { l: number }).l));
+    if (gIdx.size) g.lines = (g.lines ?? []).filter((_, l) => !gIdx.has(l));
     // nodes, per subpath (from the end so indices stay valid)
     const removedPts: Point[] = [];
     let refused = false;
@@ -669,7 +702,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     if (changed) publish();
   };
 
-  const snapshot = (): Geo => ({ path: geo.path ? deepClone(geo.path) : null, rungs: deepClone(geo.rungs), stitches: geo.stitches.map((c) => ({ ...c })) });
+  const snapshot = (): Geo => ({ path: geo.path ? deepClone(geo.path) : null, rungs: deepClone(geo.rungs), stitches: geo.stitches.map((c) => ({ ...c })), lines: deepClone(geo.lines ?? []) });
 
   function down(e: CanvasPointer) {
     if (e.button !== 0) return;
@@ -872,6 +905,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     switch (d.k) {
       case 'items':
         snapMark = null;
+        showSnapHint(ctx, null);
         if (d.moved || d.commitAlways) commit('cmd.reshape');
         publish();
         return;
@@ -951,6 +985,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     }
     ctx.controller.cancelPreview();
     ctx.store.setState({ dragAngle: null });
+    showSnapHint(ctx, null);
     publish();
     return true;
   };

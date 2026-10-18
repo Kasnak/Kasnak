@@ -14,6 +14,7 @@ import type { Tool } from '../tools';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
 import { TraceOptions } from '../tools/TraceOptions';
 import { ReshapeOptions } from '../tools/ReshapeOptions';
+import { KnifeOverlapField, ManualTripleChip, RectRadiusField, SnapChip, SNAP_TOOLS } from '../tools/K1Options';
 import { OutlineControls } from '../components/dialogs/OutlineControls';
 import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
@@ -41,7 +42,9 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
     const o = s.design.objects.find((x) => x.id === s.selection[0]);
     return o && o.shape.type === 'path' && isClosedPath(o.shape.path) && o.stitch.type !== 'applique' && !o.locked ? o.id : null;
   });
-  const hint = simulator ? null : toolImpl.hint();
+  // A design start / end pick (SQ-11, lib/pointPick.ts) shows its own hint.
+  const pointPick = useApp((s) => s.pointPick);
+  const hint = simulator ? null : pointPick ? pointPick.hint : toolImpl.hint();
   useEffect(() => {
     if (store.getState().toolHint !== hint) store.setState({ toolHint: hint });
   }, [hint, store]);
@@ -81,7 +84,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
   const pointTool = tool === 'closedShape' || tool === 'openShape';
   const hasOptions =
-    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker;
+    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool);
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -150,6 +153,10 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
         />
       )}
       {pointTool && <TraceOptions />}
+      {tool === 'rect' && <RectRadiusField />}
+      {tool === 'manual' && <ManualTripleChip />}
+      {tool === 'knife' && <KnifeOverlapField />}
+      {SNAP_TOOLS.has(tool) && <SnapChip />}
       {tool === 'nodes' && <ReshapeOptions />}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (

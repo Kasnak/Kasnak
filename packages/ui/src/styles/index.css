@@ -4438,3 +4438,1614 @@ p.k-field-hint {
   stroke: var(--text-2);
   stroke-width: 1;
 }
+
+/* ===== ui-arrange (K1): group rows, colour solo, click order, shaping panels ===================== */
+
+.k-arr-anchor {
+  display: none;
+}
+.k-arr-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.k-arr-live {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.k-arr-solo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* colour block head = solo button (CV-11) */
+.k-color-block-head.k-arr-solo-btn {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  margin: -2px -2px 0;
+  padding: 2px 4px 4px;
+}
+.k-color-block-head.k-arr-solo-btn:hover {
+  background: var(--hover);
+}
+.k-color-block-head.k-arr-solo-btn.on {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.k-color-block-head.k-arr-solo-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.k-color-block.k-arr-dimmed {
+  opacity: 0.55;
+}
+
+/* group rows in the film (AR-08): a header line (chevron · name · eye · lock) above the members */
+.k-sequence.k-arr-has-groups:not(.collapsed) {
+  height: calc(128px + var(--arr-group-depth, 1) * 19px);
+}
+.k-seq-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 1px 3px 3px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.k-seq-group.selected {
+  border-color: var(--accent);
+  border-style: solid;
+}
+.k-seq-group.entered {
+  border-color: var(--accent);
+}
+.k-seq-group-head {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 17px;
+  min-width: 0;
+}
+.k-seq-group-head .k-mini-btn {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.k-seq-group-name {
+  flex: 1;
+  min-width: 0;
+  max-width: 180px;
+  border: 0;
+  background: none;
+  padding: 0 3px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.k-seq-group-name:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.k-seq-group-items {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+}
+.k-seq-group > .k-seq-slot {
+  flex: 1;
+  min-height: 0;
+}
+.k-seq-group-card {
+  width: 96px;
+}
+.k-seq-group-rename {
+  position: absolute;
+  left: 18px;
+  top: 0;
+  width: 140px;
+  z-index: 3;
+}
+.k-seq-clicked {
+  position: absolute;
+  left: 26px;
+  top: 5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* layer over the canvas: badges, bars, panels (pointer-events only on controls) */
+.k-arr-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.k-arr-badges {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.k-arr-badge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--panel), var(--shadow);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.k-arr-bar {
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 56px);
+  padding: 5px 6px 5px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-sm);
+  pointer-events: auto;
+}
+.k-arr-bar-text {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.k-arr-group-chip {
+  top: auto;
+  bottom: 12px;
+}
+.k-arr-panel {
+  position: absolute;
+  top: 34px;
+  left: 36px;
+  width: 300px;
+  max-width: calc(100% - 28px);
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.k-arr-panel-title {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.k-arr-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.k-arr-panel-note {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.k-arr-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .k-arr-panel {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+  }
+  .k-arr-header-actions .k-btn svg + * {
+    display: none;
+  }
+}
+
+/* ===== ui-panels (K1/K2): tile choosers, mixed values, K2 stitch controls, design panel ===== */
+.k-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+.k-tiles.icon-only {
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+}
+.k-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 5px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  text-align: center;
+}
+.k-tiles.icon-only .k-tile {
+  min-height: 36px;
+}
+.k-tile:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--hover);
+}
+.k-tile.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.k-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.k-tile:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.k-tile-icon {
+  display: inline-flex;
+  color: currentColor;
+}
+.k-tile-label {
+  overflow-wrap: anywhere;
+}
+.k-ico {
+  display: block;
+}
+.k-mixed-badge {
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.k-number.mixed input::placeholder {
+  color: var(--text-3);
+  font-style: italic;
+}
+.k-subfields {
+  margin: 2px 0 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.k-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.k-link-toggle.active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+/* gradient density editor */
+.k-density-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.k-density-chart {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  touch-action: none;
+  user-select: none;
+}
+.k-density-area {
+  fill: var(--accent-soft);
+}
+.k-density-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.k-density-base {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+.k-density-axis {
+  fill: var(--text-3);
+  font-size: 8px;
+}
+.k-density-stop {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 2;
+  cursor: grab;
+}
+.k-density-stop.selected {
+  fill: var(--accent);
+}
+.k-density-stop:focus-visible {
+  outline: none;
+  stroke: var(--text);
+  stroke-width: 3;
+}
+.k-density-actions {
+  display: flex;
+  gap: 6px;
+}
+/* angle lines */
+.k-angle-lines .k-panel-actions {
+  margin-top: 2px;
+}
+.k-angle-lines-count {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+/* design panel: hoops, fabrics, stabiliser, start / end */
+.k-inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.k-inline-controls .k-select {
+  min-width: 0;
+  flex: 1;
+}
+.k-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.k-field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.k-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.k-mini-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+}
+.k-mini-list li.current {
+  background: var(--accent-soft);
+}
+.k-mini-main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-stabiliser {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--info);
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+}
+.k-stabiliser h4 {
+  margin: 0 0 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.k-stabiliser p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0;
+  font-size: var(--fs-sm);
+}
+.k-stabiliser svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.k-anchor-row {
+  margin-bottom: 6px;
+}
+.k-anchor-point {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.k-anchor-point > .k-btn {
+  align-self: flex-start;
+}
+.k-pick-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+}
+.k-pick-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.k-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.k-defaults-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+}
+.k-defaults-notice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.k-defaults-notice-text span {
+  color: var(--text-2);
+}
+.k-defaults-notice .k-btn {
+  flex-shrink: 0;
+}
+
+/* ----- ui-canvas (K1): guides, snapping, marks, minimap, chooser, true size ----- */
+.k-k1 {
+  --k1-guide: #0ea5e9;
+  --k1-snap: #e11d8f;
+  --k1-halo: rgba(255, 255, 255, 0.85);
+}
+:root[data-theme='dark'] .k-k1,
+:root[data-theme='dark'] .k-marks {
+  --k1-halo: rgba(10, 12, 16, 0.8);
+}
+.k-marks {
+  --k1-snap: #e11d8f;
+  --k1-halo: rgba(255, 255, 255, 0.85);
+}
+.k-guide {
+  stroke: var(--k1-guide);
+  stroke-width: 1;
+  opacity: 0.8;
+}
+.k-guide.dragging {
+  stroke-dasharray: 6 3;
+  opacity: 1;
+}
+.k-guide.remove {
+  stroke: var(--danger);
+  opacity: 0.6;
+}
+.k-guide-label rect,
+.k-marks-label rect {
+  fill: var(--panel);
+  stroke: var(--border-strong);
+}
+.k-guide-label text,
+.k-marks-label text {
+  fill: var(--text);
+  font-size: 12px;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.k-marks-swatch {
+  stroke: var(--border-strong);
+}
+.k-snap-line {
+  stroke: var(--k1-snap);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.k-snap-line.grid {
+  opacity: 0.5;
+}
+.k-snap-mark {
+  fill: none;
+  stroke: var(--k1-snap);
+  stroke-width: 2;
+}
+.k-design-anchor circle {
+  fill: var(--ok);
+  stroke: var(--k1-halo);
+  stroke-width: 2;
+}
+.k-design-anchor.end circle {
+  fill: var(--danger);
+}
+.k-design-anchor text {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+.k-radius-handle {
+  fill: var(--panel);
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-continue-end {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}
+.k-angle-line-mark,
+.k-reshape-angle {
+  stroke: #7c3aed;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 3;
+}
+.k-reshape-angle.selected {
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+.k-reshape-angle-end {
+  fill: var(--panel);
+  stroke: #7c3aed;
+  stroke-width: 1.5;
+}
+.k-reshape-angle-end.selected {
+  fill: #7c3aed;
+}
+.k-mark-path {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 1.6;
+}
+.k-mark-path.faint {
+  opacity: 0.4;
+  stroke-dasharray: 4 3;
+}
+.k-mark-rung {
+  stroke: #c2410c;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.k-mark-knife {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 2;
+  stroke-dasharray: 8 4;
+}
+.k-mark-axis {
+  stroke: var(--k1-snap);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+  opacity: 0.6;
+}
+.k-mark-axis.strong {
+  stroke-width: 2;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.k-mark-dot {
+  fill: var(--panel);
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-mark-lasso,
+.k-mark-crossing {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+}
+.k-mark-lasso {
+  fill: var(--accent-soft);
+}
+.k-mark-crossing {
+  stroke: var(--danger);
+}
+.k-mark-angle {
+  stroke: #7c3aed;
+  stroke-width: 2;
+}
+.k-mark-angle.selected,
+.k-mark-angle.new {
+  stroke-width: 3;
+}
+.k-guide-editor,
+.k-stack-chooser,
+.k-truesize {
+  position: absolute;
+  z-index: 8;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.k-guide-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+}
+.k-guide-editor .k-input {
+  width: 80px;
+}
+.k-stack-chooser {
+  display: grid;
+  min-width: 180px;
+  max-width: 240px;
+  padding: 4px;
+}
+.k-stack-title {
+  padding: 2px 6px 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.k-stack-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.k-stack-item:hover,
+.k-stack-item.on {
+  background: var(--hover);
+}
+.k-truesize {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  max-width: calc(100% - 32px);
+}
+.k-truesize-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.k-truesize-card {
+  position: relative;
+  margin: 4px auto;
+  border-radius: 3.2mm;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.k-truesize-chip {
+  position: absolute;
+  left: 10%;
+  top: 30%;
+  width: 14%;
+  height: 22%;
+  border-radius: 3px;
+  background: #e5c66e;
+}
+.k-truesize-size {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  color: #fff;
+  font-size: 11px;
+}
+.k-truesize-grip {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px solid var(--selection);
+  cursor: nwse-resize;
+}
+.k-truesize-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.k-minimap {
+  position: absolute;
+  right: 10px;
+  top: 32px;
+  z-index: 6;
+  width: 168px;
+  height: 120px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  overflow: hidden;
+  animation: k-pop 0.12s ease-out;
+}
+.k-canvas:not(.with-rulers) .k-minimap {
+  top: 10px;
+}
+/* below the flat / realistic switch when it is shown */
+.k-view-switch ~ .k-minimap {
+  top: 72px;
+}
+.k-minimap canvas {
+  display: block;
+}
+.k-minimap-frame {
+  position: absolute;
+  border: 1.5px solid var(--selection);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.k-snap-btn {
+  gap: 4px;
+  opacity: 0.6;
+}
+.k-snap-btn.on {
+  opacity: 1;
+  color: var(--accent-text);
+}
+.k-snap-popover {
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+}
+.k-snap-row {
+  gap: 8px;
+}
+.k-ruler-guide {
+  fill: var(--k1-guide, #0ea5e9);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-minimap {
+    animation: none;
+  }
+}
+
+/* ===== ui-shell (K1/K2): quick strip, Show popover, density map, outlines, history, help,
+   shortcut editor, one-click fixes, oval hoop, garment underlay, UI scale and touch mode ===== */
+
+/* ----- UI scale (CU-09): the chrome zooms, the canvas keeps its pixels (pointer maths stay exact).
+   --k-ui-scale is set on <html> by KasnakApp (absent = 1). ----- */
+.kasnak-app[data-ui-scale] {
+  grid-template-columns: calc(52px * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(316px * var(--k-ui-scale, 1));
+  grid-template-rows: calc(50px * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(30px * var(--k-ui-scale, 1));
+}
+@media (max-width: 1180px) {
+  .kasnak-app[data-ui-scale] {
+    grid-template-columns: calc(52px * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(288px * var(--k-ui-scale, 1));
+  }
+}
+@media (max-width: 760px) {
+  .kasnak-app[data-ui-scale] {
+    grid-template-columns: calc(48px * var(--k-ui-scale, 1)) minmax(0, 1fr);
+    grid-template-rows: calc(50px * var(--k-ui-scale, 1)) minmax(0, 1fr) auto calc(30px * var(--k-ui-scale, 1));
+  }
+}
+.kasnak-app[data-ui-scale] > .k-topbar,
+.kasnak-app[data-ui-scale] > .k-toolbar,
+.kasnak-app[data-ui-scale] > .k-right,
+.kasnak-app[data-ui-scale] > .k-statusbar,
+.kasnak-app[data-ui-scale] .k-main > .k-tabbar,
+.kasnak-app[data-ui-scale] .k-main > .k-sequence,
+.kasnak-app[data-ui-scale] .k-main > .k-sim-panel,
+.kasnak-app[data-ui-scale] .k-help-card,
+.kasnak-app[data-ui-scale] .k-density-legend,
+.k-menu,
+.k-popover,
+.k-tooltip,
+.k-toast,
+.k-modal,
+.k-palette {
+  zoom: var(--k-ui-scale, 1);
+}
+/* Zoomed fixed boxes: keep them inside the window (zoom multiplies their size). */
+:root[style*='--k-ui-scale'] .k-modal,
+:root[style*='--k-ui-scale'] .k-palette {
+  max-width: calc((100vw - 32px) / var(--k-ui-scale, 1));
+  max-height: calc((100vh - 48px) / var(--k-ui-scale, 1));
+}
+
+/* ----- large touch targets (CU-09) ----- */
+.kasnak-app[data-touch] .k-icon-btn,
+:root[data-k-touch] .k-popover .k-icon-btn,
+:root[data-k-touch] .k-modal .k-icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+.kasnak-app[data-touch] .k-icon-btn.small {
+  min-width: 34px;
+  min-height: 34px;
+}
+.kasnak-app[data-touch] .k-btn,
+:root[data-k-touch] .k-modal .k-btn,
+:root[data-k-touch] .k-popover .k-btn {
+  min-height: 40px;
+}
+:root[data-k-touch] .k-menu-item {
+  min-height: 40px;
+}
+.kasnak-app[data-touch] .k-chip,
+:root[data-k-touch] .k-popover .k-chip {
+  padding: 9px 14px;
+}
+.kasnak-app[data-touch] .k-switch,
+:root[data-k-touch] .k-popover .k-switch {
+  transform: scale(1.25);
+  margin: 4px;
+}
+.kasnak-app[data-touch] .k-segmented button {
+  min-height: 38px;
+}
+.kasnak-app[data-touch] .k-field-row {
+  min-height: 40px;
+}
+/* Canvas handles look bigger (the hit tolerance is the tools' job). */
+.kasnak-app[data-touch] .k-scale-handle,
+.kasnak-app[data-touch] .k-rotate-handle,
+.kasnak-app[data-touch] .k-skew-handle,
+.kasnak-app[data-touch] .k-node,
+.kasnak-app[data-touch] .k-pin,
+.kasnak-app[data-touch] .k-angle-knob,
+.kasnak-app[data-touch] .k-backdrop-handle {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.6);
+}
+
+/* ----- quick strip (CU-05) ----- */
+.k-quick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  min-width: 0;
+}
+.k-quick-item {
+  display: inline-flex;
+}
+.k-quick-add {
+  width: 26px;
+  height: 26px;
+  color: var(--text-3);
+  border: 1px dashed transparent;
+}
+.k-quick-add.empty {
+  border-color: var(--border-strong);
+}
+.k-quick-popover {
+  width: 340px;
+}
+.k-quick-search {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.k-quick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.k-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.k-quick-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.k-quick-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.k-quick-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-quick-row-group {
+  font-size: var(--fs-xs);
+}
+.k-quick-pin {
+  color: var(--text-3);
+  opacity: 0.4;
+}
+.k-quick-pin.on {
+  color: var(--accent-text);
+  opacity: 1;
+  fill: currentColor;
+}
+.k-quick-clear {
+  margin-top: 8px;
+}
+.k-palette-pin {
+  opacity: 0;
+  margin-left: 4px;
+}
+.k-palette-item.active .k-palette-pin,
+.k-palette-item:hover .k-palette-pin,
+.k-palette-pin.active {
+  opacity: 1;
+}
+.k-palette-pin.active {
+  color: var(--accent-text);
+}
+
+/* ----- Show popover (CV-10) ----- */
+.k-status-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.k-status-show:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.k-status-show.on {
+  color: var(--accent-text);
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+}
+@container (max-width: 560px) {
+  .k-status-show-label {
+    display: none;
+  }
+}
+.k-badge.accent {
+  background: var(--accent);
+  color: var(--on-accent);
+  margin-left: 4px;
+}
+.k-show-popover {
+  width: 320px;
+}
+.k-show-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.k-show-row.disabled .k-show-label {
+  opacity: 0.55;
+}
+.k-show-row .k-kbd {
+  margin-left: 0;
+}
+.k-show-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.k-show-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  margin: 0;
+}
+.k-show-foot {
+  margin-top: 10px;
+}
+.k-show-sep {
+  height: 1px;
+  margin: 6px 0;
+  background: var(--border);
+}
+.k-garment-form {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0 2px 10px;
+  border-left: 2px solid var(--accent-soft);
+}
+.k-show-field {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.k-garment-colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.k-garment-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  color: #fff;
+}
+.k-garment-swatch svg {
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+.k-garment-swatch.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ----- canvas layers: density map (CV-23), outlines (CV-10) ----- */
+.k-canvas-layers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.k-density {
+  position: absolute;
+  inset: 0;
+}
+.k-density-map {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  opacity: 0.85;
+}
+.k-density-readout {
+  position: absolute;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(17, 21, 28, 0.86);
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-density-legend {
+  position: absolute;
+  left: 32px;
+  top: 30px;
+  width: 240px;
+  padding: 8px 10px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.k-density-legend.inline {
+  position: static;
+  width: auto;
+  margin: 2px 0 4px;
+  padding: 6px 8px;
+  box-shadow: none;
+  background: var(--panel-2);
+}
+.k-density-legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+.k-density-scale {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+}
+.k-density-bin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.k-density-chip {
+  width: 100%;
+  height: 10px;
+  border-radius: 2px;
+}
+.k-density-words {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.k-density-summary {
+  margin: 4px 0 0;
+}
+.k-outlines-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ----- oval hoop (HO-03), garment underlay (CV-16) ----- */
+.k-hoop-fabric.on-garment {
+  fill: rgba(255, 255, 255, 0.06);
+  filter: none;
+  stroke: rgba(0, 0, 0, 0.12);
+  stroke-width: 1;
+}
+.k-garment-area {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+  opacity: 0.55;
+}
+.k-garment-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.k-chip.mine {
+  border-style: dashed;
+}
+.k-chip-star {
+  margin-right: 3px;
+  vertical-align: -1px;
+  fill: currentColor;
+}
+
+/* ----- history panel (SE-09) ----- */
+.k-history {
+  display: flex;
+  flex-direction: column;
+  max-height: 42%;
+  min-height: 140px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.k-history-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px 12px;
+  color: var(--text-2);
+}
+.k-history-header h3 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.k-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.k-history-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.k-history-step:hover:not(:disabled) {
+  background: var(--hover);
+}
+.k-history-step.current {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.k-history-step.undone {
+  color: var(--text-3);
+}
+.k-history-step.undone .k-history-label {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.k-history-step.more {
+  cursor: default;
+  font-style: italic;
+}
+.k-history-step.start {
+  color: var(--text-2);
+}
+.k-history-dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+.k-history-here {
+  flex-shrink: 0;
+}
+.k-history-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-history-tag {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.k-history-empty,
+.k-history-hint {
+  margin: 0;
+  padding: 0 12px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+/* ----- context help (HL-05) ----- */
+.k-help-card {
+  position: absolute;
+  top: 30px;
+  right: 12px;
+  z-index: 30;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 44px);
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  animation: k-pop 0.12s ease-out;
+}
+.k-help-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--accent-text);
+}
+.k-help-head > svg {
+  margin-top: 3px;
+}
+.k-help-titles {
+  flex: 1;
+  min-width: 0;
+}
+.k-help-kind {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.k-help-titles h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+.k-help-card section {
+  margin-top: 10px;
+}
+.k-help-card h4 {
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.k-help-card p {
+  margin: 0;
+}
+.k-help-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.k-help-keys {
+  margin: 0;
+  display: grid;
+  gap: 3px;
+}
+.k-help-key {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.k-help-key dd {
+  margin: 0;
+  white-space: nowrap;
+}
+.k-help-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+}
+
+/* ----- shortcut editor (CU-03) ----- */
+.k-keys-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.k-keys-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+}
+.k-keys-search .k-input {
+  flex: 1;
+}
+.k-keys-hint {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.k-keys-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--fs-sm);
+}
+.k-keys-list .k-shortcut-group {
+  margin-bottom: 16px;
+}
+.k-keys-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+.k-keys-row:hover {
+  background: var(--hover);
+}
+.k-keys-row.conflict {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+.k-keys-row.recording {
+  background: var(--accent-soft);
+}
+.k-keys-row dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.k-keys-changed {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.k-keys-chip {
+  min-width: 34px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.k-keys-chip:hover {
+  border-color: var(--accent);
+}
+.k-keys-chip.none {
+  color: var(--text-3);
+  border-style: dashed;
+}
+.k-keys-chip.risky {
+  border-color: var(--warning);
+}
+.k-keys-recorder {
+  padding: 3px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  cursor: text;
+  animation: k-keys-pulse 1.2s ease-in-out infinite;
+}
+@keyframes k-keys-pulse {
+  50% {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-keys-recorder {
+    animation: none;
+  }
+}
+.k-keys-pending {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+  color: var(--text-2);
+}
+.k-keys-pending .k-kbd {
+  margin-left: 0;
+}
+.k-keys-pin.active {
+  color: var(--accent-text);
+}
+
+/* ----- one-click fixes (CV-22) ----- */
+.k-warning-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 8px 6px 30px;
+}
+.k-fix-btn {
+  font-weight: 600;
+}
+.k-warning-fixes.inline {
+  display: inline-flex;
+  padding: 0 0 0 8px;
+  vertical-align: middle;
+}
+
+/* ----- settings ----- */
+.k-settings-heading {
+  margin: 18px 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.k-settings-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* ===== end ui-shell (K1/K2) ===== */
+/* ui-arrange (K1): floating bars and panels follow the UI scale (CU-08) */
+.kasnak-app[data-ui-scale] .k-arr-panel,
+.kasnak-app[data-ui-scale] .k-arr-bar {
+  zoom: var(--k-ui-scale, 1);
+}

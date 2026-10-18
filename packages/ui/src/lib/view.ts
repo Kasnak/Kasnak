@@ -18,8 +18,17 @@ export interface Size {
 
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 250;
-/** CSS px per mm at "100 %" (1 mm on screen = 1 mm, at 96 dpi). */
-export const PX_PER_MM = 96 / 25.4;
+/** CSS px per mm of a nominal 96 dpi screen. */
+export const DEFAULT_PX_PER_MM = 96 / 25.4;
+/**
+ * CSS px per mm at "100 %" (1 mm on screen = 1 mm): 96 dpi unless the screen was calibrated
+ * (ui-canvas K1, CV-12: canvas/trueSize.ts). A live binding: importers see calibration changes.
+ */
+export let PX_PER_MM = DEFAULT_PX_PER_MM;
+/** ui-canvas (K1): use a calibrated px-per-mm (null = 96 dpi). */
+export function setScreenPxPerMm(pxPerMm: number | null): void {
+  PX_PER_MM = pxPerMm && pxPerMm > 0 ? pxPerMm : DEFAULT_PX_PER_MM;
+}
 
 export function worldToScreen(v: View, s: Size, p: Point): Point {
   return { x: (p.x - v.centerX) * v.zoom + s.width / 2, y: (p.y - v.centerY) * v.zoom + s.height / 2 };

@@ -14,6 +14,7 @@ export type {
   DecodedStitches,
   ExtendedRenderOptions,
   KasnakStitchRenderer,
+  OutlineLine,
   RenderMode,
   RenderOptions,
   RendererBackend,
@@ -60,6 +61,7 @@ export {
   type NeedleState,
   type SimulationEvent,
 } from './simulation';
+export { buildFunctionMarkers, buildNeedlePoints, markerCountAtProgress, packOutlines, type PointList } from './markers';
 export { parseHexColor } from './color';
 export { DEFAULT_THREAD_WIDTH_MM } from './style';
 export { fitView, isValidView, panBy, screenToWorld, worldToScreen, zoomAt, type Vec2 } from './view';

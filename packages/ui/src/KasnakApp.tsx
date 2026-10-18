@@ -22,6 +22,12 @@ import { BusyOverlay, Toasts } from './components/shell/Toasts';
 import { PropertiesPanel } from './components/panels/PropertiesPanel';
 import { AiPanel } from './components/ai/AiPanel';
 import { DialogHost } from './components/dialogs/DialogHost';
+// ui-shell (K1/K2)
+import { installShell } from './shell/install';
+import { effectiveKeys } from './app/useActions';
+import { HistoryPanel } from './components/shell/HistoryPanel';
+import { HelpCard } from './components/shell/HelpCard';
+import { CanvasLayers } from './components/shell/CanvasLayers';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -36,8 +42,13 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   });
 
   useEffect(() => {
+    // ui-shell (K1/K2): preferences, per-tab view state, history tracking, density map.
+    const uninstall = installShell(ctx.controller);
     void ctx.controller.init();
-    return () => ctx.controller.dispose();
+    return () => {
+      uninstall();
+      ctx.controller.dispose();
+    };
   }, [ctx]);
 
   return (
@@ -63,8 +74,21 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return false;
 }
 
-/** Shortcuts that also work while typing in a field. */
-const GLOBAL_WHILE_TYPING = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+n', 'mod+e', 'mod+k', 'mod+shift+e', 'mod+t', 'mod+w', 'mod+tab', 'mod+shift+tab', 'alt+t', 'alt+w']);
+/** Actions whose shortcuts also work while typing in a field (their current keys, CU-03). */
+const GLOBAL_WHILE_TYPING_ACTIONS = [
+  'file.save',
+  'file.saveAs',
+  'file.open',
+  'file.new',
+  'file.export',
+  'file.exportPng',
+  'help.palette',
+  'file.newTab',
+  'file.closeTab',
+  'view.nextTab',
+  'view.prevTab',
+  'help.context',
+];
 
 function Shell() {
   const { t } = useTranslation();
@@ -74,6 +98,9 @@ function Shell() {
   const language = useApp((s) => s.language);
   const aiOpen = useApp((s) => s.aiOpen);
   const propsCollapsed = useApp((s) => s.propsCollapsed);
+  const historyOpen = useApp((s) => s.historyOpen);
+  const uiScale = useApp((s) => s.uiScale);
+  const touchMode = useApp((s) => s.touchMode);
   const title = useApp((s) => `${isDirty(s) ? '• ' : ''}${documentName(s, t('app.untitled'))} — Kasnak`);
 
   // theme: follow the system unless the user picked one
@@ -93,6 +120,20 @@ function Shell() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  // UI scale and large-touch mode (CU-09): a CSS variable / attribute on the root, so dialogs,
+  // menus and tooltips (portals outside the app element) follow too. The canvas is not scaled.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (uiScale !== 1) root.style.setProperty('--k-ui-scale', String(uiScale));
+    else root.style.removeProperty('--k-ui-scale');
+    if (touchMode) root.dataset.kTouch = '';
+    else delete root.dataset.kTouch;
+    return () => {
+      root.style.removeProperty('--k-ui-scale');
+      delete root.dataset.kTouch;
+    };
+  }, [uiScale, touchMode]);
 
   useEffect(() => {
     document.title = title;
@@ -128,13 +169,13 @@ function Shell() {
       const combo = eventCombo(e);
       if (s.dialog) {
         // Dialogs handle their own keys; still allow the palette toggle.
-        if (combo === 'mod+k' && s.dialog.kind === 'commandPalette') {
+        if (s.dialog.kind === 'commandPalette' && effectiveKeys(c, 'help.palette').includes(combo)) {
           e.preventDefault();
           c.closeDialog();
         }
         return;
       }
-      if (typing && !GLOBAL_WHILE_TYPING.has(combo)) return;
+      if (typing && !GLOBAL_WHILE_TYPING_ACTIONS.some((id) => effectiveKeys(c, id).includes(combo))) return;
       const tool = c.activeTool;
       // Simulator keys (D-41): Space play/pause, ←/→ ±1 (Shift ±10, Ctrl ±100), ↑/↓ object
       // (Shift: colour), Home / End.
@@ -196,12 +237,15 @@ function Shell() {
       }
       // Copy / cut / paste: the app clipboard now; the browser's copy / paste event that follows
       // carries the system clipboard (other Kasnak windows) without a permission prompt.
-      if (!typing && (combo === 'mod+c' || combo === 'mod+x')) {
-        if (s.selection.length) c.pendingSystemCopy = combo === 'mod+c' ? c.copySelection() : c.cutSelection();
+      // (keys follow custom shortcuts, CU-03; the browser's copy / paste events only come with Ctrl/⌘)
+      const isCopy = effectiveKeys(c, 'edit.copy').includes(combo);
+      if (!typing && (isCopy || effectiveKeys(c, 'edit.cut').includes(combo))) {
+        if (s.selection.length) c.pendingSystemCopy = isCopy ? c.copySelection() : c.cutSelection();
         return;
       }
-      if (!typing && (combo === 'mod+v' || combo === 'mod+shift+v')) {
-        c.armPaste(combo === 'mod+v' ? 'auto' : 'inPlace');
+      const isPaste = effectiveKeys(c, 'edit.paste').includes(combo);
+      if (!typing && (isPaste || effectiveKeys(c, 'edit.pasteInPlace').includes(combo))) {
+        c.armPaste(isPaste ? 'auto' : 'inPlace');
         return;
       }
       // Ctrl+1…8 = tab, Ctrl+9 = last tab (Alt on the web, UX F9)
@@ -258,13 +302,21 @@ function Shell() {
   }, [c]);
 
   return (
-    <div className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}`} data-platform={c.engine.platform}>
+    <div
+      className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}`}
+      data-platform={c.engine.platform}
+      data-ui-scale={uiScale !== 1 ? uiScale : undefined}
+      data-touch={touchMode ? '' : undefined}
+    >
       <TopBar />
       <ToolBar />
       <main className="k-main">
         <TabBar />
         <div className="k-canvas-wrap">
           <CanvasView />
+          {/* ui-shell (K1/K2): density map + outlines layers, context help card */}
+          <CanvasLayers />
+          <HelpCard />
           <SimEventCard />
         </div>
         <SimulatorPanel />
@@ -282,6 +334,7 @@ function Shell() {
           {t('props.title')}
         </button>
         <PropertiesPanel />
+        {historyOpen && <HistoryPanel />}
         {aiOpen && c.engine.ai && <AiPanel />}
       </aside>
       <StatusBar />

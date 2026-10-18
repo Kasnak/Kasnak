@@ -10,6 +10,7 @@ import type {
   AiTurn,
   AutoDigitizeOptions,
   Baseline,
+  ColorPreview,
   Command,
   Design,
   DesignStats,
@@ -22,12 +23,14 @@ import type {
   FontList,
   Format,
   HostApi,
+  GeometryApi,
   KObject,
   MachineProfile,
   McpActivity,
   McpApi,
   McpStatus,
   ObjectId,
+  Path,
   PatternData,
   PickedFile,
   Point,
@@ -54,7 +57,10 @@ import {
 import { ellipsePath, rectanglePath } from '../lib/shapes';
 import { decodeBuffer, encodeBuffer, type StitchRecord } from '../lib/stitchBuffer';
 import { buildTimeline, timeModelFor } from '../lib/sim';
+import { nearestThreads } from '../lib/color';
+import { densityGridFromBuffer } from '../shell/density';
 import { CAP_HEIGHT, GLYPH_ADVANCE, SPACE_ADVANCE, glyphStrokes } from './mockFont';
+import { booleanPath, breakApartPath, dividePaths, knifePath, offsetPath, pathOfRings, simplifyPath, strokeRing, unionAll, type Ring } from './mockGeometry';
 
 // ----- catalogs ---------------------------------------------------------------------------------
 
@@ -266,6 +272,47 @@ function bend(x: number, y: number, b: Baseline): Point {
   return { x, y };
 }
 
+// ----- geometry (D-46, GeometryApi.outline) ------------------------------------------------------
+
+/**
+ * The area an object covers (world mm), like the engine's `outline_of`: closed paths by their
+ * outline (holes kept), columns by the area between the rails, open lines by their stroke (run
+ * 0.5 mm, satin line its width), text by its (mock) glyph strokes.
+ */
+export function objectAreaRings(o: KObject): Ring[] {
+  const m = o.transform ?? IDENTITY_AFFINE;
+  const s = o.shape;
+  const half = o.stitch.type === 'satin' ? Math.max(0.25, o.stitch.width / 2) : 0.25;
+  switch (s.type) {
+    case 'path': {
+      const lines = flattenPath(s.path, 0.05).map((l) => transformPolyline(l, m));
+      const closed = lines.filter((l) => l.closed && l.points.length >= 3).map((l) => l.points);
+      const strokes = lines.filter((l) => !l.closed).map((l) => [strokeRing(l.points, half)]);
+      return strokes.length ? unionAll([closed, ...strokes].filter((x) => x.length)) : closed;
+    }
+    case 'column': {
+      const a = flattenPath(s.rail_a, 0.05)[0]?.points ?? [];
+      const b = flattenPath(s.rail_b, 0.05)[0]?.points ?? [];
+      const ring = [...a, ...b.slice().reverse()].map((p) => applyAffine(m, p));
+      return ring.length >= 3 ? [ring] : [];
+    }
+    case 'text': {
+      const w = Math.max(0.3, s.height_mm * 0.055 * s.weight);
+      return unionAll(textStrokes(o).map((pts) => [strokeRing(pts, w)]));
+    }
+    case 'points':
+      return [strokeRing(s.points.map((p) => applyAffine(m, p)), 0.25)];
+    case 'stitches':
+      return [strokeRing(s.stitches.filter((c) => c.kind === 'stitch').map((p) => applyAffine(m, p)), 0.25)];
+  }
+}
+
+/** 1×1 transparent PNG (base64). */
+const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+/** Colours the mock colour-reduction preview reports (largest area first). */
+const PREVIEW_COLORS = ['#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#e76f51', '#8ab17d', '#1d3557', '#a8dadc'];
+
 // ----- stitch generation (simplified) -------------------------------------------------------------
 
 function resample(points: Point[], step: number, closed: boolean): Point[] {
@@ -463,6 +510,12 @@ export interface MockEngineOptions {
   recoveries?: (RecoveryInfo & { docKey: string })[];
   /** More documents the host keeps alive (tabs before a reload): returned by listDocuments after the first. */
   moreDocuments?: Design[];
+  /** Offer `geometry` (D-46 shaping calls). Default: true; false = an adapter without it. */
+  geometry?: boolean;
+  /** Offer `previewColors` (AD-04). Default: true. */
+  previewColors?: boolean;
+  /** Offer `densityGrid` (CV-23). Default: true. */
+  densityGrid?: boolean;
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -940,6 +993,25 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       return addImported(objs, threads, 'Import SVG');
     };
 
+    // Pure geometry (nothing changes); `outline` reads this document's objects.
+    const geometry: GeometryApi = {
+      outline: (ids) =>
+        delay('geometry.outline', (): Path => {
+          const sets = ids.map((id) => {
+            const o = design.objects.find((x) => x.id === id);
+            if (!o) throw new Error('object not found');
+            return objectAreaRings(o);
+          });
+          return pathOfRings(unionAll(sets.filter((s) => s.length)));
+        }),
+      boolean: (op, a, b) => delay('geometry.boolean', () => booleanPath(op, a, b)),
+      offset: (path, distance) => delay('geometry.offset', () => offsetPath(path, distance)),
+      simplify: (path, tolerance) => delay('geometry.simplify', () => simplifyPath(path, tolerance)),
+      breakApart: (path) => delay('geometry.breakApart', () => breakApartPath(path)),
+      divide: (paths, overlap) => delay('geometry.divide', () => dividePaths(paths, overlap)),
+      knife: (path, line, overlap) => delay('geometry.knife', () => knifePath(path, line, overlap)),
+    };
+
     const listeners = new Set<(e: DocumentChangedEvent) => void>();
     const emit = (e: DocumentChangedEvent) => listeners.forEach((l) => l(e));
     const engine: MockEngine = {
@@ -1196,6 +1268,33 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           void o.line_art;
           return addImported(objs, threads, 'Auto-digitize');
         }),
+      // ----- wave K1 / K2 (D-46): simplified stand-ins (testing/mockGeometry.ts) -----
+      geometry: opts.geometry === false ? undefined : geometry,
+      previewColors:
+        opts.previewColors === false
+          ? undefined
+          : (image: Uint8Array, o: Partial<AutoDigitizeOptions>) =>
+              delay('previewColors', (): ColorPreview => {
+                void image;
+                const n = Math.max(1, Math.min(PREVIEW_COLORS.length, o.max_colors || 3));
+                const crop = o.crop ?? null;
+                let palette = PREVIEW_COLORS.slice(0, n);
+                let names: string[] = [];
+                if (o.thread_chart) {
+                  if (o.thread_chart !== chart.id) throw new Error(`unknown thread chart ${o.thread_chart}`);
+                  const matched = palette.map((c) => nearestThreads(c, chart.threads)[0]?.thread ?? { color: c, name: c });
+                  palette = matched.map((t) => t.color);
+                  names = matched.map((t) => t.name);
+                }
+                return {
+                  png: Uint8Array.from(atob(ONE_PIXEL_PNG), (c) => c.charCodeAt(0)),
+                  width_px: crop ? Math.max(1, Math.round(crop.width)) : 240,
+                  height_px: crop ? Math.max(1, Math.round(crop.height)) : 240,
+                  palette,
+                  thread_names: names,
+                };
+              }),
+      densityGrid: opts.densityGrid === false ? undefined : (cell: number) => delay('densityGrid', () => densityGridFromBuffer(patternData(design).buffer, cell)),
       mock: {
         get nextOpenFile() {
           return hooks.nextOpenFile;

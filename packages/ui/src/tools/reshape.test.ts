@@ -421,8 +421,8 @@ describe('Reshape tool: text and stitch-only objects', () => {
     expect(s.stitches).toHaveLength(10);
     expect(s.stitches[6]).toMatchObject({ kind: 'stitch' });
     expect(s.stitches[6].x).toBeCloseTo(25.5, 1);
-    // move a needle point
-    drag(tool, [0, 0], [1, -2]);
+    // move a needle point (Alt: free, no snapping to the hoop centre line)
+    drag(tool, [0, 0], [1, -2], { alt: true });
     await c.settled();
     s = obj(o.id).shape;
     if (s.type !== 'stitches') throw new Error();

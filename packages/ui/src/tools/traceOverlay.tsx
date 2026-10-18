@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import type { Path, Point } from '@kasnak/engine-api';
 import { mapPath, pathToSvg } from '../lib/bezier';
 import { formatNum } from '../lib/format';
+import { formatLength } from '../lib/units';
+import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { TracePreview } from './traceModel';
 
 export const TraceOverlay = memo(function TraceOverlay({
@@ -25,6 +27,7 @@ export const TraceOverlay = memo(function TraceOverlay({
   viewport: { width: number; height: number };
 }) {
   const { t } = useTranslation();
+  const unit = useLengthUnit();
   const sPath = (p: Path) => pathToSvg(mapPath(p, toScreen));
   const d = preview.path.subpaths.length ? sPath(preview.path) : '';
   const pd = preview.pending ? sPath(preview.pending) : '';
@@ -35,7 +38,7 @@ export const TraceOverlay = memo(function TraceOverlay({
   let label: { x: number; y: number; w: number; text: string; close: boolean } | null = null;
   if (cur && preview.readout) {
     const r = preview.readout;
-    const text = r.close ? t('digitize.trace.close') : `${formatNum(r.length, locale, 1)} ${t('units.mm')} · ${formatNum(r.angle, locale, 0)}°`;
+    const text = r.close ? t('digitize.trace.close') : `${formatLength(r.length, unit, { locale, decimals: 1, withUnit: true })} · ${formatNum(r.angle, locale, 0)}°`;
     const w = text.length * 6.6 + 16;
     // Below-right of the pointer, flipped near the right / bottom edge.
     const x = cur.x + 16 + w > viewport.width ? cur.x - 16 - w : cur.x + 16;

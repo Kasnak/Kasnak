@@ -68,8 +68,20 @@ import { alignSelection, distributeSelection } from './arrange';
 import { displayLabel } from './labels';
 import { canAddBorder, canAddHole } from '../lib/objects';
 import { reshapeKind } from '../tools/reshapeTool';
+// ui-canvas (K1)
+import { CircleDot, CreditCard, FlipHorizontal2, Frame, History, Magnet, MoveDiagonal, Pipette as EyedropperIcon, Slice, SquareDashedMousePointer } from 'lucide-react';
+import { addCentreGuides, clearGuides } from '../tools/guides';
+import { setSnapPrefs } from '../tools/snap';
+import { previousView, zoomToHoop } from '../canvas/viewHistory';
+// ui-arrange (K1)
+import { createArrangeActions } from '../arrange/actions';
+// ui-shell (K1/K2)
+import { createShellActions } from '../shell/actions';
+// ui-panels (K1/K2)
+import { createPanelActions } from '../components/panels/actions';
 
-export type ActionGroup = 'file' | 'edit' | 'arrange' | 'view' | 'tools' | 'help';
+/** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
+export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
 
 export interface Action {
   id: string;
@@ -111,6 +123,12 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   region: Pipette,
   closedShape: Lasso,
   openShape: Activity,
+  // ui-canvas (K1)
+  ring: CircleDot,
+  knife: Slice,
+  eyedropper: EyedropperIcon,
+  angleLines: MoveDiagonal,
+  mirror: FlipHorizontal2,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -359,6 +377,33 @@ export function createActions(c: Controller): Action[] {
     tool('manual', 'u'),
     { ...tool('applique', 'a'), available: f.advancedStitches },
     { ...tool('region'), available: c.regionSupported, enabled: (s) => !!s.design?.backdrop },
+    // ----- ui-canvas (K1) -----
+    tool('ring'),
+    { ...tool('knife'), available: !!c.engine.geometry },
+    tool('eyedropper', 'i'),
+    tool('angleLines'),
+    { id: 'arrange.mirrorLine', group: 'arrange', label: 'canvasK1.mirrorLine', icon: FlipHorizontal2, enabled: hasSel, run: () => c.setTool('mirror') },
+    {
+      id: 'view.previous',
+      group: 'view',
+      label: 'canvasK1.view_previous',
+      icon: History,
+      // the web edition uses Alt+← for tabs (UX F9)
+      keys: [c.engine.platform === 'web' ? 'alt+shift+arrowleft' : 'alt+arrowleft'],
+      run: () => void previousView(c),
+    },
+    { id: 'view.zoomHoop', group: 'view', label: 'canvasK1.view_zoomHoop', icon: Frame, keys: ['shift+h'], run: () => zoomToHoop(c) },
+    {
+      id: 'view.snap',
+      group: 'view',
+      label: 'canvasK1.view_snap',
+      icon: Magnet,
+      keys: ['mod+;'],
+      run: () => setSnapPrefs(c, { enabled: !c.store.getState().snapPrefs.enabled }),
+    },
+    { id: 'view.centreGuides', group: 'view', label: 'canvasK1.view_centreGuides', icon: SquareDashedMousePointer, enabled: (s) => !!s.design, run: () => void addCentreGuides(c) },
+    { id: 'view.clearGuides', group: 'view', label: 'canvasK1.view_clearGuides', enabled: (s) => (s.design?.guides?.length ?? 0) > 0, run: () => void clearGuides(c) },
+    { id: 'view.trueSize', group: 'view', label: 'canvasK1.view_trueSize', icon: CreditCard, run: () => c.store.setState({ trueSizeOpen: true }) },
     // help
     { id: 'help.palette', group: 'help', label: 'help.commandPalette', icon: CommandIcon, keys: ['mod+k'], run: () => c.openDialog({ kind: 'commandPalette' }) },
     { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },
@@ -371,6 +416,12 @@ export function createActions(c: Controller): Action[] {
       run: () => void c.engine.host.openUrl('https://kasnak.org').catch(() => undefined),
     },
   ];
+  // ui-arrange (K1): groups, sewing order, shaping, selection, stitch settings, threads
+  list.push(...createArrangeActions(c));
+  // ui-shell (K1/K2): history, display filters, density, garment, F1 help, shortcuts, UI scale
+  list.push(...createShellActions(c));
+  // ui-panels (K1/K2): units, after-this-object connector, remove hidden stitching, angle lines
+  list.push(...createPanelActions(c));
   return list.filter((a) => a.available !== false);
 }
 
@@ -392,14 +443,19 @@ export function eventCombo(e: KeyboardEvent): string {
   let key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
   // Shift is implied by symbols like '+', '?' – keep it only for letters/digits/named keys.
   const symbol = e.key.length === 1 && !/[a-z0-9]/i.test(e.key);
-  if (e.shiftKey && !symbol) parts.push('shift');
+  let shift = e.shiftKey && !symbol;
   if (key === ' ') key = 'space';
   if (key === 'del') key = 'delete';
   // Alt (Option on a Mac) changes e.key into another character: use the physical key.
   if (e.altKey && /^Key[A-Z]$/.test(e.code ?? '')) key = e.code.slice(3).toLowerCase();
   if (e.altKey && /^Digit\d$/.test(e.code ?? '')) key = e.code.slice(5);
-  // Shift+digit on some layouts produces symbols; use the code to recover the digit.
-  if (e.shiftKey && /^Digit\d$/.test(e.code) && !/[0-9]/.test(key)) key = e.code.slice(5);
+  // Shift+digit produces a symbol on most layouts ('!' for Shift+1): recover the digit from the
+  // physical key and keep Shift, so 'shift+1' / 'shift+2' bindings work (ui-shell fix, CU-03).
+  if (e.shiftKey && /^Digit\d$/.test(e.code ?? '') && !/[0-9]/.test(key)) {
+    key = e.code.slice(5);
+    shift = true;
+  }
+  if (shift) parts.push('shift');
   parts.push(key);
   return parts.join('+');
 }

@@ -12,7 +12,12 @@ import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, ScanEye, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
-import { useActions } from '../../app/useActions';
+import { useActions, useShortcut } from '../../app/useActions';
+// ui-shell (K1/K2): quick strip (CU-05), Show items (CV-10), pin from menus
+import { QuickStrip, togglePin } from './QuickStrip';
+import { ShowMenuItems } from './ShowPopover';
+import { Eye, Star } from 'lucide-react';
+import { chooseHoop, hoopChoices } from '../../lib/userHoops';
 import { currentFabric, currentHoop, currentMachine, documentName, FABRIC_COLORS, isDirty } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { Logo } from './Logo';
@@ -28,6 +33,7 @@ export const MAX_COMPACT = 8;
 
 function MenuItems({ actions, ids }: { actions: Action[]; ids: (string | '-')[] }) {
   const { t } = useTranslation();
+  const c = useController();
   const state = useApp((s) => s);
   return (
     <>
@@ -38,7 +44,17 @@ function MenuItems({ actions, ids }: { actions: Action[]; ids: (string | '-')[] 
         const enabled = a.enabled ? a.enabled(state) : true;
         const Icon = a.icon;
         return (
-          <Menu.Item key={a.id} className="k-menu-item" disabled={!enabled} onSelect={() => a.run()}>
+          <Menu.Item
+            key={a.id}
+            className="k-menu-item"
+            disabled={!enabled}
+            onSelect={() => a.run()}
+            // Right-click a menu command to pin it to the quick strip (CU-05).
+            onContextMenu={(e) => {
+              e.preventDefault();
+              togglePin(c, a.id);
+            }}
+          >
             <span className="k-menu-icon">{Icon && <Icon size={15} aria-hidden />}</span>
             <span className="k-menu-label">{a.dynamicLabel ? a.dynamicLabel(state) : t(a.label)}</span>
             {a.keys?.[0] && <span className="k-menu-shortcut">{formatCombo(a.keys[0])}</span>}
@@ -61,7 +77,7 @@ function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; l
 
 const FILE_IDS = ['file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng', '-', 'file.closeTab'];
 const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
-const HELP_IDS = ['help.palette', 'help.shortcuts', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
+const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
 
 /** Items of the View menu (also used inside the compact ☰ menu). */
 function ViewItems({ actions }: { actions: Action[] }) {
@@ -76,6 +92,9 @@ function ViewItems({ actions }: { actions: Action[] }) {
   const hasObjects = useApp((s) => (s.design?.objects.length ?? 0) > 0);
   const fabricColor = useApp((s) => s.fabricColor);
   const find = (id: string) => actions.find((a) => a.id === id);
+  // Shown keys follow custom shortcuts (CU-03).
+  const keyOf = (id: string) => find(id)?.keys?.[0];
+  const snapOn = useApp((s) => s.snapPrefs.enabled);
   return (
     <>
       {c.engine.features.realisticRender && (
@@ -88,17 +107,32 @@ function ViewItems({ actions }: { actions: Action[] }) {
             <Menu.RadioItem className="k-menu-item" value="realistic" onSelect={(e) => e.preventDefault()}>
               <span className="k-menu-icon">{renderMode === 'realistic' && <Check size={15} aria-hidden />}</span>
               <span className="k-menu-label">{t('view.realistic')}</span>
-              <span className="k-menu-shortcut">{formatCombo('mod+shift+t')}</span>
+              {keyOf('view.realistic') && <span className="k-menu-shortcut">{formatCombo(keyOf('view.realistic')!)}</span>}
             </Menu.RadioItem>
           </Menu.RadioGroup>
           <Menu.Separator className="k-menu-sep" />
         </>
       )}
-      <CheckItem checked={showJumps} label={t('view.jumps')} shortcut="mod+shift+j" onChange={() => find('view.jumps')?.run()} />
-      <CheckItem checked={showGrid} label={t('view.grid')} shortcut="mod+'" onChange={() => find('view.grid')?.run()} />
-      <CheckItem checked={showRulers} label={t('view.rulers')} shortcut="mod+shift+u" onChange={() => find('view.rulers')?.run()} />
-      <CheckItem checked={sequenceOpen} label={t('view.sequence')} onChange={() => find('view.sequence')?.run()} />
-      <CheckItem checked={simOpen} label={t('view.simulator')} shortcut="mod+shift+r" onChange={() => hasObjects && find('view.simulator')?.run()} />
+      <CheckItem checked={showJumps} label={t('view.jumps')} shortcut={keyOf('view.jumps')} onChange={() => find('view.jumps')?.run()} />
+      <CheckItem checked={showGrid} label={t('view.grid')} shortcut={keyOf('view.grid')} onChange={() => find('view.grid')?.run()} />
+      <CheckItem checked={showRulers} label={t('view.rulers')} shortcut={keyOf('view.rulers')} onChange={() => find('view.rulers')?.run()} />
+      <CheckItem checked={sequenceOpen} label={t('view.sequence')} shortcut={keyOf('view.sequence')} onChange={() => find('view.sequence')?.run()} />
+      <CheckItem checked={simOpen} label={t('view.simulator')} shortcut={keyOf('view.simulator')} onChange={() => hasObjects && find('view.simulator')?.run()} />
+      {/* ui-shell (K1/K2): display filters, density, garment underlay, history (CV-10/23/16, SE-09) */}
+      <Menu.Sub>
+        <Menu.SubTrigger className="k-menu-item">
+          <span className="k-menu-icon">
+            <Eye size={15} aria-hidden />
+          </span>
+          <span className="k-menu-label">{t('shell.show.title')}</span>
+          <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
+        </Menu.SubTrigger>
+        <Menu.Portal>
+          <Menu.SubContent className="k-menu" collisionPadding={8}>
+            <ShowMenuItems />
+          </Menu.SubContent>
+        </Menu.Portal>
+      </Menu.Sub>
       <Menu.Sub>
         <Menu.SubTrigger className="k-menu-item">
           <span className="k-menu-icon">
@@ -124,7 +158,15 @@ function ViewItems({ actions }: { actions: Action[] }) {
       <Menu.Separator className="k-menu-sep" />
       <MenuItems actions={actions} ids={['view.productPreview']} />
       <Menu.Separator className="k-menu-sep" />
-      <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection']} />
+      <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection', 'view.zoomHoop', 'view.previous']} />
+      {/* ui-canvas (K1): snapping, guides, true-size calibration */}
+      {find('view.snap') && (
+        <>
+          <Menu.Separator className="k-menu-sep" />
+          <CheckItem checked={snapOn} label={t(find('view.snap')!.label)} shortcut={keyOf('view.snap')} onChange={() => find('view.snap')?.run()} />
+        </>
+      )}
+      <MenuItems actions={actions} ids={['view.centreGuides', 'view.clearGuides', 'view.trueSize']} />
     </>
   );
 }
@@ -165,6 +207,14 @@ export function TopBar() {
   const actions = useActions();
   const group = (g: ActionGroup) => actions.filter((a) => a.group === g).map((a) => a.id);
   const arrangeIds = [...group('arrange').slice(0, 6), '-', ...group('arrange').slice(6)];
+  // ui-shell (K1/K2): ui-arrange's shaping commands get their own menu (D-42)
+  const shapeIds = group('shape');
+  const quickCount = useApp((s) => s.quickStrip.length);
+  const undoKey = useShortcut('edit.undo');
+  const redoKey = useShortcut('edit.redo');
+  const aiKey = useShortcut('view.ai');
+  const settingsKey = useShortcut('help.settings');
+  const exportKey = useShortcut('file.export');
   const doc = useApp((s) => s.doc);
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
@@ -180,7 +230,7 @@ export function TopBar() {
   const barRef = useRef<HTMLElement>(null);
   const [level, setLevel] = useState(0);
   const [width, setWidth] = useState(0);
-  const measureKey = `${width}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}`;
+  const measureKey = `${width}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}`;
   const lastKey = useRef('');
   useLayoutEffect(() => {
     const el = barRef.current;
@@ -218,6 +268,11 @@ export function TopBar() {
             <AppMenu label={t('menu.arrange')}>
               <MenuItems actions={actions} ids={arrangeIds} />
             </AppMenu>
+            {shapeIds.length > 0 && (
+              <AppMenu label={t('menu.shape')}>
+                <MenuItems actions={actions} ids={shapeIds} />
+              </AppMenu>
+            )}
             <AppMenu label={t('menu.view')}>
               <ViewItems actions={actions} />
             </AppMenu>
@@ -243,6 +298,11 @@ export function TopBar() {
                 <SubMenu label={t('menu.arrange')}>
                   <MenuItems actions={actions} ids={arrangeIds} />
                 </SubMenu>
+                {shapeIds.length > 0 && (
+                  <SubMenu label={t('menu.shape')}>
+                    <MenuItems actions={actions} ids={shapeIds} />
+                  </SubMenu>
+                )}
                 <SubMenu label={t('menu.view')}>
                   <ViewItems actions={actions} />
                 </SubMenu>
@@ -269,7 +329,7 @@ export function TopBar() {
         <div className="k-topbar-group">
           <IconButton
             label={doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, doc.undoLabel) }) : t('menu.undo')}
-            shortcut={formatCombo('mod+z')}
+            shortcut={undoKey}
             disabled={!doc.canUndo}
             onClick={() => void c.undo()}
           >
@@ -277,13 +337,15 @@ export function TopBar() {
           </IconButton>
           <IconButton
             label={doc.redoLabel ? t('menu.redoX', { label: displayLabel(t, doc.redoLabel) }) : t('menu.redo')}
-            shortcut={formatCombo('mod+y')}
+            shortcut={redoKey}
             disabled={!doc.canRedo}
             onClick={() => void c.redo()}
           >
             <Redo2 size={17} />
           </IconButton>
         </div>
+        {/* Quick strip (CU-05): hidden once the bar has to compact its pickers. */}
+        {level < 3 && <QuickStrip />}
       </div>
       <div className="k-topbar-right">
         {web && level < 1 && (
@@ -305,16 +367,16 @@ export function TopBar() {
           </IconButton>
         )}
         {c.engine.ai && (
-          <IconButton label={t('ai.title')} shortcut={formatCombo('mod+shift+a')} active={aiOpen} onClick={() => c.store.setState({ aiOpen: !aiOpen })}>
+          <IconButton label={t('ai.title')} shortcut={aiKey} active={aiOpen} onClick={() => c.store.setState({ aiOpen: !aiOpen })}>
             <Sparkles size={17} />
           </IconButton>
         )}
         {level < 7 && (
-          <IconButton label={t('menu.settings')} shortcut={formatCombo('mod+,')} onClick={() => c.openDialog({ kind: 'settings' })}>
+          <IconButton label={t('menu.settings')} shortcut={settingsKey} onClick={() => c.openDialog({ kind: 'settings' })}>
             <Settings size={17} />
           </IconButton>
         )}
-        <Tip label={t('menu.export')} shortcut={formatCombo('mod+e')}>
+        <Tip label={t('menu.export')} shortcut={exportKey}>
           <button
             type="button"
             className={`k-btn primary${level >= 6 ? ' icon' : ''}`}
@@ -381,8 +443,12 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
   const machine = useApp(currentMachine);
   const hoop = useApp(currentHoop);
   const hoopId = useApp((s) => s.design?.settings.hoop ?? null);
+  // ui-panels (D-44): machine hoops + my hoops (+ the design's own), favourites filter
+  const hoopPrefs = useApp((s) => s.hoopPrefs);
+  const settings = useApp((s) => s.design?.settings);
   if (!machine) return null;
   const label = machineLabel(t, machine);
+  const choices = hoopChoices(machine, settings, hoopPrefs);
   return (
     <Popover.Root>
       <Tip label={`${t('machine.pickerTip')}: ${label}${hoop ? ` · ${hoop.width} × ${hoop.height} ${t('units.mm')}` : ''}`}>
@@ -423,16 +489,19 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
           </div>
           <h4 className="k-popover-title">{t('machine.hoop')}</h4>
           <div className="k-chip-list">
-            {machine.hoops.map((h, i) => {
-              const selected = hoopId ? h.id === hoopId : i === 0;
+            {choices.map((choice) => {
+              const h = choice.hoop;
+              const selected = h.id === (hoopId ?? machine.hoops[0]?.id);
               return (
                 <button
-                  key={h.id}
+                  key={`${choice.source}-${h.id}`}
                   type="button"
                   aria-pressed={selected}
-                  className={`k-chip${selected ? ' selected' : ''}`}
-                  onClick={() => void c.setSettings({ hoop: h.id }, cmdLabel('cmd.hoop'))}
+                  className={`k-chip${selected ? ' selected' : ''}${choice.source !== 'machine' ? ' mine' : ''}`}
+                  title={h.shape === 'oval' ? `${h.name} · ${h.width} × ${h.height} ${t('units.mm')} ◯` : undefined}
+                  onClick={() => void chooseHoop(c, choice)}
                 >
+                  {choice.favourite && <Star size={11} className="k-chip-star" aria-hidden />}
                   {h.name}
                 </button>
               );

@@ -220,6 +220,50 @@ export function primeEdgeMap(asset: string, map: EdgeMap | null): void {
 export function clearEdgeMaps(): void {
   maps.clear();
   loading.clear();
+  pixels.clear();
+  pixLoading.clear();
+}
+
+// Decoded pixels per asset (shared by edge snapping and the eyedropper, CO-03).
+const pixels = new Map<string, RgbaImage | null>();
+const pixLoading = new Map<string, Promise<RgbaImage | null>>();
+
+/** Tests: use these pixels for `asset`. */
+export function primePixels(asset: string, img: RgbaImage | null): void {
+  pixels.set(asset, img);
+  pixLoading.delete(asset);
+}
+
+function loadPixels(ctx: ToolContext, asset: string): Promise<RgbaImage | null> {
+  if (pixels.has(asset)) return Promise.resolve(pixels.get(asset) ?? null);
+  let job = pixLoading.get(asset);
+  if (!job) {
+    const engine = ctx.controller.engine;
+    const started: Promise<RgbaImage | null> = (async () => {
+      try {
+        if (!engine.getAsset) return null;
+        return await decodeAsset(await engine.getAsset(asset));
+      } catch {
+        return null;
+      }
+    })().then((img) => {
+      if (pixLoading.get(asset) === started) {
+        pixels.set(asset, img);
+        pixLoading.delete(asset);
+      }
+      return img;
+    });
+    job = started;
+    pixLoading.set(asset, job);
+  }
+  return job;
+}
+
+/** The decoded pixels of `asset` when ready (≤ EDGE_MAX_SIDE px); otherwise starts decoding and returns null. */
+export function pixelsFor(ctx: ToolContext, asset: string, onReady?: () => void): RgbaImage | null {
+  if (pixels.has(asset)) return pixels.get(asset) ?? null;
+  void loadPixels(ctx, asset).then(() => onReady?.());
+  return null;
 }
 
 async function decodeAsset(bytes: Uint8Array): Promise<RgbaImage | null> {
@@ -249,11 +293,9 @@ async function decodeAsset(bytes: Uint8Array): Promise<RgbaImage | null> {
 export function edgeMapFor(ctx: ToolContext, asset: string, onReady?: () => void): EdgeMap | null {
   if (maps.has(asset)) return maps.get(asset) ?? null;
   if (!loading.has(asset)) {
-    const engine = ctx.controller.engine;
     const job = (async () => {
       try {
-        if (!engine.getAsset) return null;
-        const img = await decodeAsset(await engine.getAsset(asset));
+        const img = await loadPixels(ctx, asset);
         return img ? await computeEdgeMap(img) : null;
       } catch {
         return null;

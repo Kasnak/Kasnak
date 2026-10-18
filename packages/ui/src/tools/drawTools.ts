@@ -20,6 +20,17 @@ import { panBy } from '../lib/view';
 import type { ToolId } from '../store/store';
 import type { CanvasPointer, Tool, ToolContext } from './types';
 import { cmdLabel } from '../app/labels';
+// ui-canvas (K1): snapping (CV-06), rounded rectangles (IN-02), continue a line (IN-13)
+import { showSnapHint, snapPoint } from './snap';
+import { roundedRectPath } from './roundedRect';
+import { commitContinued, continuedPreview, hitContinueEnd, joinContinued, type ContinueBase } from './continuePath';
+
+/** Snap a pointer for drawing (`bypass`: the held modifier that places freely). */
+function snapped(ctx: ToolContext, e: CanvasPointer, bypass: boolean): Point {
+  const r = snapPoint(ctx, e.world, { bypass });
+  showSnapHint(ctx, r.hint);
+  return r.p;
+}
 
 const DEFAULT_SIZE_MM = 30;
 const CLOSE_PX = 9;
@@ -46,8 +57,13 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
   const build = (a: Point, b: Point): Path => {
     const s = ctx.state();
     switch (kind) {
-      case 'rect':
-        return rectanglePath(a, b);
+      case 'rect': {
+        const r = s.rectRadius;
+        if (!(r > 0)) return rectanglePath(a, b);
+        const x0 = Math.min(a.x, b.x);
+        const y0 = Math.min(a.y, b.y);
+        return roundedRectPath({ x0, y0, x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y), radii: [r, r, r, r] });
+      }
       case 'ellipse':
         return ellipsePath(a, b);
       case 'polygon':
@@ -58,7 +74,8 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
   };
   const nameKey = `shapes.${kind}`;
 
-  const box = (e: CanvasPointer): [Point, Point] => dragBox(start!, e.world, e.shift, e.alt);
+  // Alt draws from the centre here, so Ctrl places without snapping.
+  const box = (e: CanvasPointer): [Point, Point] => dragBox(start!, snapped(ctx, e, e.mod), e.shift, e.alt);
 
   return {
     id: kind,
@@ -66,7 +83,7 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
     hint: () => `hints.${kind}`,
     down(e) {
       if (e.button !== 0) return;
-      start = e.world;
+      start = snapped(ctx, e, e.mod);
       dragged = false;
     },
     move(e) {
@@ -88,6 +105,7 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
         b = { x: start.x + h, y: start.y + h };
       }
       start = null;
+      showSnapHint(ctx, null);
       if (Math.abs(b.x - a.x) < 0.5 || Math.abs(b.y - a.y) < 0.5) {
         ctx.store.setState({ toolPreview: null });
         return;
@@ -96,6 +114,7 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
     },
     cancel() {
       start = null;
+      showSnapHint(ctx, null);
       ctx.store.setState({ toolPreview: null });
     },
   };
@@ -106,6 +125,8 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
 export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Tool {
   let pts: Point[] = [];
   let cursor: Point | null = null;
+  /** IN-13: continuing the selected open line from this end. */
+  let base: ContinueBase | null = null;
 
   const update = () => {
     if (pts.length === 0) {
@@ -113,16 +134,24 @@ export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Too
       return;
     }
     const all = cursor ? [...pts, cursor] : pts;
+    const path = base ? continuedPreview(base, polylinePath(all, false).subpaths[0].nodes) : polylinePath(all, false);
     ctx.store.setState({
-      toolPreview: { kind: 'path', path: polylinePath(all, false), closed: false, nodes: pts, cursor: cursor ?? undefined },
+      toolPreview: { kind: 'path', path, closed: false, nodes: pts, cursor: cursor ?? undefined },
     });
   };
 
   const finish = (closed: boolean) => {
     const points = pts;
+    const b = base;
     pts = [];
     cursor = null;
+    base = null;
+    showSnapHint(ctx, null);
     ctx.store.setState({ toolPreview: null });
+    if (b) {
+      if (points.length >= 2) void commitContinued(ctx, b, joinContinued(b, polylinePath(points, false).subpaths[0].nodes)).then((ok) => ok && ctx.controller.setTool('select'));
+      return;
+    }
     if (points.length < 2 || (closed && points.length < 3)) return;
     if (variant === 'satin') {
       // A satin line that comes back to its start is a border loop: a closed path sewn along
@@ -132,7 +161,13 @@ export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Too
     } else void commitPath(ctx, polylinePath(points, closed), closed ? 'shapes.polygonShape' : 'shapes.line');
   };
 
-  const snapPoint = (e: CanvasPointer): Point => (e.shift && pts.length ? constrain45(pts[pts.length - 1], e.world) : e.world);
+  const pointOf = (e: CanvasPointer): Point => {
+    if (e.shift && pts.length) {
+      showSnapHint(ctx, null);
+      return constrain45(pts[pts.length - 1], e.world);
+    }
+    return snapped(ctx, e, e.alt || e.mod);
+  };
 
   return {
     id: variant,
@@ -140,18 +175,26 @@ export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Too
     hint: () => (variant === 'satin' ? 'hints.satin' : 'hints.line'),
     down(e) {
       if (e.button !== 0) return;
-      if (pts.length >= 3 && dist(ctx.toScreen(pts[0]), e.screen) <= CLOSE_PX) {
+      if (!base && pts.length >= 3 && dist(ctx.toScreen(pts[0]), e.screen) <= CLOSE_PX) {
         finish(true);
         return;
       }
-      const p = snapPoint(e);
+      if (!pts.length) {
+        base = hitContinueEnd(ctx, e.screen);
+        if (base) {
+          pts = [base.nodes[base.nodes.length - 1].p];
+          update();
+          return;
+        }
+      }
+      const p = pointOf(e);
       if (pts.length && dist(ctx.toScreen(pts[pts.length - 1]), ctx.toScreen(p)) < 2) return;
       pts.push(p);
       update();
     },
     move(e) {
       if (pts.length === 0) return;
-      cursor = snapPoint(e);
+      cursor = pointOf(e);
       update();
     },
     doubleClick() {
@@ -172,6 +215,8 @@ export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Too
     cancel() {
       pts = [];
       cursor = null;
+      base = null;
+      showSnapHint(ctx, null);
       ctx.store.setState({ toolPreview: null });
     },
   };
@@ -183,6 +228,8 @@ export function createPenTool(ctx: ToolContext): Tool {
   let nodes: PathNode[] = [];
   let dragging = false;
   let cursor: Point | null = null;
+  /** IN-13: continuing the selected open line from this end. */
+  let base: ContinueBase | null = null;
 
   const pathOf = (list: PathNode[], closed: boolean): Path => ({
     subpaths: [{ closed, nodes: list.map((n) => ({ ...n })) }],
@@ -200,16 +247,23 @@ export function createPenTool(ctx: ToolContext): Tool {
       if (n.h_out) handles.push([n.p, n.h_out]);
     }
     ctx.store.setState({
-      toolPreview: { kind: 'path', path: pathOf(list, false), closed: false, nodes: nodes.map((n) => n.p), handles },
+      toolPreview: { kind: 'path', path: base ? continuedPreview(base, list) : pathOf(list, false), closed: false, nodes: nodes.map((n) => n.p), handles },
     });
   };
 
   const finish = (closed: boolean) => {
     const list = nodes;
+    const b = base;
     nodes = [];
     dragging = false;
     cursor = null;
+    base = null;
+    showSnapHint(ctx, null);
     ctx.store.setState({ toolPreview: null });
+    if (b) {
+      if (list.length >= 2) void commitContinued(ctx, b, joinContinued(b, list)).then((ok) => ok && ctx.controller.setTool('select'));
+      return;
+    }
     if (list.length < 2 || (closed && list.length < 3 && !list.some((n) => n.h_out || n.h_in))) return;
     void commitPath(ctx, pathOf(list, closed), closed ? 'shapes.shape' : 'shapes.curve');
   };
@@ -220,11 +274,20 @@ export function createPenTool(ctx: ToolContext): Tool {
     hint: () => 'hints.pen',
     down(e) {
       if (e.button !== 0) return;
-      if (nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= CLOSE_PX) {
+      if (!base && nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= CLOSE_PX) {
         finish(true);
         return;
       }
-      nodes.push({ p: e.world, kind: 'corner' });
+      if (!nodes.length) {
+        base = hitContinueEnd(ctx, e.screen);
+        if (base) {
+          const end = base.nodes[base.nodes.length - 1];
+          nodes.push({ p: { ...end.p }, kind: end.kind });
+          update();
+          return;
+        }
+      }
+      nodes.push({ p: snapped(ctx, e, e.alt || e.mod), kind: 'corner' });
       dragging = true;
       update();
     },
@@ -241,7 +304,7 @@ export function createPenTool(ctx: ToolContext): Tool {
           delete n.h_in;
           n.kind = 'corner';
         }
-      } else cursor = e.shift ? constrain45(nodes[nodes.length - 1].p, e.world) : e.world;
+      } else cursor = e.shift ? constrain45(nodes[nodes.length - 1].p, e.world) : snapped(ctx, e, e.alt || e.mod);
       update();
     },
     up() {
@@ -272,6 +335,8 @@ export function createPenTool(ctx: ToolContext): Tool {
       nodes = [];
       dragging = false;
       cursor = null;
+      base = null;
+      showSnapHint(ctx, null);
       ctx.store.setState({ toolPreview: null });
     },
   };
@@ -371,17 +436,18 @@ export function createMeasureTool(ctx: ToolContext): Tool {
     hint: () => 'hints.measure',
     down(e) {
       if (e.button !== 0) return;
-      a = e.world;
+      a = snapped(ctx, e, e.alt || e.mod);
       ctx.store.setState({ toolPreview: { kind: 'measure', a, b: a } });
     },
     move(e) {
       if (!a) return;
-      const b = e.shift ? constrain45(a, e.world) : e.world;
+      const b = e.shift ? constrain45(a, e.world) : snapped(ctx, e, e.alt || e.mod);
       ctx.store.setState({ toolPreview: { kind: 'measure', a, b } });
     },
     up() {
       // Keep the last measurement visible until the next one / Esc.
       a = null;
+      showSnapHint(ctx, null);
     },
     cancel() {
       a = null;

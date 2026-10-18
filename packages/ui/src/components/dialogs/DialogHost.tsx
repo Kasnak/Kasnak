@@ -42,7 +42,7 @@ export function DialogHost() {
     case 'commandPalette':
       return <CommandPalette onClose={close} />;
     case 'shortcuts':
-      return <ShortcutsDialog onClose={close} />;
+      return <ShortcutsDialog onClose={close} edit={dialog.edit} />;
     case 'emb':
       return <EmbDialog name={dialog.name} info={dialog.info} onClose={close} />;
     case 'productPreview':

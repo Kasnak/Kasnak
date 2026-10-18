@@ -1,26 +1,33 @@
-// Nothing selected: design-wide settings (name, machine, hoop, fabric, thresholds, palette).
+// Nothing selected: design-wide settings (name and info, machine, hoop, fabric + stabiliser,
+// jumps and trims, start / end point, tracing image, new objects, palette, units).
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../../app/context';
-import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
-import { currentFabric, currentMachine, documentName, isGenericName } from '../../store/store';
+import { machineLabel } from '../../app/labels';
+import { currentMachine, documentName, isGenericName } from '../../store/store';
 import { Disclosure, FieldRow, NumberField, Section, Select, SwitchRow } from '../common/controls';
 import { PaletteEditor } from './PaletteEditor';
 import { BackdropSection } from './BackdropSection';
 import { NewStitchSection } from './NewStitchPickers';
 import { formatInt, formatNum } from '../../lib/format';
+import { formatLength } from '../../lib/units';
 import { durationText } from '../../app/time';
+import { HoopSection } from './HoopSection';
+import { FabricSection } from './FabricSection';
+import { DesignInfoFields, DesignPointsSection, TravelLengthField } from './DesignPointsSection';
+import { UnitsPicker } from './UnitsPicker';
+import { DefaultsNotice } from './DefaultsNotice';
+import { useLengthUnit } from '../common/useLengthUnit';
 
 export function DesignPanel() {
   const { t, i18n } = useTranslation();
   const c = useController();
   const design = useApp((s) => s.design);
   const machines = useApp((s) => s.machines);
-  const fabrics = useApp((s) => s.fabrics);
   const machine = useApp(currentMachine);
-  const fabric = useApp(currentFabric);
   const stats = useApp((s) => s.stats);
+  const unit = useLengthUnit();
   // Placeholder names ("Untitled") show as an empty field with the display name as hint.
   const ownName = isGenericName(design?.meta.name, t('app.untitled')) ? '' : (design?.meta.name ?? '');
   const displayName = useApp((s) => documentName(s, t('app.untitled')));
@@ -29,6 +36,9 @@ export function DesignPanel() {
   if (!design) return null;
   const st = design.settings;
   const machineDefaultTrim = machine?.trim_threshold ?? 2;
+  const len = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: 1 });
+  const hasInfo = !!(design.meta.author || design.meta.notes);
+  const hasPoints = (st.start && st.start.type !== 'auto') || (st.end && st.end.type !== 'auto');
 
   return (
     <div className="k-panel-scroll">
@@ -36,6 +46,7 @@ export function DesignPanel() {
         <h2>{t('design.title')}</h2>
         <p>{t('design.intro')}</p>
       </div>
+      <DefaultsNotice />
       <Section title={t('design.general')}>
         <div className="k-field">
           <label className="k-field-label" htmlFor="k-design-name">
@@ -51,11 +62,14 @@ export function DesignPanel() {
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
         </div>
+        <Disclosure title={t('designInfo.title')} defaultOpen={hasInfo}>
+          <DesignInfoFields />
+        </Disclosure>
         {stats && stats.object_count > 0 && (
           <dl className="k-stats-grid">
             <dt>{t('status.size')}</dt>
             <dd>
-              {formatNum(stats.width_mm, i18n.language)} × {formatNum(stats.height_mm, i18n.language)} {t('units.mm')}
+              {len(stats.width_mm)} × {len(stats.height_mm)} {unit === 'mm' ? t('units.mm') : t('units.in')}
             </dd>
             <dt>{t('status.stitches')}</dt>
             <dd>{formatInt(stats.stitch_count, i18n.language)}</dd>
@@ -78,17 +92,7 @@ export function DesignPanel() {
             onChange={(v) => void c.setMachine(v)}
           />
         </FieldRow>
-        {machine && (
-          <FieldRow label={t('machine.hoop')} htmlFor="k-hoop">
-            <Select
-              id="k-hoop"
-              ariaLabel={t('machine.hoop')}
-              value={st.hoop ?? machine.hoops[0]?.id ?? ''}
-              options={machine.hoops.map((h) => ({ value: h.id, label: h.name }))}
-              onChange={(v) => void c.setSettings({ hoop: v }, cmdLabel('cmd.hoop'))}
-            />
-          </FieldRow>
-        )}
+        {machine && <HoopSection />}
         {machine && (
           <p className="k-field-hint">
             {t('machine.summary', {
@@ -100,27 +104,7 @@ export function DesignPanel() {
         )}
       </Section>
       <Section title={t('fabric.title')}>
-        <FieldRow label={t('fabric.fabric')} htmlFor="k-fabric">
-          <Select
-            id="k-fabric"
-            ariaLabel={t('fabric.fabric')}
-            value={st.fabric}
-            options={fabrics.map((f) => ({ value: f.id, label: fabricLabel(t, f).name }))}
-            onChange={(v) => void c.setSettings({ fabric: v }, cmdLabel('cmd.fabric'))}
-          />
-        </FieldRow>
-        {fabric && (
-          <div className="k-fabric-notes">
-            <p>{fabricLabel(t, fabric).notes}</p>
-            <p className="k-muted">
-              {t('fabric.adjust', {
-                density: formatNum(fabric.spacing_factor, i18n.language, 2),
-                pull: formatNum(fabric.pull_comp_add, i18n.language, 2),
-                underlay: t(`fabric.underlay.${fabric.underlay}`),
-              })}
-            </p>
-          </div>
-        )}
+        <FabricSection />
         <Disclosure title={t('design.connections')}>
           <NumberField
             label={t('design.travel')}
@@ -151,11 +135,20 @@ export function DesignPanel() {
               onCommit={(v) => void c.setSettings({ trim_threshold: v })}
             />
           )}
+          <Disclosure title={t('props.advanced')}>
+            <TravelLengthField />
+          </Disclosure>
+        </Disclosure>
+        <Disclosure title={t('designPoints.title')} defaultOpen={!!hasPoints}>
+          <DesignPointsSection />
         </Disclosure>
       </Section>
       <BackdropSection />
       <NewStitchSection />
       <PaletteEditor />
+      <Section title={t('unitsPref.section')}>
+        <UnitsPicker />
+      </Section>
     </div>
   );
 }

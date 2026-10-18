@@ -328,10 +328,10 @@ describe('tracing: rubber band, frozen tangents, handles, editing', () => {
 describe('tracing: snap to image edges', () => {
   async function withImage() {
     const env = await setup();
-    // 200×100 px image over 100×50 mm: black left half, white right half → edge at x = 0 mm.
+    // 200×100 px image over 100×50 mm: black left half, white right half → edge at x = 30 mm (away from the hoop centre line).
     const asset = await env.engine.putAsset!(new Uint8Array([1, 2, 3]), 'edge.png');
     primeEdgeMap(asset, await computeEdgeMap(synthImage(200, 100, (x) => x < 100), true));
-    await env.c.setBackdrop({ asset, center: { x: 0, y: 0 }, width: 100, height: 50, rotation_deg: 0, opacity: 0.5, visible: true, locked: true }, 'Add');
+    await env.c.setBackdrop({ asset, center: { x: 30, y: 0 }, width: 100, height: 50, rotation_deg: 0, opacity: 0.5, visible: true, locked: true }, 'Add');
     await env.c.settled();
     return env;
   }
@@ -339,24 +339,24 @@ describe('tracing: snap to image edges', () => {
   it('snaps the pending point to the edge within 10 px; Alt places freely; the click lands on the snap', async () => {
     const { store, c, ctx, at, trace } = await withImage();
     const tool = createTool('closedShape', ctx);
-    hover(tool, at(1.5, 5)); // 6 px from the edge: the snap target shows before the first click
+    hover(tool, at(31.5, 5)); // 6 px from the edge: the snap target shows before the first click
     let p = trace();
     expect(p.snap).toBe('edge');
-    expect(p.cursor!.x).toBeCloseTo(0, 1);
-    click(tool, at(1.5, 5));
-    expect(trace().points[0].p.x).toBeCloseTo(0, 1);
-    hover(tool, at(4, 12)); // 16 px away: no snap
+    expect(p.cursor!.x).toBeCloseTo(30, 1);
+    click(tool, at(31.5, 5));
+    expect(trace().points[0].p.x).toBeCloseTo(30, 1);
+    hover(tool, at(34, 12)); // 16 px away: no snap
     expect(trace().snap).toBeNull();
-    hover(tool, at(-1.5, 12, { alt: true }));
+    hover(tool, at(28.5, 12, { alt: true }));
     p = trace();
     expect(p.snap).toBeNull();
-    expect(p.cursor).toEqual({ x: -1.5, y: 12 });
-    hover(tool, at(-1.5, 12));
+    expect(p.cursor).toEqual({ x: 28.5, y: 12 });
+    hover(tool, at(28.5, 12));
     expect(trace().snap).toBe('edge');
-    expect(trace().raw).toEqual({ x: -1.5, y: 12 });
+    expect(trace().raw).toEqual({ x: 28.5, y: 12 });
     // the option turns it off
     setTracePrefs(c, { snapEdges: false });
-    hover(tool, at(-1.5, 12));
+    hover(tool, at(28.5, 12));
     expect(trace().snap).toBeNull();
     expect(store.getState().tracePrefs.snapEdges).toBe(false);
     c.dispose();
@@ -367,8 +367,8 @@ describe('tracing: snap to image edges', () => {
     await c.patchBackdrop({ visible: false }, 'Hide');
     await c.settled();
     const tool = createTool('openShape', ctx);
-    click(tool, at(10, 0));
-    hover(tool, at(1.5, 5));
+    click(tool, at(40, 0));
+    hover(tool, at(31.5, 5));
     expect(trace().snap).toBeNull();
     c.dispose();
   });

@@ -187,8 +187,8 @@ describe('createStitchRenderer: WebGL2 path', () => {
     const { gl, calls } = mockGl();
     const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));
     r.dispose();
-    expect(calls.filter((c) => c.name === 'deleteBuffer').length).toBe(7);
-    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(3);
+    expect(calls.filter((c) => c.name === 'deleteBuffer').length).toBe(11); // + needle points, markers, outlines, outline halos (CV-10)
+    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(4); // + marker program
     calls.length = 0;
     r.setPattern(PATTERN, []);
     r.resize(10, 10, 1);

@@ -5,10 +5,15 @@ import * as Popover from '@radix-ui/react-popover';
 import { Info, Maximize, Minus, OctagonAlert, Plug, Plus, TriangleAlert, CheckCircle2 } from 'lucide-react';
 import type { Warning } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
-import { formatInt, formatNum } from '../../lib/format';
+import { formatInt } from '../../lib/format';
 import { zoomPercent } from '../../lib/view';
 import { durationText } from '../../app/time';
 import { warningText } from '../../app/labels';
+// ui-shell (K1/K2): one-click fixes (CV-22), Show popover (CV-10), lengths in the user's unit (CV-07)
+import { fixesFor } from '../../shell/fixes';
+import { ShowButton } from './ShowPopover';
+import { formatLength } from '../../lib/units';
+import { useLengthUnit } from '../common/useLengthUnit';
 
 export function SeverityIcon({ severity, size = 14 }: { severity: Warning['severity']; size?: number }) {
   const { t } = useTranslation();
@@ -16,6 +21,36 @@ export function SeverityIcon({ severity, size = 14 }: { severity: Warning['sever
   if (severity === 'error') return <OctagonAlert size={size} className="sev-error" aria-label={label} role="img" />;
   if (severity === 'warning') return <TriangleAlert size={size} className="sev-warning" aria-label={label} role="img" />;
   return <Info size={size} className="sev-info" aria-label={label} role="img" />;
+}
+
+/** Fix buttons of one warning (CV-22). Fixes that select or show keep the popover's own behaviour. */
+export function WarningFixes({ index, inDialog }: { index: number; inDialog?: boolean }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const warnings = useApp((s) => s.warnings);
+  const w = warnings[index];
+  if (!w) return null;
+  // "Select" / "Show" duplicate the row's own click in the popover.
+  const fixes = fixesFor(c, w, warnings).filter((f) => inDialog || (f.id !== 'select' && f.id !== 'show'));
+  if (!fixes.length) return null;
+  return (
+    <div className="k-warning-fixes">
+      {fixes.map((f) => {
+        const button = (
+          <button key={f.id} type="button" className="k-btn small k-fix-btn" title={f.hint ? t(f.hint) : undefined} onClick={() => void f.run()}>
+            {t(f.label)}
+          </button>
+        );
+        return inDialog ? (
+          button
+        ) : (
+          <Popover.Close key={f.id} asChild>
+            {button}
+          </Popover.Close>
+        );
+      })}
+    </div>
+  );
 }
 
 export function StatusBar() {
@@ -31,6 +66,7 @@ export function StatusBar() {
   const overLimit = max != null && (stats?.stitch_count ?? 0) > max;
   const mcpOn = useApp((s) => !!s.mcp?.enabled);
   const hint = useApp((s) => s.toolHint);
+  const unit = useLengthUnit();
 
   const errors = warnings.filter((w) => w.severity === 'error').length;
   const warns = warnings.filter((w) => w.severity === 'warning').length;
@@ -48,7 +84,7 @@ export function StatusBar() {
           <>
             <span className="k-status-item s-size" title={t('status.size')}>
               <span className="k-status-label">{t('status.size')}</span>
-              {formatNum(stats.width_mm, lang)} × {formatNum(stats.height_mm, lang)} {t('units.mm')}
+              {formatLength(stats.width_mm, unit, { locale: lang })} × {formatLength(stats.height_mm, unit, { locale: lang, withUnit: true })}
             </span>
             <span className={`k-status-item s-stitches${overLimit ? ' over' : ''}`} title={overLimit ? t('limits.stitches', { max }) : t('status.stitches')}>
               <span className="k-status-label">{t('status.stitches')}</span>
@@ -110,6 +146,8 @@ export function StatusBar() {
                         <span>{warningText(t, i18n.language, w)}</span>
                       </button>
                     </Popover.Close>
+                    {/* ui-shell (CV-22): one-click fixes, each one undo step */}
+                    <WarningFixes index={i} />
                   </li>
                 ))}
               </ul>
@@ -127,6 +165,7 @@ export function StatusBar() {
           <span>{t('mcp.statusOn')}</span>
         </button>
       )}
+      <ShowButton />
       <div className="k-status-zoom">
         <button type="button" className="k-icon-btn small" aria-label={t('view.zoomOut')} title={t('view.zoomOut')} onClick={() => c.zoomBy(0.8)}>
           <Minus size={14} />

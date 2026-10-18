@@ -64,6 +64,17 @@ export const ReshapeOverlay = memo(function ReshapeOverlay({
           </g>
         );
       })}
+      {preview.angleLines.map((r, i) => {
+        const a = toScreen(r.a);
+        const b = toScreen(r.b);
+        return (
+          <g key={`g${i}`}>
+            <line className={`k-reshape-angle${r.selA && r.selB ? ' selected' : ''}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+            <circle className={`k-reshape-angle-end${r.selA ? ' selected' : ''}`} cx={a.x} cy={a.y} r={3.5} />
+            <circle className={`k-reshape-angle-end${r.selB ? ' selected' : ''}`} cx={b.x} cy={b.y} r={3.5} />
+          </g>
+        );
+      })}
       {stitchD && <path className="k-reshape-stitch" d={stitchD} />}
       {stitchSelD && <path className="k-reshape-stitch selected" d={stitchSelD} />}
       {preview.handles.map(([a, b], i) => {

@@ -378,3 +378,86 @@ void main() {
   o_color = c;
 }
 `;
+
+/**
+ * Function markers (display filter CV-10): one screen-sized badge per trim / stop / colour change.
+ * Attributes: 0 = a_pos (quad corner -1..1, per vertex), 1 = a_marker (x, y mm, kind, slot; per
+ * instance), 2 = a_color (thread colour, normalized RGBA8; per instance). Badges at the same spot
+ * sit side by side (slot).
+ */
+export const MARKER_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec4 a_marker;
+layout(location = 2) in vec4 a_color;
+uniform vec2 u_center;
+uniform vec2 u_clipPerMm;
+uniform float u_pxPerMm;
+uniform float u_radiusPx;   // badge radius, device px
+uniform float u_scale;      // device px per CSS px
+out vec2 v_px;              // device px from the badge centre
+flat out float v_kind;
+flat out vec3 v_color;
+void main() {
+  float extent = u_radiusPx + 3.0 * u_scale;
+  v_px = a_pos * extent;
+  vec2 slotOff = vec2(a_marker.w * (2.0 * u_radiusPx + 2.0 * u_scale), 0.0);
+  vec2 world = a_marker.xy + (v_px + slotOff) / u_pxPerMm;
+  gl_Position = vec4((world - u_center) * u_clipPerMm, 0.0, 1.0);
+  v_kind = a_marker.z;
+  v_color = a_color.rgb;
+}
+`;
+
+export const MARKER_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 v_px;
+flat in float v_kind;
+flat in vec3 v_color;
+uniform float u_radiusPx;
+uniform float u_scale;
+uniform float u_alpha;
+out vec4 o_color;
+
+vec4 over(vec4 dst, vec3 rgb, float a) { return vec4(rgb * a + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a)); }
+
+float segDist(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+void main() {
+  float aa = 0.8;
+  float R = u_radiusPx;
+  float r = length(v_px);
+  int kind = int(v_kind + 0.5);
+  vec4 c = vec4(0.0);
+  // Soft shadow, dark outline, light halo: readable on any fabric and thread.
+  float sh = 1.0 - smoothstep(R - 0.5 * u_scale, R + 2.5 * u_scale, length(v_px - vec2(0.8, 1.2) * u_scale));
+  c = over(c, vec3(0.0), sh * 0.3);
+  float outline = clamp(R + 1.4 * u_scale + aa - r, 0.0, 1.0);
+  c = over(c, vec3(0.08, 0.09, 0.11), outline * 0.85);
+  float halo = clamp(R + 0.4 * u_scale + aa - r, 0.0, 1.0);
+  c = over(c, vec3(1.0), halo);
+  vec3 body = kind == 2 ? vec3(0.80, 0.13, 0.13) : kind == 4 ? vec3(0.80, 0.42, 0.02) : v_color;
+  float inner = clamp(R - 1.2 * u_scale + aa - r, 0.0, 1.0);
+  c = over(c, body, inner);
+  // Glyphs: trim = white cross, stop = two white pause bars, colour change = the next thread's colour only.
+  float g = 1e4;
+  float w = max(0.11 * R, 0.8 * u_scale);
+  if (kind == 2) {
+    float k = 0.42 * R;
+    g = min(segDist(v_px, vec2(-k, -k), vec2(k, k)), segDist(v_px, vec2(-k, k), vec2(k, -k)));
+  } else if (kind == 4) {
+    float k = 0.4 * R;
+    g = min(segDist(v_px, vec2(-0.3 * R, -k), vec2(-0.3 * R, k)), segDist(v_px, vec2(0.3 * R, -k), vec2(0.3 * R, k)));
+  }
+  float glyph = clamp(w + aa * 0.5 - g, 0.0, 1.0) * inner;
+  c = over(c, vec3(1.0), glyph);
+  c *= u_alpha;
+  if (c.a < 0.003) discard;
+  o_color = c;
+}
+`;

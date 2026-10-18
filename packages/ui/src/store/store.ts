@@ -19,6 +19,7 @@ import type {
   EmbInfo,
   FabricProfile,
   FontList,
+  Group,
   KObject,
   MachineProfile,
   McpStatus,
@@ -39,6 +40,30 @@ import { DEFAULT_DIGITIZE_PREFS, type DigitizePrefs } from '../lib/digitizePrefs
 import { DEFAULT_TRACE_PREFS, type TracePrefs } from '../tools/tracePrefs';
 import type { TracePreview } from '../tools/traceModel';
 import type { ReshapePreview } from '../tools/reshapeModel';
+// ui-panels (K1/K2): units, user hoops / fabrics, design start / end pick
+import { DEFAULT_LENGTH_UNIT, type LengthUnit } from '../lib/units';
+import { DEFAULT_HOOP_PREFS, type HoopPrefs } from '../lib/userHoops';
+import { EMPTY_FABRICS, type UserFabric } from '../lib/userFabrics';
+import type { PointPick } from '../lib/pointPick';
+// ui-canvas (K1)
+import { DEFAULT_SNAP_PREFS, type SnapHint, type SnapPrefs } from '../tools/snap';
+import type { GuideDrag } from '../tools/guides';
+import type { MarksPreview } from '../tools/marks';
+// ui-arrange (K1)
+import { INITIAL_ARRANGE_DOC, INITIAL_ARRANGE_UI, type ArrangeDocState, type ArrangeUiState } from '../arrange/state';
+// ui-shell (K1/K2): shortcuts, quick strip, UI scale, grid, display filters, density, garment, history, help
+import type { DensityGrid } from '@kasnak/engine-api';
+import {
+  DEFAULT_DISPLAY,
+  DEFAULT_GRID_PREFS,
+  defaultGarment,
+  EMPTY_OVERRIDES,
+  type DisplayFilters,
+  type GarmentUnderlay,
+  type GridPrefs,
+  type ShortcutOverrides,
+} from '../shell/prefs';
+import { EMPTY_HISTORY, type HistoryModel } from '../shell/history';
 
 export type ToolId =
   | 'select'
@@ -60,7 +85,13 @@ export type ToolId =
   | 'applique'
   | 'region'
   | 'closedShape'
-  | 'openShape';
+  | 'openShape'
+  // ui-canvas (K1)
+  | 'ring'
+  | 'knife'
+  | 'eyedropper'
+  | 'angleLines'
+  | 'mirror';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type Language = 'en' | 'tr';
@@ -99,7 +130,9 @@ export type ToolPreview =
   /** Closed / open shape tools (tools/traceModel.ts). */
   | TracePreview
   /** Reshape tool (tools/reshapeModel.ts). */
-  | ReshapePreview;
+  | ReshapePreview
+  /** ui-canvas (K1): generic tool marks (tools/marks.ts). */
+  | MarksPreview;
 
 export type ConfirmChoice = 'save' | 'discard' | 'cancel';
 
@@ -115,7 +148,7 @@ export type DialogState =
   | { kind: 'recovery'; info: RecoveryInfo; items?: RecoveryItem[] }
   | { kind: 'welcome'; startAt?: 'templates' }
   | { kind: 'commandPalette' }
-  | { kind: 'shortcuts' }
+  | { kind: 'shortcuts'; /** ui-shell (CU-03): open in edit mode */ edit?: boolean }
   | { kind: 'emb'; name: string; info: EmbInfo | null }
   | { kind: 'imageDrop'; name: string; bytes: Uint8Array }
   | { kind: 'productPreview' };
@@ -148,6 +181,8 @@ export interface ClipboardData {
   machine: string | null;
   /** Pastes into the source tab so far (each lands a little further away). */
   pastes: number;
+  /** ui-arrange (K1): groups of the copied objects (D-43), rebuilt with new ids on paste. */
+  groups?: Group[];
 }
 
 export interface Toast {
@@ -307,6 +342,64 @@ export interface AppState {
   digitizePrefs: DigitizePrefs;
   /** Closed / open shape tools: stitch preview, edge snapping, smoothness (tools/tracePrefs.ts). */
   tracePrefs: TracePrefs;
+  // ----- ui-panels (K1/K2) -----
+  /** Length unit preference (CV-07, lib/units.ts); the engine stays in mm. Host setting `ui.units`. */
+  lengthUnit: LengthUnit;
+  /** My hoops, favourites, favourites-only filter (HO-03, lib/userHoops.ts). Host setting `ui.hoops`. */
+  hoopPrefs: HoopPrefs;
+  /** My fabrics (EF-18, lib/userFabrics.ts). Host setting `ui.fabrics`. */
+  userFabrics: UserFabric[];
+  /** Canvas pick mode for the design start / end point (SQ-11, lib/pointPick.ts); null = off. */
+  pointPick: PointPick | null;
+  // ----- ui-canvas (K1) -----
+  /** Magnetic snapping toggles (CV-06, tools/snap.ts). */
+  snapPrefs: SnapPrefs;
+  /** Snap hint drawn while dragging. */
+  snapHint: SnapHint | null;
+  /** Guide being dragged (CV-05). */
+  guideDrag: GuideDrag | null;
+  /** Guide whose position is being typed (double-click), by index. */
+  guideEdit: number | null;
+  /** Alt-click on stacked objects (SE-04): chooser at a screen point, ids top first. */
+  stackChooser: { at: Point; ids: ObjectId[] } | null;
+  /** Corner radius of new rectangles (mm, IN-02). */
+  rectRadius: number;
+  /** Manual stitches: sew every stitch three times (IN-12). */
+  manualTriple: boolean;
+  /** Knife: overlap of the cut pieces (mm, AR-15). */
+  knifeOverlap: number;
+  /** True-size calibration panel (CV-12). */
+  trueSizeOpen: boolean;
+  // ----- ui-arrange (K1) -----
+  /** Entered group, click-order mode, colour solo, last duplicate (per document, arrange/state.ts). */
+  arrangeDoc: ArrangeDocState;
+  /** Stitch-settings clipboard, palette filter, open shaping panel (all tabs). */
+  arrangeUi: ArrangeUiState;
+  // ----- ui-shell (K1/K2) -----
+  /** Custom shortcuts (CU-03, shell/shortcuts.ts): action id → combos. Host setting `ui.shortcuts`. */
+  shortcutOverrides: ShortcutOverrides;
+  /** Actions pinned to the top-bar quick strip (CU-05). Host setting `ui.quickStrip`. */
+  quickStrip: string[];
+  /** UI scale 0.9 … 1.5 (CU-09). Host setting `ui.scale`. */
+  uiScale: number;
+  /** Large touch targets (CU-09). Host setting `ui.touch`. */
+  touchMode: boolean;
+  /** Grid spacing (CV-04, shell/grid.ts); snapping reads `gridSnapStep(s)`. Host setting `ui.grid`. */
+  gridPrefs: GridPrefs;
+  /** Display filters of the active tab (CV-10, CV-09 thread look, CV-23 density; shell/prefs.ts). */
+  display: DisplayFilters;
+  /** Garment underlay of the active tab (CV-16, shell/garment.ts). */
+  garment: GarmentUnderlay;
+  /** Density map of the active tab (CV-23) for document `revision`; null while off or loading. */
+  densityGrid: { grid: DensityGrid; revision: number } | null;
+  /** History panel shown (SE-09). Host setting `ui.historyOpen`. */
+  historyOpen: boolean;
+  /** Undo steps of the active tab, tracked on the client (SE-09, shell/history.ts). */
+  history: HistoryModel;
+  /** Context help card (HL-05): topic id, null = closed. */
+  helpTopic: string | null;
+  /** The "Show" display-filter popover is open (CV-10). */
+  showOpen: boolean;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -327,6 +420,8 @@ export const DOC_KEYS = [
   'simulator',
   'activeThread',
   'aiMessages',
+  // ui-arrange (K1)
+  'arrangeDoc',
 ] as const satisfies readonly (keyof AppState)[];
 
 export type DocSnapshot = Pick<AppState, (typeof DOC_KEYS)[number]>;
@@ -430,6 +525,37 @@ export function initialState(): AppState {
     newLineWidth: 3,
     digitizePrefs: DEFAULT_DIGITIZE_PREFS,
     tracePrefs: DEFAULT_TRACE_PREFS,
+    // ui-panels (K1/K2)
+    lengthUnit: DEFAULT_LENGTH_UNIT,
+    hoopPrefs: DEFAULT_HOOP_PREFS,
+    userFabrics: EMPTY_FABRICS,
+    pointPick: null,
+    // ui-canvas (K1)
+    snapPrefs: DEFAULT_SNAP_PREFS,
+    snapHint: null,
+    guideDrag: null,
+    guideEdit: null,
+    stackChooser: null,
+    rectRadius: 0,
+    manualTriple: false,
+    knifeOverlap: 0,
+    trueSizeOpen: false,
+    // ui-arrange (K1)
+    arrangeDoc: INITIAL_ARRANGE_DOC,
+    arrangeUi: INITIAL_ARRANGE_UI,
+    // ui-shell (K1/K2)
+    shortcutOverrides: EMPTY_OVERRIDES,
+    quickStrip: [],
+    uiScale: 1,
+    touchMode: false,
+    gridPrefs: DEFAULT_GRID_PREFS,
+    display: DEFAULT_DISPLAY,
+    garment: defaultGarment(),
+    densityGrid: null,
+    historyOpen: false,
+    history: EMPTY_HISTORY,
+    helpTopic: null,
+    showOpen: false,
   };
 }
 
@@ -457,6 +583,9 @@ export function currentMachine(s: AppState): MachineProfile | undefined {
 }
 
 export function currentHoop(s: AppState) {
+  // ui-panels (K1/K2): a user hoop copied into the design wins when selected (D-44)
+  const custom = s.design?.settings.custom_hoop;
+  if (custom && custom.id === s.design?.settings.hoop) return custom;
   const m = currentMachine(s);
   if (!m) return undefined;
   const id = s.design?.settings.hoop;
@@ -479,6 +608,9 @@ export function pickHoop(machine: MachineProfile, design: { width: number; heigh
 
 export function currentFabric(s: AppState): FabricProfile | undefined {
   const id = s.design?.settings.fabric;
+  // ui-panels (K1/K2): a user fabric copied into the design wins when selected (D-44)
+  const custom = s.design?.settings.custom_fabric;
+  if (custom && custom.id === id) return custom;
   return s.fabrics.find((f) => f.id === id) ?? s.fabrics[0];
 }
 
@@ -513,5 +645,4 @@ export function suggestedStem(s: Pick<AppState, 'design' | 'file' | 'untitledN'>
 function fileStem(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
   const dot = base.lastIndexOf('.');
-  return dot > 0 ? base.slice(0, dot) : base;
-}
+  return dot > 0 ? base.slice(0, dot) : ba

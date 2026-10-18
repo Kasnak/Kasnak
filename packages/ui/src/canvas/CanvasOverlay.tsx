@@ -15,6 +15,10 @@ import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelecti
 import { manualSegments } from '../tools/digitizeTools';
 import { TraceOverlay } from '../tools/traceOverlay';
 import { ReshapeOverlay } from '../tools/reshapeOverlay';
+import { OvalHoop } from '../shell/OvalHoop'; // ui-shell (HO-03)
+import { K1Layer, MarksOverlay } from '../tools/marksOverlay';
+import { formatLength } from '../lib/units';
+import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
@@ -79,7 +83,9 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
         </g>
       )}
       <g transform={world}>
-        {hoop && (
+        {/* ui-shell (HO-03): oval hoops are drawn by shell/OvalHoop.tsx (frame, field, out-of-field tint) */}
+        {hoop && hoop.shape === 'oval' && <OvalHoop hw={hw} hh={hh} fm={fm} />}
+        {hoop && hoop.shape !== 'oval' && (
           <>
             <rect
               className="k-hoop-frame"
@@ -174,6 +180,9 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}
       {preview?.kind === 'trace' && <TraceOverlay preview={preview} toScreen={toScreen} locale={i18n.language} viewport={viewport} />}
       {preview?.kind === 'reshape' && !simulatorOpen && <ReshapeOverlay preview={preview} toScreen={toScreen} viewport={viewport} />}
+      {/* ui-canvas (K1): guides, snap hints, design start / end, radius handles, tool marks */}
+      <K1Layer toScreen={toScreen} viewport={viewport} />
+      {preview?.kind === 'marks' && <MarksOverlay marks={preview} toScreen={toScreen} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 
       {showHandles && smin && smax && (
@@ -251,7 +260,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
 });
 
 function MeasureLabel({ a, b, toScreen, locale }: { a: Point; b: Point; toScreen: (p: Point) => Point; locale: string }) {
-  const { t } = useTranslation();
+  // ui-canvas (K1): lengths in the user's unit (CV-07)
+  const unit = useLengthUnit();
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   const ang = (Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI;
   const sb = toScreen(b);
@@ -259,7 +269,7 @@ function MeasureLabel({ a, b, toScreen, locale }: { a: Point; b: Point; toScreen
     <g className="k-measure-label">
       <rect x={sb.x + 10} y={sb.y + 8} width={150} height={22} rx={6} />
       <text x={sb.x + 18} y={sb.y + 23}>
-        {formatNum(len, locale, 2)} {t('units.mm')} · {formatNum(ang, locale, 1)}°
+        {formatLength(len, unit, { locale, decimals: 2, withUnit: true })} · {formatNum(ang, locale, 1)}°
       </text>
     </g>
   );

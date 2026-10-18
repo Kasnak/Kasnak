@@ -16,6 +16,11 @@ import { createRegionTool } from './regionTool';
 import { createPointShapeTool } from './pointShapeTools';
 import { createSelectTool } from './selectTool';
 import type { Tool, ToolContext } from './types';
+import { createRingTool } from './ringTool';
+import { createKnifeTool } from './knifeTool';
+import { createEyedropperTool } from './eyedropperTool';
+import { createAngleLinesTool } from './angleLinesTool';
+import { createMirrorTool } from './mirrorTool';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -56,6 +61,16 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createPointShapeTool(ctx, true);
     case 'openShape':
       return createPointShapeTool(ctx, false);
+    case 'ring':
+      return createRingTool(ctx);
+    case 'knife':
+      return createKnifeTool(ctx);
+    case 'eyedropper':
+      return createEyedropperTool(ctx);
+    case 'angleLines':
+      return createAngleLinesTool(ctx);
+    case 'mirror':
+      return createMirrorTool(ctx);
   }
 }
 
@@ -78,6 +93,7 @@ export const TOOL_KEYS: Partial<Record<string, ToolId>> = {
   a: 'applique',
   k: 'closedShape',
   j: 'openShape',
+  i: 'eyedropper',
 };
 
 export function toolShortcut(id: ToolId): string | undefined {

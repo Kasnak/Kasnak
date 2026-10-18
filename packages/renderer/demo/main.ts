@@ -114,6 +114,7 @@ function applyAll(): void {
     background: backgroundSelect.value || undefined,
     progress,
     simulation: simulation(),
+    ...filterOptions(),
   });
   progressInput.max = String(renderer.commandCount);
   progressInput.value = String(progress ?? renderer.commandCount);
@@ -207,6 +208,21 @@ $<HTMLInputElement>('jumps').addEventListener('change', (e) => {
   renderer.setOptions({ showJumps: (e.target as HTMLInputElement).checked });
   renderer.requestRender();
 });
+// Display filters (CV-10) and the flat thread look (CV-09).
+function filterOptions() {
+  return {
+    showStitches: !$<HTMLInputElement>('hideStitches').checked,
+    needlePoints: $<HTMLInputElement>('points').checked,
+    functionMarkers: $<HTMLInputElement>('markers').checked,
+    flatShading: $<HTMLInputElement>('shading').checked ? 0.55 : 0,
+  };
+}
+for (const id of ['hideStitches', 'points', 'markers', 'shading']) {
+  $<HTMLInputElement>(id).addEventListener('change', () => {
+    renderer.setOptions(filterOptions());
+    renderer.requestRender();
+  });
+}
 $<HTMLInputElement>('dimmed').addEventListener('change', (e) => {
   renderer.setOptions({ dimmed: (e.target as HTMLInputElement).checked });
   renderer.requestRender();

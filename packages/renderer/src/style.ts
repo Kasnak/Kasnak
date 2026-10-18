@@ -21,6 +21,10 @@ export const DEFAULT_OPTIONS: Readonly<ExtendedRenderOptions> = {
   dimmed: false,
   threadWidthMm: undefined,
   simulation: undefined,
+  showStitches: true,
+  needlePoints: false,
+  functionMarkers: false,
+  flatShading: 0,
 };
 
 /** Everything the back ends need for one frame, in device pixels. */
@@ -54,6 +58,13 @@ export interface FrameStyle {
   needleStrokePx: number;
   /** Simulation: glow radius around recent stitches (device px). */
   recentGlowPx: number;
+  /** Flat mode: round-thread shading weight for this frame (0 = solid). */
+  flatShade: number;
+  /** Needle points: dot radius (device px) and opacity (fades in with zoom). */
+  pointRadiusPx: number;
+  pointAlpha: number;
+  /** Function markers: badge radius (device px). */
+  markerRadiusPx: number;
 }
 
 export function createFrameStyle(): FrameStyle {
@@ -81,6 +92,10 @@ export function createFrameStyle(): FrameStyle {
     needleDotPx: 2.5,
     needleStrokePx: 1.5,
     recentGlowPx: 3,
+    flatShade: 0,
+    pointRadiusPx: 1.5,
+    pointAlpha: 0,
+    markerRadiusPx: 7,
   };
 }
 
@@ -127,6 +142,13 @@ export function computeFrameStyle(out: FrameStyle, zoom: number, dpr: number, op
   out.needleDotPx = clampNum(0.35 * zoom, 2.2, 4.5) * dpr;
   out.needleStrokePx = 1.6 * dpr;
   out.recentGlowPx = Math.max(3 * dpr, out.threadHalfWidthPx * 0.8);
+  // Flat thread look (CV-09): shading only once a thread is wide enough to show a crown and rims.
+  const shading = typeof options.flatShading === 'number' && Number.isFinite(options.flatShading) ? clampNum(options.flatShading, 0, 1) : 0;
+  out.flatShade = shading * smoothstep(2.5, 6, threadPx);
+  // Needle points (CV-10): a fixed-size dot, visible once stitches are a few pixels apart.
+  out.pointRadiusPx = clampNum(0.12 * zoom, 1.3, 2.4) * dpr;
+  out.pointAlpha = smoothstep(1.5, 4, zoom) * (dimmed ? 0.5 : 1);
+  out.markerRadiusPx = clampNum(0.9 * zoom, 5.5, 8) * dpr;
   return out;
 }
 
@@ -168,6 +190,13 @@ export function mergeOptions(target: ExtendedRenderOptions, next: Partial<Extend
   if ('simulation' in next) {
     const sim = next.simulation;
     target.simulation = sim && typeof sim === 'object' ? resolveSimulation(sim) : undefined;
+  }
+  if (typeof next.showStitches === 'boolean') target.showStitches = next.showStitches;
+  if (typeof next.needlePoints === 'boolean') target.needlePoints = next.needlePoints;
+  if (typeof next.functionMarkers === 'boolean') target.functionMarkers = next.functionMarkers;
+  if ('flatShading' in next) {
+    const v = next.flatShading;
+    target.flatShading = typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
   }
 }
 

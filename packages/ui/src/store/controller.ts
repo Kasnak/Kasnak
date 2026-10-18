@@ -38,12 +38,15 @@ import { NEW_FILL_KINDS, NEW_LINE_KINDS, stitchForNew, type NewFillKind, type Ne
 import { outlineOptions, sanitizeDigitizePrefs, type DigitizePrefs } from '../lib/digitizePrefs';
 import { imageMime, imageSize } from '../lib/image';
 import { centringDelta, makeClipboard, parseClipboard, pasteCommands, serializeClipboard } from '../lib/clipboard';
+// ui-arrange (K1): groups (D-43) in selection and clipboard, paste after the selection (SE-07)
+import { arrangeSelect, clipboardGroups, copyGroupsCommand, enterGroupAt, toggleUnit } from '../arrange/groups';
+import { duplicateSelection as arrangeDuplicate, placeAfterSelection } from '../arrange/selection';
 import type { Tool } from '../tools/types';
 import { cmdLabel, displayLabel } from '../app/labels';
 import { baseName, errorMessage, extension, safeFileStem } from '../lib/format';
 import { rectCenter, rectContainsPoint, translation, unionRects } from '../lib/geometry';
 import { rectanglePath } from '../lib/shapes';
-import { borderThread, canAddBorder, cloneObjects, makePathObject, nextName, IMPORTED_SCALE_LIMIT, importedScaleChange, indexOfObject, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
+import { borderThread, canAddBorder, cloneObjects, makePathObject, nextName, IMPORTED_SCALE_LIMIT, importedScaleChange, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
 import { concatBuffers } from '../lib/stitchBuffer';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
@@ -758,10 +761,14 @@ export class Controller {
     return hit;
   }
 
-  select(ids: ObjectId[]): void {
+  /**
+   * Set the selection. ui-arrange (K1): a grouped object brings its whole group unless `exact`
+   * or inside the entered group (D-43); in "sew in click order" mode clicks are collected.
+   */
+  select(ids: ObjectId[], opts?: { exact?: boolean }): void {
     const design = this.s.design;
     const valid = new Set(design?.objects.map((o) => o.id) ?? []);
-    const next = [...new Set(ids)].filter((id) => valid.has(id));
+    const next = [...new Set(arrangeSelect(this, ids, opts?.exact ?? false))].filter((id) => valid.has(id));
     const cur = this.s.selection;
     if (next.length === cur.length && next.every((id, i) => id === cur[i])) return;
     this.set({ selection: next, focusField: null });
@@ -772,7 +779,14 @@ export class Controller {
 
   toggleSelect(id: ObjectId): void {
     const cur = this.s.selection;
-    this.select(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+    // ui-arrange (K1): a group toggles as a whole.
+    const unit = toggleUnit(this, id);
+    this.select(cur.includes(id) ? cur.filter((x) => !unit.includes(x)) : [...cur, ...unit.filter((x) => !cur.includes(x))]);
+  }
+
+  /** ui-arrange (K1): double-click on a grouped object enters its group (select tool). */
+  enterGroupAt(id: ObjectId): boolean {
+    return enterGroupAt(this, id);
   }
 
   selectAll(): void {
@@ -904,13 +918,12 @@ export class Controller {
     );
   }
 
+  /**
+   * Duplicate right after the selection. ui-arrange (K1, SE-08): +3 mm the first time; when the
+   * previous copy is still selected, the offset it was moved by is repeated; groups are copied.
+   */
   duplicateSelection(): Promise<boolean> {
-    const d = this.s.design;
-    if (!d || this.s.selection.length === 0) return Promise.resolve(false);
-    const sel = d.objects.filter((o) => this.s.selection.includes(o.id));
-    const copies = cloneObjects(sel, 3, 3);
-    const lastIndex = Math.max(...sel.map((o) => indexOfObject(d, o.id)));
-    return this.addObjects(copies, cmdLabel('cmd.duplicate'), lastIndex + 1);
+    return arrangeDuplicate(this);
   }
 
   /**
@@ -923,8 +936,17 @@ export class Controller {
     const sel = d.objects.filter((o) => this.s.selection.includes(o.id));
     if (!sel.length) return null;
     const data = makeClipboard(d, sel, this.s.bounds, this.current.id);
+    // ui-arrange (K1): groups travel with their objects (D-43).
+    const groups = clipboardGroups(d, sel.map((o) => o.id));
+    if (groups.length) data.groups = groups;
     this.set({ clipboard: data });
     return data;
+  }
+
+  /** ui-arrange (K1): a paste event carried an image (IO-10): drop the armed app-clipboard paste. */
+  disarmPaste(): void {
+    if (this.pasteTimer) clearTimeout(this.pasteTimer);
+    this.pasteTimer = null;
   }
 
   cutSelection(): ClipboardData | null {
@@ -989,9 +1011,16 @@ export class Controller {
       } else delta = centringDelta(data, { x: this.s.view.centerX, y: this.s.view.centerY });
     }
     const objects = cloneObjects(data.objects, delta.x, delta.y);
-    const ok = await this.exec((d) => this.batch(pasteCommands(d, data.threads, objects), cmdLabel('cmd.paste')), {
-      select: objects.map((o) => o.id),
-    });
+    const ok = await this.exec(
+      (d) => {
+        // ui-arrange (K1): right after the selected object in the sewing order (SE-07), with
+        // the copied groups rebuilt for the new ids (D-43).
+        const cmds = placeAfterSelection(pasteCommands(d, data.threads, objects), d, this.s.selection);
+        const groups = copyGroupsCommand(d, data.groups, data.objects.map((o) => o.id), objects.map((o) => o.id));
+        return this.batch(groups ? [...cmds, groups] : cmds, cmdLabel('cmd.paste'));
+      },
+      { select: objects.map((o) => o.id) },
+    );
     // The next paste into the same tab lands a bit further away.
     if (ok && sameTab && mode === 'auto' && this.s.clipboard?.stamp === data.stamp) this.set({ clipboard: { ...data, pastes: data.pastes + 1 } });
     return ok;
@@ -1809,6 +1838,9 @@ export class Controller {
     const st = this.stateOf(src);
     if (!st.design || st.design.objects.length === 0) return;
     const data = makeClipboard(st.design, st.design.objects, st.bounds, src.id);
+    // ui-arrange (K1): with its groups (D-43).
+    const groups = clipboardGroups(st.design, st.design.objects.map((o) => o.id));
+    if (groups.length) data.groups = groups;
     await this.newTab();
     await this.pasteData(data, 'inPlace');
     await this.waitForBounds();

@@ -1,4 +1,6 @@
-// Parameters of the current stitch type, underlay and lock stitches.
+// Parameters of the current stitch type, underlay and lock stitches — for one object or a
+// multi-selection of the same stitch type (SE-14: the common value, or "Mixed").
+// Smart defaults first; technical settings behind "Advanced", creative ones behind "Effects".
 
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
@@ -6,7 +8,6 @@ import {
   defaultUnderlayLayer,
   type KObject,
   type LockSettings,
-  type StitchKind,
   type Underlay,
   type UnderlayKind,
   type UnderlayLayer,
@@ -17,88 +18,119 @@ import { AngleControl } from './AngleControl';
 import { CMD_STITCH, decodeBuffer } from '../../lib/stitchBuffer';
 import { Disclosure, FieldRow, NumberField, Section, Segmented, Select, SwitchRow } from '../common/controls';
 import { LOCK_STYLES, PARAMS, UNDERLAY_KINDS, type ParamDef } from './paramDefs';
-import type { Mutator } from './useObjectEdit';
 import { cmdLabel } from '../../app/labels';
+import { editList, type EditProps } from './editProps';
+import { common, stitchParam, withStitchField } from './legacy';
+import {
+  AngleLinesField,
+  AppliqueCoverField,
+  CornerField,
+  GradientSection,
+  OpenPatternField,
+  RemoveOverlapsRow,
+  RoughEdgeSection,
+  RunStyleSection,
+  SatinCompensation,
+} from './K2Params';
 
-interface EditProps {
-  obj: KObject;
-  preview: (m: Mutator) => void;
-  commit: (m: Mutator, label: string) => void;
-  cancel: () => void;
-}
+export type { EditProps } from './editProps';
 
 const unitText = (t: (k: string) => string, unit: string) =>
   unit === 'mm' ? t('units.mm') : unit === 'deg' ? '°' : unit === '%' ? '%' : unit === 'x' ? '×' : '';
 
-function withParam(o: KObject, key: string, value: number | boolean): KObject {
-  return { ...o, stitch: { ...o.stitch, [key]: value } as StitchKind };
-}
-
-function ParamField({ def, obj, preview, commit, cancel }: EditProps & { def: ParamDef }) {
+function ParamField({ def, ...p }: EditProps & { def: ParamDef }) {
   const { t } = useTranslation();
-  const params = obj.stitch as unknown as Record<string, number | boolean>;
-  const label = t(`params.${obj.stitch.type}.${def.key}`, { defaultValue: t(`params.${def.key}`) });
-  const hint = t(`paramHints.${obj.stitch.type}.${def.key}`, { defaultValue: t(`paramHints.${def.key}`, { defaultValue: '' }) }) || undefined;
+  const list = editList(p);
+  const type = p.obj.stitch.type;
+  const v = common(list, (o) => stitchParam(o, def.key));
+  const label = t(`params.${type}.${def.key}`, { defaultValue: t(`params.${def.key}`) });
+  const hint = t(`paramHints.${type}.${def.key}`, { defaultValue: t(`paramHints.${def.key}`, { defaultValue: '' }) }) || undefined;
   const undoLabel = cmdLabel('cmd.param', { name: `$t:params.${def.key}` });
+  const set = (value: number | boolean) => (o: KObject) => (stitchParam(o, def.key) === value ? o : withStitchField(o, type, def.key, value));
   if (def.kind === 'bool') {
-    return <SwitchRow label={label} hint={hint} checked={!!params[def.key]} onChange={(v) => commit((o) => withParam(o, def.key, v), undoLabel)} />;
+    return (
+      <SwitchRow
+        label={label}
+        hint={hint}
+        checked={!!v.value}
+        mixed={v.mixed}
+        mixedLabel={t('props.mixed')}
+        onChange={(x) => p.commit(set(x), undoLabel)}
+      />
+    );
   }
   if (def.kind === 'choice') {
-    const cur = Number(params[def.key]);
+    const cur = v.mixed ? '' : String(Number(v.value));
+    const options = def.options.map((x) => ({ value: String(x), label: t(`choices.${def.key}.${x}`, { defaultValue: String(x) }) }));
     return (
       <FieldRow label={label}>
         <Select
           ariaLabel={label}
-          value={String(cur)}
-          options={def.options.map((v) => ({ value: String(v), label: t(`choices.${def.key}.${v}`, { defaultValue: String(v) }) }))}
-          onChange={(v) => commit((o) => withParam(o, def.key, Number(v)), undoLabel)}
+          value={cur}
+          options={v.mixed ? [{ value: '', label: t('props.mixed'), disabled: true }, ...options] : options}
+          onChange={(x) => x !== '' && p.commit(set(Number(x)), undoLabel)}
         />
       </FieldRow>
     );
   }
+  const scale = def.scale ?? 1;
+  const integer = def.decimals === 0 && scale === 1;
+  const toStored = (x: number) => (integer ? Math.round(x) : x / scale);
   return (
     <NumberField
       label={label}
       hint={hint}
-      value={Number(params[def.key])}
+      value={Number(v.value) * scale}
+      mixed={v.mixed}
       min={def.min}
       max={def.max}
       step={def.step}
       decimals={def.decimals}
       unit={unitText(t, def.unit)}
       slider={def.slider}
-      hardMin={def.unit === 'deg' ? -360 : def.min}
-      hardMax={def.unit === 'deg' ? 360 : def.max}
-      onPreview={(v) => preview((o) => withParam(o, def.key, v))}
-      onCommit={(v) => commit((o) => withParam(o, def.key, v), undoLabel)}
-      onCancel={cancel}
+      hardMin={def.hardMin ?? (def.unit === 'deg' ? -360 : def.min)}
+      hardMax={def.hardMax ?? (def.unit === 'deg' ? 360 : def.max)}
+      onPreview={(x) => p.preview(set(toStored(x)))}
+      onCommit={(x) => p.commit(set(toStored(x)), undoLabel)}
+      onCancel={p.cancel}
     />
   );
 }
 
-export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
+export function StitchParams(props: EditProps & { advancedFeature: boolean; /** Multi-selection: the panel shows the angle itself. */ hideAngle?: boolean }) {
   const { t } = useTranslation();
   const { obj, advancedFeature } = props;
-  const defs = (PARAMS[obj.stitch.type] ?? []).filter((d) => {
+  const list = editList(props);
+  const type = obj.stitch.type;
+  const visible = (d: ParamDef) => {
     if (d.kind !== 'choice' && d.pro && !advancedFeature) return false;
-    if (d.kind === 'number' && d.centreLineOnly && !isCentreLine(obj)) return false;
+    if (d.kind === 'number' && d.centreLineOnly && !list.every(isCentreLine)) return false;
+    if (d.when && !list.every(d.when)) return false;
     return true;
-  });
+  };
+  const defs = (PARAMS[type] ?? []).filter(visible);
   // Satin on a closed path: a border along the outline (centre line) or auto columns filling it.
-  const satinMode =
-    obj.stitch.type === 'satin' && obj.shape.type === 'path' && isClosedShape(obj.shape) ? (obj.stitch.centre_line ? 'border' : 'fill') : null;
-  const hasAngle = obj.stitch.type === 'fill' || obj.stitch.type === 'satin';
+  const closedSatin = type === 'satin' && list.every((o) => o.shape.type === 'path' && isClosedShape(o.shape));
+  const satinModes = closedSatin ? common(list, (o) => (o.stitch.type === 'satin' && o.stitch.centre_line ? 'border' : 'fill')) : null;
+  const satinMode = satinModes ? (satinModes.mixed ? '' : satinModes.value) : null;
+  const hasAngle = !props.hideAngle && (type === 'fill' || type === 'satin' || type === 'open_fill');
   const angle = objectAngle(obj);
-  if (!defs.length && !satinMode && !hasAngle && obj.stitch.type !== 'contour') return null;
-  const common = defs.filter((d) => !d.advanced);
+  const centreLine = type === 'satin' && list.every(isCentreLine);
+  const effectsKind = type === 'fill' || type === 'satin';
+  if (!defs.length && satinMode === null && !hasAngle && type !== 'contour') return null;
+  const common_ = defs.filter((d) => !d.advanced && !d.effects);
   const advanced = defs.filter((d) => d.advanced);
+  const effects = defs.filter((d) => d.effects);
+  const field = (d: ParamDef) => <ParamField key={d.key} def={d} {...props} />;
   return (
     <>
-      {satinMode && (
+      {type === 'applique' && <AppliqueCoverField {...props} />}
+      {type === 'open_fill' && <OpenPatternField {...props} />}
+      {satinMode !== null && (
         <FieldRow label={t('satinMode.label')} stacked>
           <Segmented<'border' | 'fill'>
             ariaLabel={t('satinMode.label')}
-            value={satinMode}
+            value={satinMode as 'border' | 'fill'}
             options={[
               { value: 'border', label: t('satinMode.border'), description: t('satinMode.borderHint') },
               { value: 'fill', label: t('satinMode.fill'), description: t('satinMode.fillHint') },
@@ -116,24 +148,37 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
       {hasAngle && (
         <AngleControl
           angle={angle ?? null}
-          allowAuto={obj.stitch.type === 'satin'}
-          hint={
-            obj.stitch.type === 'fill' ? t('paramHints.angle_deg') : angle === null ? t('angle.autoHintSatin') : t('angle.handleHint')
-          }
+          allowAuto={type === 'satin'}
+          hint={type !== 'satin' ? t('paramHints.angle_deg') : angle === null ? t('angle.autoHintSatin') : t('angle.handleHint')}
           onPreview={(a) => props.preview((o) => withAngle(o, a))}
           onCommit={(a) => props.commit((o) => withAngle(o, a), cmdLabel('cmd.stitchAngle'))}
           onCancel={props.cancel}
         />
       )}
-      {obj.stitch.type === 'contour' && <p className="k-field-hint k-angle-none">{t('angle.contourHint')}</p>}
-      {common.map((d) => (
-        <ParamField key={d.key} def={d} {...props} />
-      ))}
-      {advanced.length > 0 && (
+      {type === 'contour' && <p className="k-field-hint k-angle-none">{t('angle.contourHint')}</p>}
+      {type === 'run' ? (
+        <>
+          {common_.filter((d) => d.key === 'length').map(field)}
+          <RunStyleSection {...props} />
+          {common_.filter((d) => d.key !== 'length').map(field)}
+        </>
+      ) : (
+        common_.map(field)
+      )}
+      {(type === 'fill' || type === 'satin' || type === 'contour') && <AngleLinesField {...props} canDraw />}
+      <RemoveOverlapsRow {...props} />
+      {(advanced.length > 0 || type === 'satin') && (
         <Disclosure title={t('props.advanced')}>
-          {advanced.map((d) => (
-            <ParamField key={d.key} def={d} {...props} />
-          ))}
+          {type === 'satin' && <SatinCompensation {...props} />}
+          {advanced.map(field)}
+          {centreLine && <CornerField {...props} />}
+        </Disclosure>
+      )}
+      {effectsKind && (
+        <Disclosure title={t('props.effects')}>
+          {effects.map(field)}
+          <RoughEdgeSection {...props} />
+          <GradientSection {...props} />
         </Disclosure>
       )}
     </>
@@ -145,16 +190,20 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean }) {
 export function UnderlaySection(props: EditProps & { advancedFeature: boolean }) {
   const { t } = useTranslation();
   const { obj, commit, preview, cancel, advancedFeature } = props;
-  if (!['satin', 'fill', 'contour', 'applique'].includes(obj.stitch.type) && obj.shape.type !== 'text') return null;
-  const u = obj.underlay;
+  const list = editList(props);
+  const takes = (o: KObject) => ['satin', 'fill', 'contour', 'applique'].includes(o.stitch.type) || o.shape.type === 'text';
+  if (!list.every(takes)) return null;
+  const shared = common(list, (o) => o.underlay);
+  const modeC = common(list, (o) => o.underlay.mode);
+  const u = shared.mixed ? null : obj.underlay;
   const label = cmdLabel('cmd.underlay');
   const setUnderlay = (n: Underlay) => (o: KObject): KObject => ({ ...o, underlay: n });
   const modes: { value: Underlay['mode']; label: string }[] = [
     { value: 'auto', label: t('underlay.auto') },
     { value: 'none', label: t('underlay.none') },
   ];
-  if (advancedFeature || u.mode === 'manual') modes.push({ value: 'manual', label: t('underlay.manual') });
-  const layers = u.mode === 'manual' ? u.layers : [];
+  if (advancedFeature || list.some((o) => o.underlay.mode === 'manual')) modes.push({ value: 'manual', label: t('underlay.manual') });
+  const layers = u?.mode === 'manual' ? u.layers : [];
   const setLayer = (i: number, patch: Partial<UnderlayLayer>) =>
     setUnderlay({ mode: 'manual', layers: layers.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
@@ -162,15 +211,15 @@ export function UnderlaySection(props: EditProps & { advancedFeature: boolean })
     <Section title={t('underlay.title')}>
       <Segmented
         ariaLabel={t('underlay.title')}
-        value={u.mode}
+        value={(modeC.mixed ? '' : modeC.value) as Underlay['mode']}
         options={modes}
         onChange={(m) => {
           const next: Underlay = m === 'manual' ? { mode: 'manual', layers: layers.length ? layers : [defaultUnderlayLayer()] } : { mode: m };
           commit(setUnderlay(next), label);
         }}
       />
-      <p className="k-field-hint">{t(`underlay.${u.mode}Hint`)}</p>
-      {u.mode === 'manual' &&
+      <p className="k-field-hint">{modeC.mixed ? t('props.mixedValues') : u ? t(`underlay.${u.mode}Hint`) : t('underlay.manualMixed')}</p>
+      {u?.mode === 'manual' &&
         layers.map((layer, i) => (
           <div className="k-layer-card" key={i}>
             <div className="k-layer-head">
@@ -240,7 +289,7 @@ export function UnderlaySection(props: EditProps & { advancedFeature: boolean })
             />
           </div>
         ))}
-      {u.mode === 'manual' && (
+      {u?.mode === 'manual' && (
         <button
           type="button"
           className="k-btn ghost small"
@@ -257,26 +306,37 @@ export function UnderlaySection(props: EditProps & { advancedFeature: boolean })
 
 export function LocksSection(props: EditProps) {
   const { t } = useTranslation();
-  const { obj, commit, preview, cancel } = props;
-  const l = obj.locks;
+  const { commit, preview, cancel } = props;
+  const list = editList(props).filter((o) => o.shape.type !== 'stitches');
+  if (!list.length) return null;
   const label = cmdLabel('cmd.locks');
-  const set = (patch: Partial<LockSettings>) => (o: KObject): KObject => ({ ...o, locks: { ...o.locks, ...patch } });
+  const get = <K extends keyof LockSettings>(k: K) => common(list, (o) => o.locks[k]);
+  const tieIn = get('tie_in');
+  const tieOff = get('tie_off');
+  const style = get('style');
+  const length = get('length');
+  const count = get('count');
+  const set = (patch: Partial<LockSettings>) => (o: KObject): KObject => (o.shape.type === 'stitches' ? o : { ...o, locks: { ...o.locks, ...patch } });
   return (
     <Section title={t('locks.title')}>
-      <SwitchRow label={t('locks.tieIn')} checked={l.tie_in} onChange={(v) => commit(set({ tie_in: v }), label)} />
-      <SwitchRow label={t('locks.tieOff')} checked={l.tie_off} onChange={(v) => commit(set({ tie_off: v }), label)} />
+      <SwitchRow label={t('locks.tieIn')} checked={tieIn.value} mixed={tieIn.mixed} mixedLabel={t('props.mixed')} onChange={(v) => commit(set({ tie_in: v }), label)} />
+      <SwitchRow label={t('locks.tieOff')} checked={tieOff.value} mixed={tieOff.mixed} mixedLabel={t('props.mixed')} onChange={(v) => commit(set({ tie_off: v }), label)} />
       <Disclosure title={t('props.advanced')}>
         <FieldRow label={t('locks.style')}>
           <Select
             ariaLabel={t('locks.style')}
-            value={l.style}
-            options={LOCK_STYLES.map((s) => ({ value: s, label: t(`locks.styles.${s}`) }))}
-            onChange={(v) => commit(set({ style: v }), label)}
+            value={style.mixed ? '' : style.value}
+            options={[
+              ...(style.mixed ? [{ value: '', label: t('props.mixed'), disabled: true }] : []),
+              ...LOCK_STYLES.map((s) => ({ value: s, label: t(`locks.styles.${s}`) })),
+            ]}
+            onChange={(v) => v !== '' && commit(set({ style: v as LockSettings['style'] }), label)}
           />
         </FieldRow>
         <NumberField
           label={t('locks.length')}
-          value={l.length}
+          value={length.value}
+          mixed={length.mixed}
           min={0.3}
           max={2}
           step={0.05}
@@ -288,7 +348,8 @@ export function LocksSection(props: EditProps) {
         />
         <NumberField
           label={t('locks.count')}
-          value={l.count}
+          value={count.value}
+          mixed={count.mixed}
           min={1}
           max={8}
           step={1}
@@ -298,7 +359,91 @@ export function LocksSection(props: EditProps) {
           onCancel={cancel}
         />
       </Disclosure>
+      {(tieOff.value || tieOff.mixed) && <TieOffFields {...props} list={list} />}
     </Section>
+  );
+}
+
+/** Own tie-off style / length / count (D-48); missing or null = same as the tie-in. */
+const hasOwnTieOff = (o: KObject) => o.locks.tie_off_style != null || o.locks.tie_off_length != null || o.locks.tie_off_count != null;
+
+function TieOffFields(props: EditProps & { list: KObject[] }) {
+  const { t } = useTranslation();
+  const { commit, preview, cancel, list } = props;
+  const label = cmdLabel('cmd.locks');
+  const own = common(list, hasOwnTieOff);
+  const ownCount = list.filter(hasOwnTieOff).length;
+  // effective values (tie-off field, else the tie-in one)
+  const style = common(list, (o) => o.locks.tie_off_style ?? o.locks.style);
+  const length = common(list, (o) => o.locks.tie_off_length ?? o.locks.length);
+  const count = common(list, (o) => o.locks.tie_off_count ?? o.locks.count);
+  const set = (patch: Partial<LockSettings>) => (o: KObject): KObject => (o.shape.type === 'stitches' ? o : { ...o, locks: { ...o.locks, ...patch } });
+  const toggle = (on: boolean) => (o: KObject): KObject => {
+    if (o.shape.type === 'stitches' || hasOwnTieOff(o) === on) return o;
+    const locks = { ...o.locks };
+    if (on) {
+      // the recommended small tie-off (defaults v2): one 0.5 mm stitch out and back
+      locks.tie_off_style = 'back_and_forth';
+      locks.tie_off_length = 0.5;
+      locks.tie_off_count = 2;
+    } else {
+      delete locks.tie_off_style;
+      delete locks.tie_off_length;
+      delete locks.tie_off_count;
+    }
+    return { ...o, locks };
+  };
+  return (
+    <Disclosure title={t('locks.tieOffDiffers')} defaultOpen={ownCount > 0}>
+      <SwitchRow
+        label={t('locks.tieOffOwn')}
+        hint={t('locks.tieOffHint')}
+        checked={own.value}
+        mixed={own.mixed}
+        mixedLabel={t('props.mixed')}
+        onChange={(v) => commit(toggle(v), label)}
+      />
+      {ownCount > 0 && (
+        <div className="k-subfields">
+          <FieldRow label={t('locks.tieOffStyle')}>
+            <Select
+              ariaLabel={t('locks.tieOffStyle')}
+              value={style.mixed ? '' : style.value}
+              options={[
+                ...(style.mixed ? [{ value: '', label: t('props.mixed'), disabled: true }] : []),
+                ...LOCK_STYLES.map((s) => ({ value: s, label: t(`locks.styles.${s}`) })),
+              ]}
+              onChange={(v) => v !== '' && commit(set({ tie_off_style: v as LockSettings['style'] }), label)}
+            />
+          </FieldRow>
+          <NumberField
+            label={t('locks.tieOffLength')}
+            value={length.value}
+            mixed={length.mixed}
+            min={0.3}
+            max={2}
+            step={0.05}
+            decimals={2}
+            unit={t('units.mm')}
+            onPreview={(v) => preview(set({ tie_off_length: v }))}
+            onCommit={(v) => commit(set({ tie_off_length: v }), label)}
+            onCancel={cancel}
+          />
+          <NumberField
+            label={t('locks.tieOffCount')}
+            value={count.value}
+            mixed={count.mixed}
+            min={1}
+            max={8}
+            step={1}
+            decimals={0}
+            onPreview={(v) => preview(set({ tie_off_count: Math.round(v) }))}
+            onCommit={(v) => commit(set({ tie_off_count: Math.round(v) }), label)}
+            onCancel={cancel}
+          />
+        </div>
+      )}
+    </Disclosure>
   );
 }
 

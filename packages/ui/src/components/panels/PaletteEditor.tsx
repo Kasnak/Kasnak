@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
-import { Plus, Trash2, Wand2 } from 'lucide-react';
+import { Eye, EyeOff, Plus, Trash2, Wand2 } from 'lucide-react';
+import { removeUnusedThreads, toggleHideUnused } from '../../arrange/threads';
 import type { Thread } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { hexDistance, nearestThreads, normalizeHex } from '../../lib/color';
@@ -26,6 +27,9 @@ export function PaletteEditor() {
     objects?.forEach((o) => u.set(o.thread, (u.get(o.thread) ?? 0) + 1));
     return u;
   }, [objects]);
+  // ui-arrange CO-09: hide / remove the threads no object uses
+  const hideUnused = useApp((s) => s.arrangeUi.hideUnusedThreads);
+  const unusedCount = palette.filter((_, i) => !usage.get(i)).length;
 
   useEffect(() => {
     if (focus === 'palette') {
@@ -92,8 +96,19 @@ export function PaletteEditor() {
           <Wand2 size={14} aria-hidden /> {t('palette.matchAll', { chart: chart.name })}
         </button>
       )}
+      {unusedCount > 0 && (objects?.length ?? 0) > 0 && (
+        <div className="k-inline-actions">
+          <button type="button" className="k-btn ghost small" onClick={() => toggleHideUnused(c)}>
+            {hideUnused ? <Eye size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}{' '}
+            {t(hideUnused ? 'arr.actions.showUnusedThreads' : 'arr.actions.hideUnusedThreads')} ({unusedCount})
+          </button>
+          <button type="button" className="k-btn ghost small" onClick={() => void removeUnusedThreads(c)}>
+            <Trash2 size={14} aria-hidden /> {t('arr.actions.removeUnusedThreads')}
+          </button>
+        </div>
+      )}
       <div className="k-palette-list" ref={listRef}>
-        {palette.map((th, i) => (
+        {palette.map((th, i) => hideUnused && !usage.get(i) ? null : (
           <ThreadRow
             key={`${i}-${th.color}-${th.name}`}
             index={i}

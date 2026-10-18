@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Eye, EyeOff, Lock, LockOpen, Trash2, CopyPlus, Donut, SquareDashed, TriangleAlert } from 'lucide-react';
 import type { KObject, StitchKindName } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
 import { angleKind, availableStitchKinds, canAddBorder, canAddHole, IMPORTED_SCALE_LIMIT, importedScaleChange, objectAngle, switchStitch, withAngle } from '../../lib/objects';
 import { AngleControl } from './AngleControl';
-import { Section, Segmented } from '../common/controls';
+import { Section, TileChoice } from '../common/controls';
 import { EntryExitSection, LocksSection, StitchParams, UnderlaySection } from './StitchParams';
+import { AfterObjectSection, RemoveOverlapsRow } from './K2Params';
+import { STITCH_ICONS } from './icons';
 import { TextSection } from './TextSection';
 import { TransformSection } from './TransformSection';
 import { useObjectEdit } from './useObjectEdit';
@@ -102,10 +105,10 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
 
       {kinds.length > 1 && (
         <Section title={t('props.stitchType')}>
-          <Segmented<StitchKindName>
+          <TileChoice<StitchKindName>
             ariaLabel={t('props.stitchType')}
             value={obj.stitch.type}
-            options={kinds.map((k) => ({ value: k, label: t(`stitch.${k}`), description: t(`stitchHint.${k}`) }))}
+            options={stitchTiles(t, kinds)}
             onChange={(k) => commit((o) => switchStitch(o, k), cmdLabel('cmd.stitchType', { type: `$t:stitch.${k}` }))}
           />
           <p className="k-field-hint">{t(`stitchHint.${obj.stitch.type}`)}</p>
@@ -121,6 +124,7 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
 
       <UnderlaySection {...edit} advancedFeature={adv} />
       {obj.shape.type !== 'stitches' && <LocksSection {...edit} />}
+      <AfterObjectSection {...edit} />
       <TransformSection objects={[obj]} />
       <EntryExitSection {...edit} />
     </div>
@@ -146,6 +150,8 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
   const curType = types.size === 1 ? objects[0].stitch.type : null;
   const allVisible = objects.every((o) => o.visible);
   const allLocked = objects.every((o) => o.locked);
+  // SE-14: every common parameter, editable on all selected objects at once (one undo step)
+  const edit = { obj: objects[0], objs: objects, preview, commit, cancel };
 
   return (
     <div className="k-panel-scroll">
@@ -175,13 +181,20 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
       </Section>
       {common.length > 1 && (
         <Section title={t('props.stitchType')}>
-          <Segmented<StitchKindName>
+          <TileChoice<StitchKindName>
             ariaLabel={t('props.stitchType')}
-            value={(curType ?? '') as StitchKindName}
-            options={common.map((k) => ({ value: k, label: t(`stitch.${k}`), description: t(`stitchHint.${k}`) }))}
+            value={curType ?? ''}
+            options={stitchTiles(t, common)}
             onChange={(k) => commit((o) => switchStitch(o, k), cmdLabel('cmd.stitchType', { type: `$t:stitch.${k}` }))}
           />
           {!curType && <p className="k-field-hint">{t('props.mixedTypes')}</p>}
+          {curType && <StitchParams {...edit} advancedFeature={adv} hideAngle />}
+          {!curType && <RemoveOverlapsRow {...edit} />}
+        </Section>
+      )}
+      {common.length <= 1 && curType && (
+        <Section title={t(`stitch.${curType}`)}>
+          <StitchParams {...edit} advancedFeature={adv} hideAngle />
         </Section>
       )}
       {angled.length > 0 && (
@@ -197,6 +210,9 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
           />
         </Section>
       )}
+      <UnderlaySection {...edit} advancedFeature={adv} />
+      <LocksSection {...edit} />
+      <AfterObjectSection {...edit} />
       <TransformSection objects={objects} />
       <div className="k-panel-actions k-wrap">
         <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>
@@ -208,4 +224,9 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
       </div>
     </div>
   );
+}
+
+/** Stitch type tiles (icon + name, the hint as description). */
+function stitchTiles(t: TFunction, kinds: StitchKindName[]) {
+  return kinds.map((k) => ({ value: k, label: t(`stitch.${k}`), icon: STITCH_ICONS[k], description: t(`stitchHint.${k}`) }));
 }

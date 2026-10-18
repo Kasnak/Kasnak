@@ -19,6 +19,8 @@ export interface ReshapePreview {
   handles: [Point, Point][];
   /** Satin column rungs (stitch direction) with their end selection. */
   rungs: { a: Point; b: Point; selA: boolean; selB: boolean }[];
+  /** Angle lines (IN-09) with their end selection. */
+  angleLines: { a: Point; b: Point; selA: boolean; selB: boolean }[];
   /** Stitch-only objects: needle points (world) and which are selected. */
   stitches: Point[];
   stitchSel: number[];
