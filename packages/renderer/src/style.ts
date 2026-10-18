@@ -2,7 +2,7 @@
 // `computeFrameStyle` writes into a caller-owned object so rendering does not allocate.
 
 import { parseHexColor } from './color';
-import type { DecodedStitches, ExtendedRenderOptions, ViewState } from './types';
+import type { DecodedStitches, ExtendedRenderOptions, SimulationOptions, ViewState } from './types';
 
 /** Visual diameter of 40 wt embroidery thread. */
 export const DEFAULT_THREAD_WIDTH_MM = 0.4;
@@ -20,6 +20,7 @@ export const DEFAULT_OPTIONS: Readonly<ExtendedRenderOptions> = {
   background: undefined,
   dimmed: false,
   threadWidthMm: undefined,
+  simulation: undefined,
 };
 
 /** Everything the back ends need for one frame, in device pixels. */
@@ -42,6 +43,17 @@ export interface FrameStyle {
   dashPeriodPx: number;
   overlayHalfWidthPx: number;
   glowPx: number;
+  /** Simulation: loose jump thread half width and maximum sag (device px). */
+  looseHalfWidthPx: number;
+  looseSagPx: number;
+  looseShadowOffsetXPx: number;
+  looseShadowOffsetYPx: number;
+  /** Simulation: presser-foot ring radius, needle dot radius, stroke width (device px). */
+  needleRingPx: number;
+  needleDotPx: number;
+  needleStrokePx: number;
+  /** Simulation: glow radius around recent stitches (device px). */
+  recentGlowPx: number;
 }
 
 export function createFrameStyle(): FrameStyle {
@@ -61,6 +73,14 @@ export function createFrameStyle(): FrameStyle {
     dashPeriodPx: 8,
     overlayHalfWidthPx: 1,
     glowPx: 4,
+    looseHalfWidthPx: 0.5,
+    looseSagPx: 0,
+    looseShadowOffsetXPx: 1,
+    looseShadowOffsetYPx: 1,
+    needleRingPx: 10,
+    needleDotPx: 2.5,
+    needleStrokePx: 1.5,
+    recentGlowPx: 3,
   };
 }
 
@@ -98,7 +118,37 @@ export function computeFrameStyle(out: FrameStyle, zoom: number, dpr: number, op
   out.dashPeriodPx = 8 * dpr;
   out.overlayHalfWidthPx = out.threadHalfWidthPx * 1.15 + 0.5 * dpr;
   out.glowPx = 4 * dpr;
+  out.looseHalfWidthPx = Math.max(threadPx * 0.7, MIN_LINE_DEVICE_PX) / 2;
+  out.looseSagPx = 1.2 * pxPerMm;
+  out.looseShadowOffsetXPx = Math.max(0.12 * pxPerMm, dpr);
+  out.looseShadowOffsetYPx = Math.max(0.18 * pxPerMm, dpr);
+  // Presser foot ~6 mm across, clamped so it stays a readable marker at every zoom.
+  out.needleRingPx = clampNum(3 * zoom, 9, 26) * dpr;
+  out.needleDotPx = clampNum(0.35 * zoom, 2.2, 4.5) * dpr;
+  out.needleStrokePx = 1.6 * dpr;
+  out.recentGlowPx = Math.max(3 * dpr, out.threadHalfWidthPx * 0.8);
   return out;
+}
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Most recent stitches that can be highlighted. */
+export const MAX_RECENT = 5000;
+export const DEFAULT_RECENT_COLOR = '#ffb000';
+
+/** Simulation options with every field resolved. */
+export type ResolvedSimulation = Required<SimulationOptions>;
+
+export function resolveSimulation(sim: SimulationOptions): ResolvedSimulation {
+  const recent = typeof sim.recent === 'number' && Number.isFinite(sim.recent) ? Math.floor(sim.recent) : 0;
+  return {
+    untrimmedJumps: sim.untrimmedJumps !== false,
+    needle: sim.needle !== false,
+    recent: Math.min(MAX_RECENT, Math.max(0, recent)),
+    recentColor: typeof sim.recentColor === 'string' && parseHexColor(sim.recentColor) ? sim.recentColor : DEFAULT_RECENT_COLOR,
+  };
 }
 
 /** Merge a partial options object (keys present with `undefined` reset optional fields). */
@@ -115,6 +165,27 @@ export function mergeOptions(target: ExtendedRenderOptions, next: Partial<Extend
     const w = next.threadWidthMm;
     target.threadWidthMm = typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : undefined;
   }
+  if ('simulation' in next) {
+    const sim = next.simulation;
+    target.simulation = sim && typeof sim === 'object' ? resolveSimulation(sim) : undefined;
+  }
+}
+
+/** Needle marker colours (0..1 RGB): ink for the foot ring, halo for contrast. */
+export interface MarkerColors {
+  ink: [number, number, number];
+  halo: [number, number, number];
+}
+
+/**
+ * Marker colours that read on the fabric: dark ink with a light halo on light or transparent
+ * backgrounds, light ink with a dark halo on dark backgrounds.
+ */
+export function markerColorsFor(background: string | undefined): MarkerColors {
+  const dark = jumpTintFor(background) > 0.5;
+  return dark
+    ? { ink: [0.95, 0.95, 0.96], halo: [0.05, 0.06, 0.08] }
+    : { ink: [0.13, 0.15, 0.18], halo: [1, 1, 1] };
 }
 
 /** Jump lines are the thread colour mixed this much towards a contrasting grey. */

@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { createStitchRenderer } from '../src/index';
-import { C, J, S, T, enc } from './helpers';
+import { C, E, J, S, T, enc } from './helpers';
 
 type Call = { name: string; args: unknown[] };
 
@@ -143,12 +143,52 @@ describe('createStitchRenderer: WebGL2 path', () => {
     expect(canvas.listeners.size).toBe(0);
   });
 
+  it('simulation: partial stitch via uniform, loose threads, recent stitches, needle — no uploads', () => {
+    const { gl, calls } = mockGl();
+    const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));
+    r.resize(200, 100, 1);
+    // 0 S, 1 S, 2 S, 3 J, 4 J, 5 S, 6 S, 7 S, 8 T, 9 E  -> loose thread (2,0)->(9,0) cut by the trim
+    r.setPattern(enc([S(0, 0), S(1, 0), S(2, 0), J(5, 0), J(9, 0), S(9, 0), S(10, 0), S(11, 0), T(), E()]), ['#ff0000']);
+    r.setOptions({ mode: 'flat', simulation: { recent: 2 }, progress: 6.5 });
+    calls.length = 0;
+    r.render();
+    expect(calls.some((c) => c.name === 'bufferData' || c.name === 'bufferSubData')).toBe(false);
+    const draws = calls.filter((c) => c.name === 'drawElementsInstanced').map((c) => c.args[4]);
+    // stitches: 2 full (cmd 1, 2) + partial (cmd 6); loose: 1; recent glow: last 2
+    expect(draws).toEqual([3, 1, 2]);
+    const partialSets = calls.filter((c) => c.name === 'uniform1i' && (c.args[0] as { name: string }).name === 'u_partialIndex');
+    expect(partialSets[0].args[1]).toBe(2); // main draw: instance 2 is the partial one
+    const partialEnd = calls.find((c) => c.name === 'uniform2f' && (c.args[0] as { name: string }).name === 'u_partialEnd');
+    expect(partialEnd?.args.slice(1)).toEqual([9.5, 0]); // needle halfway from (9,0) to (10,0)
+    // the needle marker is one triangle strip
+    expect(calls.filter((c) => c.name === 'drawArrays')).toHaveLength(1);
+    // sub-range draws re-point instance attributes (state, not upload): recent starts at instance 1
+    const pointers = calls.filter((c) => c.name === 'vertexAttribPointer' && c.args[0] === 1).map((c) => c.args[5]);
+    expect(pointers).toContain(24);
+
+    // after the trim the loose thread is gone; realistic mode adds the shadow pass
+    r.setOptions({ mode: 'realistic', simulation: { recent: 0, needle: false }, progress: 9 });
+    calls.length = 0;
+    r.render();
+    expect(calls.filter((c) => c.name === 'drawElementsInstanced').map((c) => c.args[4])).toEqual([4]);
+    expect(calls.filter((c) => c.name === 'drawArrays')).toHaveLength(0);
+    r.setOptions({ progress: 4.5 }); // during the second jump: shadow + thread for the loose run
+    calls.length = 0;
+    r.render();
+    expect(calls.filter((c) => c.name === 'drawElementsInstanced').map((c) => c.args[4])).toEqual([2, 1, 1]);
+    r.setOptions({ simulation: null });
+    calls.length = 0;
+    r.render();
+    expect(calls.filter((c) => c.name === 'drawElementsInstanced').map((c) => c.args[4])).toEqual([2]);
+    r.dispose();
+  });
+
   it('dispose deletes GL objects and makes further calls no-ops', () => {
     const { gl, calls } = mockGl();
     const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));
     r.dispose();
-    expect(calls.filter((c) => c.name === 'deleteBuffer').length).toBe(5);
-    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(2);
+    expect(calls.filter((c) => c.name === 'deleteBuffer').length).toBe(7);
+    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(3);
     calls.length = 0;
     r.setPattern(PATTERN, []);
     r.resize(10, 10, 1);
@@ -182,6 +222,9 @@ describe('createStitchRenderer: fallbacks', () => {
       lineTo: () => log.push('line'),
       stroke: () => log.push('stroke'),
       setLineDash: (d: number[]) => log.push(`dash ${d.length}`),
+      quadraticCurveTo: () => log.push('curve'),
+      arc: () => log.push('arc'),
+      fill: () => log.push('fillPath'),
     };
     return { ctx, log };
   }
@@ -211,6 +254,21 @@ describe('createStitchRenderer: fallbacks', () => {
     r.render();
     expect(log).toContain('dash 2');
     expect(log.filter((l) => l === 'line')).toHaveLength(5);
+  });
+
+  it('Canvas2D supports the simulation extras', () => {
+    const { ctx, log } = mock2d();
+    const r = createStitchRenderer(asCanvas(fakeCanvas({ '2d': ctx })));
+    r.resize(200, 100, 1);
+    r.setPattern(enc([S(0, 0), S(1, 0), S(2, 0), J(5, 0), J(9, 0), S(9, 0), S(10, 0), S(11, 0), T(), E()]), ['#ff0000']);
+    r.setOptions({ simulation: { recent: 2 }, progress: 6.5 });
+    r.render();
+    expect(log.filter((l) => l === 'curve')).toHaveLength(1); // one loose thread
+    expect(log.filter((l) => l === 'arc').length).toBeGreaterThan(3); // needle marker
+    r.setOptions({ progress: 9 });
+    log.length = 0;
+    r.render();
+    expect(log.filter((l) => l === 'curve')).toHaveLength(0); // trimmed
   });
 
   it('can be forced to Canvas2D', () => {

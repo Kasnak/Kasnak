@@ -42,6 +42,20 @@
       #progress {
         width: 220px;
       }
+      #scrub {
+        display: flex;
+        height: 10px;
+        cursor: pointer;
+        background: #444;
+      }
+      #scrub > div {
+        min-width: 1px;
+        border-right: 1px solid rgb(0 0 0 / 0.35);
+      }
+      #event {
+        min-width: 140px;
+        color: #ffd27a;
+      }
       #stage {
         position: relative;
         flex: 1;
@@ -73,6 +87,16 @@
       <label><input type="radio" name="mode" value="realistic" checked /> Realistic</label>
       <label><input type="checkbox" id="jumps" /> Jumps</label>
       <label><input type="checkbox" id="dimmed" /> Dimmed</label>
+      <label><input type="checkbox" id="simulate" checked /> Simulate</label>
+      <label
+        >Speed
+        <select id="speed">
+          <option value="13">13 st/s (800 spm)</option>
+          <option value="60">60 st/s</option>
+          <option value="300" selected>300 st/s</option>
+          <option value="3000">3000 st/s</option>
+        </select>
+      </label>
       <label
         >Overlay
         <select id="overlay"></select>
@@ -90,6 +114,8 @@
       <label>Progress <input type="range" id="progress" min="0" max="1" value="1" /></label>
       <button id="play">Play</button>
       <button id="fit">Fit</button>
+      <button id="record">Record WebM</button>
+      <span id="event"></span>
       <button id="stress">300k stitches</button>
       <label><input type="checkbox" id="bench" /> Benchmark loop</label>
       <label
@@ -100,6 +126,7 @@
         </select>
       </label>
     </div>
+    <div id="scrub" title="Thread-coloured scrubber (blockRanges)"></div>
     <div id="stage">
       <canvas id="canvas"></canvas>
       <div id="status"></div>

@@ -17,8 +17,13 @@
 // - Every segment also carries a "run" number: it increases at every interruption of the thread
 //   (jump, travel, trim, color change, end). The realistic renderer uses it so that a run casts
 //   drop shadows on the fabric and on earlier runs but never on its own stitches.
+// - Loose threads (simulation): a run of consecutive jumps made while the thread is still
+//   attached (no trim / color change / end since the last stitch, same block) drags a thread from
+//   the last penetration to the needle. Each such run becomes one LOOSE segment (start of run ->
+//   last jump target) with the command that cuts it: the next trim, color change, stop or end
+//   (or a block change). Jump runs after a cut carry no thread and produce no loose segment.
 
-import { CMD_COLOR_CHANGE, CMD_END, CMD_JUMP, CMD_STITCH, CMD_TRIM } from './buffer';
+import { CMD_COLOR_CHANGE, CMD_END, CMD_JUMP, CMD_STITCH, CMD_STOP, CMD_TRIM } from './buffer';
 import type { DecodedStitches } from './types';
 
 /** Segments of one drawing layer (stitches or jumps), in command order. */
@@ -34,9 +39,24 @@ export interface SegmentList {
   run: Uint32Array;
 }
 
+/** Loose jump threads (simulation); `cmd` is the last jump of the run. */
+export interface LooseThreadList extends SegmentList {
+  /** First jump command of the run (`start <= cmd`). */
+  start: Uint32Array;
+  /**
+   * Command index that cuts the thread (non-decreasing). The thread is visible while
+   * `floor(progress) <= cut`; `NEVER_CUT` when nothing cuts it.
+   */
+  cut: Uint32Array;
+}
+
+/** `LooseThreadList.cut` value for threads that are never cut. */
+export const NEVER_CUT = 0xffffffff;
+
 export interface Segments {
   stitches: SegmentList;
   jumps: SegmentList;
+  loose: LooseThreadList;
   commandCount: number;
   /** Highest run number + 1. */
   runCount: number;
@@ -91,6 +111,34 @@ export function buildSegments(d: DecodedStitches): Segments {
   const n = d.kind.length;
   const stitches = new ListBuilder(n);
   const jumps = new ListBuilder(n);
+  const loose = new ListBuilder(n);
+  const looseStart = new Uint32Array(n);
+  const looseCut = new Uint32Array(n);
+  let pendingFrom = 0; // loose[pendingFrom..count) still wait for their cut
+  let threadCut = true; // no thread attached to the needle (start, after trim / color change / end)
+  let chain = false; // inside a run of jumps that drags a thread
+  let chainStart = 0;
+  let chainLast = 0;
+  let chainX0 = 0;
+  let chainY0 = 0;
+  let chainX1 = 0;
+  let chainY1 = 0;
+  let chainBlock = 0;
+  const closeChain = (): void => {
+    if (!chain) return;
+    chain = false;
+    const before = loose.count;
+    loose.push(chainX0, chainY0, chainX1, chainY1, chainBlock, chainLast, 0);
+    if (loose.count > before) {
+      looseStart[before] = chainStart;
+      looseCut[before] = NEVER_CUT;
+    }
+  };
+  const resolveCuts = (index: number): void => {
+    closeChain();
+    for (let j = pendingFrom; j < loose.count; j++) looseCut[j] = index;
+    pendingFrom = loose.count;
+  };
 
   let penValid = false;
   let penX = 0;
@@ -109,18 +157,39 @@ export function buildSegments(d: DecodedStitches): Segments {
         penValid = false;
         connected = false;
         run++;
+        resolveCuts(i);
+        threadCut = true;
         continue;
       }
+      // A block change means another thread: anything dragged so far is cut just before.
+      if (penValid && b !== penBlock && !threadCut) {
+        resolveCuts(i - 1);
+        threadCut = true;
+      }
       if (k === CMD_STITCH) {
+        closeChain();
         if (penValid) {
           if (connected && penBlock === b) stitches.push(penX, penY, x, y, b, i, run);
           else jumps.push(penX, penY, x, y, b, i, ++run);
         }
         connected = true;
+        threadCut = false;
       } else {
         if (penValid) jumps.push(penX, penY, x, y, b, i, run);
         run++;
         if (b !== penBlock) connected = false;
+        if (penValid && !threadCut) {
+          if (!chain) {
+            chain = true;
+            chainStart = i;
+            chainX0 = penX;
+            chainY0 = penY;
+            chainBlock = b;
+          }
+          chainLast = i;
+          chainX1 = x;
+          chainY1 = y;
+        }
       }
       penX = x;
       penY = y;
@@ -129,15 +198,30 @@ export function buildSegments(d: DecodedStitches): Segments {
     } else if (k === CMD_TRIM || k === CMD_COLOR_CHANGE) {
       connected = false;
       run++;
+      resolveCuts(i);
+      threadCut = true;
     } else if (k === CMD_END) {
       connected = false;
       penValid = false;
       run++;
+      resolveCuts(i);
+      threadCut = true;
+    } else if (k === CMD_STOP) {
+      // A pause keeps the thread, but loose jump threads are cut there (operator / machine).
+      resolveCuts(i);
     }
-    // CMD_STOP and unknown kinds: no effect.
+    // Unknown kinds: no effect.
   }
+  closeChain();
 
-  return { stitches: stitches.finish(), jumps: jumps.finish(), commandCount: n, runCount: run + 1 };
+  const looseList = loose.finish();
+  return {
+    stitches: stitches.finish(),
+    jumps: jumps.finish(),
+    loose: { ...looseList, start: looseStart.slice(0, looseList.count), cut: looseCut.slice(0, looseList.count) },
+    commandCount: n,
+    runCount: run + 1,
+  };
 }
 
 /**
@@ -157,6 +241,79 @@ export function instanceCountAtProgress(cmd: Uint32Array, count: number, progres
     else hi = mid;
   }
   return lo;
+}
+
+/** Which instances of a layer to draw at a (possibly fractional) progress. */
+export interface LayerProgress {
+  /** First instance to draw (loose threads: earlier ones are already cut). */
+  first: number;
+  /** Instances `[first, full)` are drawn completely. */
+  full: number;
+  /** Instance `full` is drawn partially, ending at the needle. */
+  partial: boolean;
+}
+
+export function createLayerProgress(): LayerProgress {
+  return { first: 0, full: 0, partial: false };
+}
+
+/**
+ * Stitch / jump layer at `progress` (fractional allowed): segments completed by commands before
+ * `floor(progress)` are full; the segment completed by command `floor(progress)` is partial when
+ * the fraction is > 0. undefined / NaN / >= total = everything. Writes into `out`.
+ */
+export function layerProgress(
+  cmd: Uint32Array,
+  count: number,
+  progress: number | undefined,
+  total: number,
+  out: LayerProgress,
+): LayerProgress {
+  out.first = 0;
+  if (progress === undefined || Number.isNaN(progress) || progress >= total) {
+    out.full = count;
+    out.partial = false;
+    return out;
+  }
+  const whole = progress <= 0 ? 0 : Math.floor(progress);
+  const frac = progress <= 0 ? 0 : progress - whole;
+  const full = instanceCountAtProgress(cmd, count, whole);
+  out.full = full;
+  out.partial = frac > 0 && full < count && cmd[full] === whole;
+  return out;
+}
+
+/**
+ * Loose threads visible at `progress`: started (`start < floor(progress)`, or equal with a
+ * fraction > 0) and not yet cut (`floor(progress) <= cut`). As `cmd` and `cut` are both
+ * non-decreasing, the visible set is the contiguous range `[first, full)` plus at most one
+ * partial run at index `full`. Writes into `out`.
+ */
+export function looseProgress(
+  list: LooseThreadList,
+  progress: number | undefined,
+  total: number,
+  out: LayerProgress,
+): LayerProgress {
+  let whole = total;
+  let frac = 0;
+  if (progress !== undefined && !Number.isNaN(progress) && progress < total) {
+    whole = progress <= 0 ? 0 : Math.floor(progress);
+    frac = progress <= 0 ? 0 : progress - whole;
+  }
+  const count = list.count;
+  let lo = 0; // first index whose cut >= whole
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list.cut[mid] < whole) lo = mid + 1;
+    else hi = mid;
+  }
+  const full = instanceCountAtProgress(list.cmd, count, whole);
+  out.first = Math.min(lo, full);
+  out.full = full;
+  out.partial = full < count && lo <= full && (list.start[full] < whole || (list.start[full] === whole && frac > 0));
+  return out;
 }
 
 /** Bytes per GPU instance: f32 x0, y0, x1, y1 + u8 r, g, b, a + f32 run. */

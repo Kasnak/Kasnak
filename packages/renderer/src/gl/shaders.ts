@@ -11,7 +11,11 @@
 //           2 = a_color  (vec4: normalized RGBA8; per instance)
 //           3 = a_run    (float: run number, see segments.ts; per instance)
 
-/** Shared vertex shader of the line program (flat stitches, jumps, overlay). */
+/**
+ * Shared vertex shader of the line program (flat stitches, jumps, loose threads, highlights,
+ * overlay). Partial segment: instance `u_partialIndex` ends at `u_partialEnd` (the needle) —
+ * this is how fractional progress animates without touching the buffers.
+ */
 export const LINE_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_corner;
@@ -22,45 +26,65 @@ uniform vec2 u_center;     // view centre, mm
 uniform vec2 u_clipPerMm;  // (2 zoom / cssWidth, -2 zoom / cssHeight)
 uniform float u_pxPerMm;   // device px per mm
 uniform float u_radiusPx;  // quad half-height in device px (half width + AA margin + glow)
+uniform vec2 u_offsetPx;   // whole-line offset in device px (loose-thread shadow)
+uniform float u_sagPx;     // max sideways sag of loose threads, device px (0 = straight)
+uniform int u_partialIndex;
+uniform vec2 u_partialEnd; // mm
+uniform float u_fadeCount; // > 0: alpha ramps up with gl_InstanceID over this many instances
 
 out vec2 v_local;          // device px: x along the segment from its start, y across it
 flat out float v_lenPx;
 flat out vec3 v_color;
+flat out float v_sag;      // signed sag at the middle of the segment, device px
+flat out float v_fade;
 
 void main() {
-  vec2 d = a_seg.zw - a_seg.xy;
+  vec2 p0 = a_seg.xy;
+  vec2 p1 = gl_InstanceID == u_partialIndex ? u_partialEnd : a_seg.zw;
+  vec2 d = p1 - p0;
   float lenMm = length(d);
   vec2 dir = lenMm > 0.0 ? d / lenMm : vec2(1.0, 0.0);
   vec2 nrm = vec2(-dir.y, dir.x);
   float lenPx = lenMm * u_pxPerMm;
+  // Loose threads sag "down" the screen (the side whose normal points to +y).
+  float side = (nrm.y > 0.0 || (nrm.y == 0.0 && nrm.x > 0.0)) ? 1.0 : -1.0;
+  float sag = side * min(u_sagPx, 0.06 * lenPx);
   float along = mix(-u_radiusPx, lenPx + u_radiusPx, a_corner.x);
-  float across = a_corner.y * u_radiusPx;
-  vec2 world = a_seg.xy + (dir * along + nrm * across) / u_pxPerMm;
+  float across = a_corner.y * (u_radiusPx + abs(sag));
+  vec2 world = p0 + (dir * along + nrm * across + u_offsetPx) / u_pxPerMm;
   gl_Position = vec4((world - u_center) * u_clipPerMm, 0.0, 1.0);
   v_local = vec2(along, across);
   v_lenPx = lenPx;
   v_color = a_color.rgb;
+  v_sag = sag;
+  v_fade = u_fadeCount > 0.0 ? (float(gl_InstanceID) + 1.0) / u_fadeCount : 1.0;
 }
 `;
 
-/** Flat line fragment shader: solid, dashed or glowing capsule. Premultiplied output. */
+/** Line fragment shader: solid, dashed, sagging, shaded or glowing capsule. Premultiplied. */
 export const LINE_FS = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 v_local;
 flat in float v_lenPx;
 flat in vec3 v_color;
+flat in float v_sag;
+flat in float v_fade;
 
 uniform float u_halfWidthPx; // line half width, device px (>= 0.5)
 uniform vec4 u_override;     // rgb + weight; weight 0 = instance colour, 1 = override colour
 uniform float u_alpha;       // global opacity
 uniform vec2 u_dash;         // (on length, period) in device px; period 0 = solid
 uniform float u_glowPx;      // > 0: draw a soft halo of this radius instead of the line
+uniform float u_shade;       // 0..1: round-thread shading (darker rims, small highlight)
 
 out vec4 o_color;
 
 void main() {
   float t = clamp(v_local.x, 0.0, v_lenPx);
-  float dist = length(vec2(v_local.x - t, v_local.y));
+  float u = v_lenPx > 0.0 ? t / v_lenPx : 0.0;
+  float centre = v_sag * 4.0 * u * (1.0 - u);  // parabolic sag, 0 at both ends
+  float across = v_local.y - centre;
+  float dist = length(vec2(v_local.x - t, across));
   float cov;
   if (u_glowPx > 0.0) {
     float g = 1.0 - clamp((dist - u_halfWidthPx) / u_glowPx, 0.0, 1.0);
@@ -72,9 +96,15 @@ void main() {
     float m = mod(v_local.x, u_dash.y);
     cov *= clamp(u_dash.x - m + 0.5, 0.0, 1.0);
   }
-  float a = cov * u_alpha;
+  float a = cov * u_alpha * v_fade;
   if (a < 0.002) discard;
   vec3 rgb = mix(v_color, u_override.rgb, u_override.a);
+  if (u_shade > 0.0) {
+    float s = clamp(across / max(u_halfWidthPx, 0.5), -1.0, 1.0);
+    float crown = sqrt(1.0 - s * s);
+    vec3 lit = rgb * (0.55 + 0.5 * crown) + vec3(0.35) * pow(max(crown - 0.25 * s, 0.0), 12.0);
+    rgb = mix(rgb, lit, u_shade);
+  }
   o_color = vec4(rgb * a, a);
 }
 `;
@@ -94,6 +124,9 @@ uniform float u_halfWidthPx;     // thread half width, device px
 uniform vec2 u_shadowOffsetPx;   // device px (x right, y down)
 uniform float u_shadowBlurPx;
 uniform vec2 u_runDepth;         // (run scale, depth step): depth = 1 - (floor(run * scale) + 1) * step
+uniform int u_partialIndex;      // this instance ends at u_partialEnd (fractional progress)
+uniform vec2 u_partialEnd;       // mm
+uniform int u_instanceBase;      // index of instance 0 in the layer (keeps seeds stable in sub-ranges)
 
 out vec2 v_local;
 flat out float v_lenPx;
@@ -110,7 +143,8 @@ float hash(uint x) {
 }
 
 void main() {
-  vec2 d = a_seg.zw - a_seg.xy;
+  vec2 p1 = gl_InstanceID == u_partialIndex ? u_partialEnd : a_seg.zw;
+  vec2 d = p1 - a_seg.xy;
   float lenMm = length(d);
   vec2 dir = lenMm > 0.0 ? d / lenMm : vec2(1.0, 0.0);
   vec2 nrm = vec2(-dir.y, dir.x);
@@ -132,7 +166,7 @@ void main() {
   v_color = a_color.rgb;
   v_dir = dir;
   v_shadow = shadow ? 1.0 : 0.0;
-  v_seed = hash(uint(gl_InstanceID) * 2654435761u + 1013904223u);
+  v_seed = hash(uint(gl_InstanceID + u_instanceBase) * 2654435761u + 1013904223u);
 }
 `;
 
@@ -264,5 +298,83 @@ void main() {
 
   vec3 rgb = sqrt(max(mix(flatLit, lit, u_detail), 0.0));
   o_color = vec4(rgb * alpha, alpha);
+}
+`;
+
+/**
+ * Needle / presser-foot marker (simulation): one quad around the needle position. Clean vector
+ * look drawn with distance functions: soft drop shadow, translucent foot with an open toe (gap
+ * towards +y), ink ring with a contrasting halo, metallic needle dot.
+ */
+export const NEEDLE_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_pos;   // -1..1 quad
+uniform vec2 u_center;
+uniform vec2 u_clipPerMm;
+uniform float u_pxPerMm;
+uniform vec2 u_needle;               // mm
+uniform float u_extentPx;            // quad half size, device px
+out vec2 v_px;                       // device px from the needle (x right, y down)
+void main() {
+  v_px = a_pos * u_extentPx;
+  vec2 world = u_needle + v_px / u_pxPerMm;
+  gl_Position = vec4((world - u_center) * u_clipPerMm, 0.0, 1.0);
+}
+`;
+
+export const NEEDLE_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 v_px;
+uniform float u_ringPx;     // foot ring radius
+uniform float u_strokePx;   // ring stroke width
+uniform float u_dotPx;      // needle dot radius
+uniform float u_scale;      // device px per CSS px
+uniform vec3 u_ink;
+uniform vec3 u_halo;
+out vec4 o_color;
+
+// Premultiplied "over".
+vec4 over(vec4 dst, vec3 rgb, float a) { return vec4(rgb * a + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a)); }
+
+float ringDist(vec2 p) {
+  float d = abs(length(p) - u_ringPx);
+  // Open toe: a gap of ~70 degrees facing +y (towards the operator).
+  float ang = atan(p.x, p.y);          // 0 = straight down the screen
+  float gap = smoothstep(0.55, 0.62, abs(ang));
+  return mix(1e4, d, gap);
+}
+
+void main() {
+  vec2 p = v_px;
+  vec4 c = vec4(0.0);
+  float aa = 0.75;
+  // Soft shadow of foot ring and needle.
+  vec2 sp = p - vec2(1.2, 1.8) * u_scale;
+  float sh = max(
+    1.0 - smoothstep(0.0, 2.5 * u_scale, ringDist(sp) - u_strokePx * 0.5),
+    1.0 - smoothstep(u_dotPx - 0.5 * u_scale, u_dotPx + 2.5 * u_scale, length(sp)));
+  c = over(c, vec3(0.0), sh * 0.28);
+  // Translucent foot.
+  float inside = 1.0 - smoothstep(u_ringPx - aa, u_ringPx + aa, length(p));
+  c = over(c, u_halo, inside * 0.10);
+  // Ring: halo then ink.
+  float rd = ringDist(p);
+  float halo = clamp(u_strokePx * 0.5 + 1.2 * u_scale + aa - rd, 0.0, 1.0);
+  c = over(c, u_halo, halo * 0.55);
+  float ring = clamp(u_strokePx * 0.5 + aa - rd, 0.0, 1.0);
+  c = over(c, u_ink, ring * 0.9);
+  // Needle: halo, metallic dot with a highlight, dark rim.
+  float r = length(p);
+  float dotHalo = clamp(u_dotPx + 1.2 * u_scale + aa - r, 0.0, 1.0);
+  c = over(c, u_halo, dotHalo * 0.6);
+  float dotA = clamp(u_dotPx + aa - r, 0.0, 1.0);
+  vec2 q = p / max(u_dotPx, 1.0);
+  float hl = pow(max(1.0 - length(q + vec2(0.35, 0.35)), 0.0), 1.5);
+  vec3 metal = mix(vec3(0.42, 0.45, 0.5), vec3(0.97), hl);
+  float rim = smoothstep(u_dotPx - 1.2 * u_scale, u_dotPx, r);
+  metal = mix(metal, vec3(0.12, 0.13, 0.15), rim * 0.8);
+  c = over(c, metal, dotA);
+  if (c.a < 0.003) discard;
+  o_color = c;
 }
 `;

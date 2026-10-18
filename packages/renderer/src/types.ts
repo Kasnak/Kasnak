@@ -15,7 +15,10 @@ export interface ViewState {
 export interface RenderOptions {
   mode: RenderMode;
   showJumps: boolean;
-  /** Draw only the first N commands (simulator); undefined = all. */
+  /**
+   * Draw only the first N commands (simulator); undefined = all. Addition: a fractional value
+   * n + f draws command n f of the way (the needle moves along the stitch).
+   */
   progress?: number;
   /** CSS hex; undefined = transparent. */
   background?: string;
@@ -67,10 +70,30 @@ export interface Bounds {
 /** Which implementation `createStitchRenderer` picked. */
 export type RendererBackend = 'webgl2' | 'canvas2d' | 'none';
 
+/**
+ * Sewing-simulation extras (PLAN.md D-41). Enabled by `setOptions({ simulation: {...} })`,
+ * disabled by `simulation: null`. The object is replaced as a whole, not merged.
+ */
+export interface SimulationOptions {
+  /**
+   * Draw jump threads that are still attached (no trim / color change / stop since the jump) as
+   * loose threads in their block colour; they disappear when the cut happens. Default true.
+   */
+  untrimmedJumps?: boolean;
+  /** Draw the needle / presser-foot marker at the current needle position. Default true. */
+  needle?: boolean;
+  /** Highlight the last N stitches (fading with age). Default 0 (off); capped at 5000. */
+  recent?: number;
+  /** Highlight colour for `recent` (CSS hex). Default '#ffb000'. */
+  recentColor?: string;
+}
+
 /** Extra options understood by the Kasnak renderer on top of the contract's `RenderOptions`. */
 export interface ExtendedRenderOptions extends RenderOptions {
   /** Visual thread diameter in mm (default 0.4 = 40 wt thread). Clamped to [0.05, 3]. */
   threadWidthMm?: number;
+  /** Sewing-simulation extras; null / undefined = off. */
+  simulation?: SimulationOptions | null;
 }
 
 /**

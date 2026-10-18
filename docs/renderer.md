@@ -2,8 +2,9 @@
 
 WebGL2 stitch renderer used by the desktop app and Kasnak Web: draws the planned stitch stream in
 **flat** (coloured lines) or **realistic** (thread-like) mode, with a selection overlay, jump
-display and the sew-out simulator (`progress`). Falls back to Canvas2D (flat only) when WebGL2 is
-not available. No runtime dependencies; raw WebGL2.
+display and the sewing simulation (fractional `progress`, loose jump threads, needle marker,
+recent-stitch highlight; PLAN.md D-41). Falls back to Canvas2D (flat only) when WebGL2 is not
+available. No runtime dependencies; raw WebGL2.
 
 Contract: `docs/contracts.md` → "@kasnak/renderer" and "Front-end binary stitch buffer".
 
@@ -33,9 +34,10 @@ r.requestRender();                                // or r.render() for an immedi
 - **Canvas size.** The renderer sets `canvas.width/height` (device pixels, clamped to the GPU's
   max viewport) but never the CSS size; size the element with CSS and pass its CSS size and
   `devicePixelRatio` to `resize`.
-- **Simulator.** `setOptions({ progress: n })` draws only segments completed by the first `n`
-  commands; `progress: undefined` draws everything. No re-upload, O(log n) per frame — animate it
-  freely. `needlePosition(buffer, n)` gives the needle marker position for the UI overlay.
+- **Simulator.** `setOptions({ progress })` draws the first `progress` commands; fractional values
+  animate the current stitch; `progress: undefined` draws everything. Add
+  `setOptions({ simulation: {...} })` for loose jump threads, needle marker and recent stitches.
+  No re-upload, O(log n) per frame — animate it freely. See §8.
 - **Selection.** `setOverlay(objectBuffer, '#ff7a1a')` draws one object's stitches on top
   (glow + highlight colour; shaded in realistic mode). `setOverlay(null, …)` clears. `dimmed: true`
   fades the main pattern (e.g. while editing). Overlay ignores `progress` and `dimmed`.
@@ -54,7 +56,8 @@ r.requestRender();                                // or r.render() for an immedi
 |---|---|
 | `src/types.ts` | Contract types + additions (`KasnakStitchRenderer`, `ExtendedRenderOptions`, …) |
 | `src/buffer.ts` | pure: decode (fast aligned path + DataView path), counts, bounds, needle position, `encodeStitchBuffer` |
-| `src/segments.ts` | pure: command stream → stitch / jump segments, runs, progress → instance count, GPU packing |
+| `src/segments.ts` | pure: command stream → stitch / jump / loose-thread segments, runs, progress → instances, GPU packing |
+| `src/simulation.ts` | pure: needle state, simulator events, colour-block ranges (cached lookup tables) |
 | `src/color.ts` | pure: hex parsing, per-block palette with fallbacks |
 | `src/style.ts` | pure: per-frame style (widths, fades, alphas) written into a reused object; option merging |
 | `src/view.ts` | pure: view math (`fitView`, `zoomAt`, `panBy`, `worldToScreen`, `screenToWorld`) |
@@ -84,6 +87,14 @@ the index of the command that completes it (ascending), so `progress = n` maps t
 count by binary search. Each segment also stores a **run** number that grows at every interruption
 (jump, travel, trim, colour change, end) — used for shadows (§4.2).
 
+**Loose threads (simulation).** A run of consecutive jumps made while the thread is attached (no
+trim / colour change / end since the last stitch, same block) becomes one *loose* segment from the
+last penetration to the last jump target, with the command that *cuts* it: the next trim, colour
+change, stop or end, or a block change (cut = index − 1). Jump runs after a cut carry no thread and
+produce nothing. Both the loose segments' command indices and their cut indices are
+non-decreasing, so the threads visible at any progress form one contiguous instance range
+(property-tested against brute force).
+
 ## 4. Rendering
 
 **Instancing.** One instance per segment: `f32 x0,y0,x1,y1 | u8 rgba | f32 run` (24 bytes),
@@ -93,8 +104,12 @@ holds two quads (shadow, thread) and a 12-index buffer; flat draws use only the 
 by half the thread width + 1 px AA margin, so the fragment shader can compute the exact distance to
 the segment: capsule shape (round ends) and analytic anti-aliasing, no MSAA.
 
-Per frame, at most 4 draw calls: stitches, jumps, overlay glow, overlay core. No allocations and
-no uploads in `render()`; uniforms only.
+Per frame: stitches (realistic shadows share the call), jumps, and with the simulation on loose
+threads (realistic: shadow + thread), recent-stitch glow and the needle quad; then overlay glow +
+core — at most 8 draw calls. No allocations and no uploads in `render()`: the partial last segment
+is a uniform (`u_partialIndex` / `u_partialEnd` = needle position), and sub-ranges (loose threads
+still attached, last N stitches) re-point the instance attributes of a VAO (`vertexAttribPointer`
+offset), which is state, not an upload.
 
 Widths: thread = `threadWidthMm` (default 0.4 mm) × zoom × dpr, never below 1 device px. Jumps:
 1.2 CSS px, dashed 5/3 CSS px, thread colour tinted 35 % towards a grey that contrasts with the
@@ -136,6 +151,18 @@ Fragment model (constants in `THREAD_FS`):
 of the instance data, then one `render()`. Verified in Chrome with `WEBGL_lose_context`.
 If the realistic program fails to compile, realistic mode falls back to flat (logged).
 
+### 4.4 Simulation visuals
+- **Partial stitch:** the instance completed by command `floor(progress)` ends at the needle,
+  interpolated from the previous needle position; works in flat, realistic and Canvas2D.
+- **Loose threads:** 0.7 × thread width (≥ 1 device px) in the block colour. Realistic: a soft
+  offset shadow, round-thread shading and a parabolic sag (≤ 1.2 mm, ≤ 6 % of the length, towards
+  +y on screen). Flat: straight line. While a jump run is in progress the thread ends at the needle.
+- **Needle marker:** an open-toe presser-foot ring (radius 3 mm × zoom, clamped to 9–26 CSS px)
+  with a translucent foot, soft drop shadow and a metallic needle dot (0.35 mm × zoom, 2.2–4.5 CSS
+  px); ink and halo adapt to the background (dark on light/transparent, light on dark).
+- **Recent stitches:** the last N stitch instances (including the partial one) get a glow in
+  `recentColor` that fades linearly with age (newest strongest), drawn on top as a "comet tail".
+
 ## 5. Performance
 
 Measured in the demo (Chromium, this dev machine's GPU, 466×733 canvas, 301,320 stitches,
@@ -145,6 +172,11 @@ synchronous `render()` + 1-pixel `readPixels`, i.e. CPU + GPU + flush):
 |---|---|---|
 | Whole design (0.38 px/mm) | 6.2 ms | 9.0 ms |
 | Zoom 10 px/mm | 3.7 ms | 5.7 ms |
+
+Simulation (300,840 stitches, 1024×648 canvas, progress at 60 %, recent 50, needle on, playing
+with a new fractional progress every frame): `render()` CPU time 0.03–0.07 ms per frame —
+independent of the stitch count; synchronous frame time 0.8–5.5 ms (realistic and flat). The
+needle lookup is O(1) via tables built once per pattern (lazily, ~8 bytes per command).
 
 `setPattern` for 300k commands (decode, segments, pack, upload): ~50 ms. GPU memory: 24 bytes per
 segment (~7 MB at 300k) plus a CPU copy for context restore. Larger canvases cost more fragment
@@ -164,6 +196,9 @@ confirm 60 fps at 1920×1080 on such hardware (Benchmark loop checkbox in the de
 - Segments: `buildSegments`, `instanceCountAtProgress`.
 - View: `fitView`, `zoomAt`, `panBy`, `worldToScreen`, `screenToWorld`, `isValidView`.
 - Misc: `parseHexColor`, `DEFAULT_THREAD_WIDTH_MM`.
+- Simulation (§8): fractional `progress`, `setOptions({ simulation })`, `needleState`,
+  `eventsBetween`, `blockRanges`, types `SimulationOptions`, `NeedleState`, `SimulationEvent`,
+  `BlockRange`, `LooseThreadList`, `NEVER_CUT`; `createStitchRenderer(canvas, { preserveDrawingBuffer })`.
 
 ## 7. Limits and known gaps
 
@@ -174,4 +209,80 @@ confirm 60 fps at 1920×1080 on such hardware (Benchmark loop checkbox in the de
 - Canvas2D fallback: flat only, strokes per colour run; slower than WebGL2 at 300k stitches.
 - Shadows are per run, so two overlapping objects sewn without any trim/jump/colour change between
   them do not shadow each other.
-- Partial last stitch during simulation is not interpolated (`progress` is floored).
+- Loose jump threads are drawn on top of all stitches (in reality later stitches may cover them).
+- The renderer does not know machine timing: the UI maps time to progress (engine time model,
+  `stats.estimated_seconds`) and passes fractional progress.
+
+## 8. Sewing simulation API (PLAN.md D-41)
+
+### Progress convention
+`progress = n + f` (0 ≤ f < 1): commands `0 … n−1` are done, command `n` is `f` of the way. Needle
+moves (stitch / jump) are interpolated from the previous needle position; instantaneous commands
+(trim, colour change, stop, end) count as happened once `floor(progress) > index`.
+`undefined` = everything; values ≤ 0 = nothing. Integer progress behaves exactly as before.
+
+### Renderer options
+```ts
+renderer.setOptions({
+  progress: 1234.37,                 // command 1234 drawn 37 % of the way
+  simulation: {                      // null / undefined = off; replaced as a whole, not merged
+    untrimmedJumps: true,            // default true: loose jump threads until trim / colour change / stop
+    needle: true,                    // default true: presser-foot + needle marker
+    recent: 30,                      // default 0: glow on the last N stitches (max 5000)
+    recentColor: '#ffb000',          // default '#ffb000'
+  },
+});
+renderer.render();                   // per animation frame while playing
+```
+
+### Helpers (pure; pass the decoded object for O(1) repeated calls)
+```ts
+const decoded = decodeStitchBuffer(pattern.buffer);   // once per pattern
+
+needleState(decoded, progress?): NeedleState | null
+// { x, y,            needle position in mm (interpolated during a move)
+//   commandIndex,    command being executed (fractional) or last executed; -1 before the first
+//   kind,            CMD_* of commandIndex; -1 before the first
+//   block,           colour block at the needle (thread index)
+//   stitchIndex,     stitch commands completed (index < floor(progress)); the one moving is +1
+//   t }              fraction of the current move (0 at rest)
+// Before sewing starts the needle rests on the first position; null if there is no position.
+
+eventsBetween(decoded, from, to): SimulationEvent[]
+// Commands with index in [floor(from), floor(to)) of kind TRIM, COLOR_CHANGE, STOP, END, plus the
+// first JUMP of every run of consecutive jumps. { index, kind, block, x, y } — x, y = needle.
+// A colour change ends `block`; the next thread is `block + 1`. Empty when to <= from.
+// Typical use per frame: events = eventsBetween(decoded, prevProgress, progress) -> pause / pop-up.
+
+blockRanges(decoded): BlockRange[]
+// [{ block, start, end (exclusive), stitches }] — contiguous command ranges per colour block,
+// for a thread-coloured scrubber (width ∝ end - start, colour = thread[block]).
+```
+The helpers also accept a raw `ArrayBuffer`; lookup tables are cached per object identity (a
+`WeakMap`), so do not mutate a buffer after passing it — pass a new one for new data.
+
+### Video export (WebM)
+`preserveDrawingBuffer` is **not** required. Render each frame and hand it to the stream in the
+same task:
+```ts
+const stream = canvas.captureStream(0);                      // 0 = frames only on requestFrame()
+const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+const rec = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 8e6 });
+rec.start();
+for (let f = 0; f <= frames; f++) {
+  renderer.setOptions({ progress: f === frames ? undefined : (total * f) / frames });
+  renderer.render();
+  track.requestFrame();                                      // same task as render()
+  await new Promise((r) => setTimeout(r, 1000 / fps));       // MediaRecorder timestamps by wall clock
+}
+rec.stop();
+```
+- Set an opaque `background` for the export (transparent pixels encode as black).
+- The video size is the canvas backing size (`resize(cssW, cssH, dpr)`); for a fixed export size
+  use a separate canvas + renderer with `resize(1920, 1080, 1)` (it need not be visible).
+- `captureStream(30)` with a requestAnimationFrame loop that calls `render()` every frame also
+  works, but stalls when the page is hidden; the requestFrame loop above does not depend on rAF.
+- Use `createStitchRenderer(canvas, { preserveDrawingBuffer: true })` only if frames must be read
+  outside the rendering task (e.g. `toBlob` later); it costs some speed.
+Verified in Chromium: 6 s / 30 fps export of the demo (1024×663, VP9, ~1.1 MB); decoded frames
+show the design growing over time.

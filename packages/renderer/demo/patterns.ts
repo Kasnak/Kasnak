@@ -16,6 +16,8 @@ interface DemoObject {
   name: string;
   color: string;
   points: Pt[];
+  /** Reach this object with a plain jump (no trim) — leaves a loose jump thread until the next trim. */
+  noTrim?: boolean;
 }
 
 export interface DemoPattern {
@@ -208,8 +210,10 @@ function demoObjects(): DemoObject[] {
     color: '#f4f1ea',
     points: satin(sCurve(-42, 42, 31, 6), (t) => 1.2 + 4.8 * Math.sin(Math.PI * t), 0.4),
   });
-  // 6. Red satin column (straight-ish, steep angle) on the right.
-  objects.push({ name: 'Red satin column', color: '#c8102e', points: satin(sCurve(8, 45, 46, 2.5, 80), () => 4.0, 0.36) });
+  // 6. Red satin column in two parts joined by an untrimmed jump (loose thread in the simulator).
+  const red = sCurve(8, 45, 46, 2.5, 80);
+  objects.push({ name: 'Red satin column A', color: '#c8102e', points: satin(red.slice(0, 36), () => 4.0, 0.36) });
+  objects.push({ name: 'Red satin column B', color: '#c8102e', points: satin(red.slice(48), () => 4.0, 0.36), noTrim: true });
   return objects;
 }
 
@@ -220,7 +224,8 @@ function encodeObjects(objects: DemoObject[], offset: Pt = [0, 0], cmds: Cmd[] =
   for (const obj of objects) {
     const pts = [...lock(obj.points, 'start'), ...obj.points, ...lock(obj.points, 'end')].map(([x, y]) => [x + offset[0], y + offset[1]] as Pt);
     if (!first) {
-      cmds.push({ x: cmds[cmds.length - 1].x, y: cmds[cmds.length - 1].y, kind: CMD_TRIM, block });
+      const keepThread = obj.noTrim === true && colors[block] === obj.color;
+      if (!keepThread) cmds.push({ x: cmds[cmds.length - 1].x, y: cmds[cmds.length - 1].y, kind: CMD_TRIM, block });
       if (colors[block] !== obj.color) {
         cmds.push({ x: cmds[cmds.length - 1].x, y: cmds[cmds.length - 1].y, kind: CMD_COLOR_CHANGE, block });
         block++;

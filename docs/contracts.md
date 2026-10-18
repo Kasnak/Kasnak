@@ -215,3 +215,9 @@ All additive and documented at their definition; decisions in PLAN.md §2.
   `digitizeBackdropRegion`, `mcp`, `onDocumentChanged`, `documentId`, `createDocument`,
   `activate`, `closeDocument`, `listDocuments`, `setSelection`; HostApi `startupFile`,
   per-document `autosave`/`clearRecovery`, `takeRecoveries`, `onOpenFiles`.
+
+### @kasnak/renderer — simulation additions (D-41)
+Additive: fractional `progress` (partial last stitch), `setOptions({ simulation: { untrimmedJumps, needle,
+recent, recentColor } | null })`, helpers `needleState(data, progress)`, `eventsBetween(data, from, to)`,
+`blockRanges(data)`, and `createStitchRenderer(canvas, { preferBackend?, preserveDrawingBuffer? })`.
+See `docs/renderer.md` §8.

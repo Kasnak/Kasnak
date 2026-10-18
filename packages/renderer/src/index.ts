@@ -17,6 +17,7 @@ export type {
   RenderMode,
   RenderOptions,
   RendererBackend,
+  SimulationOptions,
   StitchBufferSource,
   StitchData,
   StitchRenderer,
@@ -43,7 +44,22 @@ export {
   type CommandCounts,
   type NeedlePosition,
 } from './buffer';
-export { buildSegments, instanceCountAtProgress, type SegmentList, type Segments } from './segments';
+export {
+  buildSegments,
+  instanceCountAtProgress,
+  NEVER_CUT,
+  type LooseThreadList,
+  type SegmentList,
+  type Segments,
+} from './segments';
+export {
+  blockRanges,
+  eventsBetween,
+  needleState,
+  type BlockRange,
+  type NeedleState,
+  type SimulationEvent,
+} from './simulation';
 export { parseHexColor } from './color';
 export { DEFAULT_THREAD_WIDTH_MM } from './style';
 export { fitView, isValidView, panBy, screenToWorld, worldToScreen, zoomAt, type Vec2 } from './view';
@@ -52,6 +68,12 @@ export { fitView, isValidView, panBy, screenToWorld, worldToScreen, zoomAt, type
 export interface CreateRendererOptions {
   /** Force the Canvas2D fallback (testing, very old GPUs). Default: WebGL2 when available. */
   preferBackend?: Exclude<RendererBackend, 'none'>;
+  /**
+   * WebGL2: keep the drawing buffer after compositing (`preserveDrawingBuffer`). Only needed to
+   * read pixels / capture frames outside the task that called `render()`; costs some speed.
+   * Not needed for `canvas.captureStream()` when every frame is rendered (see docs/renderer.md).
+   */
+  preserveDrawingBuffer?: boolean;
 }
 
 /**
@@ -64,7 +86,7 @@ export function createStitchRenderer(canvas: HTMLCanvasElement, options: CreateR
   if (options.preferBackend !== 'canvas2d') {
     let gl: WebGL2RenderingContext | null = null;
     try {
-      gl = canvas.getContext('webgl2', CONTEXT_ATTRIBUTES);
+      gl = canvas.getContext('webgl2', { ...CONTEXT_ATTRIBUTES, preserveDrawingBuffer: options.preserveDrawingBuffer === true });
     } catch {
       gl = null;
     }

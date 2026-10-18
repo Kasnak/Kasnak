@@ -2,14 +2,25 @@
 // Drag to pan, wheel to zoom. Exposes `window.kasnakDemo` for scripted checks.
 
 import {
+  blockRanges,
+  CMD_COLOR_CHANGE,
+  CMD_END,
+  CMD_JUMP,
+  CMD_STOP,
+  CMD_TRIM,
   createStitchRenderer,
+  decodeStitchBuffer,
+  eventsBetween,
   fitView,
-  needlePosition,
+  needleState,
   panBy,
   patternBounds,
   zoomAt,
+  type DecodedStitches,
   type KasnakStitchRenderer,
   type RenderMode,
+  type SimulationEvent,
+  type SimulationOptions,
   type ViewState,
 } from '../src/index';
 import { buildDemoPattern, buildStressPattern, type DemoPattern } from './patterns';
@@ -29,6 +40,8 @@ const backgroundSelect = $<HTMLSelectElement>('background');
 const backendSelect = $<HTMLSelectElement>('backend');
 
 let pattern: DemoPattern = buildDemoPattern();
+let decoded: DecodedStitches = decodeStitchBuffer(pattern.buffer);
+let lastEvent = '';
 let renderer: KasnakStitchRenderer = createStitchRenderer(canvas);
 let view: ViewState = { centerX: 0, centerY: 0, zoom: 4 };
 let cssWidth = 1;
@@ -42,8 +55,55 @@ function currentMode(): RenderMode {
   return el?.value === 'flat' ? 'flat' : 'realistic';
 }
 
+function simulation(): SimulationOptions | null {
+  return $<HTMLInputElement>('simulate').checked ? { untrimmedJumps: true, needle: true, recent: 24 } : null;
+}
+
+function describeEvent(e: SimulationEvent): string {
+  switch (e.kind) {
+    case CMD_TRIM:
+      return `trim @${e.index}`;
+    case CMD_COLOR_CHANGE:
+      return `colour change -> ${pattern.colors[e.block + 1] ?? '?'}`;
+    case CMD_STOP:
+      return `stop @${e.index}`;
+    case CMD_JUMP:
+      return `jump @${e.index}`;
+    case CMD_END:
+      return 'end';
+    default:
+      return '';
+  }
+}
+
+/** Thread-coloured scrubber from blockRanges(). */
+function buildScrubber(): void {
+  const bar = $<HTMLDivElement>('scrub');
+  bar.replaceChildren(
+    ...blockRanges(decoded).map((r) => {
+      const d = document.createElement('div');
+      d.style.flex = `${r.end - r.start} 0 0`;
+      d.style.background = pattern.colors[r.block] ?? '#888';
+      d.title = `block ${r.block}: commands ${r.start}-${r.end - 1}, ${r.stitches} stitches`;
+      return d;
+    }),
+  );
+}
+
+function setProgress(next: number | undefined): void {
+  const prev = progress;
+  progress = next === undefined || next >= renderer.commandCount ? undefined : Math.max(0, next);
+  const events = prev !== undefined && (progress ?? Infinity) > prev ? eventsBetween(decoded, prev, progress) : [];
+  if (events.length) lastEvent = describeEvent(events[events.length - 1]);
+  $<HTMLSpanElement>('event').textContent = lastEvent;
+  renderer.setOptions({ progress });
+  progressInput.value = String(Math.floor(progress ?? renderer.commandCount));
+}
+
 function applyAll(): void {
   renderer.resize(cssWidth, cssHeight, window.devicePixelRatio || 1);
+  decoded = decodeStitchBuffer(pattern.buffer);
+  buildScrubber();
   renderer.setPattern(pattern.buffer, pattern.colors);
   applyOverlay();
   renderer.setView(view);
@@ -53,6 +113,7 @@ function applyAll(): void {
     dimmed: $<HTMLInputElement>('dimmed').checked,
     background: backgroundSelect.value || undefined,
     progress,
+    simulation: simulation(),
   });
   progressInput.max = String(renderer.commandCount);
   progressInput.value = String(progress ?? renderer.commandCount);
@@ -82,11 +143,11 @@ function setView(next: ViewState): void {
 }
 
 function updateStatus(): void {
-  const needle = needlePosition(pattern.buffer, progress);
+  const needle = needleState(decoded, progress); // O(1) after the first call (cached tables)
   status.textContent =
     `${renderer.backend} | ${pattern.stitches.toLocaleString()} stitches | ${renderer.commandCount.toLocaleString()} cmds` +
     ` | zoom ${view.zoom.toFixed(2)} px/mm` +
-    (needle ? ` | needle ${needle.x.toFixed(1)}, ${needle.y.toFixed(1)}` : '') +
+    (needle ? ` | stitch ${needle.stitchIndex} | needle ${needle.x.toFixed(1)}, ${needle.y.toFixed(1)}` : '') +
     (fps ? ` | ${fps.toFixed(0)} fps, render() ${renderMs.toFixed(2)} ms CPU` : '');
 }
 
@@ -159,44 +220,109 @@ backgroundSelect.addEventListener('change', () => {
   renderer.requestRender();
 });
 progressInput.addEventListener('input', () => {
-  const v = Number(progressInput.value);
-  progress = v >= renderer.commandCount ? undefined : v;
-  renderer.setOptions({ progress });
+  lastEvent = '';
+  progress = undefined;
+  setProgress(Number(progressInput.value));
   renderer.requestRender();
   updateStatus();
+});
+$<HTMLDivElement>('scrub').addEventListener('click', (e) => {
+  const bar = e.currentTarget as HTMLDivElement;
+  const r = bar.getBoundingClientRect();
+  lastEvent = '';
+  progress = undefined;
+  setProgress(((e.clientX - r.left) / r.width) * renderer.commandCount);
+  renderer.requestRender();
+  updateStatus();
+});
+$<HTMLInputElement>('simulate').addEventListener('change', () => {
+  renderer.setOptions({ simulation: simulation() });
+  renderer.requestRender();
 });
 $<HTMLButtonElement>('fit').addEventListener('click', fit);
 
 let playing = false;
-$<HTMLButtonElement>('play').addEventListener('click', (e) => {
-  playing = !playing;
-  (e.target as HTMLButtonElement).textContent = playing ? 'Pause' : 'Play';
-  if (playing) {
-    if (progress === undefined) progress = 0;
-    const perSecond = Math.max(200, renderer.commandCount / 12);
-    let last = performance.now();
-    const tick = (now: number): void => {
-      if (!playing) return;
-      progress = Math.min(renderer.commandCount, (progress ?? 0) + ((now - last) / 1000) * perSecond);
-      last = now;
-      renderer.setOptions({ progress });
-      renderer.render();
-      progressInput.value = String(Math.floor(progress));
-      updateStatus();
-      if (progress >= renderer.commandCount) {
-        playing = false;
-        progress = undefined;
-        $<HTMLButtonElement>('play').textContent = 'Play';
-        return;
-      }
-      requestAnimationFrame(tick);
-    };
+
+/** Advance fractional progress at `perSecond` commands per second, rendering every frame. */
+function play(perSecond: number): void {
+  playing = true;
+  $<HTMLButtonElement>('play').textContent = 'Pause';
+  if (progress === undefined) setProgress(0);
+  let last = performance.now();
+  const tick = (now: number): void => {
+    if (!playing) return;
+    setProgress(Math.min(renderer.commandCount, (progress ?? 0) + ((now - last) / 1000) * perSecond));
+    last = now;
+    renderer.render(); // render in the same frame (also what canvas.captureStream needs)
+    updateStatus();
+    if (progress === undefined) {
+      stop();
+      return;
+    }
     requestAnimationFrame(tick);
-  }
+  };
+  requestAnimationFrame(tick);
+}
+
+function stop(): void {
+  playing = false;
+  $<HTMLButtonElement>('play').textContent = 'Play';
+}
+
+$<HTMLButtonElement>('play').addEventListener('click', () => {
+  if (playing) stop();
+  else play(Number($<HTMLSelectElement>('speed').value) || 300);
 });
+
+// WebM export of the sew-out (see docs/renderer.md "Video export"): captureStream(0) +
+// MediaRecorder; each frame is rendered and pushed with requestFrame() in the same task, so no
+// preserveDrawingBuffer is needed and the export does not depend on requestAnimationFrame.
+let lastRecording: { size: number; url: string; type: string } | null = null;
+$<HTMLButtonElement>('record').addEventListener('click', () => {
+  void recordWebM(6, 30);
+});
+
+async function recordWebM(seconds: number, fpsOut: number): Promise<void> {
+  if (playing) stop();
+  const stream = canvas.captureStream(0);
+  const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+  const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 8_000_000 } : undefined);
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data.size > 0) chunks.push(e.data);
+  };
+  const stopped = new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+  });
+  recorder.start();
+  lastEvent = '';
+  progress = undefined;
+  const frames = Math.round(seconds * fpsOut);
+  const total = renderer.commandCount;
+  for (let f = 0; f <= frames; f++) {
+    setProgress(f === frames ? undefined : (total * f) / frames);
+    renderer.render();
+    track.requestFrame();
+    await new Promise((resolve) => setTimeout(resolve, 1000 / fpsOut));
+  }
+  recorder.stop();
+  await stopped;
+  stream.getTracks().forEach((t) => t.stop());
+  const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+  if (lastRecording) URL.revokeObjectURL(lastRecording.url);
+  lastRecording = { size: blob.size, url: URL.createObjectURL(blob), type: blob.type };
+  const link = document.createElement('a');
+  link.href = lastRecording.url;
+  link.download = 'kasnak-sewout.webm';
+  link.textContent = `WebM ${(blob.size / 1024).toFixed(0)} KB`;
+  $<HTMLSpanElement>('event').replaceChildren(link);
+  updateStatus();
+}
 
 $<HTMLButtonElement>('stress').addEventListener('click', () => {
   const t0 = performance.now();
+  if (playing) stop();
   pattern = buildStressPattern(300_000);
   const t1 = performance.now();
   progress = undefined;
@@ -267,7 +393,14 @@ window.kasnakDemo = {
   get view() {
     return view;
   },
+  get decoded() {
+    return decoded;
+  },
+  get lastRecording() {
+    return lastRecording;
+  },
   setView,
+  setProgress,
   fit,
   updateStatus,
 };

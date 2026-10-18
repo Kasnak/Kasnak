@@ -1,30 +1,50 @@
 // WebGL2 implementation of the stitch renderer.
 //
 // Kept deliberately thin: all decisions about *what* to draw live in the pure modules
-// (buffer.ts, segments.ts, color.ts, style.ts); this file only uploads and draws.
+// (buffer.ts, segments.ts, simulation.ts, color.ts, style.ts); this file only uploads and draws.
 //
-// Per frame: no allocations, no buffer uploads, at most 4 draw calls
-// (stitches, jumps, overlay glow, overlay core; realistic shadows share the stitch draw call).
+// Per frame: no allocations and no buffer uploads. Draw calls: stitches (realistic shadows share
+// the stitch call), jumps, and with the simulation on: loose threads (2), recent-stitch glow +
+// core (2), needle (1); overlay glow + core (2). Fractional progress draws the last segment
+// partially through a uniform (`u_partialIndex` / `u_partialEnd`); sub-ranges (loose threads,
+// recent stitches) re-point the instance attributes of a VAO, which is state, not an upload.
 
 import { decodeStitchBuffer, countStitches } from '../buffer';
 import { buildPalette, parseHexColor } from '../color';
-import { buildSegments, instanceCountAtProgress, INSTANCE_STRIDE, packInstances } from '../segments';
+import {
+  buildSegments,
+  createLayerProgress,
+  INSTANCE_STRIDE,
+  layerProgress,
+  looseProgress,
+  packInstances,
+  type LooseThreadList,
+} from '../segments';
+import {
+  buildSimulationIndex,
+  createNeedleState,
+  writeNeedleState,
+  type SimulationIndex,
+} from '../simulation';
 import {
   computeFrameStyle,
   createFrameStyle,
   DEFAULT_OPTIONS,
   DEFAULT_OVERLAY_COLOR,
+  DEFAULT_RECENT_COLOR,
   DEFAULT_VIEW,
   JUMP_TINT_WEIGHT,
   jumpTintFor,
+  markerColorsFor,
   maxBlockOf,
   mergeOptions,
+  type ResolvedSimulation,
 } from '../style';
-import type { ExtendedRenderOptions, KasnakStitchRenderer, StitchBufferSource, ViewState } from '../types';
+import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, StitchBufferSource, ViewState } from '../types';
 import { isValidView } from '../view';
-import { LINE_FS, LINE_VS, THREAD_FS, THREAD_VS } from './shaders';
+import { LINE_FS, LINE_VS, NEEDLE_FS, NEEDLE_VS, THREAD_FS, THREAD_VS } from './shaders';
 
-/** Context attributes: analytic AA in the shaders, no depth/stencil, premultiplied alpha. */
+/** Context attributes: analytic AA in the shaders, no stencil, premultiplied alpha. */
 export const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
   alpha: true,
   premultipliedAlpha: true,
@@ -35,33 +55,59 @@ export const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
   powerPreference: 'default',
 };
 
+type Loc = WebGLUniformLocation | null;
+
 interface LineProgram {
   program: WebGLProgram;
-  center: WebGLUniformLocation | null;
-  clipPerMm: WebGLUniformLocation | null;
-  pxPerMm: WebGLUniformLocation | null;
-  radiusPx: WebGLUniformLocation | null;
-  halfWidthPx: WebGLUniformLocation | null;
-  override: WebGLUniformLocation | null;
-  alpha: WebGLUniformLocation | null;
-  dash: WebGLUniformLocation | null;
-  glowPx: WebGLUniformLocation | null;
+  center: Loc;
+  clipPerMm: Loc;
+  pxPerMm: Loc;
+  radiusPx: Loc;
+  offsetPx: Loc;
+  sagPx: Loc;
+  partialIndex: Loc;
+  partialEnd: Loc;
+  fadeCount: Loc;
+  halfWidthPx: Loc;
+  override: Loc;
+  alpha: Loc;
+  dash: Loc;
+  glowPx: Loc;
+  shade: Loc;
 }
 
 interface ThreadProgram {
   program: WebGLProgram;
-  center: WebGLUniformLocation | null;
-  clipPerMm: WebGLUniformLocation | null;
-  pxPerMm: WebGLUniformLocation | null;
-  halfWidthPx: WebGLUniformLocation | null;
-  shadowOffsetPx: WebGLUniformLocation | null;
-  shadowBlurPx: WebGLUniformLocation | null;
-  shadowAlpha: WebGLUniformLocation | null;
-  runDepth: WebGLUniformLocation | null;
-  override: WebGLUniformLocation | null;
-  alpha: WebGLUniformLocation | null;
-  detail: WebGLUniformLocation | null;
-  texDetail: WebGLUniformLocation | null;
+  center: Loc;
+  clipPerMm: Loc;
+  pxPerMm: Loc;
+  halfWidthPx: Loc;
+  shadowOffsetPx: Loc;
+  shadowBlurPx: Loc;
+  shadowAlpha: Loc;
+  runDepth: Loc;
+  override: Loc;
+  alpha: Loc;
+  detail: Loc;
+  texDetail: Loc;
+  partialIndex: Loc;
+  partialEnd: Loc;
+  instanceBase: Loc;
+}
+
+interface NeedleProgram {
+  program: WebGLProgram;
+  center: Loc;
+  clipPerMm: Loc;
+  pxPerMm: Loc;
+  needle: Loc;
+  extentPx: Loc;
+  ringPx: Loc;
+  strokePx: Loc;
+  dotPx: Loc;
+  scale: Loc;
+  ink: Loc;
+  halo: Loc;
 }
 
 /** CPU-side copy of one instanced layer (kept for context restore and progress lookups). */
@@ -82,15 +128,30 @@ interface GpuLayer {
 interface GpuState {
   line: LineProgram;
   thread: ThreadProgram | null; // null if the realistic shader failed to build (falls back to flat)
+  needle: NeedleProgram | null; // null if the needle shader failed to build (no marker)
   corners: WebGLBuffer;
   indices: WebGLBuffer;
+  quad: WebGLBuffer;
+  needleVao: WebGLVertexArrayObject;
   stitches: GpuLayer;
   jumps: GpuLayer;
+  loose: GpuLayer;
   overlay: GpuLayer;
+  /** Window into the stitch buffer (recent stitches); re-pointed per frame. */
+  recentVao: WebGLVertexArrayObject;
   maxViewport: number;
 }
 
 const EMPTY_LAYER: LayerData = { instances: new ArrayBuffer(0), cmd: new Uint32Array(0), count: 0 };
+const EMPTY_LOOSE: LooseThreadList = {
+  count: 0,
+  coords: new Float32Array(0),
+  block: new Uint32Array(0),
+  cmd: new Uint32Array(0),
+  run: new Uint32Array(0),
+  start: new Uint32Array(0),
+  cut: new Uint32Array(0),
+};
 
 /** 8 corners: shadow quad (z = 0) then thread quad (z = 1). */
 const CORNERS = new Float32Array([
@@ -100,6 +161,8 @@ const CORNERS = new Float32Array([
 /** Shadow quad triangles, then thread quad triangles. */
 const INDICES = new Uint16Array([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7]);
 const THREAD_QUAD_OFFSET_BYTES = 6 * 2;
+/** Needle marker quad (triangle strip). */
+const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -141,11 +204,17 @@ function createLineProgram(gl: WebGL2RenderingContext): LineProgram {
     clipPerMm: u('u_clipPerMm'),
     pxPerMm: u('u_pxPerMm'),
     radiusPx: u('u_radiusPx'),
+    offsetPx: u('u_offsetPx'),
+    sagPx: u('u_sagPx'),
+    partialIndex: u('u_partialIndex'),
+    partialEnd: u('u_partialEnd'),
+    fadeCount: u('u_fadeCount'),
     halfWidthPx: u('u_halfWidthPx'),
     override: u('u_override'),
     alpha: u('u_alpha'),
     dash: u('u_dash'),
     glowPx: u('u_glowPx'),
+    shade: u('u_shade'),
   };
 }
 
@@ -166,6 +235,28 @@ function createThreadProgram(gl: WebGL2RenderingContext): ThreadProgram {
     alpha: u('u_alpha'),
     detail: u('u_detail'),
     texDetail: u('u_texDetail'),
+    partialIndex: u('u_partialIndex'),
+    partialEnd: u('u_partialEnd'),
+    instanceBase: u('u_instanceBase'),
+  };
+}
+
+function createNeedleProgram(gl: WebGL2RenderingContext): NeedleProgram {
+  const program = link(gl, NEEDLE_VS, NEEDLE_FS);
+  const u = (name: string) => gl.getUniformLocation(program, name);
+  return {
+    program,
+    center: u('u_center'),
+    clipPerMm: u('u_clipPerMm'),
+    pxPerMm: u('u_pxPerMm'),
+    needle: u('u_needle'),
+    extentPx: u('u_extentPx'),
+    ringPx: u('u_ringPx'),
+    strokePx: u('u_strokePx'),
+    dotPx: u('u_dotPx'),
+    scale: u('u_scale'),
+    ink: u('u_ink'),
+    halo: u('u_halo'),
   };
 }
 
@@ -175,35 +266,89 @@ function createBuffer(gl: WebGL2RenderingContext): WebGLBuffer {
   return b;
 }
 
-function createLayer(gl: WebGL2RenderingContext, corners: WebGLBuffer, indices: WebGLBuffer): GpuLayer {
+function createVao(gl: WebGL2RenderingContext): WebGLVertexArrayObject {
   const vao = gl.createVertexArray();
   if (!vao) throw new Error('createVertexArray failed');
-  const vbo = createBuffer(gl);
+  return vao;
+}
+
+/** Point the per-instance attributes of the bound VAO at `vbo`, starting at instance `first`. */
+function pointInstances(gl: WebGL2RenderingContext, vbo: WebGLBuffer, first: number): void {
+  const base = first * INSTANCE_STRIDE;
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, INSTANCE_STRIDE, base);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, INSTANCE_STRIDE, base + 16);
+  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, INSTANCE_STRIDE, base + 20);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
+
+/** VAO for an instanced segment layer reading `vbo`. */
+function createSegmentVao(gl: WebGL2RenderingContext, corners: WebGLBuffer, indices: WebGLBuffer, vbo: WebGLBuffer): WebGLVertexArrayObject {
+  const vao = createVao(gl);
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, corners);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
   gl.vertexAttribDivisor(0, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, INSTANCE_STRIDE, 0);
-  gl.vertexAttribDivisor(1, 1);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, INSTANCE_STRIDE, 16);
-  gl.vertexAttribDivisor(2, 1);
-  gl.enableVertexAttribArray(3);
-  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, INSTANCE_STRIDE, 20);
-  gl.vertexAttribDivisor(3, 1);
+  for (const loc of [1, 2, 3]) {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribDivisor(loc, 1);
+  }
+  pointInstances(gl, vbo, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
   gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  return { vao, vbo };
+  return vao;
 }
 
-function upload(gl: WebGL2RenderingContext, layer: GpuLayer, data: LayerData): void {
+function createLayer(gl: WebGL2RenderingContext, corners: WebGLBuffer, indices: WebGLBuffer): GpuLayer {
+  const vbo = createBuffer(gl);
+  return { vao: createSegmentVao(gl, corners, indices, vbo), vbo };
+}
+
+function upload(gl: WebGL2RenderingContext, layer: GpuLayer, data: ArrayBuffer): void {
   gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, data.instances, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
+
+/** Mutable per-draw settings of the line program (one reused object; no per-frame garbage). */
+interface LineDraw {
+  halfWidthPx: number;
+  radiusPx: number;
+  alpha: number;
+  r: number;
+  g: number;
+  b: number;
+  overrideWeight: number;
+  dashOn: number;
+  dashPeriod: number;
+  glowPx: number;
+  offsetX: number;
+  offsetY: number;
+  sagPx: number;
+  shade: number;
+  fadeCount: number;
+  partialIndex: number;
+}
+
+function resetLineDraw(d: LineDraw, halfWidthPx: number, alpha: number): LineDraw {
+  d.halfWidthPx = halfWidthPx;
+  d.radiusPx = halfWidthPx + 1;
+  d.alpha = alpha;
+  d.r = 0;
+  d.g = 0;
+  d.b = 0;
+  d.overrideWeight = 0;
+  d.dashOn = 0;
+  d.dashPeriod = 0;
+  d.glowPx = 0;
+  d.offsetX = 0;
+  d.offsetY = 0;
+  d.sagPx = 0;
+  d.shade = 0;
+  d.fadeCount = 0;
+  d.partialIndex = -1;
+  return d;
 }
 
 /**
@@ -217,13 +362,18 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
 
   let view: ViewState = { ...DEFAULT_VIEW };
   const options: ExtendedRenderOptions = { ...DEFAULT_OPTIONS };
+  let sim: ResolvedSimulation | null = null;
   let cssWidth = 0;
   let cssHeight = 0;
   let requestedDpr = 1;
 
   let stitches: LayerData = EMPTY_LAYER;
   let jumps: LayerData = EMPTY_LAYER;
+  let loose: LooseThreadList = EMPTY_LOOSE;
+  let looseInstances = new ArrayBuffer(0);
   let overlay: LayerData = EMPTY_LAYER;
+  let decoded: DecodedStitches | null = null;
+  let simIndex: SimulationIndex | null = null; // built lazily (fractional progress / simulation)
   let commandCount = 0;
   let stitchCount = 0;
   let runScale = 1;
@@ -235,8 +385,19 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
   let overlayA = 1;
   let background: [number, number, number, number] | null = null;
   let jumpGrey = jumpTintFor(undefined);
+  let marker = markerColorsFor(undefined);
+  let recentRgb: [number, number, number] = [1, 0.69, 0];
 
+  // Per-frame scratch (reused, never reallocated while rendering).
   const frame = createFrameStyle();
+  const needle = createNeedleState();
+  const stitchProg = createLayerProgress();
+  const jumpProg = createLayerProgress();
+  const looseProg = createLayerProgress();
+  const ld: LineDraw = resetLineDraw({} as LineDraw, 0.5, 1);
+  let clipX = 0;
+  let clipY = 0;
+
   let rafHandle = 0;
   let rafIsTimeout = false;
   let rafPending = false;
@@ -263,9 +424,18 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     } catch (err) {
       console.error('[kasnak/renderer] realistic shader unavailable, using flat mode:', err);
     }
+    let needleProgram: NeedleProgram | null = null;
+    try {
+      needleProgram = createNeedleProgram(gl);
+    } catch (err) {
+      console.error('[kasnak/renderer] needle shader unavailable:', err);
+    }
     const corners = createBuffer(gl);
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
+    const quad = createBuffer(gl);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const indices = createBuffer(gl);
     // ELEMENT_ARRAY_BUFFER binding is VAO state: upload with no VAO bound.
@@ -273,21 +443,35 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, INDICES, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    const needleVao = createVao(gl);
+    gl.bindVertexArray(needleVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | null;
     const maxViewport = dims ? Math.min(dims[0], dims[1]) : 4096;
+    const stitchLayer = createLayer(gl, corners, indices);
     gpu = {
       line,
       thread,
+      needle: needleProgram,
       corners,
       indices,
-      stitches: createLayer(gl, corners, indices),
+      quad,
+      needleVao,
+      stitches: stitchLayer,
       jumps: createLayer(gl, corners, indices),
+      loose: createLayer(gl, corners, indices),
       overlay: createLayer(gl, corners, indices),
+      recentVao: createSegmentVao(gl, corners, indices, stitchLayer.vbo),
       maxViewport: maxViewport > 0 ? maxViewport : 4096,
     };
-    upload(gl, gpu.stitches, stitches);
-    upload(gl, gpu.jumps, jumps);
-    upload(gl, gpu.overlay, overlay);
+    upload(gl, gpu.stitches, stitches.instances);
+    upload(gl, gpu.jumps, jumps.instances);
+    upload(gl, gpu.loose, looseInstances);
+    upload(gl, gpu.overlay, overlay.instances);
     applyCanvasSize();
   }
 
@@ -297,14 +481,18 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       return;
     }
     const g = gpu;
-    for (const layer of [g.stitches, g.jumps, g.overlay]) {
+    for (const layer of [g.stitches, g.jumps, g.loose, g.overlay]) {
       gl.deleteVertexArray(layer.vao);
       gl.deleteBuffer(layer.vbo);
     }
+    gl.deleteVertexArray(g.recentVao);
+    gl.deleteVertexArray(g.needleVao);
     gl.deleteBuffer(g.corners);
     gl.deleteBuffer(g.indices);
+    gl.deleteBuffer(g.quad);
     gl.deleteProgram(g.line.program);
     if (g.thread) gl.deleteProgram(g.thread.program);
+    if (g.needle) gl.deleteProgram(g.needle.program);
     gpu = null;
   }
 
@@ -360,61 +548,170 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     const s = computeFrameStyle(frame, view.zoom, W / cssWidth, options);
-    const clipX = (2 * view.zoom) / cssWidth;
-    const clipY = (-2 * view.zoom) / cssHeight;
+    clipX = (2 * view.zoom) / cssWidth;
+    clipY = (-2 * view.zoom) / cssHeight;
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    const nStitches = instanceCountAtProgress(stitches.cmd, stitches.count, options.progress);
-    const nJumps = options.showJumps ? instanceCountAtProgress(jumps.cmd, jumps.count, options.progress) : 0;
+    const progress = options.progress;
+    const total = commandCount;
+    // Needle: needed for a partial segment (fractional progress) and for the marker.
+    const fractional = progress !== undefined && progress > 0 && progress < total && progress % 1 !== 0;
+    let haveNeedle = false;
+    if (fractional || (sim !== null && sim.needle && total > 0)) {
+      if (!simIndex && decoded) simIndex = buildSimulationIndex(decoded);
+      haveNeedle = simIndex !== null && writeNeedleState(simIndex, progress, needle);
+    }
 
+    layerProgress(stitches.cmd, stitches.count, progress, total, stitchProg);
+    if (!haveNeedle) stitchProg.partial = false;
+    const nStitches = stitchProg.full + (stitchProg.partial ? 1 : 0);
     const realistic = options.mode === 'realistic' ? g.thread : null;
 
     // 1. Stitches. Realistic: shadow + thread quads per instance; the depth test keeps a run's
     //    shadow off its own stitches (see segments.ts "runs").
     if (nStitches > 0) {
+      const partial = stitchProg.partial ? stitchProg.full : -1;
       if (realistic) {
-        useThread(realistic, clipX, clipY, s.threadHalfWidthPx, s.shadowAlpha, s.patternAlpha, 0, 0, 0, 0);
+        useThread(realistic, s.threadHalfWidthPx, s.shadowAlpha, s.patternAlpha, 0, 0, 0, 0, partial, 0);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.bindVertexArray(g.stitches.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, 12, gl.UNSIGNED_SHORT, 0, nStitches);
         gl.disable(gl.DEPTH_TEST);
       } else {
-        useLine(g.line, clipX, clipY, s.pxPerMm);
-        drawLine(g.line, g.stitches, nStitches, s.threadHalfWidthPx, s.threadHalfWidthPx + 1, s.patternAlpha, 0, 0, 0, 0, 0, 0, 0);
+        useLine(g.line);
+        resetLineDraw(ld, s.threadHalfWidthPx, s.patternAlpha).partialIndex = partial;
+        drawLine(g.line, g.stitches.vao, nStitches);
       }
     }
 
     // 2. Jumps: thin dashed lines, thread colour tinted towards a grey that contrasts with the
     //    background.
-    if (nJumps > 0) {
-      useLine(g.line, clipX, clipY, s.pxPerMm);
-      drawLine(g.line, g.jumps, nJumps, s.jumpHalfWidthPx, s.jumpHalfWidthPx + 1, s.jumpAlpha, jumpGrey, jumpGrey, jumpGrey, JUMP_TINT_WEIGHT, s.dashOnPx, s.dashPeriodPx, 0);
+    if (options.showJumps) {
+      layerProgress(jumps.cmd, jumps.count, progress, total, jumpProg);
+      if (!haveNeedle) jumpProg.partial = false;
+      const n = jumpProg.full + (jumpProg.partial ? 1 : 0);
+      if (n > 0) {
+        useLine(g.line);
+        resetLineDraw(ld, s.jumpHalfWidthPx, s.jumpAlpha);
+        ld.r = ld.g = ld.b = jumpGrey;
+        ld.overrideWeight = JUMP_TINT_WEIGHT;
+        ld.dashOn = s.dashOnPx;
+        ld.dashPeriod = s.dashPeriodPx;
+        ld.partialIndex = jumpProg.partial ? jumpProg.full : -1;
+        drawLine(g.line, g.jumps.vao, n);
+      }
     }
 
-    // 3. Overlay: soft glow, then the stitches in the highlight colour (shaded in realistic mode).
+    // 3. Simulation: loose (untrimmed) jump threads, recent-stitch highlight.
+    if (sim !== null) {
+      if (sim.untrimmedJumps && loose.count > 0) {
+        looseProgress(loose, progress, total, looseProg);
+        if (!haveNeedle) looseProg.partial = false;
+        const first = looseProg.first;
+        const n = looseProg.full - first + (looseProg.partial ? 1 : 0);
+        if (n > 0) {
+          gl.bindVertexArray(g.loose.vao);
+          pointInstances(gl, g.loose.vbo, first);
+          const partial = looseProg.partial ? looseProg.full - first : -1;
+          const alpha = options.dimmed === true ? 0.5 : 0.95;
+          useLine(g.line);
+          if (realistic) {
+            // Soft shadow under the loose thread, then the thread itself, slightly sagging.
+            resetLineDraw(ld, s.looseHalfWidthPx * 0.6, 0.3 * alpha * (0.4 + 0.6 * s.detail));
+            ld.glowPx = Math.max(s.looseHalfWidthPx * 1.5, 1.5);
+            ld.radiusPx = ld.halfWidthPx + ld.glowPx + 1;
+            ld.overrideWeight = 1;
+            ld.offsetX = s.looseShadowOffsetXPx;
+            ld.offsetY = s.looseShadowOffsetYPx;
+            ld.sagPx = s.looseSagPx;
+            ld.partialIndex = partial;
+            drawLine(g.line, g.loose.vao, n);
+          }
+          resetLineDraw(ld, s.looseHalfWidthPx, alpha);
+          ld.partialIndex = partial;
+          if (realistic) {
+            ld.sagPx = s.looseSagPx;
+            ld.shade = s.detail;
+          }
+          drawLine(g.line, g.loose.vao, n);
+        }
+      }
+
+      if (sim.recent > 0 && nStitches > 0) {
+        const first = Math.max(0, nStitches - sim.recent);
+        const n = nStitches - first;
+        const partial = stitchProg.partial ? stitchProg.full - first : -1;
+        gl.bindVertexArray(g.recentVao);
+        pointInstances(gl, g.stitches.vbo, first);
+        // A glow on top that tints the newest stitches and fades with age (a comet tail).
+        useLine(g.line);
+        resetLineDraw(ld, s.threadHalfWidthPx, 0.42);
+        ld.glowPx = s.recentGlowPx;
+        ld.radiusPx = s.threadHalfWidthPx + s.recentGlowPx + 1;
+        ld.r = recentRgb[0];
+        ld.g = recentRgb[1];
+        ld.b = recentRgb[2];
+        ld.overrideWeight = 1;
+        ld.fadeCount = n;
+        ld.partialIndex = partial;
+        drawLine(g.line, g.recentVao, n);
+      }
+    }
+
+    // 4. Overlay: soft glow, then the stitches in the highlight colour (shaded in realistic mode).
     if (overlay.count > 0) {
-      useLine(g.line, clipX, clipY, s.pxPerMm);
-      drawLine(g.line, g.overlay, overlay.count, s.overlayHalfWidthPx, s.overlayHalfWidthPx + s.glowPx + 1, 0.35 * overlayA, overlayR, overlayG, overlayB, 1, 0, 0, s.glowPx);
+      useLine(g.line);
+      resetLineDraw(ld, s.overlayHalfWidthPx, 0.35 * overlayA);
+      ld.glowPx = s.glowPx;
+      ld.radiusPx = s.overlayHalfWidthPx + s.glowPx + 1;
+      ld.r = overlayR;
+      ld.g = overlayG;
+      ld.b = overlayB;
+      ld.overrideWeight = 1;
+      drawLine(g.line, g.overlay.vao, overlay.count);
       if (realistic) {
-        useThread(realistic, clipX, clipY, s.overlayHalfWidthPx, 0, overlayA, overlayR, overlayG, overlayB, 1);
+        useThread(realistic, s.overlayHalfWidthPx, 0, overlayA, overlayR, overlayG, overlayB, 1, -1, 0);
         gl.bindVertexArray(g.overlay.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, THREAD_QUAD_OFFSET_BYTES, overlay.count);
       } else {
-        drawLine(g.line, g.overlay, overlay.count, s.overlayHalfWidthPx, s.overlayHalfWidthPx + 1, overlayA, overlayR, overlayG, overlayB, 1, 0, 0, 0);
+        resetLineDraw(ld, s.overlayHalfWidthPx, overlayA);
+        ld.r = overlayR;
+        ld.g = overlayG;
+        ld.b = overlayB;
+        ld.overrideWeight = 1;
+        drawLine(g.line, g.overlay.vao, overlay.count);
       }
+    }
+
+    // 5. Needle / presser-foot marker.
+    if (sim !== null && sim.needle && haveNeedle && g.needle) {
+      const np = g.needle;
+      const dpr = W / cssWidth;
+      gl.useProgram(np.program);
+      gl.uniform2f(np.center, view.centerX, view.centerY);
+      gl.uniform2f(np.clipPerMm, clipX, clipY);
+      gl.uniform1f(np.pxPerMm, s.pxPerMm);
+      gl.uniform2f(np.needle, needle.x, needle.y);
+      gl.uniform1f(np.extentPx, s.needleRingPx + s.needleStrokePx + 6 * dpr);
+      gl.uniform1f(np.ringPx, s.needleRingPx);
+      gl.uniform1f(np.strokePx, s.needleStrokePx);
+      gl.uniform1f(np.dotPx, s.needleDotPx);
+      gl.uniform1f(np.scale, dpr);
+      gl.uniform3f(np.ink, marker.ink[0], marker.ink[1], marker.ink[2]);
+      gl.uniform3f(np.halo, marker.halo[0], marker.halo[1], marker.halo[2]);
+      gl.bindVertexArray(g.needleVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindVertexArray(null);
   }
 
   function useThread(
     th: ThreadProgram,
-    clipX: number,
-    clipY: number,
     halfWidthPx: number,
     shadowAlpha: number,
     alpha: number,
@@ -422,6 +719,8 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gr: number,
     b: number,
     overrideWeight: number,
+    partialIndex: number,
+    instanceBase: number,
   ): void {
     const s = frame;
     gl.useProgram(th.program);
@@ -437,37 +736,32 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.uniform1f(th.texDetail, s.textureDetail);
     gl.uniform2f(th.runDepth, runScale, runStep);
     gl.uniform4f(th.override, r, gr, b, overrideWeight);
+    gl.uniform1i(th.partialIndex, partialIndex);
+    gl.uniform2f(th.partialEnd, needle.x, needle.y);
+    gl.uniform1i(th.instanceBase, instanceBase);
   }
 
-  function useLine(p: LineProgram, clipX: number, clipY: number, pxPerMm: number): void {
+  function useLine(p: LineProgram): void {
     gl.useProgram(p.program);
     gl.uniform2f(p.center, view.centerX, view.centerY);
     gl.uniform2f(p.clipPerMm, clipX, clipY);
-    gl.uniform1f(p.pxPerMm, pxPerMm);
+    gl.uniform1f(p.pxPerMm, frame.pxPerMm);
+    gl.uniform2f(p.partialEnd, needle.x, needle.y);
   }
 
-  function drawLine(
-    p: LineProgram,
-    layer: GpuLayer,
-    count: number,
-    halfWidthPx: number,
-    radiusPx: number,
-    alpha: number,
-    r: number,
-    gr: number,
-    b: number,
-    overrideWeight: number,
-    dashOn: number,
-    dashPeriod: number,
-    glowPx: number,
-  ): void {
-    gl.uniform1f(p.halfWidthPx, halfWidthPx);
-    gl.uniform1f(p.radiusPx, radiusPx);
-    gl.uniform1f(p.alpha, alpha);
-    gl.uniform4f(p.override, r, gr, b, overrideWeight);
-    gl.uniform2f(p.dash, dashOn, dashPeriod);
-    gl.uniform1f(p.glowPx, glowPx);
-    gl.bindVertexArray(layer.vao);
+  function drawLine(p: LineProgram, vao: WebGLVertexArrayObject, count: number): void {
+    gl.uniform1f(p.halfWidthPx, ld.halfWidthPx);
+    gl.uniform1f(p.radiusPx, ld.radiusPx);
+    gl.uniform1f(p.alpha, ld.alpha);
+    gl.uniform4f(p.override, ld.r, ld.g, ld.b, ld.overrideWeight);
+    gl.uniform2f(p.dash, ld.dashOn, ld.dashPeriod);
+    gl.uniform1f(p.glowPx, ld.glowPx);
+    gl.uniform2f(p.offsetPx, ld.offsetX, ld.offsetY);
+    gl.uniform1f(p.sagPx, ld.sagPx);
+    gl.uniform1f(p.shade, ld.shade);
+    gl.uniform1f(p.fadeCount, ld.fadeCount);
+    gl.uniform1i(p.partialIndex, ld.partialIndex);
+    gl.bindVertexArray(vao);
     gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, THREAD_QUAD_OFFSET_BYTES, count);
   }
 
@@ -487,19 +781,23 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
 
     setPattern(buffer: StitchBufferSource, threadColors: string[]): void {
       if (disposed) return;
-      const decoded = decodeStitchBuffer(buffer);
+      decoded = decodeStitchBuffer(buffer);
+      simIndex = null;
       const segs = buildSegments(decoded);
       const palette = buildPalette(threadColors ?? [], maxBlockOf(decoded) + 1);
       stitches = { instances: packInstances(segs.stitches, palette), cmd: segs.stitches.cmd, count: segs.stitches.count };
       jumps = { instances: packInstances(segs.jumps, palette), cmd: segs.jumps.cmd, count: segs.jumps.count };
+      loose = segs.loose;
+      looseInstances = packInstances(segs.loose, palette);
       commandCount = segs.commandCount;
       stitchCount = countStitches(decoded);
       const levels = Math.min(segs.runCount, MAX_RUN_LEVELS);
       runScale = segs.runCount > MAX_RUN_LEVELS ? MAX_RUN_LEVELS / segs.runCount : 1;
       runStep = 1 / (levels + 2);
       if (gpu && !lost) {
-        upload(gl, gpu.stitches, stitches);
-        upload(gl, gpu.jumps, jumps);
+        upload(gl, gpu.stitches, stitches.instances);
+        upload(gl, gpu.jumps, jumps.instances);
+        upload(gl, gpu.loose, looseInstances);
       }
     },
 
@@ -520,7 +818,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
           count: segs.stitches.count,
         };
       }
-      if (gpu && !lost) upload(gl, gpu.overlay, overlay);
+      if (gpu && !lost) upload(gl, gpu.overlay, overlay.instances);
     },
 
     setView(next: ViewState): void {
@@ -535,6 +833,13 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         const c = options.background === undefined ? null : parseHexColor(options.background);
         background = c ? [(c[0] / 255) * (c[3] / 255), (c[1] / 255) * (c[3] / 255), (c[2] / 255) * (c[3] / 255), c[3] / 255] : null;
         jumpGrey = jumpTintFor(options.background);
+        marker = markerColorsFor(options.background);
+      }
+      if ('simulation' in next) {
+        // mergeOptions stores the resolved form (every field set).
+        sim = (options.simulation as ResolvedSimulation | undefined) ?? null;
+        const c = parseHexColor(sim?.recentColor ?? DEFAULT_RECENT_COLOR) ?? [255, 176, 0, 255];
+        recentRgb = [c[0] / 255, c[1] / 255, c[2] / 255];
       }
     },
 
@@ -564,7 +869,11 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       freeGpu();
       stitches = EMPTY_LAYER;
       jumps = EMPTY_LAYER;
+      loose = EMPTY_LOOSE;
+      looseInstances = new ArrayBuffer(0);
       overlay = EMPTY_LAYER;
+      decoded = null;
+      simIndex = null;
     },
   };
   return renderer;
