@@ -28,37 +28,48 @@
 //!   cache.
 
 mod assets;
+mod colorway;
 mod density;
+mod forward;
 mod geometry;
 mod imaging;
 mod outline;
 mod overlaps;
+mod profiles;
 pub mod shaping;
 mod stats;
+mod usage;
 mod validate;
 
-use kasnak_core::defaults::{builtin_fabrics, builtin_machines, fabric_by_id, machine_by_id};
+use kasnak_core::defaults::{builtin_fabrics, builtin_machines, fabric_by_id};
 use kasnak_core::{
     CmdKind, Command, Design, Error, FabricProfile, LockSettings, LockStyle, MachineProfile, Object,
     ObjectId, ObjectStitches, Point, Polyline, Rect, Result, Shape, StitchCmd, StitchKind, StitchPattern,
     Thread,
 };
+use profiles::{machine_cache_key, machine_of};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use assets::MAX_ASSET_BYTES;
+pub use colorway::ExportOptions;
 pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH};
+pub use forward::{ImportReport, MachineImportOptions, VectorExportOptions, convert_file, convert_file_with};
 pub use imaging::{ColorPreview, CropRect, RegionMode};
 pub use kasnak_core as core;
 pub use kasnak_file::EmbInfo;
 pub use kasnak_formats::Format;
 pub use kasnak_image::AutoDigitizeOptions;
 pub use kasnak_render::RenderOptions;
+pub use kasnak_report::{Language, PageSize, ReportKind, ReportRequest, Sections, Units};
 pub use kasnak_svg::SvgImportOptions;
-pub use kasnak_threads::ThreadChart;
+pub use kasnak_svg::{VectorContent, VectorFormat};
+pub use kasnak_threads::{ConversionRow, ImportedChart, ThreadChart};
 pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
+pub use profiles::{find_chart, sanitize_machine};
 pub use stats::TimeModel;
+pub use usage::{BlockUsage, ThreadUsage, UsageModel};
 pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
 
 /// Summary numbers for the status bar and production sheet.
@@ -84,6 +95,9 @@ pub struct DesignStats {
     pub height_mm: f64,
     /// Sewing time estimate in seconds (see [`TimeModel`]).
     pub estimated_seconds: f64,
+    /// Thread used per palette slot (CO-13), slots in order of first use (see [`UsageModel`]).
+    #[serde(default)]
+    pub thread_usage: Vec<ThreadUsage>,
 }
 
 /// Severity of a validation finding.
@@ -203,6 +217,14 @@ pub struct Engine {
     kas_extras: kasnak_file::KasExtras,
     /// Content-addressed assets (backdrop images), outside the design and its history.
     assets: HashMap<String, Arc<Vec<u8>>>,
+    /// What the import options of the last machine-file import did (IO-07).
+    import_report: Option<ImportReport>,
+    /// The user's thread charts of this session (CO-05, D-51); not part of the document.
+    user_charts: Vec<ThreadChart>,
+    /// Palette slots of the colour blocks of the planned pattern, per revision.
+    blocks: Option<(u64, Arc<colorway::BlockSlots>)>,
+    /// Patterns planned for colorways (D-49) with their block slots, per revision.
+    colorways: Option<(u64, HashMap<usize, colorway::Planned>)>,
 }
 
 impl Default for Engine {
@@ -213,11 +235,6 @@ impl Default for Engine {
 
 /// Maximum number of undo steps kept.
 const MAX_UNDO: usize = 200;
-
-/// Machine profile selected in a design (falls back to the default).
-fn machine_of(design: &Design) -> MachineProfile {
-    machine_by_id(&design.settings.machine).unwrap_or_else(|| builtin_machines().remove(0))
-}
 
 /// Fabric profile selected in a design: the design's own copy of a user fabric
 /// (`settings.custom_fabric`) when `settings.fabric` is its id (D-44, EF-18), else a built-in
@@ -260,6 +277,10 @@ impl Engine {
             revision: 1,
             kas_extras: kasnak_file::KasExtras::default(),
             assets: HashMap::new(),
+            import_report: None,
+            user_charts: Vec::new(),
+            blocks: None,
+            colorways: None,
         }
     }
 
@@ -294,6 +315,7 @@ impl Engine {
         self.pattern = None;
         self.kas_extras = kasnak_file::KasExtras::default();
         self.assets.clear();
+        self.import_report = None;
         self.revision += 1;
     }
 
@@ -301,6 +323,7 @@ impl Engine {
     /// batch are all-or-nothing).
     pub fn apply(&mut self, cmd: Command) -> Result<()> {
         let label = cmd.label();
+        let keeps_pattern = only_colorways(&cmd);
         let mut next = (*self.design).clone();
         apply_command(&mut next, cmd)?;
         let prev = std::mem::replace(&mut self.design, Arc::new(next));
@@ -309,7 +332,21 @@ impl Engine {
             self.undo.remove(0);
         }
         self.redo.clear();
+        let old = self.revision;
         self.revision += 1;
+        if keeps_pattern {
+            // Colorways (D-49) never change the main pattern or its colour blocks: keep them.
+            if let Some((rev, _)) = &mut self.pattern
+                && *rev == old
+            {
+                *rev = self.revision;
+            }
+            if let Some((rev, _)) = &mut self.blocks
+                && *rev == old
+            {
+                *rev = self.revision;
+            }
+        }
         Ok(())
     }
 
@@ -402,13 +439,15 @@ impl Engine {
         let covers = overlaps::cover_keys(design, objects);
         // Generation defaults of the design (D-31, D-48): version 1 = the behaviour before D-48.
         let version = design.settings.defaults_version;
-        // Custom fabrics (D-44) can change values under the same id: key on the values too.
+        // User fabrics and machines (D-44, OU-03) can change values under the same id: key on
+        // the values too.
         let fabric_key = fabric_cache_key(fabric);
+        let machine_key = machine_cache_key(machine);
         let mut results: Vec<Option<Generated>> = Vec::with_capacity(objects.len());
         for (o, cover) in objects.iter().zip(&covers) {
             let cover = cover.as_ref();
             if let Some(e) =
-                self.cache.get(&o.id).filter(|e| e.matches(o, &machine.id, &fabric_key, version, cover))
+                self.cache.get(&o.id).filter(|e| e.matches(o, &machine_key, &fabric_key, version, cover))
             {
                 results.push(Some(e.result.clone()));
                 continue;
@@ -416,7 +455,7 @@ impl Engine {
             let hit = self
                 .preview_cache
                 .get(&o.id)
-                .is_some_and(|e| e.matches(o, &machine.id, &fabric_key, version, cover));
+                .is_some_and(|e| e.matches(o, &machine_key, &fabric_key, version, cover));
             if hit {
                 if preview {
                     results.push(self.preview_cache.get(&o.id).map(|e| e.result.clone()));
@@ -440,7 +479,7 @@ impl Engine {
                 let result: Generated = r.map(Arc::new).map_err(|e| CachedError::from_error(&e));
                 let entry = CacheEntry {
                     object: objects[i].clone(),
-                    machine: machine.id.clone(),
+                    machine: machine_key.clone(),
                     fabric: fabric_key.clone(),
                     version,
                     cover: covers[i].clone(),
@@ -537,6 +576,7 @@ impl Engine {
             width_mm: b.width(),
             height_mm: b.height(),
             estimated_seconds: TimeModel::for_machine(&self.machine()).estimate(&p),
+            thread_usage: self.thread_usage()?,
         })
     }
 
@@ -567,7 +607,8 @@ impl Engine {
         let input = validate::ValidateInput {
             design: &design,
             machine: &machine,
-            machine_known: machine_by_id(&design.settings.machine).is_some(),
+            machine_known: profiles::machine_known(&design),
+            machine_adjusted: profiles::machine_adjustments(&design),
             fabric_known: fabric_known(&design),
             pattern: &pattern,
             objects: visible
@@ -643,29 +684,18 @@ impl Engine {
     }
 
     /// Import any supported file by name: `.kas` is *opened* (replacing the document);
-    /// `.svg` and machine formats are added to the current design. `.emb` files (vendor
-    /// encrypted, PLAN D-34) give `Error::Unsupported` with [`EMB_UNSUPPORTED`].
+    /// `.svg`, `.pdf` / `.ai` (IO-02), `.dxf` (IO-03) and machine formats are added to the
+    /// current design.
+    /// `.emb` files (vendor encrypted, PLAN D-34) give `Error::Unsupported` with
+    /// [`EMB_UNSUPPORTED`]. Machine files are read as they are; see
+    /// [`Engine::import_file_with`] for import options (IO-07).
     pub fn import_file(&mut self, file_name: &str, bytes: &[u8]) -> Result<Vec<ObjectId>> {
-        let lower = file_name.to_ascii_lowercase();
-        if lower.ends_with(".emb") || kasnak_file::is_emb(bytes) {
-            return Err(Error::Unsupported(EMB_UNSUPPORTED.into()));
-        }
-        if lower.ends_with(".kas") {
-            self.load_kas(bytes)?;
-            return Ok(self.design.objects.iter().map(|o| o.id).collect());
-        }
-        if lower.ends_with(".svg") {
-            let text = std::str::from_utf8(bytes).map_err(|e| Error::Parse(e.to_string()))?;
-            return self.import_svg(text, &SvgImportOptions::default());
-        }
-        if kasnak_formats::detect(bytes, Some(file_name)).is_some() {
-            return self.import_machine_file(file_name, bytes);
-        }
-        Err(Error::Unsupported(format!("unknown file type: {file_name}")))
+        self.import_file_with(file_name, bytes, &MachineImportOptions::default())
     }
 
     /// Import an SVG drawing as objects (one undo step).
     pub fn import_svg(&mut self, svg: &str, options: &SvgImportOptions) -> Result<Vec<ObjectId>> {
+        self.import_report = None;
         let (objects, threads) = kasnak_svg::import_svg(svg, options)?;
         self.add_imported(objects, &threads, "Import SVG")
     }
@@ -674,10 +704,12 @@ impl Engine {
     /// empty design, the file's threads replace the palette and its label or file name becomes the
     /// title.
     pub fn import_machine_file(&mut self, file_name: &str, bytes: &[u8]) -> Result<Vec<ObjectId>> {
-        let format = kasnak_formats::detect(bytes, Some(file_name))
-            .ok_or_else(|| Error::Unsupported(format!("unknown machine format: {file_name}")))?;
-        let pattern = kasnak_formats::read(format, bytes)?;
-        let (mut objects, threads) = pattern_to_objects(&pattern, file_stem(file_name));
+        self.import_machine_file_with(file_name, bytes, &MachineImportOptions::default())
+    }
+
+    /// Add a machine pattern read from `file_name` (see [`Engine::import_machine_file`]).
+    fn add_machine_pattern(&mut self, file_name: &str, pattern: &StitchPattern) -> Result<Vec<ObjectId>> {
+        let (mut objects, threads) = pattern_to_objects(pattern, file_stem(file_name));
         if objects.is_empty() {
             return Err(Error::Invalid(format!("{file_name} contains no stitches")));
         }
@@ -724,7 +756,12 @@ impl Engine {
         image_bytes: &[u8],
         options: &AutoDigitizeOptions,
     ) -> Result<Vec<ObjectId>> {
-        let (objects, threads) = kasnak_image::auto_digitize(image_bytes, options)?;
+        // A user thread chart (D-51) is matched here; built-in charts by kasnak-image.
+        let (objects, threads) = self.with_user_chart(
+            options,
+            |o| kasnak_image::auto_digitize(image_bytes, o),
+            forward::map_to_chart,
+        )?;
         self.add_imported(objects, &threads, "Auto-digitize image")
     }
 
@@ -750,18 +787,15 @@ impl Engine {
     /// Export the design for the selected machine.
     /// The file carries the design name (formats with a label field) and, on native targets,
     /// the current time (formats with a timestamp).
+    /// Main colorway; see [`Engine::export_with`] for colorways.
     pub fn export(&mut self, format: Format) -> Result<Vec<u8>> {
-        let pattern = self.stitch_pattern()?;
-        let options = kasnak_formats::WriteOptions {
-            name: Some(self.design.meta.name.clone()).filter(|n| !n.trim().is_empty()),
-            timestamp: current_timestamp(),
-        };
-        kasnak_formats::write_with_options(format, &pattern, &self.machine(), &options)
+        self.export_with(format, &ExportOptions::default())
     }
 
-    /// Render the planned design to PNG.
+    /// Render the planned design to PNG, in the threads of `options.colorway` (D-49; same
+    /// stitches as the main colorway; an index the design does not have is an error).
     pub fn render_png(&mut self, options: &RenderOptions) -> Result<Vec<u8>> {
-        let pattern = self.stitch_pattern()?;
+        let pattern = self.colorway_pattern(options.colorway)?;
         kasnak_render::render_png(&pattern, options)
     }
 
@@ -792,6 +826,19 @@ impl Engine {
                 commands: vec![Command::Reorder { ids: order }],
                 label: "Auto-sequence".into(),
             })?;
+        }
+        Ok(())
+    }
+
+    /// "Update to current defaults" (D-31, D-48, D-53): applies
+    /// `Design::defaults_upgrade_commands` — the current `defaults_version` plus the new
+    /// defaults for values the user never changed (satin density / push compensation, lock
+    /// stitches) — as one undo step labelled "Update to current defaults". Nothing happens (no
+    /// undo step) when the design is already current. Every object regenerates (the version
+    /// is part of the stitch cache key).
+    pub fn upgrade_defaults(&mut self) -> Result<()> {
+        for cmd in self.design.defaults_upgrade_commands() {
+            self.apply(cmd)?;
         }
         Ok(())
     }
@@ -1013,8 +1060,11 @@ impl Engine {
             (pixel.x.floor() as u32).min(px.0.saturating_sub(1)),
             (pixel.y.floor() as u32).min(px.1.saturating_sub(1)),
         );
-        let (mut objects, threads) =
-            kasnak_image::digitize_region(&bytes, seed, mm_per_px, options, tolerance)?;
+        let (mut objects, threads) = self.with_user_chart(
+            options,
+            |o| kasnak_image::digitize_region(&bytes, seed, mm_per_px, o, tolerance),
+            forward::map_to_chart,
+        )?;
         if objects.is_empty() {
             return Err(Error::Invalid("no region found under the point".into()));
         }
@@ -1028,6 +1078,15 @@ impl Engine {
     /// Fonts usable in text objects.
     pub fn fonts() -> FontList {
         FontList { builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }
+    }
+}
+
+/// Does `cmd` change nothing but the colorways (a `SetColorways`, or a batch of them)?
+fn only_colorways(cmd: &Command) -> bool {
+    match cmd {
+        Command::SetColorways { .. } => true,
+        Command::Batch { commands, .. } => !commands.is_empty() && commands.iter().all(only_colorways),
+        _ => false,
     }
 }
 
@@ -1350,6 +1409,8 @@ pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_k3;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

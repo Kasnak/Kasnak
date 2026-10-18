@@ -7,26 +7,38 @@ kasnak [--quiet] <command> [options]
 ```
 
 Output formats are chosen by the **file extension**: `.vp3 .dst .pes .jef .exp` (machine files),
-`.kas` (Kasnak design), `.png` (preview image). Inputs: `.kas`, `.svg` and the machine formats
+`.kas` (Kasnak design), `.png` (preview image); `report` writes `.pdf`, `vector` writes `.svg` /
+`.dxf`. Inputs: `.kas`, `.svg`, `.pdf` / `.ai` / `.dxf` artwork and the machine formats
 (detected by content and extension). `.emb` files are refused with a message explaining
 how to export them from the vendor software (their design data is encrypted). Every command has `--help`.
 
 ## Commands
 
-### `convert <in> <out> [--machine ID]`
-Convert a machine file to another format. Machine → machine conversion reads and writes the
-stitches directly (no re-planning). The writer uses `--machine`, or the first built-in machine
-for the output format (e.g. `generic-dst` for `.dst`). An output ending in `.kas` or `.png`
-imports the file into a design first.
+### `convert <in> <out> [--machine ID] [--min-stitch MM] [--merge-colors] [--chart ID] [--lenient]`
+Convert a machine file or a `.kas` design to another format (the engine's batch-conversion
+helper `convert_file`, LB-03). Machine → machine conversion reads and writes the stitches
+directly (no re-planning); a `.kas` design is generated and planned for the target machine.
+The writer uses `--machine`, or the first built-in machine for the output format (e.g.
+`generic-dst` for `.dst`). An output ending in `.kas` or `.png` imports the file into a design
+first.
+
+Machine-file import options (IO-07): `--min-stitch MM` drops shorter stitches,
+`--merge-colors` merges consecutive blocks of the same colour (and stops), `--chart ID` maps
+the colours to a built-in thread chart (`kasnak list charts`), `--lenient` reads past
+recoverable damage.
 
 ```
 kasnak convert flower.dst flower.vp3
 kasnak convert flower.pes flower.kas
 ```
 
-### `stitch <in.svg|in.kas|machine file> -o <out> [--width MM] [--machine ID] [--fabric ID] [--hoop ID]`
+### `stitch <in.svg|in.kas|machine file> -o <out> [--width MM] [--machine ID] [--fabric ID] [--hoop ID] [--colorway N]`
 Generate stitches and write the result. `--width` scales the design to that width (SVG: at
 import; `.kas` / machine files: by scaling every object about the design centre).
+`--colorway N` writes colorway N of a `.kas` design (machine files and `.png`: same stitches,
+the colorway's threads; 1 = the first alternative colorway, 0 = the main palette, the
+default; an index the design does not have is an error). `digitize`, `text` and `info` accept
+it too.
 
 Machine selection for machine-file outputs: `--machine` if given; otherwise the design's
 machine (from a `.kas` file, default `generic-vp3`) if it supports the output format; otherwise
@@ -37,9 +49,25 @@ kasnak stitch logo.svg -o logo.pes --width 80 --fabric knit
 kasnak stitch design.kas -o design.dst
 ```
 
-### `preview <in> -o out.png [--size PX] [--flat] [--jumps]`
+### `preview <in> -o out.png [--size PX] [--flat] [--jumps] [--colorway N]`
 Render a `.kas`, `.svg` or machine file. `--size` is the maximum width/height (default 800),
-`--flat` draws colored lines instead of the realistic thread look, `--jumps` draws jumps.
+`--flat` draws colored lines instead of the realistic thread look, `--jumps` draws jumps,
+`--colorway N` renders colorway N of a `.kas` design (0 = main palette).
+
+### `report <in> -o out.pdf [--kind worksheet|approval|placement] [--colorway N] [--page a4|letter] [--units mm|inch] [--language en|tr] [--company NAME] [--logo FILE] [--customer NAME] [--notes TEXT] [--mockup FILE]`
+Print a PDF report (D-50): the production worksheet (OU-04, default), the customer approval
+sheet (OU-05; `--mockup` adds a product picture) or the true-size placement print (OU-07).
+`--logo` / `--mockup` are PNG or JPEG files.
+
+```
+kasnak report design.kas -o sheet.pdf --company "Atölye" --logo logo.png --language tr
+kasnak report design.kas -o place.pdf --kind placement --page letter --units inch
+```
+
+### `vector <in> -o out.svg|out.dxf [--content outlines|stitches|applique-pieces] [--mirror] [--colorway N]`
+Export object outlines (OU-11), the stitch lines or the appliqué cut pieces (AP-05) as SVG
+(true size, mm) or DXF R12, chosen by the output extension. `--mirror` flips horizontally
+(cutting from the back of the fabric).
 
 ### `digitize <image> -o <out> [--width MM] [--colors N] [--detail X] [--keep-background] [--outlines]`
 Auto-digitize a PNG / JPEG / WebP / BMP image (default width 80 mm, 6 colors, detail 0.5).
@@ -57,10 +85,11 @@ kasnak text "Ayşe\nKasnak" -o name.vp3 --height 15
 
 ### `info <file> [--json] [--machine ID] [--fabric ID] [--hoop ID]`
 Print size, object / stitch / jump / trim / color-change / stop counts, the estimated sewing
-time, the threads and all validation findings (see `docs/engine/engine.md` §7). `--json`
+time, the threads, the estimated thread usage per thread (top and bobbin metres, CO-13,
+`docs/engine/engine.md` §6b) and all validation findings (§7). `--json`
 prints `{ file, kind, title, machine, machine_name, hoop, defaults_version, size_mm, bounds, stats, threads,
 warnings }` using the engine's JSON shapes (`stats` has the stitch, jump, trim, color-change and
-stop counts and the time estimate). Opening a machine file uses its label (or file name) as the
+stop counts, the time estimate and `thread_usage`). Opening a machine file uses its label (or file name) as the
 title.
 Machine / fabric / hoop options validate the design against another setup (e.g. hoop size).
 

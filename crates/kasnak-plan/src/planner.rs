@@ -267,6 +267,32 @@ pub(crate) fn thread_for(design: &Design, object: Option<&Object>) -> Thread {
     }
 }
 
+/// The colour blocks [`crate::plan`] makes from `objects`: for each block of the planned
+/// pattern (`StitchPattern::threads[b]`), the indices into `objects` of the objects sewn in it,
+/// in input order. Objects without a needle drop are in no block. Uses the planner's own rules
+/// (consecutive objects with equal threads share a block; reordering within blocks never moves
+/// an object to another block), so `color_blocks(..).len() == plan(..).threads.len()`.
+pub fn color_blocks(design: &Design, objects: &[&ObjectStitches]) -> Vec<Vec<usize>> {
+    let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
+        design.objects.iter().map(|o| (o.id, o)).collect();
+    let mut blocks: Vec<Vec<usize>> = Vec::new();
+    let mut last: Option<Thread> = None;
+    for (i, os) in objects.iter().enumerate() {
+        if Prepared::from_cmds(&os.stitches).is_none() {
+            continue;
+        }
+        let thread = thread_for(design, by_id.get(&os.object).copied());
+        match blocks.last_mut() {
+            Some(b) if last.as_ref() == Some(&thread) => b.push(i),
+            _ => {
+                blocks.push(vec![i]);
+                last = Some(thread);
+            }
+        }
+    }
+    blocks
+}
+
 pub(crate) fn plan_impl(
     design: &Design,
     objects: &[&ObjectStitches],

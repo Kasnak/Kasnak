@@ -244,6 +244,29 @@ fn color_blocks_and_threads() {
 }
 
 #[test]
+fn color_blocks_match_the_plan() {
+    let mut d = Design::new();
+    d.palette.push(d.palette[0].clone()); // index 10 = same thread as index 0
+    let threads = [0usize, 10, 2, 2, 0, 3];
+    let mut stitches = Vec::new();
+    for (k, t) in threads.iter().enumerate() {
+        let o = fill(*t);
+        let x = k as f64 * 20.0;
+        // Object 3 has no needle drop: it is in no block.
+        let s =
+            if k == 3 { vec![StitchCmd::jump(p(x, 0.0))] } else { line(p(x, 0.0), p(x + 10.0, 0.0), 2.5) };
+        stitches.push(ObjectStitches::new(o.id, s));
+        d.objects.push(o);
+    }
+    let refs: Vec<&ObjectStitches> = stitches.iter().collect();
+    let blocks = color_blocks(&d, &refs);
+    assert_eq!(blocks, vec![vec![0, 1], vec![2], vec![4], vec![5]]);
+    let pat = run_plan(&d, &stitches, &machine());
+    assert_eq!(pat.threads.len(), blocks.len());
+    assert!(color_blocks(&d, &[]).is_empty());
+}
+
+#[test]
 fn identical_threads_share_a_block() {
     let mut d = Design::new();
     d.palette.push(d.palette[0].clone()); // index 10 = same thread as index 0

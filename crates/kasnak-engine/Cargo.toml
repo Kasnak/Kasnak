@@ -16,6 +16,7 @@ kasnak-threads.workspace = true
 kasnak-file.workspace = true
 kasnak-svg.workspace = true
 kasnak-render.workspace = true
+kasnak-report.workspace = true
 kasnak-text.workspace = true
 kasnak-image.workspace = true
 serde = { version = "1", features = ["derive"] }

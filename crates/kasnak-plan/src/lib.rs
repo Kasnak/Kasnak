@@ -48,7 +48,8 @@ mod sequence;
 use kasnak_core::{Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchPattern};
 
 pub use planner::{
-    DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, travel_length, travel_threshold, trim_threshold,
+    DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, color_blocks, travel_length, travel_threshold,
+    trim_threshold,
 };
 pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM};
 

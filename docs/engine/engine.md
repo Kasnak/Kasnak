@@ -13,6 +13,11 @@ validation, statistics, import/export and rendering.
   steps). A `Command::Batch` is one undo step; if any command in it fails, nothing changes.
 - `revision()` increments on every change (apply, undo, redo, load, new design).
 - Undo labels come from `Command::label()`; `auto_sequence()` uses "Auto-sequence".
+- `upgrade_defaults()` ("Update to current defaults", D-31 / D-48 / D-53) applies
+  `Design::defaults_upgrade_commands()` — the current `defaults_version` plus the new defaults
+  for satin density / push compensation and lock stitches the user never changed — as one undo
+  step "Update to current defaults"; a design that is already current gets no undo step. Every
+  object regenerates (the version is part of the stitch cache key, §2).
 - `Reorder` must list every object exactly once (unknown or repeated ids are rejected);
   `AddObject` rejects duplicate ids; `UpdateObject` rejects unknown ids.
 
@@ -21,16 +26,21 @@ validation, statistics, import/export and rendering.
 - `generate_object` expands text with `kasnak_text::expand_text` and generates every glyph with
   `kasnak_stitch::generate`; glyphs are joined with jumps (the planner adds trims and locks for
   long jumps). Other shapes go straight to `kasnak_stitch::generate`.
-- **Object cache** (per object id): an entry stores a copy of the object, the machine id, the
-  fabric key (id plus spacing factor, pull compensation and underlay strength, because a user
-  fabric can be edited under the same id) and the result (stitches or error). It is reused when
+- **Object cache** (per object id): an entry stores a copy of the object, the machine key (id
+  plus `max_stitch`, `min_stitch` and `trim_threshold` — the values the generators read —
+  because a user machine can be edited under the same id, OU-03), the fabric key (id plus
+  spacing factor, pull compensation and underlay strength, because a user fabric can be edited
+  under the same id), the design's `defaults_version` and the result (stitches or error). It is reused when
   the object is *equal* to the copy and the keys match — this covers everything that affects
   generation (shape, transform, stitch parameters, underlay, locks, entry/exit; machine;
   fabric) and is cheaper than hashing a JSON serialisation (no allocation, no collisions). Palette and metadata changes therefore do
   not regenerate anything. Entries of deleted objects are dropped on the next pattern build.
 - Cache misses are generated **in parallel** with `rayon` on native targets (sequentially on
   wasm32).
-- **Pattern cache:** the planned `StitchPattern` is cached per revision.
+- **Pattern cache:** the planned `StitchPattern` is cached per revision. A command that changes
+  only the colorways (`SetColorways`, or a batch of them) keeps the cached pattern and its
+  colour-block slots for the new revision (colorways never change stitches, D-49).
+- **Colorway cache:** patterns planned for colorways with their block slots, per revision (§8c).
 - **Outline cache:** outlines (used by hit-testing) are cached per object by equality.
 
 ## 3. Error policy
@@ -54,9 +64,18 @@ One failing object never fails the design:
 `docs/engine/planning.md`) using the design's machine and fabric profiles (unknown ids fall
 back to the defaults).
 
-### Machine, hoop and fabric lookup (D-44: user hoops HO-03, user fabrics EF-18)
+### Machine, hoop and fabric lookup (D-44: user hoops HO-03, user fabrics EF-18, user machines OU-03)
 
-- **Machine:** `settings.machine` among the built-in profiles, else the first built-in one.
+- **Machine** (`Engine::machine()`, generation, planning limits, the time model, validation,
+  hoops, export, the cache key): the design's own copy of a user machine,
+  `settings.custom_machine`, when `settings.machine` equals its id; else the built-in profile
+  with that id; else the first built-in one. A user machine's numbers are made safe by
+  `sanitize_machine` (the ranges the stitch generators clamp to): `max_stitch` 1–50 mm (else
+  7), `min_stitch` 0 – `max_stitch / 4` (else 0.3), `trim_threshold` 0.1–1000 mm (else 2),
+  `max_jump` 1–1000 mm (else 12.1), `needles` ≥ 1; validation names the adjusted fields
+  (`invalid_machine`). Its hoops are the machine hoops of §4 (hoop lookup below), its
+  `needles` choose the time model (§6), its `trimmer` / `trim_mode` drive planning and the
+  writers.
 - **Fabric** (`Engine::fabric()`, generation, planning, the cache key): the design's own copy of
   a user fabric, `settings.custom_fabric`, when `settings.fabric` equals its id; else the
   built-in fabric with that id; else the default fabric. The stitch generators clamp the
@@ -64,7 +83,8 @@ back to the defaults).
 - **Hoop** (validation): `settings.custom_hoop` when `settings.hoop` equals its id (it wins over
   a machine hoop with the same id); else the machine hoop with that id; else the machine's
   default hoop (`hoops[0]`). A custom hoop without a usable size (non-finite or ≤ 0) is
-  reported as `unknown_hoop` and the default hoop is used. Hoops are rectangles or ovals
+  reported as `unknown_hoop` and the default hoop is used. `Engine::hoop()` returns this hoop
+  (reports print it). Hoops are rectangles or ovals
   (`HoopShape`): an oval sewing field is the ellipse inscribed in `width × height`, centred on
   the origin (hoop centre).
 
@@ -204,6 +224,104 @@ the number of **different threads** (spools) needed (red, blue, red = 2). `estim
 These are typical sustained speeds (machines rarely run at their nominal maximum, and slow
 down for long stitches and after moves); tune them with real sew-outs in Phase 9.
 
+`thread_usage` (CO-13; `#[serde(default)]`, so older JSON still loads) lists one
+`ThreadUsage { thread, stitches, top_m, bobbin_m }` per **palette slot**, in order of first use
+in the sewing order (§6b). The stitches add up to `stitch_count`. The other fields are unchanged
+(regression-tested). `Engine::thread_usage()` / `thread_usage_for(colorway, model)` return the
+list alone.
+
+## 6b. Thread usage model (CO-13)
+
+`kasnak_engine::UsageModel` (module `usage.rs`). The planned stream is split into colour blocks;
+each block is measured on its needle drops and given to its palette slot.
+
+**Colour block → palette slot.** `kasnak_plan::color_blocks(design, objects)` returns the objects
+of every block with the planner's own grouping rule (consecutive objects with equal threads
+share a block), so the mapping is exact. A block normally holds one slot; when two slots hold
+identical threads they share a block and the block is split between them by the stitches of
+each slot's objects (exact integer split of the stitch count). Cached per revision.
+
+**Per block.** Needle drops connected by sewn stitches (no jump / trim between them) form a
+*run*. In a run, for every stitch (*span*, length `L`) and every needle hole:
+
+| | top thread | bobbin thread |
+|---|---|---|
+| span | `L` (front) | `L − pull(start hole) − pull(end hole)` |
+| hole | `take_up` + `pull` along the back of each adjacent span | – |
+| untrimmed jump (thread carried across) | + jump length | + jump length |
+| thread start (first stitch of a block, and after every trim) | + `start_top` | + `start_bobbin` |
+
+`pull` is the loop of top thread that embroidery tension draws to the back:
+
+- **satin-like hole** — the thread turns back by more than 120° (`cos < reversal_cos`): satin
+  columns, zig-zag underlay, E-stitches. *One-third rule*: with correct embroidery tension the
+  back of a satin column shows bobbin thread in the middle third and top thread in the outer
+  thirds, so `pull = satin_pull × L = L / 3` (`L` = the shorter adjacent stitch). A satin
+  stitch takes `5/3 L` of top and `1/3 L` of bobbin thread (top : bobbin = 5 : 1);
+- **step hole** — fill rows and running stitches (the thread goes on in about the same
+  direction): a short fixed loop, `step_pull` (at most a third of the shorter adjacent stitch).
+  The bobbin share therefore grows with the stitch length (4 mm fill ≈ 0.85 of `L`, 2 mm run
+  ≈ 0.7).
+
+Thread is conserved: inside a run, top + bobbin = `2 Σ L + holes × take_up`, however the pull is
+distributed. No stitch-type table is needed, so imported stitches, underlay, locks and travel
+runs are measured the same way as generated objects.
+
+**Constants (starting values for Phase 9):**
+
+| Constant | Value | Reason |
+|---|---|---|
+| `take_up_mm` | 0.4 mm per penetration | the top thread passes the fabric twice (≈ 2 × 0.2 mm for garment fabrics) and wraps the bobbin thread |
+| `step_pull_mm` | 0.3 mm | calibrated so 4 mm step stitches use 5.0 m top / 3.4 m bobbin per 1,000 stitches (Madeira's figures below) |
+| `satin_pull` | 1/3 | the one-third rule |
+| `reversal_cos` | −0.5 | a turn of more than 120° is a satin-like reversal |
+| `start_top_mm` | 30 mm | needle-thread tail left on the back or cut off at every thread start (trimmer tails ≈ 2–4 cm) |
+| `start_bobbin_mm` | 5 mm | bobbin tail cut by the under-trimmer |
+
+**Public rules of thumb** (40 wt thread, per 1,000 stitches):
+
+- Madeira (FAQ and digitizing density guide): top ≈ **5 m**, bobbin ≈ **3 m** (FAQ: 3–3.5 m) at
+  standard stitch lengths; ≈ 200,000 stitches per 1,000 m of thread at about 4 mm stitch length.
+  Also the source of the one-third rule (a third of the bobbin visible on the back).
+- Sign Warehouse planning guide: top ≈ **5.5 m** (5–6 m depending on density and underlay),
+  bobbin ≈ **2–2.5 m**.
+- GiS BasePac 10 documentation ("Thread usage calculation"): the same structure — net stitch
+  length weighted by the direction to the neighbouring stitches (satin vs step), material
+  thickness added twice per stitch to the top thread, losses at start / end and per trim — as
+  user-tunable settings; used only as a cross-check of the model's structure.
+
+**Comparison** (`cargo test -p kasnak-engine --test thread_usage -- --nocapture`, measured 2026-10-19; per 1,000 stitches):
+
+| Design | Stitches | Mean stitch (mm) | Top (m) | Bobbin (m) | Public figure |
+|---|---|---|---|---|---|
+| Tatami rows, 4 mm stitches (reference) | 2,006 | 3.94 | **4.96** | **3.34** | Madeira at ≈ 4 mm: 5 / 3–3.5 |
+| Satin column 4 mm wide | 207 | 3.91 | 7.02 | 1.33 | one-third rule: bobbin ≈ 1/5 of top |
+| Logo: tatami + satin border + satin text + bean line | 7,293 | 4.51 | 5.84 | 3.61 | 5–5.5 / 2–3.5 |
+| `tests/e2e/logo.svg` (auto fills + run) | 2,018 | 3.42 | 4.59 | 2.70 | 5–5.5 / 2–3.5 |
+| `tests/qa/designs/badge_fill_border.kas` | 5,868 | 3.26 | 4.56 | 2.37 | 5–5.5 / 2–3.5 |
+| `tests/qa/designs/fill_circle150.kas` | 28,343 | 3.39 | 4.40 | 2.78 | 5–5.5 / 2–3.5 |
+| `tests/qa/designs/auto_satin_letters_AE.kas` (small satin letters) | 742 | 2.21 | 3.51 | 1.40 | – |
+| `tests/qa/designs/column_arch.kas` (satin column) | 393 | 3.95 | 6.88 | 1.49 | – |
+
+The four typical production designs average **4.85 m top and 2.86 m bobbin per 1,000
+stitches**: −3 % / −8 % against Madeira's 5 m and the 5.25 m midpoint of all published top
+figures, and inside the published 2–3.5 m bobbin range (+4 % against its 2.75 m midpoint).
+At Madeira's reference stitch length the model gives 4.96 / 3.34 m (Madeira: 5 / 3–3.5 m).
+Designs with shorter stitches (underlay, small objects) use less thread per stitch, satin-heavy
+ones more top and less bobbin thread — both follow from the geometry, which a flat
+per-stitch rule of thumb cannot show.
+
+The band the test enforces (D-47: within ~10 % of the published figures): the 4 mm step-stitch
+reference within 10 % of 5 m top and in 2.7–3.85 m bobbin; the **mean** of the four typical
+designs within 4.5–6.05 m top (5–5.5 m ± 10 %) and 1.8–3.85 m bobbin (2–3.5 m ± 10 %), each
+of them within ± 15 %; a satin column's bobbin : top ratio 0.2 ± 0.03 (one-third rule).
+Satin-heavy work legitimately uses more top and less bobbin thread per stitch than the
+averages; long fill stitches use more of both.
+
+Known limits: one fabric thickness and one tension for all designs (Phase 9 may make the
+constants per fabric profile); thread weight is assumed 40 wt; specialty threads (metallic,
+12 wt) are not modelled; untrimmed jumps count as fully consumed thread (they are cut by hand).
+
 ## 7. Validation
 
 `validate()` returns findings sorted by severity (errors, warnings, infos). Codes are stable;
@@ -214,7 +332,8 @@ messages are English.
 | `object_failed` | Error | A visible object failed to generate (it is left out). Object + outline centre. |
 | `hoop_too_small` | Error | The design cannot be placed in the sewing field of the selected hoop (user hoop included, §4) — or, with no hoop selected (or an unknown hoop id), the machine's **default hoop** (`hoops[0]`, the one the UI shows; the message says no hoop was chosen). Rectangles compare the bounding box of the planned needle positions (stitches and jumps); **ovals are exact**: the convex hull of the needle positions is scaled so the ellipse becomes a unit circle and its smallest enclosing circle (Welzl's algorithm) must have a radius ≤ 1 (a 69 mm square fits a 100 mm round hoop, an 80 mm square does not although its bounding box would). The message says if a 90° rotation fits and names the smallest hoop (by sewing area) that is large enough, among the machine's hoops and the design's user hoop. |
 | `outside_hoop` | Warning | Fits the same hoop but extends beyond its sewing field around the origin (hoop centre): outside the rectangle, or for ovals any hull point outside the ellipse. |
-| `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist (neither built in nor the design's user hoop / fabric), or the user hoop has no usable size; defaults are used. |
+| `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist (neither built in nor the design's user machine / hoop / fabric), or the user hoop has no usable size; defaults are used. |
+| `invalid_machine` | Warning | The selected user machine (`settings.custom_machine`, OU-03) has unusable values; the message lists the fields replaced by safe values (§4). |
 | `satin_too_wide` | Warning | Satin wider than its `split_width`: columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
 | `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |
 | `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position. |
@@ -237,11 +356,16 @@ messages are English.
   version does not understand (unknown `design.json` and manifest members, extra zip entries) is
   kept on the engine and written back on save; it is reset by `new_design` and by opening
   another document.
-- `import_file(name, bytes)`: `.kas` opens the file (replaces the document, clears history);
-  `.svg` imports with default options; anything `kasnak_formats::detect` recognises is imported
-  as a machine file. One undo step per import. `.emb` files are refused with
-  `Error::Unsupported(EMB_UNSUPPORTED)` (PLAN D-34: vendor-encrypted; export VP3, DST or PES instead).
-- `import_machine_file`: reads the file and converts it with `pattern_to_objects`: one
+- `import_file(name, bytes)` = `import_file_with(name, bytes, &MachineImportOptions::default())`:
+  `.kas` opens the file (replaces the document, clears history); `.svg` imports with default
+  options; `.pdf` / `.ai` (or any `%PDF` data) and `.dxf` go to `import_vector` (IO-02, IO-03); anything
+  `kasnak_formats::detect` recognises is imported as a machine file, read with the import
+  options (IO-07, §8c). One undo step per import. `.emb` files are refused with
+  `Error::Unsupported(EMB_UNSUPPORTED)` (PLAN D-34: vendor-encrypted; export VP3, DST or PES
+  instead). Other files: `Error::Unsupported` with `kasnak_formats::unsupported_format`'s
+  explanation for embroidery formats Kasnak recognises but cannot open (HUS, PCS, …), else
+  "unknown file type".
+- `import_machine_file` (= `import_machine_file_with` default options): reads the file and converts it with `pattern_to_objects`: one
   `Shape::Stitches` / `StitchKind::Imported` object per color block (blocks are also split at
   `Stop`s) named `"<file stem> #n"`, with **lock stitches disabled** (the file has its own).
   Missing threads (formats without colors) are filled from the default palette. Opening a file
@@ -250,12 +374,152 @@ messages are English.
   merged into the palette (identical threads only: color, name, brand and code), but consecutive objects never share a palette entry: the
   later one gets a renamed copy (`"Black (block 4)"`), so every color change and stop of the
   file survives as a color change (a pause on single-needle machines).
-- `export(format)` writes the planned pattern with `kasnak_formats::write_with_options` and the
-  design's machine profile, passing the design name (formats with a label field) and, on native
-  targets only, the current UTC time (formats with a timestamp; wasm32 has no clock, so `None`).
-  `render_png` renders the planned pattern with `kasnak-render`.
+- `export(format)` = `export_with(format, &ExportOptions::default())` (main colorway) writes the
+  planned pattern with `kasnak_formats::write_with_needles` and the design's machine profile
+  (user machine included), passing the design name (formats with a label field), on native
+  targets only the current UTC time (formats with a timestamp; wasm32 has no clock, so `None`),
+  and the needle of every colour block (CO-14, §8c). With no needles assigned the bytes are
+  those of `write_with_options` as before (regression-tested on six existing designs and every
+  writable format). `ExportOptions { colorway }` (JSON `{ "colorway": n | null }`) writes a
+  colorway (§8c).
+- `render_png(options)` renders the planned pattern with `kasnak-render`, in the threads of
+  `options.colorway` (`RenderOptions.colorway`, missing / null = main palette).
 - Binary buffers for the front ends: `pattern_buffer()`, `object_buffer(id)`,
   `encode_commands` (12 bytes per command, see contracts).
+
+## 8c. Wave K3: colorways, needles, reports, vector files, import options, batch conversion, user charts
+
+```rust
+// colorways (D-49) and needles (CO-14)
+pub struct ExportOptions { pub colorway: Option<usize> }            // serde default
+impl Engine {
+    pub fn colorway_pattern(&mut self, colorway: Option<usize>) -> Result<Arc<StitchPattern>>;
+    pub fn export_with(&mut self, format: Format, options: &ExportOptions) -> Result<Vec<u8>>;
+    pub fn block_palette_slots(&mut self) -> Result<Vec<Option<usize>>>;   // main pattern
+    pub fn block_palette_slots_for(&mut self, colorway: Option<usize>) -> Result<Vec<Option<usize>>>;
+    pub fn block_needles(&mut self, colorway: Option<usize>) -> Result<Vec<u8>>;
+    pub fn thread_usage(&mut self) -> Result<Vec<ThreadUsage>>;           // §6b
+    pub fn thread_usage_for(&mut self, colorway: Option<usize>, model: &UsageModel) -> Result<Vec<ThreadUsage>>;
+}
+// user machines (OU-03), hoops
+pub fn sanitize_machine(m: &MachineProfile) -> (MachineProfile, Vec<&'static str>);
+impl Engine { pub fn hoop(&self) -> Option<Hoop>; }
+// user thread charts (CO-05, D-51)
+pub fn find_chart(id: &str, user: &[ThreadChart]) -> Option<ThreadChart>;  // built-ins first
+impl Engine {
+    pub fn set_user_charts(&mut self, charts: Vec<ThreadChart>);
+    pub fn user_charts(&self) -> &[ThreadChart];
+    pub fn thread_chart(&self, id: &str) -> Option<ThreadChart>;
+    pub fn all_thread_charts(&self) -> Vec<ThreadChart>;                 // built-ins + user charts
+    pub fn preview_colors_with_user_charts(&self, image: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>;
+}
+// forwarding (IO-07, OU-04…OU-07, OU-11, AP-05, IO-02, LB-03)
+pub use kasnak_formats::{MachineImportOptions, ImportReport};
+pub use kasnak_threads::{ImportedChart, ConversionRow, ThreadChart};
+pub use kasnak_svg::{VectorExportOptions, VectorFormat, VectorContent};
+pub use kasnak_report::{ReportRequest, ReportKind, PageSize, Units, Language, Sections};
+impl Engine {
+    pub fn import_file_with(&mut self, name: &str, bytes: &[u8], options: &MachineImportOptions) -> Result<Vec<ObjectId>>;
+    pub fn import_machine_file_with(&mut self, name: &str, bytes: &[u8], options: &MachineImportOptions) -> Result<Vec<ObjectId>>;
+    pub fn last_import_report(&self) -> Option<ImportReport>;
+    pub fn parse_thread_chart(file_name: &str, bytes: &[u8]) -> Result<ImportedChart>;   // associated fn
+    pub fn conversion_table(&self, from_id: &str, to_id: &str) -> Result<Vec<ConversionRow>>;
+    pub fn import_vector(&mut self, name: &str, bytes: &[u8], options: &SvgImportOptions) -> Result<Vec<ObjectId>>;
+    pub fn export_vector(&mut self, options: &VectorExportOptions) -> Result<Vec<u8>>;
+    pub fn report(&mut self, request: &ReportRequest, logo: Option<&[u8]>, mockup: Option<&[u8]>) -> Result<Vec<u8>>;
+}
+pub fn convert_file(name: &str, bytes: &[u8], format: Format, machine: &MachineProfile, import: &MachineImportOptions) -> Result<Vec<u8>>;
+pub fn convert_file_with(name, bytes, format, machine, import, user_charts: &[ThreadChart]) -> Result<Vec<u8>>;
+```
+
+**Colorways (D-49).** Objects keep palette indices, so a colorway changes threads, never
+stitches. `colorway_pattern(n)` is the main pattern with each colour block's thread replaced by
+`design.colorway_palette(n)[slot]` (slot of the block from `kasnak_plan::color_blocks`, §6b):
+the same commands and colour changes, nothing regenerated or re-planned. Exception: when one
+block of the main pattern holds two palette slots with identical threads that the colorway sews
+in *different* threads, the colorway is re-planned from the cached object stitches (still no
+regeneration) so it gets the colour change it needs. A colorway equal to the palette returns the
+main pattern itself. Results are cached per revision; a command that changes only the colorways
+keeps the main pattern and block cache (§2), so editing colorways never re-plans. Every call
+that takes a colorway (render, export, reports, vector export, block slots, needles, usage)
+rejects an index the design does not have with `Error::Invalid` (the same rule as
+`kasnak-svg` and `kasnak-report`). Thread usage is per palette slot and the same in every
+colorway (except the rare re-planned case, where the extra colour change and its trim are
+counted).
+
+**Needles (CO-14).** `block_needles(colorway)` maps `settings.needles[slot]` (1-based, 0 =
+unassigned) to every colour block of the pattern; `export_with` passes it to
+`kasnak_formats::write_with_needles` (formats that cannot store needles ignore it).
+
+**User machines (OU-03).** See §4: `settings.custom_machine` is used when `settings.machine`
+equals its id, for generation (cache key), planning, the time model, validation and its
+hoops, export and reports.
+
+**User thread charts (CO-05, D-51).** `set_user_charts` keeps the user's charts for the
+session: not part of the design, not undoable, not saved, kept by `new_design` and when other
+documents are opened. Every lookup by id goes through `find_chart`: the built-in chart with
+that id wins, then the first user chart with it. Users of it:
+- machine import `thread_chart` (`import_machine_file_with`, `convert_file_with`): the resolved
+  chart is passed to `kasnak_formats::read_any_with_options`; an unknown id keeps the file's
+  colours and adds a warning to `last_import_report()`;
+- auto-digitize, `digitize_backdrop_region` and `preview_colors_with_user_charts`: built-in
+  ids go to `kasnak-image` unchanged; for a user chart the image is digitized with its own
+  colours and every thread is then replaced by its nearest chart thread (CIEDE2000), threads
+  that land on the same chart thread merged (objects renumbered). The preview keeps the
+  reduced image colours in its PNG; palette and names come from the chart. (`kasnak-image`
+  merges clusters that map to the same thread *before* segmentation for built-in charts, so
+  two touching regions of one user-chart thread stay two objects — see Known gaps.)
+- `all_thread_charts()` lists built-ins then user charts (clashing or repeated ids left out);
+  `Engine::thread_charts()` (built-ins only) is unchanged.
+
+**Import options (IO-07).** `import_machine_file_with` reads with
+`kasnak_formats::read_any_with_options` (lenient reading, chart mapping, merging same-colour
+blocks, dropping short stitches — `docs/formats/`), then adds the objects exactly like
+`import_machine_file` (one undo step). Default options read exactly as before.
+`last_import_report()` (a copy of `kasnak_formats::ImportReport`; JSON `ImportReport` of
+engine-api) tells what the options changed (removed stitches, merged blocks, mapped threads,
+largest ΔE, warnings of a lenient read or an unknown chart id). It is `None` until a machine
+file is imported and is cleared by every other open or import (`.kas`, SVG, PDF, DXF), by a
+failed import and by `new_design`.
+
+**Chart files and conversion tables (CO-05, CO-06).** `Engine::parse_thread_chart(name,
+bytes)` forwards to `kasnak_threads::parse_chart_file` (`.kasthreads` / `.json`, CSV;
+`ImportedChart { chart, brand, skipped }`); the UI keeps the charts and hands them to
+`set_user_charts`. `conversion_table(from_id, to_id)` resolves both ids with the chart lookup
+above (built-ins first, then user charts; an unknown id is `Error::Invalid` naming the known
+ids) and returns `kasnak_threads::conversion_table` (`ConversionRow { from_index, from,
+to_index, to, delta_e }`, nearest thread by CIEDE2000).
+
+**Vector export (OU-11, AP-05).** `export_vector(options)` forwards to
+`kasnak_svg::export_vector` with the design, the colorway pattern (content `stitches` only)
+and, for every visible text object, its glyph outline (`outline_of(&[id])` flattened at
+0.02 mm; text whose outline fails is left out). SVG true size in mm or DXF R12; appliqué
+pieces without appliqué objects are `Error::Invalid`.
+
+**Vector import (IO-02, IO-03).** `import_vector(name, bytes, options)` routes by name: `.svg`
+→ `import_svg`; `.dxf` → `kasnak_svg::import_dxf`; everything else (and any data starting
+with `%PDF`) → `kasnak_svg::import_pdf` (PDF and PDF-based Illustrator files). Objects are
+added like an SVG import, one undo step ("Import SVG" / "Import DXF" / "Import PDF" /
+"Import AI"). `import_file` sends `.pdf`, `.ai`, `.dxf` and `%PDF` data here with default
+options.
+
+**Reports (D-50; OU-04 worksheet, OU-05 approval sheet, OU-07 placement print).**
+`report(request, logo, mockup)` builds `kasnak_report::ReportStats::from_pattern` from the
+colorway pattern and overrides it with the engine's numbers: `estimated_seconds` (§6 time
+model on the colorway pattern), `thread_usage` (§6b, per palette slot), `block_slots`
+(exact, from the planner's blocks), `palette` (= `colorway_palette`), and the resolved
+`machine`, `hoop` (`Engine::hoop()`: the chosen hoop, else the machine's default hoop) and
+`fabric`; then `kasnak_report::report`. `logo` and `mockup` are PNG / JPEG bytes (never JSON).
+
+**Batch conversion (LB-03).** `convert_file` / `convert_file_with` are pure (no engine
+state): `.kas` designs are generated and planned **for the given machine** (its id and a
+sanitized copy as `custom_machine`) and written like `export` (main colorway); machine files
+are read with the import options (`thread_chart` from the built-in charts, then
+`user_charts`) and written for the machine with their stitches unchanged (the writer applies
+the machine's trim and jump limits); the file carries the design name, else the file's label,
+else the file name. `.emb` → `EMB_UNSUPPORTED`; unknown files → `Error::Unsupported` (with the
+formats crate's explanation where it has one); a file without stitches → `Error::Invalid`.
+Formats that cannot be written (`!Format::can_write()`) give the writer's error.
 
 ## 8b. Assets and tracing backdrop (PLAN D-36)
 
@@ -288,7 +552,12 @@ messages are English.
   change forces every object), re-planning with cached objects and validation of a ~100k-stitch
   design (36 tatami fills with satin borders, 5 colors).
 - `cargo test -p kasnak-engine --release --test perf -- --ignored --nocapture` asserts full
-  regeneration < 500 ms (PLAN §13.2).
+  regeneration < 500 ms (PLAN §13.2) and a colorway switch < 20 ms on a 50k-stitch design
+  (D-49, D-47). Measured 2026-10-19 (shared 6-core machine, other builds running), 49,256
+  stitches: edit the colorways + show colorway 0 **0.33 ms**; switch to another colorway at
+  the same revision (first use, threads swapped on a copy of the commands) **0.21 ms**; cached
+  switch < 1 µs; thread usage of the cached pattern 1.2 ms; DST export of a colorway 5.7 ms.
+  Full regeneration of the 100k benchmark design (now 197k stitches with defaults v2): 48 ms.
 
 ## 10. Tests
 
@@ -306,6 +575,25 @@ messages are English.
   oval hoops (exact fit, outside, rotation hint, suggestions), the smallest enclosing circle
   against brute force; custom fabrics and their cache invalidation. Timings:
   `cargo test -p kasnak-engine --release --lib shaping_timings -- --ignored --nocapture`.
+- Wave K3 (`src/tests_k3.rs`): thread usage per slot (order of first use, sums, satin vs
+  fill ratio, JSON compatibility, identical slots split by stitches); colorways (same commands,
+  swapped threads, no regeneration, no re-planning after colorway edits, caching, invalid
+  indexes everywhere, VP3 export / PNG render in a colorway, re-planning when a colorway splits
+  identical slots); needles per block; user machines (planning without trimmer, multi-needle
+  time model, validation against their hoops, cache key on generator values, sanitizing and
+  `invalid_machine`); user charts (lookup order, clashes, session lifetime, not saved;
+  auto-digitize and colour preview with a user chart); machine import with a user chart and
+  default options unchanged; `convert_file` for machine files, `.kas`, user charts and
+  refusals; vector export (SVG outlines / stitches in a colorway, DXF appliqué pieces);
+  reports (every kind is a PDF, invalid colorway); PDF / AI routing; DXF outlines exported and
+  imported back (one undo step); the import report (JSON shape, kept until the next open,
+  cleared by failed imports and new designs); chart files and conversion tables (JSON shapes,
+  user charts, unknown ids). Usage tests in
+  `src/usage.rs` (one-third rule, conservation, step pull, jumps / trims / tails, junk input).
+- `tests/thread_usage.rs`: the rules-of-thumb comparison of §6b (prints the table).
+- `tests/k3_regression.rs`: six existing `.kas` designs (defaults v1) keep every statistic
+  (golden values) and their exports in every writable format (`export`, `export_with` default
+  and the pre-K3 writer call give identical files).
 - End-to-end (`tests/e2e.rs`, inputs in `tests/e2e/`): design built by commands → stats /
   validate → export every format → re-import → compare stitch counts (±1 % or 5), color changes
   and bounds (±0.5 mm); `.kas` save → load equality; SVG import → export; image auto-digitize →
@@ -318,6 +606,13 @@ messages are English.
   on single-needle machines but a needle change on multi-needle machines.
 - The density check counts thread length only; it does not model underlay vs. top stitches
   separately.
+- Thread usage (§6b) uses one fabric thickness and tension for every design; the constants are
+  starting values for Phase 9 sew-out measurements.
+- User charts in auto-digitizing are matched after digitizing (`kasnak-image` only accepts
+  built-in chart ids), so two touching regions that map to the same user-chart thread stay two
+  objects of the same thread, and the colour-preview PNG shows the reduced image colours.
+- `preview_colors` (associated function) knows only built-in charts; front ends that want user
+  charts in the image dialog call `preview_colors_with_user_charts` on the engine instance.
 - Previews regenerate changed objects on every call (no incremental generation inside an
   object).
 - Shaping: area results are corner-node polygons (the contract); the UI can refit curves with

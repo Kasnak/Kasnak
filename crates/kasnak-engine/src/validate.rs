@@ -29,6 +29,8 @@ pub(crate) struct ValidateInput<'a> {
     pub design: &'a Design,
     pub machine: &'a MachineProfile,
     pub machine_known: bool,
+    /// Fields of the selected user machine that were unusable and replaced (OU-03).
+    pub machine_adjusted: Vec<&'static str>,
     pub fabric_known: bool,
     pub pattern: &'a StitchPattern,
     pub objects: Vec<ObjectResult<'a>>,
@@ -64,6 +66,19 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
             format!(
                 "Machine profile \"{}\" is unknown; using \"{}\" instead.",
                 design.settings.machine, machine.id
+            ),
+            None,
+            None,
+        ));
+    }
+    if !input.machine_adjusted.is_empty() {
+        out.push(warn(
+            Severity::Warning,
+            "invalid_machine",
+            format!(
+                "Machine profile \"{}\" has unusable values ({}); safe values are used instead.",
+                design.settings.machine,
+                input.machine_adjusted.join(", ")
             ),
             None,
             None,

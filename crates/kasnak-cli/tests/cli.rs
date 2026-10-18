@@ -283,3 +283,58 @@ fn thumbnail_for_kas_and_machine_files() {
     // Failures exit with 1.
     assert_eq!(kasnak(&["thumbnail", "missing.kas", &out]).status.code(), Some(1));
 }
+
+#[test]
+fn k3_report_vector_colorway_and_kas_conversion() {
+    let kas = tmp("k3.kas");
+    let o = kasnak(&["text", "K3", "-o", kas.to_str().unwrap(), "--height", "12"]);
+    if !ok_or_pending("text", &o) {
+        return;
+    }
+    // Report (worksheet) and vector exports.
+    let pdf = tmp("k3.pdf");
+    let o = kasnak(&["report", kas.to_str().unwrap(), "-o", pdf.to_str().unwrap(), "--language", "tr"]);
+    if ok_or_pending("report", &o) {
+        assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+    }
+    for (name, content) in [("k3.svg", "outlines"), ("k3s.svg", "stitches"), ("k3.dxf", "outlines")] {
+        let out = tmp(name);
+        let o = kasnak(&["vector", kas.to_str().unwrap(), "-o", out.to_str().unwrap(), "--content", content]);
+        if ok_or_pending("vector", &o) {
+            assert!(!std::fs::read(&out).unwrap().is_empty(), "{name}");
+        }
+    }
+    let o = kasnak(&["vector", kas.to_str().unwrap(), "-o", tmp("k3.txt").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1), "vector needs .svg or .dxf");
+    // DXF back in as artwork.
+    let o = kasnak(&["info", tmp("k3.dxf").to_str().unwrap()]);
+    if tmp("k3.dxf").exists() {
+        ok_or_pending("info dxf", &o);
+    }
+    // The design has no colorways: --colorway 1 is an error, 0 is the main palette.
+    let dst = tmp("k3.dst");
+    let o = kasnak(&["stitch", kas.to_str().unwrap(), "-o", dst.to_str().unwrap(), "--colorway", "1"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o).1.contains("colorway"), "{}", text(&o).1);
+    // .kas → machine file through the batch-conversion helper.
+    let o = kasnak(&["convert", kas.to_str().unwrap(), dst.to_str().unwrap()]);
+    assert!(o.status.success(), "{:?}", text(&o));
+    assert!(text(&o).0.contains("Kasnak design"));
+    // Import options on a machine file; thread usage in info.
+    let vp3 = tmp("k3.vp3");
+    let o = kasnak(&[
+        "convert",
+        dst.to_str().unwrap(),
+        vp3.to_str().unwrap(),
+        "--min-stitch",
+        "0.5",
+        "--chart",
+        "kasnak-basic",
+    ]);
+    assert!(o.status.success(), "{:?}", text(&o));
+    let o = kasnak(&["convert", dst.to_str().unwrap(), vp3.to_str().unwrap(), "--chart", "nope"]);
+    assert_eq!(o.status.code(), Some(1));
+    let o = kasnak(&["info", vp3.to_str().unwrap()]);
+    assert!(o.status.success());
+    assert!(text(&o).0.contains("Thread usage:"), "{}", text(&o).0);
+}

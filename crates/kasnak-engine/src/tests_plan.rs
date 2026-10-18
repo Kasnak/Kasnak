@@ -778,6 +778,7 @@ fn keep_long_satins_are_not_flagged_for_long_stitches() {
         design: &design,
         machine: &machine,
         machine_known: true,
+        machine_adjusted: Vec::new(),
         fabric_known: true,
         pattern: &pattern,
         objects: vec![

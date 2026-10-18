@@ -21,6 +21,10 @@ pub const TRAVEL_STITCH_MAX: f64;   // 2.5 mm: default of settings.travel_length
 pub fn trim_threshold(design: &Design, machine: &MachineProfile) -> f64;
 pub fn travel_threshold(design: &Design) -> f64;
 pub fn travel_length(design: &Design, machine: &MachineProfile) -> f64;   // SQ-07
+// wave K3: the planner's colour blocks as indices into `objects` (one entry per
+// `plan(..).threads[b]`); used by the engine to map blocks to palette slots (thread usage,
+// colorways, needles)
+pub fn color_blocks(design: &Design, objects: &[&ObjectStitches]) -> Vec<Vec<usize>>;
 ```
 
 **Old designs plan exactly as before (D-45).** With `connector: Auto`, `start` / `end: Auto`,

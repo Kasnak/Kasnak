@@ -45,6 +45,86 @@ struct DesignOpts {
     /// Hoop id of the machine (see `kasnak list machines`); enables the hoop-size check.
     #[arg(long, value_name = "ID")]
     hoop: Option<String>,
+    /// Colorway of a .kas design for machine-file and PNG outputs: 1 = its first alternative
+    /// colorway, 0 = the main palette (default).
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    colorway: usize,
+}
+
+/// `--colorway N` (1-based, 0 = main) as the engine's colorway index.
+fn colorway_index(n: usize) -> Option<usize> {
+    n.checked_sub(1)
+}
+
+/// Machine-file import options (IO-07) for commands that read machine files.
+#[derive(Args, Debug, Default, Clone)]
+struct ImportOpts {
+    /// Drop stitches shorter than this many mm from machine files.
+    #[arg(long, value_name = "MM")]
+    min_stitch: Option<f64>,
+    /// Merge consecutive colour blocks of the same colour (and stops) in machine files.
+    #[arg(long)]
+    merge_colors: bool,
+    /// Map machine-file colours to this thread chart id (see `kasnak list charts`).
+    #[arg(long, value_name = "ID")]
+    chart: Option<String>,
+    /// Read past recoverable errors in damaged or unusual machine files.
+    #[arg(long)]
+    lenient: bool,
+}
+
+impl ImportOpts {
+    fn options(&self) -> Result<kasnak_engine::MachineImportOptions> {
+        if let Some(m) = self.min_stitch
+            && !(m.is_finite() && m >= 0.0)
+        {
+            bail!("--min-stitch must be a number of millimetres (0 or more)");
+        }
+        if let Some(c) = &self.chart
+            && kasnak_engine::find_chart(c, &[]).is_none()
+        {
+            let ids: Vec<String> = Engine::thread_charts().into_iter().map(|c| c.id).collect();
+            bail!("unknown thread chart \"{c}\"; available: {}", ids.join(", "));
+        }
+        Ok(kasnak_engine::MachineImportOptions {
+            min_stitch: self.min_stitch.unwrap_or(0.0),
+            merge_same_color: self.merge_colors,
+            thread_chart: self.chart.clone(),
+            lenient: self.lenient,
+        })
+    }
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum ReportKindArg {
+    Worksheet,
+    Approval,
+    Placement,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum PageArg {
+    A4,
+    Letter,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum UnitsArg {
+    Mm,
+    Inch,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum LanguageArg {
+    En,
+    Tr,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum ContentArg {
+    Outlines,
+    Stitches,
+    AppliquePieces,
 }
 
 #[derive(Subcommand, Debug)]
@@ -54,13 +134,15 @@ enum Cmd {
     /// Machine-to-machine conversion keeps the stitches as they are. An output ending in .kas
     /// or .png imports the file first.
     Convert {
-        /// Input machine file (.dst, .vp3, .pes, .jef, .exp).
+        /// Input machine file (.dst, .vp3, .pes, .jef, .exp) or .kas design.
         input: PathBuf,
         /// Output file (.dst, .vp3, .pes, .jef, .exp, .kas or .png).
         output: PathBuf,
         /// Machine profile used by the writer (default: a generic machine for the format).
         #[arg(long, value_name = "ID")]
         machine: Option<String>,
+        #[command(flatten)]
+        import: ImportOpts,
     },
     /// Generate stitches from an SVG drawing, a .kas design or a machine file.
     Stitch {
@@ -91,6 +173,65 @@ enum Cmd {
         /// Also draw jumps.
         #[arg(long)]
         jumps: bool,
+        /// Colorway of a .kas design: 1 = its first alternative colorway, 0 = main palette.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        colorway: usize,
+    },
+    /// Print a PDF report of a design: production worksheet, customer approval sheet or
+    /// true-size placement print.
+    Report {
+        /// Input file (.kas, .svg or a machine file).
+        input: PathBuf,
+        /// Output PDF file.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Which report.
+        #[arg(long, value_enum, default_value_t = ReportKindArg::Worksheet)]
+        kind: ReportKindArg,
+        /// Colorway of a .kas design: 1 = its first alternative colorway, 0 = main palette.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        colorway: usize,
+        /// Paper size.
+        #[arg(long, value_enum, default_value_t = PageArg::A4)]
+        page: PageArg,
+        /// Units of sizes and thread lengths.
+        #[arg(long, value_enum, default_value_t = UnitsArg::Mm)]
+        units: UnitsArg,
+        /// Label language.
+        #[arg(long, value_enum, default_value_t = LanguageArg::En)]
+        language: LanguageArg,
+        /// Company name for the header.
+        #[arg(long, value_name = "NAME")]
+        company: Option<String>,
+        /// Company logo (PNG or JPEG).
+        #[arg(long, value_name = "FILE")]
+        logo: Option<PathBuf>,
+        /// Customer name.
+        #[arg(long, value_name = "NAME")]
+        customer: Option<String>,
+        /// Notes printed on the report.
+        #[arg(long)]
+        notes: Option<String>,
+        /// Product mock-up for the approval sheet (PNG or JPEG).
+        #[arg(long, value_name = "FILE")]
+        mockup: Option<PathBuf>,
+    },
+    /// Export outlines, stitch lines or appliqué cut pieces as SVG or DXF (format by extension).
+    Vector {
+        /// Input file (.kas, .svg or a machine file).
+        input: PathBuf,
+        /// Output file (.svg or .dxf).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// What to export.
+        #[arg(long, value_enum, default_value_t = ContentArg::Outlines)]
+        content: ContentArg,
+        /// Mirror horizontally (cutting from the back of the fabric).
+        #[arg(long)]
+        mirror: bool,
+        /// Colorway of a .kas design: 1 = its first alternative colorway, 0 = main palette.
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        colorway: usize,
     },
     /// Turn an image (PNG, JPEG, WebP, BMP) into an embroidery design.
     Digitize {
@@ -211,7 +352,9 @@ impl Out {
 fn run(cli: Cli) -> Result<()> {
     let out = Out { quiet: cli.quiet };
     match cli.command {
-        Cmd::Convert { input, output, machine } => convert(&out, &input, &output, machine.as_deref()),
+        Cmd::Convert { input, output, machine, import } => {
+            convert(&out, &input, &output, machine.as_deref(), &import.options()?)
+        }
         Cmd::Stitch { input, output, width, design } => {
             let mut engine = Engine::new();
             load_input(&mut engine, &input, width)?;
@@ -223,14 +366,95 @@ fn run(cli: Cli) -> Result<()> {
             }
             write_output(&out, &mut engine, &output, &design, PngOpts::default())
         }
-        Cmd::Preview { input, output, size, flat, jumps } => {
+        Cmd::Preview { input, output, size, flat, jumps, colorway } => {
             if ext_of(&output) != "png" {
                 bail!("preview writes PNG images; use an output name ending in .png");
             }
             let mut engine = Engine::new();
             load_input(&mut engine, &input, None)?;
             let png = PngOpts { size, flat, jumps };
-            write_output(&out, &mut engine, &output, &DesignOpts::default(), png)
+            write_output(&out, &mut engine, &output, &DesignOpts { colorway, ..Default::default() }, png)
+        }
+        Cmd::Report {
+            input,
+            output,
+            kind,
+            colorway,
+            page,
+            units,
+            language,
+            company,
+            logo,
+            customer,
+            notes,
+            mockup,
+        } => {
+            let mut engine = Engine::new();
+            load_input(&mut engine, &input, None)?;
+            let request = kasnak_engine::ReportRequest {
+                kind: match kind {
+                    ReportKindArg::Worksheet => kasnak_engine::ReportKind::Worksheet,
+                    ReportKindArg::Approval => kasnak_engine::ReportKind::Approval,
+                    ReportKindArg::Placement => kasnak_engine::ReportKind::Placement,
+                },
+                colorway: colorway_index(colorway),
+                page: match page {
+                    PageArg::A4 => kasnak_engine::PageSize::A4,
+                    PageArg::Letter => kasnak_engine::PageSize::Letter,
+                },
+                units: match units {
+                    UnitsArg::Mm => kasnak_engine::Units::Mm,
+                    UnitsArg::Inch => kasnak_engine::Units::Inch,
+                },
+                language: match language {
+                    LanguageArg::En => kasnak_engine::Language::En,
+                    LanguageArg::Tr => kasnak_engine::Language::Tr,
+                },
+                company,
+                customer,
+                notes,
+                ..Default::default()
+            };
+            let logo = logo.as_deref().map(read_file).transpose()?;
+            let mockup = mockup.as_deref().map(read_file).transpose()?;
+            let pdf = engine
+                .report(&request, logo.as_deref(), mockup.as_deref())
+                .map_err(engine_error)
+                .context("could not build the report")?;
+            write_file(&output, &pdf)?;
+            out.line(format!(
+                "Wrote {} ({:?} report, {} KB)",
+                output.display(),
+                kind,
+                pdf.len().div_ceil(1024)
+            ));
+            Ok(())
+        }
+        Cmd::Vector { input, output, content, mirror, colorway } => {
+            let format = match ext_of(&output).as_str() {
+                "svg" => kasnak_engine::VectorFormat::Svg,
+                "dxf" => kasnak_engine::VectorFormat::Dxf,
+                _ => bail!("vector writes .svg or .dxf files; use an output name ending in one of them"),
+            };
+            let mut engine = Engine::new();
+            load_input(&mut engine, &input, None)?;
+            let options = kasnak_engine::VectorExportOptions {
+                format,
+                content: match content {
+                    ContentArg::Outlines => kasnak_engine::VectorContent::Outlines,
+                    ContentArg::Stitches => kasnak_engine::VectorContent::Stitches,
+                    ContentArg::AppliquePieces => kasnak_engine::VectorContent::AppliquePieces,
+                },
+                mirror,
+                colorway: colorway_index(colorway),
+            };
+            let bytes = engine
+                .export_vector(&options)
+                .map_err(engine_error)
+                .context("could not export the vector file")?;
+            write_file(&output, &bytes)?;
+            out.line(format!("Wrote {} ({:?})", output.display(), content));
+            Ok(())
         }
         Cmd::Digitize { image, output, width, colors, detail, keep_background, outlines, design } => {
             if !(width.is_finite() && width > 0.0) {
@@ -344,6 +568,12 @@ fn load_input(engine: &mut Engine, path: &Path, svg_width: Option<f64>) -> Resul
     match ext_of(path).as_str() {
         "emb" => {
             engine.import_file(&name, &bytes).map_err(engine_error)?;
+        }
+        "pdf" | "ai" | "dxf" => {
+            engine
+                .import_file(&name, &bytes)
+                .map_err(engine_error)
+                .with_context(|| format!("could not import {}", path.display()))?;
         }
         "kas" => engine
             .load_kas(&bytes)
@@ -560,6 +790,7 @@ fn write_output(
                 height_px: png.size.clamp(16, 8192),
                 realistic: !png.flat,
                 show_jumps: png.jumps,
+                colorway: colorway_index(design.colorway),
                 ..Default::default()
             };
             write_file(
@@ -577,8 +808,9 @@ fn write_output(
                 )
             })?;
             machine_for_format(engine, format, design.machine.is_some())?;
+            let options = kasnak_engine::ExportOptions { colorway: colorway_index(design.colorway) };
             let bytes = engine
-                .export(format)
+                .export_with(format, &options)
                 .map_err(engine_error)
                 .with_context(|| format!("could not write {}", format.display_name()))?;
             write_file(path, &bytes)?;
@@ -651,12 +883,24 @@ fn duration(secs: f64) -> String {
     }
 }
 
-fn convert(out: &Out, input: &Path, output: &Path, machine: Option<&str>) -> Result<()> {
+fn convert(
+    out: &Out,
+    input: &Path,
+    output: &Path,
+    machine: Option<&str>,
+    import: &kasnak_engine::MachineImportOptions,
+) -> Result<()> {
     let bytes = read_file(input)?;
     let name = file_name(input);
-    let in_format = kasnak_formats::detect(&bytes, Some(&name)).ok_or_else(|| {
-        anyhow!("{} is not a supported machine file ({})", input.display(), machine_extensions())
-    })?;
+    let kas = ext_of(input) == "kas";
+    let in_format = kasnak_formats::detect(&bytes, Some(&name));
+    if in_format.is_none() && !kas {
+        bail!(
+            "{} is not a supported machine file or .kas design ({})",
+            input.display(),
+            machine_extensions()
+        );
+    }
     let ext = ext_of(output);
     let Some(out_format) = Format::from_extension(&ext) else {
         // .kas / .png: go through the engine.
@@ -664,14 +908,18 @@ fn convert(out: &Out, input: &Path, output: &Path, machine: Option<&str>) -> Res
             bail!("unsupported output \"{}\"; use .kas, .png or {}", output.display(), machine_extensions());
         }
         let mut engine = Engine::new();
-        load_input(&mut engine, input, None)?;
+        if kas {
+            load_input(&mut engine, input, None)?;
+        } else {
+            engine
+                .import_file_with(&name, &bytes, import)
+                .map_err(engine_error)
+                .with_context(|| format!("could not read {}", input.display()))?;
+        }
         let opts = DesignOpts { machine: machine.map(str::to_string), ..Default::default() };
         apply_design_opts(&mut engine, &opts, Some(output))?;
         return write_output(out, &mut engine, output, &opts, PngOpts::default());
     };
-    let pattern = kasnak_formats::read(in_format, &bytes)
-        .map_err(engine_error)
-        .with_context(|| format!("could not read {} as {}", input.display(), in_format.display_name()))?;
     let profile = match machine {
         Some(id) => find_machine(id)?,
         None => Engine::machines()
@@ -679,19 +927,18 @@ fn convert(out: &Out, input: &Path, output: &Path, machine: Option<&str>) -> Res
             .find(|m| m.formats.iter().any(|f| f == out_format.extension()))
             .unwrap_or_else(|| Engine::machines().remove(0)),
     };
-    let stem = output.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-    let options = kasnak_formats::WriteOptions {
-        name: Some(if pattern.name.trim().is_empty() { stem } else { pattern.name.clone() }),
-        timestamp: kasnak_engine::current_timestamp(),
-    };
-    let written = kasnak_formats::write_with_options(out_format, &pattern, &profile, &options)
+    // Batch-conversion helper (LB-03): .kas designs are planned for `profile`, machine files
+    // are read with the import options and written as they are.
+    let written = kasnak_engine::convert_file(&name, &bytes, out_format, &profile, import)
         .map_err(engine_error)
-        .with_context(|| format!("could not write {}", out_format.display_name()))?;
+        .with_context(|| format!("could not convert {} to {}", input.display(), out_format.display_name()))?;
     write_file(output, &written)?;
+    let pattern = kasnak_formats::read(out_format, &written).map_err(engine_error)?;
+    let in_name = in_format.map_or("Kasnak design", |f| f.display_name());
     out.line(format!(
         "Converted {} ({}) → {} ({}): {} stitches, {} color{}",
         input.display(),
-        in_format.display_name(),
+        in_name,
         output.display(),
         out_format.display_name(),
         group(pattern.stitch_count()),
@@ -806,6 +1053,23 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
             _ => String::new(),
         };
         out.line(format!("    {:>2}. {} {}{code}", i + 1, t.color.to_hex(), t.name));
+    }
+    if !stats.thread_usage.is_empty() {
+        let (top, bobbin) =
+            stats.thread_usage.iter().fold((0.0, 0.0), |(a, b), u| (a + u.top_m, b + u.bobbin_m));
+        out.line(format!("  Thread usage:  {top:.1} m top, {bobbin:.1} m bobbin (estimate)"));
+        let palette = &engine.design().palette;
+        for u in &stats.thread_usage {
+            let t = palette.get(u.thread);
+            out.line(format!(
+                "    {} {:<20} {:>7} stitches  {:>7.1} m top  {:>6.1} m bobbin",
+                t.map_or("#000000".to_string(), |t| t.color.to_hex()),
+                t.map_or("(missing thread)", |t| t.name.as_str()),
+                group(u.stitches),
+                u.top_m,
+                u.bobbin_m
+            ));
+        }
     }
     if warnings.is_empty() {
         out.line("  No warnings.");
