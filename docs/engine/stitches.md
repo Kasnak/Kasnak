@@ -5,7 +5,13 @@ Owner: **stitch team**. Frozen API (see `docs/contracts.md`):
 ```rust
 pub struct GenContext<'a> { pub fabric: &'a FabricProfile, pub machine: &'a MachineProfile }
 pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches>;
+// Wave K2 (D-48), additive:
+pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -> Result<ObjectStitches>;
 ```
+
+`generate(o, ctx)` is `generate_with(o, ctx, 1)`. The engine passes the design's
+`settings.defaults_version`: **1** (and 0) = exactly the generation of designs made before
+D-48; **≥ 2** = the defaults tuned to the professional reference (see "Defaults v2" below).
 
 ## Output contract
 
@@ -276,7 +282,8 @@ cover column right before the cover satin.
 | run, manual, imported, applique | – | – | – |
 
 Fills / contours smaller than 4 mm² or thinner than 1.5 mm (2·area/perimeter) get no
-automatic underlay. `Underlay::Manual { layers }` uses up to 8 layers in order (parameters
+automatic underlay. The table is defaults v1; v2 (D-48) changes the satin zig-zags and the
+fill underlay, see "Defaults v2" below. `Underlay::Manual { layers }` uses up to 8 layers in order (parameters
 clamped: spacing 0.3–20, inset −2–20); on run objects manual layers are ignored. Underlay
 spacing is the **adjacent** row / stitch distance (not affected by D-33).
 
@@ -291,6 +298,181 @@ last-to-first so each ends near the start of the next and the last ends near the
 stitches' start; the hidden connections between them follow the outline where a straight
 stitch would leave the shape (no needle drop outside an L or a comb).
 
+## Wave K2 stitch-quality effects (D-45)
+
+**Old designs sew exactly as before.** Every new field missing in an older file loads with its
+old behaviour (`auto_spacing: false`, `push_comp: Some(0.0)`, `corner: Fan`, `layers: 1`,
+`random_offset: 0`, no rough edge, no gradient, no angle lines); with those values the
+generators take the legacy code paths, bit for bit. `tests.rs` proves it with fingerprints
+recorded before the wave: 160 synthetic objects (every shape × satin / fill / contour
+variants, columns, lettering strokes, border loops, manual underlay, pins, every built-in
+fabric, a scribble, a transform; plus run / bean / appliqué / manual) and every object of the
+69 QA designs in `tests/qa/designs` (`legacy_*_unchanged`). The exact hash is checked on the
+recording platform (Windows x86_64); everywhere else positions rounded to 0.1 µm.
+New objects get `SatinParams::default()` (automatic spacing and push compensation).
+
+Random effects use a seed derived from the object id (`common::seed_of`, splitmix64), so the
+same object always sews the same way; copies get new ids and new variations.
+
+### Satin
+
+- **Automatic spacing (EF-09, `auto_spacing`).** Per stitch, the spacing is
+  `spacing × f(stitch length)`, `f` from the table `AUTO_SPACING` (below) — the reference
+  curve: narrow columns more open, wide ones denser. The stitch length is needle to needle
+  (rail width plus both pull compensations), as in the reference measurement. The sampler
+  integrates `1 / local spacing` along the column progress, so tapered columns open up
+  gradually; closed columns keep an even count. Fixed-angle closed shapes scan their rows
+  twice as fine and sample them the same way.
+- **Pull compensation per side (EF-07, `pull_comp_sides: Some([a, b])`)** replaces
+  `pull_comp` (fabric `pull_comp_add` and `pull_comp_percent` still apply). Side **A** of a
+  centre line / border loop is the right-hand side of the drawing direction (on screen), of
+  `Shape::Column` rail A, of fixed-angle closed shapes the left end of the rows looking along
+  the angle, of automatic columns the first rail found (ring: outer edge). The side is tracked
+  through reversal and side swaps while sequencing.
+- **Push compensation (EF-08, `push_comp`).** Open columns are shortened at their free ends
+  (centre-line ends, `Shape::Column` ends, stroke-like skeleton columns — not the joins of
+  scan cells or corner legs) by `push_comp` mm, or automatically by `AUTO_PUSH(median width)
+  × (1 + fabric pull_comp_add)` when `None`; never more than 20 % of the column length per end.
+  The trimmed column carries its underlay too. Closed loops have no ends.
+- **Corner styles (EF-14, `corner`)** on centre lines and border loops, for corners turning
+  30°–120° (mitre) or 30°–90° (cap / overlap) whose corner zone fits the neighbouring
+  segments; other corners keep the fan:
+  - `Fan` — legacy.
+  - `Mitre` — one column; at the corner the stitches stay perpendicular to their leg and end
+    on the mitre line from the inner to the outer corner point (sharp outer corner).
+  - `Overlap` — one column per leg; the leg before the corner runs on to the outer corner
+    point with a square end, the leg after it starts level with that point (both cover it).
+  - `Cap` — like overlap, but at right angles (90° ± 1°) the leg before the corner stops
+    where the other leg begins (butt joint, no double layer). Square ends cannot butt without
+    a gap at other angles, so those overlap.
+  The leg after a corner is sewn second and covers the join, so legs are joined by a direct
+  stitch (≤ 1.6 × width), never a jump or trim. Turns sharper than 90° would make square
+  ends stick out of the line, hence the limits (constants `CORNER_STYLE_MAX_DEG`, 90°).
+- **Raised satin (OS-10, `layers`, 1–5):** `layers − 1` padding passes between underlay and
+  top, each a satin pass at `RAISED_SPACING` × the spacing, without pull compensation, inset
+  `RAISED_INSET` mm per side for every pass still to come (at most 30 % of the width per
+  side), alternating direction. Fixed-angle closed shapes get inset fixed scans.
+- **Rows along the column (OS-12, `along`):** instead of stitches across, rows follow the
+  rails at fractions of the width, adjacent rows `spacing / 2` apart (D-33), sewn back and
+  forth (closed columns: concentric loops), stitches of `ALONG_LENGTH` (3 mm) staggered by a
+  third per row, corners kept. Ignores `angle_deg`, auto spacing, pull compensation and short
+  stitches; a gradient runs across the rows (side A → B).
+- **Long stitches (EF-13, `keep_long`):** satin is only split at `split_width` (not at the
+  machine maximum) and post-processing does not split the object's stitches; the machine or
+  the file writer splits them. Validation will report these stitches as long.
+- **Rough edges (DE-01, `rough_edge`)** move edge needle points inward by
+  `amount × ((1 − randomness) · saw + randomness · noise)`, saw = a 4-point saw tooth
+  (`ROUGH_TEETH`), noise seeded per object / side / point; at most 40 % of the stitch per side.
+  Short stitches keep their own depth.
+- **Gradient density (FS-17, `density_profile`):** spacing × the profile factor (stops
+  interpolated, factors clamped to 0.5–20). For columns the position is measured along the
+  column **as drawn** (projected on its centre line), so sewing it backwards or re-sampling it
+  for a fixed angle keeps the gradient in place; each automatic column has its own 0…1. For
+  fixed-angle closed shapes it runs across the rows (first row = 0).
+
+### Fill
+
+- **Random offset (FS-02, `random_offset` 0–1):** each row's needle grid is shifted by
+  `random_offset × (u − ½) × stitch length`, `u` seeded per row index, on top of the stagger
+  pattern. 1 = row offsets fully random within a stitch length (rows themselves stay regular).
+- **Rough edges (DE-01):** row ends are shortened like satin edges (side A = the row ends on
+  the left looking along the row direction, B = right), indexed by the global row number; at
+  most 40 % of the row per side.
+- **Gradient density (FS-17):** rows are placed at non-uniform positions (adjacent spacing ×
+  factor, integrated from the first row to the last; `scan_rows_at`); the travel coverage
+  lookup handles non-uniform rows. Routing, pull compensation and underlay are unchanged.
+
+### Angle lines (IN-09, `Object::angle_lines`)
+
+Lines are given in shape coordinates (before `transform`) and only steer **closed** satin
+shapes (auto columns, not centre lines or rails) and **fills**:
+
+- **One line** = a fixed angle (fills: row direction; satin: fixed-angle scan satin), the
+  same as setting `angle_deg` (bit-identical, tested).
+- **Two or more lines** = a blended direction field. Each line's direction is oriented to
+  agree with their length-weighted mean (so the field turns the short way and never flips),
+  then blended by inverse distance squared (`blended_dir`). A parameterisation `(u, v)` of
+  the shape straightens the field (`common::Warp`): on a grid of at most 40 × 40 cells
+  (two P1 triangles each) covering the shape, `u` and `v` are the least-squares fit of
+  `∇u = d`, `∇v = d⊥` (triangles within ~2 cells of a line weigh 21× so each line's direction
+  holds where it is drawn), solved by Jacobi-preconditioned conjugate gradients started from a
+  12 × 12 coarse solve. The shape is mapped to `(u, v)` (outline densified to half a cell,
+  then simplified within 0.02 mm), the ordinary **tatami** (rows along `u`) or **fixed scan
+  satin** is generated there, and the plan is mapped back: a straight segment in `(u, v)`
+  becomes a curve, so needle points are added where the straight stitch would stray more than
+  0.1 mm (fill) / 0.25 mm (satin) from it. Result: curved tatami rows and turning satin that
+  stay inside concave shapes, with routing, underlay order, rough edges, random offset and
+  gradient all working as usual.
+- Rows of a turning field spread apart on one side (a fan); the row spacing in `(u, v)` is
+  scaled so that 80 % of the shape is at least as dense as wanted (`row_scale`, 0.75–1.25).
+  The rest sews up to ~25 % more open; more lines reduce the fan.
+- **Fallback:** a field whose map folds (more than 1 % of the grid triangles collapse) or
+  whose mapped outline crosses itself (typically when the direction turns sharply across a
+  narrow concave notch, e.g. between two star arms) is rejected; the object then uses the
+  lines' mean direction (straight rows). Underlay uses the mean direction.
+
+## Defaults v2 (D-48, `generate_with(…, 2)`)
+
+Measured from the professional reference (`docs/quality/reference-metrics.md`):
+
+| Item | v1 (designs before D-48) | v2 |
+|---|---|---|
+| Split satin | `n = ceil(len / split)` pieces at `k/n`, odd stitches at `(k − ½)/n` (2 and 3 pieces alternate) | `n = ceil(len / split)` pieces; split points shifted by `2·(f − ½)/n`, `f` cycling 0.37 / 0.425 / 0.48 (measured from the stitch start, so the side alternates), clamped so no piece exceeds `split` |
+| Short stitches | every other inner point on tight curves at 60 % (sharp-corner extra step 80 %) | one inner point in four at 78 % (reference: 8–16 % of the inner points, 79 %); fans (< 0.3) keep every other point (78 % / 90 %); trigger unchanged (same-rail spacing < 0.6 × the other rail) |
+| Outer rail of curves | progress ≥ 0.75 × the faster rail (outer rail up to 1.33 × the centre spacing) | ≥ 0.9 × (up to 1.11 ×; reference 5–10 % above the centre) |
+| Longest stitch | machine maximum | machine maximum − 0.15 mm (`QUANT_MARGIN_V2`): formats round both ends to 0.1 mm, so exported stitches stay within the maximum and re-import adds no splits |
+| Satin zig-zag underlay (auto, > 4 mm) | 2.0 mm per stitch, inset 0.4 | 1.25 mm per stitch, inset 0.25, legs split at 4.0 mm |
+| Fill underlay (auto) | tatami +90° (light 3.5 / standard 2.5 / strong edge run + 2.0), stitch 3.0 | edge run (2.0 mm, 0.5 mm in) **then** rows +90° at 2.5 / 1.5 / 1.2 mm (light / standard / strong fabric), stitch 5.5 mm |
+| Light fills (`spacing` ≥ 0.8) | same as other fills | edge run only (none on light fabric) |
+| Travel stitch | 3.0 mm | 2.5 mm |
+
+A lettering "O" (40 mm, weight 3 → 7 mm border loop): largest gap from a point inside the
+band to the nearest stitch 0.24 mm (v1) → 0.21 mm (v2); the floor for this density on a
+straight column is ≈ 0.16 mm (a 40-weight thread is ≈ 0.35 mm wide).
+
+Appliqué covers use the version too (their satin goes through `column_sequence`). Satin
+auto-spacing, push compensation etc. are parameters (D-45), not versioned.
+
+## Wave K2 tuning tables
+
+All curves and constants of the new effects live in one place, `src/common.rs` (section
+"Wave K2 tuning tables"), for Phase 9 sew-out tuning. **All values are starting points.**
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `AUTO_SPACING` | (1.0, 1.12) (1.5, 1.10) (2.5, 1.00) (3.5, 0.93) (4.5, 0.90) (5.5, 0.83) (7.0, 0.80) (9.0, 0.78), held at the ends | spacing factor by needle-to-needle stitch length (mm); default 0.40 → 0.45 … 0.31 mm same rail |
+| `AUTO_PUSH` | (1.5, 0) (2.0, 0.1) (4.0, 0.2) (8.0, 0.35), held above; × (1 + fabric pull add) | automatic push compensation per column end (mm) by median width; no reference data yet — conservative |
+| `PUSH_MAX_FRACTION` | 0.2 | push never removes more than this share of the column per end |
+| `ROUGH_TEETH`, `ROUGH_MAX_FRACTION` | 4, 0.4 | saw tooth length (points / rows), depth cap per side |
+| `RAISED_INSET`, `RAISED_MAX_INSET`, `RAISED_SPACING`, `MAX_LAYERS` | 0.3 mm, 0.3 × width, 1.6, 5 | raised satin padding passes |
+| `ALONG_LENGTH`, `ALONG_STAGGER` | 3.0 mm, 3 | rows along the column |
+| `CORNER_STYLE_MAX_DEG` | 120° (mitre); caps / overlaps 90° | sharpest styled corner |
+| `SPLIT_STAGGER_V2` | 0.37, 0.425, 0.48 | v2 split points |
+| `SHORT_FRACTION_V2`, `SEVERE_FRACTION_V2` | 0.78, 0.9 | v2 short stitch depths (one inner point in four on tight curves) |
+| `RAIL_PROGRESS_V2` | 0.9 | v2 satin progress vs the faster rail (outer rail density on curves) |
+| `QUANT_MARGIN_V2` | 0.15 mm | v2 stitches stay this far below the machine maximum |
+| `ZIGZAG_SPACING_V2`, `ZIGZAG_INSET_V2`, `ZIGZAG_SPLIT_V2` | 1.25, 0.25, 4.0 mm | v2 satin zig-zag underlay |
+| `FILL_EDGE_V2`, `FILL_ROWS_V2`, `FILL_ROW_LENGTH_V2` | (2.0, 0.5), [2.5, 1.5, 1.2], 5.5 mm | v2 fill underlay (edge run, rows per fabric strength) |
+| `LIGHT_FILL_SPACING` | 0.8 mm | v2: fills this open get no tatami underlay |
+| `TRAVEL_LEN_V2` | 2.5 mm | v2 travel stitch |
+| `WARP_CELLS`, `WARP_ROW_PERCENTILE` | 40, 0.2 | angle-line field grid, fan density compensation |
+
+### Measured against the reference (D-47)
+
+Same-rail spacing on straight columns with the default pull compensation (0.2 mm per side),
+`k2_auto_spacing_follows_reference_curve`:
+
+| Stitch length (mm) | 1.0 | 1.5 | 2.5 | 3.5 | 4.5 | 5.5 | 7.0 | 9.0 | 11.0 |
+|---|---|---|---|---|---|---|---|---|---|
+| Reference | 0.45 | 0.44 | 0.40 | 0.37 | 0.36 | 0.33 | 0.32 | 0.31 | 0.31 |
+| Kasnak `auto_spacing` | 0.447 | 0.440 | 0.400 | 0.371 | 0.360 | 0.331 | 0.319 | 0.312 | 0.312 |
+| Kasnak fixed (old files) | 0.40 | 0.40 | 0.40 | 0.40 | 0.40 | 0.40 | 0.40 | 0.40 | 0.40 |
+
+Stitch counts (50 mm satin line, no underlay): 2 mm column 251 (fixed) → 248 (auto);
+8 mm column 626 (fixed, v1) → 786 (auto, v1, reference density) → 629 (auto, v2 split
+satin: always 2 pieces instead of 2 / 3). v2 underlay: 50 × 30 mm fill 2 277 → 2 361
+stitches (edge run + denser, longer rows); 6 mm satin line 384 → 439 (denser zig-zag).
+
 ## Limits and performance
 
 Release mode (`cargo test -p kasnak-stitch --release -- --ignored timing --nocapture`,
@@ -303,13 +485,29 @@ below 1 s per object (worst ≈ 0.7 s: an 800-vertex scribble as contour → tat
 3 million needle points per object, 2 million scan rows, 300 000 skeleton cells, 120 000
 self-intersections, 5 000 pieces.
 
+Wave K2 (best of several runs; the machine was shared with other builds, so single runs vary
+by ±50 %): with the new satin defaults (auto spacing) the fixed-angle star scan satin has
+29 000 stitches in ≈ 58–62 ms (legacy parameters: 23 000 in ≈ 55 ms on the same machine) and
+the wavy line 7 900 in ≈ 9–12 ms. `timing_k2_effects` (D-47 budget: objects up to 20 000
+stitches below 50 ms): 100 × 70 mm fill with 3 angle lines + rough edges + random offset
+(12 000 stitches) ≈ 13–22 ms; 150 mm 7-point star fill with 2 angle lines + rough edges
+(14 000) ≈ 26–44 ms; 90 mm leaf satin with 3 angle lines + rough + gradient ≈ 7 ms; S-line
+satin, 3 layers + rough + gradient + mitre ≈ 2 ms; along ≈ 4 ms; 100 × 70 mm gradient fill
+≈ 2 ms. The angle-line field costs ≈ 5 ms (40 × 40 grid, coarse-to-fine conjugate
+gradients). Fill routing memoises each candidate route's coverage profile per routing pass
+(same results, ≈ 20–40 % less routing time on many-cell fills).
+
 ## Visual check
 
 `cargo run -p kasnak-stitch --example preview -- target-stitch/preview` writes one SVG per
 stitch type (all test shapes) plus `index.html`;
 `... --example preview -- <dir> --png <kind> <shape> [px_per_mm] [x0 y0 x1 y1]` renders one
 object to PNG (kinds include `satin_a30`, `satin_a30_loop`, `satin_a0_ul` for fixed
-angles; shapes include `s_stroke`, `s_wide`, `column`, `letter_e`, `qa_star`). Outputs stay
+angles; shapes include `s_stroke`, `s_wide`, `column`, `letter_e`, `qa_star`). Wave-K2 kinds:
+`satin_legacy`, `satin_rough`, `satin_rough_a`, `satin_grad`, `satin_mitre`, `satin_cap`,
+`satin_overlap`, `satin_mitre_loop`, `satin_cap_loop`, `satin_raised`, `satin_along`,
+`satin_pull_sides`, `satin_a30_grad`, `satin_lines`, `fill_random`, `fill_rough`, `fill_grad`,
+`fill_lines`, `fill_lines_ul` (`*_lines*` get two angle lines, 20° and 110°). Outputs stay
 in `target-stitch/` (never commit them).
 
 ## Known gaps / next steps
@@ -327,4 +525,184 @@ in `target-stitch/` (never commit them).
 - Stitch counts per object are not optimised for "lock stitch friendly" ends; the planner
   owns locks.
 - All numbers are starting values to be tuned in Phase 9 sew-outs (short-stitch fractions,
-  travel visibility threshold, fixed-angle skew limit).
+  travel visibility threshold, fixed-angle skew limit, and every wave-K2 table above).
+- Wave K2: angle-line fields that fold the map (direction turning sharply across a narrow
+  concave notch) fall back to the mean direction; a domain-aware solver (decoupling the two
+  sides of a notch) would keep curved rows there. Fans spread rows apart on one side (20 % of
+  the shape may sew up to ~25 % more open); inserting short rows would keep the density.
+- Corner styles: caps only butt cleanly at right angles (other corners overlap); turns above
+  90° (caps / overlaps) or 120° (mitres) keep the fan; no per-corner override yet (Reshape).
+- Automatic push compensation has no reference data (the reference files do not show it);
+  `AUTO_PUSH` is conservative and needs sew-outs.
+- `along` ignores pull compensation and short stitches; `keep_long` stitches are reported as
+  long by validation.
+- Lettering (`kasnak-text`) builds glyph satins from `SatinParams::default()`, so text in old
+  designs picks up automatic spacing / push compensation when it is regenerated (see the
+  stitch team report).
+
+## Run styles and new fills (wave K2, D-45; stitch-b)
+
+Files: `run.rs` (styles, passes), `applique.rs` (cover, cut line), `stipple.rs`, `cross.rs`,
+`open_fill.rs`, `area.rs` (shared frame of the three new area kinds), `rng.rs` (seeds).
+Random effects use `rng::Rng` seeded with `rng::seed_of(object.id)` (FNV-1a of the 16 id
+bytes) and a salt per effect, so an object always sews the same way and moving it does not
+change its look.
+
+**Legacy rule (D-45).** `RunStyle::Plain` with one pass takes the old `run_lines` path
+unchanged; appliqué with `cover: satin` and `cut_line: false` runs the old stages unchanged.
+`tests_k2::legacy_output_is_unchanged` compares 240 legacy objects (runs, beans, appliqués on 12
+shapes, plain and transformed with pinned entry / exit, built from old-format JSON) with
+digests recorded before wave K2 (coordinates rounded to 0.1 µm).
+
+### Run styles (`RunParams::style`) and passes
+
+`length` is the base stitch length for every style (new objects 2.0 mm, D-48).
+
+| Style | Needle pattern |
+|---|---|
+| `plain` | running stitch, `repeats` per stitch (bean) — the legacy path |
+| `back` | points every `length / 2` (corners kept); on each span between corners the needle goes forward two points and back one (`q0, q2, q1, q3, q2, …`), so each stitch steps back over half of the previous one; corners are never cut |
+| `stem { width }` | a band of `width` (0.2–10 mm) around the line (mitred pairs from the satin centre-line column): slanted stitches from one side at `s` to the other side at `s + length`, starting every `length / 2`, linked by short return stitches — overlapping slanted stitches forming a rope |
+| `blanket { tooth_length, spacing, flip }` | base line split into stitches of at most ~1.2 × `length`, a tooth of `tooth_length` every `spacing` sewn out and back; teeth sit at every corner (along the corner bisector) and are spread evenly between corners. Default side: left of an open line's drawing direction (screen, Y down), inside a closed line whatever its direction; `flip` = other side. A tooth that would cross another tooth or the base line anywhere (spatial index, so narrow arms are handled) is shortened to 85 % of the crossing; one that would lose more than half its length is left out (sharp tips) |
+| `alternating { every }` | stitch `k` is sewn `max(repeats, 3)` times when `(k + 1)` is a multiple of `every` (0 → 2, capped at 50), else once |
+| `handmade { randomness }` | on each span between corners: `round(len / length)` stitches whose lengths vary ±60 % × randomness (weights normalised so the span ends exactly at its end), needle points wobble sideways up to `min(0.3, 0.12 × length) × randomness`; corners and line ends stay exact; randomness 0 = plain run |
+
+Open lines are styled in their drawing direction and reversed afterwards when the entry /
+exit ask for it, so the look (tooth side, hand-made variation) never depends on the sewing
+direction. **`passes`** (1–9, 0 → 1): the styled line is repeated — open lines alternate
+direction (an even count ends where it started), closed lines go round again; later passes
+reuse the first pass's needle points exactly. Entry / exit and the joining of subpaths follow
+the plain run rules (an exit is matched with the end of the last pass).
+
+### Appliqué cover and cut line
+
+- `cut_line`: a 2.0 mm run on every ring (sewn on the appliqué fabric hooped alone), then a
+  `Stop` (always). The stages after it are exactly the legacy ones.
+- `cover`: `satin` = legacy; `blanket` = blanket style on the outline, teeth of `cover_width`
+  pointing into the fabric (rings run with the fabric on their right: outer rings clockwise,
+  holes anticlockwise), teeth 2.5 mm apart; `triple_run` = bean run of 2.5 mm on the outline;
+  `none` = raw edge (nothing after the tack-down, and no stop before the missing cover).
+  Manual underlay layers only apply to the satin cover.
+
+### Shared frame of the new area kinds (`area.rs`)
+
+Closed subpaths → polygons (`polygons_of`), top stitches, then open subpaths as 2.5 mm runs
+(like fill). `Underlay::Auto` = **no underlay** for stipple, cross-stitch and open fills
+(knockdown included); `Manual` layers are sewn first (area layers at the fill angle) and joined
+to the top by hidden travel. With only an exit pinned, stipple and open fills are generated
+from the exit and reversed (they end there); cross-stitch only uses the pin as a start (a
+reversed cross-stitch would put the bottom legs on top). Shapes too thin for the pattern get a
+run around the outline. Parameters are not scaled by the fabric (they are pattern sizes).
+
+### Stipple / meander (`stipple.rs`, FS-12)
+
+`spacing` 0.8–50 (default 2.5), `stitch_length` (default 2.0), `repeats` (bean).
+
+1. **Cells.** Square cells of `spacing` in a frame rotated by a random angle with a random
+   offset. Usable cells: centre inside and ≥ 0.45 spacing from the outline (scan rows + segment
+   index). The line runs from cell centre to cell centre, so neighbouring parts are one
+   spacing apart.
+2. **Tree loop.** 2 × 2 blocks of usable cells joined by a random spanning tree (Kruskal on
+   shuffled adjacencies); the loop around the tree (spanning-tree coverage) visits every cell of
+   every block once — closed and simple.
+3. **Growth.** Dominoes (two free usable cells beside a loop edge) are inserted in random order
+   until none fit; free 2 × 2 blocks start new loops that grow the same way.
+4. **Joining.** Touching loops merge by exchanging two parallel edges (smaller loop reversed if
+   needed). Loops behind a narrow neck are joined by a corridor of free cells (≥ 0.12 spacing
+   from the outline, breadth-first, ≤ 30 cells, ≤ 64 per object) sewn out and back on the same
+   points. Only true islands are joined by a jump (or a stitch when ≤ 1 mm / inside and short).
+5. **Shape.** A smooth random warp (three plane waves, ≤ 0.25 spacing, faded out within one
+   spacing of the outline, gradient < 0.8 so it is one-to-one), two corner-cutting passes (never
+   across the outline), then **relaxation** (40 sweeps + 6 smoothing sweeps): sequential moves
+   of at most 0.08 spacing from shrink-free (±) fairing, repulsion between parts closer than
+   0.95 spacing, outline repulsion below 0.45 / attraction up to 1.0 spacing, a pull towards
+   uncovered places within 1.5 spacings (a coarse "void" grid refreshed every 4 sweeps, so the
+   line grows into arms the grid could not reach) and seeded noise; points are re-spaced every
+   sweep (split above 0.6, merge below 0.25 spacing). **Every move and merge is checked to keep
+   the line simple** (the new segments touch nothing and the swept triangles contain no other
+   vertex; a vertex-distance shortcut skips the full test when nothing is within reach), and
+   the result is checked once more; points stay ≥ 0.35 spacing from the outline (distance lower
+   bounds tracked per point, exact queries only near it). Fixed points (start, corridors,
+   joints) do not move.
+6. The centre line is drawn through the run-style function in parts split at fixed points
+   (plain / bean today; `StippleParams::style` can plug in later), so corridors get identical
+   needle points both ways. The line starts at the cell nearest the entry (with a stitch from
+   the entry when it is inside and within 3 spacings) and ends next to its start.
+
+Measured (2.5 mm, 100 × 60 mm with an elliptical hole): mean distance from interior points to
+the line 0.74 mm (ideal for 2.5 mm: 0.62), 95th percentile 1.6 mm, one line of ~1.8 m, no
+jumps, no crossings (tested for 50 seeds × 5 shapes incl. a dumbbell neck, a star, a ring and a
+bending band).
+
+### Cross-stitch (`cross.rs`, FS-13)
+
+`cell` 1–25 mm, `coverage` 0–1, `repeats` (1 = single legs, ≥ 2 = double legs),
+`design_grid` (grid at the design origin) or the object's bounds.
+
+- A cell gets an X when ≥ `coverage` of it is inside (exact span overlap on 8 scan lines per
+  cell row; 0 = any overlap).
+- **Leg order:** every X has "/" (bottom-left → top-right) under "\" (top-left →
+  bottom-right).
+- **Single legs** (island by island): the "/" legs line up into diagonal lines; the bottom
+  layer is sewn as diagonal lines starting at an extreme diagonal, then the top layer along
+  the other diagonal.
+- **Double legs**, row by row: each run of neighbouring cells goes out sewing the bottom legs
+  and back sewing the top legs; travel between legs runs through each cell's centre along its
+  own arms, so every arm is sewn exactly twice and a run starts and ends at the same corner
+  (top-left of its first or bottom-right of its last cell).
+- **Hidden travel** between lines / rows: shortest path (Dijkstra over corners and cell
+  centres) along leg positions that later stitches cover — half arms of cells whose top leg is
+  not sewn yet, or the whole top leg of a finished cell (no needle in its centre); steps along
+  the outer edge of the field only as a heavily penalised last resort; jumps only between
+  islands (cells not touching even at a corner).
+
+### Open fills and knockdown (`open_fill.rs`, FS-14 / FS-16 / DE-03)
+
+`spacing` (adjacent rows, 0.5–50, default 2.0), `stitch_length` (default 3.0), `angle_deg`
+(default 45°), `trapunto`.
+
+- Row patterns: rows on a global grid at `angle_deg`, monotone cells (one-to-one span
+  overlap), each cell sewn back and forth with the pattern drawn along each row between its
+  two ends (on the outline), so row-to-row connections run along the edge. Patterns: `parallel`
+  (run, alternate rows offset by half a stitch), `grid` (parallel at `angle` and `angle + 90°`),
+  `zigzag` (±0.3 spacing, 0.7 × stitch length apart), `comb` (teeth of 0.5 spacing every stitch
+  length, out and back), `coil` (loops of radius 0.4 spacing advancing 0.8 spacing, ~0.8 mm
+  stitches), `string` (wave of amplitude 0.3 spacing, wavelength max(4 spacing, 3 × stitch),
+  random phase per row from the object id). Wavy points that fall outside near a row end are
+  pulled back onto the row line.
+- Cells are chosen greedily by connection cost: a short stitch, a straight stitch inside the
+  shape up to three spacings (**not with `trapunto`**), a walk along the outline (both ways),
+  else a jump (cost 60 + 3 × distance). With `trapunto` every connection follows the outline,
+  so nothing crosses the open area (tested).
+- `concentric`: rings at (k + ½) × spacing inside the outline (round offsets), sewn
+  depth-first (the next ring within 1.5 spacings, else the outermost unsewn ring); reached by a
+  stitch inside the shape within 3 spacings (1.5 with `trapunto`), else a jump.
+- **Knockdown** = `defaults::knockdown_params()` (grid, 45°, 2 mm, 3 mm stitches): a two-way
+  grid of 2 mm lines whose edge connections outline the area; no underlay; the UI places it on
+  an offset outline and sews it first.
+
+### Performance (release, minimum of 5 runs, shared build machine at 70–85 % CPU load)
+
+| 100 × 60 mm with a 36 × 24 mm elliptical hole | stitches | jumps / trims | time |
+|---|---|---|---|
+| stipple (2.5 mm) | 1 031 | 0 / 0 | 72 ms |
+| cross (single / double) | 2 152 / 5 247 | 0 / 0 | 2.3 / 1.6 ms |
+| open zigzag / comb / parallel / grid / coil | 1 409 / 2 747 / 1 041 / 2 078 / 9 089 | 0 / 0 | 0.8–3.2 ms |
+| open concentric / string / trapunto / knockdown | 914 / 2 491 / 1 409 / 2 078 | 5, 0, 0, 0 | 1.1–1.7 ms |
+| run back / stem / blanket / alternating / hand-made / 3 passes (outline + hole) | 817 / 832 / 666 / 418 / 210 / 626 | 1 / 1 (to the hole) | ≤ 0.3 ms |
+| appliqué blanket / triple / cut line | 1 086 / 1 086 / 2 892 | 5 / 5, 7 / 7 (stages, rings) | ≤ 1 ms |
+
+200 × 200 mm: stipple 8 300 stitches in 0.45–0.6 s (the relaxation, ~0.4 µs per point and
+sweep); every other new kind ≤ 18 ms (coil: 73 000 stitches).
+
+### Known gaps
+
+- Stipple takes ~70 ms for 100 × 60 mm and ~0.5 s for 200 × 200 mm (relaxation); everything
+  else is far below 50 ms. Thin arms narrower than about two spacings plus margins stay partly
+  empty (the void pull grows tongues into them where they fit).
+- Concentric open fill jumps between separate ring branches (e.g. 4–5 jumps around a hole in a
+  rectangle).
+- Cross-stitch: where no covered route exists (a row or line inset by two cells from finished
+  ones) the travel steps along the field's outer edge (visible, short). An exit pin is used
+  only as the start.
+- Stipple, cross-stitch and open fills ignore the fabric spacing factor and pull compensation.

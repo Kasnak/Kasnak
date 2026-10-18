@@ -13,8 +13,15 @@
 //!    lies on already sewn cells (visible). Jumps (with trims when long) are used only when
 //!    no route exists or the best one would stay visible for more than 3 mm.
 //! 6. Rotate back.
+//!
+//! Wave K2 (D-45): [`FillFx`] adds random row offsets, rough row ends and gradient density;
+//! two or more angle lines fill the shape in the straightened coordinates of their direction
+//! field (`common::Warp`, curved rows).
 
-use crate::common::{CORNER_DEG, Env, Link, Linker, MAX_POINTS, Plan, num};
+use crate::common::{
+    CORNER_DEG, Env, Link, Linker, MAX_POINTS, ObjFx, Plan, Profile, ROUGH_MAX_FRACTION, Rough, Warp,
+    line_angle, mean_line_angle, num, unit,
+};
 use crate::shape::{Geo, Line, open_lines, polygons_of};
 use crate::underlay;
 use kasnak_core::{Error, FillParams, Point, Result, Underlay};
@@ -80,6 +87,57 @@ impl FillSpec {
             hidden: false,
         }
     }
+}
+
+/// Wave-K2 effects of a tatami top fill (D-45). [`FillFx::NONE`] is the legacy fill.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FillFx {
+    /// FS-02: random row offset, 0..1 of a stitch length.
+    pub random_offset: f64,
+    /// DE-01: rough row ends (side A = row ends on the left looking along the rows).
+    pub rough: Option<Rough>,
+    /// FS-17: spacing factor from the first row (0) to the last (1).
+    pub profile: Option<Profile>,
+    pub seed: u64,
+}
+
+impl FillFx {
+    pub const NONE: FillFx = FillFx { random_offset: 0.0, rough: None, profile: None, seed: 0 };
+
+    pub fn of(p: &FillParams, seed: u64) -> FillFx {
+        FillFx {
+            random_offset: num(p.random_offset, 0.0, 1.0, 0.0),
+            rough: Rough::new(p.rough_edge.as_ref(), seed),
+            profile: Profile::new(p.density_profile.as_ref()),
+            seed,
+        }
+    }
+}
+
+/// Row positions of a gradient density (FS-17): adjacent rows `spacing × factor` apart,
+/// the factor running from the first row (`y0`) to the last (`y1`).
+fn profile_rows(y0: f64, y1: f64, spacing: f64, profile: &Profile) -> Vec<f64> {
+    let h = y1 - y0;
+    if h.is_nan() || h <= 0.0 || spacing.is_nan() || spacing <= 0.0 {
+        return Vec::new();
+    }
+    // Integrate 1 / local spacing on a fine grid, then place rows at u = k + ½.
+    let samples = ((h / (spacing * 0.25)).ceil() as usize).clamp(16, 2_000_000);
+    let du_dy = |y: f64| 1.0 / (spacing * profile.at((y - y0) / h));
+    let mut ys = Vec::new();
+    let (mut u, mut target) = (0.0, 0.5);
+    let dy = h / samples as f64;
+    for i in 0..samples {
+        let ya = y0 + i as f64 * dy;
+        let g = du_dy(ya + 0.5 * dy);
+        let next = u + g * dy;
+        while target < next && ys.len() < 4_000_000 {
+            ys.push(ya + (target - u) / g);
+            target += 1.0;
+        }
+        u = next;
+    }
+    ys
 }
 
 /// One row span inside a cell (local, rotated coordinates).
@@ -177,13 +235,18 @@ pub(crate) fn build_cells(rows: &[ScanRow], min_len: f64, pull_comp: f64) -> Vec
     cells
 }
 
-/// Needle points of one row (local), from one end to the other.
-fn row_points(span: &RowSpan, l2r: bool, spec: &FillSpec, out: &mut Vec<Point>) {
+/// Needle points of one row (local), from one end to the other, with an optional random
+/// row offset (FS-02): the stagger offset plus `random_offset × (u − ½) × length`, `u`
+/// seeded per row.
+fn row_points_fx(span: &RowSpan, l2r: bool, spec: &FillSpec, fx: &FillFx, out: &mut Vec<Point>) {
     let xs = span.x0 - span.c0;
     let xe = span.x1 + span.c1;
     let len = spec.length.max(0.1);
     let st = spec.stagger.max(1) as i64;
-    let off = span.k.rem_euclid(st) as f64 / st as f64 * len;
+    let mut off = span.k.rem_euclid(st) as f64 / st as f64 * len;
+    if fx.random_offset > 0.0 {
+        off += fx.random_offset * (unit(fx.seed, 0x7261_6e64, span.k as u64) - 0.5) * len;
+    }
     let gap = spec.min_stitch.max(0.25 * len);
     let (lo, hi) = (xs + gap, xe - gap);
     let mut grid: Vec<f64> = Vec::new();
@@ -207,13 +270,13 @@ fn row_points(span: &RowSpan, l2r: bool, spec: &FillSpec, out: &mut Vec<Point>) 
 }
 
 /// All needle points of a cell for an orientation (local).
-fn cell_points(cell: &Cell, rev: bool, left: bool, spec: &FillSpec) -> Vec<Point> {
+fn cell_points(cell: &Cell, rev: bool, left: bool, spec: &FillSpec, fx: &FillFx) -> Vec<Point> {
     let mut out = Vec::new();
     let m = cell.spans.len();
     for i in 0..m {
         let span = if rev { &cell.spans[m - 1 - i] } else { &cell.spans[i] };
         let l2r = if i % 2 == 0 { left } else { !left };
-        row_points(span, l2r, spec, &mut out);
+        row_points_fx(span, l2r, spec, fx, &mut out);
     }
     out
 }
@@ -223,6 +286,9 @@ struct Coverage {
     k0: i64,
     spacing: f64,
     rows: Vec<Vec<(f64, f64, usize)>>,
+    /// Row positions when the rows are not on the uniform grid (gradient density): sorted
+    /// `(y, k)`.
+    ys: Option<Vec<(f64, i64)>>,
 }
 
 impl Coverage {
@@ -238,11 +304,45 @@ impl Coverage {
         for row in &mut rows {
             row.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
-        Coverage { k0, spacing, rows }
+        let uniform = cells.iter().flat_map(|c| c.spans.iter()).all(|s| {
+            let y = (s.k as f64 + 0.5) * spacing;
+            (s.y - y).abs() <= 1e-6 * (1.0 + y.abs())
+        });
+        let ys = (!uniform).then(|| {
+            let mut v: Vec<(f64, i64)> =
+                cells.iter().flat_map(|c| c.spans.iter().map(|s| (s.y, s.k))).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v.dedup_by(|a, b| a.1 == b.1);
+            v
+        });
+        Coverage { k0, spacing, rows, ys }
+    }
+
+    /// Row index nearest to `y`.
+    fn row_of(&self, y: f64) -> i64 {
+        match &self.ys {
+            None => (y / self.spacing - 0.5).round() as i64,
+            Some(v) => {
+                let i = v.partition_point(|r| r.0 < y);
+                let below = i.checked_sub(1).and_then(|j| v.get(j));
+                match (below, v.get(i)) {
+                    (Some(a), Some(b)) => {
+                        if y - a.0 <= b.0 - y {
+                            a.1
+                        } else {
+                            b.1
+                        }
+                    }
+                    (Some(a), None) => a.1,
+                    (None, Some(b)) => b.1,
+                    (None, None) => 0,
+                }
+            }
+        }
     }
 
     fn cell_at(&self, p: Point) -> Option<usize> {
-        let k = (p.y / self.spacing - 0.5).round() as i64;
+        let k = self.row_of(p.y);
         let row = self.rows.get(usize::try_from(k - self.k0).ok()?)?;
         // Spans are sorted and disjoint: binary search for the last span starting before p.
         let i = row.partition_point(|(a, _, _)| *a - 0.05 <= p.x);
@@ -268,7 +368,48 @@ impl Coverage {
         }
         vis
     }
+
+    /// The samples of [`Self::visible_len`] along `path` as runs `(step, cell, count)`, so
+    /// the visible length for any sewn state is summed without new lookups (same samples,
+    /// same order of additions).
+    fn profile(&self, from: Point, path: &[Point]) -> Vec<(f64, Option<usize>, u32)> {
+        let mut runs: Vec<(f64, Option<usize>, u32)> = Vec::new();
+        let mut a = from;
+        for &b in path {
+            let d = a.dist(b);
+            let n = (d / 0.5).ceil().max(1.0) as usize;
+            let step = d / n as f64;
+            for k in 0..n {
+                let q = a.lerp(b, (k as f64 + 0.5) / n as f64);
+                let cell = self.cell_at(q);
+                match runs.last_mut() {
+                    Some(r) if r.0.to_bits() == step.to_bits() && r.1 == cell => r.2 += 1,
+                    _ => runs.push((step, cell, 1)),
+                }
+            }
+            a = b;
+        }
+        runs
+    }
+
+    /// [`Self::visible_len`] from a [`Self::profile`].
+    fn visible_from(runs: &[(f64, Option<usize>, u32)], sewn: &[bool]) -> f64 {
+        let mut vis = 0.0;
+        for &(step, cell, count) in runs {
+            if !cell.is_some_and(|c| !sewn[c]) {
+                for _ in 0..count {
+                    vis += step;
+                }
+            }
+        }
+        vis
+    }
 }
+
+/// Candidate travel routes between two points with their lengths and coverage profiles.
+type RouteProfiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, Option<usize>, u32)>)>>;
+/// Route candidates already evaluated in one routing pass, keyed by the end points' bits.
+type RouteCache = std::cell::RefCell<std::collections::HashMap<[u64; 4], RouteProfiles>>;
 
 /// Travel routing inside the (local) shape.
 struct Router {
@@ -523,6 +664,53 @@ impl Router {
         }
         best
     }
+
+    /// [`Self::best`] with the candidates and their coverage profiles memoised in `cache`
+    /// (the order search evaluates the same connections under many sewn states). Same
+    /// result as `best`.
+    fn best_cached(
+        &self,
+        a: Point,
+        b: Point,
+        cov: &Coverage,
+        sewn: &[bool],
+        hidden: bool,
+        cache: &RouteCache,
+    ) -> Option<(Vec<Point>, f64, f64)> {
+        let key = [a.x.to_bits(), a.y.to_bits(), b.x.to_bits(), b.y.to_bits()];
+        let found = cache.borrow().get(&key).cloned();
+        let profiles = match found {
+            Some(p) => p,
+            None => {
+                let max_len = JUMP_COST + 3.0 * a.dist(b);
+                let list: Vec<_> = self
+                    .candidates(a, b, max_len)
+                    .into_iter()
+                    .map(|path| {
+                        let len = kasnak_geom::polyline::length(&path) + a.dist(path[0]);
+                        let runs = if hidden { Vec::new() } else { cov.profile(a, &path) };
+                        (path, len, runs)
+                    })
+                    .collect();
+                let p = std::rc::Rc::new(list);
+                cache.borrow_mut().insert(key, p.clone());
+                p
+            }
+        };
+        let mut best: Option<(usize, f64, f64)> = None;
+        for (i, (_, len, runs)) in profiles.iter().enumerate() {
+            let len = *len;
+            if best.as_ref().is_some_and(|bb| len >= bb.1) {
+                continue;
+            }
+            let vis = if hidden { 0.0 } else { Coverage::visible_from(runs, sewn) };
+            let cost = len + VISIBLE_WEIGHT * vis;
+            if best.as_ref().is_none_or(|bb| cost < bb.1) {
+                best = Some((i, cost, vis));
+            }
+        }
+        best.map(|(i, cost, vis)| (profiles[i].0.clone(), cost, vis))
+    }
 }
 
 /// A routing decision: (cost, cell, reversed rows, start at the left end, travel route).
@@ -584,15 +772,47 @@ fn travel_stitches(a: Point, path: &[Point], len: f64) -> Vec<Point> {
 /// Tatami fill of polygons. Returns an empty plan when no row survives (shape thinner
 /// than the row spacing); callers fall back to a run.
 pub(crate) fn tatami(polys: &[Polygon], spec: &FillSpec, entry: Option<Point>, exit: Option<Point>) -> Plan {
+    tatami_fx(polys, spec, entry, exit, &FillFx::NONE)
+}
+
+/// [`tatami`] with the wave-K2 effects (random row offset, rough row ends, gradient density).
+pub(crate) fn tatami_fx(
+    polys: &[Polygon],
+    spec: &FillSpec,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    fx: &FillFx,
+) -> Plan {
     let frame = Frame::new(spec.angle);
     let local = rotate_polygons(polys, -spec.angle);
-    let rows = scan_rows(&local, spec.spacing, 0.5);
-    let cells = build_cells(&rows, spec.min_segment, spec.pull_comp);
+    let rows = match &fx.profile {
+        Some(profile) => {
+            let b = kasnak_geom::polygon::bounds(&local);
+            if b.is_empty() {
+                Vec::new()
+            } else {
+                kasnak_geom::scan::scan_rows_at(
+                    &local,
+                    &profile_rows(b.min.y, b.max.y, spec.spacing, profile),
+                )
+            }
+        }
+        None => scan_rows(&local, spec.spacing, 0.5),
+    };
+    let mut cells = build_cells(&rows, spec.min_segment, spec.pull_comp);
     if cells.is_empty() {
         return Plan::new();
     }
+    if let Some(r) = &fx.rough {
+        // DE-01: shorten row ends inward (side A = left ends, B = right ends).
+        for span in cells.iter_mut().flat_map(|c| c.spans.iter_mut()) {
+            let cap = ROUGH_MAX_FRACTION * (span.x1 - span.x0);
+            span.c0 -= r.depth(0, span.k).min(cap);
+            span.c1 -= r.depth(1, span.k).min(cap);
+        }
+    }
     let variants: Vec<Variants> =
-        cells.iter().map(|c| ORIENTS.map(|(rev, left)| cell_points(c, rev, left, spec))).collect();
+        cells.iter().map(|c| ORIENTS.map(|(rev, left)| cell_points(c, rev, left, spec, fx))).collect();
     let rs = RouteSpec {
         spacing: spec.spacing,
         travel_inset: spec.travel_inset,
@@ -689,8 +909,9 @@ pub(crate) fn route_cells(
         sa.k.cmp(&sb.k).then(sa.x0.total_cmp(&sb.x0))
     });
     // Cost of reaching `en` from `from`: a travel route, or a jump (penalised).
+    let cache: RouteCache = Default::default();
     let route_cost = |from: Point, en: Point, sewn: &[bool]| -> (f64, Option<Vec<Point>>) {
-        match router.best(from, en, &cov, sewn, rs.hidden) {
+        match router.best_cached(from, en, &cov, sewn, rs.hidden, &cache) {
             Some((path, cost, vis)) if vis <= MAX_VISIBLE => (cost, Some(path)),
             _ => (JUMP_COST + 3.0 * from.dist(en), None),
         }
@@ -897,13 +1118,15 @@ pub(crate) fn generate(
     entry: Option<Point>,
     exit: Option<Point>,
     env: &Env,
+    ofx: &ObjFx,
 ) -> Result<Plan> {
     let lines = geo.as_lines();
     let polys = polygons_of(&lines)?;
-    generate_resolved(&polys, &open_lines(&lines), p, u, entry, exit, env)
+    generate_resolved(&polys, &open_lines(&lines), p, u, entry, exit, env, ofx)
 }
 
 /// [`generate`] for polygons already resolved by [`polygons_of`] (contour fallback).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn generate_resolved(
     polys: &[Polygon],
     open: &[Line],
@@ -912,17 +1135,38 @@ pub(crate) fn generate_resolved(
     entry: Option<Point>,
     exit: Option<Point>,
     env: &Env,
+    ofx: &ObjFx,
 ) -> Result<Plan> {
-    let spec = FillSpec::top(p, env);
+    let mut spec = FillSpec::top(p, env);
+    // IN-09: one angle line sets the row direction; with two or more the rows follow their
+    // blended direction field (curved rows), or the mean direction if the field folds.
+    let lines = &ofx.angle_lines;
+    let warp = if lines.len() >= 2 && !polys.is_empty() { Warp::new(polys, lines) } else { None };
+    match lines.len() {
+        0 => {}
+        1 => spec.angle = line_angle(&lines[0]),
+        _ => spec.angle = mean_line_angle(lines),
+    }
+    let fx = FillFx::of(p, ofx.seed);
     let mut plan = Plan::new();
     if !polys.is_empty() {
         let area = kasnak_geom::polygon::area(polys);
         if area / (spec.spacing * spec.length) > MAX_POINTS {
             return Err(Error::Invalid("fill would need too many stitches".into()));
         }
-        let top = tatami(polys, &spec, entry, exit);
+        let top = match &warp {
+            Some(w) => {
+                let uv = w.map_polys(polys);
+                let spec_uv = FillSpec { angle: 0.0, spacing: spec.spacing * w.row_scale, ..spec };
+                let to_uv = |q: Point| w.to_uv(q);
+                w.map_plan(tatami_fx(&uv, &spec_uv, entry.map(to_uv), exit.map(to_uv), &fx), 0.1)
+            }
+            None => tatami_fx(polys, &spec, entry, exit, &fx),
+        };
         let top = if top.is_empty() { outline_run(polys, spec.length.min(2.5), entry, exit) } else { top };
-        let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys));
+        // D-48: light fills (open rows) get at most an edge run.
+        let light = num(p.spacing, 0.1, 20.0, 0.4) >= crate::common::LIGHT_FILL_SPACING;
+        let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), light));
         let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
         if ul.is_empty() {
             plan = top;
@@ -984,9 +1228,21 @@ mod tests {
     fn grid_is_global_and_staggered() {
         let s = spec(0.0);
         let mut a = Vec::new();
-        row_points(&RowSpan { k: 1, y: 0.6, x0: 0.0, x1: 20.0, c0: 0.0, c1: 0.0 }, true, &s, &mut a);
+        row_points_fx(
+            &RowSpan { k: 1, y: 0.6, x0: 0.0, x1: 20.0, c0: 0.0, c1: 0.0 },
+            true,
+            &s,
+            &FillFx::NONE,
+            &mut a,
+        );
         let mut b = Vec::new();
-        row_points(&RowSpan { k: 1, y: 0.6, x0: 3.3, x1: 30.0, c0: 0.0, c1: 0.0 }, false, &s, &mut b);
+        row_points_fx(
+            &RowSpan { k: 1, y: 0.6, x0: 3.3, x1: 30.0, c0: 0.0, c1: 0.0 },
+            false,
+            &s,
+            &FillFx::NONE,
+            &mut b,
+        );
         // Interior points of both rows lie on the same grid (offset 3.5/4).
         let off = 3.5 / 4.0;
         for q in a[1..a.len() - 1].iter().chain(b[1..b.len() - 1].iter()) {

@@ -182,6 +182,7 @@ mod tests {
             spacing_factor: 1.0,
             pull_add: 0.0,
             strength: kasnak_core::UnderlayStrength::Standard,
+            version: 1,
         }
     }
 

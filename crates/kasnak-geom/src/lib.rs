@@ -18,6 +18,7 @@
 
 pub mod axis;
 pub mod boolean;
+pub mod fit;
 pub mod index;
 pub mod offset;
 pub mod polygon;
@@ -26,6 +27,7 @@ pub mod resample;
 pub mod scan;
 pub mod simplify;
 pub mod skeleton;
+pub mod stroke;
 
 #[cfg(test)]
 mod proptests;

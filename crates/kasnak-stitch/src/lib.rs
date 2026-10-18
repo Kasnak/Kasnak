@@ -32,13 +32,18 @@
 //! `Shape::Text` always returns `Error::Unsupported` (the engine expands text first).
 
 mod applique;
+mod area;
 mod common;
 mod contour;
+mod cross;
 mod fill;
+mod open_fill;
 mod post;
+mod rng;
 mod run;
 mod satin;
 mod shape;
+mod stipple;
 mod underlay;
 
 use common::{Env, Link, MAX_POINTS, Plan};
@@ -69,18 +74,36 @@ pub struct GenContext<'a> {
 /// Errors: `Error::Unsupported` for `Shape::Text` (expanded by the engine first);
 /// `Error::Invalid` for empty shapes, non-finite transforms, coordinates beyond 10⁶ mm,
 /// shapes larger than 10 m, or objects that would need more than 3 million stitches.
+///
+/// Uses the generation defaults of version 1 (see [`generate_with`]).
 pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
-    let env = Env::new(ctx);
+    generate_with(object, ctx, 1)
+}
+
+/// [`generate`] with the generation defaults of `defaults_version` (the design's
+/// `settings.defaults_version`, D-31 / D-48):
+/// - **1** (and 0): exactly the behaviour before D-48;
+/// - **2 and later** (D-48, defaults tuned to the professional reference): split satin in
+///   `ceil(len / split)` pieces with staggered split points, short stitches at 78 %, satin
+///   zig-zag underlay 1.25 mm per stitch inset 0.25 mm, fill underlay = edge run + rows
+///   1.5 mm / 5.5 mm, no tatami underlay under light fills, travel stitches 2.5 mm.
+pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -> Result<ObjectStitches> {
+    let env = Env::new(ctx).with_version(defaults_version);
     let geo = shape::prepare(object)?;
     let entry = object.entry.filter(|p| p.is_finite());
     let exit = object.exit.filter(|p| p.is_finite());
     let (plan, mode) = match &object.stitch {
-        StitchKind::Run(p) => (run::generate(&geo.as_lines(), p, entry, exit, &env), PostMode::Generated),
+        StitchKind::Run(p) => (
+            run::generate(&geo.as_lines(), p, entry, exit, &env, rng::seed_of(object.id)),
+            PostMode::Generated,
+        ),
         StitchKind::Satin(p) => {
-            (satin::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
+            let ofx = common::ObjFx::of(object);
+            (satin::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx)?, PostMode::Generated)
         }
         StitchKind::Fill(p) => {
-            (fill::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
+            let ofx = common::ObjFx::of(object);
+            (fill::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx)?, PostMode::Generated)
         }
         StitchKind::Contour(p) => {
             (contour::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
@@ -88,11 +111,17 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
         StitchKind::Applique(p) => {
             (applique::generate(&geo, p, &object.underlay, entry, &env)?, PostMode::Generated)
         }
-        // Wave K2 (D-45): generators are being added; until then these kinds report a clear
-        // error and the object shows as "could not be stitched".
-        StitchKind::Stipple(_) | StitchKind::Cross(_) | StitchKind::OpenFill(_) => {
-            return Err(kasnak_core::Error::NotImplemented(object.stitch.name()));
+        StitchKind::Stipple(p) => (
+            stipple::generate(&geo, p, &object.underlay, entry, exit, &env, rng::seed_of(object.id))?,
+            PostMode::Generated,
+        ),
+        StitchKind::Cross(p) => {
+            (cross::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
         }
+        StitchKind::OpenFill(p) => (
+            open_fill::generate(&geo, p, &object.underlay, entry, exit, &env, rng::seed_of(object.id))?,
+            PostMode::Generated,
+        ),
         StitchKind::Manual => (manual(&geo), PostMode::Manual),
         StitchKind::Imported => match &geo {
             Geo::Stitches(cmds) => {
@@ -105,7 +134,13 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
     if plan.point_count() as f64 > MAX_POINTS {
         return Err(Error::Invalid("object would need too many stitches".into()));
     }
-    let cmds = post::finish(plan.to_cmds(env.trim_threshold), &env, mode);
+    // EF-13: satin with `keep_long` keeps stitches above the machine maximum (the machine or
+    // the file writer splits them).
+    let post_env = match &object.stitch {
+        StitchKind::Satin(p) if p.keep_long => Env { max_stitch: f64::INFINITY, ..env },
+        _ => env,
+    };
+    let cmds = post::finish(plan.to_cmds(env.trim_threshold), &post_env, mode);
     finish(object, cmds)
 }
 
@@ -151,4 +186,8 @@ fn manual(geo: &Geo) -> Plan {
 }
 
 #[cfg(test)]
+mod preview_k2;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_k2;

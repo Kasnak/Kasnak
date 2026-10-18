@@ -357,7 +357,16 @@ pub(crate) fn generate(
         let Some(top) = contour_plan(&polys, &spec, entry, exit) else {
             let fp =
                 FillParams { spacing: p.spacing, stitch_length: p.stitch_length, ..FillParams::default() };
-            return crate::fill::generate_resolved(&polys, &open, &fp, u, entry, exit, env);
+            return crate::fill::generate_resolved(
+                &polys,
+                &open,
+                &fp,
+                u,
+                entry,
+                exit,
+                env,
+                &crate::common::ObjFx::default(),
+            );
         };
         let top = if top.is_empty() { outline_run(&polys, length, entry, exit) } else { top };
         let layers = underlay::resolve(u, || underlay::auto_contour(env.strength, &polys));

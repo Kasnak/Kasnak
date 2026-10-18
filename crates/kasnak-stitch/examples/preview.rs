@@ -10,8 +10,9 @@
 
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
 use kasnak_core::{
-    AppliqueParams, CmdKind, ContourParams, FillParams, Object, Path, PathNode, Point, Rect, RunParams,
-    SatinParams, Shape, StitchKind, SubPath, Underlay,
+    AppliqueParams, CmdKind, ContourParams, CornerStyle, DensityProfile, DensityStop, EdgeSides, FillParams,
+    Object, Path, PathNode, Point, Rect, RoughEdge, RunParams, SatinParams, Shape, StitchKind, SubPath,
+    Underlay,
 };
 use kasnak_stitch::{GenContext, generate};
 use std::fmt::Write as _;
@@ -183,6 +184,116 @@ fn kinds() -> Vec<(&'static str, StitchKind, Underlay)> {
         ("applique", StitchKind::Applique(AppliqueParams::default()), Underlay::Auto),
         ("manual", StitchKind::Manual, Underlay::Auto),
     ]
+    .into_iter()
+    .chain(k2_kinds())
+    .collect()
+}
+
+/// Wave-K2 effects (D-45). Kinds ending in `_lines` get two angle lines (IN-09).
+fn k2_kinds() -> Vec<(&'static str, StitchKind, Underlay)> {
+    let sat = |p: SatinParams| StitchKind::Satin(p);
+    let grad = Some(DensityProfile {
+        stops: vec![DensityStop { at: 0.0, factor: 1.0 }, DensityStop { at: 1.0, factor: 4.0 }],
+    });
+    let rough = Some(RoughEdge::default());
+    let legacy = SatinParams { auto_spacing: false, push_comp: Some(0.0), ..Default::default() };
+    vec![
+        ("satin_legacy", sat(legacy.clone()), Underlay::None),
+        ("satin_rough", sat(SatinParams { rough_edge: rough.clone(), ..Default::default() }), Underlay::None),
+        (
+            "satin_rough_a",
+            sat(SatinParams {
+                rough_edge: Some(RoughEdge { sides: EdgeSides::A, randomness: 0.0, ..Default::default() }),
+                ..Default::default()
+            }),
+            Underlay::None,
+        ),
+        (
+            "satin_grad",
+            sat(SatinParams { density_profile: grad.clone(), ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "satin_mitre",
+            sat(SatinParams { corner: CornerStyle::Mitre, ..Default::default() }),
+            Underlay::None,
+        ),
+        ("satin_cap", sat(SatinParams { corner: CornerStyle::Cap, ..Default::default() }), Underlay::None),
+        (
+            "satin_overlap",
+            sat(SatinParams { corner: CornerStyle::Overlap, ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "satin_mitre_loop",
+            sat(SatinParams {
+                corner: CornerStyle::Mitre,
+                centre_line: true,
+                width: 4.0,
+                ..Default::default()
+            }),
+            Underlay::None,
+        ),
+        (
+            "satin_cap_loop",
+            sat(SatinParams {
+                corner: CornerStyle::Cap,
+                centre_line: true,
+                width: 4.0,
+                ..Default::default()
+            }),
+            Underlay::None,
+        ),
+        ("satin_raised", sat(SatinParams { layers: 3, ..Default::default() }), Underlay::Auto),
+        ("satin_along", sat(SatinParams { along: true, ..Default::default() }), Underlay::None),
+        (
+            "satin_pull_sides",
+            sat(SatinParams { pull_comp_sides: Some([0.8, 0.0]), ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "satin_a30_grad",
+            sat(SatinParams { angle_deg: Some(30.0), density_profile: grad.clone(), ..Default::default() }),
+            Underlay::None,
+        ),
+        ("satin_lines", sat(SatinParams::default()), Underlay::None),
+        (
+            "fill_random",
+            StitchKind::Fill(FillParams { random_offset: 1.0, ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "fill_rough",
+            StitchKind::Fill(FillParams { rough_edge: rough, ..Default::default() }),
+            Underlay::None,
+        ),
+        (
+            "fill_grad",
+            StitchKind::Fill(FillParams { density_profile: grad, ..Default::default() }),
+            Underlay::None,
+        ),
+        ("fill_lines", StitchKind::Fill(FillParams::default()), Underlay::None),
+        ("fill_lines_ul", StitchKind::Fill(FillParams::default()), Underlay::Auto),
+    ]
+}
+
+/// Two angle lines across the shape's bounds for `*_lines*` kinds: 20° on the left, 110° on
+/// the right.
+fn angle_lines_for(kname: &str, shape: &Shape) -> Vec<[Point; 2]> {
+    if !kname.contains("_lines") {
+        return Vec::new();
+    }
+    let b = match shape {
+        Shape::Path { path } => path.bounds(),
+        _ => return Vec::new(),
+    };
+    let line = |cx: f64, cy: f64, deg: f64| {
+        let d =
+            Point::new(deg.to_radians().cos(), deg.to_radians().sin()) * (0.3 * b.height().max(b.width()));
+        [Point::new(cx, cy) - d, Point::new(cx, cy) + d]
+    };
+    let cy = b.center().y;
+    vec![line(b.min.x + 0.2 * b.width(), cy, 20.0), line(b.min.x + 0.8 * b.width(), cy, 110.0)]
 }
 
 const CELL: f64 = 50.0;
@@ -384,6 +495,7 @@ fn main() {
         let (_, shape) = shapes().into_iter().find(|s| s.0 == sname).expect("unknown shape");
         let mut obj = Object::new(shape.clone(), kind, 0);
         obj.underlay = underlay;
+        obj.angle_lines = angle_lines_for(kname, &shape);
         let s = generate(&obj, &ctx).expect("generate");
         let view = if args.len() >= 10 {
             let v: Vec<f64> = args[6..10].iter().map(|a| a.parse().unwrap_or(0.0)).collect();
@@ -426,6 +538,7 @@ fn main() {
             let oy = (i / COLS) as f64 * CELL + CELL / 2.0;
             let mut obj = Object::new(shape.clone(), kind.clone(), 0);
             obj.underlay = underlay.clone();
+            obj.angle_lines = angle_lines_for(kname, shape);
             let _ = write!(svg, "<g transform='translate({ox} {oy})'>");
             for line in outline(shape) {
                 let pts: Vec<String> = line.iter().map(|q| format!("{:.3},{:.3}", q.x, q.y)).collect();

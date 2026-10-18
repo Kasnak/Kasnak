@@ -136,6 +136,58 @@ pub fn scan_rows(polys: &[Polygon], spacing: f64, phase: f64) -> Vec<ScanRow> {
     rows
 }
 
+/// Horizontal scan rows at the given positions (sorted ascending, e.g. a gradient density).
+/// Row `i` gets `index = i`; rows without spans are left out. Invalid (non-finite) positions
+/// are skipped; more than [`MAX_ROWS`] positions give an empty result.
+pub fn scan_rows_at(polys: &[Polygon], ys: &[f64]) -> Vec<ScanRow> {
+    if ys.len() as i64 > MAX_ROWS {
+        return Vec::new();
+    }
+    let mut edges: Vec<(Point, Point)> = Vec::new();
+    for poly in polys {
+        for ring in poly.rings() {
+            let n = ring.len();
+            if n < 3 {
+                continue;
+            }
+            for i in 0..n {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                if a.is_finite() && b.is_finite() && a.y != b.y {
+                    edges.push((a, b));
+                }
+            }
+        }
+    }
+    let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); ys.len()];
+    for (a, b) in edges {
+        let (lo, hi) = if a.y < b.y { (a.y, b.y) } else { (b.y, a.y) };
+        // Half-open rule: rows with lo <= y < hi.
+        let k0 = ys.partition_point(|&y| y < lo);
+        let inv = (b.x - a.x) / (b.y - a.y);
+        for (k, &y) in ys.iter().enumerate().skip(k0) {
+            if y.is_nan() || y >= hi {
+                break;
+            }
+            if y.is_finite() {
+                crossings[k].push(a.x + (y - a.y) * inv);
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    for (i, mut xs) in crossings.into_iter().enumerate() {
+        if xs.len() < 2 {
+            continue;
+        }
+        xs.sort_by(f64::total_cmp);
+        let spans: Vec<(f64, f64)> =
+            xs.as_chunks::<2>().0.iter().filter(|p| p[1] - p[0] > 1e-12).map(|p| (p[0], p[1])).collect();
+        if !spans.is_empty() {
+            rows.push(ScanRow { index: i as i64, y: ys[i], spans });
+        }
+    }
+    rows
+}
+
 /// Scan rows in the frame rotated by `angle` (rows run along direction `angle`).
 /// Row coordinates are local to [`Frame::new(angle)`]; map points back with
 /// [`Frame::to_world`].

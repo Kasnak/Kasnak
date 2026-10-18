@@ -19,9 +19,10 @@
 //! two tatami layers crossed at 90°.
 
 use crate::common::{Env, Plan, num};
+use crate::common::{FILL_EDGE_V2, FILL_ROW_LENGTH_V2, FILL_ROWS_V2, ZIGZAG_INSET_V2, ZIGZAG_SPACING_V2};
 use crate::fill::{FillSpec, outline_run, tatami};
 use crate::run::run_points;
-use crate::satin::{Column, SatinOpts, satin_stitches};
+use crate::satin::{Column, SatinFx, SatinOpts, satin_stitches_fx};
 use kasnak_core::{Point, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength};
 use kasnak_geom::{JoinStyle, Polygon, offset_valid};
 
@@ -46,14 +47,17 @@ fn layer(kind: UnderlayKind, spacing: f64, stitch_length: f64, inset: f64) -> Un
     UnderlayLayer { kind, spacing, stitch_length, inset, angle_offset_deg: 90.0 }
 }
 
-/// Automatic layers for a satin column of the given (median) width.
-pub(crate) fn auto_column(width: f64, strength: UnderlayStrength) -> Vec<UnderlayLayer> {
+/// Automatic layers for a satin column of the given (median) width. Defaults v2 (D-48):
+/// zig-zags at 1.25 mm per stitch, inset 0.25 mm (reference: 1.21–1.24 mm, 0.45 mm from the
+/// needle points).
+pub(crate) fn auto_column(width: f64, strength: UnderlayStrength, v2: bool) -> Vec<UnderlayLayer> {
     use UnderlayKind::*;
     let center = layer(CenterRun, 2.0, 2.0, 0.0);
     let edge = layer(EdgeRun, 2.0, 2.0, 0.35);
     let edge4 = layer(EdgeRun, 2.0, 2.0, 0.4);
-    let zig = layer(ZigZag, 2.0, 2.0, 0.4);
-    let dzig = layer(DoubleZigZag, 2.0, 2.0, 0.4);
+    let (zs, zi) = if v2 { (ZIGZAG_SPACING_V2, ZIGZAG_INSET_V2) } else { (2.0, 0.4) };
+    let zig = layer(ZigZag, zs, 2.0, zi);
+    let dzig = layer(DoubleZigZag, zs, 2.0, zi);
     match strength {
         UnderlayStrength::Light => {
             if width < 1.5 {
@@ -99,10 +103,37 @@ fn too_small(polys: &[Polygon]) -> bool {
     kasnak_geom::polygon::area(polys) < 4.0 || kasnak_geom::width_estimate(polys) < 1.5
 }
 
-/// Automatic layers for a tatami fill.
-pub(crate) fn auto_fill(strength: UnderlayStrength, polys: &[Polygon]) -> Vec<UnderlayLayer> {
+/// Automatic layers for a tatami fill. Defaults v2 (D-48): an edge run (2.0 mm, 0.5 mm in)
+/// then rows of 5.5 mm stitches, 1.5 mm apart (light fabric 2.5, strong 1.2); light fills
+/// (`light`) get the edge run only (none on light fabric).
+pub(crate) fn auto_fill(
+    strength: UnderlayStrength,
+    polys: &[Polygon],
+    v2: bool,
+    light: bool,
+) -> Vec<UnderlayLayer> {
     if too_small(polys) {
         return Vec::new();
+    }
+    if v2 {
+        let (len, inset) = FILL_EDGE_V2;
+        let edge = layer(UnderlayKind::EdgeRun, 2.0, len, inset);
+        let i = match strength {
+            UnderlayStrength::Light => 0,
+            UnderlayStrength::Standard => 1,
+            UnderlayStrength::Strong => 2,
+        };
+        if light {
+            return if i == 0 { Vec::new() } else { vec![edge] };
+        }
+        let rows = UnderlayLayer {
+            kind: UnderlayKind::Tatami,
+            spacing: FILL_ROWS_V2[i],
+            stitch_length: FILL_ROW_LENGTH_V2,
+            inset,
+            angle_offset_deg: 90.0,
+        };
+        return vec![edge, rows];
     }
     match strength {
         UnderlayStrength::Light => vec![tatami_layer(3.5)],
@@ -166,13 +197,17 @@ pub(crate) fn column_layer(
         }
         UnderlayKind::ZigZag | UnderlayKind::Tatami => {
             let c = col.inset(l.inset);
-            (satin_stitches(&c, &zig(l.spacing)), far)
+            (satin_stitches_fx(&c, &zig(l.spacing), &SatinFx::plain(env)), far)
         }
         UnderlayKind::DoubleZigZag => {
             let c = col.inset(l.inset);
-            let mut pts = satin_stitches(&c, &zig(l.spacing));
+            let mut pts = satin_stitches_fx(&c, &zig(l.spacing), &SatinFx::plain(env));
             let back = if col.closed { c.clone() } else { c.reversed() };
-            pts.extend(satin_stitches(&back, &SatinOpts { phase: 0.5, ..zig(l.spacing) }));
+            pts.extend(satin_stitches_fx(
+                &back,
+                &SatinOpts { phase: 0.5, ..zig(l.spacing) },
+                &SatinFx::plain(env),
+            ));
             (pts, false)
         }
     }
@@ -257,11 +292,15 @@ mod tests {
     fn auto_rules() {
         use UnderlayKind::*;
         let kinds = |v: Vec<UnderlayLayer>| v.into_iter().map(|l| l.kind).collect::<Vec<_>>();
-        assert_eq!(kinds(auto_column(1.0, UnderlayStrength::Standard)), vec![CenterRun]);
-        assert_eq!(kinds(auto_column(3.0, UnderlayStrength::Standard)), vec![EdgeRun]);
-        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Standard)), vec![EdgeRun, ZigZag]);
-        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Strong)), vec![EdgeRun, DoubleZigZag]);
-        assert!(auto_column(1.0, UnderlayStrength::Light).is_empty());
+        assert_eq!(kinds(auto_column(1.0, UnderlayStrength::Standard, false)), vec![CenterRun]);
+        assert_eq!(kinds(auto_column(3.0, UnderlayStrength::Standard, false)), vec![EdgeRun]);
+        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Standard, false)), vec![EdgeRun, ZigZag]);
+        assert_eq!(kinds(auto_column(5.0, UnderlayStrength::Strong, false)), vec![EdgeRun, DoubleZigZag]);
+        assert!(auto_column(1.0, UnderlayStrength::Light, false).is_empty());
+        // Defaults v2 (D-48): same layers, denser zig-zag closer to the rails.
+        let v2 = auto_column(5.0, UnderlayStrength::Standard, true);
+        assert_eq!(kinds(v2.clone()), vec![EdgeRun, ZigZag]);
+        assert!((v2[1].spacing - 1.25).abs() < 1e-12 && (v2[1].inset - 0.25).abs() < 1e-12);
         assert!(is_pass(CenterRun) && !is_pass(EdgeRun) && !is_pass(DoubleZigZag));
     }
 }
