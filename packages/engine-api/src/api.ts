@@ -8,10 +8,13 @@ import type {
   BoolOp,
   ColorPreview,
   Command,
+  ConversionRow,
   DensityGrid,
   Design,
   DesignStats,
   ExportOptions,
+  ImportReport,
+  ImportedChart,
   FabricProfile,
   FontList,
   ImageInfo,
@@ -371,6 +374,12 @@ export interface EngineApi {
    * take a chart id (auto-digitize, import options, reports) also find them. Replaces the list.
    */
   setUserCharts?(charts: ThreadChart[]): Promise<void>;
+  /** Optional: what the import options changed when the last machine file was opened (IO-07); null otherwise. */
+  lastImportReport?(): Promise<ImportReport | null>;
+  /** Optional: read a user thread chart from CSV or .kasthreads (CO-05). Pure. */
+  parseThreadChart?(fileName: string, bytes: Uint8Array): Promise<ImportedChart>;
+  /** Optional: nearest thread of chart `toId` for every thread of chart `fromId` (CO-06; user charts included). */
+  conversionTable?(fromId: string, toId: string): Promise<ConversionRow[]>;
 }
 
 // ----- design library (desktop host, LB-01…LB-11, D-52) -------------------------------------

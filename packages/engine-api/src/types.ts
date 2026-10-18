@@ -666,6 +666,35 @@ export interface ExportOptions {
 }
 
 /** Options for opening machine files (IO-07). All optional; missing = keep the file as it is. */
+/** What machine-file import options changed (kasnak_formats::ImportReport). */
+export interface ImportReport {
+  removed_stitches: number;
+  merged_blocks: number;
+  mapped_threads: number;
+  /** Largest CIEDE2000 difference of the chart replacements; 0 when none. */
+  max_delta_e: number;
+  /** Damage skipped by lenient reading and other notes; empty for a clean file. */
+  warnings: string[];
+}
+
+/** A user thread chart read from CSV or .kasthreads (CO-05, D-51). */
+export interface ImportedChart {
+  chart: ThreadChart;
+  brand: string | null;
+  /** Rows that could not be read ("line N: …"). */
+  skipped: string[];
+}
+
+/** One row of a chart-to-chart conversion table (CO-06). */
+export interface ConversionRow {
+  from_index: number;
+  from: Thread;
+  /** null when the target chart is empty. */
+  to_index: number | null;
+  to: Thread | null;
+  delta_e: number | null;
+}
+
 export interface MachineImportOptions {
   /** Drop stitches shorter than this (mm); 0 = keep all. */
   min_stitch?: number;
