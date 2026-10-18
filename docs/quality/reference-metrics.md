@@ -459,3 +459,113 @@ Satin same-rail spacing (mm), median, near-straight parts, n in brackets:
 Confidence: production numbers H; satin 1–8 mm H; wide-satin finding M (23 straight samples;
 the cause is confirmed by splitting the samples by curvature); underlay parameters M;
 overlap M.
+
+## 12. Re-benchmark after the fixes (2026-10-19)
+
+The fixes from §11.4 were measured again with the same method: wide tight satin handling in
+the stitch generator (thinning of crowded inner points, outer rail up to 1.25 × the centre,
+fill edge-run underlay 0.1 mm from the outline), wide satin columns in tight turns replaced by
+fill in auto-digitize (fill reach under borders 0.55 mm), and the full "Update to current
+defaults" (D-53). CLI: release build of the current tree (2026-10-19 02:48). Its v1 output of
+the K-now design is still byte-identical to K-now.
+
+| Label | What was stitched |
+|---|---|
+| **K-dig** | the goat artwork auto-digitized at 92.5 mm (as in §11) |
+| **K-v2u** | the K-now goat design upgraded by the D-53 rules: 19 satins at fixed 0.4 spacing → `auto_spacing`, push compensation 0 → automatic; 30 objects with the old 0.7 mm × 3 locks → run-back 1.0 mm × 2 + tie-off 0.5 mm × 2; `defaults_version` 2. The shapes are the old ones (1.5 mm overlap, wide satin in tight turns). |
+| K-dig80 | auto-digitized with all default options (80 mm) |
+
+### 12.1 Production efficiency (time model of §1)
+
+| | A | K-dig §11 | **K-dig now** | **K-v2u now** | K-dig80 now |
+|---|---|---|---|---|---|
+| Needle drops | 15 603 | 15 525 | **14 951** | 16 435 | 12 166 |
+| Needle drops / cm² covered | 220 | 218 | 210 | 230 | 227 |
+| Colour changes | 2 | 2 | 2 | 2 | 2 |
+| Connectors inside blocks (all locked) | 18 | 17 | **33** | 20 | 24 |
+| Cut codes in total | 8 (+ 9 locked long moves, 1 plain) | 20 | 36 | 22 | 27 |
+| Sewing time (min) | 26.4 / 27.3 | 27.3 | **28.2** | 28.9 | 22.9 |
+| Satin share of needle drops | 28 % | 34 % | 26 % | 31 % | – |
+| Underlay + travel share | 19 % | 16.7 % | 16.9 % | 16.4 % | – |
+
+K-dig lost 4 % of its stitches, but its connectors almost doubled. Nearly all of the increase
+is in the colour block of the outline satins: 15 → 27 connectors (median connector ≈ 30 mm, longest
+109 mm). The cuts at the wide turns split those columns into more pieces and the covering fills
+are separate objects; the longest hidden travel fell from 46 to 21 mm. K-v2u keeps the old shapes,
+so it stays 5 % heavier than the reference.
+
+### 12.2 Wide satin in tight turns: definition and result
+
+**Definition (measured on the stitches, not on shapes):** every top satin stitch is one sample,
+with a window of ±4 stitches on each rail (4 same-rail steps). *Width* = that stitch's
+needle-to-needle length. *Curvature* = the window's inner / outer same-rail spacing ratio:
+< 0.8 is "curved", < 0.6 is "tight". Shares count stitch windows, so long, densely stitched wide
+parts weigh in proportion to their stitches. Measures per column, per outline length or per
+area weight them differently and give different percentages. The "82 %" in §11.2 is the share
+with ratio < 0.8 among windows ≥ 6 mm wide; the share below 0.6 was 52 %.
+
+| | Share of satin windows ≥ 6 mm wide | of those: ratio < 0.8 / < 0.6 (median) | Spacing on curved wide parts: centre / outer / inner (p10 inner), mm |
+|---|---|---|---|
+| A | 11.5 % | 55 % / 7 % (0.79) | 0.30 / 0.36 / 0.25 (0.22) |
+| K-dig §11 | 14.7 % | 82 % / 52 % (0.58) | 0.26 / 0.36 / 0.19 (0.08) |
+| **K-dig now** | **1.9 %** | 48 % / 2 % (0.81) | **0.32 / 0.37 / 0.27 (0.25)** |
+| K-v2 §11 (old shapes) | 14.6 % | 83 % / 52 % (0.60) | 0.27 / 0.37 / 0.20 (0.08) |
+| **K-v2u now** (old shapes) | 13.7 % | 83 % / 47 % (0.63) | 0.30 / 0.40 / 0.23 (0.08) |
+
+- **K-dig**: wide satin in tight turns is gone (2 % of the wide windows), and what remains sews
+  like the reference (within 0.02 mm). ✓
+- **K-v2u** (old shapes): the stitch fix brings the centre to the reference (0.30) and opens the
+  inner rail (0.20 → 0.23). The outer rail now reaches 0.40 mm (1.25 × cap; reference 0.36).
+  The tightest tenth of the windows still put inner holes 0.08 mm apart: these are fan cores at
+  sharp turns, which the thinning does not reach. Minor, and only in designs digitized before
+  the image fix.
+
+### 12.3 Sew-out quality (K-dig now / K-v2u now vs A)
+
+| Measure | A | K-dig now | K-v2u now | Verdict |
+|---|---|---|---|---|
+| Satin spacing 1–2 / 2–3 / 3–4 / 4–5 / 5–6 / 6–8 / 8–10 mm | 0.44 / 0.40 / 0.37 / 0.36 / 0.33 / 0.32 / 0.31 | 0.43 / 0.39 / 0.37 / 0.36 / 0.33 / 0.32 / – | 0.43 / 0.39 / 0.37 / 0.36 / 0.34 / 0.32 / 0.31 | ✓ both |
+| Split satin | 2 pieces, 37 / 43 / 48 % | 2 pieces, 37 / 43 / 49 % (only 21 split stitches) | 2 pieces (462 of 464), 37 / 43 / 48 % | ✓ |
+| Short stitches: depth; share by ratio < 0.5 / 0.5–0.7 / 0.7–0.85 / straight | 79 %; 16 / 8 / 0 / 0 % (B 35 / 9 / 0 / 2) | 76 %; 20 / 9 / 2 / 0 % | 77 %; 27 / 8 / 2 / 0 % | ✓ |
+| Satin edge-run underlay | 2.15 mm, 0.50 mm in | 1.96 mm, 0.58 | 1.98 mm, 0.58 | ✓ |
+| Satin zig-zag underlay | 1.21–1.24 mm per stitch, 0.41–0.47 in | 1.09–1.23, 0.48–0.50 | 1.00–1.14, 0.47–0.84 | ✓ |
+| Fill underlay edge run: distance inside the row ends | 0.50 mm | 0.61 (K-dig80 0.60) | 0.71 | ✓ (was 0.9–1.0) |
+| Fill underlay rows | 1.45 mm, 5.0–5.6 mm, 0° | 1.48–1.51, 5.5, +90° | 1.48–1.52, 5.4–5.5, +90° | ✓ spacing and length; angle kept by D-48 |
+| Locks (tie-in extent / step; tie-off) | 1.5–1.9 mm / 0.82–0.94; 2 × 0.5 mm | 1.97 / 0.95; 2 × 0.50 | 1.90 / 0.94; 2 × 0.50 | ✓ both (K-v2u fixed by D-53) |
+| Fill density / length / offset | 0.205 / 0.39, 4.0, ¼ | 0.200 / 0.40, 4.0, ¼ | 0.200 / 0.40, 4.0, ¼ | ✓ |
+| Fill rows under a later satin border | 0.92 [0.79–1.11] mm | **0.91 [0.85–0.97]** (K-dig80 0.90) | 1.51 (old shapes) | ✓ K-dig on target; K-v2u keeps its shapes |
+| Travel | none on bare fabric, 2.2 mm | none on bare fabric (one route half on own-colour fill), 2.0 mm | the same | ✓ |
+
+### 12.4 Verdict per D-47 axis
+
+| Axis | Item | K-dig (new designs) | K-v2u (upgraded old designs) |
+|---|---|---|---|
+| Production | needle drops | ✓ −4.2 % | ✗ +5.3 % (old 1.5 mm overlap shapes) |
+| Production | connectors / cuts | **✗ 33 vs 18 (+15; was 17 in §11)** | ✗ 20 vs 18 (+2) |
+| Production | colour changes | ✓ | ✓ |
+| Production | sewing time | **✗ 28.2 vs 26.4–27.3 min (+3–7 %)** | ✗ 28.9 min (+6–10 %) |
+| Quality | satin spacing incl. wide satin | ✓ | ✓ (outer rail of wide turns 0.40 vs 0.36; fan cores 0.08 mm) |
+| Quality | split satin, short stitches | ✓ | ✓ |
+| Quality | satin and fill underlay | ✓ (fill angle +90° kept by D-48) | ✓ (same) |
+| Quality | locks | ✓ | ✓ (D-53) |
+| Quality | fill density, travel | ✓ | ✓ |
+| Quality | fill-to-border overlap | ✓ 0.91 mm | ✗ 1.51 mm (old shapes) |
+
+### 12.5 Remaining gaps and suggested fixes
+
+1. **Connectors after the wide-turn cut (image + planning)**: the cut pieces of an outline column
+   and the fill patch covering the turn should be sewn consecutively, end to start (piece →
+   patch → piece), so they join with a direct or hidden stitch instead of a cut. Ways to get
+   there: one chain in the digitizer's sewing order, or a planner rule that keeps same-colour
+   pieces sharing an endpoint adjacent and routes through the patch. Target: ≤ 18 connectors and
+   ≤ 27.3 min on the goat, as in §11.
+2. **Upgraded old designs** keep their old shapes (1.5 mm overlap, wide satin in tight turns):
+   +5 % stitches and +6–10 % time against the reference. Suggest that the upgrade notice offer
+   re-digitizing when the design came from auto-digitize; D-53 cannot change shapes.
+3. **Fan cores on sharp turns of wide satin** (old shapes only): inner holes 0.08 mm apart in the
+   tightest tenth of wide windows. Optional: extend the inner-point thinning to fans.
+4. **Fill underlay angle** (+90° vs 0°) and the **cut before a colour change**: unchanged by D-48,
+   still waiting for the §13.3 sew-out.
+
+Confidence: production numbers H; wide-satin shares M (the stitch-window definition above);
+other quality numbers as in §11.
