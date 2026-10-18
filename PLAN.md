@@ -105,6 +105,7 @@ A free embroidery design tool that is:
 | D-44 | User hoops and fabrics | User-defined hoops and fabric profiles are kept by the app (outside designs). When one is chosen, a **copy** is stored in the design (`settings.custom_hoop` / `custom_fabric`) and referenced by id, so a design opens with the same hoop and fabric on any computer. Hoops gain a shape (rectangle or oval). | 2026-10-18, waves K1/K2 (HO-03, EF-18). |
 | D-45 | New stitch parameters keep old designs stable | Wave K2 adds run styles (back, stem, blanket, alternating, hand-made) and passes, satin auto-spacing / per-side pull / push compensation / corner styles / layers / along / keep-long, fill random offset, rough edges and gradient density, appliqué cover choice and cut line, three new area stitch kinds (stipple, cross, open fill incl. knockdown), angle lines, overlap removal and a connector override per object, and design start/end points and travel length. Rule: a field missing in an older file loads with the **old** behaviour; `Default` gives the recommended value for new objects (new satins: automatic spacing and push compensation). `DEFAULTS_VERSION` becomes 2. Random effects are seeded from the object id so output is reproducible. | 2026-10-18, extends D-31. |
 | D-46 | Geometry and image calls on EngineApi | Shaping commands (weld, subtract, intersect, divide, knife, offset, simplify, break apart) use pure `EngineApi.geometry` calls and apply results as ordinary commands (one undo step). The image dialog gets crop, brightness/contrast/sharpen, thread-chart matching and a live colour-reduction preview (`previewColors`); click-to-digitize gets a mode (fill, satin, centre-line run, outline run). The density map uses `densityGrid`. All optional methods, desktop and web. | 2026-10-18, waves K1/K2. |
+| D-47 | Quality bar: equal or better than the reference suite | No tool ships unless it is at least as good as the owner's professional digitizing suite on sew-out quality, production efficiency (trims, jumps, stitches, time), responsiveness and workflow — measured as in §13.2b against stitch metrics of reference designs the owner made with that suite (files stay private; only derived numbers are recorded). | 2026-10-18, owner request "make sure all of them are working equal or better than Embroidery Studio's performance". |
 
 ---
 
@@ -743,6 +744,18 @@ Each profile modifies defaults:
 | Open `.kas` (typical) | < 300 ms |
 | App cold start | < 2 s |
 | Web lite first load | < 3 MB WASM (gzipped) |
+
+### 13.2b Quality bar: equal to or better than the reference suite (D-47)
+Every tool in `docs/tools-catalogue.md` ships only when it is **at least as good as the professional
+reference suite** (the owner's daily tool) on four axes, checked by the PM before commit and by a
+benchmark pass before each release:
+
+| Axis | How it is measured | Pass |
+|---|---|---|
+| Sew-out quality | Stitch metrics of reference designs the owner made with the suite (private files, never committed; only derived numbers go to `docs/quality/reference-metrics.md`): density per D-33, stitch lengths, satin spacing vs column width, underlay, lock stitches, short stitches, corners, travel runs | Kasnak's defaults within the reference range, or a documented reason why ours is better |
+| Production efficiency | Trims, jumps, colour changes, total stitches and estimated sewing time for the same artwork | ≤ the reference (fewer trims and stitches for equal coverage) |
+| Responsiveness | Budgets of §13.2 plus: live preview of an edited object < 100 ms; tool drags at 60 fps with no main-thread task > 50 ms on a 50k-stitch design; image dialog colour preview < 150 ms | Measured in release builds (desktop) and the web build |
+| Workflow | Steps for the task, live preview instead of dialogs, one undo step, palette + shortcut + MCP tool, EN/TR | Fewer or equal steps than the reference for the same result; every documented option of the reference has an equivalent |
 
 ### 13.3 Sew-out tuning (Phase 9, at the end)
 - Build a **test-swatch design** (`tests/sewout/swatches.kas`): matrices of density × pull compensation × underlay for satin and fill, plus lettering at 5, 8 and 12 mm.
