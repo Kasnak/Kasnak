@@ -33,6 +33,7 @@ import {
 import type { Backdrop, EmbInfo, Point } from '@kasnak/engine-api';
 import { fitBackdrop, sameBackdrop } from '../lib/backdrop';
 import { NEW_FILL_KINDS, NEW_LINE_KINDS, stitchForNew, type NewFillKind, type NewLineKind } from '../lib/newStitch';
+import { outlineOptions, sanitizeDigitizePrefs, type DigitizePrefs } from '../lib/digitizePrefs';
 import { imageMime, imageSize } from '../lib/image';
 import { centringDelta, makeClipboard, parseClipboard, pasteCommands, serializeClipboard } from '../lib/clipboard';
 import type { Tool } from '../tools/types';
@@ -83,6 +84,7 @@ export const SETTINGS = {
   newFill: 'ui.newFill',
   newLine: 'ui.newLine',
   newLineWidth: 'ui.newLineWidth',
+  digitize: 'ui.digitize',
 } as const;
 
 /** English names of the engine's default palette (kasnak-core defaults), localised for new documents. */
@@ -228,10 +230,11 @@ export class Controller {
         return null;
       }
     };
-    const [newFill, newLine, newLineWidth] = await Promise.all([
+    const [newFill, newLine, newLineWidth, digitizePrefs] = await Promise.all([
       load<NewFillKind>(SETTINGS.newFill),
       load<NewLineKind>(SETTINGS.newLine),
       load<number>(SETTINGS.newLineWidth),
+      load<unknown>(SETTINGS.digitize),
     ]);
     const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen, defaultMachine, fabricColor] = await Promise.all([
       load<Language>(SETTINGS.language),
@@ -265,6 +268,7 @@ export class Controller {
       newFill: newFill && NEW_FILL_KINDS.includes(newFill) ? newFill : 'fill',
       newLine: newLine && NEW_LINE_KINDS.includes(newLine) ? newLine : 'run',
       newLineWidth: typeof newLineWidth === 'number' && newLineWidth > 0 ? newLineWidth : 3,
+      digitizePrefs: sanitizeDigitizePrefs(digitizePrefs),
     });
 
     try {
@@ -1182,6 +1186,13 @@ export class Controller {
     if (patch.newLineWidth !== undefined) void this.root.host.saveSetting(SETTINGS.newLineWidth, patch.newLineWidth).catch(() => undefined);
   }
 
+  /** Image → embroidery choices: remembered for the next time (and the region tool's contour). */
+  setDigitizePrefs(patch: Partial<DigitizePrefs>): void {
+    const next = sanitizeDigitizePrefs({ ...this.s.digitizePrefs, ...patch });
+    this.set({ digitizePrefs: next });
+    void this.root.host.saveSetting(SETTINGS.digitize, next).catch(() => undefined);
+  }
+
   /** The stitch a new closed or open path gets (from the pickers). */
   newStitch(closed: boolean): StitchKind {
     return stitchForNew(closed, this.s, this.engine.features.advancedStitches);
@@ -1349,7 +1360,8 @@ export class Controller {
     await this.withBusy(this.t('busy.digitizing'), () =>
       this.run(async () => {
         try {
-          const ids = await engine.digitizeBackdropRegion!(point, { tolerance: this.s.regionTolerance });
+          // The region gets the same contour choices as image → embroidery.
+          const ids = await engine.digitizeBackdropRegion!(point, { tolerance: this.s.regionTolerance, ...outlineOptions(this.s.digitizePrefs) });
           await this.syncDocument(null, ids);
           ok = ids.length > 0;
           if (!ok) this.toast('info', this.t('backdrop.regionEmpty'));

@@ -4024,3 +4024,38 @@ p.k-field-hint {
   min-width: 0;
   max-width: 150px;
 }
+
+/* image → embroidery: contour colour picker */
+.k-outline-color {
+  gap: 6px;
+}
+.k-outline-popover {
+  display: grid;
+  gap: 8px;
+  width: 260px;
+  padding: 12px;
+}
+.k-outline-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.k-outline-swatches.chart {
+  max-height: 120px;
+  overflow-y: auto;
+}
+.k-outline-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+.k-outline-swatch[aria-selected='true'] {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+}
+.k-outline-controls {
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}

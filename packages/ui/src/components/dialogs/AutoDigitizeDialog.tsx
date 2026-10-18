@@ -9,7 +9,9 @@ import { useApp, useController } from '../../app/context';
 import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
 import { Modal } from '../common/Modal';
 import { useObjectUrl } from '../common/useObjectUrl';
-import { Disclosure, FieldRow, NumberField, Select, SwitchRow } from '../common/controls';
+import { Disclosure, FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
+import { OutlineControls } from './OutlineControls';
+import type { DigitizePrefs } from '../../lib/digitizePrefs';
 import { currentHoop } from '../../store/store';
 import { errorMessage } from '../../lib/format';
 
@@ -32,7 +34,8 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const [colors, setColors] = useState(0);
   const [detail, setDetail] = useState(0.5);
   const [removeBg, setRemoveBg] = useState(true);
-  const [outlines, setOutlines] = useState(false);
+  // Style, line art and contour: the user's last choices (saved in the host settings).
+  const prefs = useApp((s) => s.digitizePrefs);
   const [minRegion, setMinRegion] = useState(2);
   const [info, setInfo] = useState<ImageInfo | null>(null);
 
@@ -89,7 +92,19 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
     if (fabricChoice && settings && fabricChoice !== settings.fabric) await c.setSettings({ fabric: fabricChoice }, cmdLabel('cmd.fabric'));
     const ok = await c.autoDigitize(
       image.bytes,
-      { width_mm: width, max_colors: autoColors ? 0 : Math.max(1, colors), detail, remove_background: removeBg, outlines, min_region_mm2: minRegion },
+      {
+        width_mm: width,
+        max_colors: autoColors ? 0 : Math.max(1, colors),
+        detail,
+        remove_background: removeBg,
+        min_region_mm2: minRegion,
+        style: prefs.style,
+        line_art: prefs.line_art,
+        outlines: prefs.outlines,
+        outline_color: prefs.outline_color,
+        outline_style: prefs.outline_style,
+        outline_width_mm: prefs.outline_width_mm,
+      },
       image.name,
     );
     if (ok) onClose();
@@ -151,6 +166,16 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
           {error && <p className="k-banner error">{error}</p>}
         </div>
         <div className="k-digitize-options">
+          <div className="k-field">
+            <span className="k-field-label">{t('digitize.style')}</span>
+            <Segmented<DigitizePrefs['style']>
+              ariaLabel={t('digitize.style')}
+              value={prefs.style}
+              options={(['auto', 'logo', 'illustration', 'photo'] as const).map((v) => ({ value: v, label: t(`digitize.styles.${v}`) }))}
+              onChange={(v) => c.setDigitizePrefs({ style: v })}
+            />
+            <div className="k-field-hint">{t(`digitize.styleHints.${prefs.style}`)}</div>
+          </div>
           <NumberField
             label={t('digitize.width')}
             hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
@@ -196,7 +221,18 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
               <span>{removeBg ? t('digitize.bgRemoved', { color: info.background.toUpperCase() }) : t('digitize.bgKept', { color: info.background.toUpperCase() })}</span>
             </div>
           )}
-          <SwitchRow label={t('digitize.outlines')} hint={t('digitize.outlinesHint')} checked={outlines} onChange={setOutlines} />
+          <FieldRow label={t('digitize.lineArt')} htmlFor="k-line-art">
+            <Select<DigitizePrefs['line_art']>
+              id="k-line-art"
+              ariaLabel={t('digitize.lineArt')}
+              value={prefs.line_art}
+              options={(['auto', 'on', 'off'] as const).map((v) => ({ value: v, label: t(`digitize.lineArtOptions.${v}`) }))}
+              onChange={(v) => c.setDigitizePrefs({ line_art: v })}
+            />
+          </FieldRow>
+          <p className="k-field-hint">{t('digitize.lineArtHint')}</p>
+          <SwitchRow label={t('digitize.outlines')} hint={t('digitize.outlinesHint')} checked={prefs.outlines} onChange={(v) => c.setDigitizePrefs({ outlines: v })} />
+          {prefs.outlines && <OutlineControls />}
           {settings && (
             <>
               <FieldRow label={t('machine.machine')}>

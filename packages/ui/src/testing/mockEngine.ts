@@ -1084,7 +1084,13 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
               // ΔE tolerance like the engine (default 12): a wider tolerance grabs a bigger region.
             const r = 4 + (o.tolerance ?? 12) / 2;
               const path = ellipsePath({ x: point.x - r, y: point.y - r }, { x: point.x + r, y: point.y + r });
-              return addImported([newObject({ type: 'path', path }, { type: 'fill', ...defaultFill() }, 0, 'Region')], [{ color: '#2a9d8f', name: 'Teal' }], 'Digitize region');
+              const objs = [newObject({ type: 'path', path }, { type: 'fill', ...defaultFill() }, 0, 'Region')];
+              const threads = [{ color: '#2a9d8f', name: 'Teal' }];
+              if (o.outlines) {
+                threads.push({ color: o.outline_color ?? '#1b1b1b', name: 'Contour' });
+                objs.push(newObject({ type: 'path', path }, mockOutlineStitch(o), 1, 'Contour'));
+              }
+              return addImported(objs, threads, 'Digitize region');
             })
         : undefined,
       exportMachine: (format: Format) =>
@@ -1139,8 +1145,15 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
             newObject({ type: 'path', path: outer }, { type: 'fill', ...defaultFill(), angle_deg: 30 }, 0, 'Region 1'),
             newObject({ type: 'path', path: inner }, { type: 'fill', ...defaultFill(), angle_deg: 120 }, 1, 'Region 2'),
           ];
-          if (o.outlines) objs.push(newObject({ type: 'path', path: outer }, { type: 'run', length: 2, repeats: 3 }, 2, 'Outline'));
-          return addImported(objs, [{ color: '#2a9d8f', name: 'Teal' }, { color: '#e9c46a', name: 'Sand' }, { color: '#264653', name: 'Ink' }], 'Auto-digitize');
+          const threads = [{ color: '#2a9d8f', name: 'Teal' }, { color: '#e9c46a', name: 'Sand' }, { color: '#264653', name: 'Ink' }];
+          // One contrasting contour (colour / stitch like the engine's options), sewn last.
+          if (o.outlines) {
+            threads.push({ color: o.outline_color ?? '#1b1b1b', name: 'Contour' });
+            objs.push(newObject({ type: 'path', path: outer }, mockOutlineStitch(o), threads.length - 1, 'Contour'));
+          }
+          void o.style;
+          void o.line_art;
+          return addImported(objs, threads, 'Auto-digitize');
         }),
       mock: {
         get nextOpenFile() {
@@ -1287,4 +1300,10 @@ function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+/** The contour stitch an auto-digitize option set asks for (run / triple / satin line). */
+function mockOutlineStitch(o: Partial<AutoDigitizeOptions>): KObject['stitch'] {
+  if (o.outline_style === 'satin') return { type: 'satin', ...defaultSatin(), width: o.outline_width_mm ?? 0.9, centre_line: true };
+  return { type: 'run', length: 2, repeats: o.outline_style === 'run' ? 1 : 3 };
 }

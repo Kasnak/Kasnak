@@ -12,6 +12,8 @@ import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
+import { OutlineControls } from '../components/dialogs/OutlineControls';
+import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
 
@@ -24,6 +26,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const points = useApp((s) => s.starPoints);
   const tolerance = useApp((s) => s.regionTolerance);
   const nextPointKind = useApp((s) => s.nextPointKind);
+  const regionOutlines = useApp((s) => s.digitizePrefs.outlines);
   const simulator = useApp((s) => s.simulator.open);
   const empty = useApp((s) => (s.design?.objects.length ?? 0) === 0);
   const hasSelection = useApp((s) => s.selection.length > 0);
@@ -125,6 +128,13 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
             onChange={(e) => store.setState({ regionTolerance: Number(e.target.value) })}
           />
         </label>
+      )}
+      {tool === 'region' && (
+        <span className="k-inline-field">
+          {t('digitize.outlines')}
+          <Switch checked={regionOutlines} label={t('digitize.outlines')} onChange={(v) => c.setDigitizePrefs({ outlines: v })} />
+          {regionOutlines && <OutlineControls inline />}
+        </span>
       )}
       {pointTool && (
         <Segmented<'corner' | 'curve'>

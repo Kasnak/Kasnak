@@ -275,6 +275,7 @@ Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
 - **Add a panel section:** a component receiving `{ obj, preview, commit, cancel }` from
   `useObjectEdit(ids)`; use `preview(mutator)` while dragging and `commit(mutator, label)` on
   release.
+- **Image → embroidery options:** Style (Auto / Logo / Illustration / Painting-photo, one-line hint), "Outlines from the drawing" (line art Auto / On / Off), and "Add contour" with — only while on — contour colour (Auto = darkest line colour or black; palette threads, the design's thread chart, any colour) and stitch (running / triple / satin + width). Remembered per user (`ui.digitize`, `DigitizePrefs`); "Digitize region" uses the same contour choices (switch, colour, stitch in its options chip).
 - **Dialogs** are a union in `store.dialog` rendered by `DialogHost`: export (formats with the
   machine's preferred first, file name, checks summary), export PNG, image → embroidery (uses the
   optional `analyzeImage`: suggested colour count prefilled — 0 = automatic up to 12, max 32 —,

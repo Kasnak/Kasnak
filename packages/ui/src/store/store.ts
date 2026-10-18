@@ -35,6 +35,7 @@ import type {
 } from '@kasnak/engine-api';
 import type { Size, View } from '../lib/view';
 import type { NewFillKind, NewLineKind } from '../lib/newStitch';
+import { DEFAULT_DIGITIZE_PREFS, type DigitizePrefs } from '../lib/digitizePrefs';
 
 export type ToolId =
   | 'select'
@@ -264,6 +265,8 @@ export interface AppState {
   newLine: NewLineKind;
   /** Width of new satin lines (mm). */
   newLineWidth: number;
+  /** Last image → embroidery choices (style, line art, contour); also the region tool's contour. */
+  digitizePrefs: DigitizePrefs;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -383,6 +386,7 @@ export function initialState(): AppState {
     newFill: 'fill',
     newLine: 'run',
     newLineWidth: 3,
+    digitizePrefs: DEFAULT_DIGITIZE_PREFS,
   };
 }
 
