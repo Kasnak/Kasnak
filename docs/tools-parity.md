@@ -13,12 +13,13 @@ Status: ✅ in Kasnak · 🟡 partial · ❌ missing. Wave = planned delivery.
 | Function | Kasnak | Wave |
 |---|---|---|
 | Select, marquee, move/scale/rotate handles | ✅ | — |
-| Node editing (reshape), add/delete/convert nodes | ✅ | — |
+| Node editing (reshape), add/delete/convert nodes | 🟡 paths + rails | — |
 | Shapes: rectangle, ellipse/circle, polygon, star, line | ✅ | — |
 | Pen (Bézier) and freehand | ✅ | — |
 | Satin line along a centre line (fixed width) | ✅ | — |
 | **Satin column from two rails** (click left/right points, turning satin) | 🟡 engine only | T1 |
 | **Closed-shape / open-shape digitizing** (left click = corner, right click = curve point; uses the current "new fills" / "new lines" stitch type) | ❌ | T1 (owner request 2026-10-18) |
+| **Reshape** for every object type (points, segments, holes, column rungs, text baselines, individual stitches of imported files; live stitches; snap) | 🟡 | T1 (owner request 2026-10-18) |
 | **Complex fill with holes** (outline, then add holes) | 🟡 via SVG/booleans | T1 |
 | **Manual stitches** (place needle points one by one) | 🟡 engine only | T1 |
 | Applique (placement, tack-down, cover, stops) | ✅ stitch type | T1 (own tool button) |
