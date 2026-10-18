@@ -13,7 +13,7 @@ here is written in our own words; function names are generic descriptions, not p
 trademarks. The "Also known as" column only uses common industry terms. No reverse-engineering
 material was used.
 
-Status as of 2026-10-18 (commit `5a895bf` plus the work in progress below).
+Status updated 2026-10-18 after waves K1 and K2 (commits up to `4dd6508`).
 
 **Legend**
 
@@ -37,73 +37,73 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
-| CV-01 | Zoom & pan (fit, selection, 100 %, previous view) | — | Moves around the design and checks detail at real size. | ✅ wheel / pinch / Space-drag, 0 · 1 · Shift+2 | Add "previous view" (Alt+←) and zoom-to-hoop; pinch-rotate on touch | S | M | ui |
-| CV-02 | Overview / navigator | mini-map | Small thumbnail of the whole design for quick panning while zoomed in. | ❌ | Auto-hiding mini-map in a canvas corner, drag the frame to pan | S | L | ui |
+| CV-01 | Zoom & pan (fit, selection, 100 %, previous view) | — | Moves around the design and checks detail at real size. | ✅ wave K1 | Add "previous view" (Alt+←) and zoom-to-hoop; pinch-rotate on touch | S | M | ui |
+| CV-02 | Overview / navigator | mini-map | Small thumbnail of the whole design for quick panning while zoomed in. | ✅ wave K1 | Auto-hiding mini-map in a canvas corner, drag the frame to pan | S | L | ui |
 | CV-03 | Rulers | — | Shows positions and sizes along the canvas edges. | ✅ View ▸ Rulers | Drag guides out of the rulers (CV-05) | S | M | ui |
-| CV-04 | Grid with major / minor spacing | — | Helps place and size objects precisely. | 🟡 adaptive grid, no spacing setting | User spacing (mm or inch) with major/minor lines; grid origin at hoop centre | S | M | ui |
-| CV-05 | Guides | — | Straight helper lines to align objects to. | ❌ | Drag from rulers, double-click to type a position, centre guides by default; saved in the design | S | M | ui |
-| CV-06 | Snapping (grid, guides, objects, nodes) | — | Makes points land exactly on grid, guides or other objects. | 🟡 angle snapping only (Shift 15° / 45°) | Magnetic snap with visual hints (node, centre, edge, guide), toggles in the options chip, hold Alt to bypass | M | H | ui |
-| CV-07 | Measurement units mm / inch | — | Works in the units the user thinks in. | ❌ mm only | Unit preference (mm, inch decimals or fractions) in every field; engine stays mm (D-11) | S | H | ui |
+| CV-04 | Grid with major / minor spacing | — | Helps place and size objects precisely. | ✅ wave K1 | User spacing (mm or inch) with major/minor lines; grid origin at hoop centre | S | M | ui |
+| CV-05 | Guides | — | Straight helper lines to align objects to. | ✅ wave K1 | Drag from rulers, double-click to type a position, centre guides by default; saved in the design | S | M | ui |
+| CV-06 | Snapping (grid, guides, objects, nodes) | — | Makes points land exactly on grid, guides or other objects. | ✅ wave K1 | Magnetic snap with visual hints (node, centre, edge, guide), toggles in the options chip, hold Alt to bypass | M | H | ui |
+| CV-07 | Measurement units mm / inch | — | Works in the units the user thinks in. | ✅ wave K1 | Unit preference (mm, inch decimals or fractions) in every field; engine stays mm (D-11) | S | H | ui |
 | CV-08 | Measure distance and angle | — | Measures between two points on screen. | ✅ Measure tool (M) | Hover readout of stitch length / column width under the cursor | S | M | ui |
-| CV-09 | Stitch view and realistic thread view | 3D view | Shows the design as plain stitches or as it will look sewn. | ✅ flat + realistic (Ctrl+Shift+T) | Thread-width-aware flat view (UX F16); slight tilt for raised effects later | M | H | renderer |
-| CV-10 | Display filters (stitches, outlines only, needle points, connectors, function markers) | — | Shows or hides parts of the display to inspect a design. | 🟡 jumps toggle; outline of the selection only | One "Show" popover: stitches · outlines · needle points · connectors · trim/stop markers, per tab | S | M | ui, renderer |
-| CV-11 | View one colour / hide the others | — | Isolates a colour to check or resequence it. | ❌ | Click a colour block in the sewing-order film to solo it (others dimmed), Alt-click hides | S | H | ui |
-| CV-12 | True-size display (screen calibration) | — | Makes 100 % zoom match real millimetres on the monitor. | ❌ | One-time calibration with a bank card held to the screen | S | M | ui |
+| CV-09 | Stitch view and realistic thread view | 3D view | Shows the design as plain stitches or as it will look sewn. | ✅ wave K2 | Thread-width-aware flat view (UX F16); slight tilt for raised effects later | M | H | renderer |
+| CV-10 | Display filters (stitches, outlines only, needle points, connectors, function markers) | — | Shows or hides parts of the display to inspect a design. | ✅ wave K1 | One "Show" popover: stitches · outlines · needle points · connectors · trim/stop markers, per tab | S | M | ui, renderer |
+| CV-11 | View one colour / hide the others | — | Isolates a colour to check or resequence it. | ✅ wave K1 | Click a colour block in the sewing-order film to solo it (others dimmed), Alt-click hides | S | H | ui |
+| CV-12 | True-size display (screen calibration) | — | Makes 100 % zoom match real millimetres on the monitor. | ✅ wave K1 | One-time calibration with a bank card held to the screen | S | M | ui |
 | CV-13 | Fabric / background colour | — | Previews thread contrast on the real fabric colour. | ✅ View ▸ Fabric colour | Tie the fabric colour to colorways (CO-08) | S | M | ui |
 | CV-14 | Tracing image display (dim, show, lock) | backdrop | Shows the artwork under the design while digitizing. | ✅ Tracing image (D-36) | Several tracing images; "fade while drawing" shortcut | S | M | ui |
 | CV-15 | Hoop and sewing field display | — | Shows where the machine can sew. | ✅ hoop frame, dashed field, out-of-field stitches red | — | — | H | — |
-| CV-16 | Product / garment backdrop in the design window | mock-up underlay | Digitizes directly on a picture of the garment. | 🟡 Preview on product dialog (D-37), not in the canvas | Optional garment underlay in the canvas using the same artwork | M | M | ui |
+| CV-16 | Product / garment backdrop in the design window | mock-up underlay | Digitizes directly on a picture of the garment. | ✅ wave K1 | Optional garment underlay in the canvas using the same artwork | M | M | ui |
 | CV-17 | Split view / two views of one design | — | Shows detail and overview, or flat and realistic, at once. | ❌ (tabs exist, D-39) | Optional second viewport or side-by-side tabs | M | L | ui |
 | CV-18 | Several designs open at once | tabs | Works on more than one design and copies between them. | ✅ Tabs (D-39) | — | — | M | — |
-| CV-19 | Sew-out simulation | sew-out simulator | Plays the stitching on screen like the machine. | 🟡 WIP — Simulator upgrade (D-41) | (in progress) | — | H | ui, renderer |
-| CV-20 | Travel through the sequence by stitch / object / colour / trim / stop | — | Steps through the stitch order to find problems. | 🟡 WIP — part of D-41 navigation | (in progress); include "by trim / by stop" and "centre on needle" | — | M | ui |
+| CV-19 | Sew-out simulation | sew-out simulator | Plays the stitching on screen like the machine. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui, renderer |
+| CV-20 | Travel through the sequence by stitch / object / colour / trim / stop | — | Steps through the stitch order to find problems. | ✅ (D-41 simulator / tracing / Reshape) | (in progress); include "by trim / by stop" and "centre on needle" | — | M | ui |
 | CV-21 | Design information (size, stitches, colours, trims, time) | — | Summarises the design for pricing and planning. | ✅ Design panel + status bar | Add thread length per colour (CO-13) | S | H | ui |
-| CV-22 | Quality checks / design integrity | — | Warns about problems before sewing. | ✅ validation warnings | A one-click fix on every warning (split, auto-sequence, remove tiny, fit hoop) | S | H | ui, engine |
-| CV-23 | Density map | — | Shows where stitching piles up too thick. | ❌ (density warning only) | Heat-map overlay from the engine's coverage grid; hover shows layer count | M | H | engine, renderer |
+| CV-22 | Quality checks / design integrity | — | Warns about problems before sewing. | ✅ wave K1 | A one-click fix on every warning (split, auto-sequence, remove tiny, fit hoop) | S | H | ui, engine |
+| CV-23 | Density map | — | Shows where stitching piles up too thick. | ✅ wave K2 | Heat-map overlay from the engine's coverage grid; hover shows layer count | M | H | engine, renderer |
 
 ### 1.2 Selection & editing
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | SE-01 | Click, Shift-click, marquee, select all / none | — | Picks the objects to work on. | ✅ Select tool (V), Ctrl+A, Esc | Long-press on touch adds to the selection | S | H | ui |
-| SE-02 | Lasso and line-crossing selection | — | Selects irregular groups or everything a line crosses. | ❌ | Alt-drag = freehand lasso, Ctrl+Alt-drag = crossing line; works with pen and touch | S | M | ui |
-| SE-03 | Select same colour / same stitch type | — | Selects all similar objects in one step. | ❌ | "Select same → colour / stitch type / size" in context menu, palette and MCP | S | H | ui |
-| SE-04 | Select the object underneath | — | Reaches objects hidden below others. | ❌ | Alt-click cycles through stacked objects with a small chooser | S | M | ui |
-| SE-05 | Select next / previous in sewing order | — | Walks the design object by object. | ❌ (click in the sequence panel only) | Tab / Shift+Tab walk the order; with Shift held they extend the selection | S | M | ui |
+| SE-02 | Lasso and line-crossing selection | — | Selects irregular groups or everything a line crosses. | ✅ wave K1 | Alt-drag = freehand lasso, Ctrl+Alt-drag = crossing line; works with pen and touch | S | M | ui |
+| SE-03 | Select same colour / same stitch type | — | Selects all similar objects in one step. | ✅ wave K1 | "Select same → colour / stitch type / size" in context menu, palette and MCP | S | H | ui |
+| SE-04 | Select the object underneath | — | Reaches objects hidden below others. | ✅ wave K1 | Alt-click cycles through stacked objects with a small chooser | S | M | ui |
+| SE-05 | Select next / previous in sewing order | — | Walks the design object by object. | ✅ wave K1 | Tab / Shift+Tab walk the order; with Shift held they extend the selection | S | M | ui |
 | SE-06 | Cut, copy, paste, paste in place, between designs | — | Moves and reuses objects with their threads. | ✅ clipboard with thread merge (D-39) | — | — | H | — |
-| SE-07 | Paste options (after the selected object, at the needle position) | — | Controls where pasted objects go in the sewing order. | 🟡 paste in place / next to the copy | Paste right after the selected object by default; "paste at simulator needle" | S | M | ui |
-| SE-08 | Duplicate, duplicate with offset | step and repeat | Makes copies quickly. | ✅ Ctrl+D, repeated paste offsets 2 mm | Remember the last offset and repeat it (step-and-repeat) | S | M | ui |
-| SE-09 | Undo / redo | — | Reverts any change, including AI changes. | ✅ unlimited, labelled, AI/MCP included | History panel with jump-to-step and preview | S | M | ui |
-| SE-10 | Lock / hide objects; unlock all, show all | — | Protects finished parts and declutters. | 🟡 per object only | Bulk "unlock all", "show all", "hide unselected" | S | M | ui |
+| SE-07 | Paste options (after the selected object, at the needle position) | — | Controls where pasted objects go in the sewing order. | ✅ wave K1 | Paste right after the selected object by default; "paste at simulator needle" | S | M | ui |
+| SE-08 | Duplicate, duplicate with offset | step and repeat | Makes copies quickly. | ✅ wave K1 | Remember the last offset and repeat it (step-and-repeat) | S | M | ui |
+| SE-09 | Undo / redo | — | Reverts any change, including AI changes. | ✅ wave K1 | History panel with jump-to-step and preview | S | M | ui |
+| SE-10 | Lock / hide objects; unlock all, show all | — | Protects finished parts and declutters. | ✅ wave K1 | Bulk "unlock all", "show all", "hide unselected" | S | M | ui |
 | SE-11 | Nudge with arrow keys | — | Moves objects by small exact steps. | ✅ 0.5 / 5 mm | — | — | M | — |
 | SE-12 | Object properties with live preview | — | Changes stitch settings and sees the result at once. | ✅ Properties panel, Advanced disclosure | — | — | H | — |
-| SE-13 | Copy stitch settings to other objects | — | Makes many objects sew the same way. | 🟡 "New fills / New lines" set the stitch type of new shapes only | "Copy / paste stitch settings" (Ctrl+Alt+C / V) and a settings eyedropper | S | H | ui |
-| SE-14 | Edit many objects at once | — | Changes a setting on a whole selection. | ✅ multi-selection panel (thread, stitch type, angle, transform) | Every common parameter with a "mixed" indicator | S | M | ui |
+| SE-13 | Copy stitch settings to other objects | — | Makes many objects sew the same way. | ✅ wave K1 | "Copy / paste stitch settings" (Ctrl+Alt+C / V) and a settings eyedropper | S | H | ui |
+| SE-14 | Edit many objects at once | — | Changes a setting on a whole selection. | ✅ wave K1 | Every common parameter with a "mixed" indicator | S | M | ui |
 
 ### 1.3 Digitizing input tools
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | IN-01 | Preset shapes (rectangle, ellipse, polygon, star) | — | Draws common shapes instantly. | ✅ R / E / polygon / star | — | — | H | — |
-| IN-02 | Rounded rectangle with per-corner radius | — | Makes badge and patch shapes. | ❌ | Corner-radius handles (drag one = all, Alt = one corner); radius baked into the path | S | M | ui |
-| IN-03 | Ring (circle or oval band) | — | Makes circular borders in one step. | 🟡 ellipse + "Add satin border"; satin rings exist in the engine | Ring tool: drag the outer size, drag again for the band width → satin ring column | S | M | ui |
+| IN-02 | Rounded rectangle with per-corner radius | — | Makes badge and patch shapes. | ✅ wave K1 | Corner-radius handles (drag one = all, Alt = one corner); radius baked into the path | S | M | ui |
+| IN-03 | Ring (circle or oval band) | — | Makes circular borders in one step. | ✅ wave K1 | Ring tool: drag the outer size, drag again for the band width → satin ring column | S | M | ui |
 | IN-04 | Pen (Bézier), freehand, line | — | Draws free shapes and lines. | ✅ P / F / L | — | — | H | — |
-| IN-05 | Point-by-point shapes (click = corner, right click = curve) | — | Traces artwork quickly with corners and curves. | ✅ Closed shape (K) / Open shape (J); tracing improvements WIP | (in progress) | — | H | ui |
+| IN-05 | Point-by-point shapes (click = corner, right click = curve) | — | Traces artwork quickly with corners and curves. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui |
 | IN-06 | Turning satin column from two rails | column digitizing | Draws columns of varying width whose stitches turn with the shape. | ✅ Satin column (C) | Rung editing is part of the Reshape tool (WIP) | — | H | — |
 | IN-07 | Fixed-width column along a centre line | — | Draws even borders and strokes. | ✅ Satin line (S) | — | — | H | — |
 | IN-08 | Filled shape with holes, one stitch angle | — | Fills an area with cut-outs. | ✅ Fill with holes (O) | — | — | H | — |
-| IN-09 | Filled shape with turning stitches and several angle lines | — | Fills a curved area whose stitch direction changes along it. | 🟡 closed-shape satin turns automatically or uses one fixed angle; no user angle lines | Draw angle lines across any closed fill/satin; the engine blends between them; live | M | H | stitch, ui |
+| IN-09 | Filled shape with turning stitches and several angle lines | — | Fills a curved area whose stitch direction changes along it. | ✅ wave K2 | Draw angle lines across any closed fill/satin; the engine blends between them; live | M | H | stitch, ui |
 | IN-10 | Run / triple run digitizing | — | Places detail and outline lines. | ✅ line tools + New lines = running / triple run | — | — | H | — |
-| IN-11 | Repeat an outline (back or forward) | — | Sews a line again (reversed or same way) for a bolder line or to return to the start. | ❌ | "Passes" and "direction" on run objects; return path hidden under the first pass | S | M | stitch |
-| IN-12 | Manual stitches (single and triple) | — | Places needle points one by one. | 🟡 Manual stitches (U), single only | Triple mode; edit points afterwards (Reshape, WIP) | S | L | ui |
-| IN-13 | Continue digitizing from an object's end | — | Extends an existing line instead of starting a new object. | ❌ | Drag from the end node of a selected open path with any line tool | S | M | ui |
-| IN-14 | Close an open shape | — | Turns an open outline into a fillable shape. | ❌ | Context menu "Close path" (straight or smooth); offers fill for the result | S | M | ui |
-| IN-15 | Smooth / simplify curves | — | Removes jitter and extra nodes from traced or imported paths. | 🟡 smoothing only while drawing freehand | "Simplify" slider on any path with live node count | S | M | ui |
-| IN-16 | Remove holes, fill holes | — | Deletes cut-outs or turns them into new objects. | 🟡 Add hole ✅; no remove / fill | "Remove holes" and "Fill hole as new object (exact or with overlap)" | S | M | ui, engine |
-| IN-17 | Reshape nodes, rails, rungs, baselines and stitches | — | Edits any object's geometry after drawing. | 🟡 WIP — full Reshape tool | (in progress) | — | H | ui |
+| IN-11 | Repeat an outline (back or forward) | — | Sews a line again (reversed or same way) for a bolder line or to return to the start. | ✅ wave K2 | "Passes" and "direction" on run objects; return path hidden under the first pass | S | M | stitch |
+| IN-12 | Manual stitches (single and triple) | — | Places needle points one by one. | ✅ wave K1 | Triple mode; edit points afterwards (Reshape, WIP) | S | L | ui |
+| IN-13 | Continue digitizing from an object's end | — | Extends an existing line instead of starting a new object. | ✅ wave K1 | Drag from the end node of a selected open path with any line tool | S | M | ui |
+| IN-14 | Close an open shape | — | Turns an open outline into a fillable shape. | ✅ wave K1 | Context menu "Close path" (straight or smooth); offers fill for the result | S | M | ui |
+| IN-15 | Smooth / simplify curves | — | Removes jitter and extra nodes from traced or imported paths. | ✅ wave K1 | "Simplify" slider on any path with live node count | S | M | ui |
+| IN-16 | Remove holes, fill holes | — | Deletes cut-outs or turns them into new objects. | ✅ wave K1 | "Remove holes" and "Fill hole as new object (exact or with overlap)" | S | M | ui, engine |
+| IN-17 | Reshape nodes, rails, rungs, baselines and stitches | — | Edits any object's geometry after drawing. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui |
 | IN-18 | Tracing image | backdrop | Places artwork under the design to trace. | ✅ Tracing image (D-36) | — | — | H | — |
 | IN-19 | Click-to-digitize a colour area | — | Turns one clicked area of the artwork into a fill with holes. | ✅ Digitize region (desktop) | — | — | H | — |
-| IN-20 | Click-to-digitize as satin, centre-line run or outline run | — | Turns a clicked stroke or edge into the right stitch type. | 🟡 region becomes a fill (+ optional contour) | Mode chip: fill · satin · centre-line run · outline run, with hover preview (UX F32) | M | H | image, ui |
+| IN-20 | Click-to-digitize as satin, centre-line run or outline run | — | Turns a clicked stroke or edge into the right stitch type. | ✅ wave K1 | Mode chip: fill · satin · centre-line run · outline run, with hover preview (UX F32) | M | H | image, ui |
 | IN-21 | Keyboard digitizing | — | Places points with the arrow keys (accessibility, precision). | ✅ point tools (Kasnak extra) | — | — | M | — |
 
 ### 1.4 Outline stitch types
@@ -113,15 +113,15 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | OS-01 | Running stitch | run | Thin lines and details. | ✅ Run | — | — | H | — |
 | OS-02 | Triple run | bean stitch | Bolder lines that read from a distance. | ✅ Run, repeats 3 | — | — | H | — |
 | OS-03 | Satin border | — | Glossy even borders. | ✅ Satin line / border loop | — | — | H | — |
-| OS-04 | Backstitch | — | Hand-embroidery look for delicate outlines. | ❌ | New run style; live in properties and the New lines picker | S | H | stitch |
-| OS-05 | Stem stitch | — | Rope-like line for stems and vines. | ❌ | New run style with slant and width | S | H | stitch |
-| OS-06 | Blanket stitch | E-stitch | Comb-like edge, classic for appliqué. | ❌ | Run style with tooth length, spacing and side flip; offered as appliqué cover (AP-03) | S | H | stitch |
-| OS-07 | Open zigzag | — | Light sawtooth border. | ❌ | Satin "open" preset (wide spacing) in New lines | S | M | stitch |
-| OS-08 | Alternating single / triple run | — | Hand-sewn, sculpted line. | ❌ | Run style variant | S | L | stitch |
+| OS-04 | Backstitch | — | Hand-embroidery look for delicate outlines. | ✅ wave K2 | New run style; live in properties and the New lines picker | S | H | stitch |
+| OS-05 | Stem stitch | — | Rope-like line for stems and vines. | ✅ wave K2 | New run style with slant and width | S | H | stitch |
+| OS-06 | Blanket stitch | E-stitch | Comb-like edge, classic for appliqué. | ✅ wave K2 | Run style with tooth length, spacing and side flip; offered as appliqué cover (AP-03) | S | H | stitch |
+| OS-07 | Open zigzag | — | Light sawtooth border. | ✅ wave K2 | Satin "open" preset (wide spacing) in New lines | S | M | stitch |
+| OS-08 | Alternating single / triple run | — | Hand-sewn, sculpted line. | ✅ wave K2 | Run style variant | S | L | stitch |
 | OS-09 | Motif run | — | Repeats a small pattern (hearts, leaves) along a line. | ❌ | Motif from a library (FS-10), scale, spacing and flip with live preview | M | H | stitch |
-| OS-10 | Raised (layered) satin | — | Padded satin for a raised surface. | ❌ | "Layers" parameter stacking satin passes | S | M | stitch |
+| OS-10 | Raised (layered) satin | — | Padded satin for a raised surface. | ✅ wave K2 | "Layers" parameter stacking satin passes | S | M | stitch |
 | OS-11 | Decorative open borders (square, coil, string) | — | Light decorative borders. | ❌ | Built on the open-fill engine (FS-14) | M | L | stitch |
-| OS-12 | Column filled along its length | contour column | Rows that follow the rails instead of crossing them. | ❌ | "Along" mode for columns and satin lines | M | M | stitch |
+| OS-12 | Column filled along its length | contour column | Rows that follow the rails instead of crossing them. | ✅ wave K2 | "Along" mode for columns and satin lines | M | M | stitch |
 | OS-13 | Non-stitching guide lines and shapes | vector-only object | Keeps layout lines and notes in the design without sewing them. | ❌ | "Guide" objects (never stitched, shown on worksheets); also the output of AD-06 | S | M | ui, engine |
 | OS-14 | Switch between outline types | — | Changes a line's stitch type keeping its geometry. | ✅ stitch type switch | — | — | H | — |
 
@@ -130,7 +130,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | FS-01 | Tatami fill (angle, density, length, offsets) | step fill | Solid fill for large areas. | ✅ Fill | — | — | H | — |
-| FS-02 | Random needle offsets in tatami | — | Hides visible needle-point lines in big fills. | ❌ | "Randomise" amount, seeded so output is reproducible | S | M | stitch |
+| FS-02 | Random needle offsets in tatami | — | Hides visible needle-point lines in big fills. | ✅ wave K2 | "Randomise" amount, seeded so output is reproducible | S | M | stitch |
 | FS-03 | Satin fill (turning or fixed angle) | — | Glossy fill for narrow areas. | ✅ Satin (D-28) | — | — | H | — |
 | FS-04 | Contour, offset and spiral fill | — | Rows that follow the outline. | ✅ Contour (spiral option) | — | — | M | — |
 | FS-05 | Radial fill | — | Stitches radiate from a centre point (flowers, suns). | ❌ | Centre handle on canvas, satin or tatami look, live | M | M | stitch |
@@ -140,12 +140,12 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | FS-09 | User-drawn split lines | — | Lines along which needle points align to add detail. | ❌ | Draw split lines on a fill or satin | M | L | stitch |
 | FS-10 | Motif fill | pattern fill | Tiles small motifs to fill an area (lace-like or decorative). | ❌ | Motif library (shared with OS-09), spacing / offset / rotation, user motifs from any run object | M | M | stitch |
 | FS-11 | Motif column | — | Motifs that scale with a column's width. | ❌ | Column variant of FS-10 | M | L | stitch |
-| FS-12 | Stipple / meander fill | meander | Random wandering line, popular for quilting and backgrounds. | ❌ | Density and stitch length; run / back / stem variants | M | H | stitch |
-| FS-13 | Cross-stitch fill | — | Fills with X stitches on a grid. | ❌ | Grid size, design-wide grid alignment; later image → cross-stitch | M | M | stitch |
-| FS-14 | Open fills (zigzag, comb, parallel lines, grid, coil, concentric coil, string) | — | Light, quick-sewing decorative fills. | ❌ | One "open fill" family with a live pattern chooser | M | M | stitch |
+| FS-12 | Stipple / meander fill | meander | Random wandering line, popular for quilting and backgrounds. | ✅ wave K2 | Density and stitch length; run / back / stem variants | M | H | stitch |
+| FS-13 | Cross-stitch fill | — | Fills with X stitches on a grid. | ✅ wave K2 | Grid size, design-wide grid alignment; later image → cross-stitch | M | M | stitch |
+| FS-14 | Open fills (zigzag, comb, parallel lines, grid, coil, concentric coil, string) | — | Light, quick-sewing decorative fills. | ✅ wave K2 | One "open fill" family with a live pattern chooser | M | M | stitch |
 | FS-15 | Maze fill | — | One winding path filling a shape. | ❌ | Later, on the contour engine | M | L | stitch |
-| FS-16 | Base layer for high-pile fabric | knockdown stitch | Flattens towel / fleece pile so details stay visible, without topping. | ❌ | "Knockdown under selection" (outline + offset, open fill); suggested by towel and fleece fabric profiles | S | H | stitch, ui |
-| FS-17 | Gradient density | gradient fill | Density changes across the fill for shading and fades. | ❌ | Density curve with 2–4 handles along the stitch direction; live | M | M | stitch |
+| FS-16 | Base layer for high-pile fabric | knockdown stitch | Flattens towel / fleece pile so details stay visible, without topping. | ✅ wave K2 | "Knockdown under selection" (outline + offset, open fill); suggested by towel and fleece fabric profiles | S | H | stitch, ui |
+| FS-17 | Gradient density | gradient fill | Density changes across the fill for shading and fades. | ✅ wave K2 | Density curve with 2–4 handles along the stitch direction; live | M | M | stitch |
 | FS-18 | Two-colour blending | — | Blends two threads smoothly. | ❌ | One command creates a pair of complementary gradient fills | M | M | stitch, ui |
 | FS-19 | Multi-layer blend | — | Shading built from several layers of colours and stitch types. | ❌ | Presets on top of FS-17 / FS-18 | L | L | stitch |
 
@@ -159,36 +159,36 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | EF-04 | Automatic underlay | — | Stabilises fabric and lifts top stitches without thinking about it. | ✅ by object, width and fabric | — | — | H | — |
 | EF-05 | Manual underlay layers | — | Fine control of foundation stitching. | ✅ centre, edge, zigzag, double zigzag, tatami | — | — | M | — |
 | EF-06 | Pull compensation | — | Stops shapes sewing narrower than drawn. | ✅ absolute + % of width | — | — | H | — |
-| EF-07 | Independent pull compensation per side | — | Different correction where a column sits on a fill vs. on fabric. | ❌ | "Linked" toggle; when unlinked two values with an on-canvas preview | S | M | stitch |
-| EF-08 | Push compensation | — | Shortens column ends that sew too long. | ❌ [Post] | Automatic by width and fabric, override in Advanced | S | M | stitch |
-| EF-09 | Satin auto-spacing | automatic density | Spacing follows column width: wide columns sew denser, narrow ones more open so they stay soft (measured, D-48). | ❌ | "Automatic" density for satin (width → spacing curve from the reference metrics), default on for new objects | S | H | stitch |
+| EF-07 | Independent pull compensation per side | — | Different correction where a column sits on a fill vs. on fabric. | ✅ wave K2 | "Linked" toggle; when unlinked two values with an on-canvas preview | S | M | stitch |
+| EF-08 | Push compensation | — | Shortens column ends that sew too long. | ✅ wave K2 | Automatic by width and fabric, override in Advanced | S | M | stitch |
+| EF-09 | Satin auto-spacing | automatic density | Spacing follows column width: wide columns sew denser, narrow ones more open so they stay soft (measured, D-48). | ✅ wave K2 | "Automatic" density for satin (width → spacing curve from the reference metrics), default on for new objects | S | H | stitch |
 | EF-10 | Even density on curves | — | Keeps inner and outer edges of curves equally covered. | 🟡 progress-based placement + short stitches | Expose as an option once tuned in Phase 9 | S | L | stitch |
 | EF-11 | Short stitches on tight curves | — | Avoids bunching on the inside of curves. | ✅ | — | — | H | — |
 | EF-12 | Automatic split of wide satin | split satin | Breaks long satin stitches into a fill-like pattern. | ✅ split satin | — | — | H | — |
-| EF-13 | Long satin handling | — | Keeps long satin stitches intact (machine splits them) or splits them evenly. | 🟡 always split evenly at the machine maximum | Option "let the machine split long satin" for special cases | S | L | stitch |
-| EF-14 | Corner styles for satin borders | mitre / cap corners | Sharp, capped or overlapping corners instead of a fan. | ❌ (fan around the inner corner) | Corner style parameter + per-corner override in Reshape | M | M | stitch |
+| EF-13 | Long satin handling | — | Keeps long satin stitches intact (machine splits them) or splits them evenly. | ✅ wave K2 | Option "let the machine split long satin" for special cases | S | L | stitch |
+| EF-14 | Corner styles for satin borders | mitre / cap corners | Sharp, capped or overlapping corners instead of a fan. | ✅ wave K2 | Corner style parameter + per-corner override in Reshape | M | M | stitch |
 | EF-15 | Minimum / maximum stitch handling | small stitch removal | Removes tiny stitches and splits long ones. | ✅ automatic | — | — | H | — |
 | EF-16 | Lock stitches (tie-in / tie-off) | — | Secures thread ends. | ✅ styles, per object | — | — | H | — |
 | EF-17 | Fabric profiles | — | Adapts density, underlay and compensation to the fabric. | ✅ built-in profiles | — | — | H | — |
-| EF-18 | Custom fabric profiles | — | Saves tuned settings for a fabric the user sews often. | ❌ | "Save as my fabric" from the Design panel; import / share `.kasfabric` | S | M | ui, engine |
+| EF-18 | Custom fabric profiles | — | Saves tuned settings for a fabric the user sews often. | ✅ wave K2 | "Save as my fabric" from the Design panel; import / share `.kasfabric` | S | M | ui, engine |
 | EF-19 | Backing and topping recommendation | — | Tells the user which stabiliser to use. | 🟡 fabric notes in the Design panel | Show on the worksheet (OU-04) and before export | S | M | ui |
-| EF-20 | Remove overlaps | overlap removal | Cuts away stitching hidden under objects above, so the design is softer and faster. | ❌ | Non-destructive per-object switch "cut away under objects above"; density map (CV-23) shows the saving | M | H | stitch, engine |
+| EF-20 | Remove overlaps | overlap removal | Cuts away stitching hidden under objects above, so the design is softer and faster. | ✅ wave K2 | Non-destructive per-object switch "cut away under objects above"; density map (CV-23) shows the saving | M | H | stitch, engine |
 
 ### 1.7 Sequencing, connectors & trims
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | SQ-01 | Sewing-order list with colour blocks | colour film | Shows and changes the order in which things sew. | ✅ Sequence panel, drag to reorder | — | — | H | — |
-| SQ-02 | Move to start / end, back / forward one object or colour | — | Reorders precisely without dragging. | 🟡 drag only | Ctrl+[ / ] one step, Ctrl+Shift+[ / ] to start / end, Alt for colour blocks; palette + MCP | S | H | ui |
-| SQ-03 | Sequence in the order clicked | — | Sets the sewing order by clicking objects. | ❌ | "Sew in click order" mode with numbered badges on canvas | S | M | ui |
+| SQ-02 | Move to start / end, back / forward one object or colour | — | Reorders precisely without dragging. | ✅ wave K1 | Ctrl+[ / ] one step, Ctrl+Shift+[ / ] to start / end, Alt for colour blocks; palette + MCP | S | H | ui |
+| SQ-03 | Sequence in the order clicked | — | Sets the sewing order by clicking objects. | ✅ wave K1 | "Sew in click order" mode with numbered badges on canvas | S | M | ui |
 | SQ-04 | Auto-sequence by colour, respecting layers | — | Minimises colour changes and travel. | ✅ Auto-sequence | — | — | H | — |
 | SQ-05 | Automatic connectors (travel, jump, trim) | — | Decides how to get from one object to the next. | ✅ thresholds + hidden travel (D-40) | — | — | H | — |
-| SQ-06 | Per-object connector override | — | Forces a trim, travel or stop after one object. | 🟡 locks per object; trims design-wide only | "After this object" chip: Auto · Trim · Travel · Stop | M | M | engine |
-| SQ-07 | Travel run stitch length | — | Controls how visible travel runs are. | 🟡 fixed values | Expose in the design settings' Advanced section | S | L | engine |
+| SQ-06 | Per-object connector override | — | Forces a trim, travel or stop after one object. | ✅ wave K2 | "After this object" chip: Auto · Trim · Travel · Stop | M | M | engine |
+| SQ-07 | Travel run stitch length | — | Controls how visible travel runs are. | ✅ wave K2 | Expose in the design settings' Advanced section | S | L | engine |
 | SQ-08 | Start each object where the previous ended | — | Fewer jumps and trims. | ✅ generator entry choice + block reordering (D-40) | — | — | H | — |
 | SQ-09 | Branching | branching | Fuses same-colour objects into one sewing unit with hidden travel. | 🟡 hidden travel within colour blocks (D-40) | "Branch" command keeps the objects editable but sews them as one routed unit | M | M | engine |
 | SQ-10 | Redwork route | redwork | Sews line art as one continuous path that ends where it started, no trims. | 🟡 single-trail routing exists in auto-digitize line art | "Redwork" command on selected runs: one route, doubled segments hidden, start = end | S | H | engine, stitch |
-| SQ-11 | Design start and end point | — | Starts and ends at the hoop centre or a chosen point. | ❌ (starts at the first object) | Design setting: start/end at centre or a pinned point | S | M | engine |
+| SQ-11 | Design start and end point | — | Starts and ends at the hoop centre or a chosen point. | ✅ wave K2 | Design setting: start/end at centre or a pinned point | S | M | engine |
 | SQ-12 | Entry / exit points per object | — | Controls where each object starts and ends. | ✅ pinned entry/exit | — | — | M | — |
 | SQ-13 | Reverse direction / swap sides | — | Changes sewing direction to control push and travel. | ❌ (planner flips runs automatically) | "Reverse direction" command for runs, columns and fills | S | L | stitch, ui |
 
@@ -196,9 +196,9 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
-| DE-01 | Rough / fluffy edges | — | Imitates fur, grass and soft shading at object edges. | ❌ | "Rough edge" amount and randomness on fill / satin, one or both sides, live | S | H | stitch |
-| DE-02 | Hand-stitched look | — | Randomises length, angle and passes so lines look hand-sewn. | ❌ | "Hand-made" effect on runs, seeded | S | M | stitch |
-| DE-03 | Trapunto routing | trapunto | Pushes travel to the edges of open fills so nothing shows through. | ❌ | Option on open fills (FS-14) | S | L | stitch |
+| DE-01 | Rough / fluffy edges | — | Imitates fur, grass and soft shading at object edges. | ✅ wave K2 | "Rough edge" amount and randomness on fill / satin, one or both sides, live | S | H | stitch |
+| DE-02 | Hand-stitched look | — | Randomises length, angle and passes so lines look hand-sewn. | ✅ wave K2 | "Hand-made" effect on runs, seeded | S | M | stitch |
+| DE-03 | Trapunto routing | trapunto | Pushes travel to the edges of open fills so nothing shows through. | ✅ wave K2 | Option on open fills (FS-14) | S | L | stitch |
 | DE-04 | 3D warp of motif fills | — | Bends a motif fill to look like a sphere or wave. | ❌ | Warp presets on motif fills | M | L | stitch |
 
 ### 1.9 Lettering, monograms & team names
@@ -211,7 +211,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | LT-04 | Convert a font into a tuned, reusable embroidery font | — | Saves a converted font with fixes so it sews well every time. | ❌ | "Make embroidery font" wizard: convert, review each glyph, fix, save `.kasfont` | L | M | text, ui |
 | LT-05 | Create / edit custom fonts from digitized letters | — | Builds a house font or logo alphabet. | ❌ | Font-editor mode: each glyph is a small design; metrics and kerning sliders | L | L | text, ui |
 | LT-06 | Baselines: straight, arc, circle, any path | — | Puts text on curves and shapes. | ✅ | — | — | H | — |
-| LT-07 | Reshape the baseline on canvas | — | Bends the text path by dragging. | 🟡 WIP — full Reshape covers text baselines | (in progress) | — | H | ui |
+| LT-07 | Reshape the baseline on canvas | — | Bends the text path by dragging. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui |
 | LT-08 | Letter and line spacing, alignment, multi-line | — | Lays out text. | ✅ | — | — | H | — |
 | LT-09 | Automatic kerning | — | Even gaps between letter pairs. | ✅ built-in pair kerning + font shaping | — | — | M | — |
 | LT-10 | Per-letter adjustments (move, rotate, scale, colour) | — | Fine-tunes single letters without breaking the text. | ❌ | On-canvas handle per letter; stored as overrides, text stays editable | M | H | text, ui |
@@ -236,9 +236,9 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | AD-01 | Whole image to embroidery in one step | auto-digitize | Gets a full design from a logo or drawing. | ✅ Image → embroidery | — | — | H | — |
 | AD-02 | Guided options (style, colours, line art, outline) | — | Steers the result for logos, illustrations or photos. | ✅ style / line art / contour options | — | — | H | — |
-| AD-03 | Crop the image | — | Removes unwanted parts before digitizing. | ❌ | Crop handles in the dialog and on the tracing image | S | H | ui |
-| AD-04 | Adjust the image (brightness, contrast, colour reduction preview) | — | Prepares artwork so colour areas come out clean. | 🟡 colour analysis and suggestions, no adjustments | Live colour-reduction preview (UX F31) + brightness / contrast / sharpen sliders | M | H | image, ui |
-| AD-05 | Match colours to a thread chart while digitizing | — | Gets real thread colours straight away. | 🟡 cluster colours; "match all" afterwards | Chart picker in the dialog | S | H | image, ui |
+| AD-03 | Crop the image | — | Removes unwanted parts before digitizing. | ✅ wave K1 | Crop handles in the dialog and on the tracing image | S | H | ui |
+| AD-04 | Adjust the image (brightness, contrast, colour reduction preview) | — | Prepares artwork so colour areas come out clean. | ✅ wave K1 | Live colour-reduction preview (UX F31) + brightness / contrast / sharpen sliders | M | H | image, ui |
+| AD-05 | Match colours to a thread chart while digitizing | — | Gets real thread colours straight away. | ✅ wave K1 | Chart picker in the dialog | S | H | image, ui |
 | AD-06 | Trace artwork to vector outlines only | auto-trace | Gets editable shapes without stitches. | 🟡 auto-digitize always assigns stitches | "Outlines only" option producing guide objects (OS-13) | S | M | image |
 | AD-07 | Vector artwork to embroidery | — | Turns SVG artwork into stitch objects with sensible types. | ✅ SVG import with classification | — | — | H | — |
 | AD-08 | Colour photo stitch | — | Turns photos into shaded multi-colour stitching. | ❌ (photo style gives flat fills) | Dedicated photo mode: rows with tone-driven density and length, 2–6 threads | L | M | image, stitch |
@@ -253,8 +253,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | AP-01 | Appliqué object (placement, tack-down, cover, stops) | — | Sews fabric pieces onto the design. | ✅ Appliqué tool (A) | — | — | H | — |
 | AP-02 | Turn a shape into appliqué | — | Converts existing artwork. | ✅ "Make the selected shape an appliqué" | — | — | H | — |
-| AP-03 | Choice of tack-down and cover stitch | — | Satin, blanket, bean or raw-edge finishes. | 🟡 zigzag tack-down + satin cover | Cover: satin · blanket (OS-06) · triple run · none | S | H | stitch |
-| AP-04 | Cutting line stage | — | Sews a line to cut the fabric in the hoop. | 🟡 holes supported, no cut-line stage | Optional cut-line stage with its own stop | S | M | stitch |
+| AP-03 | Choice of tack-down and cover stitch | — | Satin, blanket, bean or raw-edge finishes. | ✅ wave K2 | Cover: satin · blanket (OS-06) · triple run · none | S | H | stitch |
+| AP-04 | Cutting line stage | — | Sews a line to cut the fabric in the hoop. | ✅ wave K2 | Optional cut-line stage with its own stop | S | M | stitch |
 | AP-05 | Cut files for cutting machines | — | Exports the fabric pieces for a die / blade cutter. | ❌ | SVG / DXF export of piece outlines (mirror option) and a true-size PDF | S | H | io |
 | AP-06 | Overlapping / partial appliqué | — | Covers only visible edges and groups stops for several pieces. | ❌ | Command that resolves overlaps and batches stages (all placements → one stop → all tack-downs) | M | M | stitch, engine |
 | AP-07 | Show the appliqué fabric | — | Previews the fabric piece's colour or print under the cover. | ❌ | Fabric colour or photo per appliqué in realistic view and product preview | S | M | renderer, ui |
@@ -280,21 +280,21 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | AR-01 | Align, distribute, align to hoop | — | Lines objects up neatly. | ✅ Arrange menu (one object → hoop) | — | — | H | — |
-| AR-02 | Make same width / height / size | — | Matches sizes to a reference object. | ❌ | Arrange menu; the last-selected object is the reference | S | M | ui |
+| AR-02 | Make same width / height / size | — | Matches sizes to a reference object. | ✅ wave K1 | Arrange menu; the last-selected object is the reference | S | M | ui |
 | AR-03 | Numeric position, size, rotation | — | Exact placement. | ✅ Transform section | — | — | H | — |
 | AR-04 | Rotate (free, 15° steps) | — | Turns objects. | ✅ rotate handle | — | — | H | — |
 | AR-05 | Mirror horizontally / vertically | — | Flips objects. | ✅ Flip | — | — | H | — |
-| AR-06 | Mirror across a drawn line; transform by reference points | — | Mirrors or rotates around any axis. | ❌ | "Mirror across line": draw the axis on canvas | S | L | ui |
+| AR-06 | Mirror across a drawn line; transform by reference points | — | Mirrors or rotates around any axis. | ✅ wave K1 | "Mirror across line": draw the axis on canvas | S | L | ui |
 | AR-07 | Skew | — | Slants objects. | ✅ Skew handles and field | — | — | M | — |
-| AR-08 | Groups (group, ungroup, enter group) | — | Keeps parts together while moving and editing. | ❌ | Collapsible group rows in the sequence panel, double-click to enter; groups never force sewing order | M | H | ui |
-| AR-09 | Union / weld | weld | Merges overlapping shapes into one outline. | 🟡 engine geometry only | Shaping buttons in the options chip with live preview; result keeps the top object's settings | S | H | ui, engine |
-| AR-10 | Subtract (front minus back, back minus front) | trim | Cuts one shape out of another. | 🟡 engine geometry only | Same as AR-09 | S | H | ui, engine |
-| AR-11 | Intersect | — | Keeps only the overlap. | 🟡 engine geometry only | Same as AR-09 | S | M | ui, engine |
-| AR-12 | Divide / flatten overlaps | — | Splits overlapping shapes into adjoining pieces (with optional overlap). | ❌ | Overlap slider so pieces still interlock after pull | M | M | engine, ui |
-| AR-13 | Combine into one object | — | Joins shapes into one multi-part object. | ❌ | Merge selected closed shapes (holes kept) | S | M | ui |
-| AR-14 | Break apart | — | Splits multi-part objects, text or appliqués into separate objects. | ❌ | "Break apart" on any multi-part, text or appliqué object | S | H | ui, text |
-| AR-15 | Knife | — | Cuts objects along a drawn line keeping their settings. | ❌ | Knife tool with optional overlap | M | M | engine, ui |
-| AR-16 | Outlines and offsets around a selection | — | Adds a border or offset outline around one or many objects. | 🟡 "Add satin border" for one closed shape | Drag the offset on canvas; union outline of many objects; run / bean / satin / ring fill | S | H | engine, ui |
+| AR-08 | Groups (group, ungroup, enter group) | — | Keeps parts together while moving and editing. | ✅ wave K1 | Collapsible group rows in the sequence panel, double-click to enter; groups never force sewing order | M | H | ui |
+| AR-09 | Union / weld | weld | Merges overlapping shapes into one outline. | ✅ wave K1 | Shaping buttons in the options chip with live preview; result keeps the top object's settings | S | H | ui, engine |
+| AR-10 | Subtract (front minus back, back minus front) | trim | Cuts one shape out of another. | ✅ wave K1 | Same as AR-09 | S | H | ui, engine |
+| AR-11 | Intersect | — | Keeps only the overlap. | ✅ wave K1 | Same as AR-09 | S | M | ui, engine |
+| AR-12 | Divide / flatten overlaps | — | Splits overlapping shapes into adjoining pieces (with optional overlap). | ✅ wave K1 | Overlap slider so pieces still interlock after pull | M | M | engine, ui |
+| AR-13 | Combine into one object | — | Joins shapes into one multi-part object. | ✅ wave K1 | Merge selected closed shapes (holes kept) | S | M | ui |
+| AR-14 | Break apart | — | Splits multi-part objects, text or appliqués into separate objects. | ✅ wave K1 | "Break apart" on any multi-part, text or appliqué object | S | H | ui, text |
+| AR-15 | Knife | — | Cuts objects along a drawn line keeping their settings. | ✅ wave K1 | Knife tool with optional overlap | M | M | engine, ui |
+| AR-16 | Outlines and offsets around a selection | — | Adds a border or offset outline around one or many objects. | ✅ wave K1 | Drag the offset on canvas; union outline of many objects; run / bean / satin / ring fill | S | H | engine, ui |
 | AR-17 | Add a frame around the design | — | Puts a ready border around a design or selection. | ❌ | Frames from the element library (LT-21) fitted to the selection | S | M | ui |
 | AR-18 | Mirror copy with optional merge | symmetry | Builds symmetric designs. | ❌ | Live symmetry mode (H, V, both): edits mirror instantly | M | H | ui |
 | AR-19 | Wreath and kaleidoscope | circular array | Copies around a centre for wreaths and mandalas. | ❌ | Count / radius handles on canvas, live | S | M | ui |
@@ -305,7 +305,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
-| SM-01 | Select and edit individual stitches | — | Fixes single stitches, mostly in bought machine files. | 🟡 WIP — full Reshape covers stitches of imported files | (in progress) | — | M | ui |
+| SM-01 | Select and edit individual stitches | — | Fixes single stitches, mostly in bought machine files. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | M | ui |
 | SM-02 | Stitch list | — | Table of every stitch and machine command. | ❌ | Searchable list synced with the simulator needle | M | L | ui |
 | SM-03 | Insert trim, stop, colour change or tie-off at a stitch | — | Adds machine commands exactly where needed. | ❌ | From the simulator needle: "insert trim here"; stored as pins that survive regeneration | M | M | engine, ui |
 | SM-04 | Split an object at the needle position | — | Cuts an object in two at a stitch. | ❌ | "Split here" from the simulator | M | M | stitch, ui |
@@ -320,13 +320,13 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | CO-01 | Design palette (add, edit, delete threads) | — | Chooses the threads of the design. | ✅ palette editor | — | — | H | — |
 | CO-02 | Apply a thread to objects | — | Recolours objects. | ✅ thread picker / active thread | — | — | H | — |
-| CO-03 | Eyedropper | — | Picks a thread from an object or a colour from the tracing image. | ❌ | I-key eyedropper; image colours snap to the nearest thread | S | M | ui |
+| CO-03 | Eyedropper | — | Picks a thread from an object or a colour from the tracing image. | ✅ wave K1 | I-key eyedropper; image colours snap to the nearest thread | S | M | ui |
 | CO-04 | Brand thread charts | — | Real thread numbers to buy. | 🟡 generic charts + Brother / Janome palettes (D-18) | Charts from public colour cards and community data; favourite chart per user | M | H | formats |
 | CO-05 | User thread charts ("my stash") | — | Matches colours to the threads the user owns. | ❌ | Import CSV / `.kasthreads`; "my stash" chart used for matching | S | H | ui, formats |
 | CO-06 | Nearest threads across charts | — | Converts a design from one brand to another. | 🟡 nearest matches in the chosen chart | Conversion table between two charts | S | M | ui |
 | CO-07 | Match all colours to a chart | — | Recolours a whole design to one brand. | ✅ "match all" | — | — | H | — |
 | CO-08 | Colorways | colorway | Several colour versions of one design for customers. | ❌ (PLAN §4.1b) | Colorway strip under the palette; fabric colour per colorway; export and worksheet per colorway | M | H | ui, engine |
-| CO-09 | Remove / hide unused threads | — | Keeps the palette tidy. | ❌ | Palette menu actions | S | M | ui |
+| CO-09 | Remove / hide unused threads | — | Keeps the palette tidy. | ✅ wave K1 | Palette menu actions | S | M | ui |
 | CO-10 | Split a palette slot | — | Gives objects that share a colour different colours in another colorway. | ❌ | Palette slot menu | S | L | ui |
 | CO-11 | Try colour combinations | — | Explores colour ideas quickly. | ❌ | "Shuffle colours" (undoable) and an AI palette suggestion | S | M | ui, ai |
 | CO-12 | Colour harmony helper | — | Suggests matching colours. | ❌ | Harmonies limited to threads of the chosen chart | S | L | ui |
@@ -339,8 +339,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | HO-01 | Machine and hoop picker | — | Shows the right sewing field. | ✅ | — | — | H | — |
 | HO-02 | Pick the smallest hoop that fits | — | Saves fabric and improves stability. | ✅ (UX F1) | — | — | H | — |
-| HO-03 | Custom hoops and a "my hoops" list | — | Adds hoops the user owns (magnetic, clamp frames). | ❌ | Add hoop by size and shape; favourites-only list | S | H | ui, engine |
-| HO-04 | Rotate to fit | hoop rotation | Fits a design that only fits turned 90°. | ❌ | Suggestion "rotate to fit" when the design fits only rotated | S | H | ui |
+| HO-03 | Custom hoops and a "my hoops" list | — | Adds hoops the user owns (magnetic, clamp frames). | ✅ wave K1 | Add hoop by size and shape; favourites-only list | S | H | ui, engine |
+| HO-04 | Rotate to fit | hoop rotation | Fits a design that only fits turned 90°. | ✅ wave K1 | Suggestion "rotate to fit" when the design fits only rotated | S | H | ui |
 | HO-05 | Centre the design in the hoop | — | Places the design at the machine's centre. | ✅ origin = hoop centre (D-20), align to hoop | — | — | H | — |
 | HO-06 | Hoop template grid | — | Matches the plastic alignment template of a hoop. | ❌ | Template grid overlay for the chosen hoop; true-size print (OU-07) | S | M | ui |
 | HO-07 | Multi-hooping layout | split design | Sews designs larger than the hoop in several hoopings. | ❌ (PLAN §4.1b) | Hooping mode: drag hoop outlines over the design, auto layout, preview and export per hooping | L | H | engine, ui, formats |
@@ -398,7 +398,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | IO-07 | Machine-file import options | — | Cleans bought files: drops tiny stitches, merges colour blocks, maps colours to a chart. | ❌ (PLAN §4.1b) | Options shown once on open, remembered | S | H | formats, ui |
 | IO-08 | Preview files of commercial suites | — | Sees what an EMB file contains. | ✅ EMB preview + metadata (D-34) | — | — | M | — |
 | IO-09 | Proprietary native / outline formats | — | Opens other vendors' editable files. | ⛔ D-30 / D-34 | — | — | M | — |
-| IO-10 | Paste an image from the clipboard | — | Grabs artwork from a browser or screenshot. | ❌ | Ctrl+V of an image → "Use as tracing image / Image to embroidery" | S | M | ui |
+| IO-10 | Paste an image from the clipboard | — | Grabs artwork from a browser or screenshot. | ✅ wave K1 | Ctrl+V of an image → "Use as tracing image / Image to embroidery" | S | M | ui |
 | IO-11 | Edit the tracing image in another program | — | Touches up artwork and reloads it. | ❌ | "Open in…" with automatic reload | S | L | desktop |
 
 ### 1.20 Machine connection
@@ -417,13 +417,13 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | CU-01 | Settings | options | Sets preferences. | ✅ Settings dialog | — | — | M | — |
 | CU-02 | Keyboard shortcuts and their list | — | Works fast without menus. | ✅ shortcuts for everything, "?" list | — | — | H | — |
-| CU-03 | Custom shortcuts | — | Rebinds keys to personal habits. | ❌ | Rebind any action of the registry; export / import | S | M | ui |
+| CU-03 | Custom shortcuts | — | Rebinds keys to personal habits. | ✅ wave K1 | Rebind any action of the registry; export / import | S | M | ui |
 | CU-04 | Command palette | — | Finds any action by typing. | ✅ Ctrl+K (Kasnak extra) | — | — | H | — |
-| CU-05 | Toolbar customisation | — | Keeps favourite tools at hand. | ❌ | Pinned "quick" strip instead of a full toolbar editor | S | L | ui |
+| CU-05 | Toolbar customisation | — | Keeps favourite tools at hand. | ✅ wave K1 | Pinned "quick" strip instead of a full toolbar editor | S | L | ui |
 | CU-06 | Panel layout | — | Shows the panels a user needs. | 🟡 sequence / AI / properties toggles | Remember the layout; floating panels on desktop | M | L | ui |
 | CU-07 | Stitch styles (named presets, favourites) | styles | Reuses tuned settings ("small lettering satin", "towel fill"). | ❌ (PLAN §4.1b) | Save an object's settings as a style, apply with one click, starter styles shipped | M | H | ui, engine |
 | CU-08 | Defaults for new objects | — | New shapes come out with the user's preferred settings. | 🟡 New fills / New lines choose the stitch type only | Full parameter sets per stitch type (via styles) | S | M | ui |
-| CU-09 | UI scaling / large touch mode | — | Comfortable on high-DPI screens and tablets. | ❌ (PLAN §9.3) | Scale setting and a touch layout | S | M | ui |
+| CU-09 | UI scaling / large touch mode | — | Comfortable on high-DPI screens and tablets. | ✅ wave K1 | Scale setting and a touch layout | S | M | ui |
 | CU-10 | Language and theme | — | Works in the user's language, light or dark. | ✅ EN / TR, light / dark | — | — | M | — |
 
 ### 1.22 Help, learning & AI
@@ -434,7 +434,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | HL-02 | Explain warnings / teach | — | Explains why something will sew badly and how to fix it. | 🟡 planned (§11.2) | "Why?" on each warning → plain explanation + fix button | S | H | ai, ui |
 | HL-03 | AI apps and agents | MCP | Lets external AI apps work on the design. | ✅ MCP / WebMCP (D-32, Kasnak extra) | — | — | M | — |
 | HL-04 | Guided tutorials and sample designs | — | Learns digitizing step by step. | ❌ | Short interactive tours on real sample designs | M | M | ui |
-| HL-05 | Context help | — | Opens help for the current tool. | ❌ | F1 opens the docs page of the active tool or panel | S | M | ui |
+| HL-05 | Context help | — | Opens help for the current tool. | ✅ wave K1 | F1 opens the docs page of the active tool or panel | S | M | ui |
 
 ---
 
@@ -442,10 +442,10 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | Status | Count |
 |---|---|
-| ✅ available | 90 |
-| 🟡 partial | 45 |
-| 🟡 WIP (being built now, not missing) | 5 |
-| ❌ missing | 139 |
+| ✅ available | 175 |
+| 🟡 partial | 20 |
+| 🟡 WIP (being built now, not missing) | 0 |
+| ❌ missing | 84 |
 | ⛔ non-goal | 14 |
 | **Total entries** | **293** |
 
@@ -460,6 +460,8 @@ overlaps (EF-20), production worksheet (OU-04), colorways (CO-08), multi-hooping
 ---
 
 ## 3. Recommended waves
+
+**Progress (2026-10-18):** waves K1 and K2 have shipped (see the ✅ wave K1 / K2 marks). Leftovers: SQ-13 (reverse direction), CU-08 (full defaults for new objects) and AD-10 (AI suggestions in the UI) move to K3; EF-10 (even density on curves) waits for the Phase 9 sew-outs; SP-02 (free-standing lace) moves to K5.
 
 All 🟡 (except WIP) and ❌ entries are assigned below, each to exactly one wave. Improvements to
 ✅ entries are marked (+). Waves are ordered by value for effort; each can run its teams in
