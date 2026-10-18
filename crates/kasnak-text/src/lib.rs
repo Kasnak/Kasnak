@@ -72,7 +72,32 @@ pub const MAX_TEXT_CHARS: usize = 10_000;
 /// font are drawn as a box. Errors: not a text object, invalid sizes or baseline,
 /// unknown built-in font, system font not installed (or not available on this platform),
 /// embedded fonts (not supported yet).
+///
+/// Glyph stitch parameters follow generation defaults version 1 (D-31): use
+/// [`expand_text_with`] to expand with the design's `settings.defaults_version`.
 pub fn expand_text(object: &Object) -> Result<Vec<Object>> {
+    expand_text_with(object, 1)
+}
+
+/// [`expand_text`] for a design made with generation defaults `defaults_version` (D-31, D-48).
+/// Glyph satins use the satin defaults of that version: version 1 = fixed spacing and no push
+/// compensation (exactly as before wave K2), version ≥ 2 = automatic spacing and push
+/// compensation (`SatinParams::default()`). Everything else is identical across versions.
+pub fn expand_text_with(object: &Object, defaults_version: u32) -> Result<Vec<Object>> {
+    let mut glyphs = expand_text_v2(object)?;
+    if defaults_version < 2 {
+        for g in &mut glyphs {
+            if let kasnak_core::StitchKind::Satin(p) = &mut g.stitch {
+                p.auto_spacing = false;
+                p.push_comp = Some(0.0);
+            }
+        }
+    }
+    Ok(glyphs)
+}
+
+/// Expansion with the current satin defaults (callers pick the version above).
+fn expand_text_v2(object: &Object) -> Result<Vec<Object>> {
     let Shape::Text(spec) = &object.shape else {
         return Err(Error::Invalid("expand_text: the object is not a text object".into()));
     };
@@ -240,3 +265,38 @@ pub fn builtin_font_chars(name: &str) -> Option<Vec<char>> {
 mod sew_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    use kasnak_core::{GlyphStitch, StitchKind, TextSpec};
+
+    fn satin_text() -> Object {
+        let spec = TextSpec { text: "Ab".into(), glyph_stitch: GlyphStitch::Satin, ..TextSpec::default() };
+        Object::new(Shape::Text(spec), StitchKind::Run(Default::default()), 0)
+    }
+
+    #[test]
+    fn version_1_glyph_satins_keep_the_old_parameters() {
+        let o = satin_text();
+        let v1 = expand_text(&o).unwrap();
+        let kinds = |gs: &[Object]| gs.iter().map(|g| g.stitch.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(&v1), kinds(&expand_text_with(&o, 1).unwrap()));
+        let v2 = expand_text_with(&o, 2).unwrap();
+        let satins = |gs: &[Object]| -> Vec<kasnak_core::SatinParams> {
+            gs.iter()
+                .filter_map(|g| if let StitchKind::Satin(p) = &g.stitch { Some(p.clone()) } else { None })
+                .collect()
+        };
+        let (s1, s2) = (satins(&v1), satins(&v2));
+        assert!(!s1.is_empty() && s1.len() == s2.len());
+        for (a, b) in s1.iter().zip(&s2) {
+            assert!(!a.auto_spacing && a.push_comp == Some(0.0), "v1 = fixed spacing, push off");
+            assert!(b.auto_spacing && b.push_comp.is_none(), "v2 = current defaults");
+            let mut a2 = a.clone();
+            a2.auto_spacing = true;
+            a2.push_comp = None;
+            assert_eq!(&a2, b, "only those two fields differ");
+        }
+    }
+}

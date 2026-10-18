@@ -1,0 +1,374 @@
+//! Overlap removal (EF-20, `Object::remove_overlaps`).
+//!
+//! An object with `remove_overlaps` loses its stitching where objects sewn **later** cover it.
+//! The cut is made on the shape, before stitch generation, and never stored: the object's
+//! shape stays as drawn and the cut is redone whenever the object or a later cover changes.
+//!
+//! 1. **Cover.** The areas of the later visible objects that hide what is under them: closed
+//!    fills, contours and appliqués, satins (closed shapes, columns, and centre-line satins as a
+//!    band of their width) and text glyphs that are satins or fills. Runs, manual and imported
+//!    stitches and the light kinds (stipple, cross, open fill) do not cover. Only covers whose
+//!    bounds touch the object's bounds count.
+//! 2. **Cut.** The union of the covers is shrunk by [`OVERLAP_MM`] (so the object keeps
+//!    stitching 0.4 mm under the cover's edge and no fabric shows after pull), parts of it
+//!    narrower than `2 × OPENING_MM` are dropped (a morphological opening: cutting thin strokes
+//!    out of a fill splits its rows and costs more stitches than it saves), and the rest is
+//!    subtracted from the object's area. Leftover crumbs below [`MIN_PIECE_MM2`] are dropped.
+//! 3. **Generate.** The result is mapped back into the object's own coordinates (the transform
+//!    is kept, so stitch angles, angle lines, pinned entry / exit and seeds are unchanged) and
+//!    generated as a closed path. The cut is kept only when it has **fewer stitches** than the
+//!    whole object; otherwise the object is sewn whole. A fully covered object generates no
+//!    stitches (it is skipped by the planner, not reported as failed); an object that nothing
+//!    covers generates exactly as without the option.
+//!
+//! Only area kinds are cut: fill, contour, open fill, stipple and cross on closed paths or
+//! columns, and satin on closed paths (auto columns). Runs, column satins, appliqués, text and
+//! stitch-only objects keep all their stitches.
+
+use kasnak_core::{
+    Affine, FabricProfile, MachineProfile, Object, ObjectStitches, Path, PathNode, Point, Rect, Result,
+    Shape, StitchKind, SubPath,
+};
+use kasnak_geom::{JoinStyle, Polygon};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Stitching kept under the edge of a cover (mm).
+pub const OVERLAP_MM: f64 = 0.4;
+/// Pieces of the cut area smaller than this (mm²) are dropped: they would sew as a few
+/// stitches with locks and trims around them.
+pub const MIN_PIECE_MM2: f64 = 0.5;
+/// Parts of the (shrunk) cover narrower than twice this (mm) do not cut.
+pub const OPENING_MM: f64 = 0.75;
+/// Flattening tolerance of the shapes (mm), as the stitch generators use.
+const FLATTEN_MM: f64 = 0.02;
+
+/// What a later object contributes to the cover: only the data that decides its area.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CoverSource {
+    /// A closed path or a column, filled.
+    Area { shape: Shape, transform: Affine },
+    /// A satin centre line: a band `width` wide (shape units) around the path.
+    Band { path: Path, transform: Affine, width: f64 },
+    /// A text object (its glyphs are expanded when the cut is made).
+    Text(Box<Object>),
+}
+
+/// The later covers of one object with `remove_overlaps`, in sewing order. Part of the
+/// object's cache key: the object is regenerated when this changes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CoverKey {
+    sources: Vec<Arc<CoverSource>>,
+}
+
+/// Is `o` cut by later objects when it has `remove_overlaps`?
+pub(crate) fn cuttable(o: &Object) -> bool {
+    let fill_like = matches!(
+        o.stitch,
+        StitchKind::Fill(_)
+            | StitchKind::Contour(_)
+            | StitchKind::OpenFill(_)
+            | StitchKind::Stipple(_)
+            | StitchKind::Cross(_)
+    );
+    match (&o.shape, &o.stitch) {
+        (Shape::Path { path }, StitchKind::Satin(p)) => path.is_closed() && !p.centre_line,
+        (Shape::Path { path }, _) => path.is_closed() && fill_like,
+        (Shape::Column { .. }, _) => fill_like,
+        _ => false,
+    }
+}
+
+/// What `o` contributes to the cover of objects sewn before it, if anything.
+fn cover_source(o: &Object) -> Option<CoverSource> {
+    if !o.visible {
+        return None;
+    }
+    let solid = matches!(
+        o.stitch,
+        StitchKind::Fill(_) | StitchKind::Contour(_) | StitchKind::Applique(_) | StitchKind::Satin(_)
+    );
+    let area = || CoverSource::Area { shape: o.shape.clone(), transform: o.transform };
+    match (&o.shape, &o.stitch) {
+        (Shape::Text(spec), _) => (spec.glyph_stitch != kasnak_core::GlyphStitch::Run).then(|| {
+            // Only what shapes the glyphs; colour, locks, names and connectors do not.
+            let mut t = o.clone();
+            t.name.clear();
+            t.thread = 0;
+            t.locks = Default::default();
+            t.entry = None;
+            t.exit = None;
+            t.locked = false;
+            t.remove_overlaps = false;
+            t.connector = kasnak_core::Connector::Auto;
+            CoverSource::Text(Box::new(t))
+        }),
+        (Shape::Path { path }, StitchKind::Satin(p)) if !path.is_closed() || p.centre_line => {
+            let width = if p.width.is_finite() { p.width.max(0.0) } else { 0.0 };
+            (width > 0.0).then(|| CoverSource::Band { path: path.clone(), transform: o.transform, width })
+        }
+        (Shape::Path { path }, _) => (solid && path.is_closed()).then(area),
+        (Shape::Column { .. }, _) => solid.then(area),
+        _ => None,
+    }
+}
+
+/// Largest stretch of an affine transform (an upper bound of its singular values).
+fn max_scale(t: &Affine) -> f64 {
+    let [a, b, c, d, _, _] = t.0;
+    let s = (a * a + b * b + c * c + d * d).sqrt();
+    if s.is_finite() { s } else { 0.0 }
+}
+
+/// Bounds of a path's nodes and handles after `t` (contains the curve).
+fn path_bounds(path: &Path, t: &Affine, r: &mut Rect) {
+    for sp in &path.subpaths {
+        for n in &sp.nodes {
+            for p in [Some(n.p), n.h_in, n.h_out].into_iter().flatten() {
+                let q = t.apply(p);
+                if q.is_finite() {
+                    r.include(q);
+                }
+            }
+        }
+    }
+}
+
+/// Conservative bounds of a cover (`None` = unknown, e.g. text: always considered).
+fn source_bounds(s: &CoverSource) -> Option<Rect> {
+    let mut r = Rect::EMPTY;
+    match s {
+        CoverSource::Area { shape: Shape::Path { path }, transform } => path_bounds(path, transform, &mut r),
+        CoverSource::Area { shape: Shape::Column { rail_a, rail_b, .. }, transform } => {
+            path_bounds(rail_a, transform, &mut r);
+            path_bounds(rail_b, transform, &mut r);
+        }
+        CoverSource::Area { .. } => {}
+        CoverSource::Band { path, transform, width } => {
+            path_bounds(path, transform, &mut r);
+            if !r.is_empty() {
+                r = r.inflate(width * 0.5 * max_scale(transform));
+            }
+        }
+        CoverSource::Text(_) => return None,
+    }
+    Some(r)
+}
+
+fn touches(a: &Rect, b: &Rect) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.min.x <= b.max.x
+        && b.min.x <= a.max.x
+        && a.min.y <= b.max.y
+        && b.min.y <= a.max.y
+}
+
+/// A design object's cover with its conservative bounds (`None` = unknown), computed lazily:
+/// `None` = not computed yet, `Some(None)` = the object covers nothing.
+type LazyCover = Option<Option<(Option<Rect>, Arc<CoverSource>)>>;
+
+/// Cover keys for `objects` (all from `design`): `Some` for objects with `remove_overlaps`
+/// that later objects may cover, `None` otherwise. Designs without the option pay one scan.
+pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> Vec<Option<CoverKey>> {
+    let mut keys: Vec<Option<CoverKey>> = vec![None; objects.len()];
+    if !objects.iter().any(|o| o.remove_overlaps && cuttable(o)) {
+        return keys;
+    }
+    let index: HashMap<kasnak_core::ObjectId, usize> =
+        design.objects.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+    // Covers of the design objects, built once and shared between keys.
+    let mut covers: Vec<LazyCover> = vec![None; design.objects.len()];
+    for (k, o) in objects.iter().enumerate() {
+        if !(o.remove_overlaps && cuttable(o)) {
+            continue;
+        }
+        let Some(&at) = index.get(&o.id) else { continue };
+        let own = match source_bounds(&CoverSource::Area { shape: o.shape.clone(), transform: o.transform }) {
+            Some(b) if !b.is_empty() => b.inflate(OVERLAP_MM),
+            _ => continue,
+        };
+        let mut sources = Vec::new();
+        for (later, slot) in design.objects[at + 1..].iter().zip(&mut covers[at + 1..]) {
+            let entry =
+                slot.get_or_insert_with(|| cover_source(later).map(|s| (source_bounds(&s), Arc::new(s))));
+            if let Some((bounds, s)) = entry
+                && bounds.as_ref().is_none_or(|b| touches(b, &own))
+            {
+                sources.push(s.clone());
+            }
+        }
+        if !sources.is_empty() {
+            keys[k] = Some(CoverKey { sources });
+        }
+    }
+    keys
+}
+
+/// Closed rings of a filled shape in design coordinates.
+fn area_rings(shape: &Shape, t: &Affine) -> Vec<Vec<Point>> {
+    let flat = |p: &Path| p.transform(t).flatten(FLATTEN_MM);
+    match shape {
+        Shape::Path { path } => flat(path).into_iter().filter(|l| l.closed).map(|l| l.points).collect(),
+        Shape::Column { rail_a, rail_b, .. } => {
+            let longest = |p: &Path| {
+                flat(p)
+                    .into_iter()
+                    .max_by(|a, b| a.length().total_cmp(&b.length()))
+                    .map(|l| (l.points, l.closed))
+                    .unwrap_or_default()
+            };
+            let (a, ca) = longest(rail_a);
+            let (b, cb) = longest(rail_b);
+            if a.len() < 2 || b.len() < 2 {
+                return Vec::new();
+            }
+            if ca && cb {
+                return vec![a, b];
+            }
+            // Rails run the same way: rail A forward, rail B backward (as the generators do).
+            let same = a[0].dist(b[0]) + a[a.len() - 1].dist(b[b.len() - 1]);
+            let cross = a[0].dist(b[b.len() - 1]) + a[a.len() - 1].dist(b[0]);
+            let mut ring = a;
+            if same <= cross {
+                ring.extend(b.iter().rev());
+            } else {
+                ring.extend(b.iter());
+            }
+            vec![ring]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Ring with a positive signed area (outer ring winding).
+fn positive(mut ring: Vec<Point>) -> Vec<Point> {
+    if kasnak_geom::polyline::signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    ring
+}
+
+/// Polygons of a satin band: one quad per segment and an octagon at every inner vertex,
+/// merged (an under-estimate at sharp outer corners, so nothing uncovered is cut).
+fn band_polygons(path: &Path, t: &Affine, width: f64) -> Vec<Polygon> {
+    let half = width * 0.5 * (t.determinant().abs().sqrt());
+    if !(half.is_finite() && half > 0.0) {
+        return Vec::new();
+    }
+    let mut rings: Vec<Vec<Point>> = Vec::new();
+    for line in path.transform(t).flatten(FLATTEN_MM) {
+        let mut pts = line.points.clone();
+        if line.closed && pts.len() > 2 {
+            pts.push(pts[0]);
+        }
+        for w in pts.windows(2) {
+            let d = w[1] - w[0];
+            let len = d.length();
+            if !(len.is_finite() && len > 1e-9) {
+                continue;
+            }
+            let n = d.perp() * (half / len);
+            rings.push(positive(vec![w[0] + n, w[1] + n, w[1] - n, w[0] - n]));
+        }
+        let inner = if line.closed { 0..pts.len().saturating_sub(1) } else { 1..pts.len().saturating_sub(1) };
+        for i in inner {
+            let c = pts[i];
+            rings.push(positive(
+                (0..8)
+                    .map(|k| {
+                        let a = std::f64::consts::FRAC_PI_4 * k as f64;
+                        c + Point::new(a.cos(), a.sin()) * half
+                    })
+                    .collect(),
+            ));
+        }
+    }
+    kasnak_geom::boolean::simplify_rings(&rings, kasnak_geom::FillRule::NonZero)
+}
+
+/// Polygons of one cover in design coordinates.
+fn source_polygons(s: &CoverSource, out: &mut Vec<Polygon>) -> Result<()> {
+    match s {
+        CoverSource::Area { shape, transform } => {
+            out.extend(kasnak_geom::polygons_from_rings(&area_rings(shape, transform)))
+        }
+        CoverSource::Band { path, transform, width } => out.extend(band_polygons(path, transform, *width)),
+        CoverSource::Text(object) => {
+            for glyph in kasnak_text::expand_text(object)? {
+                if let Some(g) = cover_source(&glyph).filter(|g| !matches!(g, CoverSource::Text(_))) {
+                    source_polygons(&g, out)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The object's area minus the later covers (shrunk by [`OVERLAP_MM`]), in design
+/// coordinates. `None` when nothing is removed.
+pub(crate) fn cut_area(object: &Object, key: &CoverKey) -> Result<Option<Vec<Polygon>>> {
+    let own = kasnak_geom::polygons_from_rings(&area_rings(&object.shape, &object.transform));
+    if own.is_empty() {
+        return Ok(None);
+    }
+    let own_bounds = kasnak_geom::polygon::bounds(&own).inflate(OVERLAP_MM);
+    let mut cover: Vec<Polygon> = Vec::new();
+    for s in &key.sources {
+        let mut polys = Vec::new();
+        source_polygons(s, &mut polys)?;
+        cover.extend(polys.into_iter().filter(|p| touches(&p.bounds(), &own_bounds)));
+    }
+    if cover.is_empty() {
+        return Ok(None);
+    }
+    let cover = kasnak_geom::simplify_polygons(&cover);
+    // Shrink by the overlap, then open (shrink and grow by OPENING_MM) to drop thin parts.
+    let core = kasnak_geom::offset(&cover, -(OVERLAP_MM + OPENING_MM), JoinStyle::Round);
+    if core.is_empty() {
+        return Ok(None);
+    }
+    let shrunk = kasnak_geom::offset_valid(&core, OPENING_MM, JoinStyle::Round);
+    if shrunk.is_empty() {
+        return Ok(None);
+    }
+    let before = kasnak_geom::polygon::area(&own);
+    let mut left = kasnak_geom::difference(&own, &shrunk);
+    if kasnak_geom::polygon::area(&left) >= before - 1e-6 {
+        return Ok(None);
+    }
+    left.retain(|p| p.area() >= MIN_PIECE_MM2);
+    Ok(Some(left))
+}
+
+/// Generate an object, cut by its later covers when it has a cover key (see the module docs).
+pub(crate) fn generate_cut(
+    object: &Object,
+    key: Option<&CoverKey>,
+    machine: &MachineProfile,
+    fabric: &FabricProfile,
+    version: u32,
+) -> Result<ObjectStitches> {
+    let generate = |o: &Object| crate::generate_object_with(o, machine, fabric, version);
+    let Some(key) = key else { return generate(object) };
+    let Some(inverse) = object.transform.inverse().filter(|t| t.0.iter().all(|v| v.is_finite())) else {
+        return generate(object);
+    };
+    let Some(left) = cut_area(object, key)? else { return generate(object) };
+    if left.is_empty() {
+        // Completely hidden: nothing to sew.
+        return Ok(ObjectStitches::new(object.id, Vec::new()));
+    }
+    let local = |ring: &[Point]| SubPath {
+        nodes: ring.iter().map(|p| PathNode::corner(inverse.apply(*p))).collect(),
+        closed: true,
+    };
+    let path = Path { subpaths: left.iter().flat_map(|p| p.rings().map(local)).collect() };
+    let mut cut = object.clone();
+    cut.shape = Shape::Path { path };
+    let cut = generate(&cut)?;
+    // Keep the cut only when it saves stitches (many small holes can split fill rows into more
+    // pieces than the hidden area saves).
+    let whole = generate(object)?;
+    Ok(if cut.stitch_count() < whole.stitch_count() { cut } else { whole })
+}

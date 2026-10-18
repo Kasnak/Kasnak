@@ -11,7 +11,17 @@
 //! ## Planning rules (summary)
 //! - Same thread, gap ≤ [`DIRECT_STITCH_MAX`] (1 mm): direct stitch.
 //! - Same thread, gap ≤ `design.settings.travel_threshold`: travel run (stitches ≤
+//!   [`travel_length`], i.e. `design.settings.travel_length` clamped to the machine; default
 //!   [`TRAVEL_STITCH_MAX`]).
+//! - Per-object connectors (SQ-06, `Object::connector`): `Trim` always ties off and trims,
+//!   `Travel` never trims (hidden run where possible, else a visible straight run), `Stop` ties
+//!   off and pauses (`Stop`, not a colour change); a thread change overrides them. Reordering
+//!   within colour blocks keeps the successor of an object with an explicit connector.
+//! - Start / end anchors (SQ-11, `design.settings.{start, end}`): a move from a start point to
+//!   the first stitch, and a move back to the hoop centre or a point after the final trim.
+//! - Locks (D-48): `back_and_forth`, `triangle`, `run_back` (steps along the path and back over
+//!   the same holes); the tie-off may have its own shape (`LockSettings::tie_off_settings`).
+//! - Designs that leave all of these at their defaults plan bit for bit as before (D-45).
 //! - Otherwise a jump; when the gap ≥ the trim threshold ([`trim_threshold`]) the thread is
 //!   tied off and trimmed (trim only if the machine has a trimmer) and the next object starts
 //!   with a tie-in.
@@ -24,9 +34,10 @@
 //!   long jumps are left to the format writers (`MachineProfile::max_jump`).
 //!
 //! ## Limits
-//! Travel runs are straight lines (no routing around holes); the auto-sequencer's overlap
-//! test is conservative (shared 0.5 mm grid cells), so adjacent objects whose stitches touch
-//! keep their relative order.
+//! Short travel runs (≤ the travel threshold) are straight lines; longer ones are routed only
+//! through areas sewn later or in the current colour block (`route.rs`). The auto-sequencer's
+//! overlap test is conservative (shared 0.5 mm grid cells), so adjacent objects whose stitches
+//! touch keep their relative order.
 
 mod locks;
 mod planner;
@@ -36,7 +47,9 @@ mod sequence;
 
 use kasnak_core::{Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchPattern};
 
-pub use planner::{DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, travel_threshold, trim_threshold};
+pub use planner::{
+    DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, travel_length, travel_threshold, trim_threshold,
+};
 pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM};
 
 /// Inputs for planning besides the design.
@@ -75,3 +88,5 @@ pub fn auto_sequence(design: &Design, objects: &[&ObjectStitches]) -> Vec<Object
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_k2;

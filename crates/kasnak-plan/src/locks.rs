@@ -55,6 +55,9 @@ pub(crate) fn lock_points(path: &[Point], locks: &LockSettings, min_len: f64) ->
     }
     let min_len = if min_len.is_finite() { min_len.max(0.05) } else { 0.05 };
     let length = if locks.length.is_finite() { locks.length.clamp(0.1, 5.0) } else { 0.7 };
+    if locks.style == LockStyle::RunBack {
+        return run_back(path, locks.count as usize, length, min_len);
+    }
     // Straight distance A must keep from the anchor (triangle sides are ~0.7 of it).
     let triangle = locks.style == LockStyle::Triangle;
     let need = if triangle { min_len / 0.7 } else { min_len };
@@ -95,9 +98,7 @@ pub(crate) fn lock_points(path: &[Point], locks: &LockSettings, min_len: f64) ->
         |a: Point| -> Vec<Point> { (0..count).map(|i| if i % 2 == 0 { a } else { anchor }).collect() };
     let points = match locks.style {
         LockStyle::None => Vec::new(),
-        LockStyle::BackAndForth => back_and_forth(a),
-        // D-48: proper run-back (steps along the path, then back) is implemented by the plan team.
-        LockStyle::RunBack => back_and_forth(a),
+        LockStyle::BackAndForth | LockStyle::RunBack => back_and_forth(a),
         LockStyle::Triangle => {
             let d = (a - anchor).normalized();
             let l = a.dist(anchor);
@@ -130,6 +131,69 @@ pub(crate) fn lock_points(path: &[Point], locks: &LockSettings, min_len: f64) ->
     };
     let resume = if points.last() == Some(&a) { next } else { 1 };
     Lock { points, resume }
+}
+
+/// Shortest run-back step the planner shortens to when the first segment is short (mm); the
+/// reference uses 0.4–0.5 mm there.
+const RUN_BACK_MIN_STEP: f64 = 0.4;
+
+/// `RunBack` (D-48): `count` steps of `step` mm forward **along the path**, then back over the
+/// same needle holes to the anchor (count 2: P1, P2, P1, anchor). When the first segment is too
+/// short for the whole lock, the steps shrink so that it stays on that segment (down to
+/// [`RUN_BACK_MIN_STEP`] and the machine minimum); otherwise they follow the path round the
+/// corner. Every step is at least `min_len` long (a step that a fold brings closer walks on);
+/// a path too short for even one step gets no lock. The sewing resumes at the first path point
+/// after the anchor (the lock lies on the path and ends at the anchor).
+fn run_back(path: &[Point], count: usize, step: f64, min_len: f64) -> Lock {
+    let anchor = path[0];
+    let mut step = step.max(min_len);
+    let first = path[0].dist(path[1]);
+    let floor = RUN_BACK_MIN_STEP.max(min_len).min(step);
+    if first < count as f64 * step && first / count as f64 >= floor {
+        step = first / count as f64;
+    }
+    // Cumulative arc length of the path (only as far as the lock can reach).
+    let reach = 4.0 * step * count as f64 + 1.0;
+    let mut cum = Vec::with_capacity(path.len().min(64));
+    let mut total = 0.0;
+    cum.push(0.0);
+    for w in path.windows(2) {
+        total += w[0].dist(w[1]);
+        cum.push(total);
+        if total > reach {
+            break;
+        }
+    }
+    let at = |s: f64| -> Point {
+        let i = cum.partition_point(|&c| c < s).clamp(1, cum.len() - 1);
+        let seg = cum[i] - cum[i - 1];
+        if seg > 0.0 { path[i - 1].lerp(path[i], ((s - cum[i - 1]) / seg).clamp(0.0, 1.0)) } else { path[i] }
+    };
+    let mut forward: Vec<Point> = Vec::with_capacity(count);
+    let (mut prev, mut walked) = (anchor, 0.0);
+    for _ in 0..count {
+        // Arc length `step` further (a shorter last step where the path ends); walk on (in
+        // 0.05 mm steps, at most one more step) while a fold keeps the point closer than
+        // `min_len` to the previous hole.
+        let mut s = (walked + step).min(total);
+        while s < total && at(s).dist(prev) < min_len && s < walked + 2.0 * step {
+            s = (s + 0.05).min(total);
+        }
+        let p = at(s);
+        if p.dist(prev) < min_len || p.dist(anchor) < min_len {
+            break;
+        }
+        forward.push(p);
+        prev = p;
+        walked = s;
+    }
+    if forward.is_empty() {
+        return Lock::none();
+    }
+    let mut points = forward.clone();
+    points.extend(forward.iter().rev().skip(1).copied());
+    points.push(anchor);
+    Lock { points, resume: 1 }
 }
 
 #[cfg(test)]
@@ -217,6 +281,46 @@ mod tests {
         let straight = [Point::new(0.0, 0.0), Point::new(5.0, 0.0)];
         let l = lock_points(&straight, &locks(LockStyle::Triangle, 3, 0.7), 0.3);
         assert!(l.points.iter().all(|p| p.y.abs() < 1e-12));
+    }
+
+    #[test]
+    fn run_back_walks_the_path_and_returns() {
+        let p = Point::new;
+        // Two 1 mm steps forward along the path, back over the same holes to the anchor.
+        let path = [p(0.0, 0.0), p(5.0, 0.0)];
+        let l = lock_points(&path, &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert_eq!(l.points, vec![p(1.0, 0.0), p(2.0, 0.0), p(1.0, 0.0), p(0.0, 0.0)]);
+        assert_eq!(l.resume, 1);
+        // A short first segment: shorter steps that stay on it (as the reference does).
+        let path = [p(0.0, 0.0), p(1.0, 0.0), p(1.0, 5.0)];
+        let l = lock_points(&path, &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert_eq!(l.points, vec![p(0.5, 0.0), p(1.0, 0.0), p(0.5, 0.0), p(0.0, 0.0)]);
+        // Too short for steps of 0.4 mm: full steps round the corner, along the path.
+        let path = [p(0.0, 0.0), p(0.6, 0.0), p(0.6, 5.0)];
+        let l = lock_points(&path, &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert!(l.points[0].dist(p(0.6, 0.4)) < 1e-9, "{:?}", l.points);
+        assert!(l.points[1].dist(p(0.6, 1.4)) < 1e-9, "{:?}", l.points);
+        assert_eq!(l.points.len(), 4);
+        assert_eq!(l.points[3], p(0.0, 0.0));
+        // A path that folds back: every step stays at least the minimum stitch long.
+        let fold = [p(0.0, 0.0), p(0.5, 0.0), p(0.0, 0.05), p(0.0, 4.0)];
+        let l = lock_points(&fold, &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert_eq!(l.points.len(), 4, "{:?}", l.points);
+        let mut prev = p(0.0, 0.0);
+        for q in &l.points {
+            assert!(prev.dist(*q) >= 0.3 - 1e-9, "{prev:?} → {q:?}");
+            prev = *q;
+        }
+        // Too short for even one step; one step only.
+        assert!(
+            lock_points(&[p(0.0, 0.0), p(0.2, 0.0)], &locks(LockStyle::RunBack, 2, 1.0), 0.3)
+                .points
+                .is_empty()
+        );
+        let l = lock_points(&[p(0.0, 0.0), p(1.5, 0.0)], &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert_eq!(l.points.len(), 4, "1.5 mm holds two 0.75 mm steps: {:?}", l.points);
+        let l = lock_points(&[p(0.0, 0.0), p(0.7, 0.0)], &locks(LockStyle::RunBack, 2, 1.0), 0.3);
+        assert_eq!(l.points, vec![p(0.7, 0.0), p(0.0, 0.0)], "one step");
     }
 
     #[test]

@@ -3,8 +3,8 @@
 use crate::geometry::{column_width, max_inscribed_diameter, object_outlines, transform_scale};
 use crate::{Severity, Warning};
 use kasnak_core::{
-    CmdKind, Design, MachineProfile, Object, ObjectId, ObjectStitches, Point, Rect, Shape, StitchKind,
-    StitchPattern,
+    CmdKind, Design, Hoop, HoopShape, MachineProfile, Object, ObjectId, ObjectStitches, Point, Rect, Shape,
+    StitchKind, StitchPattern,
 };
 
 use std::sync::Arc;
@@ -141,30 +141,162 @@ fn object_anchor(o: &Object) -> Option<Point> {
     })
 }
 
-fn fits(w: f64, h: f64, hw: f64, hh: f64) -> bool {
-    w <= hw + 1e-6 && h <= hh + 1e-6
+/// Sewing area of a hoop (mm²), for picking the smallest one.
+fn field_area(h: &Hoop) -> f64 {
+    match h.shape {
+        HoopShape::Rect => h.width * h.height,
+        HoopShape::Oval => std::f64::consts::FRAC_PI_4 * h.width * h.height,
+    }
+}
+
+/// A hoop with a usable size.
+fn usable(h: &Hoop) -> bool {
+    h.width.is_finite() && h.height.is_finite() && h.width > 0.0 && h.height > 0.0
+}
+
+/// The design's needle positions, reduced to what the hoop checks need: the bounding box and
+/// (computed on demand, for oval hoops) the convex hull.
+struct Footprint {
+    bounds: Rect,
+    points: Vec<Point>,
+    hull: Option<Vec<Point>>,
+}
+
+impl Footprint {
+    fn hull(&mut self) -> &[Point] {
+        if self.hull.is_none() {
+            self.hull = Some(kasnak_geom::convex_hull(&self.points));
+        }
+        self.hull.as_deref().unwrap_or(&[])
+    }
+
+    /// Can the design be placed inside the hoop's sewing field (any position)? `rotated`
+    /// turns the design by 90°.
+    fn fits(&mut self, h: &Hoop, rotated: bool) -> bool {
+        let (hw, hh) = if rotated { (h.height, h.width) } else { (h.width, h.height) };
+        match h.shape {
+            HoopShape::Rect => self.bounds.width() <= hw + 1e-6 && self.bounds.height() <= hh + 1e-6,
+            HoopShape::Oval => {
+                // Scale the ellipse to a unit circle: the design fits iff the smallest circle
+                // enclosing its scaled points has a radius ≤ 1.
+                if self.bounds.width() > hw + 1e-6 || self.bounds.height() > hh + 1e-6 {
+                    return false;
+                }
+                let (sx, sy) = (2.0 / hw, 2.0 / hh);
+                let scaled: Vec<Point> = self.hull().iter().map(|p| Point::new(p.x * sx, p.y * sy)).collect();
+                let (_, r) = min_enclosing_circle(&scaled);
+                r <= 1.0 + 1e-6 * sx.max(sy)
+            }
+        }
+    }
+
+    /// Does the design stay inside the hoop's sewing field around the hoop centre (origin)?
+    fn inside(&mut self, h: &Hoop) -> bool {
+        let (a, b) = (h.width / 2.0, h.height / 2.0);
+        let field = Rect::new(Point::new(-a, -b), Point::new(a, b)).inflate(1e-6);
+        if !(field.contains(self.bounds.min) && field.contains(self.bounds.max)) {
+            return false;
+        }
+        match h.shape {
+            HoopShape::Rect => true,
+            HoopShape::Oval => {
+                let eps = 1e-6 / a.min(b);
+                self.hull().iter().all(|p| (p.x / a).powi(2) + (p.y / b).powi(2) <= 1.0 + eps)
+            }
+        }
+    }
+}
+
+/// Smallest circle enclosing `pts` (centre, radius): randomized incremental algorithm
+/// (Welzl, 1991), expected linear time; points are visited in a fixed pseudo-random order so
+/// the result is reproducible.
+pub(crate) fn min_enclosing_circle(pts: &[Point]) -> (Point, f64) {
+    let mut p: Vec<Point> = pts.iter().copied().filter(|q| q.is_finite()).collect();
+    if p.is_empty() {
+        return (Point::ZERO, 0.0);
+    }
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    for i in (1..p.len()).rev() {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        p.swap(i, (seed >> 33) as usize % (i + 1));
+    }
+    let outside = |c: Point, r: f64, q: Point| q.dist(c) > r * (1.0 + 1e-12) + 1e-12;
+    let (mut c, mut r) = (p[0], 0.0);
+    for i in 1..p.len() {
+        if !outside(c, r, p[i]) {
+            continue;
+        }
+        (c, r) = (p[i], 0.0);
+        for j in 0..i {
+            if !outside(c, r, p[j]) {
+                continue;
+            }
+            c = p[i].lerp(p[j], 0.5);
+            r = p[i].dist(p[j]) / 2.0;
+            for k in 0..j {
+                if outside(c, r, p[k]) {
+                    (c, r) = circle_through(p[i], p[j], p[k]);
+                }
+            }
+        }
+    }
+    (c, r)
+}
+
+/// Smallest circle through / around three points (circumcircle, or the widest pair's circle
+/// when the points are collinear or the triangle is obtuse).
+fn circle_through(a: Point, b: Point, c: Point) -> (Point, f64) {
+    let pair = |p: Point, q: Point| (p.lerp(q, 0.5), p.dist(q) / 2.0);
+    let candidates = [pair(a, b), pair(b, c), pair(a, c)];
+    let covers = |(m, r): (Point, f64)| [a, b, c].iter().all(|q| q.dist(m) <= r * (1.0 + 1e-12) + 1e-12);
+    let mut best: Option<(Point, f64)> =
+        candidates.into_iter().filter(|&x| covers(x)).min_by(|x, y| x.1.total_cmp(&y.1));
+    let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    if d.abs() > 1e-18 {
+        let (a2, b2, c2) = (a.dot(a), b.dot(b), c.dot(c));
+        let m = Point::new(
+            (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+            (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d,
+        );
+        let r = m.dist(a).max(m.dist(b)).max(m.dist(c));
+        if m.is_finite() && best.is_none_or(|(_, br)| r < br) {
+            best = Some((m, r));
+        }
+    }
+    best.unwrap_or_else(|| {
+        // Degenerate: the widest pair.
+        candidates.into_iter().max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((a, 0.0))
+    })
 }
 
 fn hoop_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
-    let b = input.pattern.bounds();
+    let points: Vec<Point> = input.pattern.commands.iter().filter(|c| c.is_move()).map(|c| c.pos()).collect();
+    let b = Rect::from_points(points.iter().copied());
     if b.is_empty() {
         return;
     }
+    let mut fp = Footprint { bounds: b, points, hull: None };
     let (w, h) = (b.width(), b.height());
     let machine = input.machine;
-    let selected = input.design.settings.hoop.as_ref();
-    let found = selected.and_then(|id| machine.hoops.iter().find(|h| &h.id == id));
+    let settings = &input.design.settings;
+    let selected = settings.hoop.as_ref();
+    // The design's own user hoop (D-44) wins over a machine hoop with the same id.
+    let custom = settings.custom_hoop.as_ref().filter(|c| Some(&c.id) == selected);
+    let found = match custom {
+        Some(c) if usable(c) => Some(c),
+        Some(_) => None,
+        None => selected.and_then(|id| machine.hoops.iter().find(|h| &h.id == id)),
+    };
     if let (Some(id), None) = (selected, found) {
-        out.push(warn(
-            Severity::Warning,
-            "unknown_hoop",
+        let message = if custom.is_some() {
+            format!("Custom hoop \"{id}\" has no usable size; checking against the machine's default hoop.")
+        } else {
             format!(
                 "Hoop \"{id}\" is not available for {} {}; checking against its default hoop.",
                 machine.brand, machine.model
-            ),
-            None,
-            None,
-        ));
+            )
+        };
+        out.push(warn(Severity::Warning, "unknown_hoop", message, None, None));
     }
     // The hoop the user sees: the chosen one, else the machine's first (default) hoop.
     let (hp, chosen) = match found {
@@ -174,42 +306,53 @@ fn hoop_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
             None => return,
         },
     };
+    if !usable(hp) {
+        return;
+    }
+    let oval = hp.shape == HoopShape::Oval;
+    let kind = if oval { "oval " } else { "" };
     let which = if chosen {
-        format!("hoop \"{}\"", hp.name)
+        format!("{kind}hoop \"{}\"", hp.name)
     } else {
-        format!("the default hoop \"{}\" (no hoop chosen)", hp.name)
+        format!("the default {kind}hoop \"{}\" (no hoop chosen)", hp.name)
     };
-    if !fits(w, h, hp.width, hp.height) {
-        let rotate = if fits(h, w, hp.width, hp.height) { " It fits if rotated by 90°." } else { "" };
-        let larger = machine
-            .hoops
-            .iter()
-            .filter(|x| fits(w, h, x.width, x.height))
-            .min_by(|a, b| (a.width * a.height).total_cmp(&(b.width * b.height)))
-            .map(|x| format!(" Hoop \"{}\" of this machine is large enough.", x.name))
+    if !fp.fits(hp, false) {
+        let rotate = if fp.fits(hp, true) { " It fits if rotated by 90°." } else { "" };
+        // Hoops the user can switch to: the machine's and the design's own user hoop.
+        let mut options: Vec<&Hoop> = machine.hoops.iter().filter(|x| usable(x)).collect();
+        if let Some(c) =
+            settings.custom_hoop.as_ref().filter(|c| usable(c) && !options.iter().any(|x| x.id == c.id))
+        {
+            options.push(c);
+        }
+        let larger = options
+            .into_iter()
+            .filter(|x| fp.fits(x, false))
+            .min_by(|a, b| field_area(a).total_cmp(&field_area(b)))
+            .map(|x| format!(" Hoop \"{}\" is large enough.", x.name))
             .unwrap_or_default();
-        out.push(warn(
-            Severity::Error,
-            "hoop_too_small",
+        let message = if oval {
+            format!(
+                "Design is {w:.1} × {h:.1} mm and does not fit the oval sewing field of {which} \
+                 ({:.0} × {:.0} mm).{rotate}{larger}",
+                hp.width, hp.height
+            )
+        } else {
             format!(
                 "Design is {w:.1} × {h:.1} mm but {which} sews at most {:.0} × {:.0} mm.{rotate}{larger}",
                 hp.width, hp.height
-            ),
-            None,
-            Some(b.center()),
-        ));
+            )
+        };
+        out.push(warn(Severity::Error, "hoop_too_small", message, None, Some(b.center())));
         return;
     }
     // Origin = hoop centre: does the design leave the sewing field?
-    let field =
-        Rect::new(Point::new(-hp.width / 2.0, -hp.height / 2.0), Point::new(hp.width / 2.0, hp.height / 2.0))
-            .inflate(1e-6);
-    if !(field.contains(b.min) && field.contains(b.max)) {
+    if !fp.inside(hp) {
         out.push(warn(
             Severity::Warning,
             "outside_hoop",
             format!(
-                "Design extends beyond the sewing field of {which} around the hoop centre; move it \
+                "Design extends beyond the {kind}sewing field of {which} around the hoop centre; move it \
                  towards the centre."
             ),
             None,
@@ -270,9 +413,11 @@ fn object_checks(o: &Object, s: &ObjectStitches, machine: &MachineProfile, out: 
         );
         out.push(warn(Severity::Warning, "satin_too_wide", message, Some(o.id), Some(b.center())));
     }
-    // Stitch lengths (thread segments between consecutive needle drops).
+    // Stitch lengths (thread segments between consecutive needle drops). Satins with
+    // `keep_long` keep long stitches on purpose (EF-13: the machine splits them).
     let min = machine.min_stitch;
     let max = machine.max_stitch;
+    let long_wanted = matches!(&o.stitch, StitchKind::Satin(p) if p.keep_long);
     let (mut short, mut long) = (0usize, 0usize);
     let (mut shortest, mut longest) = (f64::INFINITY, 0.0f64);
     let (mut short_at, mut long_at) = (None, None);
@@ -290,7 +435,7 @@ fn object_checks(o: &Object, s: &ObjectStitches, machine: &MachineProfile, out: 
                             short_at = Some(p);
                         }
                     }
-                    if len > max + 0.1 {
+                    if len > max + 0.1 && !long_wanted {
                         long += 1;
                         if len > longest {
                             longest = len;

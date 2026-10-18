@@ -6,13 +6,14 @@ use crate::prepare::{EPS, Op, Prepared};
 use crate::route::{CoverGrid, travel_stitches};
 use crate::sequence::{Node, order_block, overlap_pairs};
 use kasnak_core::{
-    CmdKind, Design, LockSettings, MachineProfile, Object, ObjectStitches, Point, Rect, Result, StitchCmd,
-    StitchKind, StitchPattern, Thread,
+    Anchor, CmdKind, Connector, Design, LockSettings, MachineProfile, Object, ObjectStitches, Point, Rect,
+    Result, StitchCmd, StitchKind, StitchPattern, Thread,
 };
 
 /// Same-color gaps up to this length are connected with one direct stitch (mm).
 pub const DIRECT_STITCH_MAX: f64 = 1.0;
-/// Longest stitch of a travel run (mm).
+/// Default longest stitch of a travel run (mm): the default of `DesignSettings::travel_length`
+/// (SQ-07). The planner uses [`travel_length`].
 pub const TRAVEL_STITCH_MAX: f64 = 2.5;
 
 /// Planner options for [`crate::plan_with`]. [`crate::plan`] uses [`PlanOptions::for_design`].
@@ -35,11 +36,20 @@ impl Default for PlanOptions {
 }
 
 impl PlanOptions {
-    /// Defaults for a design: everything on, except reordering on caps (fabric `cap`), whose
-    /// centre-out sewing order is set by the user.
+    /// Defaults for a design: everything on, except reordering on caps (the built-in `cap`
+    /// fabric or a user fabric made from it), whose centre-out sewing order is set by the user.
     pub fn for_design(design: &Design) -> PlanOptions {
-        PlanOptions { reorder_within_blocks: design.settings.fabric != "cap", ..PlanOptions::default() }
+        PlanOptions { reorder_within_blocks: !is_cap(design), ..PlanOptions::default() }
     }
+}
+
+/// True when the design is sewn on a cap frame (`FabricProfile::cap`).
+pub fn is_cap(design: &Design) -> bool {
+    let s = &design.settings;
+    if let Some(f) = s.custom_fabric.as_ref().filter(|f| f.id == s.fabric) {
+        return f.cap;
+    }
+    kasnak_core::defaults::fabric_by_id(&s.fabric).is_some_and(|f| f.cap)
 }
 
 /// Effective trim threshold: the design setting overrides the machine default.
@@ -57,6 +67,35 @@ pub fn travel_threshold(design: &Design) -> f64 {
     if t.is_finite() && t >= 0.0 { t } else { kasnak_core::DesignSettings::default().travel_threshold }
 }
 
+/// Effective longest stitch of travel runs (SQ-07): `design.settings.travel_length`
+/// (non-finite or ≤ 0 → [`TRAVEL_STITCH_MAX`]) clamped to the machine's stitch range
+/// (`min_stitch`, at least 0.1 mm, up to `max_stitch`).
+pub fn travel_length(design: &Design, machine: &MachineProfile) -> f64 {
+    let t = design.settings.travel_length;
+    let t = if t.is_finite() && t > 0.0 { t } else { TRAVEL_STITCH_MAX };
+    let lo = if machine.min_stitch.is_finite() { machine.min_stitch.max(0.1) } else { 0.1 };
+    let hi = if machine.max_stitch.is_finite() { machine.max_stitch.max(lo) } else { t.max(lo) };
+    t.clamp(lo, hi)
+}
+
+/// Where the frame starts (SQ-11), when it is not the design origin: the planned stream always
+/// starts at the origin (hoop centre), so `Auto` and `Centre` need nothing extra.
+fn start_anchor(design: &Design) -> Option<Point> {
+    match design.settings.start {
+        Anchor::Point { at } if at.is_finite() => Some(at),
+        _ => None,
+    }
+}
+
+/// Where the frame goes after the last stitch (SQ-11); `None` = stays there (`Auto`).
+fn end_anchor(design: &Design) -> Option<Point> {
+    match design.settings.end {
+        Anchor::Auto => None,
+        Anchor::Centre => Some(Point::ZERO),
+        Anchor::Point { at } => at.is_finite().then_some(at),
+    }
+}
+
 /// Writes commands and tracks the machine state.
 struct Emitter {
     out: Vec<StitchCmd>,
@@ -66,11 +105,20 @@ struct Emitter {
     live: bool,
     /// Shortest stitch the machine sews well (lock stitches respect it).
     min_stitch: f64,
+    /// Commands before this index are never merged with a following jump (the move to a start
+    /// anchor stays a move of its own).
+    keep: usize,
 }
 
 impl Emitter {
     fn new(capacity: usize, min_stitch: f64) -> Self {
-        Emitter { out: Vec::with_capacity(capacity), pos: Point::ZERO, live: false, min_stitch }
+        Emitter { out: Vec::with_capacity(capacity), pos: Point::ZERO, live: false, min_stitch, keep: 0 }
+    }
+
+    /// A jump that later jumps do not replace (the move to the start anchor).
+    fn anchor_jump(&mut self, p: Point) {
+        self.jump(p);
+        self.keep = self.out.len();
     }
 
     fn last_kind(&self) -> Option<CmdKind> {
@@ -93,7 +141,7 @@ impl Emitter {
         if !p.is_finite() || self.pos.dist(p) < EPS {
             return;
         }
-        if self.last_kind() == Some(CmdKind::Jump) {
+        if self.last_kind() == Some(CmdKind::Jump) && self.out.len() > self.keep {
             self.out.pop();
         }
         self.out.push(StitchCmd::jump(p));
@@ -130,7 +178,8 @@ impl Emitter {
                 break;
             }
         }
-        for p in lock_points(&path, locks, self.min_stitch).points {
+        // The tie-off has its own shape (D-48); objects without one use the tie-in's.
+        for p in lock_points(&path, &locks.tie_off_settings(), self.min_stitch).points {
             self.stitch(p);
         }
     }
@@ -172,6 +221,19 @@ struct Item<'a> {
     /// A text object (glyph objects joined by jumps by the engine).
     text: bool,
     reversible: bool,
+    /// How to get to the next object (SQ-06).
+    connector: Connector,
+}
+
+/// Sew a straight travel run from the current position towards `to` (stitches of at most
+/// `max`). Only the points in between are sewn; the caller's next needle drop is `to`.
+fn straight_travel(em: &mut Emitter, to: Point, max: f64) {
+    let gap = em.pos.dist(to);
+    let n = (gap / max).ceil().max(1.0) as usize;
+    let from = em.pos;
+    for k in 1..n {
+        em.stitch(from.lerp(to, k as f64 / n as f64));
+    }
 }
 
 fn distance_to(from: Option<Point>, to: Point) -> f64 {
@@ -215,6 +277,7 @@ pub(crate) fn plan_impl(
     let trimmer = machine.trimmer;
     let trim_thr = trim_threshold(design, machine);
     let travel_thr = travel_threshold(design);
+    let travel_len = travel_length(design, machine);
     let min_stitch = if machine.min_stitch.is_finite() { machine.min_stitch.max(0.0) } else { 0.0 };
 
     let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
@@ -242,6 +305,7 @@ pub(crate) fn plan_impl(
             locks: object.map(|o| o.locks.clone()).unwrap_or_default(),
             imported: object.is_some_and(|o| matches!(o.stitch, StitchKind::Imported)),
             text: object.is_some_and(|o| matches!(o.shape, kasnak_core::Shape::Text(_))),
+            connector: object.map(|o| o.connector).unwrap_or_default(),
         });
     }
 
@@ -255,8 +319,9 @@ pub(crate) fn plan_impl(
 
     let mut em = Emitter::new(total + total / 8 + 16, min_stitch);
     let mut threads: Vec<Thread> = Vec::new();
-    // Index into `em.out` where the previous object's body started, and its lock settings.
-    let mut prev: Option<(usize, LockSettings)> = None;
+    // Index into `em.out` where the previous object's body started, its lock settings and its
+    // connector to this object.
+    let mut prev: Option<(usize, LockSettings, Connector)> = None;
     // Index of the first item of the current color block.
     let mut block_start = 0usize;
 
@@ -291,12 +356,17 @@ pub(crate) fn plan_impl(
             None => {
                 threads.push(item.thread.clone());
                 block_start = i;
+                if let Some(at) = start_anchor(design) {
+                    // SQ-11: the frame moves to the start point first, then to the entry.
+                    em.anchor_jump(at);
+                }
                 em.jump(entry);
                 true
             }
-            Some((prev_start, prev_locks)) => {
+            Some((prev_start, prev_locks, connector)) => {
                 if threads.last() != Some(&item.thread) {
-                    // Thread change: tie-off, trim, color change.
+                    // Thread change: tie-off, trim, color change (whatever the connector: the
+                    // thread is cut and the colour change pauses the machine anyway).
                     em.cut(prev_locks, *prev_start, trimmer);
                     em.op(CmdKind::ColorChange);
                     em.live = false;
@@ -308,17 +378,21 @@ pub(crate) fn plan_impl(
                     // Thread already cut (e.g. after a stop): just move.
                     em.jump(entry);
                     true
+                } else if matches!(connector, Connector::Trim | Connector::Stop) {
+                    // SQ-06: tie off and trim (trimmer only), and pause for a stop.
+                    em.cut(prev_locks, *prev_start, trimmer);
+                    if *connector == Connector::Stop {
+                        em.op(CmdKind::Stop);
+                    }
+                    em.jump(entry);
+                    true
                 } else {
                     let gap = em.pos.dist(entry);
                     if gap <= DIRECT_STITCH_MAX {
                         skip_entry = gap >= EPS && gap < min_stitch && s.chunks[0].len() > 1;
                         false
                     } else if gap <= travel_thr {
-                        let n = (gap / TRAVEL_STITCH_MAX).ceil().max(1.0) as usize;
-                        let from = em.pos;
-                        for k in 1..n {
-                            em.stitch(from.lerp(entry, k as f64 / n as f64));
-                        }
+                        straight_travel(&mut em, entry, travel_len);
                         false
                     } else if let Some(path) = routable(gap)
                         .then(|| {
@@ -331,9 +405,13 @@ pub(crate) fn plan_impl(
                         .flatten()
                     {
                         // Hidden travel run through areas sewn later (or just sewn).
-                        for p in travel_stitches(&path, TRAVEL_STITCH_MAX, min_stitch.max(EPS)) {
+                        for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
                             em.stitch(p);
                         }
+                        false
+                    } else if *connector == Connector::Travel {
+                        // SQ-06: no hidden way, travel anyway (a visible run, no trim).
+                        straight_travel(&mut em, entry, travel_len);
                         false
                     } else {
                         // Jump; long jumps get locks and a trim. Without a trimmer the jump
@@ -349,7 +427,7 @@ pub(crate) fn plan_impl(
             }
         };
         for _ in 0..s.leading_stops {
-            if let Some((prev_start, prev_locks)) = &prev {
+            if let Some((prev_start, prev_locks, _)) = &prev {
                 em.cut(prev_locks, *prev_start, trimmer);
             }
             em.op(CmdKind::Stop);
@@ -366,11 +444,7 @@ pub(crate) fn plan_impl(
                 if ops.is_empty() && item.text && em.live && gap <= DIRECT_STITCH_MAX.max(travel_thr) {
                     // Joining glyph objects of one text: the connection lies over the just-sewn
                     // stitches, so sew it (direct stitch or travel run) instead of jumping.
-                    let n = (gap / TRAVEL_STITCH_MAX).ceil().max(1.0) as usize;
-                    let from = em.pos;
-                    for k in 1..n {
-                        em.stitch(from.lerp(chunk[0], k as f64 / n as f64));
-                    }
+                    straight_travel(&mut em, chunk[0], travel_len);
                     skip_first = gap >= EPS && gap < min_stitch && chunk.len() > 1;
                 } else if let Some(path) = (!item.imported
                     && em.live
@@ -391,7 +465,7 @@ pub(crate) fn plan_impl(
                 {
                     // A trim (or long jump) inside the object that can be hidden: travel through
                     // this object's area or areas sewn later instead of trimming.
-                    for p in travel_stitches(&path, TRAVEL_STITCH_MAX, min_stitch.max(EPS)) {
+                    for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
                         em.stitch(p);
                     }
                 } else if ops.is_empty() {
@@ -440,11 +514,16 @@ pub(crate) fn plan_impl(
             em.cut(&item.locks, start, trimmer);
             em.op(CmdKind::Stop);
         }
-        prev = Some((start, item.locks.clone()));
+        prev = Some((start, item.locks.clone(), item.connector));
     }
 
-    if let Some((prev_start, prev_locks)) = &prev {
+    // The last object's connector is ignored: tie-off, trim, then (SQ-11) the move to the end
+    // point.
+    if let Some((prev_start, prev_locks, _)) = &prev {
         em.cut(prev_locks, *prev_start, trimmer);
+        if let Some(at) = end_anchor(design) {
+            em.jump(at);
+        }
         em.op(CmdKind::End);
     }
 
@@ -479,15 +558,37 @@ fn reorder_blocks(items: &mut Vec<Item>) {
         }
         let block: Vec<Item> = slots[i..j].iter_mut().filter_map(Option::take).collect();
         let m = block.len();
-        let mut order: Vec<usize> = (0..m).collect();
-        if (2..=2000).contains(&m) {
-            let nodes: Vec<Node> = block
+        // Units: an object with an explicit connector (SQ-06) keeps its successor, so chains of
+        // them move as one unit. Without explicit connectors every object is its own unit.
+        let mut units: Vec<Vec<usize>> = Vec::with_capacity(m);
+        for k in 0..m {
+            match units.last_mut() {
+                Some(u) if block[k - 1].connector != Connector::Auto => u.push(k),
+                _ => units.push(vec![k]),
+            }
+        }
+        let mut unit_of = vec![0usize; m];
+        for (u, members) in units.iter().enumerate() {
+            for &k in members {
+                unit_of[k] = u;
+            }
+        }
+        // The block's last object keeps its successor (the next block's first object) too: its
+        // unit stays last.
+        let pinned_last = j < n && m > 0 && block[m - 1].connector != Connector::Auto;
+        let nu = units.len();
+        let mut order: Vec<usize> = (0..nu).collect();
+        if (2..=2000).contains(&nu) {
+            let nodes: Vec<Node> = units
                 .iter()
-                .map(|it| Node {
-                    color: 0,
-                    entry: Some(it.stitches.entry()),
-                    exit: Some(it.stitches.exit()),
-                    reversible: it.reversible,
+                .map(|u| {
+                    let (first, last) = (&block[u[0]], &block[u[u.len() - 1]]);
+                    Node {
+                        color: 0,
+                        entry: Some(first.stitches.entry()),
+                        exit: Some(last.stitches.exit()),
+                        reversible: u.len() == 1 && first.reversible,
+                    }
                 })
                 .collect();
             // Only objects whose bounds touch another object's bounds can overlap; rasterize
@@ -502,22 +603,33 @@ fn reorder_blocks(items: &mut Vec<Item>) {
             let cand: Vec<usize> =
                 (0..m).filter(|&k| (0..m).any(|l| l != k && touches(&bounds[k], &bounds[l]))).collect();
             let cmds: Vec<&[StitchCmd]> = cand.iter().map(|&k| block[k].cmds).collect();
-            let mut preds: Vec<Vec<usize>> = vec![Vec::new(); m];
+            // Overlapping objects keep their order; units are consecutive in the current order,
+            // so the unit precedence stays acyclic.
+            let mut preds: Vec<Vec<usize>> = vec![Vec::new(); nu];
             for (a, b) in overlap_pairs(&cmds) {
-                preds[cand[b as usize]].push(cand[a as usize]);
+                let (ua, ub) = (unit_of[cand[a as usize]], unit_of[cand[b as usize]]);
+                if ua != ub {
+                    preds[ub].push(ua);
+                }
+            }
+            if pinned_last {
+                preds[nu - 1].extend(0..nu - 1);
             }
             let (seq, _flips, _end) = order_block(&nodes, &order, &preds, Some(pos));
             let current: Vec<&Item> = block.iter().collect();
-            let proposed: Vec<&Item> = seq.iter().map(|&k| &block[k]).collect();
+            let proposed: Vec<&Item> =
+                seq.iter().flat_map(|&u| units[u].iter().map(|&k| &block[k])).collect();
             if travel_of(&proposed, pos) + 1e-6 < travel_of(&current, pos) {
                 order = seq;
             }
         }
         let mut block: Vec<Option<Item>> = block.into_iter().map(Some).collect();
-        for k in order {
-            if let Some(it) = block[k].take() {
-                pos = it.stitches.exit();
-                items.push(it);
+        for u in order {
+            for &k in &units[u] {
+                if let Some(it) = block[k].take() {
+                    pos = it.stitches.exit();
+                    items.push(it);
+                }
             }
         }
         i = j;

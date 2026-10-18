@@ -15,7 +15,9 @@
 //!   object is *equal* to the cached copy (same shape, transform, stitch settings, …) and the
 //!   machine and fabric ids match — everything that affects generation. Comparing is cheaper
 //!   than hashing a JSON serialisation and has no collisions. Cache misses are generated in
-//!   parallel with `rayon` on native targets.
+//!   parallel with `rayon` on native targets. Objects are generated with the design's
+//!   `defaults_version` (D-48; part of the key), and objects with `remove_overlaps` also key on
+//!   the later objects that cut them (EF-20, `overlaps.rs`).
 //! - **Error policy:** an object whose generation fails (error or generator panic on native
 //!   targets) is skipped; the rest of the design is still planned and the failure is reported
 //!   by [`Engine::validate`] as a `Severity::Error` warning with code `object_failed`.
@@ -26,7 +28,12 @@
 //!   cache.
 
 mod assets;
+mod density;
 mod geometry;
+mod imaging;
+mod outline;
+mod overlaps;
+pub mod shaping;
 mod stats;
 mod validate;
 
@@ -41,6 +48,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use assets::MAX_ASSET_BYTES;
+pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH};
+pub use imaging::{ColorPreview, CropRect, RegionMode};
 pub use kasnak_core as core;
 pub use kasnak_file::EmbInfo;
 pub use kasnak_formats::Format;
@@ -48,6 +57,7 @@ pub use kasnak_image::AutoDigitizeOptions;
 pub use kasnak_render::RenderOptions;
 pub use kasnak_svg::SvgImportOptions;
 pub use kasnak_threads::ThreadChart;
+pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
 pub use stats::TimeModel;
 pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
 
@@ -146,12 +156,28 @@ struct CacheEntry {
     object: Object,
     machine: String,
     fabric: String,
+    /// The design's `defaults_version` the stitches were generated with (D-31, D-48).
+    version: u32,
+    /// The later objects that cut this one (EF-20 `remove_overlaps`); `None` for other objects,
+    /// so unrelated designs never compare more than the object itself.
+    cover: Option<overlaps::CoverKey>,
     result: Generated,
 }
 
 impl CacheEntry {
-    fn matches(&self, object: &Object, machine: &str, fabric: &str) -> bool {
-        self.machine == machine && self.fabric == fabric && self.object == *object
+    fn matches(
+        &self,
+        object: &Object,
+        machine: &str,
+        fabric: &str,
+        version: u32,
+        cover: Option<&overlaps::CoverKey>,
+    ) -> bool {
+        self.machine == machine
+            && self.fabric == fabric
+            && self.version == version
+            && self.object == *object
+            && self.cover.as_ref() == cover
     }
 }
 
@@ -193,9 +219,27 @@ fn machine_of(design: &Design) -> MachineProfile {
     machine_by_id(&design.settings.machine).unwrap_or_else(|| builtin_machines().remove(0))
 }
 
-/// Fabric profile selected in a design (falls back to the default).
+/// Fabric profile selected in a design: the design's own copy of a user fabric
+/// (`settings.custom_fabric`) when `settings.fabric` is its id (D-44, EF-18), else a built-in
+/// profile (falls back to the default).
 fn fabric_of(design: &Design) -> FabricProfile {
-    fabric_by_id(&design.settings.fabric).unwrap_or_else(|| builtin_fabrics().remove(0))
+    let s = &design.settings;
+    if let Some(f) = s.custom_fabric.as_ref().filter(|f| f.id == s.fabric) {
+        return f.clone();
+    }
+    fabric_by_id(&s.fabric).unwrap_or_else(|| builtin_fabrics().remove(0))
+}
+
+/// Is the design's fabric id a built-in fabric or its custom fabric?
+fn fabric_known(design: &Design) -> bool {
+    let s = &design.settings;
+    s.custom_fabric.as_ref().is_some_and(|f| f.id == s.fabric) || fabric_by_id(&s.fabric).is_some()
+}
+
+/// Object-cache key of a fabric: its id and every value that affects generation (a custom
+/// fabric can be edited while keeping its id).
+fn fabric_cache_key(f: &FabricProfile) -> String {
+    format!("{}|{:?}|{:?}|{:?}", f.id, f.spacing_factor, f.pull_comp_add, f.underlay)
 }
 
 impl Engine {
@@ -323,15 +367,17 @@ impl Engine {
         machine_of(&self.design)
     }
 
-    /// Fabric profile selected in the design settings (falls back to the default).
+    /// Fabric profile selected in the design settings: the design's custom fabric when it is
+    /// selected (D-44), else a built-in profile (falls back to the default).
     pub fn fabric(&self) -> FabricProfile {
         fabric_of(&self.design)
     }
 
     // ----- stitches -------------------------------------------------------------------
 
-    /// Generation results for `objects`, from the caches or freshly generated (in parallel).
-    /// `preview` stores misses in the preview cache instead of the main cache.
+    /// Generation results for `objects` of the current design, from the caches or freshly
+    /// generated (in parallel). `preview` stores misses in the preview cache instead of the main
+    /// cache.
     fn resolve(
         &mut self,
         objects: &[&Object],
@@ -339,13 +385,38 @@ impl Engine {
         fabric: &FabricProfile,
         preview: bool,
     ) -> Vec<Generated> {
+        let design = self.design.clone();
+        self.resolve_in(&design, objects, machine, fabric, preview)
+    }
+
+    /// [`Engine::resolve`] for `objects` of `design` (the design decides which later objects
+    /// cut objects with `remove_overlaps`, EF-20).
+    fn resolve_in(
+        &mut self,
+        design: &Design,
+        objects: &[&Object],
+        machine: &MachineProfile,
+        fabric: &FabricProfile,
+        preview: bool,
+    ) -> Vec<Generated> {
+        let covers = overlaps::cover_keys(design, objects);
+        // Generation defaults of the design (D-31, D-48): version 1 = the behaviour before D-48.
+        let version = design.settings.defaults_version;
+        // Custom fabrics (D-44) can change values under the same id: key on the values too.
+        let fabric_key = fabric_cache_key(fabric);
         let mut results: Vec<Option<Generated>> = Vec::with_capacity(objects.len());
-        for o in objects {
-            if let Some(e) = self.cache.get(&o.id).filter(|e| e.matches(o, &machine.id, &fabric.id)) {
+        for (o, cover) in objects.iter().zip(&covers) {
+            let cover = cover.as_ref();
+            if let Some(e) =
+                self.cache.get(&o.id).filter(|e| e.matches(o, &machine.id, &fabric_key, version, cover))
+            {
                 results.push(Some(e.result.clone()));
                 continue;
             }
-            let hit = self.preview_cache.get(&o.id).is_some_and(|e| e.matches(o, &machine.id, &fabric.id));
+            let hit = self
+                .preview_cache
+                .get(&o.id)
+                .is_some_and(|e| e.matches(o, &machine.id, &fabric_key, version, cover));
             if hit {
                 if preview {
                     results.push(self.preview_cache.get(&o.id).map(|e| e.result.clone()));
@@ -359,8 +430,9 @@ impl Engine {
         }
         let misses: Vec<usize> = (0..objects.len()).filter(|&i| results[i].is_none()).collect();
         if !misses.is_empty() {
-            let todo: Vec<&Object> = misses.iter().map(|&i| objects[i]).collect();
-            let generated = generate_batch(&todo, machine, fabric);
+            let todo: Vec<(&Object, Option<&overlaps::CoverKey>)> =
+                misses.iter().map(|&i| (objects[i], covers[i].as_ref())).collect();
+            let generated = generate_batch(&todo, machine, fabric, version);
             if preview && self.preview_cache.len() + misses.len() > MAX_PREVIEW_CACHE {
                 self.preview_cache.clear();
             }
@@ -369,7 +441,9 @@ impl Engine {
                 let entry = CacheEntry {
                     object: objects[i].clone(),
                     machine: machine.id.clone(),
-                    fabric: fabric.id.clone(),
+                    fabric: fabric_key.clone(),
+                    version,
+                    cover: covers[i].clone(),
                     result: result.clone(),
                 };
                 if preview {
@@ -440,7 +514,9 @@ impl Engine {
     /// Summary statistics.
     pub fn stats(&mut self) -> Result<DesignStats> {
         let p = self.stitch_pattern()?;
-        let b = p.bounds();
+        // Size of the stitched area: needle drops only, so the moves to the design's start / end
+        // points (SQ-11) do not count (planned jumps otherwise always end on a needle drop).
+        let b = Rect::from_points(p.commands.iter().filter(|c| c.kind == CmdKind::Stitch).map(|c| c.pos()));
         Ok(DesignStats {
             object_count: self.design.objects.len(),
             stitch_count: p.stitch_count(),
@@ -492,7 +568,7 @@ impl Engine {
             design: &design,
             machine: &machine,
             machine_known: machine_by_id(&design.settings.machine).is_some(),
-            fabric_known: fabric_by_id(&design.settings.fabric).is_some(),
+            fabric_known: fabric_known(&design),
             pattern: &pattern,
             objects: visible
                 .iter()
@@ -850,7 +926,7 @@ impl Engine {
         let machine = machine_of(&scratch);
         let fabric = fabric_of(&scratch);
         let visible: Vec<&Object> = scratch.objects.iter().filter(|o| o.visible).collect();
-        let results = self.resolve(&visible, &machine, &fabric, true);
+        let results = self.resolve_in(&scratch, &visible, &machine, &fabric, true);
         let ok: Vec<Arc<ObjectStitches>> = results.into_iter().filter_map(|r| r.ok()).collect();
         Ok(Arc::new(plan_design(&scratch, &ok)?))
     }
@@ -1045,19 +1121,24 @@ fn guard<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 /// Generate several objects (in parallel on native targets).
+/// Objects with a cover key are cut by the later objects first (EF-20, see `overlaps`).
 fn generate_batch(
-    objects: &[&Object],
+    objects: &[(&Object, Option<&overlaps::CoverKey>)],
     machine: &MachineProfile,
     fabric: &FabricProfile,
+    version: u32,
 ) -> Vec<Result<ObjectStitches>> {
+    let one = |(o, cover): &(&Object, Option<&overlaps::CoverKey>)| {
+        guard(|| overlaps::generate_cut(o, *cover, machine, fabric, version))
+    };
     #[cfg(not(target_arch = "wasm32"))]
     {
         if objects.len() > 1 {
             use rayon::prelude::*;
-            return objects.par_iter().map(|o| guard(|| generate_object(o, machine, fabric))).collect();
+            return objects.par_iter().map(one).collect();
         }
     }
-    objects.iter().map(|o| guard(|| generate_object(o, machine, fabric))).collect()
+    objects.iter().map(one).collect()
 }
 
 /// Fonts usable in text objects (see [`Engine::fonts`]).
@@ -1159,22 +1240,37 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
 
 /// Generate one object's stitches, expanding text objects into glyphs first. Glyphs are joined
 /// with jumps; the planner adds trims and lock stitches for long jumps.
+///
+/// Uses the generation defaults of version 1 (the behaviour before D-48); the engine itself
+/// generates with the design's `defaults_version` ([`generate_object_with`]).
 pub fn generate_object(
     object: &Object,
     machine: &MachineProfile,
     fabric: &FabricProfile,
 ) -> Result<ObjectStitches> {
+    generate_object_with(object, machine, fabric, 1)
+}
+
+/// [`generate_object`] with the generation defaults of `defaults_version` (the design's
+/// `settings.defaults_version`, D-31 / D-48; see `kasnak_stitch::generate_with`).
+pub fn generate_object_with(
+    object: &Object,
+    machine: &MachineProfile,
+    fabric: &FabricProfile,
+    defaults_version: u32,
+) -> Result<ObjectStitches> {
     #[cfg(test)]
     tests::fault_injection(object)?;
     let ctx = kasnak_stitch::GenContext { fabric, machine };
     if let Shape::Text(_) = &object.shape {
-        let glyphs = kasnak_text::expand_text(object)?;
+        // Glyph parameters follow the design's defaults version too (old lettering stays as is).
+        let glyphs = kasnak_text::expand_text_with(object, defaults_version)?;
         let mut all: Vec<StitchCmd> = Vec::new();
         for g in &glyphs {
             if matches!(g.shape, Shape::Text(_)) {
                 return Err(Error::Invalid("text glyph expanded to another text object".into()));
             }
-            let s = kasnak_stitch::generate(g, &ctx)?;
+            let s = kasnak_stitch::generate_with(g, &ctx, defaults_version)?;
             if let Some(entry) = s.entry()
                 && !all.is_empty()
             {
@@ -1184,7 +1280,7 @@ pub fn generate_object(
         }
         return Ok(ObjectStitches::new(object.id, all));
     }
-    let mut s = kasnak_stitch::generate(object, &ctx)?;
+    let mut s = kasnak_stitch::generate_with(object, &ctx, defaults_version)?;
     s.object = object.id;
     Ok(s)
 }
@@ -1253,3 +1349,7 @@ pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_plan;
+#[cfg(test)]
+mod tests_shaping;

@@ -15,6 +15,21 @@ fn fabric() -> FabricProfile {
     builtin_fabrics().remove(0)
 }
 
+/// The lock settings these tests were written for: the defaults before D-48 (back-and-forth,
+/// 0.7 mm × 3, the same tie-off), as stored in every object saved before wave K2.
+fn legacy_locks() -> LockSettings {
+    LockSettings {
+        tie_in: true,
+        tie_off: true,
+        style: LockStyle::BackAndForth,
+        length: 0.7,
+        count: 3,
+        tie_off_style: None,
+        tie_off_length: None,
+        tie_off_count: None,
+    }
+}
+
 fn no_locks() -> LockSettings {
     LockSettings { tie_in: false, tie_off: false, style: LockStyle::None, ..Default::default() }
 }
@@ -145,9 +160,9 @@ fn travel_run_within_threshold() {
 #[test]
 fn jump_and_trim_beyond_threshold() {
     let mut a = fill(0);
-    a.locks = LockSettings::default();
+    a.locks = legacy_locks();
     let mut b = fill(0);
-    b.locks = LockSettings::default();
+    b.locks = legacy_locks();
     let (d, s) =
         two_objects(a, line(p(0.0, 0.0), p(5.0, 0.0), 2.5), b, line(p(10.0, 0.0), p(20.0, 0.0), 2.5));
     let pat = run_plan(&d, &s, &machine());
@@ -185,9 +200,9 @@ fn trim_threshold_setting_overrides_machine() {
 #[test]
 fn no_trims_without_trimmer_but_locks_remain() {
     let mut a = fill(0);
-    a.locks = LockSettings::default();
+    a.locks = legacy_locks();
     let mut b = fill(1);
-    b.locks = LockSettings::default();
+    b.locks = legacy_locks();
     let (d, s) =
         two_objects(a, line(p(0.0, 0.0), p(5.0, 0.0), 2.5), b, line(p(30.0, 0.0), p(40.0, 0.0), 2.5));
     let mut m = machine();
@@ -248,7 +263,7 @@ fn identical_threads_share_a_block() {
 fn locks_at_start_and_end() {
     let mut d = Design::new();
     let mut o = fill(0);
-    o.locks = LockSettings::default();
+    o.locks = legacy_locks();
     let s = vec![ObjectStitches::new(o.id, line(p(0.0, 0.0), p(10.0, 0.0), 2.5))];
     d.objects = vec![o];
     let pat = run_plan(&d, &s, &machine());
@@ -270,17 +285,16 @@ fn locks_at_start_and_end() {
 fn lock_count_length_and_none() {
     let mut d = Design::new();
     let mut o = fill(0);
-    o.locks =
-        LockSettings {
-            tie_in: true,
-            tie_off: false,
-            style: LockStyle::BackAndForth,
-            length: 1.0,
-            count: 2,
-            tie_off_style: None,
-            tie_off_length: None,
-            tie_off_count: None,
-        };
+    o.locks = LockSettings {
+        tie_in: true,
+        tie_off: false,
+        style: LockStyle::BackAndForth,
+        length: 1.0,
+        count: 2,
+        tie_off_style: None,
+        tie_off_length: None,
+        tie_off_count: None,
+    };
     let s = vec![ObjectStitches::new(o.id, line(p(1.0, 1.0), p(11.0, 1.0), 2.5))];
     d.objects = vec![o.clone()];
     let pat = run_plan(&d, &s, &machine());
@@ -300,7 +314,7 @@ fn lock_count_length_and_none() {
 fn triangle_locks_stay_inside() {
     let mut d = Design::new();
     let mut o = obj(0, StitchKind::Satin(Default::default()));
-    o.locks = LockSettings { style: LockStyle::Triangle, ..Default::default() };
+    o.locks = LockSettings { style: LockStyle::Triangle, ..legacy_locks() };
     // Zig-zag column 3 mm wide.
     let mut cmds = Vec::new();
     for k in 0..20 {
@@ -320,7 +334,7 @@ fn triangle_locks_stay_inside() {
 fn stops_are_kept_with_locks_and_trims() {
     let mut d = Design::new();
     let mut o = obj(0, StitchKind::Applique(Default::default()));
-    o.locks = LockSettings::default();
+    o.locks = legacy_locks();
     let mut cmds = line(p(0.0, 0.0), p(10.0, 0.0), 2.5);
     cmds.push(StitchCmd::new(10.0, 0.0, CmdKind::Stop));
     cmds.extend(line(p(10.0, 0.0), p(10.0, 10.0), 2.5));
@@ -582,7 +596,7 @@ fn plan_100k_stitches_fast() {
     let mut s = Vec::new();
     for k in 0..200 {
         let mut o = fill(k % 7);
-        o.locks = LockSettings::default();
+        o.locks = legacy_locks();
         let x = (k % 20) as f64 * 12.0;
         let y = (k / 20) as f64 * 12.0;
         let mut cmds = Vec::with_capacity(500);
@@ -618,7 +632,7 @@ fn generator_trims_get_locks_on_both_sides() {
     cmds.extend(line(p(10.0, 20.0), p(20.0, 20.0), 2.5));
     let mut d = Design::new();
     let mut o = fill(0);
-    o.locks = LockSettings::default();
+    o.locks = legacy_locks();
     let s = vec![ObjectStitches::new(o.id, cmds)];
     d.objects = vec![o];
     let pat = run_plan(&d, &s, &machine());
@@ -684,7 +698,8 @@ fn locks_respect_min_stitch() {
                     assert!(shortest_stitch(cmds) >= m.min_stitch - 1e-9);
                     let mut d = Design::new();
                     let mut o = fill(0);
-                    o.locks = LockSettings { tie_in: true, tie_off: true, style, length, count };
+                    o.locks =
+                        LockSettings { tie_in: true, tie_off: true, style, length, count, ..legacy_locks() };
                     let s = vec![ObjectStitches::new(o.id, cmds.clone())];
                     d.objects = vec![o];
                     let pat = run_plan(&d, &s, &m);
@@ -709,7 +724,7 @@ fn text_glyphs_join_without_jumps_when_close() {
             StitchKind::Satin(Default::default()),
             0,
         );
-        o.locks = LockSettings::default();
+        o.locks = legacy_locks();
         let mut cmds = line(p(0.0, 0.0), p(10.0, 0.0), 2.5);
         cmds.push(StitchCmd::jump(p(10.0 + gap, 0.0)));
         cmds.extend(line(p(10.0 + gap, 0.0), p(10.0 + gap, 10.0), 2.5));

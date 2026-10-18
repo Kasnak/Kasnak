@@ -22,10 +22,11 @@ validation, statistics, import/export and rendering.
   `kasnak_stitch::generate`; glyphs are joined with jumps (the planner adds trims and locks for
   long jumps). Other shapes go straight to `kasnak_stitch::generate`.
 - **Object cache** (per object id): an entry stores a copy of the object, the machine id, the
-  fabric id and the result (stitches or error). It is reused when the object is *equal* to the
-  copy and the ids match — this covers everything that affects generation (shape, transform,
-  stitch parameters, underlay, locks, entry/exit; machine; fabric) and is cheaper than hashing a
-  JSON serialisation (no allocation, no collisions). Palette and metadata changes therefore do
+  fabric key (id plus spacing factor, pull compensation and underlay strength, because a user
+  fabric can be edited under the same id) and the result (stitches or error). It is reused when
+  the object is *equal* to the copy and the keys match — this covers everything that affects
+  generation (shape, transform, stitch parameters, underlay, locks, entry/exit; machine;
+  fabric) and is cheaper than hashing a JSON serialisation (no allocation, no collisions). Palette and metadata changes therefore do
   not regenerate anything. Entries of deleted objects are dropped on the next pattern build.
 - Cache misses are generated **in parallel** with `rayon` on native targets (sequentially on
   wasm32).
@@ -53,6 +54,20 @@ One failing object never fails the design:
 `docs/engine/planning.md`) using the design's machine and fabric profiles (unknown ids fall
 back to the defaults).
 
+### Machine, hoop and fabric lookup (D-44: user hoops HO-03, user fabrics EF-18)
+
+- **Machine:** `settings.machine` among the built-in profiles, else the first built-in one.
+- **Fabric** (`Engine::fabric()`, generation, planning, the cache key): the design's own copy of
+  a user fabric, `settings.custom_fabric`, when `settings.fabric` equals its id; else the
+  built-in fabric with that id; else the default fabric. The stitch generators clamp the
+  profile's values, so a hand-edited file cannot break generation.
+- **Hoop** (validation): `settings.custom_hoop` when `settings.hoop` equals its id (it wins over
+  a machine hoop with the same id); else the machine hoop with that id; else the machine's
+  default hoop (`hoops[0]`). A custom hoop without a usable size (non-finite or ≤ 0) is
+  reported as `unknown_hoop` and the default hoop is used. Hoops are rectangles or ovals
+  (`HoopShape`): an oval sewing field is the ellipse inscribed in `width × height`, centred on
+  the origin (hoop centre).
+
 ## 5. Editing helpers
 
 | Method | Behaviour |
@@ -64,6 +79,112 @@ back to the defaults).
 | `preview_pattern(cmd)` | Plans a scratch copy with `cmd` applied. Reads the object cache; misses go to a separate preview cache (≤ 256 entries) that is promoted to the main cache when the same objects are later applied. History, revision and the pattern cache are untouched. |
 | `auto_sequence()` | Reorders with `kasnak_plan::auto_sequence`; one undo step, no step when already optimal. |
 | `fonts()` | `{ builtin: kasnak_text::builtin_font_names(), system: kasnak_text::system_font_families() }`. |
+
+## 5b. Shaping (PLAN D-46; AR-09…AR-16, IN-15, IN-16)
+
+Pure functions in `kasnak_engine::shaping` plus `Engine::outline_of`. They change nothing: the
+UI applies results with ordinary commands (one undo step per action). The bindings expose them
+as `EngineApi.geometry` (`outline`, `boolean`, `offset`, `simplify`, `breakApart`, `divide`,
+`knife`; see `packages/engine-api/src/api.ts`).
+
+```rust
+pub mod shaping {
+    pub enum BoolOp { Union, Subtract, Intersect, Xor }   // serde: "union", "subtract", …
+    pub enum JoinStyle { Round, Miter, Bevel }            // serde: "round", …; Default = Round
+    pub fn boolean(op: BoolOp, a: &Path, b: &Path) -> Result<Path>;
+    pub fn offset(path: &Path, distance: f64, join: JoinStyle) -> Result<Path>;
+    pub fn simplify(path: &Path, tolerance: f64) -> Result<Path>;
+    pub fn break_apart(path: &Path) -> Result<Vec<Path>>;
+    pub fn divide(paths: &[Path], overlap: f64) -> Result<Vec<Path>>;
+    pub fn knife(path: &Path, line: &[Point], overlap: f64) -> Result<Vec<Path>>;
+}
+impl Engine { pub fn outline_of(&mut self, ids: &[ObjectId]) -> Result<Path>; }
+```
+
+### Conventions
+- Design mm. Closed subpaths are areas under the **even-odd** rule (holes are subpaths inside
+  other subpaths); open subpaths are lines.
+- Input clean-up: nodes with non-finite or out-of-range coordinates (beyond ±10⁷ mm) are
+  dropped, invalid handles and handles on their node are removed, repeated nodes merged.
+  Curves are flattened for the operations at `FLATTEN_TOLERANCE` = 0.05 mm (Wang's bound per
+  cubic, at most 4096 pieces). A call whose input flattens to more than `MAX_POINTS` (2 M)
+  points fails with `Error::Invalid`; so do invalid parameters. Empty input gives an empty
+  result. Nothing panics (property test over hostile random paths).
+- **Area results** (boolean, offset, divide, knife pieces, flattened break-apart islands,
+  `outline_of`) are clean enough to digitize straight away (D-47): corner nodes only; nodes
+  closer than `NODE_GAP` (0.01 mm) merged; nodes within 0.001 mm of the line through their
+  neighbours removed; **islands and holes smaller than `MIN_ISLAND_AREA` (0.3 mm²) or thinner
+  than `SLIVER_WIDTH` (mean width 2·area/perimeter < 0.1 mm) are dropped** (tiny holes are
+  filled); outer rings clockwise on screen (positive signed area, like `Path::rect`), holes
+  counter-clockwise, each island's outer ring followed by its holes.
+- Booleans, offsets and strokes use the integer overlay engine of `i_overlay` through
+  `kasnak-geom` (`boolean`, and the new `kasnak_geom::stroke`: polygon offsets and stroke
+  outlines whose round joins / caps follow the 0.05 mm chord tolerance whatever the radius).
+
+### Commands
+
+| Call | Behaviour |
+|---|---|
+| `boolean(op, a, b)` | Areas of `a` and `b` (closed subpaths, even-odd) combined: union (weld), `a` minus `b`, intersection, xor. Open subpaths have no area and are ignored (offset or outline them first). |
+| `offset(path, d, join)` | Areas grow (`d > 0`) or shrink (`d < 0`) by `d` mm with round / miter (corners sharper than ~17° clipped) / bevel joins; a shrink may split or remove areas. Open subpaths become stroke outlines `2·|d|` wide with caps matching the join (round, square, butt), merged with the areas. Before offsetting, rings and lines are simplified within 0.02 mm (Douglas–Peucker): the overlay cost of an offset grows quickly with many short edges, and 0.02 mm stays well inside the flattening tolerance. `d = 0` returns the cleaned areas. Errors: non-finite `d`, `|d|` > 1000 mm. |
+| `simplify(path, tol)` | Fewer nodes within `tol` mm (IN-15), see below. Returns curves. |
+| `break_apart(path)` | One path per outer outline with its own holes (even-odd nesting), in reading order (top, then left), then every open subpath as its own path (input order). When no two closed subpaths cross or touch (checked with a segment grid index), the **original nodes are kept** (curves included) and only re-oriented; otherwise islands come from the even-odd overlay of the flattened rings. Used for "remove holes" (keep `subpaths[0]`) and "fill hole" (a hole as a new object). |
+| `divide(paths, overlap)` | `paths` in sewing order, **last on top**. `result[i]` = the part of `paths[i]` not covered by later paths, extended `overlap` mm under them: the union of the later paths is shrunk by `overlap` (miter) before it is cut away, so thin top parts narrower than `2·overlap` do not cut. Same length and order as the input; a path nothing covers keeps its original nodes (closed subpaths); a fully covered one is empty. Pieces may have several islands (break them apart in the UI if wanted). Open subpaths are ignored. Errors: `overlap` negative, non-finite or > 1000 mm. |
+| `knife(path, line, overlap)` | Areas are split where the polyline `line` crosses them completely: the area minus a cutting band (half-width ε = max(10⁻⁴ mm, 10⁻⁶ × size), square ends) gives the parts; each part is grown back by exactly ε (miter: the cut edges return onto the knife line, slits of dead-end cuts close) plus `overlap / 2`, clipped to the original area. So with `overlap` = 0 the pieces adjoin exactly, otherwise they overlap by `overlap`. Open subpaths are split at every crossing (a crossing at a node splits once). One path per piece (island with holes, or line piece), areas first, reading order. A line that separates nothing returns the cleaned input unchanged (curves kept) as the only element. Errors: fewer than two distinct valid line points; bad `overlap`. |
+| `Engine::outline_of(ids)` | The area covered by objects (visible or not), transforms applied, as one union: closed paths by their outline (any stitch type, so a closed run outline is its inside); columns by the area between the rails (rail B reversed first if drawn the other way; closed rails as an even-odd ring); satin lines (open paths, closed paths with `centre_line`) by a band of the satin width × the transform's scale, round ends; open run lines and other open paths, manual points and imported stitches by a 0.5 mm band (stem stitches: their band width if wider); text by its glyph areas (`kasnak_text::expand_text`). Unknown ids are an error; no ids give an empty path. |
+
+### Simplify (IN-15)
+1. Each subpath is flattened (polylines exactly; curves at `clamp(0.2 × tol, 0.001, 0.05)`
+   mm) and densified so no segment is longer than `clamp(tol, 0.02, 1)` mm (original points
+   are kept).
+2. **Corners**: a point is a corner candidate when the chords to the points `support =
+   max(3 × tol, 2 × spacing)` before and after it turn by more than 35°; in each run of
+   candidates the sharpest point is the corner (plus any other point turning ≥ 60° at least
+   `support` away). Noise and pixel steps smaller than the support are not corners; real
+   corners stay sharp. Open subpaths keep their end points.
+3. Each stretch between corners (a closed subpath without corners is one loop) becomes
+   whichever needs fewer segments: a Douglas–Peucker polyline, or a chain of cubic Béziers
+   fitted by least squares (Schneider's algorithm, Graphics Gems 1990, written from the
+   paper: chord-length parameters, handle lengths along fixed end tangents, up to 16
+   Newton–Raphson re-parameterisations, split at the worst point; new code in
+   `kasnak_geom::fit`). The tangent shared at a split is the chord between the points
+   2 × tol before and after it, so pixel steps do not tilt it. Nodes inside a chain are
+   `Smooth` (collinear handles), corners are `Corner`; nearly straight cubics lose their
+   handles.
+4. The fit error is `0.95 × tol − flattening tolerance` (errors are measured at the samples;
+   the margin covers the curve between them), so the result stays within `tol` of the input
+   (checked by Hausdorff tests). A subpath that would not get fewer nodes is returned
+   unchanged (e.g. an already clean ellipse); degenerate subpaths (no area / no length) are
+   removed. `tol` is clamped to 0.001–50 mm; NaN or negative is an error. The fit gives up
+   (and the polyline is used) when it would need more pieces than the polyline or its work
+   exceeds ~400 × the samples (pathological noise), so the cost stays near-linear.
+5. Results: a traced 500-node blob (0.02 mm noise) becomes **13 nodes** (mostly smooth) at
+   `tol` = 0.1 mm; a raw 0.1 mm pixel staircase of a notched disc (793 nodes) becomes
+   **19 nodes** at 0.15 mm with the 4 notch corners sharp; a rectangle with collinear points
+   becomes its 4 corners; a "D" keeps its two corners.
+
+### Timings
+`cargo test -p kasnak-engine --release --lib shaping_timings -- --ignored --nocapture`
+(2,000-node star polygons, 2,000-node traced outline, average of 5 runs; must stay < 50 ms so
+the UI can preview while dragging):
+
+Measured 2026-10-18 on the shared 6-core development machine while other builds were running
+(so real numbers are lower). *Typical*: two overlapping traced-looking outlines of 2,000
+corner nodes each (0.03 mm jitter). *Stress*: two random 2,000-spike stars (spikes 20 mm long
+and 0.1 mm wide) crossing each other tens of thousands of times.
+
+| Call | typical (ms) | stress (ms) |
+|---|---|---|
+| boolean union / subtract / intersect / xor | 3.6 / 3.6 / 3.4 / 4.0 | 35 / 35 / 35 / 40 |
+| offset +2 mm round / −2 mm miter | 13.3 / 12.2 | 57 / 101 |
+| simplify 0.1 mm | 2.7 | 31 |
+| break apart (both outlines in one path) | 3.0 | 38 |
+| divide, overlap 0.5 mm | 7.4 | 68 |
+| knife, overlap 0.5 mm | 12.6 | 74 |
+| `outline_of` 20 overlapping ellipses | 0.4 | – |
+
+Every call on typical shapes is far below the 50 ms live-preview budget (D-47); only the
+pathological stress shapes exceed it.
 
 ## 6. Statistics and time estimate
 
@@ -91,9 +212,9 @@ messages are English.
 | Code | Severity | Rule |
 |---|---|---|
 | `object_failed` | Error | A visible object failed to generate (it is left out). Object + outline centre. |
-| `hoop_too_small` | Error | Design larger than the selected hoop — or, with no hoop selected (or an unknown hoop id), the machine's **default hoop** (`hoops[0]`, the one the UI shows; the message says no hoop was chosen). The message says if a 90° rotation fits and names the smallest hoop of the machine that is large enough. |
-| `outside_hoop` | Warning | Fits the same hoop (selected or default) but extends beyond its sewing field around the origin (hoop centre). |
-| `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist; defaults are used. |
+| `hoop_too_small` | Error | The design cannot be placed in the sewing field of the selected hoop (user hoop included, §4) — or, with no hoop selected (or an unknown hoop id), the machine's **default hoop** (`hoops[0]`, the one the UI shows; the message says no hoop was chosen). Rectangles compare the bounding box of the planned needle positions (stitches and jumps); **ovals are exact**: the convex hull of the needle positions is scaled so the ellipse becomes a unit circle and its smallest enclosing circle (Welzl's algorithm) must have a radius ≤ 1 (a 69 mm square fits a 100 mm round hoop, an 80 mm square does not although its bounding box would). The message says if a 90° rotation fits and names the smallest hoop (by sewing area) that is large enough, among the machine's hoops and the design's user hoop. |
+| `outside_hoop` | Warning | Fits the same hoop but extends beyond its sewing field around the origin (hoop centre): outside the rectangle, or for ovals any hull point outside the ellipse. |
+| `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist (neither built in nor the design's user hoop / fabric), or the user hoop has no usable size; defaults are used. |
 | `satin_too_wide` | Warning | Satin wider than its `split_width`: columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
 | `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |
 | `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position. |
@@ -175,6 +296,16 @@ messages are English.
   object and pattern cache invalidation, error policy (injected failure and panic), preview,
   auto-sequence, outlines, hit-testing, marquee, validation rules, stats, `.kas` round trip,
   `pattern_to_objects`, buffer encoding.
+- Shaping, user hoops and fabrics (`src/tests_shaping.rs`): areas, node counts, orientation
+  and clean-up of every command; curves kept where promised; slivers / tiny islands / pin
+  holes removed; knife seams exact and overlaps exact; simplify within tolerance (Hausdorff)
+  on traced blobs, pixel staircases, "D" shapes and open waves; `outline_of` for every shape
+  kind with transforms; property tests on deterministic random input (hostile paths with NaN,
+  huge values, repeated nodes, curves, self-intersections — nothing panics, results stay clean;
+  area identities of the booleans, knife and divide on random polygons); custom rectangular and
+  oval hoops (exact fit, outside, rotation hint, suggestions), the smallest enclosing circle
+  against brute force; custom fabrics and their cache invalidation. Timings:
+  `cargo test -p kasnak-engine --release --lib shaping_timings -- --ignored --nocapture`.
 - End-to-end (`tests/e2e.rs`, inputs in `tests/e2e/`): design built by commands → stats /
   validate → export every format → re-import → compare stitch counts (±1 % or 5), color changes
   and bounds (±0.5 mm); `.kas` save → load equality; SVG import → export; image auto-digitize →
@@ -189,3 +320,10 @@ messages are English.
   separately.
 - Previews regenerate changed objects on every call (no incremental generation inside an
   object).
+- Shaping: area results are corner-node polygons (the contract); the UI can refit curves with
+  `simplify` (e.g. 0.05 mm). Booleans, divide and knife flatten curved inputs even where the
+  result follows an input outline unchanged. `divide` returns one (possibly multi-island)
+  path per input; the UI breaks it apart if wanted. Arcs are inscribed chords (areas of round
+  offsets are up to ⅔ × 0.05 mm × arc length smaller than the exact value).
+- Pathological inputs (thousands of long, thin, mutually crossing spikes) take 35–100 ms per
+  shaping call in release, above the 50 ms live-preview budget.
