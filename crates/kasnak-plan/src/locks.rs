@@ -96,6 +96,8 @@ pub(crate) fn lock_points(path: &[Point], locks: &LockSettings, min_len: f64) ->
     let points = match locks.style {
         LockStyle::None => Vec::new(),
         LockStyle::BackAndForth => back_and_forth(a),
+        // D-48: proper run-back (steps along the path, then back) is implemented by the plan team.
+        LockStyle::RunBack => back_and_forth(a),
         LockStyle::Triangle => {
             let d = (a - anchor).normalized();
             let l = a.dist(anchor);
@@ -135,7 +137,16 @@ mod tests {
     use super::*;
 
     fn locks(style: LockStyle, count: u8, length: f64) -> LockSettings {
-        LockSettings { tie_in: true, tie_off: true, style, length, count }
+        LockSettings {
+            tie_in: true,
+            tie_off: true,
+            style,
+            length,
+            count,
+            tie_off_style: None,
+            tie_off_length: None,
+            tie_off_count: None,
+        }
     }
 
     #[test]

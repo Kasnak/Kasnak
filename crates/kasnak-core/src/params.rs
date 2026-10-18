@@ -62,7 +62,8 @@ impl StitchKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RunParams {
-    /// Stitch length in mm.
+    /// Stitch length in mm. New objects: 2.0 (D-48); missing in a file = 2.5 (the v1 default).
+    #[serde(default = "legacy_run_length")]
     pub length: f64,
     /// 1 = single run, 3 = bean (forward-back-forward). Other odd numbers allowed.
     pub repeats: u8,
@@ -77,7 +78,7 @@ pub struct RunParams {
 
 impl Default for RunParams {
     fn default() -> Self {
-        RunParams { length: 2.5, repeats: 1, style: RunStyle::Plain, passes: 1 }
+        RunParams { length: 2.0, repeats: 1, style: RunStyle::Plain, passes: 1 }
     }
 }
 
@@ -123,6 +124,9 @@ pub enum RunStyle {
     },
 }
 
+fn legacy_run_length() -> f64 {
+    2.5
+}
 fn default_stem_width() -> f64 {
     1.2
 }
@@ -170,8 +174,11 @@ pub struct SatinParams {
     pub angle_deg: Option<f64>,
     // ----- wave K2 (D-45). Fields missing in older files keep the old behaviour (field-level
     // serde defaults); `Default` gives the recommended values for new objects. -----
-    /// Automatic spacing (EF-09): `spacing` applies to a column about 4 mm wide; narrower
-    /// columns sew denser and wider ones lighter. Missing in old files = `false`.
+    /// Automatic spacing (EF-09, D-48): spacing follows the column width the way a
+    /// professional reference does (docs/quality/reference-metrics.md §2.1) — **wide columns
+    /// denser, narrow columns more open** (narrow columns would get stiff otherwise). `spacing`
+    /// is the value for a column about 2.5 mm wide (needle to needle); the curve scales it from
+    /// about 1.12× at 1 mm to 0.78× at 9 mm and wider. Missing in old files = `false`.
     #[serde(default)]
     pub auto_spacing: bool,
     /// Independent pull compensation per side (EF-07): `[rail A side, rail B side]` in mm,
@@ -554,6 +561,9 @@ pub enum LockStyle {
     #[default]
     BackAndForth,
     Triangle,
+    /// Walk `count` steps of `length` forward along the path, then back over the same needle
+    /// holes to the anchor (D-48; the professional reference's tie-in).
+    RunBack,
     None,
 }
 
@@ -570,10 +580,48 @@ pub struct LockSettings {
     pub length: f64,
     /// Number of lock stitches.
     pub count: u8,
+    /// Tie-off shape when it differs from the tie-in (D-48). `None` = same as `style` (files
+    /// written before the field existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_off_style: Option<LockStyle>,
+    /// Tie-off stitch length (mm); `None` = `length`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_off_length: Option<f64>,
+    /// Tie-off stitch count; `None` = `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_off_count: Option<u8>,
+}
+
+impl LockSettings {
+    /// Effective tie-off settings as a plain `LockSettings` (style, length and count of the
+    /// tie-off; flags copied).
+    pub fn tie_off_settings(&self) -> LockSettings {
+        LockSettings {
+            style: self.tie_off_style.unwrap_or(self.style),
+            length: self.tie_off_length.unwrap_or(self.length),
+            count: self.tie_off_count.unwrap_or(self.count),
+            tie_off_style: None,
+            tie_off_length: None,
+            tie_off_count: None,
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for LockSettings {
+    /// Defaults v2 (D-48), measured from a professional reference: tie-in = run-back of two
+    /// 1.0 mm steps; tie-off = one 0.5 mm stitch out and back. Objects saved before keep their
+    /// stored values (`back_and_forth`, 0.7 mm × 3) and sew as before.
     fn default() -> Self {
-        LockSettings { tie_in: true, tie_off: true, style: LockStyle::BackAndForth, length: 0.7, count: 3 }
+        LockSettings {
+            tie_in: true,
+            tie_off: true,
+            style: LockStyle::RunBack,
+            length: 1.0,
+            count: 2,
+            tie_off_style: Some(LockStyle::BackAndForth),
+            tie_off_length: Some(0.5),
+            tie_off_count: Some(2),
+        }
     }
 }

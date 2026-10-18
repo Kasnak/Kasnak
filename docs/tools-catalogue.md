@@ -161,7 +161,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | EF-06 | Pull compensation | — | Stops shapes sewing narrower than drawn. | ✅ absolute + % of width | — | — | H | — |
 | EF-07 | Independent pull compensation per side | — | Different correction where a column sits on a fill vs. on fabric. | ❌ | "Linked" toggle; when unlinked two values with an on-canvas preview | S | M | stitch |
 | EF-08 | Push compensation | — | Shortens column ends that sew too long. | ❌ [Post] | Automatic by width and fabric, override in Advanced | S | M | stitch |
-| EF-09 | Satin auto-spacing | automatic density | Narrow columns automatically sew denser, wide ones lighter. | ❌ | "Automatic" density for satin (width → spacing curve), default on | S | H | stitch |
+| EF-09 | Satin auto-spacing | automatic density | Spacing follows column width: wide columns sew denser, narrow ones more open so they stay soft (measured, D-48). | ❌ | "Automatic" density for satin (width → spacing curve from the reference metrics), default on for new objects | S | H | stitch |
 | EF-10 | Even density on curves | — | Keeps inner and outer edges of curves equally covered. | 🟡 progress-based placement + short stitches | Expose as an option once tuned in Phase 9 | S | L | stitch |
 | EF-11 | Short stitches on tight curves | — | Avoids bunching on the inside of curves. | ✅ | — | — | H | — |
 | EF-12 | Automatic split of wide satin | split satin | Breaks long satin stitches into a fill-like pattern. | ✅ split satin | — | — | H | — |

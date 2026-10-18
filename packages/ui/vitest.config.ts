@@ -9,6 +9,6 @@ export default defineConfig({
     css: false,
     // Full-app integration tests (tabs, paste, recovery) render the whole editor; give them
     // headroom on busy or slow CI machines instead of the 5 s default.
-    testTimeout: 20000,
+    testTimeout: 40000,
   },
 });

@@ -284,7 +284,8 @@ export interface UnderlayLayer {
 /** Tagged with "mode". */
 export type Underlay = { mode: 'auto' } | { mode: 'none' } | { mode: 'manual'; layers: UnderlayLayer[] };
 
-export type LockStyle = 'back_and_forth' | 'triangle' | 'none';
+/** 'run_back' (D-48): `count` steps of `length` forward along the path, then back over the same holes. */
+export type LockStyle = 'back_and_forth' | 'triangle' | 'run_back' | 'none';
 
 export interface LockSettings {
   tie_in: boolean;
@@ -292,6 +293,10 @@ export interface LockSettings {
   style: LockStyle;
   length: number;
   count: number;
+  /** Tie-off shape / length / count when different from the tie-in (D-48); missing = same. */
+  tie_off_style?: LockStyle | null;
+  tie_off_length?: number | null;
+  tie_off_count?: number | null;
 }
 
 // ----- objects & design ------------------------------------------------------------------

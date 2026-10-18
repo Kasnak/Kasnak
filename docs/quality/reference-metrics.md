@@ -1,0 +1,337 @@
+# Reference metrics (D-47, PLAN §13.2b)
+
+Target numbers for "equal to or better than the reference suite", measured from the stitch
+output of **three designs digitized by a professional with the reference suite: a goat
+illustration, a Halloween motif and an 18 × 20 cm design**, and compared with Kasnak's own
+digitization of the goat artwork. Only derived numbers are recorded here; the source files stay
+private (PLAN §13.2b). Measured 2026-10-18.
+
+| Label | Design | Size | Colour blocks | Needle drops | Style |
+|---|---|---|---|---|---|
+| **A** | goat illustration | 92.5 × 118.7 mm | 3 | 15 603 | classic logo: full-density fills + satin borders |
+| **B** | Halloween motif | 195.6 × 198.0 mm | 10 | 40 365 | light, layered "sketch" style: open fills, many detail runs |
+| **C** | 18 × 20 cm design | 181.0 × 200.0 mm | 7 (6 threads) | 49 702 | large full-density fills, light overlay fills, detail runs |
+| K-old | Kasnak, goat, early build (before D-33) | 67.8 × 87.3 mm | 3 | 6 415 | other scale — per-area numbers only |
+| K-D33 | Kasnak, goat, after the D-33 density fix (2026-10-17) | 92.7 × 119.5 mm | 3 | 15 615 | |
+| **K-now** | the K-D33 objects re-planned with the current engine (2026-10-18) | 92.7 × 119.5 mm | 3 | 15 280 | objects predate wave K2, so satin auto-spacing is off |
+
+A fourth file supplied with the references turned out to be a Kasnak export and was left out.
+
+## Method and uncertainty
+
+- Only the machine stitch stream (VP3) was read, as for D-33. The vendor design files were not
+  opened (D-34).
+- The stream was segmented automatically: chains between cuts / long moves; zig-zag "legs";
+  satin (one stitch per leg, legs not parallel), tatami (parallel rows with a constant interior
+  stitch length), turning fill, sparse zig-zag (underlay), runs, beans, lock stitches (needle
+  holes revisited at chain ends); underlay = stitching covered by the top stitching that follows
+  it in the same chain; hidden travel = stitching between parts that later stitching covers.
+- **Spacing follows D-33**: satin = between needle points on the *same rail*; fill = between
+  rows sewn in the *same direction* (adjacent rows are half of that). **Satin width = needle-to-
+  needle stitch length**, so it includes the reference's pull compensation (typically
+  0.2–0.4 mm in total).
+- Coordinates in the file are quantised to 0.1 mm: a single gap is uncertain by ±0.07 mm;
+  medians over windows of 4 same-rail steps are good to about ±0.02 mm.
+- The classifier is heuristic. Satin vs. narrow turning fill and the attribution of an underlay
+  to its object are the weakest steps (a few % of regions); values below come from consistent
+  subsets and were checked visually on close-ups.
+- Three designs in two styles are a small sample. Style-dependent values (density of light
+  fills, satin spacing curve) are given as ranges per design, not as one number.
+- Angles use Kasnak's convention (0° horizontal, positive clockwise on screen).
+
+Confidence tags: **H** = consistent across designs / many samples; **M** = one design or
+noisy; **L** = few samples or interpretation needed. The measuring scripts are throwaway tools
+kept outside the repository with the private files; re-measure when more reference designs
+arrive.
+
+## 1. Production totals
+
+Time = Kasnak's home-machine model (`kasnak-engine` stats: 650 stitches/min, 0.2 s + 80 mm/s
+per move, 6 s per cut, 45 s per colour change). The reference writes connectors either as a
+**cut code + one plain move** (short) or as a **long move without a cut code** (long, always
+with locks on both sides — almost certainly cut by the machine's jump trim or the operator).
+Sewing time: the first value counts only cut codes, the second also counts every locked long
+move as a cut.
+
+| | A | B | C | K-D33 | K-now |
+|---|---|---|---|---|---|
+| Needle drops | 15 603 | 40 365 | 49 702 | 15 615 | 15 280 |
+| Needle drops / cm² of covered area | 220 | 250 | 210 | 219 | 214 |
+| Colour changes / stops | 2 / 0 | 9 / 0 | 6 / 0 | 2 / 0 | 2 / 0 |
+| Connectors inside colour blocks | **18** | 47 | 15 | **47** | **18** |
+| — cut code + plain move (length) | 8 (4.3–10.2 mm) | 20 (4.0–13.2) | 7 (4.0–12.3) | 46 cuts (2.2–65.2) | 17 cuts (6.2–72.6) |
+| — long move, locked, no cut code | 9 (16.3–53.4) | 25 (16.6–159) | 7 (15.5–35.8) | – | – |
+| — plain stitch 12–15 mm, locked, no cut code | 1 | 2 | 1 | – | – |
+| — uncut jump | – | – | – | 1 (0.2 mm) | 1 (1.9 mm) |
+| Connectors per colour block | 6 / 0 / 12 | 0–12 (median 3) | 0–8 | 6 / 8 / 33 | 1 / 3 / 14 |
+| Cut code before a colour change / at the end | no | no | no | yes (+3) | yes (+3) |
+| Sewing time (min) | 26.4 / 27.3 | 71.5 / 74.0 | 81.8 / 82.5 | 30.5 | **26.9** |
+
+Stitch mix (share of needle drops):
+
+| | satin | fill | underlay | travel | detail runs | locks |
+|---|---|---|---|---|---|---|
+| A | 28 % | 52 % | 16 % | 3 % | 0 % | 1 % |
+| B | 2 % | 50 % | 1 % | 3 % | 44 % | 1 % |
+| C | 0.2 % | 76 % | 11 % | 1.5 % | 11 % | 0.3 % |
+| K-now | 29 % | 57 % | 5 % | 8 % | 0 % | 1 % |
+
+(The underlay / travel split of K-now is uncertain; their sum, 13.5 %, compares with 19 % in A.)
+
+## 2. Satin
+
+### 2.1 Width → spacing (target curve for satin auto-spacing, EF-09)
+
+Same-rail spacing (mm), median [IQR] (n = stitch windows), near-straight column parts (inner /
+outer rail spacing ≥ 0.8). Curved parts give the same medians at the centre line.
+
+| Width (stitch length) | A | B | K-now (fixed 0.40) | Kasnak `AUTO_SPACING` today (0.40 × factor) | **Target** |
+|---|---|---|---|---|---|
+| ≤ 1 mm | 0.45 (n 3) | – | 0.40 | 0.30 | **0.45** |
+| 1–2 | 0.44 [0.42–0.45] (71) | – | 0.40 | 0.30–0.33 | **0.44** |
+| 2–3 | 0.40 [0.39–0.41] (386) | – | 0.40 | 0.33–0.36 | **0.40** |
+| 3–4 | 0.37 [0.36–0.38] (1473) | 0.38 [0.37–0.39] (69) | 0.40 | 0.36–0.40 | **0.37** |
+| 4–5 | 0.36 [0.36–0.37] (586) | 0.39 [0.38–0.41] (75) | 0.40 | 0.40–0.43 | **0.36** |
+| 5–6 | 0.33 [0.33–0.33] (27) | 0.40 [0.38–0.42] (102) | 0.40 | 0.43–0.46 | **0.34** |
+| 6–8 | 0.32 [0.31–0.32] (24) | 0.40 [0.40–0.41] (30) | 0.40 | 0.46–0.50 | **0.32** |
+| 8–10 (split satin) | 0.31 [0.30–0.31] (141) | – | 0.40 | 0.50–0.52 | **0.31** |
+| > 10 (split satin) | 0.31 [0.31–0.31] (26) | – | – | 0.52 | **0.31** |
+
+- In A the spacing follows the width **inside single tapered columns** (e.g. one column:
+  1 mm 0.45 → 2 mm 0.42 → 3 mm 0.38 → 4 mm 0.36 → 5 mm 0.33 → 6 mm 0.32), so this is an
+  automatic width rule, not per-object settings. **Narrow columns are sewn more open, wide
+  columns denser.** Fit: `s(w) = clamp(0.47 − 0.027·w, 0.31, 0.45)` mm. (H for 1–5 mm, M above.)
+- B's satins (3–7 mm) are flat at 0.38–0.40 — the upper edge of the target range. C has no real
+  satin (narrow areas are turning fills).
+- Kasnak's current `AUTO_SPACING` table (new objects, default on) runs the **opposite way**:
+  its spacing is 25–30 % smaller than the reference at 1–2 mm and up to 65 % larger at 8–10 mm.
+- Adjacent stitches (zig-zag) are half the same-rail value (A: 0.16–0.22 mm). On curves the
+  outer rail runs 5–10 % above the centre value.
+
+### 2.2 Split satin
+
+| | A | K-now |
+|---|---|---|
+| Longest unsplit stitch | 7.03 mm (6.5–7.0 mm: 2 of 42 split; 7.0–7.5: 52 of 55; ≥ 7.5: all) | 7.04 mm |
+| Pieces | 2 (372 of 374 stitches up to 11.8 mm) | 2 and 3 alternately (96 / 94) |
+| Longest piece | 6.9 mm (median 4.8) | 5.2 mm (median 4.0) |
+| Split position | 37–48 % of the stitch (median 43 %), cycling through ~3 positions | 50 %, or 25 % + 75 % |
+
+Threshold equal (7.0 mm, H). The reference almost never adds a third piece below 12 mm (2 of
+374 stitches) and staggers the split point instead (M).
+
+### 2.3 Short stitches, corners, column ends
+
+- **Short stitches** only on the inner rail of tight curves: A uses them at 16 % of inner-rail
+  points where inner / outer spacing < 0.5, 8 % at 0.5–0.7, none above (0.9 % of all rail
+  points); B 35 % / 9 % / 0 (2 % on straight parts). The shortened stitch reaches
+  **79 % [76–83 %]** of the full stitch (A and B). K-now: 3.7 % of rail points
+  (6 % / 19 % / 5 % / 2 % straight), depth **59 %**. (M)
+- **Corners**: at sharp inner corners the reference spreads the inner needle points over 2–3
+  depths (alternating short stitches) instead of converging into one hole; a hole is reused at
+  most twice (A: 13 pivots, B: 29, 2 penetrations, rarely 3–4). No mitred or capped corners were
+  identified. (L — few sharp satin corners in the sample)
+- **Column ends** taper down to 0.5–1 mm stitches; the narrow end keeps the open spacing of
+  §2.1. (M)
+
+## 3. Fill (tatami)
+
+| | A | B (light style) | C | K-now |
+|---|---|---|---|---|
+| Adjacent row spacing, median [IQR] | 0.205 [0.17–0.23] | 0.54 [0.44–0.62] | 0.217 [0.17–0.23] | 0.200 [0.19–0.21] |
+| Same-direction row spacing | 0.39 [0.37–0.43] | 1.02 [0.99–1.21] | 0.395 [0.36–0.44] | 0.40 [0.39–0.41] |
+| Fill stitches in regions at 0.16–0.25 mm adjacent | 99 % | 1 % (50 % at 0.45–0.55) | 91 % (6 % at 0.40) | 98 % |
+| Stitch length (fitted) | 3.99 (3.93–4.00) | 3.78 (3.7–3.8) | 4.00 (3.93–4.01) | 4.00 |
+| Row-to-row needle offset | ¼ stitch per row (100 % of row pairs) | ¼ (96 %) | ¼ (98 %) | ¼ (99 %) |
+| Same-direction rows | ½ stitch (99 %) | ½ (96 %) | ½ (95 %) | ½ (94 %) |
+| Randomness | none (in-row grid coherence 1.00) | none | none | none |
+| Angles | 18 of 19 regions at 120° | spread 0–175°, many turning fills | 32 of 54 at 115–125°, rest at 5–20°, 65°, 145–175° | 45° |
+| Row first / last stitch: min, p05, median | 0.36, 0.40, 1.9 / 0.32, 0.42, 1.9 | 0.32, 0.45, 1.8 / 0.32, 0.41, 1.7 | 0.32, 0.40, 1.9 / 0.30, 0.40, 1.7 | 0.30, 0.40, 2.7 / 0.30, 0.41, 2.8 |
+| Shortest row (min, p05) | 0.50, 3.5 | 0.32, 2.8 | 0.42, 2.8 | 0.54, 3.9 |
+| Fill rows reach under a later satin border by | 0.92 [0.79–1.11] | 0.75 [0.52–1.09] | – | 1.50 [1.34–1.65] |
+
+- **Full-density fills equal D-33 and Kasnak's defaults** (adjacent 0.20, same direction 0.40,
+  length 4.0, offset ¼ = stagger 4, no randomness). (H)
+- Light / overlay fills: B is sewn at 0.45–0.60 adjacent (0.9–1.2 same direction) throughout;
+  C uses 0.40 adjacent for fills laid on top of other fills. (H for "lighter when layered", M for
+  the value)
+- About two thirds of B's fill stitches are turning fills or narrow zig-zag fills (row direction
+  follows the shape; adjacent 0.47 mm). A and C use them only in narrow parts (4–7 % of their
+  fill stitches, 0.20–0.26 adjacent).
+- Row ends: no length limit beyond ≈ 0.3–0.4 mm in either (H). Pull-out against the outline
+  cannot be measured without the outlines; the overlap under a later border is the measurable
+  substitute (fill-to-border overlap: reference 0.9 mm, Kasnak 1.5 mm, M).
+
+## 4. Underlay
+
+### 4.1 Under satin
+
+| Column width (median of the column) | A (objects) | B | K-now |
+|---|---|---|---|
+| < 3 mm | no usable samples | – | – |
+| 3–4.6 mm | edge run (8 of 9; 1 none) | edge run (2 of 2) | edge run; one 3.5 mm column edge run + zig-zag |
+| 4.6–7 mm | no samples | – | edge run + zig-zag (5.3 mm) |
+| ≈ 7 mm (split satin) | edge run + zig-zag (2 of 2) | – | – |
+
+| Parameter | Reference (A) | K-now |
+|---|---|---|
+| Edge run stitch length | 2.15 mm (n 12) | 1.98 |
+| Edge run inset from the top stitch ends | 0.50 [0.49–0.52] mm | 0.58 |
+| Zig-zag, per stitch (adjacent) | 1.21–1.24 mm | 1.68–1.80 |
+| Zig-zag inset from the top stitch ends | 0.41–0.47 mm | 0.62–0.81 |
+| Zig-zag stitch length | legs split into pieces of ~3.7 mm | 1.9–4.4 |
+
+Edge-run underlay: equal (H). Zig-zag: the reference is ~40 % denser and wider (M; two columns).
+
+### 4.2 Under fill
+
+| Parameter | Reference (A, C) | Kasnak (Standard fabric) |
+|---|---|---|
+| Layers, in sewing order | edge run → zig-zag rows → top (cells linked by hidden travel) | tatami rows → top |
+| Full-density fills with underlay | A 9 of 11 objects, C 9 of 11 | auto for every fill ≥ 4 mm², ≥ 1.5 mm thick |
+| Edge run | 1.9–2.0 mm stitches, 0.50–0.58 mm inside the top's row ends | none |
+| Row spacing (adjacent) | 1.45 mm (typ. 1.3–1.55) | 2.5 mm (doc), 1.2–2.2 measured |
+| Row stitch length | 5.0–5.6 mm (rows split evenly, ≤ 5.8) | 3.0 mm |
+| Row angle relative to the top | **0°** (21 of 29 row sets within 4°; rest 12–68°) | +90° |
+| Row turns | true zig-zag: each row runs edge to edge offset by the spacing (consecutive rows 2–19° apart, no step along the outline) | tatami rows of the fill algorithm |
+| Light / layered fills | mostly none (B: 74 of 88 none, 12 edge run only; C: 7 of 12 none) | same rule as full fills |
+| Underlay share of needle drops | A 16 %, C 11 % | K-now ~5 % (+ travel) |
+
+(Parallel rows were confirmed visually on A. M — measured on A and C only; B has almost no fill
+underlay.)
+
+## 5. Lock stitches
+
+| | A | B | C | Kasnak (K-D33, K-now) |
+|---|---|---|---|---|
+| Tie-in after every cut / long move / colour change | 19 of 20 | 56 of 56 | 21 of 21 | all |
+| Tie-in shape | **2 forward + 2 back** along the object's path, ending on the start point; the path then re-sews the same holes | same | same | back-and-forth A–anchor–A |
+| Tie-in step / extent | 0.82 / **1.5 mm** (steps 0.4–1.0) | 0.81 / 1.4 | 0.94 / **1.9** | 0.71 / 0.71 |
+| Tie-off before every connector | 21 of 21 | 56 of 57 | 22 of 22 | all |
+| Tie-off shape | **1 back + 1 forward** (sometimes 3 stitches) | 2 back + 2 forward | 1 back + 1 forward | back-and-forth, 3 stitches |
+| Tie-off step / extent | 0.5 / 0.5 mm | 0.8 / 1.4 | 0.5 / 0.5 | 0.71 / 0.71 |
+| Zero-length stitch right before a cut code | 8 of 8 | 0 of 20 | 7 of 7 | 0 |
+
+Locks everywhere: equal (H). Shapes differ: the reference ties in longer (two separate holes
+1–2 mm along the path) and, in two of three designs, ties off smaller (one 0.5 mm stitch out and
+back). (H for the shapes, M for the exact lengths)
+
+## 6. Connectors, trims, travel
+
+- **Every connector between objects is locked on both sides**; there is no visible (uncut,
+  unlocked) travel in A or C. (H)
+- Short connectors: **cut code + one plain move of 4.0–13.2 mm**. Longer ones: a single long
+  move of 15.5–159 mm (never split). Four connectors of 12–15 mm are plain stitches with locks
+  and no cut code. Shortest connector with a cut code: **4.0 mm** (three designs). Whether long
+  moves are cut automatically is not visible in the file. (H for the pattern, L for the cut
+  semantics of long moves)
+- **Hidden travel** under unsewn parts of the same object (no cut): A 16 routes (straight
+  distance median 12 mm, max 80 mm), C 33 (median 23 mm, max 127 mm); K-now 28 (median 11 mm,
+  max 55 mm), K-D33 4. (H)
+- Travel-run stitch length: A 2.2 mm (p90 3.0), C 2.26 (p90 2.5), B 1.7 (p90 2.8); K-now 2.26
+  (p90 3.0), K-D33 2.97. (H)
+- Locked connectors per colour block: A 6 / 0 / 12, B median 3 (max 12), C max 8. No cut code
+  before a colour change.
+- Jump (long move) lengths inside colour blocks: A median 21 mm, B 44 mm, C 18 mm.
+
+## 7. Runs, beans, stitch-length limits
+
+| | A | B | C | K-now |
+|---|---|---|---|---|
+| Detail (visible) run stitch | – (none) | 1.50 mm (p90 1.80) | 1.56 (p90 1.89) | default 2.5 |
+| Detail-run holes reused (out-and-back along branches instead of cuts) | – | 26 % | 23 % | – |
+| Underlay run stitch | 2.14 | 1.05 (small objects) | 2.0 | 2.05 |
+| Bean stitch | none | ≤ 6 stitches | ≤ 2 | – |
+| Stitch length p01 / median / p99 (no connectors, no locks) | 0.40 / 3.89 / 5.75 | 0.36 / 1.63 / 4.25 | 0.40 / 3.94 / 5.69 | 0.40 / 3.75 / 5.87 |
+| Shortest / longest stitch | 0.14 / 7.03 | 0.30 / 6.55 | 0.10 / 7.03 | 0.22 / 7.04 |
+
+## 8. Goat: reference vs Kasnak — gaps
+
+| Measure | Reference (A) | K-D33 | K-now | Verdict for Kasnak |
+|---|---|---|---|---|
+| Needle drops | 15 603 | 15 615 | 15 280 | equal (−2 %) |
+| Locked connectors in blocks | 18 (8 with cut code) | 47 cuts | 18 (17 cuts) | **K-now equal**; K-D33 was 2.6× worse |
+| Cut codes in total | 8 (+9 locked long moves) | 49 | 20 | equal; Kasnak adds one before each colour change (+18 s) |
+| Sewing time | 26.4–27.3 min | 30.5 | 26.9 | equal |
+| Fill density / length / offset | 0.20 adj · 4.0 · ¼ | same | same | equal |
+| Satin spacing vs width | 0.44 (1–2 mm) → 0.31 (≥ 8 mm) | 0.40 flat | 0.40 flat | **worse**: 10 % too dense at 1–2 mm, 8–11 % too open at 3–5 mm, 29 % too open on split satin; the new-object auto table makes it worse |
+| Split satin | 2 pieces, staggered 37–48 % | 2 / 3 pieces at 50 % / 25–75 % | same | slightly worse (extra penetrations in the column centre) |
+| Short stitches | 0.9 % of rail points, 79 % depth | 3.7 %, 59 % | same | worse (more and deeper notches on inner curves) |
+| Satin edge-run underlay | 2.15 mm, 0.50 mm in | 1.98, 0.58 | same | equal |
+| Satin zig-zag underlay | 1.2 mm per stitch, 0.45 mm in | 1.7–1.8, 0.6–0.8 | same | worse (lighter) |
+| Fill underlay | edge run + rows at 0°, 1.45 mm, 5.5 mm stitches | rows at +90°, 2.5 mm, 3.0 mm, no edge run | same | worse / different (lighter, no edge run); sew-out needed for the angle |
+| Underlay + travel share | 19 % | 12 % | 13.5 % | lighter foundation than the reference |
+| Tie-in | 4 stitches, extent 1.5 mm | 3 × 0.7 mm | same | worse (short) |
+| Tie-off | 2 stitches × 0.5 mm | 3 × 0.7 mm | same | worse (bulkier knot) |
+| Fill under border | 0.9 mm | 1.5 mm | 1.5 mm | slightly worse (extra bulk under the border) |
+| Hidden travel | up to 80 mm | 4 routes | up to 55 mm | equal |
+| Travel stitch | 2.2 mm | 3.0 | 2.26 | equal now |
+| Fill angle | 120° | 45° | 45° | style only |
+
+K-old (other scale, before D-33): fills at 0.40 adjacent (0.80 same direction), length 3.5,
+satin 0.80 same rail, 166 needle drops / cm², 36 uncut jumps — superseded by D-33.
+
+## 9. Recommended defaults
+
+**Stitch team** (`kasnak-stitch`, `kasnak-core` params):
+
+1. **Satin auto-spacing (EF-09)**: replace `AUTO_SPACING` with the reference curve. As factors
+   of the default 0.40 at the column width: `(1.0, 1.12), (1.5, 1.10), (2.5, 1.00), (3.5, 0.93),
+   (4.5, 0.90), (5.5, 0.83), (7.0, 0.80), (9.0, 0.78)`, held at the ends — i.e. 0.45 → 0.31 mm
+   same rail; or `clamp(0.47 − 0.027·w, 0.31, 0.45)`. The reference widths include pull
+   compensation: evaluate at the stitch length, or shift the table ~0.3 mm narrower if it keeps
+   using rail width. Keep fixed spacing for old files (as now).
+2. **Split satin**: keep 7.0 mm; always `ceil(len / 7)` pieces; stagger the split point in a
+   3-step cycle between ~37 % and ~48 % of the stitch (alternating from each side) instead of
+   the 50 % / 25–75 % pattern.
+3. **Short stitches**: stop the shortened stitch at **0.78** (was 0.60) of the stitch; trigger
+   only where inner / outer rail spacing < ~0.6.
+4. **Satin underlay (Standard)**: keep edge run (2.0 mm, inset 0.35 mm from the rails ≈ 0.5 from
+   the needle points) and the > 4 mm rule for adding a zig-zag (the reference shows edge run
+   only up to 4.6 mm and edge run + zig-zag at 7 mm; nothing was measured in between); zig-zag
+   at **1.2–1.3 mm per stitch** (was 2.0), inset **0.25 mm** from the rails (≈ 0.45 from the
+   needle points), legs split at ≤ 4 mm.
+5. **Fill underlay (Standard)**: add an **edge run** (2.0 mm stitches, inset 0.5 mm) before the
+   rows; rows at **1.5 mm** adjacent spacing, **5.5 mm** stitch length (≤ machine maximum),
+   linked as a zig-zag. Angle offset: the reference uses **0°**; switch from +90° only after a
+   sew-out A/B on the main fabrics (§13.3).
+6. **Light fills**: no automatic tatami underlay when the fill spacing is ≥ 2× the default
+   (0.8 mm same direction); at most an edge run.
+7. **Fill**: keep spacing 0.40, length 4.0, stagger 4, randomness 0, `min_segment` 0.5. Fill
+   travel stitch 3.0 → **2.5 mm**.
+8. **Runs**: default run length for detail lines **2.0 mm** (reference 1.5–1.9 on curved detail
+   lines).
+
+**Planning team** (`kasnak-plan`):
+
+9. **Locks**: separate tie-in and tie-off settings. Tie-in = "run-back" lock: **2 steps of
+   1.0 mm forward along the path and back to the start** (4 stitches; shorter steps when the
+   first segment is short, as the reference does with 0.4–0.5 mm). Tie-off = **one 0.5 mm
+   stitch back along the path and forward** (2 stitches). Optional VP3 detail: a zero-length
+   stitch right before the cut code (two of three references do this).
+10. **Connectors**: the current hidden-travel planner reaches the reference (18 locked
+    connectors on the goat, every one locked). Keep the 2.0 mm trim threshold (the reference
+    never leaves visible travel; its shortest cut is 4.0 mm). Detail runs: prefer
+    out-and-back over the same holes along branches to a cut (reference reuses 23–26 % of holes).
+11. Cut before a colour change: the reference never writes one; dropping it saves ~6 s per
+    colour change in the time model — check the owner's machine first (machine-dependent).
+
+**Auto-digitize** (`kasnak-image`): fill-to-border overlap **0.9 mm** (now 1.5 mm).
+
+## 10. Confidence summary
+
+| Number | Confidence |
+|---|---|
+| Fill density 0.20 / 0.40, length 4.0, offset ¼, no randomness | H (two designs, thousands of rows; matches D-33) |
+| Satin spacing curve 1–5 mm | H for design A (also inside single columns); B is flat 0.38–0.40, so the curve is one digitizer's setting |
+| Satin spacing ≥ 6 mm | M (split satin from two columns) |
+| Split threshold 7.0 mm, 2 pieces | H; stagger pattern M |
+| Lock shapes (tie-in 2+2, tie-off 1+1 / 2+2) | H; lengths M |
+| Connector pattern, locks on every connector, hidden travel | H; cut semantics of long moves L |
+| Satin edge-run underlay 2.1 mm / 0.5 mm | H |
+| Satin zig-zag 1.2 mm, inset 0.45 | M (two wide columns) |
+| Fill underlay edge run + rows 1.45 mm / 5.5 mm | M; row angle 0° M–L |
+| Short stitches 79 % depth | M (46 points) |
+| Fill-to-border overlap 0.9 mm | M (one design) |
+| Corner handling | L |
+| Light / layered fill densities | M (style-dependent by nature) |

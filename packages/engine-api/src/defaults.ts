@@ -22,7 +22,7 @@ import type {
 
 export const DEFAULT_BUILTIN_FONT = 'kasnak-sans';
 
-export const defaultRun = (): RunParams => ({ length: 2.5, repeats: 1, style: { type: 'plain' }, passes: 1 });
+export const defaultRun = (): RunParams => ({ length: 2, repeats: 1, style: { type: 'plain' }, passes: 1 });
 
 export const defaultSatin = (): SatinParams => ({
   spacing: 0.4,
@@ -94,12 +94,16 @@ export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7
 /** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
 export const DEFAULTS_VERSION = 2;
 
+/** Defaults v2 (D-48): run-back tie-in 2 × 1.0 mm, tie-off one 0.5 mm stitch out and back. */
 export const defaultLocks = (): LockSettings => ({
   tie_in: true,
   tie_off: true,
-  style: 'back_and_forth',
-  length: 0.7,
-  count: 3,
+  style: 'run_back',
+  length: 1,
+  count: 2,
+  tie_off_style: 'back_and_forth',
+  tie_off_length: 0.5,
+  tie_off_count: 2,
 });
 
 export const defaultUnderlayLayer = (): UnderlayLayer => ({

@@ -271,7 +271,16 @@ fn lock_count_length_and_none() {
     let mut d = Design::new();
     let mut o = fill(0);
     o.locks =
-        LockSettings { tie_in: true, tie_off: false, style: LockStyle::BackAndForth, length: 1.0, count: 2 };
+        LockSettings {
+            tie_in: true,
+            tie_off: false,
+            style: LockStyle::BackAndForth,
+            length: 1.0,
+            count: 2,
+            tie_off_style: None,
+            tie_off_length: None,
+            tie_off_count: None,
+        };
     let s = vec![ObjectStitches::new(o.id, line(p(1.0, 1.0), p(11.0, 1.0), 2.5))];
     d.objects = vec![o.clone()];
     let pat = run_plan(&d, &s, &machine());

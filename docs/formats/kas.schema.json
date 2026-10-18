@@ -238,7 +238,7 @@
           "required": ["type"],
           "properties": {
             "type": { "const": "run" },
-            "length": { "type": "number", "default": 2.5 },
+            "length": { "type": "number", "default": 2.5, "description": "Missing = 2.5 (v1 default); new objects are written with 2.0 (D-48)." },
             "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "1 = run, 3 = bean." },
             "style": { "$ref": "#/$defs/RunStyle", "default": { "type": "plain" } },
             "passes": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "Whole-line repeats; open lines alternate direction." }
@@ -388,9 +388,19 @@
       "properties": {
         "tie_in": { "type": "boolean", "default": true },
         "tie_off": { "type": "boolean", "default": true },
-        "style": { "enum": ["back_and_forth", "triangle", "none"], "default": "back_and_forth" },
-        "length": { "type": "number", "default": 0.7 },
-        "count": { "type": "integer", "minimum": 0, "maximum": 255, "default": 3 }
+        "style": {
+          "enum": ["back_and_forth", "triangle", "run_back", "none"],
+          "default": "run_back",
+          "description": "Lock shape; new objects use run_back (D-48). Saved objects keep their stored style."
+        },
+        "length": { "type": "number", "default": 1 },
+        "count": { "type": "integer", "minimum": 0, "maximum": 255, "default": 2 },
+        "tie_off_style": {
+          "oneOf": [{ "enum": ["back_and_forth", "triangle", "run_back", "none"] }, { "type": "null" }],
+          "description": "Tie-off shape when different from the tie-in (D-48); omitted = same as style."
+        },
+        "tie_off_length": { "type": ["number", "null"], "description": "Omitted = length." },
+        "tie_off_count": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "null" }], "description": "Omitted = count." }
       }
     },
     "Object": {
