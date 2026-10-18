@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use kasnak_core::{CmdKind, StitchPattern};
-use kasnak_formats::{Format, detect, read, write};
+use kasnak_formats::{Format, detect, read};
 use std::time::Instant;
 
 fn check(format: Format, bytes: &[u8]) {
@@ -26,10 +26,9 @@ fn well_formed(p: &StitchPattern) {
 }
 
 fn samples(format: Format) -> Vec<Vec<u8>> {
-    let m = machine_for(format);
     (0..4)
-        .map(|seed| write(format, &random_design(seed + 500, 30.0, true), &m).unwrap())
-        .chain(std::iter::once(write(format, &StitchPattern::default(), &m).unwrap()))
+        .map(|seed| test_file(format, &random_design(seed + 500, 30.0, true)))
+        .chain(std::iter::once(test_file(format, &StitchPattern::default())))
         .collect()
 }
 
@@ -107,8 +106,16 @@ fn mutated_files_never_panic() {
 #[test]
 fn random_buffers_never_panic() {
     let mut rng = Rng::new(42);
-    let magics: [&[u8]; 6] =
-        [b"", b"LA:", b"#PES0001\x16\x00\x00\x00", b"#PEC0001", b"%vsm%\x00", b"\x74\x00\x00\x00"];
+    let u01_signature = [b'0'; 0x80];
+    let magics: [&[u8]; 7] = [
+        b"",
+        b"LA:",
+        b"#PES0001\x16\x00\x00\x00",
+        b"#PEC0001",
+        b"%vsm%\x00",
+        b"\x74\x00\x00\x00",
+        &u01_signature,
+    ];
     for i in 0..3000 {
         let len = rng.below(if i % 10 == 0 { 20_000 } else { 1_200 }) as usize;
         let magic = magics[i % magics.len()];

@@ -25,6 +25,86 @@ pub(crate) fn check_input_size(bytes: &[u8]) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Reader context (IO-07 lenient reading)
+// ---------------------------------------------------------------------------------------------
+
+/// Reader settings and findings. `lenient` readers recover from damaged data (truncated files,
+/// inconsistent header fields) where a strict read would fail; every recovery and every oddity
+/// that was skipped is recorded in `warnings`. A strict read (`ReadCtx::strict()`) behaves
+/// exactly like the plain readers always did; it may still record warnings (they are only
+/// surfaced through `read_with_options`).
+#[derive(Debug, Default)]
+pub(crate) struct ReadCtx {
+    pub lenient: bool,
+    pub warnings: Vec<String>,
+}
+
+/// Most warnings kept per read (later ones are counted in a final note).
+const MAX_WARNINGS: usize = 50;
+
+impl ReadCtx {
+    pub fn strict() -> Self {
+        ReadCtx { lenient: false, warnings: Vec::new() }
+    }
+
+    pub fn lenient() -> Self {
+        ReadCtx { lenient: true, warnings: Vec::new() }
+    }
+
+    pub fn warn(&mut self, msg: impl Into<String>) {
+        if self.warnings.len() < MAX_WARNINGS {
+            self.warnings.push(msg.into());
+        } else if self.warnings.len() == MAX_WARNINGS {
+            self.warnings.push("further problems were not listed".into());
+        }
+    }
+
+    /// Strict: pass the error on. Lenient: record it as a warning (`what` says what was given up)
+    /// and return `Ok(None)` so the caller stops and keeps what it has read.
+    pub fn recover<T>(&mut self, r: Result<T>, what: &str) -> Result<Option<T>> {
+        match r {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if self.lenient => {
+                self.warn(format!("{what}: {}", error_text(&e)));
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Record the final `End`. Lenient reads ignore a full builder (`finish_pattern` adds the
+    /// `End` anyway).
+    pub fn push_end(&mut self, b: &mut Builder) -> Result<()> {
+        match b.push(CmdKind::End) {
+            Err(_) if self.lenient => Ok(()),
+            r => r,
+        }
+    }
+
+    /// Lenient fallback for nested length-prefixed packets: `tag` exactly at `at` with a
+    /// positive length, which may run past `end` (the caller clamps it). Strict reads never
+    /// use this.
+    pub fn tag_at(&self, bytes: &[u8], at: usize, tag: [u8; 3]) -> Option<usize> {
+        if !self.lenient {
+            return None;
+        }
+        let h = bytes.get(at..at.checked_add(7)?)?;
+        let len = u32::from_be_bytes([h[3], h[4], h[5], h[6]]);
+        (h[..3] == tag && len > 0).then_some(at)
+    }
+}
+
+/// The message of an error without its category prefix.
+pub(crate) fn error_text(e: &Error) -> String {
+    match e {
+        Error::Parse(s) | Error::Invalid(s) | Error::Unsupported(s) | Error::Io(s) | Error::Other(s) => {
+            s.clone()
+        }
+        Error::NotImplemented(s) => (*s).to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Byte cursor
 // ---------------------------------------------------------------------------------------------
 
@@ -303,6 +383,9 @@ pub(crate) struct Slot {
 #[derive(Debug, Clone)]
 pub(crate) struct Prepared {
     pub slots: Vec<Slot>,
+    /// Number of ops at the start of the first slot that move the frame to the design's start
+    /// point (SQ-11); 0 = no separate start point (the first move goes to the first stitch).
+    pub lead_in: usize,
 }
 
 /// Bounding box in file units.
@@ -449,7 +532,13 @@ pub(crate) fn prepare(
     // --- 3 + 4 + 5 ----------------------------------------------------------------------------
     let mut cur = (0i64, 0i64);
     let mut slots = Vec::with_capacity(raw.len());
-    for rs in raw {
+    let mut lead_in = 0usize;
+    // SQ-11: before the first stitch of the design, the first of several moves goes to the
+    // design's start point. It is kept as its own move (instead of merging with the move to
+    // the first stitch) so the frame really passes there. A design without a start point has a
+    // single leading move, which is unaffected.
+    let mut start_point_open = true;
+    for (slot_index, rs) in raw.into_iter().enumerate() {
         let mut out: Vec<Op> = Vec::new();
         let mut broken = true; // new thread segment: start of slot
         let mut stitched = false;
@@ -466,7 +555,18 @@ pub(crate) fn prepare(
 
         for (kind, x, y) in rs.cmds {
             match kind {
-                CmdKind::Jump => pending_jump = Some((x, y)),
+                CmdKind::Jump => {
+                    if slot_index == 0
+                        && !stitched
+                        && start_point_open
+                        && let Some(start) = pending_jump.filter(|&p| p != (x, y))
+                    {
+                        flush_jump(&mut out, &mut cur, start, fmt_jump, max_jump_len);
+                        lead_in = out.len();
+                        start_point_open = false;
+                    }
+                    pending_jump = Some((x, y));
+                }
                 CmdKind::Trim => {
                     if stitched {
                         pending_trim = true;
@@ -502,7 +602,7 @@ pub(crate) fn prepare(
         }
         slots.push(Slot { thread: thread_of(rs.thread), ops: out });
     }
-    Ok(Prepared { slots })
+    Ok(Prepared { slots, lead_in })
 }
 
 /// Emit a trim at `at`: either the native `Op::Trim` or `count` jump records that wiggle by

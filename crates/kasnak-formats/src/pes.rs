@@ -14,8 +14,8 @@
 //! `#PEC0001` files. See `docs/formats/pes.md`.
 
 use crate::common::{
-    Builder, Cursor, FormatSpec, Op, Prepared, ascii_field, ascii_name, check_input_size, finish_pattern,
-    parse_err, prepare,
+    Builder, Cursor, FormatSpec, Op, Prepared, ReadCtx, ascii_field, ascii_name, check_input_size,
+    finish_pattern, parse_err, prepare,
 };
 use crate::{WriteOptions, palette_index};
 use kasnak_core::{CmdKind, Error, MachineProfile, Result, Rgb, StitchPattern, Thread};
@@ -50,7 +50,7 @@ const FLAG_JUMP: u8 = 0x10;
 // ---------------------------------------------------------------------------------------------
 
 /// Read a PES (any version) or standalone PEC file.
-pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
+pub(crate) fn read(bytes: &[u8], ctx: &mut ReadCtx) -> Result<StitchPattern> {
     check_input_size(bytes)?;
     let pec = if bytes.starts_with(b"#PEC0001") {
         8
@@ -58,17 +58,35 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
         let mut c = Cursor::at(bytes, 8)?;
         let off = c.u32_le()? as usize;
         if off < 12 || off >= bytes.len() {
-            return Err(parse_err(format!("PES: PEC offset {off} is outside the file")));
+            match find_pec_block(bytes).filter(|_| ctx.lenient) {
+                Some(found) => {
+                    ctx.warn(format!("PEC offset {off} is outside the file; found the PEC block at {found}"));
+                    found
+                }
+                None => return Err(parse_err(format!("PES: PEC offset {off} is outside the file"))),
+            }
+        } else {
+            off
         }
-        off
     } else {
         return Err(parse_err("not a PES/PEC file (missing #PES / #PEC magic)"));
     };
     let body_threads = if pec > 8 { pes_body_threads(bytes, pec) } else { None };
-    read_pec(bytes, pec, body_threads.as_deref())
+    read_pec(bytes, pec, body_threads.as_deref(), ctx)
 }
 
-fn read_pec(bytes: &[u8], start: usize, body_threads: Option<&[Thread]>) -> Result<StitchPattern> {
+/// Lenient fallback: the first `LA:` label after the PES header that leaves room for the PEC
+/// headers (the PEC block starts with its label).
+fn find_pec_block(bytes: &[u8]) -> Option<usize> {
+    (12..bytes.len().saturating_sub(PEC_STITCHES)).find(|&i| &bytes[i..i + 3] == b"LA:")
+}
+
+fn read_pec(
+    bytes: &[u8],
+    start: usize,
+    body_threads: Option<&[Thread]>,
+    ctx: &mut ReadCtx,
+) -> Result<StitchPattern> {
     let mut c = Cursor::at(bytes, start)?;
     let label = c.bytes(19)?;
     let name = if label.starts_with(b"LA:") { ascii_field(&label[3..]) } else { String::new() };
@@ -83,8 +101,17 @@ fn read_pec(bytes: &[u8], start: usize, body_threads: Option<&[Thread]>) -> Resu
 
     let mut c = Cursor::at(bytes, start + PEC_STITCHES)?;
     let mut b = Builder::new(0.1, false);
+    let records = read_records(&mut c, &mut b, ctx);
+    ctx.recover(records, "stitch data cut short")?;
+    ctx.push_end(&mut b)?;
+    Ok(finish_pattern(b.into_commands(), Some(threads), name))
+}
+
+fn read_records(c: &mut Cursor, b: &mut Builder, ctx: &mut ReadCtx) -> Result<()> {
+    let mut ended = false;
     while let Ok(b0) = c.u8() {
         if b0 == 0xFF {
+            ended = true;
             break;
         }
         if b0 == 0xFE && c.peek(1) == Some(&[0xB0][..]) {
@@ -94,9 +121,9 @@ fn read_pec(bytes: &[u8], start: usize, body_threads: Option<&[Thread]>) -> Resu
             continue;
         }
         // A record cut off by the end of the data ends the design.
-        let Ok((dx, fx)) = coord(b0, &mut c) else { break };
+        let Ok((dx, fx)) = coord(b0, c) else { break };
         let Ok(b1) = c.u8() else { break };
-        let Ok((dy, fy)) = coord(b1, &mut c) else { break };
+        let Ok((dy, fy)) = coord(b1, c) else { break };
         let flags = fx | fy;
         if flags & FLAG_TRIM != 0 {
             b.push(CmdKind::Trim)?;
@@ -109,8 +136,10 @@ fn read_pec(bytes: &[u8], start: usize, body_threads: Option<&[Thread]>) -> Resu
             b.move_rel(dx, dy, CmdKind::Stitch)?;
         }
     }
-    b.push(CmdKind::End)?;
-    Ok(finish_pattern(b.into_commands(), Some(threads), name))
+    if !ended {
+        ctx.warn("the stitch data has no end marker (the file may be truncated)");
+    }
+    Ok(())
 }
 
 /// Decode one PEC coordinate starting with byte `b0` (reads a second byte for the long form).

@@ -15,12 +15,12 @@ fn roundtrip(format: Format, p: &StitchPattern, m: &kasnak_core::MachineProfile)
 
 fn max_travel(format: Format) -> f64 {
     // DST reads >= 3 consecutive jump records as a trim: keep untrimmed travel <= 2 records.
-    if format == Format::Dst { 24.0 } else { 60.0 }
+    if matches!(format, Format::Dst | Format::Tap) { 24.0 } else { 60.0 }
 }
 
 #[test]
 fn random_designs_roundtrip_in_every_format() {
-    for format in Format::ALL {
+    for format in writable() {
         let m = machine_for(format);
         // (trims, stops, color changes, jumps) seen in the read patterns: the designs must
         // actually exercise every command kind.
@@ -46,9 +46,9 @@ fn random_designs_roundtrip_in_every_format() {
 
 #[test]
 fn roundtrip_with_trim_modes() {
-    for format in Format::ALL {
+    for format in writable() {
         for trim in [TrimMode::Command, TrimMode::None, TrimMode::Jumps { count: 3 }] {
-            if trim == (TrimMode::Jumps { count: 3 }) && format != Format::Dst {
+            if trim == (TrimMode::Jumps { count: 3 }) && !matches!(format, Format::Dst | Format::Tap) {
                 continue; // jump-encoded trims are only read back as trims by DST
             }
             let m = with_trim(machine_for(format), trim);
@@ -76,17 +76,17 @@ fn long_jumps_are_split_within_profile_and_format_limits() {
         &[(Stitch, -60.0, -40.0), (Stitch, -59.0, -40.0), (Jump, 61.5, 43.2), (Stitch, 61.5, 43.2)],
         1,
     );
-    for format in Format::ALL {
+    for format in writable() {
         let m = with_trim(machine_for(format), TrimMode::None);
         let bytes = write(format, &p, &m).unwrap();
         let r = read(format, &bytes).unwrap();
         // Ends at the right place.
         let last = r.commands.iter().rev().find(|c| c.is_move()).unwrap();
         assert!((last.x - 61.5).abs() < 1e-6 && (last.y - 43.2).abs() < 1e-6, "{format:?}: {last:?}");
-        if format == Format::Dst {
+        if matches!(format, Format::Dst | Format::Tap) {
             // 147.3 mm travel at <= 12.1 mm per record → >= 13 records; DST reports that run
             // as a trim plus one jump. Check the record count instead.
-            let records = (bytes.len() - 512) / 3;
+            let records = (bytes.len() - if format == Format::Dst { 512 } else { 0 }) / 3;
             assert!(records > 2 + 13, "{records}");
             continue;
         }
@@ -116,7 +116,7 @@ fn long_jumps_are_split_within_profile_and_format_limits() {
 fn long_stitches_are_split_for_record_limits() {
     use CmdKind::*;
     let p = simple(&[(Stitch, 0.0, 0.0), (Stitch, 30.0, 0.0)], 1);
-    for format in [Format::Dst, Format::Exp, Format::Jef, Format::Vp3] {
+    for format in [Format::Dst, Format::Exp, Format::Jef, Format::Vp3, Format::Tap] {
         let r = roundtrip(format, &p, &machine_for(format));
         let stitches: Vec<_> = r.commands.iter().filter(|c| c.kind == Stitch).collect();
         assert!(stitches.len() >= 4, "{format:?}: {stitches:?}");
@@ -189,7 +189,7 @@ fn stop_versus_color_change() {
         ],
         2,
     );
-    for format in Format::ALL {
+    for format in writable() {
         let r = roundtrip(format, &p, &machine_for(format));
         if format.stores_colors() {
             // Stop = a new color slot with the same thread → read back as Stop.
@@ -210,7 +210,7 @@ fn stop_versus_color_change() {
 fn empty_and_single_stitch_patterns() {
     let empty = StitchPattern::default();
     let single = simple(&[(CmdKind::Stitch, 1.5, -2.5)], 1);
-    for format in Format::ALL {
+    for format in writable() {
         let m = machine_for(format);
         let bytes = write(format, &empty, &m).unwrap();
         let r = read(format, &bytes).unwrap();
@@ -229,7 +229,7 @@ fn empty_and_single_stitch_patterns() {
 fn y_axis_orientation_and_positions_are_preserved() {
     // A stitch above and right of the origin (Y down: negative y is up).
     let p = simple(&[(CmdKind::Stitch, 10.0, -20.0), (CmdKind::Stitch, 10.0, -19.0)], 1);
-    for format in Format::ALL {
+    for format in writable() {
         let r = roundtrip(format, &p, &machine_for(format));
         let s: Vec<_> = r.commands.iter().filter(|c| c.kind == CmdKind::Stitch).collect();
         assert!((s[0].x - 10.0).abs() < 1e-9 && (s[0].y + 20.0).abs() < 1e-9, "{format:?}: {s:?}");
@@ -250,7 +250,7 @@ fn coordinates_stay_on_the_grid_without_drift() {
         cmds.push((CmdKind::Stitch, t.sin() * 30.0 + t * 0.4, t.cos() * 25.0));
     }
     let p = simple(&cmds, 1);
-    for format in Format::ALL {
+    for format in writable() {
         let r = roundtrip(format, &p, &machine_for(format));
         let a = p.commands.last().unwrap();
         let b = r.commands.iter().rev().find(|c| c.kind == CmdKind::Stitch).unwrap();
@@ -318,7 +318,7 @@ fn names_are_stored_where_the_format_allows() {
 
 #[test]
 fn invalid_patterns_are_rejected_not_panicking() {
-    for format in Format::ALL {
+    for format in writable() {
         let m = machine_for(format);
         let p = simple(&[(CmdKind::Stitch, f64::INFINITY, 0.0)], 1);
         assert!(write(format, &p, &m).is_err());
@@ -373,7 +373,7 @@ fn large_designs_are_fast() {
         cmds.push((CmdKind::Stitch, (t * 7.0).sin() * 40.0, (t * 3.0).cos() * 40.0));
     }
     let p = simple(&cmds, threads + 1);
-    for format in Format::ALL {
+    for format in writable() {
         let started = std::time::Instant::now();
         let m = machine_for(format);
         let bytes = write(format, &p, &m).unwrap();

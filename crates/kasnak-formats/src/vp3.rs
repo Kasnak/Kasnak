@@ -24,7 +24,8 @@
 
 use crate::WriteOptions;
 use crate::common::{
-    Builder, Cursor, FormatSpec, Op, check_input_size, finish_pattern, parse_err, prepare, transliterate,
+    Builder, Cursor, FormatSpec, Op, ReadCtx, check_input_size, finish_pattern, parse_err, prepare,
+    transliterate,
 };
 use kasnak_core::{CmdKind, MachineProfile, Result, Rgb, StitchCmd, StitchPattern, Thread};
 
@@ -175,11 +176,20 @@ pub(crate) fn write(
 
     // Blocks are chained: block 0 starts at its first stitch; every later block starts where the
     // previous one ended and carries the travel to its first stitch as long moves (as observed).
+    // With a start point (SQ-11, `prep.lead_in` > 0) block 0 starts there instead and travels
+    // to its first stitch with long moves.
     let mut cur = (0i64, 0i64);
     for (k, slot) in prep.slots.iter().enumerate() {
-        let first =
-            if k == 0 { slot.ops.iter().position(|op| matches!(op, Op::Stitch(..))).unwrap_or(0) } else { 0 };
-        if k == 0
+        let first = match k {
+            0 if prep.lead_in > 0 => prep.lead_in,
+            0 => slot.ops.iter().position(|op| matches!(op, Op::Stitch(..))).unwrap_or(0),
+            _ => 0,
+        };
+        if k == 0 && prep.lead_in > 0 {
+            if let Some(Op::Jump(x, y)) = slot.ops.get(prep.lead_in - 1) {
+                cur = (*x, *y);
+            }
+        } else if k == 0
             && let Some(Op::Stitch(x, y)) = slot.ops.get(first)
         {
             cur = (*x, *y);
@@ -294,7 +304,7 @@ fn find_tag(bytes: &[u8], from: usize, end: usize, tag: [u8; 3]) -> Option<usize
 }
 
 /// Read a VP3 file.
-pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
+pub(crate) fn read(bytes: &[u8], ctx: &mut ReadCtx) -> Result<StitchPattern> {
     check_input_size(bytes)?;
     if !bytes.starts_with(&MAGIC[..5]) {
         return Err(parse_err("not a VP3 file (missing %vsm% magic)"));
@@ -302,16 +312,43 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
     let mut c = Cursor::at(bytes, 6)?;
     skip_wstr(&mut c)?;
     let summary_at = find_tag(bytes, c.pos(), bytes.len(), TAG_SUMMARY)
+        .or_else(|| ctx.tag_at(bytes, c.pos(), TAG_SUMMARY))
         .ok_or_else(|| parse_err("VP3: embroidery summary packet not found"))?;
     c.seek(summary_at + 3)?;
     let summary_len = c.u32_be()? as usize;
+    if c.pos().saturating_add(summary_len) > bytes.len() {
+        ctx.warn(format!(
+            "the file is {} bytes shorter than its header says (truncated?)",
+            c.pos().saturating_add(summary_len) - bytes.len()
+        ));
+    }
     let summary_end = (c.pos() + summary_len).min(bytes.len());
     skip_wstr(&mut c)?;
     c.skip(16 + 4 + 2 + 1 + 2)?;
 
     let mut st = ReadState { b: Builder::new(0.001, false), threads: Vec::new(), first_block: true, cuts: 0 };
-    let mut pos = c.pos();
-    while let Some(hoop_at) = find_tag(bytes, pos, summary_end, TAG_HOOP) {
+    let hoops = read_hoops(bytes, c.pos(), summary_end, &mut st, ctx);
+    ctx.recover(hoops, "stitch data cut short")?;
+    ctx.push_end(&mut st.b)?;
+    let cmds = st.b.into_commands();
+    // Explicit cuts present: the file says where to trim. Otherwise infer them from long jumps.
+    let cmds = if st.cuts > 0 { cmds } else { infer_trims(cmds) };
+    Ok(finish_pattern(cmds, Some(st.threads), String::new()))
+}
+
+/// Read every hoop packet (and its thread blocks) between `pos` and `summary_end`.
+fn read_hoops(
+    bytes: &[u8],
+    mut pos: usize,
+    summary_end: usize,
+    st: &mut ReadState,
+    ctx: &mut ReadCtx,
+) -> Result<()> {
+    let mut first_hoop = true;
+    while let Some(hoop_at) = find_tag(bytes, pos, summary_end, TAG_HOOP)
+        .or_else(|| if first_hoop { ctx.tag_at(bytes, pos, TAG_HOOP) } else { None })
+    {
+        first_hoop = false;
         let mut c = Cursor::at(bytes, hoop_at + 3)?;
         let hoop_len = c.u32_be()? as usize;
         let hoop_end = (c.pos() + hoop_len).min(summary_end);
@@ -327,8 +364,12 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
             Ok(c.pos())
         })();
         let mut bpos = header_ok.unwrap_or(hoop_at + 7);
-        while let Some(at) = find_tag(bytes, bpos, hoop_end, TAG_THREAD) {
-            let next = read_block(bytes, at, hoop_end, (cx, cy), &mut st)?;
+        // Lenient: a block whose length runs past the end of the file (the last one of a
+        // truncated file) is still read from its expected position.
+        while let Some(at) =
+            find_tag(bytes, bpos, hoop_end, TAG_THREAD).or_else(|| ctx.tag_at(bytes, bpos, TAG_THREAD))
+        {
+            let next = read_block(bytes, at, hoop_end, (cx, cy), st)?;
             if next <= bpos {
                 break; // no progress (cannot happen with a positive length; defensive)
             }
@@ -339,11 +380,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
         }
         pos = hoop_end;
     }
-    st.b.push(CmdKind::End)?;
-    let cmds = st.b.into_commands();
-    // Explicit cuts present: the file says where to trim. Otherwise infer them from long jumps.
-    let cmds = if st.cuts > 0 { cmds } else { infer_trims(cmds) };
-    Ok(finish_pattern(cmds, Some(st.threads), String::new()))
+    Ok(())
 }
 
 /// Reader state shared by the thread blocks.

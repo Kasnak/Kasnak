@@ -15,9 +15,13 @@
 //!   entries) and `janome-jef` (78 entries). Palette entries carry their 1-based file index in
 //!   `Thread::code` and [`PEC_BRAND`] / [`JEF_BRAND`] in `Thread::brand`.
 //!
+//! - User charts (CO-05, D-51, module `user`): CSV and `.kasthreads` import
+//!   ([`parse_chart_file`], [`parse_chart_csv`], [`parse_kasthreads`]), `.kasthreads` export
+//!   ([`write_kasthreads`]), chart lookup over user + built-in charts ([`find_chart`]) and
+//!   chart-to-chart conversion tables ([`conversion_table`], CO-06).
+//!
 //! ## Limits
-//! - No brand charts (Madeira, Isacord, …) yet: they will come from public color cards or
-//!   community contributions, never from other software installations.
+//! - No brand charts (Madeira, Isacord, …) are bundled (D-18, D-51): users import their own.
 //!
 //! Clean-room rule: thread data comes only from manufacturers' public color cards or
 //! community contributions — never from other software installations. The fixed format
@@ -29,6 +33,7 @@
 
 mod charts;
 mod color;
+mod user;
 
 use kasnak_core::{Rgb, Thread};
 use serde::{Deserialize, Serialize};
@@ -40,6 +45,12 @@ pub use charts::{
 pub use color::{
     Lab, PALETTE_KL, ciede2000_lab, ciede2000_lab_weighted, palette_distance_lab, rgb_to_lab, rgb_to_xyz,
     srgb_to_linear, xyz_to_lab,
+};
+pub use user::{
+    ConversionRow, ImportedChart, KASTHREADS_FORMAT, KASTHREADS_VERSION, KasThread, KasThreadsFile,
+    MAX_CHART_BYTES, MAX_CHART_THREADS, chart_to_kasthreads, conversion_table, decode_text, find_chart,
+    nearest_thread_with_distance, parse_chart_csv, parse_chart_file, parse_kasthreads, user_chart_id,
+    write_kasthreads,
 };
 
 /// A named collection of threads (a brand's color card or a machine palette).

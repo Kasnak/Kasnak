@@ -7,7 +7,7 @@
 //! `01` color change, `02` jump (a zero jump is a trim), `10` end. See `docs/formats/jef.md`.
 
 use crate::common::{
-    Bounds, Builder, Cursor, FormatSpec, Op, check_input_size, finish_pattern, parse_err, prepare,
+    Bounds, Builder, Cursor, FormatSpec, Op, ReadCtx, check_input_size, finish_pattern, parse_err, prepare,
 };
 use crate::{Timestamp, WriteOptions, palette_index};
 use kasnak_core::{CmdKind, MachineProfile, Result, StitchPattern, Thread};
@@ -35,17 +35,30 @@ const HOOPS: [(u32, i64, i64); 5] =
     [(1, 500, 500), (0, 1100, 1100), (3, 1260, 1100), (2, 1400, 2000), (4, 2000, 2000)];
 
 /// Read a JEF file.
-pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
+pub(crate) fn read(bytes: &[u8], ctx: &mut ReadCtx) -> Result<StitchPattern> {
     check_input_size(bytes)?;
     let mut c = Cursor::new(bytes);
-    let stitch_offset = c.u32_le()? as usize;
+    let mut stitch_offset = c.u32_le()? as usize;
     c.seek(0x18)?;
-    let colors = c.u32_le()?;
+    let mut colors = c.u32_le()?;
+    let offset_ok = |o: usize| (HEADER_FIXED..=bytes.len()).contains(&o);
     if colors > MAX_COLORS {
-        return Err(parse_err(format!("JEF color count {colors} is implausible")));
+        if !(ctx.lenient && offset_ok(stitch_offset)) {
+            return Err(parse_err(format!("JEF color count {colors} is implausible")));
+        }
+        let fit = ((stitch_offset - HEADER_FIXED) / 8) as u32;
+        ctx.warn(format!("colour count {colors} is implausible; {fit} colours fit before the stitch data"));
+        colors = fit;
     }
-    if stitch_offset < HEADER_FIXED || stitch_offset > bytes.len() {
-        return Err(parse_err(format!("JEF stitch offset {stitch_offset} is invalid")));
+    if !offset_ok(stitch_offset) {
+        let derived = HEADER_FIXED + 8 * colors as usize;
+        if !(ctx.lenient && offset_ok(derived)) {
+            return Err(parse_err(format!("JEF stitch offset {stitch_offset} is invalid")));
+        }
+        ctx.warn(format!(
+            "stitch data offset {stitch_offset} is invalid; using {derived} from the colour count"
+        ));
+        stitch_offset = derived;
     }
     // Palette indices: as many as fit before the stitch data.
     let mut threads = Vec::new();
@@ -58,8 +71,16 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
         threads.push(jef_thread_or_unknown(idx));
     }
 
-    let mut c = Cursor::at(bytes, stitch_offset)?;
     let mut b = Builder::new(0.1, true);
+    let records = read_records(bytes, stitch_offset, &mut b, ctx);
+    ctx.recover(records, "stitch data cut short")?;
+    ctx.push_end(&mut b)?;
+    Ok(finish_pattern(b.into_commands(), Some(threads), String::new()))
+}
+
+fn read_records(bytes: &[u8], stitch_offset: usize, b: &mut Builder, ctx: &mut ReadCtx) -> Result<()> {
+    let mut c = Cursor::at(bytes, stitch_offset)?;
+    let mut ended = false;
     while c.remaining() >= 2 {
         let x = c.u8()?;
         let y = c.u8()?;
@@ -68,6 +89,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
             continue;
         }
         if y == CMD_END {
+            ended = true;
             break;
         }
         let (px, py) = if c.remaining() >= 2 { (c.i8()? as i64, c.i8()? as i64) } else { break };
@@ -85,18 +107,21 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
                     b.move_rel(px, py, CmdKind::Jump)?;
                 }
             }
-            _ => {
+            other => {
+                ctx.warn(format!("unknown command 0x{other:02X} at offset {} read as a move", c.pos() - 4));
                 if px != 0 || py != 0 {
                     b.move_rel(px, py, CmdKind::Jump)?;
                 }
             }
         }
     }
-    b.push(CmdKind::End)?;
-    Ok(finish_pattern(b.into_commands(), Some(threads), String::new()))
+    if !ended {
+        ctx.warn("the stitch data has no end marker (the file may be truncated)");
+    }
+    Ok(())
 }
 
-fn jef_thread_or_unknown(idx: u32) -> Thread {
+pub(crate) fn jef_thread_or_unknown(idx: u32) -> Thread {
     kasnak_threads::jef_thread(idx).unwrap_or_else(|| {
         let mut t = Thread::new(kasnak_core::Rgb::new(0, 0, 0), format!("Unknown ({idx})"));
         t.brand = Some(kasnak_threads::JEF_BRAND.into());

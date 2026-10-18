@@ -1,9 +1,12 @@
 //! # kasnak-formats
 //!
 //! Machine embroidery file formats (owned by the **formats team**): readers and writers for
-//! DST, VP3, PES/PEC, JEF and EXP, format detection and machine-profile-aware output
-//! (trim encoding, color-change mode, max move splitting, palette mapping). See `PLAN.md` §7
-//! and `docs/formats/README.md`.
+//! DST, VP3, PES/PEC, JEF, EXP and Happy TAP, readers for Janome SEW and Barudan U01, format
+//! detection and machine-profile-aware output (trim encoding, color-change mode, max move
+//! splitting, palette mapping). Import options (IO-07: lenient reading, chart mapping, merging
+//! colour blocks, dropping short stitches) live in `import`; formats that are recognised but
+//! not readable are explained by [`unsupported_format`]. See `PLAN.md` §7 and
+//! `docs/formats/README.md`.
 //!
 //! ## Model and conventions
 //! - [`StitchPattern`] holds **absolute** positions in millimetres with **Y down**; the design
@@ -52,10 +55,22 @@
 mod common;
 mod dst;
 mod exp;
+mod import;
 mod jef;
 mod pes;
+mod sew;
+mod tap;
+mod u01;
+mod unsupported;
 mod vp3;
 
+pub use import::{
+    ImportReport, MERGE_TRIM_MIN_MM, MachineImport, MachineImportOptions, apply_import_options,
+    read_any_with_options, read_with_options,
+};
+pub use unsupported::{UnsupportedFormat, unsupported_format};
+
+use common::ReadCtx;
 use kasnak_core::{MachineProfile, Result, StitchPattern, Thread};
 use serde::{Deserialize, Serialize};
 
@@ -73,10 +88,26 @@ pub enum Format {
     Jef,
     /// Melco EXP.
     Exp,
+    /// Happy TAP (DST records without a header).
+    Tap,
+    /// Janome SEW (read only).
+    Sew,
+    /// Barudan U01 / FDR (read only).
+    U01,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [Format::Dst, Format::Vp3, Format::Pes, Format::Jef, Format::Exp];
+    /// Every format, the writable ones first (see [`Format::can_write`]).
+    pub const ALL: [Format; 8] = [
+        Format::Dst,
+        Format::Vp3,
+        Format::Pes,
+        Format::Jef,
+        Format::Exp,
+        Format::Tap,
+        Format::Sew,
+        Format::U01,
+    ];
 
     /// Lower-case file extension without the dot.
     pub fn extension(&self) -> &'static str {
@@ -86,6 +117,9 @@ impl Format {
             Format::Pes => "pes",
             Format::Jef => "jef",
             Format::Exp => "exp",
+            Format::Tap => "tap",
+            Format::Sew => "sew",
+            Format::U01 => "u01",
         }
     }
 
@@ -97,6 +131,9 @@ impl Format {
             Format::Pes => "Brother PES",
             Format::Jef => "Janome JEF",
             Format::Exp => "Melco EXP",
+            Format::Tap => "Happy TAP",
+            Format::Sew => "Janome SEW",
+            Format::U01 => "Barudan U01",
         }
     }
 
@@ -110,20 +147,29 @@ impl Format {
         true
     }
 
+    /// Whether Kasnak writes the format (SEW and U01 are read only: see `docs/formats/`).
     pub fn can_write(&self) -> bool {
-        true
+        !matches!(self, Format::Sew | Format::U01)
     }
 
-    /// Whether the format stores thread colors (DST and EXP do not).
+    /// Whether the format stores thread colors (DST, EXP, TAP and U01 do not).
     pub fn stores_colors(&self) -> bool {
-        matches!(self, Format::Vp3 | Format::Pes | Format::Jef)
+        matches!(self, Format::Vp3 | Format::Pes | Format::Jef | Format::Sew)
+    }
+
+    /// Whether the format stores needle numbers (CO-14): only U01, which Kasnak reads but does
+    /// not write yet.
+    pub fn stores_needles(&self) -> bool {
+        matches!(self, Format::U01)
     }
 }
 
 /// Detect the format from content (magic bytes) and, as a fallback, the file name.
 ///
 /// Order: `#PES`/`#PEC0001` → PES, `%vsm%` → VP3, `LA:` + 512-byte header → DST, a consistent
-/// JEF header → JEF; then the file extension; finally a structural EXP check (EXP has no magic),
+/// JEF header → JEF, 128 `0` characters → U01; then the file extension (also `.u00`…`.u99` → U01);
+/// then the structure of Happy TAP (DST records only, ending with `00 00 F3`); finally a
+/// structural EXP check (EXP has no magic),
 /// which is skipped when the file name has a known non-embroidery extension (images, SVG,
 /// `.kas`, documents) so such files are never mistaken for EXP.
 /// Standalone `.pec` files are reported as [`Format::Pes`] (the PES reader accepts them).
@@ -140,6 +186,9 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
     if jef::sniff(bytes) {
         return Some(Format::Jef);
     }
+    if u01::sniff(bytes) {
+        return Some(Format::U01);
+    }
     if let Some(name) = file_name {
         if let Some(f) = Format::from_extension(name) {
             return Some(f);
@@ -147,6 +196,14 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".pec") {
             return Some(Format::Pes);
+        }
+        // Barudan numbers its files .U00, .U01, … .U99.
+        if let Some((_, ext)) = lower.rsplit_once('.')
+            && ext.len() == 3
+            && ext.starts_with('u')
+            && ext[1..].bytes().all(|b| b.is_ascii_digit())
+        {
+            return Some(Format::U01);
         }
         const OTHER: [&str; 16] = [
             "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg", "kas", "pdf", "txt", "json",
@@ -158,6 +215,9 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
             return None;
         }
     }
+    if tap::sniff(bytes) {
+        return Some(Format::Tap);
+    }
     if exp::sniff(bytes) {
         return Some(Format::Exp);
     }
@@ -166,12 +226,20 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
 
 /// Read a machine file into an absolute-coordinate stitch pattern (mm, Y down).
 pub fn read(format: Format, bytes: &[u8]) -> Result<StitchPattern> {
+    read_ctx(format, bytes, &mut ReadCtx::strict())
+}
+
+/// Read with a reader context (strict or lenient, collecting warnings).
+pub(crate) fn read_ctx(format: Format, bytes: &[u8], ctx: &mut ReadCtx) -> Result<StitchPattern> {
     match format {
-        Format::Dst => dst::read(bytes),
-        Format::Vp3 => vp3::read(bytes),
-        Format::Pes => pes::read(bytes),
-        Format::Jef => jef::read(bytes),
-        Format::Exp => exp::read(bytes),
+        Format::Dst => dst::read(bytes, ctx),
+        Format::Vp3 => vp3::read(bytes, ctx),
+        Format::Pes => pes::read(bytes, ctx),
+        Format::Jef => jef::read(bytes, ctx),
+        Format::Exp => exp::read(bytes, ctx),
+        Format::Tap => tap::read(bytes, ctx),
+        Format::Sew => sew::read(bytes, ctx),
+        Format::U01 => u01::read(bytes, ctx),
     }
 }
 
@@ -240,7 +308,26 @@ pub fn write_with_options(
         Format::Pes => pes::write(pattern, machine, options),
         Format::Jef => jef::write(pattern, machine, options),
         Format::Exp => exp::write(pattern, machine, options),
+        Format::Tap => tap::write(pattern, machine, options),
+        Format::Sew => Err(kasnak_core::Error::NotImplemented("writing Janome SEW files (read only)")),
+        Format::U01 => Err(kasnak_core::Error::NotImplemented("writing Barudan U01 files (read only)")),
     }
+}
+
+/// [`write_with_options`] plus the needle of every colour block for formats that store needle
+/// numbers (CO-14). `needles[k]` is the needle (1-based; 0 = unassigned) of colour block `k`,
+/// i.e. of `pattern.threads[k]` (blocks are separated by `ColorChange`; a `Stop` keeps the
+/// block's needle). Missing entries are unassigned. Formats without needle numbers ignore it:
+/// see `docs/formats/README.md` for which formats store them.
+pub fn write_with_needles(
+    format: Format,
+    pattern: &StitchPattern,
+    machine: &MachineProfile,
+    options: &WriteOptions,
+    needles: &[u8],
+) -> Result<Vec<u8>> {
+    let _ = needles; // none of the current writers stores needle numbers
+    write_with_options(format, pattern, machine, options)
 }
 
 /// Write a standalone Brother PEC file (`#PEC0001` + PEC block), same encoding as the PEC
@@ -284,9 +371,28 @@ mod tests {
         assert_eq!(Format::from_extension("pes"), Some(Format::Pes));
         assert_eq!(Format::from_extension("x.svg"), None);
         for f in Format::ALL {
-            assert!(f.can_read() && f.can_write());
+            assert!(f.can_read());
+            assert_eq!(f.can_write(), !matches!(f, Format::Sew | Format::U01));
             assert_eq!(Format::from_extension(f.extension()), Some(f));
         }
+        // Writable formats come first in ALL.
+        let first_read_only = Format::ALL.iter().position(|f| !f.can_write()).unwrap();
+        assert!(Format::ALL[first_read_only..].iter().all(|f| !f.can_write()));
+        assert!(matches!(
+            write(
+                Format::Sew,
+                &StitchPattern::default(),
+                &kasnak_core::defaults::machine_by_id("generic-jef").unwrap()
+            ),
+            Err(kasnak_core::Error::NotImplemented(_))
+        ));
+        // Serde names (the front ends use the extension strings).
+        assert_eq!(serde_json_name(Format::U01), "u01");
+        assert_eq!(serde_json_name(Format::Tap), "tap");
+    }
+
+    fn serde_json_name(f: Format) -> String {
+        serde_json::to_value(f).unwrap().as_str().unwrap().to_string()
     }
 
     #[test]

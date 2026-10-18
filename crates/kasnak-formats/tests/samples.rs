@@ -10,7 +10,7 @@ mod common;
 
 use common::*;
 use kasnak_core::{CmdKind, Rgb, StitchCmd, StitchPattern, Thread};
-use kasnak_formats::{Format, Timestamp, WriteOptions, read, write_with_options};
+use kasnak_formats::{Timestamp, WriteOptions, read, write_with_options};
 use std::f64::consts::TAU;
 use std::path::PathBuf;
 
@@ -124,7 +124,7 @@ fn machine_samples_are_current_and_readable() {
         name: Some("Kasnak".into()),
         timestamp: Some(Timestamp { year: 2026, month: 10, day: 17, hour: 12, minute: 0, second: 0 }),
     };
-    for format in Format::ALL {
+    for format in writable() {
         let m = machine_for(format);
         let bytes = write_with_options(format, &design, &m, &opts).unwrap();
         let path = dir.join(format!("kasnak-sample.{}", format.extension()));

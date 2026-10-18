@@ -18,6 +18,19 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let png = args.iter().position(|a| a == "--png").and_then(|i| args.get(i + 1));
+    // Import options (IO-07): --lenient, --merge, --min-stitch <mm>, --chart <built-in id>.
+    let options = kasnak_formats::MachineImportOptions {
+        min_stitch: args
+            .iter()
+            .position(|a| a == "--min-stitch")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0),
+        merge_same_color: args.iter().any(|a| a == "--merge"),
+        thread_chart: args.iter().position(|a| a == "--chart").and_then(|i| args.get(i + 1)).cloned(),
+        lenient: args.iter().any(|a| a == "--lenient"),
+    };
+    let chart = options.thread_chart.as_deref().and_then(|id| kasnak_threads::find_chart(id, &[]));
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
@@ -25,15 +38,36 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (format, p) = match kasnak_formats::read_any(&bytes, Some(path)) {
+    let started = std::time::Instant::now();
+    let imported = match kasnak_formats::read_any_with_options(&bytes, Some(path), &options, chart.as_ref()) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("{path}: {e}");
+            match kasnak_formats::unsupported_format(&bytes, Some(path)) {
+                Some(u) => eprintln!("{path}: {}", u.reason),
+                None => eprintln!("{path}: {e}"),
+            }
             return ExitCode::FAILURE;
         }
     };
+    let elapsed = started.elapsed();
+    let (format, p) = (imported.format, imported.pattern);
     let b = p.bounds();
-    println!("format      {} ({} bytes)", format.display_name(), bytes.len());
+    println!(
+        "format      {} ({} bytes, read in {:.2} ms)",
+        format.display_name(),
+        bytes.len(),
+        elapsed.as_secs_f64() * 1e3
+    );
+    let r = &imported.report;
+    if r.removed_stitches + r.merged_blocks + r.mapped_threads > 0 {
+        println!(
+            "options     removed {} short stitches, merged {} blocks, mapped {} threads (max ΔE00 {:.2})",
+            r.removed_stitches, r.merged_blocks, r.mapped_threads, r.max_delta_e
+        );
+    }
+    for w in &r.warnings {
+        println!("warning     {w}");
+    }
     println!("name        {:?}", p.name);
     println!(
         "commands    {} (stitches {}, jumps {}, trims {}, color changes {}, stops {})",

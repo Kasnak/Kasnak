@@ -13,14 +13,15 @@ Point an env var at a directory of samples (recommended — keeps data out of th
 KASNAK_CORPUS_DIR=/path/to/samples cargo test -p kasnak-formats --test corpus -- --nocapture
 ```
 
-…or drop `.dst` / `.exp` / `.vp3` / `.pes` / `.pec` / `.jef` files directly into this folder
+…or drop `.dst` / `.exp` / `.vp3` / `.pes` / `.pec` / `.jef` / `.tap` / `.sew` / `.u01` files directly into this folder
 (they are git-ignored — see `.gitignore`).
 
 Good public sources (clone locally, then point the env var at their sample dirs):
 
 - **pyembroidery** — `pyembroidery/tests` sample files
 - **libembroidery** — its sample/test designs
-- Files you export yourself from any embroidery app
+- Files you export yourself from any embroidery app (`.tap`, `.sew` and Barudan `.u01` / `.u00`…`.u99` files are
+  especially welcome: those readers are only verified against files built from public descriptions)
 
 ## What it checks
 

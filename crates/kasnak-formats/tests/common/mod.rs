@@ -31,6 +31,11 @@ impl Rng {
     }
 }
 
+/// Formats Kasnak writes (the round-trip tests run on these).
+pub fn writable() -> impl Iterator<Item = Format> {
+    Format::ALL.into_iter().filter(|f| f.can_write())
+}
+
 pub fn machine_for(format: Format) -> MachineProfile {
     let id = match format {
         Format::Dst => "generic-dst",
@@ -38,6 +43,8 @@ pub fn machine_for(format: Format) -> MachineProfile {
         Format::Pes => "generic-pes",
         Format::Jef => "generic-jef",
         Format::Exp => "generic-exp",
+        Format::Tap | Format::U01 => "generic-dst",
+        Format::Sew => "generic-jef",
     };
     kasnak_core::defaults::machine_by_id(id).expect("builtin machine")
 }
@@ -223,7 +230,7 @@ pub fn canonical(p: &StitchPattern, trims: bool) -> Vec<CSlot> {
 /// How a format stores thread colors.
 pub fn color_expectation(format: Format, original: &Thread) -> Option<Thread> {
     match format {
-        Format::Dst | Format::Exp => None,
+        Format::Dst | Format::Exp | Format::Tap | Format::U01 => None,
         Format::Vp3 => Some(original.clone()),
         Format::Pes => {
             let pal = kasnak_threads::pec_palette();
@@ -232,7 +239,7 @@ pub fn color_expectation(format: Format, original: &Thread) -> Option<Thread> {
                     .unwrap();
             Some(pal[i].clone())
         }
-        Format::Jef => {
+        Format::Jef | Format::Sew => {
             let pal = kasnak_threads::jef_palette();
             let i = kasnak_threads::nearest_palette_thread(original.color, &pal).unwrap();
             Some(pal[i].clone())
@@ -244,9 +251,9 @@ pub fn color_expectation(format: Format, original: &Thread) -> Option<Thread> {
 pub fn keeps_trims(format: Format, m: &MachineProfile) -> bool {
     match (format, m.trim_mode) {
         (_, TrimMode::None) => false,
-        (Format::Dst, TrimMode::Command) => true,
-        (Format::Dst, TrimMode::Jumps { count }) => count as usize >= 3,
-        (Format::Pes | Format::Jef | Format::Vp3, TrimMode::Command) => true,
+        (Format::Dst | Format::Tap, TrimMode::Command) => true,
+        (Format::Dst | Format::Tap, TrimMode::Jumps { count }) => count as usize >= 3,
+        (Format::Pes | Format::Jef | Format::Vp3 | Format::Sew | Format::U01, TrimMode::Command) => true,
         _ => false,
     }
 }
@@ -294,4 +301,87 @@ pub fn assert_equivalent(format: Format, m: &MachineProfile, original: &StitchPa
     if read.commands.iter().any(|c| c.is_move()) {
         assert_eq!(read.threads.len(), read.color_change_count() + 1, "{format:?}: thread count");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Test files for the read-only formats (SEW, U01), built from their public descriptions so the
+// readers can be round-trip and fuzz tested. Kasnak itself does not write these formats.
+// ---------------------------------------------------------------------------------------------
+
+/// A file of `format` for `p`: the writer for writable formats, the test builders otherwise.
+pub fn test_file(format: Format, p: &StitchPattern) -> Vec<u8> {
+    match format {
+        Format::Sew => sew_file(p),
+        Format::U01 => u01_file(p),
+        f => kasnak_formats::write(f, p, &machine_for(f)).unwrap(),
+    }
+}
+
+fn le32(b: &[u8], o: usize) -> usize {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as usize
+}
+
+/// A SEW file: the header (colour count, Janome codes) and the stitch data of the JEF file
+/// Kasnak writes for `p` (SEW uses the JEF stitch encoding) at offset 0x1D78.
+pub fn sew_file(p: &StitchPattern) -> Vec<u8> {
+    let jef = kasnak_formats::write(Format::Jef, p, &machine_for(Format::Jef)).unwrap();
+    let offset = le32(&jef, 0);
+    let colors = le32(&jef, 0x18).min(12);
+    let mut out = Vec::new();
+    out.extend_from_slice(&(colors as u16).to_le_bytes());
+    for k in 0..colors {
+        out.extend_from_slice(&(le32(&jef, 0x74 + 4 * k) as u16).to_le_bytes());
+    }
+    out.resize(0x1D78, 0);
+    out.extend_from_slice(&jef[offset..]);
+    out
+}
+
+/// A U01 file: 128 `0` characters, zero header up to 0x100, then 3-byte records (control,
+/// |dy|, |dx|; bit 6 = Y negative, bit 5 = X negative; Y up; 0.1 mm). Colour block `k` uses
+/// needle `k % 9 + 1`, a stop is function 8, a trim function 7, the end function 18.
+pub fn u01_file(p: &StitchPattern) -> Vec<u8> {
+    let mut out = vec![b'0'; 0x80];
+    out.resize(0x100, 0);
+    let rec = |out: &mut Vec<u8>, f: u8, dx: i64, dy: i64| {
+        let mut c = 0x80 | f;
+        if dy < 0 {
+            c |= 0x40;
+        }
+        if dx < 0 {
+            c |= 0x20;
+        }
+        out.extend_from_slice(&[c, dy.unsigned_abs() as u8, dx.unsigned_abs() as u8]);
+    };
+    let mut block = 0usize;
+    rec(&mut out, 9, 0, 0); // needle 1 for the first block
+    let mut cur = (0i64, 0i64);
+    for c in &p.commands {
+        let to = ((c.x * 10.0).round() as i64, -(c.y * 10.0).round() as i64);
+        match c.kind {
+            CmdKind::Stitch | CmdKind::Jump => {
+                let f = if c.kind == CmdKind::Stitch { 0 } else { 1 };
+                let (dx, dy) = (to.0 - cur.0, to.1 - cur.1);
+                let n = ((dx.abs().max(dy.abs()) + 254) / 255).max(1);
+                // Long moves: equal pieces of at most 255 units per axis.
+                let mut prev = cur;
+                for i in 1..=n {
+                    let p = (cur.0 + dx * i / n, cur.1 + dy * i / n);
+                    let piece_f = if i < n { 1 } else { f };
+                    rec(&mut out, piece_f, p.0 - prev.0, p.1 - prev.1);
+                    prev = p;
+                }
+                cur = to;
+            }
+            CmdKind::Trim => rec(&mut out, 7, 0, 0),
+            CmdKind::Stop => rec(&mut out, 8, 0, 0),
+            CmdKind::ColorChange => {
+                block += 1;
+                rec(&mut out, 9 + (block % 9) as u8, 0, 0);
+            }
+            CmdKind::End => break,
+        }
+    }
+    rec(&mut out, 18, 0, 0);
+    out
 }

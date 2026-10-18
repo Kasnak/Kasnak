@@ -6,7 +6,9 @@
 //! only). The file ends at end of data. See `docs/formats/exp.md`.
 
 use crate::WriteOptions;
-use crate::common::{Builder, Cursor, FormatSpec, Op, check_input_size, finish_pattern, parse_err, prepare};
+use crate::common::{
+    Builder, Cursor, FormatSpec, Op, ReadCtx, check_input_size, finish_pattern, parse_err, prepare,
+};
 use kasnak_core::{CmdKind, MachineProfile, Result, StitchPattern};
 
 pub(crate) const SPEC: FormatSpec = FormatSpec {
@@ -26,10 +28,20 @@ const CMD_JUMP: u8 = 0x04;
 const CMD_TRIM: u8 = 0x80;
 
 /// Read an EXP file.
-pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
+pub(crate) fn read(bytes: &[u8], ctx: &mut ReadCtx) -> Result<StitchPattern> {
     check_input_size(bytes)?;
-    let mut c = Cursor::new(bytes);
+    if bytes.len() % 2 == 1 {
+        ctx.warn("the file has an odd number of bytes: the last byte was ignored");
+    }
     let mut b = Builder::new(0.1, true);
+    let records = read_records(bytes, &mut b, ctx);
+    ctx.recover(records, "stitch data cut short")?;
+    ctx.push_end(&mut b)?;
+    Ok(finish_pattern(b.into_commands(), None, String::new()))
+}
+
+fn read_records(bytes: &[u8], b: &mut Builder, ctx: &mut ReadCtx) -> Result<()> {
+    let mut c = Cursor::new(bytes);
     while c.remaining() >= 2 {
         let x = c.u8()?;
         let y = c.u8()?;
@@ -41,6 +53,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
         let (px, py) = if c.remaining() >= 2 {
             (c.i8()? as i64, c.i8()? as i64)
         } else {
+            ctx.warn("the file ends inside a command (its move is missing)");
             c.skip(c.remaining())?;
             (0, 0)
         };
@@ -55,15 +68,15 @@ pub(crate) fn read(bytes: &[u8]) -> Result<StitchPattern> {
             CMD_STITCH => b.move_rel(px, py, CmdKind::Stitch)?,
             CMD_TRIM => b.push(CmdKind::Trim)?,
             // Unknown commands: keep the move so positions stay consistent.
-            _ => {
+            other => {
+                ctx.warn(format!("unknown command 0x{other:02X} at offset {} read as a move", c.pos() - 4));
                 if px != 0 || py != 0 {
                     b.move_rel(px, py, CmdKind::Jump)?;
                 }
             }
         }
     }
-    b.push(CmdKind::End)?;
-    Ok(finish_pattern(b.into_commands(), None, String::new()))
+    Ok(())
 }
 
 fn byte(v: i64) -> u8 {

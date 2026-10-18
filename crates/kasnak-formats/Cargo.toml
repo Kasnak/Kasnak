@@ -10,3 +10,6 @@ authors.workspace = true
 kasnak-core.workspace = true
 kasnak-threads.workspace = true
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

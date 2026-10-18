@@ -225,12 +225,12 @@ fn exp_structure() {
 #[test]
 fn detection_by_magic_extension_and_heuristic() {
     let p = design();
-    for f in Format::ALL {
+    for f in writable() {
         let b = write(f, &p, &machine_for(f)).unwrap();
         assert_eq!(detect(&b, None), Some(f), "{f:?} by content");
         assert_eq!(detect(&b, Some("whatever.bin")), Some(f), "{f:?} with unknown extension");
-        if f != Format::Exp {
-            // Magic beats a wrong extension.
+        if !matches!(f, Format::Exp | Format::Tap) {
+            // Magic beats a wrong extension (EXP and TAP have no magic: their extension wins).
             assert_eq!(detect(&b, Some("x.exp")), Some(f));
         }
     }

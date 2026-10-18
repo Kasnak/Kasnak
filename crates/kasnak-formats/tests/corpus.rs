@@ -21,7 +21,7 @@
 mod common;
 
 use common::{assert_equivalent, machine_for};
-use kasnak_formats::{detect, read, write};
+use kasnak_formats::{Format, detect, read, write};
 use std::path::{Path, PathBuf};
 
 /// Directories to scan: `KASNAK_CORPUS_DIR` (if set) and the crate's `tests/corpus/`.
@@ -41,12 +41,10 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             collect(&path, out);
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .is_some_and(|e| matches!(e.as_str(), "dst" | "exp" | "vp3" | "pes" | "pec" | "jef"))
-        {
+        } else if path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).is_some_and(|e| {
+            matches!(e.as_str(), "dst" | "exp" | "vp3" | "pes" | "pec" | "jef" | "tap" | "sew" | "u01")
+                || (e.len() == 3 && e.starts_with('u') && e[1..].bytes().all(|b| b.is_ascii_digit()))
+        }) {
             out.push(path);
         }
         if out.len() >= 5000 {
@@ -104,12 +102,19 @@ fn external_corpus_parses_and_round_trips() {
         // 2. Self-consistency: our write → read reproduces what we read, under the same machine
         //    profile and the documented normalisation. This validates the writer/reader pair on
         //    real-world geometry rather than only synthetic designs.
-        let m = machine_for(format);
-        let reencoded = write(format, &p1, &m)
+        //    Read-only formats go through their closest writable relative (SEW → JEF: same
+        //    stitch encoding and palette; U01 → DST: no colours, trims kept).
+        let target = match format {
+            Format::Sew => Format::Jef,
+            Format::U01 => Format::Dst,
+            f => f,
+        };
+        let m = machine_for(target);
+        let reencoded = write(target, &p1, &m)
             .unwrap_or_else(|e| panic!("{}: re-encoding a parsed design failed: {e}", path.display()));
-        let p2 = read(format, &reencoded)
+        let p2 = read(target, &reencoded)
             .unwrap_or_else(|e| panic!("{}: reading our own re-encode failed: {e}", path.display()));
-        assert_equivalent(format, &m, &p1, &p2);
+        assert_equivalent(target, &m, &p1, &p2);
         round_tripped += 1;
     }
 
