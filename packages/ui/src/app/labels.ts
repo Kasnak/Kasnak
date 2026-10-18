@@ -40,6 +40,7 @@ export function cmdLabel(key: string, args?: LabelArgs): string {
 }
 
 const ENGINE_LABELS: Record<string, string> = {
+  'Update to current defaults': 'cmd.updateDefaults', // D-53: engine.upgradeDefaults()
   'Import SVG': 'cmd.importSvg',
   'Import machine file': 'cmd.importMachine',
   'Auto-digitize image': 'cmd.autoDigitize',

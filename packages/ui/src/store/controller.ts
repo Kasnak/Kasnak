@@ -50,6 +50,12 @@ import { borderThread, canAddBorder, cloneObjects, makePathObject, nextName, IMP
 import { concatBuffers } from '../lib/stitchBuffer';
 // ui-shell (K1 image track)
 import { regionOptions, regionRefusalToast } from '../shell/imageTrack';
+// ui-production (K3): colourway view, palette followers (D-49), new-object defaults, export options / history, AI improve
+import * as production from '../production/hooks';
+import type { AiTurn } from '@kasnak/engine-api';
+// ui-library (K3): machine-file import options (IO-07), PDF / AI import (IO-02), readable formats (OU-02)
+import type { LibraryHooks } from '../library/types';
+import { READABLE_MACHINE_EXTENSIONS } from '@kasnak/engine-api';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
   blankDocSnapshot,
@@ -98,7 +104,8 @@ export const SETTINGS = {
 export const DEFAULT_THREAD_NAMES = ['Black', 'White', 'Red', 'Royal Blue', 'Green', 'Yellow', 'Orange', 'Purple', 'Brown', 'Grey'];
 
 const AUTOSAVE_MS = 60_000;
-const MACHINE_EXTS = ['dst', 'vp3', 'pes', 'jef', 'exp'];
+// ui-library (K3, OU-02): every machine format the engine reads (new formats appear automatically)
+const MACHINE_EXTS = READABLE_MACHINE_EXTENSIONS;
 
 interface ExecOptions {
   /** Select these ids after the command (default: keep the selection). */
@@ -172,6 +179,8 @@ export class Controller {
   pointerWorld: Point | null = null;
   /** Image dropped on the canvas, picked up by the auto-digitize dialog. */
   pendingImage: { name: string; bytes: Uint8Array; fromEmb?: boolean } | null = null;
+  /** ui-library (K3): machine-file import options (IO-07) and PDF / AI import (IO-02); set by installLibrary. */
+  libraryHooks: LibraryHooks | null = null;
 
   constructor(engine: EngineApi, store: AppStore, i18n: I18n) {
     this.root = engine;
@@ -280,6 +289,8 @@ export class Controller {
       propsCollapsed: isPhone(),
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
+      // ui-production (K3, CO-08): the old view preference is the fabric of designs that have none
+      fabricDefault: fabricColor ?? FABRIC_COLORS[0].color,
       newFill: newFill && NEW_FILL_KINDS.includes(newFill) ? newFill : 'fill',
       newLine: newLine && NEW_LINE_KINDS.includes(newLine) ? newLine : 'run',
       newLineWidth: typeof newLineWidth === 'number' && newLineWidth > 0 ? newLineWidth : 3,
@@ -531,7 +542,8 @@ export class Controller {
     return this.run(async () => {
       const design = this.s.design;
       if (!design) return false;
-      const cmd = build(design);
+      // ui-production (K3, D-49): palette slot changes carry the colourways / needle map along
+      const cmd = production.withPaletteFollowers(design, build(design));
       // Any commit ends a live preview: the refreshed pattern replaces it.
       const hadPreview = this.previewActive || this.s.previewPattern !== null;
       this.endPreviewGesture();
@@ -681,7 +693,8 @@ export class Controller {
     const session = this.current;
     const e = session.engine;
     const [pattern, bounds, stats, warnings] = await Promise.all([
-      e.pattern().catch((err) => {
+      // ui-production (K3, CO-08): the active colourway's pattern
+      production.viewPattern(this.s, e).catch((err) => {
         this.toast('error', this.t('errors.engine', { message: errorMessage(err) }));
         return null;
       }),
@@ -819,7 +832,8 @@ export class Controller {
       const gen = this.previewGen;
       const session = this.current;
       try {
-        const p: PatternData = await session.engine.previewPattern(cmd);
+        // ui-production (K3, CO-08): previews show the active colourway too
+        const p: PatternData = await session.engine.previewPattern(production.withColorwayView(this.s, cmd));
         if (gen === this.previewGen && this.previewActive && session === this.current) this.set({ previewPattern: p });
       } catch {
         /* invalid intermediate value: keep the last good preview */
@@ -866,6 +880,8 @@ export class Controller {
   // ----- object editing -----------------------------------------------------------------
 
   addObjects(objects: KObject[], label: string, index?: number): Promise<boolean> {
+    // ui-production (K3, CU-08): new objects get the stored underlay / lock stitches of their type
+    objects = production.applyObjectDefaults(this.s, objects, label);
     const cmds: Command[] = objects.map((object, i) => ({
       type: 'add_object',
       object,
@@ -1236,12 +1252,16 @@ export class Controller {
 
   /** The stitch a new closed or open path gets (from the pickers). */
   newStitch(closed: boolean): StitchKind {
-    return stitchForNew(closed, this.s, this.engine.features.advancedStitches);
+    // ui-production (K3, CU-08): the stored parameters of that stitch type
+    return production.applyStitchDefault(this.s, stitchForNew(closed, this.s, this.engine.features.advancedStitches));
   }
 
+  /**
+   * ui-production (K3, CO-08): the fabric colour belongs to the design (`settings.fabric_color`)
+   * or to the colourway being viewed — one undo step; the shown `fabricColor` follows.
+   */
   setFabricColor(color: string): void {
-    this.set({ fabricColor: color });
-    void this.engine.host.saveSetting(SETTINGS.fabricColor, color).catch(() => undefined);
+    void production.setFabricColour(this, color);
   }
 
   setRenderMode(mode: 'flat' | 'realistic'): void {
@@ -1866,6 +1886,12 @@ export class Controller {
     f.push({ name: t('files.svg'), extensions: ['svg'] }, { name: t('files.machine'), extensions: MACHINE_EXTS });
     // EMB (D-34): listed so users can pick it; it only shows its preview and how to export.
     if (kind === 'open') f.push({ name: t('files.emb'), extensions: ['emb'] });
+    // ui-library (K3, IO-02): PDF / AI artwork when the engine can import it
+    const vector = this.libraryHooks?.vectorExts() ?? [];
+    if (vector.length) {
+      f[0] = { ...f[0], extensions: [...f[0].extensions, ...vector] };
+      f.push({ name: t('library.files.vector'), extensions: vector });
+    }
     return f;
   }
 
@@ -1945,7 +1971,10 @@ export class Controller {
   async openPicked(name: string, bytes: Uint8Array, path: string | null): Promise<void> {
     const ext = extension(name);
     if (ext === 'emb') return this.showEmb(name, bytes);
-    if (!['kas', 'svg', ...MACHINE_EXTS].includes(ext)) {
+    const vector = this.libraryHooks?.vectorExts().includes(ext) ?? false; // ui-library (K3, IO-02)
+    if (!['kas', 'svg', ...MACHINE_EXTS].includes(ext) && !vector) {
+      // ui-library (K3, OU-02): a known embroidery format the engine doesn't read explains itself
+      if (this.libraryHooks?.explainUnsupported(name, bytes)) return;
       this.toast('error', this.t('errors.unsupported', { name }));
       return;
     }
@@ -1961,6 +1990,10 @@ export class Controller {
       this.openDialog({ kind: 'svgImport', name, text: new TextDecoder().decode(bytes), replace: true });
       return;
     }
+    // ui-library (K3): PDF / AI artwork (IO-02); machine-file import options, asked once (IO-07)
+    if (vector) return this.libraryHooks!.openVector(name, bytes, true);
+    const importOptions = MACHINE_EXTS.includes(ext) && this.libraryHooks ? await this.libraryHooks.importOptions(name, bytes) : undefined;
+    if (importOptions === null) return;
     await this.withBusy(this.t('busy.opening'), () =>
       this.run(async () => {
         let target: { session: DocSession; created: boolean } | null = null;
@@ -1972,7 +2005,8 @@ export class Controller {
             if (!target.created) await this.engine.newDesign();
             await this.setupFreshDocument();
           }
-          const ids = await this.engine.openFile(name, bytes);
+          const ids = importOptions ? await this.engine.openFile(name, bytes, importOptions) : await this.engine.openFile(name, bytes);
+          if (!isKas) this.libraryHooks?.opened(this.engine, name, bytes, importOptions, true); // ui-library (K3, IO-07)
           this.set({ file: { name: isKas ? name : baseName(name), path: isKas ? path : null }, selection: [] });
           // Opened files start with nothing selected (UX F17).
           void ids;
@@ -2027,7 +2061,10 @@ export class Controller {
       this.openDialog({ kind: 'svgImport', name, text: new TextDecoder().decode(bytes), replace: false });
       return;
     }
+    // ui-library (K3, IO-02): PDF / AI artwork
+    if (this.libraryHooks?.vectorExts().includes(ext)) return this.libraryHooks.openVector(name, bytes, false);
     if (!MACHINE_EXTS.includes(ext)) {
+      if (this.libraryHooks?.explainUnsupported(name, bytes)) return; // ui-library (K3, OU-02)
       this.toast('error', this.t('errors.unsupported', { name }));
       return;
     }
@@ -2037,10 +2074,14 @@ export class Controller {
       this.toast('error', this.t('limits.objects', { max }));
       return;
     }
+    // ui-library (K3, IO-07): machine-file import options, asked once
+    const importOptions = this.libraryHooks ? await this.libraryHooks.importOptions(name, bytes) : undefined;
+    if (importOptions === null) return;
     await this.withBusy(this.t('busy.importing'), () =>
       this.run(async () => {
         try {
-          const ids = await this.engine.openFile(name, bytes);
+          const ids = importOptions ? await this.engine.openFile(name, bytes, importOptions) : await this.engine.openFile(name, bytes);
+          this.libraryHooks?.opened(this.engine, name, bytes, importOptions, false); // ui-library (K3, IO-07)
           await this.syncDocument(null, ids);
         } catch (e) {
           this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
@@ -2051,7 +2092,8 @@ export class Controller {
     this.zoomToFit();
   }
 
-  async importSvg(text: string, options: SvgImportOptions, replace: boolean, name: string): Promise<boolean> {
+  /** `vector` (ui-library K3, IO-02): PDF / AI bytes imported with `engine.importVector` instead of `text`. */
+  async importSvg(text: string, options: SvgImportOptions, replace: boolean, name: string, vector?: Uint8Array): Promise<boolean> {
     let ok = false;
     await this.withBusy(this.t('busy.importing'), () =>
       this.run(async () => {
@@ -2063,12 +2105,12 @@ export class Controller {
             await this.setupFreshDocument();
             this.set({ file: { name: baseName(name), path: null }, selection: [] });
           }
-          const ids = await this.engine.importSvg(text, options);
+          const ids = vector && this.engine.importVector ? await this.engine.importVector(name, vector, options) : await this.engine.importSvg(text, options);
           await this.syncDocument(null, ids);
           if (replace) this.set({ savedRevision: this.s.doc.revision });
           ok = true;
         } catch (e) {
-          this.toast('error', this.t('errors.svg', { message: errorMessage(e) }));
+          this.toast('error', this.t(vector ? 'library.errors.vector' : 'errors.svg', { message: errorMessage(e) }));
           if (target?.created) await this.closeSessionLocked(target.session);
         }
       }),
@@ -2127,7 +2169,9 @@ export class Controller {
       return false;
     }
     try {
-      const data = await this.withBusy(this.t('busy.exporting'), () => this.run(() => this.engine.exportMachine(format)));
+      // ui-production (K3, CO-08): the active colourway (older adapters get the old call)
+      const options = production.machineExportOptions(this.s);
+      const data = await this.withBusy(this.t('busy.exporting'), () => this.run(() => (options ? this.engine.exportMachine(format, options) : this.engine.exportMachine(format))));
       const info = FORMATS.find((f) => f.id === format);
       const saved = await this.engine.host.saveFile({
         title: this.t('export.title'),
@@ -2136,6 +2180,7 @@ export class Controller {
         data,
       });
       if (!saved) return false;
+      production.recordExport(this, { name: saved.name, path: saved.path, kind: 'machine', format }); // ui-production (K3, OU-14)
       this.toast('success', this.t('export.done', { name: saved.name }));
       return true;
     } catch (e) {
@@ -2146,7 +2191,9 @@ export class Controller {
 
   async exportPng(options: Partial<RenderOptions>, fileName: string): Promise<boolean> {
     try {
-      const data = await this.withBusy(this.t('busy.exporting'), () => this.run(() => this.engine.renderPng(options)));
+      // ui-production (K3, CO-08): the active colourway
+      const opts = production.renderOptionsWithColorway(this.s, options);
+      const data = await this.withBusy(this.t('busy.exporting'), () => this.run(() => this.engine.renderPng(opts)));
       const saved = await this.engine.host.saveFile({
         title: this.t('exportPng.title'),
         defaultName: fileName,
@@ -2154,6 +2201,7 @@ export class Controller {
         data,
       });
       if (!saved) return false;
+      production.recordExport(this, { name: saved.name, path: saved.path, kind: 'png', format: 'png' }); // ui-production (K3, OU-14)
       this.toast('success', this.t('export.done', { name: saved.name }));
       return true;
     } catch (e) {
@@ -2164,10 +2212,12 @@ export class Controller {
 
   async autoDigitize(image: Uint8Array, options: Partial<AutoDigitizeOptions>, name: string): Promise<boolean> {
     let ok = false;
+    let newIds: ObjectId[] = []; // ui-production (K3, AD-10)
     await this.withBusy(this.t('busy.digitizing'), () =>
       this.run(async () => {
         try {
           const ids = await this.engine.autoDigitize(image, options);
+          newIds = ids;
           if (!this.s.file.name && !this.s.design?.meta.name) this.set({ file: { name: baseName(name), path: null } });
           await this.syncDocument(null, ids);
           ok = true;
@@ -2180,6 +2230,7 @@ export class Controller {
       await this.waitForBounds();
       this.zoomToFit();
       this.toast('success', this.t('digitize.done'));
+      production.afterAutoDigitize(this, image, newIds); // ui-production (K3, AD-10)
     }
     return ok;
   }
@@ -2404,6 +2455,49 @@ export class Controller {
   clearAiChat(): void {
     this.cancelPreview();
     this.set({ aiMessages: [] });
+  }
+
+  // ----- ui-production (K3) ----------------------------------------------------------------
+
+  /**
+   * Run a document change the engine makes itself (e.g. `upgradeDefaults`, D-53) in the command
+   * queue: ends a live preview, refreshes the mirror; false (with a toast) when it fails.
+   */
+  applyEngineChange(fn: (engine: EngineApi) => Promise<{ revision: number }>): Promise<boolean> {
+    return this.run(async () => {
+      this.endPreviewGesture();
+      try {
+        const doc = await fn(this.engine);
+        await this.syncDocument(doc);
+        return true;
+      } catch (e) {
+        this.commandError(e);
+        return false;
+      }
+    });
+  }
+
+  /** Re-read the pattern the canvas shows (e.g. after switching the viewed colourway, CO-08). */
+  refreshPattern(): void {
+    this.heavyPromise = this.refreshHeavy(this.s.doc.revision);
+  }
+
+  /** One-time cloud consent for `providerId` (true when local or already given). */
+  aiConsent(providerId: string): Promise<boolean> {
+    return this.ensureConsent(providerId);
+  }
+
+  /** Put a request and the assistant's answer (with its proposal) into the chat; returns the answer's id. */
+  addAiTurn(request: string, turn: AiTurn, revision: number): number | null {
+    const user = { id: ++this.aiMsgId, role: 'user' as const, content: request };
+    const answer = { id: ++this.aiMsgId, role: 'assistant' as const, content: turn.reply, turn, revision, status: turn.proposal ? ('pending' as const) : undefined };
+    this.set({ aiMessages: [...this.s.aiMessages, user, answer] });
+    return answer.id;
+  }
+
+  /** Put a request and its error into the chat. */
+  addAiError(request: string, message: string): void {
+    this.set({ aiMessages: [...this.s.aiMessages, { id: ++this.aiMsgId, role: 'user', content: request }, { id: ++this.aiMsgId, role: 'error', content: message }] });
   }
 
   // ----- misc ----------------------------------------------------------------------------

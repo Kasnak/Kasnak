@@ -30,6 +30,9 @@ import { documentName } from '../../store/store';
 import { Modal } from '../common/Modal';
 import { FieldRow, NumberField, Segmented, Select } from '../common/controls';
 import { NumberInput } from '../common/NumberInput';
+// ui-production (K3, OU-05): this mock-up on the customer approval sheet
+import { BadgeCheck } from 'lucide-react';
+import { sendMockupToApproval } from '../../production/mockup';
 
 type Mode = 'product' | 'photo';
 interface Photo {
@@ -319,6 +322,32 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
     }
   };
   const doExport = async (maxPx: number) => {
+    const data = await sceneBytes(maxPx);
+    if (!data) return;
+    const what = mode === 'photo' ? 'photo' : garment.id;
+    const saved = await c.root.host
+      .saveFile({ title: t('preview.export'), defaultName: `${safeFileStem(name, 'design')}-${what}.png`, filters: [{ name: 'PNG', extensions: ['png'] }], data })
+      .catch(() => null);
+    if (saved) c.toast('success', t('export.done', { name: saved.name }));
+  };
+
+  /** ui-production (K3, OU-05): the mock-up goes on the next approval sheet (Print / PDF). */
+  const onApprovalSheet = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const data = await sceneBytes(1600);
+      if (!data) return;
+      const label = mode === 'photo' ? t('preview.myPhoto') : `${garment.name[lang]} · ${placement.name[lang]}`;
+      sendMockupToApproval(c, data, label);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  /** The export scene as PNG bytes (null after an error toast). */
+  const sceneBytes = async (maxPx: number): Promise<Uint8Array | null> => {
     let w: number;
     let h: number;
     if (mode === 'photo' && photo) {
@@ -342,7 +371,7 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
     }
     if (!ctx || typeof canvas.toBlob !== 'function') {
       c.toast('error', t('preview.exportFailed'));
-      return;
+      return null;
     }
     if (mode === 'photo' && photo) {
       // Photo export at photo resolution (fit = identity scaled).
@@ -365,14 +394,9 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
     if (!blob) {
       c.toast('error', t('preview.exportFailed'));
-      return;
+      return null;
     }
-    const data = new Uint8Array(await blob.arrayBuffer());
-    const what = mode === 'photo' ? 'photo' : garment.id;
-    const saved = await c.root.host
-      .saveFile({ title: t('preview.export'), defaultName: `${safeFileStem(name, 'design')}-${what}.png`, filters: [{ name: 'PNG', extensions: ['png'] }], data })
-      .catch(() => null);
-    if (saved) c.toast('success', t('export.done', { name: saved.name }));
+    return new Uint8Array(await blob.arrayBuffer());
   };
 
   /** Stitches on the photo for export: design → photo px matrix scaled to the export size. */
@@ -581,6 +605,10 @@ export function ProductPreview({ onClose }: { onClose: () => void }) {
             <button type="button" className="k-btn primary" disabled={exporting || !design || (mode === 'photo' && !photo)} aria-busy={exporting} onClick={() => void exportPng()}>
               {exporting ? <LoaderCircle size={15} className="k-spin" aria-hidden /> : <Download size={15} aria-hidden />}
               {exporting ? t('preview.exporting') : t('preview.export')}
+            </button>
+            {/* ui-production (K3, OU-05) */}
+            <button type="button" className="k-btn" disabled={exporting || !design || (mode === 'photo' && !photo)} onClick={() => void onApprovalSheet()} title={t('prod.report.useMockupHint')}>
+              <BadgeCheck size={15} aria-hidden /> {t('prod.report.useMockup')}
             </button>
           </div>
           <p className="k-field-hint k-preview-note">

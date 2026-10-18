@@ -2,10 +2,18 @@
 
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellEn } from '../shell/i18n';
+// ui-library (K3): the library strings live in library/i18n.ts
+import { libraryEn } from '../library/i18n';
+// ui-production (K3): the production / threads / output strings live in production/i18n.ts
+import { prodEn } from '../production/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
   shell: shellEn,
+  // ui-library (K3)
+  library: libraryEn,
+  // ui-production (K3)
+  prod: prodEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -1452,7 +1460,7 @@ export const en = {
   },
   defaultsUpdate: {
     title: 'Made with older stitch defaults',
-    body: 'This design keeps the stitch defaults it was made with, so it sews exactly as before. Updating switches to the current defaults — underlay, lock stitches and satin density tuned to professional designs — and changes how it sews (one undo step).',
+    body: 'This design keeps the stitch defaults it was made with, so it sews exactly as before. Updating applies the tuned underlay, locks and satin density to settings you have not changed (one undo step).',
     update: 'Update',
     action: 'Update design to current stitch defaults',
   },

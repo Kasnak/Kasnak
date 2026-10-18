@@ -10,6 +10,8 @@ import { parseHex, toHex } from '../lib/color';
 import { CMD_JUMP, CMD_STITCH } from '../lib/stitchBuffer';
 import type { Controller } from '../store/controller';
 import { patchDoc } from './groups';
+// ui-production (K3, CO-08)
+import { viewPalette } from '../production/colorways';
 
 // ----- CO-09 unused threads ----------------------------------------------------------------------------
 
@@ -149,7 +151,9 @@ export function installColorSolo(c: Controller): () => void {
         if (shown && DERIVED.has(shown)) c.store.setState({ previewPattern: null });
         return;
       }
-      const key = soloKey(s.design.palette, solo, s.fabricColor);
+      // ui-production (K3, CO-08): the pattern shows the viewed colourway's threads
+      const palette = viewPalette(s);
+      const key = soloKey(palette, solo, s.fabricColor);
       // The base: a live preview (slider drag…) when one is shown, else the committed pattern.
       let base: PatternData | null;
       let live: boolean;
@@ -163,7 +167,7 @@ export function installColorSolo(c: Controller): () => void {
         live = !!shown;
       }
       if (!base) return;
-      const derived = soloPattern(base, s.design.palette, solo, s.fabricColor);
+      const derived = soloPattern(base, palette, solo, s.fabricColor);
       DERIVED.add(derived);
       SOURCE.set(derived, { base, live, key });
       c.store.setState({ previewPattern: derived });
@@ -172,7 +176,7 @@ export function installColorSolo(c: Controller): () => void {
     }
   };
   const unsub = c.store.subscribe((s, prev) => {
-    if (s.pattern !== prev.pattern || s.previewPattern !== prev.previewPattern || s.arrangeDoc.colorSolo !== prev.arrangeDoc.colorSolo || s.design?.palette !== prev.design?.palette || s.fabricColor !== prev.fabricColor) sync();
+    if (s.pattern !== prev.pattern || s.previewPattern !== prev.previewPattern || s.arrangeDoc.colorSolo !== prev.arrangeDoc.colorSolo || s.design?.palette !== prev.design?.palette || s.fabricColor !== prev.fabricColor || s.design?.colorways !== prev.design?.colorways || s.productionDoc !== prev.productionDoc) sync();
   });
   sync();
   return unsub;

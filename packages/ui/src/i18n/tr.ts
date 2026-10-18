@@ -3,10 +3,18 @@
 import type { Translation } from './en';
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellTr } from '../shell/i18n';
+// ui-library (K3): the library strings live in library/i18n.ts
+import { libraryTr } from '../library/i18n';
+// ui-production (K3): the production / threads / output strings live in production/i18n.ts
+import { prodTr } from '../production/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
   shell: shellTr,
+  // ui-library (K3)
+  library: libraryTr,
+  // ui-production (K3)
+  prod: prodTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -1451,7 +1459,7 @@ export const tr: Translation = {
   },
   defaultsUpdate: {
     title: 'Eski dikiş varsayılanlarıyla yapıldı',
-    body: 'Bu tasarım yapıldığı dikiş varsayılanlarını korur, bu yüzden eskisi gibi dikilir. Güncelleme güncel varsayılanlara geçer — profesyonel tasarımlara göre ayarlanmış alt dikiş, kilit dikişleri ve saten sıklığı — ve dikişi değiştirir (tek geri alma adımı).',
+    body: 'Bu tasarım yapıldığı dikiş varsayılanlarını korur, bu yüzden eskisi gibi dikilir. Güncelleme; ayarlanmış alt dikişi, kilit dikişlerini ve saten sıklığını değiştirmediğiniz ayarlara uygular (tek geri alma adımı).',
     update: 'Güncelle',
     action: 'Tasarımı güncel dikiş varsayılanlarına güncelle',
   },

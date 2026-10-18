@@ -28,6 +28,10 @@ import { effectiveKeys } from './app/useActions';
 import { HistoryPanel } from './components/shell/HistoryPanel';
 import { HelpCard } from './components/shell/HelpCard';
 import { CanvasLayers } from './components/shell/CanvasLayers';
+// ui-library (K3): design library view + dialogs, import options, drag to insert
+import { installLibrary, LibraryDialogHost, LibraryPane } from './library';
+// ui-production (K3): production prefs, user charts, colourway fabric
+import { installProduction } from './production/install';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -44,8 +48,14 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   useEffect(() => {
     // ui-shell (K1/K2): preferences, per-tab view state, history tracking, density map.
     const uninstall = installShell(ctx.controller);
+    // ui-library (K3): controller hooks (IO-07, IO-02), library prefs, drop on the canvas
+    const uninstallLibrary = installLibrary(ctx.controller);
+    // ui-production (K3): production prefs, user charts in pickers and engine, colourway fabric colour
+    const uninstallProduction = installProduction(ctx.controller);
     void ctx.controller.init();
     return () => {
+      uninstallLibrary();
+      uninstallProduction();
       uninstall();
       ctx.controller.dispose();
     };
@@ -312,6 +322,8 @@ function Shell() {
       <ToolBar />
       <main className="k-main">
         <TabBar />
+        {/* ui-library (K3): the design library (side or full view, desktop) */}
+        <LibraryPane />
         <div className="k-canvas-wrap">
           <CanvasView />
           {/* ui-shell (K1/K2): density map + outlines layers, context help card */}
@@ -339,6 +351,8 @@ function Shell() {
       </aside>
       <StatusBar />
       <DialogHost />
+      {/* ui-library (K3) */}
+      <LibraryDialogHost />
       <Toasts />
       <BusyOverlay />
     </div>

@@ -12,6 +12,8 @@ import { buildTemplates, type Template } from '../../app/templates';
 import { pathToSvg } from '../../lib/bezier';
 import { machineLabel } from '../../app/labels';
 import type { Language } from '../../store/store';
+// ui-library (K3, LB-11): the user's own templates next to the starters
+import { TemplateGallery } from '../../library';
 
 function TemplatePreview({ tpl }: { tpl: Template }) {
   return (
@@ -65,6 +67,14 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
   const machineId = !askedMachine ? null : unknown ? (commonMachine?.id ?? null) : machine;
   const finish = (tpl: { id: string; objects: KObject[]; palette: Thread[] } | null) =>
     void c.finishWelcome(machineId, tpl?.objects ?? null, tpl?.palette ?? null, tpl ? t(`templates.${tpl.id}`) : undefined);
+  // ui-library (K3): with tabs, a starter template (or an empty design) on top of existing work opens in a new tab.
+  const startTemplate = async (tpl: Template | null) => {
+    if (!empty && c.tabsSupported) {
+      c.closeDialog();
+      await c.newTab();
+    }
+    finish(tpl);
+  };
 
   return (
     <Modal
@@ -148,22 +158,23 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
       {step === 2 && (
         <div className="k-template-grid">
           {templates.map((tpl) => (
-            <button key={tpl.id} type="button" className="k-template-card" disabled={!empty} onClick={() => finish(tpl)}>
+            <button key={tpl.id} type="button" className="k-template-card" disabled={!empty && !c.tabsSupported} onClick={() => void startTemplate(tpl)}>
               <TemplatePreview tpl={tpl} />
               <span className="k-template-title">{t(`templates.${tpl.id}`)}</span>
               <span className="k-template-sub">{t(`templates.${tpl.id}Sub`)}</span>
             </button>
           ))}
-          <button type="button" className="k-template-card blank" onClick={() => finish(null)}>
+          <button type="button" className="k-template-card blank" onClick={() => void startTemplate(null)}>
             <span className="k-template-blank">
               <FilePlus size={30} aria-hidden />
             </span>
             <span className="k-template-title">{t('templates.blank')}</span>
             <span className="k-template-sub">{t('templates.blankSub')}</span>
           </button>
-          {!empty && <p className="k-muted k-span-all">{t('templates.notEmpty')}</p>}
+          {!empty && !c.tabsSupported && <p className="k-muted k-span-all">{t('templates.notEmpty')}</p>}
         </div>
       )}
+      {step === 2 && <TemplateGallery />}
     </Modal>
   );
 }

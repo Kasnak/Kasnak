@@ -11,6 +11,9 @@ import { useApp, useAppShallow, useController } from '../../app/context';
 // ui-shell (CU-03): tooltips follow custom shortcuts
 import { useShortcut } from '../../app/useActions';
 import { documentName, isDirty, type TabInfo } from '../../store/store';
+// ui-library (K3): Library button (LB-01), "Import options" of a tab opened from a machine file (IO-07)
+import { FileInput } from 'lucide-react';
+import { editTabImport, ImportChip, LibraryTabButton, useActiveImport } from '../../library';
 
 export function TabBar() {
   const c = useController();
@@ -35,6 +38,7 @@ function Tabs() {
   const closeKey = useShortcut('file.closeTab');
   const newKey = useShortcut('file.newTab');
   const dragEnded = useRef(false);
+  const activeImport = useActiveImport();
 
   // Overflow: scroll strip + "all tabs" menu.
   useLayoutEffect(() => {
@@ -90,6 +94,7 @@ function Tabs() {
 
   return (
     <div className={`k-tabbar${overflow ? ' overflow' : ''}`}>
+      <LibraryTabButton />
       <div
         className="k-tabs"
         role="tablist"
@@ -208,6 +213,14 @@ function Tabs() {
                   <span className="k-menu-icon" />
                   <span className="k-menu-label">{t('tabs.copyDesign')}</span>
                 </CM.Item>
+                {tab.id === active && activeImport && (
+                  <CM.Item className="k-menu-item" onSelect={() => editTabImport(c)}>
+                    <span className="k-menu-icon">
+                      <FileInput size={15} aria-hidden />
+                    </span>
+                    <span className="k-menu-label">{t('library.import.chipMenu')}</span>
+                  </CM.Item>
+                )}
               </CM.Content>
             </CM.Portal>
           </CM.Root>
@@ -235,6 +248,7 @@ function Tabs() {
       <button type="button" className="k-icon-btn k-tab-new" aria-label={t('tabs.new')} title={newKey ? `${t('tabs.new')} (${newKey})` : t('tabs.new')} onClick={() => void c.newTab()}>
         <Plus size={15} aria-hidden />
       </button>
+      <ImportChip />
     </div>
   );
 }

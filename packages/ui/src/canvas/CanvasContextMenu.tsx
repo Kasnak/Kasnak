@@ -83,6 +83,9 @@ function MenuContent() {
           {sub('arr.menu.order', ['arrange.orderForward', 'arrange.orderBackward', 'arrange.orderStart', 'arrange.orderEnd', '-', 'arrange.blockForward', 'arrange.blockBackward', 'arrange.blockStart', 'arrange.blockEnd', '-', 'arrange.clickOrder'])}
           {sub('arr.menu.selectSame', ['edit.selectSameThread', 'edit.selectSameStitch', 'edit.selectSameSize'])}
           {item('edit.copySettings')}
+          {/* ui-production (K3): SQ-13, CU-08 */}
+          {item('edit.reverseDirection')}
+          {item('edit.useAsDefault')}
           {item('edit.pasteSettings')}
           {item('edit.hideUnselected')}
           <CM.Separator className="k-menu-sep" />

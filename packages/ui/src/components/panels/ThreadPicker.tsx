@@ -2,11 +2,13 @@
 
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../app/context';
-import { EMPTY_THREADS } from '../../store/store';
+// ui-production (K3, CO-08)
+import { viewPalette } from '../../production/colorways';
 
 export function ThreadPicker({ value, onChange }: { value: number; onChange: (i: number) => void }) {
   const { t } = useTranslation();
-  const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
+  // ui-production (K3, CO-08): the colourway being viewed
+  const palette = useApp(viewPalette);
   const cur = palette[value];
   return (
     <div className="k-thread-picker">

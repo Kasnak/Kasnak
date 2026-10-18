@@ -649,8 +649,8 @@ threads (`defaultThreads.*`).
 ## 10. Styling and accessibility
 
 Plain CSS with custom properties on `:root` (light) and `:root[data-theme='dark']`; the theme
-follows the system unless chosen in Settings. The hoop fabric is a view setting (View ▸ Fabric colour, saved as
-`ui.fabricColor`) with a light natural default in both themes, so the default black thread is
+follows the system unless chosen in Settings. The hoop fabric is the design's fabric colour (View ▸ Fabric colour sets
+`settings.fabric_color` or the colourway's, §16; the old app preference `ui.fabricColor` is the default for designs without one) with a light natural default in both themes, so the default black thread is
 clearly visible (≈ 15:1); darker fabrics are for light threads. All classes are `k-` prefixed. Radix provides
 dialogs, menus, context menu, popovers and tooltips (focus management, Esc, aria). Every icon
 button has an `aria-label` + tooltip with its shortcut; switches/segmented controls use proper
@@ -686,7 +686,7 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
   click would take (both need an engine preview API). F16 is done: flat "thread look" (§15).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
-- Production sheet PDF / thread shopping list (desktop) are not exposed yet.
+- Production sheet PDF and thread shopping list: done in wave K3 (§16).
 - Simulator video export records in real time (the video takes as long as it plays) and needs
   MediaRecorder; there is no frame-exact (offline) encoder.
 
@@ -814,8 +814,10 @@ properties panel mounts; `setLengthUnit(c, unit)`). The engine always works in m
   as the tie-in). Multi-selection aware; only touched fields are written.
 - **Update to current defaults:** when `settings.defaults_version < DEFAULTS_VERSION`, the Design
   panel shows a quiet notice ("Made with older stitch defaults") explaining that updating changes
-  how the design sews; **Update** sets `defaults_version = DEFAULTS_VERSION` (one `set_settings`
-  step, `DefaultsNotice.tsx`); palette action `edit.updateDefaults`.
+  how the design sews; **Update** calls `engine.upgradeDefaults()` when present (D-53: settings the user never
+  changed — old fixed satin density / push compensation, old lock stitches — move to the new defaults, plus the
+  version; one undo step, run through `controller.applyEngineChange`), else sets `defaults_version = DEFAULTS_VERSION`
+  (one `set_settings` step), `DefaultsNotice.tsx`; palette action `edit.updateDefaults`.
 
 ### Store additions (ui-panels)
 `lengthUnit`, `hoopPrefs`, `userFabrics`, `pointPick`; `currentHoop` / `currentFabric` return the
@@ -1127,3 +1129,375 @@ Code: `components/dialogs/{AutoDigitizeDialog, ImageCropView}.tsx`, `shell/image
 - Touch mode enlarges canvas handles visually; the tools' hit tolerances are ui-canvas's
   (`touchMode` in the store).
 - Help texts cover the 20 drawing / editing tools and 8 panels; newer tools fall back to their hint.
+
+## 16. Production, threads and output — wave K3 (ui-production)
+
+Spec: `docs/tools-catalogue.md` wave K3 rows CO-05, CO-06, CO-08, CO-10…CO-14, CV-21, OU-04…OU-08,
+OU-11, OU-14, AP-05, HO-06, HL-02 and the K1/K2 leftovers SQ-13, CU-08, AD-10; decisions D-49…D-51,
+quality bar D-47. Code: `src/production/**` (logic modules unit tested, components, dialogs, strings
+`prod.*` in `production/i18n.ts`, EN + TR), `components/panels/PaletteEditor.tsx`,
+`components/dialogs/ExportDialog.tsx`, `testing/mockEngine.ts`. Thin, commented wiring
+("ui-production (K3)") in `store/store.ts`, `store/controller.ts`, `app/actions.ts`, `KasnakApp.tsx`
+(`installProduction`), `DialogHost.tsx`, `DesignPanel.tsx`, `StatusBar.tsx` (Why?), `ProductPreview.tsx`
+("Use on the approval sheet"), `CanvasContextMenu.tsx`, `TopBar.tsx` (File menu ids),
+`SequencePanel.tsx` / `ThreadPicker.tsx` / `arrange/threads.ts` (viewed colourway), i18n, styles.
+Tests: `production/production.test.ts` (logic + controller against the mock engine),
+`production/ProductionUi.test.tsx` (components).
+
+### Colourways (CO-08, D-49)
+
+- **Strip under the palette** (`ColorwayStrip.tsx`): "Main" plus one chip per colourway (its used
+  threads on its fabric colour). Click = view it; arrow keys move between chips, F2 / double-click
+  renames, Delete removes. "+ Add" adds one (same threads as the palette), "+ Duplicate" copies the
+  colourway shown. Chip menu: rename, duplicate, make these the main colours (the palette and the
+  colourway swap; the other colourways keep their look), move left / right, delete. Every change is
+  one undo step (`set_colorways`, labels `prod.cmd.*`).
+- **Viewing is non-destructive.** `productionDoc.colorway` (per tab, in `DOC_KEYS`) selects the
+  colourway; the design is never changed. The controller asks the engine for the pattern planned
+  with the colourway's threads (`previewPattern(set_palette(colourway palette))`, so colour blocks,
+  trims and colour changes are exactly those of that version), and wraps every live preview the
+  same way (`withColorwayView`). The film, the thread picker, the colour solo (CV-11), thread usage,
+  simulator, product preview and mock-ups follow (`viewPalette(s)`, a memoised selector). Switching
+  costs one engine call, like a live preview. An index that undo removed falls back to Main.
+- **Editing a colourway** uses the normal palette editor: while one is shown the list displays its
+  threads (accent bar on the left, a ring and "changed in this colourway" on overridden slots) and
+  the colour picker (live preview), name field, chart matching, "match all", shuffle and the
+  conversion table edit the colourway — the palette stays. "Back to the main thread" removes an
+  override. Adding / deleting threads changes the palette structure for all versions.
+- **Fabric colour:** the design's main fabric colour is `settings.fabric_color` (undoable, saved in
+  the file); a colourway may have its own (`fabric_color`, null = like the main one). View ▸ Fabric
+  colour now sets the fabric of the version shown (`controller.setFabricColor` → `setFabricColour`),
+  and the strip has the same swatches plus any colour. The store's `fabricColor` is derived
+  (colourway → design → `fabricDefault`); `fabricDefault` is the old app preference `ui.fabricColor`
+  (read only), so existing users keep their fabric on designs that have none.
+- **Outputs take the colourway shown** (selectable in each dialog): machine export
+  (`ExportOptions.colorway`), PNG export (`RenderOptions.colorway`), reports, vector stitch lines,
+  thread usage, shopping list, approval mock-ups. Without a colourway the old calls are made
+  unchanged (older adapters).
+- **Palette structure follows (D-49):** `controller.exec` passes every command through
+  `withPaletteFollowers`: when a command sets the palette with a different structure (delete thread,
+  remove unused threads, split, AI proposals…) and the design has colourways or a needle map, the
+  matching `set_colorways` / needle map is added to the same batch. Slots are matched by value in
+  order (ties broken by the objects the command moves); a same-length palette with no object moves
+  is a recolour (shuffle, match all) and keeps its indices.
+
+### Threads (CO-05, CO-06, CO-10, CO-11, CO-12)
+
+- **Thread menu (⋯ on each row):** *Matching colours* — opposite, neighbours, triad, split opposite,
+  square, lighter / darker, each matched to the nearest thread of the design's chart (else "My
+  stash"); a click adds the thread (`harmony.ts`, HSL rotation + CIEDE2000). *Split this thread* —
+  tick the objects that get their own copy of the thread (preselected: the selected ones, else the
+  later colour blocks); the copy goes right after the slot, colourways and needles are copied with it;
+  one undo step (`palette.ts`, also the action "Give the selection its own thread"). *Add to my
+  stash*. *Back to the main thread* (colourways).
+- **Palette tools:** *Shuffle* — the used threads move to other used slots (a cyclic permutation, so
+  every colour changes), in the colourway shown, one undo step per press; *Suggest* — asks the
+  assistant for a palette (desktop with AI); *My charts*; *Convert…*.
+- **My charts (CO-05, D-51):** import CSV / TXT / `.kasthreads` (`host.openFile`); the engine reads it
+  when it has `parseThreadChart` (many encodings, separators and header languages), else the
+  TypeScript reader (`parseCsvDetailed`: `,` `;` tab `|`, quotes, English / Turkish headers, hex or
+  R, G, B, or guessed columns). Rows that could not be read are listed after the import. Charts get
+  `user-…` ids, are kept in `ui.userCharts`, merged into the store's `charts` (every chart picker:
+  palette, image dialog, import options) and sent to every open document's engine with
+  `setUserCharts`. Rename, export as `.kasthreads` (`{ format: 'kasnak-threads', version: 1, chart }`)
+  or CSV, delete, use for the design. **My stash** (`user-stash`): add the design's threads, browse
+  any chart and add threads, remove.
+- **Conversion table (CO-06):** from the design's threads (or any chart) to any chart (user charts
+  included): nearest thread, ΔE00 and a quality word (same / very close / close / different), filter,
+  copy, save CSV. Chart → chart uses the engine's `conversionTable` when present; the design's own
+  threads use the local matcher (ΔE76 pre-selection, CIEDE2000). For the design: *Make a <chart>
+  colourway* (a new colourway with the converted threads, shown at once) or *Replace the threads*
+  (palette and design chart, or the colourway shown) — one undo step each.
+
+### Thread usage and shopping list (CO-13, CV-21)
+
+Design panel ▸ *Thread usage*: top and bobbin metres and the share of a cone (500 / 1000 / 2500 /
+5000 m) per thread of the version shown, totals, *Copy* and *Shopping list…*. Numbers come from
+`DesignStats.thread_usage`; an engine without it gets a marked estimate from the planned stitches
+(path + 1 mm per needle point, bobbin 40 % of the path). The shopping list multiplies by the pieces
+to sew and a waste allowance, groups slots with the same thread (a split slot buys the same cone) and
+rounds cones up; CSV with translated headers or plain text; any colourway. Choices: `ui.threadUsage`.
+
+### Needle map (CO-14)
+
+For machines with more than one needle (the design's machine, a user machine wins): Design panel
+summary ("Needles: 3 of 4 threads · 1 to thread", *Needle map…*) and the dialog: a strip of the
+machine's needles (what is threaded now, what this design needs there, red = rethreading), a needle
+select per used thread, *Suggest (least rethreading)* — threads already on the machine stay (same
+brand + code, else ΔE00 < 2 and name), new ones go to empty needles, then to needles whose thread the
+design does not need; slots with the same thread share a needle; more threads than needles is
+reported. *Apply* writes `settings.needles` (one undo step) and, when ticked, remembers the machine's
+threading (`ui.needleLoads[machineId]`).
+
+### Print / PDF (OU-04 … OU-07, HO-06)
+
+File ▸ Print / PDF… (Ctrl+P): *Worksheet*, *Approval sheet*, *Placement print* (1:1 with centre
+cross and the hoop outline + template grid), colourway, customer (approval), notes (the design's
+notes prefilled), sections (defaults per kind, "Use these choices by default"), A4 / Letter, mm / in,
+company name and logo (PNG / JPEG ≤ 2 MB, data URL) saved per user (`ui.reportSettings`, OU-06). A
+**live preview** of the engine's PDF (iframe, refreshed 400 ms after a change, latest wins) sits next
+to the choices; *Save PDF…* uses the host save dialog, *Open to print* (web) opens the PDF. The
+approval sheet's mock-up is the product preview's (*Use on the approval sheet* there), or an automatic
+one (`mockup.ts`: same drawing as the preview — garment SVG, stitches through the placement matrix at
+true size, shading mask — first placement the design fits, fabric of the colourway), or none. Without
+`engine.report` the dialog explains it and saving is off.
+
+### Exports (OU-08, OU-11, AP-05, OU-14)
+
+- **Export dialog:** colourway, and *Also save* — worksheet PDF and picture PNG — remembered per
+  machine with the format (`ui.exportSets`). Desktop writes the extra files next to the machine file
+  (`host.writeFile`, no more dialogs); the web downloads each. Only writable `FORMATS` are offered.
+  *Export set* (palette / File menu) repeats the remembered set without the dialog. Checks have
+  *Why?*.
+- **Export outlines (SVG / DXF):** outlines, stitch lines (colourway) or appliqué cut pieces (offered
+  when the design has appliqué; *Appliqué cut files…* opens it preset), mirror for cutting from the
+  back, a live SVG preview of exactly what is written (`engine.exportVector`; hidden without it).
+- **Recent exports:** every machine file, picture, report, CSV and vector export
+  (`ui.exportHistory`, newest first, 50), with *Show in folder* where the host has `revealPath`; also a
+  "Show in folder" action on the save toast.
+
+### Why? (HL-02)
+
+Every warning in the status-bar popover and the export dialog has *Why?*: what it means at the
+machine and what usually causes it (`prod.why.<code>.why / .cause` for all 19 known codes, a generic
+text for new ones), the one-click fixes (CV-22) and — with the assistant configured — *Ask the
+assistant* (selects the object, opens the panel, sends the warning).
+
+### Objects (SQ-13, CU-08, AD-10)
+
+- **Reverse sewing direction** (Shift+R, context menu): lines and satin lines run the other way
+  (handles swapped, a closed path keeps its first node), satin columns reverse both rails and the
+  rungs, areas swap entry / exit — pins when set, else the points where their stitches start and end
+  now (read with `objectStitches`) become the pins the other way round. One undo step.
+- **Use as default for new objects of this stitch type** (context menu, palette): stores the object's
+  stitch parameters, underlay and lock stitches per stitch type (`ui.newDefaults`). New shapes of that
+  type start with them (`controller.newStitch` + `addObjects` for "Add …" commands); the New fills /
+  New lines pickers still decide the type, line look and repeats, satin line width / border mode and
+  open-zigzag spacing. The toast offers *Back to the standard*.
+- **Ask AI to improve** (desktop): after a successful image → embroidery a toast offers it when a
+  provider with `ai.suggestRegions` is set up; the picture and the new region ids go to the vision
+  model (cloud consent as usual), the answer lands in the assistant panel with its proposal already
+  previewed on the canvas — *Apply* = one undo step, *Discard* drops it. Also in the palette while
+  the regions still exist.
+
+### Commands
+
+Palette / menus (`production/actions.ts`): file.report (Ctrl+P), file.exportSet, file.exportVector,
+file.cutFiles, file.exportHistory, file.shoppingList, view.colorway.next (Shift+C) / prev / main,
+edit.addColorway, edit.shuffleColours, edit.suggestPalette, edit.splitThread, edit.needleMap,
+edit.threadCharts, edit.convertCharts, edit.addToStash, edit.reverseDirection (Shift+R),
+edit.useAsDefault, edit.aiImprove. All can be rebound and pinned (CU-03, CU-05).
+
+### Store and settings (ui-production)
+
+`productionDoc` (per tab: viewed colourway), `production` (`userCharts`, `report`, `exportSets`,
+`needleLoads`, `newDefaults`, `history`, `usagePrefs`, `mockup`, `lastDigitize`), `fabricDefault`;
+dialog `{ kind: 'production', view }`. Host settings (sanitised on load, reloaded after a library
+restore): `ui.userCharts`, `ui.reportSettings`, `ui.exportSets`, `ui.needleLoads`, `ui.newDefaults`,
+`ui.threadUsage`, `ui.exportHistory` (not in the library backup).
+
+### Mock engine (K3 fakes)
+
+`report` (a small valid one-page PDF listing the request), `exportVector` (SVG / DXF from the mock
+geometry, mirror), `importVector`, `setUserCharts` (user charts also accepted by `previewColors` and
+`conversionTable`), `parseThreadChart`, `conversionTable`, `lastImportReport`, `upgradeDefaults` (D-53, the Rust upgrade rules), thread usage in
+`stats()`, colourways in `exportMachine` / `renderPng` / `report`, `ai.suggestRegions`, host
+`writeFile` / `revealPath` on the desktop. Recorders: `mock.reports`, `vectorExports`, `renders`,
+`exports`, `openOptions`, `userCharts()`, `written`, `revealed`. Switches: `report`, `exportVector`,
+`importVector`, `userCharts`, `threadUsage`, `chartHelpers`, `importReport`, `upgradeDefaults`, `hostFiles`.
+
+Styling note: `.k-link-btn` keeps its link colour inside the app, dialogs, menus and popovers (a rule after the
+global button reset `.kasnak-app button, .k-modal button … { color: inherit }`).
+
+### Known gaps (ui-production)
+
+- Reports, vector export, chart reading / conversion and thread usage are faked by the mock engine;
+  the real PDF layout, DXF and usage numbers come from the Rust owners (io, formats, engine). The
+  automatic approval mock-up needs a canvas (none in jsdom: the sheet is then made without one).
+- The conversion table from the design's own threads uses the UI matcher (the engine call takes chart
+  ids only).
+- Per-colourway stitch data (e.g. thread usage that changes with block merging in a colourway) uses
+  the engine's per-slot usage; trims / colour-change counts in the status bar stay those of the main
+  palette.
+- The canvas template-grid overlay of HO-06 is the print only; an on-screen hoop template grid is not
+  part of this wave.
+- Visual check (own dev server on port 5196, own headless Chrome profile, 1440 × 900, EN and TR):
+  colourway strip and colourway view, thread usage, export, Print / PDF with live preview, vector
+  export, conversion table, my charts, needle map, harmonies, product preview → approval sheet.
+
+## 17. Design library, import options, USB, templates, backup — wave K3 (ui-library)
+
+Spec: `docs/tools-catalogue.md` rows LB-01, LB-02, LB-03, LB-04, LB-05, LB-09, LB-11, IO-02 (+ IO-03
+DXF), IO-07, MC-05, OU-12 and the readable formats of OU-02; decisions D-39, D-47, D-52; contract
+"Wave K3" (`HostApi.library`, `removableDrives`, `writeFile`, `revealPath`, `openFile(…, options)`,
+`importVector`, `lastImportReport`). Code: `src/library/**` — `model.ts` (pure: search, filters, fit,
+sort, virtual grid, CSV, paths), `state.ts` (own store), `ops.ts` (host library calls),
+`thumbs.ts`, `importOptions.ts`, `templates.ts`, `backup.ts`, `usb.ts`, `actions.ts`, `install.ts`,
+`LibraryView.tsx`, `LibraryDialogs.tsx`, `TabBarItems.tsx`, `TemplateGallery.tsx`, `i18n.ts`
+(`library.*`, EN + TR), `fakeLibrary.ts` (fake host services for tests / harness). Thin wiring,
+marked `ui-library (K3)`: `KasnakApp.tsx` (install, `<LibraryPane/>` in `.k-main`,
+`<LibraryDialogHost/>`), `app/actions.ts`, `store/store.ts` (`DialogState` kind `'library'`),
+`store/controller.ts` (`libraryHooks`, machine-format list, import options, vector routing,
+`importSvg(…, vector?)`), `components/shell/TabBar.tsx`, `components/dialogs/WelcomeDialog.tsx`,
+`i18n/en.ts` + `tr.ts`, a block in `styles/index.css`. Tests: `library/library.test.ts` (pure),
+`library/LibraryUi.test.tsx` (the app on the mock engine + `createFakeLibrary`).
+
+### Design library (LB-01, LB-02; desktop, D-52)
+
+Shown only when the host has `library` (the web hides the button, the action and the view).
+Open it with the **Library** button at the left of the tab bar, View / palette "Design library" or
+**Ctrl+Shift+L**; Esc (outside the grid) closes it, the button toggles.
+
+- **Two modes.** *Side*: a resizable column (260–640 px, drag the right edge or arrow keys on it)
+  left of the canvas — the canvas, simulator and sewing order move one column right, so drag and drop
+  onto the canvas works. *Full*: the whole editor area under the tab bar, for browsing and batch
+  work; the canvas keeps its size underneath (no re-layout, no re-fit). The library reopens in the
+  last mode. `.k-main` becomes a CSS grid only while the library is shown (`:has()`); its other
+  children get `isolation: isolate` so their floating chips stay under the library.
+- **Watched folders** (`library.folders / addFolder / removeFolder`): folder menu in the header —
+  filter to one folder, add, stop watching (files stay). First open with no folder: a welcome with
+  **Add a folder…**. Scanning (`scan(folder?, onProgress)`) shows "Reading designs… 120 of 3,400";
+  adding a folder scans only that folder; ↻ rescans all; newer scans win.
+- **Grid / list.** Tiles: thumbnail on the light fabric colour (readable in both themes), format
+  badge, ⚠ for unreadable files (error in the tooltip), name, "120 × 85 mm · 12,345 st", colour dots
+  (+n). List (full mode): small picture, name, format, size, stitches, colours, date, folder; click a
+  header to sort. Full mode offers S / M / L pictures; the side view always uses small tiles.
+- **Virtualised.** Only rows on screen (+2 overscan) are in the DOM (`gridWindow`); tiles are memoised
+  with numeric boxes, so scrolling renders only the new ones.
+- **Lazy thumbnails** (`ThumbnailCache`): tiles on screen ask for 256 px thumbnails; at most 4 host
+  calls at once; requests made in one render pass form a batch and the newest batch goes first (after
+  a fast scroll, what is on screen now); requests for tiles that left the screen are dropped; ≤ 600
+  blob URLs kept, the oldest unused revoked. Keyed by path + modified + size, so a changed file gets a
+  new picture.
+- **Search** over name, format, folder, machine, hoop and thread names / codes; every word must match;
+  accents and the Turkish dotless i are folded ("cicek" finds "Çiçek bahçesi"). Deferred rendering
+  keeps typing smooth.
+- **Filters** (popover, active ones as removable chips): *Fits the hoop* — any size / this design's
+  hoop / the machine's hoops / my hoops, *also when turned 90°* (default on), oval hoops by their
+  ellipse; *format* chips with counts; *colours* 1 · ≤ 3 · ≤ 6 · 7+; *stitches* up to 5k / 10k / 20k /
+  50k / more; *folder*. Unknown sizes or counts never pass an active filter. **Sort** by name (numeric
+  collation), date, stitches, size (area), colours, format; unknown values last. Filters, sort,
+  layout, tile size and width are remembered (`ui.library`).
+- **Selection:** click, Ctrl+click, Shift+click (range), arrows / Home / End / PageUp / PageDown
+  (Shift extends), Ctrl+A, Space toggles, Esc clears (again: closes). Keys typed in the library stay
+  there (single-key editor shortcuts don't fire); Ctrl combinations it doesn't use (save, open,
+  palette, tabs) and F-keys still work.
+- **Open:** double-click or Enter → each design in its own tab (D-39; an untouched empty tab is reused,
+  a file already open shows its tab; at most 12 per command). From the full view the editor is shown.
+- **Insert into this design:** drag tiles onto the canvas (the full view turns see-through while
+  dragging) — each design is read in a scratch document (`createDocument`, closed afterwards), its
+  objects and groups pasted **at the drop point** with threads merged into the palette, one undo step
+  "Insert <name>", selected. The context menu / selection bar inserts at the view centre.
+- **Selection bar / context menu:** Open, Insert, Convert…, Contact sheet (PDF), Design list (CSV),
+  Show in folder. Without a selection the "…" menu acts on all designs shown.
+
+### Batch conversion, contact sheet, CSV (LB-03 … LB-05)
+
+- **Convert…** (dialog): machine profile (default: the design's machine; its limits apply; choosing
+  one picks its preferred format), format (only writable `FORMATS`, the machine's first), save to
+  *next to each original* / a library folder / a USB stick (+ folder on it) / a typed path, and
+  *Clean up machine files while reading* (the IO-07 options, on when they change anything). Progress
+  bar from `onProgress`; results: "11 converted · 1 failed", errors with the host's message, "Show in
+  folder" per file and for the batch. Folders that received files are rescanned.
+- **Contact sheet:** `library.contactSheet(paths, { page, language })` — Letter in the US / Canada,
+  A4 elsewhere; saved with `host.saveFile`, toast with "Show in folder".
+- **CSV:** built in the UI (`libraryCsv`): UTF-8 with BOM, CRLF, `,` in English and `;` with decimal
+  commas in Turkish (what spreadsheets in that language expect); columns name, format, width,
+  height, stitches, colours, threads (name + brand code), machine, hoop, bytes, modified, folder,
+  path, problem; text a spreadsheet would run as a formula is prefixed with `'`.
+
+### Machine-file import options (IO-07)
+
+- **Asked once.** The first machine file opened (Open, drop, library, startup file, Import) shows
+  "Opening machine files": drop stitches shorter than x mm (0–3), merge colour blocks of the same
+  colour, map colours to a thread chart, read damaged files as far as possible — with a **live
+  preview of that very file** (a scratch document reads it with the options: picture plus "Stitches
+  12,480 → 12,105 · Colour changes 9 → 6 · Size"; one read in flight, newest options win). **Open**
+  remembers the choice (`ui.importOptions`), **Keep files as they are** resets, Cancel / Esc cancel the
+  open and the question comes again next time. Afterwards files open silently with the options; while
+  another dialog is open the remembered options are used without asking.
+- **Shown again only on request:** the tab of a file opened from a machine file shows a chip
+  "DST · Import options" at the right of the tab bar (also in the tab's context menu); it opens
+  "Import options of this file" with the preview and **Open again** — the file is read again with the
+  new options in a tab that takes the old one's place (the old tab closes when it had no changes of
+  its own). The palette action "Machine-file import options…" edits the remembered options.
+- **What changed** (`lastImportReport`, when the engine offers it): after a machine file is read with
+  options, a short toast "flower.dst: Removed 312 tiny stitches · merged 2 colour blocks · 1 warning"
+  with **Details** (all changes, ΔE of chart matches, the warnings in a disclosure); nothing is shown
+  when nothing changed. Warnings of a lenient read also mark the tab's chip with ⚠, and the tab's
+  import options repeat the report ("When this tab was opened").
+- Options go to `engine.openFile(name, bytes, options)` only when they change something (`undefined`
+  otherwise); a chart that no longer exists is left out.
+
+### Formats (OU-02) and vector artwork (IO-02, IO-03)
+
+- Open / Import filters, drops and the library read every `READABLE_MACHINE_EXTENSIONS` (new formats
+  appear automatically). A known embroidery format the engine does not read (HUS, VIP, PCS, PEC, XXX
+  …) is read in a scratch document so the **engine's own explanation is shown as is**.
+- PDF, AI, EPS and DXF open, import and drop like SVG (same width / centre options) through
+  `engine.importVector` — only when the engine has it; PostScript-only files return the engine's hint
+  ("re-save with Create PDF Compatible File"), shown as is.
+
+### USB stick (MC-05) and share (OU-12)
+
+- **Save to USB stick** (Ctrl+Alt+S, desktop: `removableDrives` + `writeFile`): with a remembered
+  target for the design's machine and that stick plugged in, one keypress writes
+  `<stick>\<folder>\<design>.<format>`; otherwise a dialog: stick (refresh), folder on the stick,
+  format (machine's first), file name, full path preview, *Remember for <machine>* (`ui.usbTargets`,
+  per machine profile). Toast with "Show in folder". "Save to USB stick…" always shows the dialog.
+- **Share:** web — the Web Share API with the machine file (machine's format) and an 800 px PNG, only
+  where the browser can share files; desktop — "Show in folder" of the saved `.kas`
+  (`host.revealPath`); not saved yet → a toast with **Save**.
+
+### Templates (LB-11)
+
+"Save as template…" (palette, welcome) stores the design as `.kas` bytes + a 200 px picture in host
+settings (`ui.templates`, ≤ 60, ≤ 6 MB each; same name = replace, shown in the dialog) — desktop and
+web alike, and part of the backup. The welcome's template step lists **My templates** next to the
+three starters (× removes, Undo in the toast; "Save this design as a template…" when the design has
+objects); a template opens as a new, unsaved design in a tab. With tabs, a starter template or an
+empty design chosen on top of existing work now opens in a new tab instead of being greyed out.
+
+### Library backup (LB-09)
+
+"Export my Kasnak library…" writes one JSON file (`Kasnak library <date>.kasbackup`, format
+`kasnak-library` v1) with the user's own assets that exist: `ui.hoops`, `ui.fabrics`,
+`ui.userCharts`, `ui.templates`, `ui.shortcuts`, `ui.quickStrip`, `ui.reportSettings`,
+`ui.exportSets`, `ui.needleLoads`, `ui.newDefaults`, `ui.importOptions` (not per-computer paths such as
+`ui.exportHistory` or `ui.usbTargets`). "Restore…" validates the file (format, version, size, each
+asset through its sanitiser; unknown keys ignored) and shows per asset "3 new · 1 updated / Already
+the same"; **Merge** adds and updates, never deletes (lists by id, keyed settings by key, quick strip
+as a union, report settings without wiping your logo / company), saves the settings and updates the
+running app (hoops, fabrics, shortcuts, quick strip, templates, import options);
+`onLibraryRestored(c, keys => …)` lets other modules reload theirs (ui-production does).
+
+### Store, settings, actions
+
+Library state lives in its own vanilla store (`libraryStore(c)`, `useLibrary`): pane, folders,
+entries, scan progress, query, prefs, selection / anchor / focus, dragging, import prefs, templates —
+so browsing never re-renders the editor. Host settings: `ui.library`, `ui.importOptions`,
+`ui.templates`, `ui.usbTargets`. Actions: `view.library` (Ctrl+Shift+L), `file.saveAsTemplate`,
+`file.newFromTemplate`, `file.importOptions`, `file.saveToUsb` (Ctrl+Alt+S), `file.saveToUsbAs`,
+`file.share` (desktop label "Show in folder"), `file.backupLibrary`, `file.restoreLibrary`.
+
+### Measured (D-47)
+
+Production build of the dev harness with the fake library injected (own server, own headless Chrome,
+1440 × 900), 10,003 designs, full view, M tiles: scroll 120 frames of 180 px — 10.4 ms average,
+p95 14.7 ms, max 25 ms, 54 tiles in the DOM; search "design 0999" over 10k designs → results on
+screen 43 ms; closing the library 3 ms; nothing of the library renders while it is closed. Filter +
+sort of 10,000 entries in jsdom: about 130 ms on a loaded machine (unit test bound 250 ms). (Dev build
+with StrictMode: scroll 18.6 ms average.) Real thumbnails and scans are host work (IPC) and not included.
+
+### Known gaps (ui-library)
+
+- The host side (`HostApi.library`, drives, `writeFile`, `revealPath`) is implemented by the bindings
+  developer; tested here against `createFakeLibrary` only. The scan returns its list at the end
+  (the contract has no streaming), so a first scan of a huge folder shows only progress until done.
+- A folder for batch output / USB is typed (no folder picker in `HostApi`); the stick list comes from
+  the host. No "eject" after saving.
+- Insert by drag works on the desktop (scratch documents); single-document adapters fall back to
+  File ▸ Import at the view centre.
+- Desktop "share" is "Show in folder" (no OS share sheet in the host API).
+- Templates are stored in host settings (fine for dozens; very large designs over 6 MB are refused).
+- Library entries of the same file in two watched folders (nested folders) appear twice.

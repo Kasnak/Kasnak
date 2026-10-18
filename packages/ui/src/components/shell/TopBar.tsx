@@ -75,7 +75,15 @@ function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; l
   );
 }
 
-const FILE_IDS = ['file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.exportPng', '-', 'file.closeTab'];
+// ui-production / ui-library (K3): export set, vector export, Print / PDF, recent exports; library, USB, share, templates.
+// Ids an edition does not offer render nothing.
+const FILE_IDS = [
+  'file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', 'view.library', '-',
+  'file.save', 'file.saveAs', '-',
+  'file.export', 'file.exportSet', 'file.exportPng', 'file.exportVector', 'file.saveToUsb', 'file.share', 'file.saveAsTemplate', '-',
+  'file.report', 'file.exportHistory', '-',
+  'file.closeTab',
+];
 const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
 const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
 

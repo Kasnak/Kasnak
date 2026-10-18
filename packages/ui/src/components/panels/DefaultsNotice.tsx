@@ -1,6 +1,9 @@
-// "Update to current defaults" (D-31, D-48): a design made with older generation defaults keeps
-// sewing as it was made; a quiet notice in the Design panel (and a palette action) lets the user
-// switch it to the current defaults — one `set_settings` undo step.
+// "Update to current defaults" (D-31, D-48, D-53): a design made with older generation defaults
+// keeps sewing as it was made; a quiet notice in the Design panel (and a palette action) lets the
+// user switch it to the current defaults — one undo step. With `engine.upgradeDefaults` the engine
+// also moves settings the user never changed (old fixed satin density, old lock stitches) to the
+// new defaults; older engines only get the new `defaults_version` (`set_settings`).
+// ui-production (K3, D-53) edited this file after ui-panels finished.
 
 import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
@@ -18,6 +21,7 @@ export function hasOlderDefaults(s: Pick<AppState, 'design'>): boolean {
 
 /** Switch the design to the current generation defaults (one undo step). */
 export function updateToCurrentDefaults(c: Controller): Promise<boolean> {
+  if (typeof c.engine.upgradeDefaults === 'function') return c.applyEngineChange((e) => e.upgradeDefaults!());
   return c.setSettings({ defaults_version: DEFAULTS_VERSION }, cmdLabel('cmd.updateDefaults'));
 }
 

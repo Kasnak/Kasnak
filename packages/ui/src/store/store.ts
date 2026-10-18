@@ -65,6 +65,10 @@ import {
 } from '../shell/prefs';
 import { EMPTY_HISTORY, type HistoryModel } from '../shell/history';
 import { DEFAULT_IMAGE_PREFS, type ImagePrefs } from '../shell/imageTrack';
+// ui-production (K3): colourways, user charts, reports, export sets, needles, new-object defaults
+import { INITIAL_PRODUCTION_DOC, INITIAL_PRODUCTION_UI, type ProductionDocState, type ProductionUiState, type ProductionView } from '../production/state';
+// ui-library (K3): dialogs of the library features (types only)
+import type { LibraryDialog } from '../library/types';
 
 export type ToolId =
   | 'select'
@@ -152,7 +156,11 @@ export type DialogState =
   | { kind: 'shortcuts'; /** ui-shell (CU-03): open in edit mode */ edit?: boolean }
   | { kind: 'emb'; name: string; info: EmbInfo | null }
   | { kind: 'imageDrop'; name: string; bytes: Uint8Array }
-  | { kind: 'productPreview' };
+  | { kind: 'productPreview' }
+  // ui-production (K3): reports, vector export, charts, needle map, shopping list, export history
+  | { kind: 'production'; view: ProductionView }
+  // ui-library (K3): batch convert, import options, PDF / AI import, USB stick, template, restore (library/LibraryDialogs.tsx)
+  | { kind: 'library'; dialog: LibraryDialog };
 
 /** An autosave to restore; `docKey` identifies it with tabs (D-39). */
 export type RecoveryItem = RecoveryInfo & { docKey?: string };
@@ -291,7 +299,7 @@ export interface AppState {
   clipboard: ClipboardData | null;
   /** Saved default machine (first launch / welcome); new documents use it. */
   defaultMachine: string | null;
-  /** Colour of the fabric shown inside the hoop (view setting). */
+  /** Colour of the fabric shown inside the hoop: the active colourway's, else the design's, else `fabricDefault` (ui-production K3, kept in sync). */
   fabricColor: string;
   // ui
   language: Language;
@@ -403,6 +411,13 @@ export interface AppState {
   showOpen: boolean;
   /** Image adjustments, thread chart and click-to-digitize mode last used (AD-03…05, IN-20; shell/imageTrack.ts). Host setting `ui.imagePrefs`. */
   imagePrefs: ImagePrefs;
+  // ----- ui-production (K3) -----
+  /** Colourway shown on the canvas (CO-08), per tab (production/state.ts). */
+  productionDoc: ProductionDocState;
+  /** User charts, report settings, export sets, needle loads, new-object defaults, recent exports (all tabs). */
+  production: ProductionUiState;
+  /** Fabric colour of designs without `settings.fabric_color` (the old View ▸ Fabric colour choice, `ui.fabricColor`). */
+  fabricDefault: string;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -425,6 +440,8 @@ export const DOC_KEYS = [
   'aiMessages',
   // ui-arrange (K1)
   'arrangeDoc',
+  // ui-production (K3)
+  'productionDoc',
 ] as const satisfies readonly (keyof AppState)[];
 
 export type DocSnapshot = Pick<AppState, (typeof DOC_KEYS)[number]>;
@@ -560,6 +577,10 @@ export function initialState(): AppState {
     helpTopic: null,
     showOpen: false,
     imagePrefs: DEFAULT_IMAGE_PREFS,
+    // ui-production (K3)
+    productionDoc: INITIAL_PRODUCTION_DOC,
+    production: INITIAL_PRODUCTION_UI,
+    fabricDefault: FABRIC_COLORS[0].color,
   };
 }
 

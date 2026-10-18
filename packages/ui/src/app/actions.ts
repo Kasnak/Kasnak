@@ -79,6 +79,10 @@ import { createArrangeActions } from '../arrange/actions';
 import { createShellActions } from '../shell/actions';
 // ui-panels (K1/K2)
 import { createPanelActions } from '../components/panels/actions';
+// ui-library (K3)
+import { createLibraryActions } from '../library/actions';
+// ui-production (K3)
+import { createProductionActions } from '../production/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -422,6 +426,10 @@ export function createActions(c: Controller): Action[] {
   list.push(...createShellActions(c));
   // ui-panels (K1/K2): units, after-this-object connector, remove hidden stitching, angle lines
   list.push(...createPanelActions(c));
+  // ui-library (K3): design library, templates, import options, USB stick, share, backup / restore
+  list.push(...createLibraryActions(c));
+  // ui-production (K3): colourways, threads, needles, reports, export set / history, vector export, reverse, defaults, AI improve
+  list.push(...createProductionActions(c));
   return list.filter((a) => a.available !== false);
 }
 

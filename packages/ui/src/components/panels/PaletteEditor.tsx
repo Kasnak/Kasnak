@@ -1,4 +1,9 @@
 // Palette management: add / edit / delete threads, match to a thread chart (CIEDE2000).
+// ui-production (K3): colourways (CO-08) — while a colourway is viewed the list shows and edits its
+// threads (main palette untouched), with a "changed here" mark and "back to the main thread";
+// thread menu with colour harmonies (CO-12), split (CO-10) and "add to my stash" (CO-05); palette
+// tools (shuffle, assistant palette, my charts, conversion table — CO-11 / 05 / 06); the colourway
+// strip under the list.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,11 +16,18 @@ import { hexDistance, nearestThreads, normalizeHex } from '../../lib/color';
 import { EMPTY_THREADS } from '../../store/store';
 import { FieldRow, Section, Select } from '../common/controls';
 import { cmdLabel } from '../../app/labels';
+import { activeColorway, previewColorwayThread, setColorwayThread, setColorwayThreads, viewPalette } from '../../production/colorways';
+import { ColorwayStrip } from '../../production/ColorwayStrip';
+import { PaletteTools, ThreadMenu } from '../../production/ThreadTools';
 
 export function PaletteEditor() {
   const { t } = useTranslation();
   const c = useController();
   const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
+  // CO-08: the threads being viewed (the active colourway's, else the palette)
+  const shown = useApp(viewPalette);
+  const cwIndex = useApp((s) => activeColorway(s)?.index ?? null);
+  const overrides = useApp((s) => (cwIndex === null ? null : (s.design?.colorways?.[cwIndex]?.threads ?? null)));
   const charts = useApp((s) => s.charts);
   const chartId = useApp((s) => s.design?.settings.thread_chart ?? null);
   const objects = useApp((s) => s.design?.objects);
@@ -39,8 +51,17 @@ export function PaletteEditor() {
   }, [focus, c]);
 
   const updateThread = (i: number, th: Thread, label?: string) => {
+    if (cwIndex !== null) {
+      void setColorwayThread(c, cwIndex, i, th, label);
+      return;
+    }
     const next = palette.map((p, j) => (j === i ? th : p));
     void c.setPalette(next, label ?? cmdLabel('cmd.editThread'));
+  };
+
+  const previewThread = (i: number, th: Thread) => {
+    if (cwIndex !== null) previewColorwayThread(c, cwIndex, i, th);
+    else c.preview({ type: 'set_palette', palette: palette.map((p, j) => (j === i ? th : p)) });
   };
 
   const addThread = () => {
@@ -51,11 +72,12 @@ export function PaletteEditor() {
 
   const matchAll = () => {
     if (!chart) return;
-    const next = palette.map((p) => {
+    const next = shown.map((p) => {
       const m = nearestThreads(p.color, chart.threads, 1)[0];
       return m ? { ...m.thread } : p;
     });
-    void c.setPalette(next, cmdLabel('cmd.matchChart'));
+    if (cwIndex !== null) void setColorwayThreads(c, cwIndex, next, cmdLabel('cmd.matchChart'));
+    else void c.setPalette(next, cmdLabel('cmd.matchChart'));
   };
 
   const removeThread = (i: number) => {
@@ -96,6 +118,7 @@ export function PaletteEditor() {
           <Wand2 size={14} aria-hidden /> {t('palette.matchAll', { chart: chart.name })}
         </button>
       )}
+      <PaletteTools />
       {unusedCount > 0 && (objects?.length ?? 0) > 0 && (
         <div className="k-inline-actions">
           <button type="button" className="k-btn ghost small" onClick={() => toggleHideUnused(c)}>
@@ -107,21 +130,26 @@ export function PaletteEditor() {
           </button>
         </div>
       )}
-      <div className="k-palette-list" ref={listRef}>
-        {palette.map((th, i) => hideUnused && !usage.get(i) ? null : (
-          <ThreadRow
-            key={`${i}-${th.color}-${th.name}`}
-            index={i}
-            thread={th}
-            used={usage.get(i) ?? 0}
-            canDelete={palette.length > 1}
-            chartThreads={chart?.threads ?? null}
-            onChange={(n, label) => updateThread(i, n, label)}
-            onPreview={(n) => c.preview({ type: 'set_palette', palette: palette.map((p, j) => (j === i ? n : p)) })}
-            onDelete={() => removeThread(i)}
-          />
-        ))}
+      <div className={`k-palette-list${cwIndex !== null ? ' k-prod-cw-list' : ''}`} ref={listRef}>
+        {shown.map((th, i) =>
+          hideUnused && !usage.get(i) ? null : (
+            <ThreadRow
+              key={`${cwIndex ?? 'm'}-${i}-${th.color}-${th.name}`}
+              index={i}
+              thread={th}
+              used={usage.get(i) ?? 0}
+              canDelete={palette.length > 1}
+              chartThreads={chart?.threads ?? null}
+              overridden={!!overrides?.[i]}
+              onChange={(n, label) => updateThread(i, n, label)}
+              onPreview={(n) => previewThread(i, n)}
+              onDelete={() => removeThread(i)}
+              onReset={() => cwIndex !== null && void setColorwayThread(c, cwIndex, i, null)}
+            />
+          ),
+        )}
       </div>
+      <ColorwayStrip />
     </Section>
   );
 }
@@ -132,18 +160,22 @@ function ThreadRow({
   used,
   canDelete,
   chartThreads,
+  overridden,
   onChange,
   onPreview,
   onDelete,
+  onReset,
 }: {
   index: number;
   thread: Thread;
   used: number;
   canDelete: boolean;
   chartThreads: Thread[] | null;
+  overridden: boolean;
   onChange: (t: Thread, label?: string) => void;
   onPreview: (t: Thread) => void;
   onDelete: () => void;
+  onReset: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(thread.name);
@@ -162,7 +194,7 @@ function ThreadRow({
   };
 
   return (
-    <div className="k-thread-row">
+    <div className={`k-thread-row${overridden ? ' k-prod-overridden' : ''}`}>
       <span className="k-thread-index">{index + 1}</span>
       <label className="k-color-input" style={{ background: thread.color }} title={t('palette.pickColor')}>
         <input
@@ -189,6 +221,7 @@ function ThreadRow({
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
         />
         <span className="k-thread-sub">
+          {overridden && <span className="k-prod-changed">{t('prod.cw.changedHere')} · </span>}
           {thread.brand || thread.code ? `${thread.brand ?? ''} ${thread.code ?? ''}`.trim() : thread.color.toUpperCase()}
           {used > 0 && <> · {t('palette.used', { count: used })}</>}
         </span>
@@ -219,6 +252,7 @@ function ThreadRow({
           </Popover.Portal>
         </Popover.Root>
       )}
+      <ThreadMenu index={index} thread={thread} overridden={overridden} onReset={onReset} />
       <button
         type="button"
         className="k-icon-btn small"

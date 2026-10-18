@@ -143,6 +143,8 @@ export interface HostApi {
   writeFile?(path: string, data: Uint8Array): Promise<void>;
   /** Optional (desktop): reveal a file in the system file manager (export history, OU-14). */
   revealPath?(path: string): Promise<void>;
+  /** Optional (desktop): let the user choose a folder (conversion / USB destinations); null = cancelled. */
+  pickFolder?(options?: { title?: string }): Promise<string | null>;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------

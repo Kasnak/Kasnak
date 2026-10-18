@@ -11,7 +11,9 @@ import type { Design, Group, GroupId, KObject, ObjectId } from '@kasnak/engine-a
 import { useApp, useController } from '../../app/context';
 import { objectAt } from '../../lib/sim';
 import { colorBlocks } from '../../lib/objects';
-import { EMPTY_OBJECTS, EMPTY_THREADS } from '../../store/store';
+import { EMPTY_OBJECTS } from '../../store/store';
+// ui-production (K3, CO-08)
+import { viewPalette } from '../../production/colorways';
 import { ObjectIcon } from '../common/ObjectIcon';
 import { contrastText } from '../../lib/color';
 import { cmdLabel } from '../../app/labels';
@@ -58,7 +60,8 @@ export function SequencePanel() {
   const sewing = useApp((s) => (s.simulator.open ? (objectAt(s.simObjectStarts, s.simulator.progress)?.id ?? null) : null));
   const design = useApp((s) => s.design);
   const objects = useApp((s) => s.design?.objects ?? EMPTY_OBJECTS);
-  const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
+  // ui-production (K3, CO-08): the colourway being viewed
+  const palette = useApp(viewPalette);
   const selection = useApp((s) => s.selection);
   const open = useApp((s) => s.sequenceOpen);
   const solo = useApp((s) => s.arrangeDoc.colorSolo);

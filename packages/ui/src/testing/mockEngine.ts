@@ -12,19 +12,24 @@ import type {
   Baseline,
   ColorPreview,
   Command,
+  ConversionRow,
   Design,
   DesignStats,
   DocState,
   DocumentChangedEvent,
   EmbInfo,
   EngineApi,
+  ExportOptions,
   FabricProfile,
   Features,
   FontList,
   Format,
   HostApi,
   GeometryApi,
+  ImportedChart,
+  ImportReport,
   KObject,
+  MachineImportOptions,
   MachineProfile,
   McpActivity,
   McpApi,
@@ -38,12 +43,15 @@ import type {
   RecoveryInfo,
   Rect,
   RenderOptions,
+  ReportRequest,
   SvgImportOptions,
   Thread,
   ThreadChart,
+  ThreadUsage,
+  VectorExportOptions,
   Warning,
 } from '@kasnak/engine-api';
-import { DEFAULTS_VERSION, defaultFill, defaultSatin, newObject } from '@kasnak/engine-api';
+import { DEFAULTS_VERSION, defaultFill, defaultLocks, defaultSatin, newObject } from '@kasnak/engine-api';
 import { flattenPath, transformPolyline, polylinePath } from '../lib/bezier';
 import {
   applyAffine,
@@ -59,6 +67,7 @@ import { decodeBuffer, encodeBuffer, type StitchRecord } from '../lib/stitchBuff
 import { buildTimeline, timeModelFor } from '../lib/sim';
 import { nearestThreads } from '../lib/color';
 import { densityGridFromBuffer } from '../shell/density';
+import { parseChartFileDetailed } from '../production/charts';
 import { CAP_HEIGHT, GLYPH_ADVANCE, SPACE_ADVANCE, glyphStrokes } from './mockFont';
 import { booleanPath, breakApartPath, dividePaths, knifePath, offsetPath, pathOfRings, simplifyPath, strokeRing, unionAll, type Ring } from './mockGeometry';
 
@@ -516,6 +525,25 @@ export interface MockEngineOptions {
   previewColors?: boolean;
   /** Offer `densityGrid` (CV-23). Default: true. */
   densityGrid?: boolean;
+  // ----- wave K3 (ui-production owns these fakes) -----
+  /** Offer `report` (PDF reports, D-50). Default: true. */
+  report?: boolean;
+  /** Offer `exportVector` (OU-11, AP-05). Default: true. */
+  exportVector?: boolean;
+  /** Offer `importVector` (IO-02, PDF / AI). Default: true. */
+  importVector?: boolean;
+  /** Offer `setUserCharts` (CO-05, D-51). Default: true. */
+  userCharts?: boolean;
+  /** Report `DesignStats.thread_usage` (CO-13). Default: true. */
+  threadUsage?: boolean;
+  /** Offer `upgradeDefaults` (D-53). Default: true. */
+  upgradeDefaults?: boolean;
+  /** Offer `parseThreadChart` and `conversionTable` (CO-05, CO-06). Default: true. */
+  chartHelpers?: boolean;
+  /** Offer `lastImportReport` (IO-07). Default: true. */
+  importReport?: boolean;
+  /** Host `writeFile` / `revealPath` (export sets, recent exports). Default: platform === 'desktop'. */
+  hostFiles?: boolean;
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -543,6 +571,23 @@ export interface MockEngine extends EngineApi {
     urls: string[];
     calls: string[];
     getDesign(): Design;
+    // ----- wave K3 -----
+    /** `openFile` calls with their import options (IO-07). */
+    openOptions: { name: string; options?: MachineImportOptions }[];
+    /** `report` requests (D-50). */
+    reports: ReportRequest[];
+    /** `exportVector` options. */
+    vectorExports: VectorExportOptions[];
+    /** `renderPng` options. */
+    renders: Partial<RenderOptions>[];
+    /** `exportMachine` calls with their options. */
+    exports: { format: Format; options?: ExportOptions }[];
+    /** Charts last given to `setUserCharts`. */
+    userCharts(): ThreadChart[];
+    /** `host.writeFile` calls. */
+    written: { path: string; data: Uint8Array }[];
+    /** `host.revealPath` calls. */
+    revealed: string[];
     /** Apply `command` as an external AI app would (one undo step) and emit the event. */
     externalChange(command: Command, label: string): void;
     /** Simulate an engine restart that reloads `design` (history lost) and emit the event. */
@@ -577,6 +622,16 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
   const urls: string[] = [];
   const calls: string[] = [];
   const hooks = { nextOpenFile: undefined as PickedFile | null | undefined };
+  // wave K3 recorders (shared by every document, like `calls`)
+  const openOptions: MockEngine['mock']['openOptions'] = [];
+  const reports: ReportRequest[] = [];
+  const vectorExports: VectorExportOptions[] = [];
+  const renders: Partial<RenderOptions>[] = [];
+  const machineExports: MockEngine['mock']['exports'] = [];
+  const written: MockEngine['mock']['written'] = [];
+  const revealed: string[] = [];
+  let userCharts: ThreadChart[] = [];
+  const hostFiles = opts.hostFiles ?? platform === 'desktop';
 
   const delay = async <T>(name: string, v: () => T): Promise<T> => {
     calls.push(name);
@@ -649,6 +704,18 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           },
         }
       : {}),
+    ...(hostFiles
+      ? {
+          async writeFile(path: string, data: Uint8Array) {
+            calls.push('host.writeFile');
+            written.push({ path, data });
+          },
+          async revealPath(path: string) {
+            calls.push('host.revealPath');
+            revealed.push(path);
+          },
+        }
+      : {}),
     async openUrl(url) {
       urls.push(url);
       if (typeof window !== 'undefined' && typeof window.open === 'function' && !/jsdom/i.test(navigator.userAgent)) window.open(url, '_blank', 'noopener');
@@ -701,6 +768,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     let uiSelection: string[] = [];
     let design: Design = initial ? clone(initial) : newDesign();
     let revision = 1;
+    // IO-07: what the import options changed in the last machine file opened (null = none yet).
+    let importReport: ImportReport | null = null;
     const assets = new Map<string, Uint8Array>();
     const undoStack: { design: Design; label: string }[] = [];
     const redoStack: { design: Design; label: string }[] = [];
@@ -886,6 +955,22 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       }
       // The engine's time model (docs/engine/engine.md §6), like the simulator's.
       const tl = buildTimeline(decodeBuffer(encodeBuffer(records)), timeModelFor(machineOf(d)));
+      // CO-13: thread per palette slot (mock: path + 0.8 mm take-up per stitch, bobbin 35 % of the path).
+      const usage = new Map<number, ThreadUsage>();
+      const slotOfBlock = blockSlots(d);
+      let prev: { x: number; y: number } | null = null;
+      for (const r of records) {
+        if (r.kind === 0) {
+          const slot = slotOfBlock[r.block] ?? 0;
+          let u = usage.get(slot);
+          if (!u) usage.set(slot, (u = { thread: slot, stitches: 0, top_m: 0, bobbin_m: 0 }));
+          const len = prev ? dist(prev, r) : 0;
+          u.stitches++;
+          u.top_m += (len + 0.8) / 1000;
+          u.bobbin_m += (len * 0.35) / 1000;
+        }
+        prev = r;
+      }
       const b = boundsOfPoints(records.filter((r) => r.kind === 0));
       return {
         object_count: d.objects.length,
@@ -899,7 +984,52 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         width_mm: b ? b.max.x - b.min.x : 0,
         height_mm: b ? b.max.y - b.min.y : 0,
         estimated_seconds: tl.total,
+        ...(opts.threadUsage === false ? {} : { thread_usage: [...usage.values()] }),
       };
+    };
+
+    /** Palette slot of every colour block of `buildPattern` (one block per run of visible stitched objects of one slot). */
+    const blockSlots = (d: Design): number[] => {
+      const out: number[] = [];
+      let cur = -1;
+      for (const o of d.objects) {
+        if (!o.visible || !generateRuns(o).some((r) => r.length)) continue;
+        if (o.thread !== cur) {
+          out.push(o.thread);
+          cur = o.thread;
+        }
+      }
+      return out;
+    };
+
+    /** The design with colourway `cw` as its palette (D-49), for exports and renders. */
+    const withColorway = (d: Design, cw: number | null | undefined): Design => {
+      if (cw === null || cw === undefined) return d;
+      const way = d.colorways?.[cw];
+      if (!way) throw new Error(`unknown colourway ${cw}`);
+      return { ...d, palette: d.palette.map((t, i) => way.threads[i] ?? t) };
+    };
+
+    /** SVG / DXF of outlines, stitch lines or appliqué cut pieces (OU-11, AP-05; mock geometry). */
+    const vectorFile = (o: VectorExportOptions): Uint8Array => {
+      const d = withColorway(design, o.colorway);
+      const lines: { points: Point[]; closed: boolean; color: string }[] = [];
+      for (const obj of d.objects) {
+        if (!obj.visible) continue;
+        const color = d.palette[obj.thread]?.color ?? '#000000';
+        if (o.content === 'stitches') for (const run of generateRuns(obj)) lines.push({ points: run, closed: false, color });
+        else if (o.content === 'outlines' || obj.stitch.type === 'applique') for (const l of objectPolylines(obj)) lines.push({ points: l.points, closed: l.closed, color: o.content === 'outlines' ? color : '#000000' });
+      }
+      if (!lines.length) throw new Error(o.content === 'applique_pieces' ? 'The design has no appliqué pieces.' : 'Nothing to export.');
+      const pts = lines.map((l) => ({ ...l, points: l.points.map((q) => ({ x: o.mirror ? -q.x : q.x, y: q.y })) }));
+      if (o.format === 'dxf') {
+        const body = pts.map((l) => ['0', 'LWPOLYLINE', '8', 'KASNAK', '90', String(l.points.length), '70', l.closed ? '1' : '0', ...l.points.flatMap((q) => ['10', q.x.toFixed(3), '20', (-q.y).toFixed(3)])].join('\n')).join('\n');
+        return new TextEncoder().encode(`0\nSECTION\n2\nENTITIES\n${body}\n0\nENDSEC\n0\nEOF\n`);
+      }
+      const b = boundsOfPoints(pts.flatMap((l) => l.points)) ?? { min: { x: 0, y: 0 }, max: { x: 1, y: 1 } };
+      const vb = `${b.min.x.toFixed(2)} ${b.min.y.toFixed(2)} ${Math.max(1, b.max.x - b.min.x).toFixed(2)} ${Math.max(1, b.max.y - b.min.y).toFixed(2)}`;
+      const body = pts.map((l) => `<${l.closed ? 'polygon' : 'polyline'} fill="none" stroke="${l.color}" stroke-width="0.2" points="${l.points.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(' ')}"/>`).join('');
+      return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${(b.max.x - b.min.x).toFixed(2)}mm" height="${(b.max.y - b.min.y).toFixed(2)}mm">${body}</svg>`);
     };
 
     const validate = (d: Design): Warning[] => {
@@ -1058,6 +1188,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       design: () => delay('design', () => clone(design)),
       newDesign: () =>
         delay('newDesign', () => {
+          importReport = null;
           design = newDesign();
           undoStack.length = 0;
           redoStack.length = 0;
@@ -1152,10 +1283,12 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       fabrics: () => delay('fabrics', () => clone(MOCK_FABRICS)),
       threadCharts: () => delay('threadCharts', () => [clone(chart)]),
       fonts: () => delay('fonts', (): FontList => ({ builtin: ['kasnak-sans', 'kasnak-script'], system: features.systemFonts ? ['Arial', 'Georgia', 'Segoe UI'] : [] })),
-      openFile: (name, bytes) =>
+      openFile: (name, bytes, options?: MachineImportOptions) =>
         delay('openFile', () => {
+          openOptions.push(options === undefined ? { name } : { name, options });
           const ext = name.split('.').pop()?.toLowerCase();
           if (ext === 'kas') {
+            importReport = null;
             const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Design & { __assets?: Record<string, string> };
             for (const [k, v] of Object.entries(parsed.__assets ?? {})) assets.set(k, Uint8Array.from(atob(v), (c) => c.charCodeAt(0)));
             delete parsed.__assets;
@@ -1166,9 +1299,19 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
             return [];
           }
           if (ext === 'svg') return importSvgText(new TextDecoder().decode(bytes), { center: true });
-          if (['dst', 'vp3', 'pes', 'jef', 'exp'].includes(ext ?? '')) {
+          if (['dst', 'vp3', 'pes', 'jef', 'exp', 'tap', 'sew', 'u01'].includes(ext ?? '')) {
             const { objects, threads } = fakeImportedObject(name.replace(/\.[^.]+$/, ''));
+            importReport = {
+              removed_stitches: options?.min_stitch ? 12 : 0,
+              merged_blocks: options?.merge_same_color ? 1 : 0,
+              mapped_threads: options?.thread_chart ? 2 : 0,
+              max_delta_e: options?.thread_chart ? 3.5 : 0,
+              warnings: options?.lenient ? ['Stitch 1,204: unknown command skipped'] : [],
+            };
             return addImported(objects, threads, 'Import');
+          }
+          if (['hus', 'vip', 'pcs', 'pec', 'xxx', 'art'].includes(ext ?? '')) {
+            throw new Error(`${(ext ?? '').toUpperCase()} files are not supported yet: export the design as DST, PES or VP3 from the program that made it.`);
           }
           throw new Error(`Unsupported file: ${name}`);
         }),
@@ -1211,15 +1354,18 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
               return addImported(objs, threads, 'Digitize region');
             })
         : undefined,
-      exportMachine: (format: Format) =>
+      exportMachine: (format: Format, options?: ExportOptions) =>
         delay('exportMachine', () => {
+          machineExports.push(options === undefined ? { format } : { format, options });
           const st = stats(design);
           if (features.maxStitches != null && st.stitch_count > features.maxStitches) throw new Error('Design exceeds the web edition stitch limit.');
-          return new TextEncoder().encode(`MOCK ${format.toUpperCase()} ${st.stitch_count}`);
+          const d = withColorway(design, options?.colorway);
+          return new TextEncoder().encode(`MOCK ${format.toUpperCase()} ${st.stitch_count} ${d.palette.map((t) => t.color).join(',')}`);
         }),
       renderPng: (o: Partial<RenderOptions>) =>
         delay('renderPng', () => {
-          void o;
+          renders.push({ ...o });
+          withColorway(design, o.colorway);
           // 1×1 transparent PNG
           return Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
         }),
@@ -1286,8 +1432,9 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 let palette = PREVIEW_COLORS.slice(0, n);
                 let names: string[] = [];
                 if (o.thread_chart) {
-                  if (o.thread_chart !== chart.id) throw new Error(`unknown thread chart ${o.thread_chart}`);
-                  const matched = palette.map((c) => nearestThreads(c, chart.threads)[0]?.thread ?? { color: c, name: c });
+                  const known = o.thread_chart === chart.id ? chart : userCharts.find((x) => x.id === o.thread_chart);
+                  if (!known) throw new Error(`unknown thread chart ${o.thread_chart}`);
+                  const matched = palette.map((c) => nearestThreads(c, known.threads)[0]?.thread ?? { color: c, name: c });
                   palette = matched.map((t) => t.color);
                   names = matched.map((t) => t.name);
                 }
@@ -1300,6 +1447,102 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 };
               }),
       densityGrid: opts.densityGrid === false ? undefined : (cell: number) => delay('densityGrid', () => densityGridFromBuffer(patternData(design).buffer, cell)),
+      // ----- wave K3 (D-49…D-52): simplified stand-ins -----
+      report:
+        opts.report === false
+          ? undefined
+          : (request: ReportRequest) =>
+              delay('report', () => {
+                reports.push(request);
+                withColorway(design, request.colorway);
+                const st = stats(design);
+                const on = Object.entries(request.sections ?? {}).filter(([, v]) => v).map(([k]) => k);
+                return mockPdf(request.page ?? 'a4', [
+                  `Kasnak mock ${request.kind}${request.company ? ` - ${request.company}` : ''}`,
+                  `Design: ${design.meta.name}  Colourway: ${request.colorway ?? 'main'}`,
+                  `Stitches: ${st.stitch_count}  Size: ${st.width_mm.toFixed(1)} x ${st.height_mm.toFixed(1)} mm  Units: ${request.units ?? 'mm'}`,
+                  `Customer: ${request.customer ?? '-'}  Logo: ${request.logo ? 'yes' : 'no'}  Mock-up: ${request.mockup_png ? 'yes' : 'no'}`,
+                  `Sections: ${on.join(', ') || 'defaults'}`,
+                  `Notes: ${request.notes ?? ''}`,
+                ]);
+              }),
+      exportVector:
+        opts.exportVector === false
+          ? undefined
+          : (o: VectorExportOptions) =>
+              delay('exportVector', () => {
+                vectorExports.push({ ...o });
+                return vectorFile(o);
+              }),
+      importVector:
+        opts.importVector === false
+          ? undefined
+          : (fileName: string, bytes: Uint8Array, o: Partial<SvgImportOptions>) =>
+              delay('importVector', () => {
+                void bytes;
+                const w = o.target_width_mm ?? 40;
+                return importSvgText(`<svg><rect x="0" y="0" width="${w}" height="${w / 2}" fill="#2a9d8f"/></svg>`, { ...o, target_width_mm: w, center: o.center ?? true }).map((id) => {
+                  void fileName;
+                  return id;
+                });
+              }),
+      // D-53: like Rust Design::defaults_upgrade_commands — untouched old satin density / push
+      // compensation and old lock stitches move to the new defaults, plus the version; one undo step.
+      upgradeDefaults:
+        opts.upgradeDefaults === false
+          ? undefined
+          : () =>
+              delay('upgradeDefaults', () => {
+                if (design.settings.defaults_version >= DEFAULTS_VERSION) return docState();
+                const cmds: Command[] = [];
+                const fresh = defaultLocks();
+                for (const o of design.objects) {
+                  const u = clone(o);
+                  if (u.stitch.type === 'satin') {
+                    if (u.stitch.auto_spacing !== true && u.stitch.spacing === 0.4) u.stitch.auto_spacing = true;
+                    if (u.stitch.push_comp === undefined || u.stitch.push_comp === 0) u.stitch.push_comp = null;
+                  }
+                  const l = u.locks;
+                  const oldLocks = l.style === 'back_and_forth' && l.length === 0.7 && l.count === 3 && l.tie_off_style == null && l.tie_off_length == null && l.tie_off_count == null;
+                  if (oldLocks) u.locks = { ...fresh, tie_in: l.tie_in, tie_off: l.tie_off };
+                  if (JSON.stringify(u) !== JSON.stringify(o)) cmds.push({ type: 'update_object', object: u });
+                }
+                cmds.push({ type: 'set_settings', settings: { ...design.settings, defaults_version: DEFAULTS_VERSION } });
+                commit({ type: 'batch', commands: cmds, label: 'Update to current defaults' });
+                return docState();
+              }),
+      lastImportReport: opts.importReport === false ? undefined : () => delay('lastImportReport', () => (importReport ? clone(importReport) : null)),
+      // CO-05 / CO-06 engine helpers (the mock reads with the UI's fallback reader and matches with CIEDE2000).
+      parseThreadChart:
+        opts.chartHelpers === false
+          ? undefined
+          : (fileName: string, bytes: Uint8Array) =>
+              delay('parseThreadChart', (): ImportedChart => {
+                const r = parseChartFileDetailed(fileName, bytes);
+                const brands = new Set(r.chart.threads.map((t) => t.brand).filter(Boolean));
+                return { chart: { id: 'imported', name: r.chart.name, threads: r.chart.threads }, brand: brands.size === 1 ? [...brands][0]! : null, skipped: r.skipped };
+              }),
+      conversionTable:
+        opts.chartHelpers === false
+          ? undefined
+          : (fromId: string, toId: string) =>
+              delay('conversionTable', (): ConversionRow[] => {
+                const all = [chart, ...userCharts];
+                const from = all.find((x) => x.id === fromId);
+                const to = all.find((x) => x.id === toId);
+                if (!from || !to) throw new Error(`unknown thread chart ${!from ? fromId : toId}`);
+                return from.threads.map((t, i) => {
+                  const m = nearestThreads(t.color, to.threads, 1)[0];
+                  return { from_index: i, from: t, to_index: m ? m.index : null, to: m ? m.thread : null, delta_e: m ? m.distance : null };
+                });
+              }),
+      setUserCharts:
+        opts.userCharts === false
+          ? undefined
+          : (charts: ThreadChart[]) =>
+              delay('setUserCharts', () => {
+                userCharts = clone(charts);
+              }),
       mock: {
         get nextOpenFile() {
           return hooks.nextOpenFile;
@@ -1318,6 +1561,14 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         openFiles: (files) => openFilesListeners.forEach((l) => l(files)),
         selection: () => uiSelection.slice(),
         getDesign: () => clone(design),
+        openOptions,
+        reports,
+        vectorExports,
+        renders,
+        exports: machineExports,
+        userCharts: () => clone(userCharts),
+        written,
+        revealed,
         externalChange: (command, label) => {
           commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
           activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });
@@ -1380,6 +1631,22 @@ function createMockAi(getDesign: () => Design): AiApi {
       const p = providers.find((x) => x.id === id);
       return p ? [p.model, `${p.model}-large`, `${p.model}-mini`] : [];
     },
+    // AD-10: a vision model turns each digitized fill region by 15° (mock proposal).
+    suggestRegions: async (_providerId, image, regions): Promise<AiTurn> => {
+      await new Promise((r) => setTimeout(r, 50));
+      void image;
+      const d = getDesign();
+      const cmds: Command[] = [];
+      const changes: string[] = [];
+      for (const o of d.objects.filter((x) => regions.includes(x.id))) {
+        if (o.stitch.type !== 'fill') continue;
+        const angle = (o.stitch.angle_deg + 15) % 180;
+        cmds.push({ type: 'update_object', object: { ...o, stitch: { ...o.stitch, angle_deg: angle } } });
+        changes.push(`${o.name || 'Region'}: fill angle → ${angle}°`);
+      }
+      const proposal: Command | null = cmds.length ? { type: 'batch', commands: cmds, label: 'AI: improve regions' } : null;
+      return { reply: proposal ? `I suggest ${cmds.length} change${cmds.length > 1 ? 's' : ''} to the regions.` : 'The regions look fine.', proposal, changes, usage: { input_tokens: 1500, output_tokens: 80 } };
+    },
     chat: async (_providerId, messages, selection): Promise<AiTurn> => {
       await new Promise((r) => setTimeout(r, 300));
       const d = getDesign();
@@ -1439,6 +1706,30 @@ function pointAt(p: Point[], t: number): Point {
     target -= d;
   }
   return p[p.length - 1];
+}
+
+/** A small but valid one-page PDF with lines of text (the mock report, so PDF viewers show something). */
+function mockPdf(page: 'a4' | 'letter', lines: string[]): Uint8Array {
+  const [w, h] = page === 'letter' ? [612, 792] : [595, 842];
+  const esc = (t: string) => t.replace(/[^\x20-\x7e]/g, '?').replace(/([()\\])/g, '\\$1');
+  const text = lines.map((l, i) => `BT /F1 ${i === 0 ? 18 : 11} Tf 56 ${h - 72 - i * 22} Td (${esc(l)}) Tj ET`).join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>`,
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
 }
 
 function toBase64(bytes: Uint8Array): string {

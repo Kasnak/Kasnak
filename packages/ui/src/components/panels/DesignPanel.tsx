@@ -19,6 +19,9 @@ import { DesignInfoFields, DesignPointsSection, TravelLengthField } from './Desi
 import { UnitsPicker } from './UnitsPicker';
 import { DefaultsNotice } from './DefaultsNotice';
 import { useLengthUnit } from '../common/useLengthUnit';
+// ui-production (K3): thread usage (CO-13), needle map summary (CO-14)
+import { ThreadUsageSection } from '../../production/ThreadUsageSection';
+import { NeedleSummary } from '../../production/NeedleSummary';
 
 export function DesignPanel() {
   const { t, i18n } = useTranslation();
@@ -93,6 +96,8 @@ export function DesignPanel() {
           />
         </FieldRow>
         {machine && <HoopSection />}
+        {/* ui-production (K3, CO-14) */}
+        {machine && <NeedleSummary />}
         {machine && (
           <p className="k-field-hint">
             {t('machine.summary', {
@@ -146,6 +151,8 @@ export function DesignPanel() {
       <BackdropSection />
       <NewStitchSection />
       <PaletteEditor />
+      {/* ui-production (K3, CO-13) */}
+      <ThreadUsageSection />
       <Section title={t('unitsPref.section')}>
         <UnitsPicker />
       </Section>

@@ -14,6 +14,8 @@ import { fixesFor } from '../../shell/fixes';
 import { ShowButton } from './ShowPopover';
 import { formatLength } from '../../lib/units';
 import { useLengthUnit } from '../common/useLengthUnit';
+// ui-production (K3, HL-02): "Why?" on every warning
+import { WhyButton } from '../../production/WhyButton';
 
 export function SeverityIcon({ severity, size = 14 }: { severity: Warning['severity']; size?: number }) {
   const { t } = useTranslation();
@@ -148,6 +150,8 @@ export function StatusBar() {
                     </Popover.Close>
                     {/* ui-shell (CV-22): one-click fixes, each one undo step */}
                     <WarningFixes index={i} />
+                    {/* ui-production (K3, HL-02) */}
+                    <WhyButton warning={w} />
                   </li>
                 ))}
               </ul>
