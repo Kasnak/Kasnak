@@ -27,12 +27,14 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   shortcut?: string;
   active?: boolean;
   tipSide?: 'top' | 'bottom' | 'left' | 'right';
+  /** Tooltip text when it should say more than the accessible name (`label`). */
+  tipLabel?: string;
   children: ReactNode;
 }
 
-export function IconButton({ label, shortcut, active, tipSide, children, className, ...rest }: IconButtonProps) {
+export function IconButton({ label, shortcut, active, tipSide, tipLabel, children, className, ...rest }: IconButtonProps) {
   return (
-    <Tip label={label} shortcut={shortcut} side={tipSide}>
+    <Tip label={tipLabel ?? label} shortcut={shortcut} side={tipSide}>
       <button
         type="button"
         aria-label={label}

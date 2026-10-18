@@ -38,6 +38,7 @@ import type { NewFillKind, NewLineKind } from '../lib/newStitch';
 import { DEFAULT_DIGITIZE_PREFS, type DigitizePrefs } from '../lib/digitizePrefs';
 import { DEFAULT_TRACE_PREFS, type TracePrefs } from '../tools/tracePrefs';
 import type { TracePreview } from '../tools/traceModel';
+import type { ReshapePreview } from '../tools/reshapeModel';
 
 export type ToolId =
   | 'select'
@@ -96,7 +97,9 @@ export type ToolPreview =
   | { kind: 'marquee'; rect: Rect }
   | { kind: 'measure'; a: Point; b: Point }
   /** Closed / open shape tools (tools/traceModel.ts). */
-  | TracePreview;
+  | TracePreview
+  /** Reshape tool (tools/reshapeModel.ts). */
+  | ReshapePreview;
 
 export type ConfirmChoice = 'save' | 'discard' | 'cancel';
 

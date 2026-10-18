@@ -464,8 +464,10 @@ export function createSelectTool(ctx: ToolContext): Tool {
           const o = ctx.state().design?.objects.find((x) => x.id === hit);
           if (!o) return;
           ctx.controller.select([hit]);
-          if (o.shape.type === 'text') ctx.store.setState({ focusField: 'text' });
-          else if ((o.shape.type === 'path' || o.shape.type === 'column') && !o.locked) ctx.controller.setTool('nodes');
+          // Text on a straight line / arc: edit its words; everything else (paths, satin columns,
+          // text on a path, stitch-only objects): Reshape.
+          if (o.shape.type === 'text' && o.shape.baseline.type !== 'path') ctx.store.setState({ focusField: 'text' });
+          else if (!o.locked) ctx.controller.setTool('nodes');
         });
     },
     key(e) {

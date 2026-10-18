@@ -58,6 +58,7 @@ export function ToolBar() {
                 <IconButton
                   key={id}
                   label={t(`tools.${id}`)}
+                  tipLabel={id === 'nodes' ? t('tools.nodesTip') : undefined}
                   shortcut={toolShortcut(id)}
                   active={tool === id}
                   tabIndex={tool === id ? 0 : -1}

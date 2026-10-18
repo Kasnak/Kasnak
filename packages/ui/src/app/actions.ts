@@ -67,6 +67,7 @@ import type { AppState, ToolId } from '../store/store';
 import { alignSelection, distributeSelection } from './arrange';
 import { displayLabel } from './labels';
 import { canAddBorder, canAddHole } from '../lib/objects';
+import { reshapeKind } from '../tools/reshapeTool';
 
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'view' | 'tools' | 'help';
 
@@ -226,6 +227,14 @@ export function createActions(c: Controller): Action[] {
       icon: Donut,
       enabled: (s) => s.selection.length === 1 && !!s.design?.objects.some((o) => o.id === s.selection[0] && canAddHole(o)),
       run: () => c.setTool('hole'),
+    },
+    {
+      id: 'edit.reshape',
+      group: 'edit',
+      label: 'menu.reshape',
+      icon: TOOL_ICONS.nodes,
+      enabled: (s) => s.selection.length === 1 && !!s.design?.objects.some((o) => o.id === s.selection[0] && !o.locked && reshapeKind(o) !== null),
+      run: () => c.setTool('nodes'),
     },
     { id: 'edit.addText', group: 'edit', label: 'menu.addText', icon: TOOL_ICONS.text, run: () => void c.addTextAtCenter() },
     { id: 'edit.addShape', group: 'edit', label: 'menu.addShape', icon: TOOL_ICONS.rect, run: () => void c.addShapeAtCenter() },

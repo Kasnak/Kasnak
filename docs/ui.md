@@ -197,14 +197,14 @@ re-activated.
 | Tool | Key | Notes |
 |---|---|---|
 | Select | V | click = `hitTest`; Shift toggles; drag inside the selection box or on an object = move; empty drag = marquee (`objectsInRect`); 8 scale handles (corners keep proportions, Shift frees; Alt from centre) + rotate handle (Shift = 15°); **Resize / Skew** toggle in the tool options bar: in Skew mode the side handles become diamonds — top/bottom slant horizontally, left/right vertically, around the opposite edge (Alt: centre), one undo step "Skew"; stitch-angle knob for fill, satin and text (dragging an Automatic satin/text handle makes the angle Fixed; one undo step, live preview); pinned entry/exit markers; arrows nudge 0.5 mm (Shift 5 mm) |
-| Edit nodes | N | drag nodes/handles (smooth/symmetric mirror, Alt breaks), click a segment to add a node, Delete removes, C toggles corner/smooth; double-click a path with Select also enters it |
+| Reshape | N | edit the points of any object — see **Reshape** below; double-click an object with Select (or "Reshape" in its context menu) enters it, Esc / Enter leaves |
 | Rectangle / Ellipse / Polygon / Star | R / E / – / – | drag (Shift = square, Alt = centre); click = 30 mm shape; sides/points in the tool bar |
 | Line | L | click points, Enter/double-click finishes (run), click the first point closes (fill) |
 | Pen | P | click = corner, drag = smooth handles, click the first node closes |
 | Freehand | F | RDP simplify + Catmull-Rom smoothing; ending near the start closes |
 | Satin line | S | open centre line with `SatinParams.width`; closing on the first point makes a closed path with `centre_line: true` (a border loop of `width`) |
 | Satin column | C | two rails: clicks alternate first side / other side (hint says which), drag = curve handles, Backspace removes the last point, Enter / double-click finishes. → `Shape::Column { rail_a, rail_b, rungs }` with satin; every left/right pair is also a rung (stitch direction). Live preview of rails (two colours), rungs and the resulting stitches (`controller.preview`). Node editing edits both rails; rungs follow their nodes |
-| Closed shape (points) | K | point-by-point digitizing for tracing: click = corner, right click / Alt+click (or the "Next point: Curve" chip) = curve point; curve points get smooth handles from their neighbours (`pointsToPath`, tangent prev→next, handle = ⅓ of the neighbouring segment), corners stay sharp (NodeKind corner / smooth, kept for node editing). Shift = 0/45/90°, Backspace removes the last point, Esc cancels; click the first point or Enter closes. Live path + stitch preview (`controller.preview`). After closing: H draws a hole into the new shape (hole tool aimed at it), Enter finishes, a click starts the next shape. Right click opens no context menu (`Controller.RIGHT_CLICK_TOOLS`). Keyboard: arrows move a point cursor (Shift 10 mm), Enter drops a point (Alt+Enter a curve), Enter again without moving finishes. Uses "New fills" |
+| Closed shape (points) | K | point-by-point tracing: click = corner, right click / Alt+click (or the "Next point: Curve" chip) = curve point, press-and-drag = pull an explicit curve handle; clean tracing line + rubber band, edge snapping, close magnet — see **Tracing** below. Click the first point or Enter closes; after closing H draws a hole into the new shape, Enter finishes, a click starts the next shape. Right click opens no context menu (`Controller.RIGHT_CLICK_TOOLS`). Keyboard: arrows move a point cursor (Shift 10 mm), Enter drops a point (Alt+Enter a curve), Enter again without moving finishes. Uses "New fills" |
 | Open shape (points) | J | the same for open paths; Enter or double-click finishes; uses "New lines" |
 | Fill with holes | O | with a closed fill/satin/contour/appliqué selected: each closed path drawn becomes an extra subpath (hole, even-odd) of that object — mapped through the inverse object transform, one undo step "Add hole"; a hole outside the shape is refused with a toast. With nothing suitable selected the first closed path becomes a new fill (the outline, selected) and the following ones its holes. **Add hole** (Edit menu, context menu, object panel) selects this tool for the selected object |
 | Manual stitches | U | click each needle point; Shift = 45° steps; the overlay shows every stitch with its length, red when longer than the machine's `max_stitch`, amber when shorter than `min_stitch`; Backspace / Enter / double-click → `Shape::Points` + `StitchKind::Manual` |
@@ -222,6 +222,83 @@ in the contract yet, so new fills use the engine's default angle.
 
 The tool bar is grouped (`role="group"`, `toolGroups.*`): select & edit (select, nodes, hand, measure) · shapes · lines & satin (line, pen, freehand, satin line, satin column, open shape) · fills (closed shape, holes, digitize region, image → embroidery) · lettering · special (manual, appliqué). Tooltips show the tool name and shortcut. Under 820 px / 640 px window height the buttons shrink and the bar scrolls instead of clipping.
 The digitizing tools live in `tools/digitizeTools.ts` (`NodePlacer` = pen-style click/drag node placement, `columnFromClicks`, `manualSegments`, `holeTarget`).
+
+### Tracing: closed shape (K) and open shape (J)
+
+`tools/pointShapeTools.ts` (tool), `spline.ts` (curve rule), `edgeSnap.ts`, `traceOverlay.tsx`, `TraceOptions.tsx`,
+`tracePrefs.ts`, `autoScroll.ts`. Overlay data: `toolPreview` kind `trace` (`traceModel.ts`).
+
+- **Clean tracing line:** while placing points only the outline is drawn (halo + line, square = corner,
+  round = curve, dot inside = explicit handle), a dashed rubber band to the pending point, a faint
+  line back to the first point (closed tool) and a readout next to the pointer: length (mm) and angle
+  (° counter-clockwise from +x) of the pending segment, "Click to close" on the close magnet.
+- **Spline rule (frozen tangents):** a curve point's tangent runs from its previous to its next point
+  (one-sided at an open end); its handles are `tension` × the neighbouring segment, so a segment only
+  depends on its two points and their tangents. When the next point is clicked the previous point's
+  tangent is **frozen**; only the last point's tangent stays live (it follows the pointer = the pending
+  point). Adding points never changes earlier segments, and the rubber band — drawn with the pointer
+  as the pending point, including the live tangent of the previous curve point — is exactly what the
+  click commits. Exception: the first point of a closed shape settles when the shape closes (the close
+  preview shows it before the click). Moving a placed point re-freezes it and its neighbours.
+  Tests: `spline.test.ts`, `pointShapeTools.test.ts`.
+- **Explicit handles:** press and drag while placing pulls that point's handle (symmetric node,
+  overrides the automatic tangent); Shift snaps the handle angle to 15°.
+- **Snap to image edges** (when a tracing image is shown; switch in the options chip, on by default):
+  the image is decoded once per asset (`getAsset` → ImageBitmap → canvas, ≤ 2048 px) into an edge map
+  (luminance → 3×3 blur → Sobel → non-maximum suppression → adaptive threshold), computed in row
+  chunks that yield to the browser. The pending point snaps to the strongest edge pixel within 10 px
+  (nearer pixels favoured, sub-pixel centred); a diamond marks the target, a short line the pull.
+  Alt or Ctrl places freely (Alt+click still makes a curve point). Priority: close magnet (10 px around
+  the first point) > Shift 45° constraint > edge > pointer. Keyboard placement never snaps.
+- **Edit while drawing:** drag a placed point to move it (it snaps too); Backspace removes the last
+  point; Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo / redo point edits inside the tool (the document undo
+  once nothing is being drawn); Esc cancels. Wheel zoom, space-drag and middle-drag pan keep the shape
+  and re-map the rubber band to the pointer. Near the canvas edge the view auto-scrolls (after a short
+  rest unless a button is held; not over the options chip).
+- **Options** (chip; saved as `ui.trace`): Smoothness 0–100 (tension 0.1–0.57, 50 = ⅓), Snap to image
+  edges, and behind the sliders button "Stitch preview while drawing": Off (outline only until the
+  shape is finished), **After closing** (default: the closed shape's stitches appear while the pointer
+  is on the close magnet — one engine call), Always (debounced 120 ms). No engine calls happen on
+  pointer moves otherwise. One undo step per finished shape; node kinds: corner / smooth / symmetric.
+
+### Reshape (N)
+
+`tools/reshapeTool.ts` (tool), `reshapeGeometry.ts` (insert / bend / auto handles / nearest point),
+`reshapeOverlay.tsx`, `ReshapeOptions.tsx`; overlay data `toolPreview` kind `reshape` (`reshapeModel.ts`).
+Enter: double-click an object with Select (plain text on a line or arc still opens its text field),
+"Reshape" in the object context menu, or N with one object selected. Esc / Enter / Done leaves; a
+click on empty canvas first clears the point selection, then leaves; a click on another object
+switches to it.
+
+- **Every object type:** paths (all subpaths — outline and holes; a whole hole can be deleted, the last
+  outline cannot), open paths, satin columns (both rails + rungs), text on a path (its baseline, in the
+  object's transform; other text shows a note), and stitch-only objects (imported machine files,
+  manual stitches): needle points can be selected, moved, deleted, and a click on a stitch line inserts
+  a stitch there (drag right away to place it).
+- **Points:** click the outline to add a point — the split keeps the curve exactly (de Casteljau);
+  Alt+click adds a curve point. Drag points or handles (smooth / symmetric handles stay opposite, Alt
+  breaks them). Drag a segment to bend it: the grabbed point follows the pointer exactly (the two
+  inner control points move, weighted towards the nearer end). Box selection and Shift+click select
+  several points (and needle points / rung ends); they move together. Arrows nudge 0.1 mm (Shift 1 mm;
+  a burst of nudges is one undo step). Delete removes, C or the context menu toggles corner / curve
+  (curve = automatic handles with the tracing smoothness; the chip's Smoothness slider re-shapes the
+  selected curve points). Double-click a point toggles it too. Ctrl+A selects all points.
+- **Snapping** while dragging points: magnet to the object's other points (8 px), else tracing-image
+  edges (same edge map and switch as tracing); Alt = free. Entry / exit flags snap onto the outline.
+- **Satin rungs (stitch direction):** dashed lines with end dots. Drag an end: it slides along its rail
+  (Alt = free); with the rung selected, dragging one end turns it. Click a rung to select it, Ctrl+click
+  a rail (or the context menu) to add a rung there (kept in order along rail A), Delete removes
+  selected rungs. Rung ends on a moved rail point move with it.
+- **Sewing start / end:** a green dot with an arrow shows where and in which direction the object's
+  stitches start (first stitch of `overlayBuffer`), a red square where they end; their flags (offset so
+  points stay clickable) drag the entry / exit point (pins). The stitch-angle knob works as with Select.
+- **Live and one step:** drags preview through `controller.preview` (throttled, latest wins; no other
+  engine calls per pointer move) and commit on release as one `update_object` labelled "Reshape"
+  (adding / deleting points: "Add node" / "Delete node"; corner/curve: "Corner/smooth node").
+- **Discoverability:** tooltip "Reshape · or double-click an object" with N, status-bar hints per
+  object type, the context menu (corner / curve point, delete points, add a point / rung here, select
+  all, done — tools may add entries via `Tool.menu()`), and a chip with the selected-point count,
+  Smoothness, Snap to image edges and Done.
 
 **Add a tool:** add the id to `ToolId` (store.ts), write `createXTool(ctx)` in `tools/`, register
 it in `tools/index.ts` (`createTool`, `TOOL_KEYS`), add an icon in `app/actions.ts`

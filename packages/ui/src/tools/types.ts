@@ -48,4 +48,16 @@ export interface Tool {
   dispose?(): void;
   /** i18n key of the hint shown in the tool hint bar. */
   hint(): string;
+  /** Extra canvas context-menu entries while this tool is active (shown first). */
+  menu?(): ToolMenuItem[];
+}
+
+export interface ToolMenuItem {
+  id: string;
+  /** i18n key. */
+  label: string;
+  /** Combo shown at the right (formatCombo style, e.g. 'delete', 'mod+a'). */
+  shortcut?: string;
+  enabled: boolean;
+  run(): void;
 }

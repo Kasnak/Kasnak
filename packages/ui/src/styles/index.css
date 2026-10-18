@@ -4317,3 +4317,124 @@ p.k-field-hint {
   display: grid;
   gap: 4px;
 }
+
+/* Reshape tool (tools/reshapeOverlay.tsx) */
+.k-reshape {
+  --reshape-line: var(--selection);
+  --reshape-halo: rgba(255, 255, 255, 0.85);
+  --reshape-rung: #c2410c;
+  --reshape-start: #08875a;
+  --reshape-end: #b42318;
+}
+:root[data-theme='dark'] .k-reshape {
+  --reshape-halo: rgba(10, 12, 16, 0.8);
+  --reshape-rung: #fb923c;
+  --reshape-start: #34d399;
+  --reshape-end: #f87171;
+}
+.k-reshape-halo {
+  fill: none;
+  stroke: var(--reshape-halo);
+  stroke-width: 3.5;
+}
+.k-reshape-path {
+  fill: none;
+  stroke: var(--reshape-line);
+  stroke-width: 1.4;
+}
+.k-reshape-hover {
+  fill: none;
+  stroke: var(--reshape-line);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+.k-reshape-node {
+  fill: var(--panel);
+  stroke: var(--reshape-line);
+  stroke-width: 1.5;
+}
+.k-reshape-node.first {
+  stroke-width: 2.5;
+}
+.k-reshape-node.selected {
+  fill: var(--reshape-line);
+  stroke: var(--reshape-halo);
+}
+.k-reshape-rung {
+  stroke: var(--reshape-rung);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.k-reshape-rung.selected {
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+.k-reshape-rung-end {
+  fill: var(--panel);
+  stroke: var(--reshape-rung);
+  stroke-width: 1.5;
+}
+.k-reshape-rung-end.selected {
+  fill: var(--reshape-rung);
+}
+.k-reshape-stitch {
+  fill: var(--panel);
+  stroke: var(--reshape-line);
+  stroke-width: 1;
+}
+.k-reshape-stitch.selected {
+  fill: var(--reshape-line);
+  stroke: var(--reshape-halo);
+}
+.k-reshape-add circle {
+  fill: var(--reshape-halo);
+  stroke: var(--reshape-line);
+  stroke-width: 1.5;
+}
+.k-reshape-add path {
+  stroke: var(--reshape-line);
+  stroke-width: 1.5;
+}
+.k-reshape-snap {
+  fill: none;
+  stroke: #0b74d1;
+  stroke-width: 2;
+}
+.k-marquee-screen {
+  fill: var(--accent-soft);
+  stroke: var(--selection);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.k-reshape-start circle {
+  fill: var(--reshape-start);
+  stroke: var(--reshape-halo);
+  stroke-width: 2;
+}
+.k-reshape-start.pinned circle,
+.k-reshape-end.pinned rect {
+  stroke: var(--text);
+}
+.k-reshape-dir {
+  fill: none;
+  stroke: var(--reshape-start);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.k-reshape-end rect {
+  fill: var(--reshape-end);
+  stroke: var(--reshape-halo);
+  stroke-width: 2;
+}
+.k-reshape-count {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.k-reshape-pin-dot {
+  fill: var(--text);
+}
+.k-reshape-pin-leader {
+  stroke: var(--text-2);
+  stroke-width: 1;
+}

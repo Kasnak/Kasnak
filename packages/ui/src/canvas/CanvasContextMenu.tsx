@@ -1,7 +1,7 @@
 // Right-click menu on the canvas (Radix context menu). Right-clicking an unselected object
 // selects it first.
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as CM from '@radix-ui/react-context-menu';
 import type { Point } from '@kasnak/engine-api';
@@ -16,6 +16,9 @@ function MenuContent() {
   // Mounted only while the menu is open, so subscribing to the whole state is cheap.
   const state = useApp((s) => s);
   const hasSel = state.selection.length > 0;
+  const c = useController();
+  // The active tool's own entries (Reshape: corner / curve, delete points…), read once on open.
+  const [toolItems] = useState(() => c.activeTool?.menu?.() ?? []);
   const item = (id: string) => {
     const a = actions.find((x) => x.id === id);
     if (!a) return null;
@@ -31,6 +34,18 @@ function MenuContent() {
   };
   return (
     <CM.Content className="k-menu" collisionPadding={8}>
+      {toolItems.length > 0 && (
+        <>
+          {toolItems.map((it) => (
+            <CM.Item key={it.id} className="k-menu-item" disabled={!it.enabled} onSelect={() => it.run()}>
+              <span className="k-menu-icon" />
+              <span className="k-menu-label">{t(it.label)}</span>
+              {it.shortcut && <span className="k-menu-shortcut">{formatCombo(it.shortcut)}</span>}
+            </CM.Item>
+          ))}
+          <CM.Separator className="k-menu-sep" />
+        </>
+      )}
       {hasSel ? (
         <>
           {item('edit.cut')}
@@ -39,6 +54,7 @@ function MenuContent() {
           {item('edit.duplicate')}
           {item('edit.addBorder')}
           {item('edit.addHole')}
+          {state.tool !== 'nodes' && item('edit.reshape')}
           {item('edit.delete')}
           <CM.Separator className="k-menu-sep" />
           <CM.Sub>

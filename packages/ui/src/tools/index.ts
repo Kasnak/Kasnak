@@ -10,7 +10,7 @@ import {
   createPenTool,
   createTextTool,
 } from './drawTools';
-import { createNodeTool } from './nodeTool';
+import { createReshapeTool } from './reshapeTool';
 import { createAppliqueTool, createColumnTool, createHoleTool, createManualTool } from './digitizeTools';
 import { createRegionTool } from './regionTool';
 import { createPointShapeTool } from './pointShapeTools';
@@ -39,7 +39,7 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
     case 'text':
       return createTextTool(ctx);
     case 'nodes':
-      return createNodeTool(ctx);
+      return createReshapeTool(ctx);
     case 'measure':
       return createMeasureTool(ctx);
     case 'column':
@@ -85,4 +85,4 @@ export function toolShortcut(id: ToolId): string | undefined {
   return k?.toUpperCase();
 }
 
-export type { Tool, ToolContext, CanvasPointer } from './types';
+export type { Tool, ToolContext, CanvasPointer, ToolMenuItem } from './types';

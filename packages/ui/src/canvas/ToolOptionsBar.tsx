@@ -13,6 +13,7 @@ import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
 import { TraceOptions } from '../tools/TraceOptions';
+import { ReshapeOptions } from '../tools/ReshapeOptions';
 import { OutlineControls } from '../components/dialogs/OutlineControls';
 import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
@@ -80,7 +81,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
   const pointTool = tool === 'closedShape' || tool === 'openShape';
   const hasOptions =
-    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || fillsPicker || linesPicker;
+    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker;
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -149,6 +150,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
         />
       )}
       {pointTool && <TraceOptions />}
+      {tool === 'nodes' && <ReshapeOptions />}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">

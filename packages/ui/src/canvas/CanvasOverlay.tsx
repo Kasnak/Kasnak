@@ -14,6 +14,7 @@ import { currentHoop } from '../store/store';
 import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
 import { manualSegments } from '../tools/digitizeTools';
 import { TraceOverlay } from '../tools/traceOverlay';
+import { ReshapeOverlay } from '../tools/reshapeOverlay';
 import type { ToolPreview } from '../store/store';
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
@@ -39,7 +40,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const box = useMemo(() => computeSelectionBox(selection, bounds, dragTransform), [selection, bounds, dragTransform]);
   const lockedSel = useAppShallow((s) => s.design?.objects.filter((o) => o.locked && s.selection.includes(o.id)).map((o) => o.id) ?? []);
   const dragAngle = useApp((s) => s.dragAngle);
-  const angleObj = useApp((s) => (s.tool === 'select' ? angleObject(s) : null));
+  const angleObj = useApp((s) => (s.tool === 'select' || s.tool === 'nodes' ? angleObject(s) : null));
   const warnings = useApp((s) => s.warnings);
   const handleMode = useApp((s) => s.handleMode);
   const pinObj = useApp((s) => (s.tool === 'select' ? pinnedObject(s) : null));
@@ -172,6 +173,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
         })}
       {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}
       {preview?.kind === 'trace' && <TraceOverlay preview={preview} toScreen={toScreen} locale={i18n.language} viewport={viewport} />}
+      {preview?.kind === 'reshape' && !simulatorOpen && <ReshapeOverlay preview={preview} toScreen={toScreen} viewport={viewport} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 
       {showHandles && smin && smax && (
