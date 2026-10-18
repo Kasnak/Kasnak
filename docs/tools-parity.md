@@ -18,6 +18,7 @@ Status: ✅ in Kasnak · 🟡 partial · ❌ missing. Wave = planned delivery.
 | Pen (Bézier) and freehand | ✅ | — |
 | Satin line along a centre line (fixed width) | ✅ | — |
 | **Satin column from two rails** (click left/right points, turning satin) | 🟡 engine only | T1 |
+| **Closed-shape / open-shape digitizing** (left click = corner, right click = curve point; uses the current "new fills" / "new lines" stitch type) | ❌ | T1 (owner request 2026-10-18) |
 | **Complex fill with holes** (outline, then add holes) | 🟡 via SVG/booleans | T1 |
 | **Manual stitches** (place needle points one by one) | 🟡 engine only | T1 |
 | Applique (placement, tack-down, cover, stops) | ✅ stitch type | T1 (own tool button) |
