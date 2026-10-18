@@ -285,7 +285,7 @@ fn handle(h: Point, p: Point) -> Option<Point> {
     (h.dist(p) > 1e-9).then_some(h)
 }
 
-fn push_cubic(sp: &mut SubPath, c1: Point, c2: Point, p: Point) {
+pub(crate) fn push_cubic(sp: &mut SubPath, c1: Point, c2: Point, p: Point) {
     if let Some(last) = sp.nodes.last_mut() {
         last.h_out = handle(c1, last.p);
     } else {
@@ -295,7 +295,7 @@ fn push_cubic(sp: &mut SubPath, c1: Point, c2: Point, p: Point) {
 }
 
 /// Mark closed; merge a final node that repeats the first one.
-fn close(sp: &mut SubPath) {
+pub(crate) fn close(sp: &mut SubPath) {
     sp.closed = true;
     if sp.nodes.len() >= 3 {
         let first = sp.nodes[0].p;
@@ -308,7 +308,7 @@ fn close(sp: &mut SubPath) {
 }
 
 /// Smooth / symmetric node kinds where both handles are collinear.
-fn classify_nodes(sp: &mut SubPath) {
+pub(crate) fn classify_nodes(sp: &mut SubPath) {
     for n in &mut sp.nodes {
         if let (Some(a), Some(b)) = (n.h_in, n.h_out) {
             let (va, vb) = (a - n.p, b - n.p);

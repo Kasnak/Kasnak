@@ -44,14 +44,30 @@
 //! Input ≤ 32 MB, ≤ 1 000 000 XML nodes, ≤ 20 000 shapes, ≤ 2 000 000 path nodes, drawing
 //! ≤ 10 m (after scaling).
 //!
+//! ## Other vector formats (wave K3, `docs/formats/vector.md`)
+//! - [`import_pdf`] (IO-02): first page of a PDF or PDF-compatible Adobe Illustrator file,
+//!   read by a small built-in PDF reader (cross-reference tables / streams, object streams,
+//!   recovery of damaged files, Flate / LZW / ASCII filters, every colour space, Form
+//!   XObjects, gradients, optional content), then steps 4–6 above.
+//! - [`import_dxf`] (IO-03): ASCII DXF lines, polylines (bulges), circles, arcs, ellipses,
+//!   splines, hatches, solids and block references, then steps 4–6 above.
+//! - [`export_vector`] (OU-11, AP-05): object outlines, stitch lines or appliqué cut pieces as
+//!   true-size SVG or DXF R12 (millimetres).
+//!
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`SvgImportOptions`], [`import_svg`]
+//! - Wave K3: [`export_vector`], [`VectorExportOptions`], [`VectorFormat`], [`VectorContent`],
+//!   [`import_pdf`], [`import_dxf`]
 
 #![warn(missing_docs)]
 
 mod classify;
 mod convert;
+mod dxf;
+mod dxf_import;
+mod export;
 mod geometry;
+mod pdf;
 mod prescan;
 
 use kasnak_core::{Affine, Error, Object, Rect, Result, Rgb, Thread};
@@ -64,6 +80,9 @@ pub use classify::{
     SATIN_MAX_WIDTH_VARIATION, SATIN_MIN_ELONGATION,
 };
 pub use convert::MM_PER_PX;
+pub use dxf_import::{MAX_DXF_BYTES, import_dxf};
+pub use export::{VectorContent, VectorExportOptions, VectorFormat, export_vector};
+pub use pdf::{MAX_PDF_BYTES, import_pdf};
 
 /// Largest accepted SVG document (bytes).
 pub const MAX_SVG_BYTES: usize = 32 * 1024 * 1024;
@@ -127,6 +146,21 @@ pub fn import_svg(svg: &str, options: &SvgImportOptions) -> Result<(Vec<Object>,
     let tree = usvg::Tree::from_xmltree(&doc, &usvg_options)
         .map_err(|e| Error::Parse(format!("invalid SVG: {e}")))?;
     let (shapes, _stats) = convert::collect(&tree, &names)?;
+    place_and_classify(shapes, options, no_shapes)
+}
+
+/// Steps 4–6 of the pipeline, shared by the SVG, PDF and DXF imports: placement, stitch
+/// type classification and threads. `no_shapes` builds the error for an empty result.
+pub(crate) fn place_and_classify(
+    shapes: Vec<convert::RawShape>,
+    options: &SvgImportOptions,
+    no_shapes: fn() -> Error,
+) -> Result<(Vec<Object>, Vec<Thread>)> {
+    if let Some(w) = options.target_width_mm
+        && !(w.is_finite() && w > 0.0)
+    {
+        return Err(Error::Invalid(format!("target width must be a positive number of mm (got {w})")));
+    }
     if shapes.is_empty() {
         return Err(no_shapes());
     }

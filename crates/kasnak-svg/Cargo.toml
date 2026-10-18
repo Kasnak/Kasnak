@@ -9,6 +9,8 @@ authors.workspace = true
 
 [dependencies]
 kasnak-core.workspace = true
+miniz_oxide = "0.8"
 serde = { version = "1", features = ["derive"] }
 # No default features: no text/fonts (system fonts, memmap), no svgz, no writer.
 usvg = { version = "0.48", default-features = false }
+weezl = "0.1"
