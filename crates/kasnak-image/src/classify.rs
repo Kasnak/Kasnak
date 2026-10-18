@@ -47,11 +47,20 @@ pub(crate) struct ClassParams {
     pub satin_max_mm: f64,
     /// Minimum elongation (area / width²) for satin.
     pub satin_min_elongation: f64,
+    /// Minimum elongation (area / line width²) for a run: a compact dot (a pupil, an iris
+    /// ring of a small eye) is a small fill, not a line.
+    pub run_min_elongation: f64,
 }
 
 impl Default for ClassParams {
     fn default() -> Self {
-        ClassParams { run_max_mm: 1.2, satin_typ_max_mm: 6.0, satin_max_mm: 10.0, satin_min_elongation: 3.0 }
+        ClassParams {
+            run_max_mm: 1.2,
+            satin_typ_max_mm: 6.0,
+            satin_max_mm: 10.0,
+            satin_min_elongation: 3.0,
+            run_min_elongation: 4.0,
+        }
     }
 }
 
@@ -173,7 +182,16 @@ pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Class
             let elongation = r.area as f64 / (typ_px * typ_px);
             let mask = LocalMask::of_region(seg, rid as u32, 1);
             let rings = trace_rings(&mask);
-            let class = if line_width_mm <= p.run_max_mm {
+            // A line is thin everywhere: also its widest spot (a big region riddled with small
+            // holes has small ridge widths but wide open areas).
+            let max_mm = 2.0 * (max as f64 + 0.5) * px_mm;
+            let line_px = 2.0 * (line + 0.5);
+            let line_elongation = r.area as f64 / (line_px * line_px);
+            let class = if line_width_mm <= p.run_max_mm
+                && max_mm <= 2.5 * p.run_max_mm
+                && line_elongation >= p.run_min_elongation
+                && !disc_with_details(&rings, px_mm, p.run_max_mm)
+            {
                 Class::Run
             } else if width_mm <= p.satin_typ_max_mm
                 && line_width_mm <= p.satin_max_mm
@@ -196,6 +214,41 @@ pub(crate) fn classify(seg: &Segmentation, px_mm: f64, p: &ClassParams) -> Class
         })
         .collect();
     Classification { classes, dt }
+}
+
+/// A compact shape whose holes are all small details (an iris ring around its pupil, an "o"):
+/// not a line, even when the ring itself is thin.
+fn disc_with_details(rings: &[Vec<(f64, f64)>], px_mm: f64, run_max_mm: f64) -> bool {
+    let mut outer: Option<&Vec<(f64, f64)>> = None;
+    let mut holes = 0;
+    for ring in rings {
+        let a = crate::trace::signed_area(ring);
+        if a > 0.0 {
+            if outer.is_some() {
+                return false;
+            }
+            outer = Some(ring);
+        } else {
+            // Holes larger than a small detail (a framed area) make it an outline.
+            if -a * px_mm * px_mm > 2.0 * run_max_mm * run_max_mm {
+                return false;
+            }
+            holes += 1;
+        }
+    }
+    let Some(outer) = outer else { return false };
+    if holes == 0 {
+        return false;
+    }
+    let area = crate::trace::signed_area(outer);
+    let perimeter: f64 = (0..outer.len())
+        .map(|i| {
+            let (a, b) = (outer[i], outer[(i + 1) % outer.len()]);
+            (b.0 - a.0).hypot(b.1 - a.1)
+        })
+        .sum();
+    // Isoperimetric ratio (1 for a disc; pixel staircases lower it to about π/4).
+    4.0 * std::f64::consts::PI * area / (perimeter * perimeter).max(1e-9) >= 0.45
 }
 
 #[cfg(test)]

@@ -1,7 +1,11 @@
 //! Segmentation: 4-connected regions of equal label, region adjacency and merging of regions
 //! below the minimum area into their dominant neighbour (the one sharing the longest border).
 
-use crate::color::Lab;
+use crate::color::{Lab, ciede2000};
+
+/// Minimum color difference (ΔE00) of a small region to its surroundings to count as a
+/// salient detail.
+const SALIENT_DE00: f64 = 20.0;
 use crate::quantize::BG;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -158,7 +162,18 @@ pub(crate) fn segment(labels: &[u16], w: usize, h: usize) -> Segmentation {
 /// Foreground specks whose dominant neighbour is the background are dropped (become
 /// background); enclosed background specks (holes) are filled by their surrounding region.
 /// Background touching the image border is never merged. Returns the new label image.
-pub(crate) fn merge_small(labels: &[u16], seg: &Segmentation, min_px: f64) -> Vec<u16> {
+/// Region color lookup and the smallest salient region (pixels) for [`merge_small`].
+pub(crate) type Salient<'a> = (&'a dyn Fn(u16) -> Option<Lab>, f64);
+
+/// With `salient = Some((color_of, min_salient_px))`, a small foreground region of at least
+/// `min_salient_px` pixels whose color differs from its dominant neighbour by ΔE00 ≥ 20 (an
+/// eye, a button) is kept.
+pub(crate) fn merge_small(
+    labels: &[u16],
+    seg: &Segmentation,
+    min_px: f64,
+    salient: Option<Salient<'_>>,
+) -> Vec<u16> {
     let n = seg.regions.len();
     let mut area: Vec<u64> = seg.regions.iter().map(|r| r.area as u64).collect();
     let color: Vec<u16> = seg.regions.iter().map(|r| r.color).collect();
@@ -196,6 +211,14 @@ pub(crate) fn merge_small(labels: &[u16], seg: &Segmentation, min_px: f64) -> Ve
             }
         }
         let Some((_, t)) = best else { continue };
+        if let Some((color_of, min_salient)) = salient
+            && !is_bg
+            && area[ri] as f64 >= min_salient
+            && let (Some(c), Some(ct)) = (color_of(color[ri]), color_of(color[t as usize]))
+            && ciede2000(c, ct) >= SALIENT_DE00
+        {
+            continue;
+        }
         let ti = t as usize;
         alive[ri] = false;
         parent[ri] = t;
@@ -345,7 +368,7 @@ mod tests {
     fn small_regions_merge_into_dominant_neighbour() {
         let (l, w, h) = grid(&["......", ".0000.", ".0100.", ".0000.", "......", "..2..."]);
         let s = segment(&l, w, h);
-        let out = merge_small(&l, &s, 2.0);
+        let out = merge_small(&l, &s, 2.0, None);
         // Speck "1" merged into "0"; isolated "2" next to background dropped.
         assert_eq!(out[2 * w + 2], 0);
         assert_eq!(out[5 * w + 2], BG);
@@ -357,9 +380,9 @@ mod tests {
     fn enclosed_background_specks_are_filled() {
         let (l, w, h) = grid(&["......", ".0000.", ".0.00.", ".0000.", "......"]);
         let s = segment(&l, w, h);
-        let out = merge_small(&l, &s, 2.0);
+        let out = merge_small(&l, &s, 2.0, None);
         assert_eq!(out[2 * w + 2], 0);
-        let out = merge_small(&l, &s, 1.0);
+        let out = merge_small(&l, &s, 1.0, None);
         assert_eq!(out[2 * w + 2], BG);
     }
 

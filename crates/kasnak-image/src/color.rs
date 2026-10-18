@@ -106,7 +106,6 @@ pub(crate) fn rgb_to_lab(r: f32, g: f32, b: f32) -> Lab {
 }
 
 /// Convert an [`Rgb`] to CIELAB.
-#[cfg(test)]
 pub(crate) fn rgb8_to_lab(c: Rgb) -> Lab {
     rgb_to_lab(c.r as f32, c.g as f32, c.b as f32)
 }

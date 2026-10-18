@@ -22,6 +22,13 @@ use crate::segment::Segmentation;
 use crate::skeleton;
 use crate::trace;
 
+/// Inner-edge compression (direction turn per px × half width) above which a column sample
+/// fans. Variable-width columns follow the shape (a horn, a curved outline) and tolerate more
+/// than constant-width satin lines, whose width does not adapt to the curve.
+const FAN_COMPRESSION: f64 = 0.5;
+/// Same for constant-width satin lines (an eye white around the iris fans at ~0.4).
+const LINE_FAN_COMPRESSION: f64 = 0.3;
+
 /// One satin column in working-image pixel coordinates.
 #[derive(Debug, Clone)]
 pub(crate) struct ColumnGeom {
@@ -35,6 +42,9 @@ pub(crate) struct ColumnGeom {
     pub length_px: f64,
     /// Largest width (px).
     pub max_width_px: f64,
+    /// Fraction of samples where the stitches fan (direction turns faster than the column can
+    /// follow).
+    pub fan_fraction: f64,
 }
 
 impl ColumnGeom {
@@ -194,8 +204,44 @@ fn tip_extension(pts: &[(f64, f64)], geo: &Geo, step: f64, max_len: f64) -> Vec<
     out
 }
 
+/// Fraction of a constant-width satin line (centre line `pts`, half width `half_px`) whose
+/// stitches fan: the direction turns by more than [`LINE_FAN_COMPRESSION`] radians per half
+/// width, measured over one width so pixel noise does not count. A tight ring (an eye white
+/// around the iris) fans; gentle strokes do not.
+pub(crate) fn line_fan_fraction(pts: &[(f64, f64)], closed: bool, half_px: f64) -> f64 {
+    let step = (0.5 * half_px).max(0.5);
+    let pts = trace::smooth_contour(pts, closed, 40.0, 2, &|_| false);
+    let c = resample(&pts, closed, step);
+    let m = c.len();
+    if m < 3 {
+        return 0.0;
+    }
+    let tangent = |j: usize| -> (f64, f64) {
+        let (i0, i1) =
+            if closed { ((j + m - 1) % m, (j + 1) % m) } else { (j.saturating_sub(1), (j + 1).min(m - 1)) };
+        unit((c[i1].0 - c[i0].0, c[i1].1 - c[i0].1))
+    };
+    let k = ((half_px / step).round() as usize).clamp(1, (m / 4).max(1));
+    let fans = (0..m)
+        .filter(|&j| {
+            let (j0, j1) = if closed {
+                ((j + m - k) % m, (j + k) % m)
+            } else {
+                (j.saturating_sub(k), (j + k).min(m - 1))
+            };
+            if j1 <= j0 && !closed {
+                return false;
+            }
+            let (t0, t1) = (tangent(j0), tangent(j1));
+            let dot = (t0.0 * t1.0 + t0.1 * t1.1).clamp(-1.0, 1.0);
+            dot.acos() / dist(c[j0], c[j1]).max(1e-9) * half_px > LINE_FAN_COMPRESSION
+        })
+        .count();
+    fans as f64 / m as f64
+}
+
 /// Resample a polyline at uniform arc-length spacing (ends kept).
-fn resample(pts: &[(f64, f64)], closed: bool, step: f64) -> Vec<(f64, f64)> {
+pub(crate) fn resample(pts: &[(f64, f64)], closed: bool, step: f64) -> Vec<(f64, f64)> {
     let mut seq: Vec<(f64, f64)> = pts.to_vec();
     if closed && !pts.is_empty() {
         seq.push(pts[0]);
@@ -300,6 +346,29 @@ fn build_column(s: &skeleton::Stroke, geo: &Geo, p: &ColumnParams) -> Option<Col
     };
     let hp = smooth(&hp);
     let hm = smooth(&hm);
+    // Fanning: where the stitch direction turns fast compared with the half width, the inner
+    // rail collapses and the stitches fan out (compression = turn per px × half width). The
+    // turn is measured over about one column width so pixel noise of the centre line does
+    // not count.
+    let fans = (0..m)
+        .filter(|&j| {
+            let hw = hp[j].max(hm[j]);
+            let k = ((hw / p.step_px).round() as usize).clamp(1, (m / 4).max(1));
+            let (j0, j1) = if s.closed {
+                ((j + m - k) % m, (j + k) % m)
+            } else {
+                (j.saturating_sub(k), (j + k).min(m - 1))
+            };
+            if j1 <= j0 && !s.closed {
+                return false;
+            }
+            let (n0, n1) = (ns[j0], ns[j1]);
+            let dot = (n0.0 * n1.0 + n0.1 * n1.1).clamp(-1.0, 1.0);
+            let ds = dist(c[j0], c[j1]).max(1e-9);
+            dot.acos() / ds * hw > FAN_COMPRESSION
+        })
+        .count();
+    let fan_fraction = fans as f64 / m as f64;
     let a: Vec<(f64, f64)> = (0..m).map(|j| (c[j].0 + ns[j].0 * hp[j], c[j].1 + ns[j].1 * hp[j])).collect();
     let b: Vec<(f64, f64)> = (0..m).map(|j| (c[j].0 - ns[j].0 * hm[j], c[j].1 - ns[j].1 * hm[j])).collect();
     let k = ((p.rung_spacing_px / p.step_px).round() as usize).max(1);
@@ -317,7 +386,7 @@ fn build_column(s: &skeleton::Stroke, geo: &Geo, p: &ColumnParams) -> Option<Col
         return None;
     }
     let max_width_px = widths[widths.len() - 1];
-    Some(ColumnGeom { a, b, rungs, closed: s.closed, width_px, length_px: len, max_width_px })
+    Some(ColumnGeom { a, b, rungs, closed: s.closed, width_px, length_px: len, max_width_px, fan_fraction })
 }
 
 /// Even-odd scanline fill of polygons (working coordinates) into a local coverage grid.
@@ -517,6 +586,22 @@ mod tests {
             }
         }
         segment(&l, w, h)
+    }
+
+    #[test]
+    fn tight_rings_fan_and_gentle_arcs_do_not() {
+        let arc = |r: f64, a1: f64| -> Vec<(f64, f64)> {
+            (0..=200).map(|k| a1 * k as f64 / 200.0).map(|a| (r * a.cos(), r * a.sin())).collect()
+        };
+        let mut ring = arc(10.0, std::f64::consts::TAU);
+        ring.pop();
+        // Half width 5 on radius 10: compression 0.5 everywhere.
+        assert!(line_fan_fraction(&ring, true, 5.0) > 0.9);
+        // Radius 100: compression 0.05.
+        assert_eq!(line_fan_fraction(&arc(100.0, 1.5), false, 5.0), 0.0);
+        // Straight line.
+        let line: Vec<(f64, f64)> = (0..50).map(|k| (k as f64, 0.0)).collect();
+        assert_eq!(line_fan_fraction(&line, false, 5.0), 0.0);
     }
 
     #[test]

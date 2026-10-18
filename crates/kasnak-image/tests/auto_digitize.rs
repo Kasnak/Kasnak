@@ -560,21 +560,29 @@ fn keeping_the_background_adds_a_background_fill_first() {
 }
 
 #[test]
-fn outlines_follow_their_fills() {
+fn outlines_are_one_contrasting_contour_block_sewn_last() {
     let bytes = badge_logo(400).png();
     let o = AutoDigitizeOptions { outlines: true, ..opts(70.0) };
     let (objects, threads) = digitize(&bytes, &o);
     check_invariants(&objects, &threads);
     let fills: Vec<usize> = (0..objects.len()).filter(|&i| is_fill(&objects[i])).collect();
-    let runs: Vec<usize> =
-        (0..objects.len()).filter(|&i| matches!(objects[i].stitch, StitchKind::Run(_))).collect();
+    let contours: Vec<usize> = (0..objects.len()).filter(|&i| objects[i].name.ends_with("contour")).collect();
     assert_eq!(fills.len(), 2);
-    assert_eq!(runs.len(), 2);
-    // Each outline comes after every fill it touches: here after both fills.
-    assert!(runs.iter().all(|&r| fills.iter().all(|&f| f < r)));
-    assert!(objects.iter().filter(|o| o.name.ends_with("outline")).count() == 2);
-    // Two threads only: outlines reuse the fill colors.
-    assert_eq!(threads.len(), 2);
+    assert!(!contours.is_empty());
+    // After every fill, in one thread of their own (the default #1b1b1b contrasts with both
+    // the navy disc and the orange star), as bean stitches.
+    assert!(contours.iter().all(|&r| fills.iter().all(|&f| f < r)));
+    assert_eq!(threads.len(), 3);
+    let t = objects[contours[0]].thread;
+    assert!(contours.iter().all(|&i| objects[i].thread == t));
+    assert_eq!(threads[t].color, Rgb::new(0x1b, 0x1b, 0x1b));
+    assert!(contours.iter().all(|&i| matches!(&objects[i].stitch, StitchKind::Run(r) if r.repeats == 3)));
+    // Silhouette (2π · 35 mm ≈ 220 mm) + the star's edge (10 × 17.5 mm), each once.
+    let total: f64 = contours
+        .iter()
+        .map(|&i| path_of(&objects[i]).flatten(0.02).iter().map(|p| p.length()).sum::<f64>())
+        .sum();
+    assert!((total - 395.0).abs() < 35.0, "contour length {total}");
 }
 
 #[test]

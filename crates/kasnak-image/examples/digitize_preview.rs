@@ -45,6 +45,10 @@ fn main() {
             "--outlines" => opts.outlines = true,
             "--keep-bg" => opts.remove_background = false,
             "--scale" => scale = val().parse().expect("px per mm"),
+            "--line-art" => {
+                opts.line_art = serde_json::from_str(&format!("\"{}\"", val())).expect("auto|on|off")
+            }
+            "--style" => opts.style = serde_json::from_str(&format!("\"{}\"", val())).expect("style"),
             "--out" => out_dir = PathBuf::from(val()),
             "--synthetic" => inputs.extend(synthetic()),
             "--stress" => inputs.push(("photo_like.jpg".to_string(), photo_like(1200, 900).jpeg(85))),
@@ -105,12 +109,15 @@ fn main() {
                 for (k, o) in objects.iter().enumerate() {
                     let Some(path) = display_path(o) else { continue };
                     let nodes: usize = path.subpaths.iter().map(|s| s.nodes.len()).sum();
-                    let extra = match &o.stitch {
-                        StitchKind::Fill(f) => format!("angle {}", f.angle_deg),
-                        StitchKind::Satin(s) => format!("width {}", s.width),
-                        StitchKind::Run(r) => format!("repeats {}", r.repeats),
-                        _ => String::new(),
-                    };
+                    let flat_len: f64 = path.flatten(0.05).iter().map(|p| p.length()).sum();
+                    let bb = path.bounds();
+                    let extra = format!("len {flat_len:.1} bbox {:.1}x{:.1} ", bb.width(), bb.height())
+                        + &match &o.stitch {
+                            StitchKind::Fill(f) => format!("angle {}", f.angle_deg),
+                            StitchKind::Satin(s) => format!("width {}", s.width),
+                            StitchKind::Run(r) => format!("repeats {}", r.repeats),
+                            _ => String::new(),
+                        };
                     println!(
                         "   {k:3} {:<20} thread {} ({}) subpaths {} nodes {nodes} {extra}",
                         o.name,

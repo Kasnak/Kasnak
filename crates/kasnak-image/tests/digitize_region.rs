@@ -94,3 +94,22 @@ fn bad_clicks_and_arguments_are_errors() {
     }
     assert!(digitize_region(b"not an image", (0, 0), 0.1, &opts(), 12.0).is_err());
 }
+
+#[test]
+fn clicked_region_gets_a_contour_when_asked() {
+    // Red disc r = 100 px at 0.1 mm/px: contour ≈ 2π · 10 mm ≈ 62.8 mm in the contour thread.
+    let mut c = Canvas::new(300, 300, WHITE);
+    c.fill(&circle(150.0, 150.0, 100.0), RED);
+    let o = AutoDigitizeOptions { outlines: true, ..opts() };
+    let (objects, threads) = digitize_region(&c.png(), (150, 150), 0.1, &o, 12.0).unwrap();
+    assert_eq!(threads.len(), 2, "{threads:?}");
+    let last = objects.last().unwrap();
+    assert!(last.name.ends_with("contour"), "{objects:#?}");
+    assert_eq!(threads[last.thread].color, kasnak_core::Rgb::new(0x1b, 0x1b, 0x1b));
+    let len: f64 = objects
+        .iter()
+        .filter(|o| o.name.ends_with("contour"))
+        .map(|o| path_of(o).flatten(0.02).iter().map(|p| p.length()).sum::<f64>())
+        .sum();
+    assert!((len - 62.8).abs() < 3.0, "{len}");
+}

@@ -14,24 +14,32 @@
 //!    off-white page) is kept.
 //! 3. **Auto-crop** to the content and resample to a bounded working resolution (longest side
 //!    300–1200 px depending on `detail` and the final size); 5×5 bilateral denoise in CIELAB.
-//! 4. **Color reduction**: k-means in CIELAB, k-means++ seeding with a fixed seed
+//! 4. **Line art** (illustrations): dark thin strokes are found with a black top-hat on
+//!    lightness *before* color reduction (large dark areas and blobs such as pupils are not
+//!    lines), in-painted with the neighbouring colors and later emitted as run / bean / satin
+//!    lines sewn last. `style: auto` picks `illustration` when this layer is strong.
+//! 5. **Color reduction**: k-means in CIELAB, k-means++ seeding with a fixed seed
 //!    (deterministic), clusters closer than ΔE00 8 merged, clusters too small for one region
 //!    dropped. Anti-aliased pixels are detected and take the color of a nearby pure pixel.
-//! 5. **Segmentation**: 4-connected regions; regions below `min_region_mm2` merge into the
-//!    neighbour sharing the longest border (or are dropped next to the background).
-//! 6. **Classification** from distance-transform stroke widths: lines ≤ 1.2 mm follow the
-//!    skeleton (satin centre line of the real width from 0.8 mm, run below); stroke-like
-//!    regions — including branched line-art networks with holes — become **satin columns**
-//!    (`Shape::Column`, variable width, one per stroke, tapered tips, small fills under wide
-//!    junctions); the rest become fills with one design-wide angle.
-//! 7. **Order**: fills by depth (the color whose fills span the largest hull — a background
-//!    circle — first), then satins, then line art and run lines, then optional outlines;
-//!    constraints only between touching objects; the current thread is kept whenever the
-//!    layering allows.
-//! 8. **Vectorise**: every fill grows under the touching objects sewn after it (overlap, and
+//! 6. **Segmentation**: 4-connected regions; regions below `min_region_mm2` merge into the
+//!    neighbour sharing the longest border (or are dropped next to the background); small
+//!    high-contrast details (eyes, buttons) are kept.
+//! 7. **Classification** from distance-transform stroke widths: elongated lines ≤ 1.2 mm
+//!    follow the skeleton (satin centre line of the real width from 0.8 mm, run below);
+//!    stroke-like regions — including branched line-art networks with holes — become **satin
+//!    columns** (`Shape::Column`, variable width, one per stroke, tapered tips, small fills
+//!    under wide junctions) unless their stitches would fan; the rest become fills with one
+//!    design-wide angle.
+//! 8. **Order**: color blocks on the overlap constraints (line art and satins on top of the
+//!    fills they touch; small details preferably on top of the region around them); fills by
+//!    depth (the color whose fills span the largest hull — a background circle — first); line
+//!    art and contours last, chained to minimise jumps.
+//! 9. **Vectorise**: every fill grows under the touching objects sewn after it (overlap, and
 //!    up to the medial axis of line art so the satin covers the seam), is traced along pixel
 //!    cracks with holes, simplified (Douglas–Peucker) and smoothed into cubic Bezier nodes.
 //!    Outer rings run clockwise on screen, holes counter-clockwise.
+//! 10. **Contours** (`outlines`): every visible region boundary once, in one contrasting
+//!     thread, sewn last.
 //!
 //! The result is centred on the origin, `width_mm` wide, in sewing order; `Object::thread`
 //! indexes the returned thread list (ordered by first use). Object ids are fresh random UUIDs;
@@ -47,6 +55,8 @@ mod classify;
 mod color;
 mod columns;
 mod distance;
+mod lineart;
+mod lines;
 mod order;
 mod prepare;
 mod quantize;
@@ -62,7 +72,7 @@ use kasnak_core::{
     Error, FillParams, Object, Path, Point, Result, Rgb, RunParams, SatinParams, Shape, StitchKind, SubPath,
     Thread,
 };
-use order::Item;
+use order::{Item, LATE_DEPTH};
 use prepare::{PREVIEW_SIDE, WorkParams};
 use quantize::{BG, QuantParams};
 use serde::{Deserialize, Serialize};
@@ -81,8 +91,20 @@ pub struct AutoDigitizeOptions {
     pub detail: f64,
     /// Regions smaller than this (mm²) are merged into neighbours or dropped.
     pub min_region_mm2: f64,
-    /// Add run-stitch outlines around fills.
+    /// Add a visible contour (cartoon outline) along every region boundary, sewn last in one
+    /// contrasting thread (see `outline_color`, `outline_style`).
     pub outlines: bool,
+    /// Kind of artwork; selects heuristics (line art, satin columns, small details).
+    pub style: DigitizeStyle,
+    /// Separate dark thin line art (anime / cartoon outlines) before color reduction and sew it
+    /// last as run / bean / satin lines.
+    pub line_art: LineArtMode,
+    /// Contour thread color; `None` = automatic (the image's line-art color, else #1b1b1b).
+    pub outline_color: Option<Rgb>,
+    /// Contour stitch.
+    pub outline_style: OutlineStyle,
+    /// Contour width (mm) for `OutlineStyle::Satin`.
+    pub outline_width_mm: f64,
 }
 
 impl Default for AutoDigitizeOptions {
@@ -94,8 +116,56 @@ impl Default for AutoDigitizeOptions {
             detail: 0.5,
             min_region_mm2: 2.0,
             outlines: false,
+            style: DigitizeStyle::Auto,
+            line_art: LineArtMode::Auto,
+            outline_color: None,
+            outline_style: OutlineStyle::Bean,
+            outline_width_mm: 0.9,
         }
     }
+}
+
+/// Kind of artwork (`AutoDigitizeOptions::style`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DigitizeStyle {
+    /// Decide from the image: `illustration` when it has a strong dark thin-line layer, else
+    /// `logo`.
+    #[default]
+    Auto,
+    /// Flat-color logos and badges: satin columns for strokes, fills, line art only when
+    /// clearly present.
+    Logo,
+    /// Cartoon / anime illustration: line art separated and sewn last, small high-contrast
+    /// details (eyes, buttons) kept.
+    Illustration,
+    /// Photos and painterly images: color bands as fills only (no satin columns, no line art).
+    Photo,
+}
+
+/// Line-art handling (`AutoDigitizeOptions::line_art`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineArtMode {
+    /// On when the image has a strong layer of dark thin strokes (or the style is
+    /// `illustration`), off for photos.
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+/// Contour stitch (`AutoDigitizeOptions::outline_style`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineStyle {
+    /// Single running stitch.
+    Run,
+    /// Triple (bean) running stitch.
+    #[default]
+    Bean,
+    /// Satin line of `outline_width_mm`.
+    Satin,
 }
 
 /// Facts about an image for the auto-digitize dialog.
@@ -137,8 +207,23 @@ const MAX_UNCOVERED_FRACTION: f64 = 0.25;
 const MAX_MULTI_FRACTION: f64 = 0.12;
 /// Layer rank of line-art networks (fills 0, satins 1, lines 2, outlines 3).
 const LINE_ART_RANK: u8 = 2;
+/// Stroke-like regions whose columns fan over more than this fraction of their length are
+/// filled instead.
+const MAX_FAN_FRACTION: f64 = 0.1;
+/// A region at most this large (mm²) and at least [`DETAIL_AREA_RATIO`] times smaller than
+/// a touching region of the same layer is a detail sewn on top of it.
+const DETAIL_MAX_MM2: f64 = 25.0;
+const DETAIL_AREA_RATIO: f64 = 2.0;
+/// Holes up to this size (mm²) made only of regions sewn later are filled: the earlier fill
+/// continues under the small detail (an iris under its pupil), so the ring around the detail
+/// keeps its width when the detail's stitches spread.
+const UNDER_HOLE_MM2: f64 = 6.0;
+/// Margin (mm) a fill keeps from a small detail that had to be sewn before it (about the
+/// fill's pull compensation).
+const DETAIL_MARGIN_MM: f64 = 0.2;
 
 /// Validated options plus derived tuning values.
+#[derive(Clone)]
 struct Settings {
     width_mm: f64,
     k: usize,
@@ -146,6 +231,11 @@ struct Settings {
     detail: f64,
     min_region_mm2: f64,
     outlines: bool,
+    style: DigitizeStyle,
+    line_art: LineArtMode,
+    outline_color: Option<Rgb>,
+    outline_style: OutlineStyle,
+    outline_width_mm: f64,
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
@@ -163,6 +253,8 @@ impl Settings {
         let k = if o.max_colors == 0 { AUTO_MAX_COLORS } else { o.max_colors.min(MAX_COLORS) };
         let detail = if o.detail.is_finite() { o.detail.clamp(0.0, 1.0) } else { 0.5 };
         let min_region_mm2 = if o.min_region_mm2.is_finite() { o.min_region_mm2.max(0.0) } else { 2.0 };
+        let outline_width_mm =
+            if o.outline_width_mm.is_finite() { o.outline_width_mm.clamp(0.3, 10.0) } else { 0.9 };
         Ok(Settings {
             width_mm: o.width_mm,
             k,
@@ -170,6 +262,11 @@ impl Settings {
             detail,
             min_region_mm2,
             outlines: o.outlines,
+            style: o.style,
+            line_art: o.line_art,
+            outline_color: o.outline_color,
+            outline_style: o.outline_style,
+            outline_width_mm,
         })
     }
     /// Target working pixel size (mm).
@@ -200,6 +297,20 @@ impl Settings {
     /// Contour smoothing passes (more for simpler output).
     fn smooth_iterations(&self) -> usize {
         lerp(6.0, 3.0, self.detail).round() as usize
+    }
+    /// Small high-contrast regions (eyes, buttons) are kept down to this fraction of the
+    /// minimum region area (illustrations keep smaller details).
+    fn salient_factor(&self) -> f64 {
+        let f = lerp(0.6, 0.1, self.detail);
+        if self.style == DigitizeStyle::Illustration { f * 0.7 } else { f }
+    }
+    /// Line-art sensitivity: minimum darkness of a stroke against its surroundings (ΔL*).
+    fn line_contrast(&self) -> f64 {
+        lerp(26.0, 20.0, self.detail)
+    }
+    /// Satin columns allowed (not for photo-like images).
+    fn columns(&self) -> bool {
+        self.style != DigitizeStyle::Photo
     }
 }
 
@@ -256,14 +367,14 @@ pub fn auto_digitize(
     image_bytes: &[u8],
     options: &AutoDigitizeOptions,
 ) -> Result<(Vec<Object>, Vec<Thread>)> {
-    let s = Settings::new(options)?;
+    let mut s = Settings::new(options)?;
     let img = raster::decode(image_bytes)?;
     let (preview, factor) = prepare::preview(&img, PREVIEW_SIDE);
     let bg = prepare::detect_background(&preview, s.remove_background).bg;
     let bbox = prepare::content_bbox(&preview, bg.as_ref()).ok_or_else(no_content)?;
     drop(preview);
     let aspect = bbox.height() as f64 / bbox.width().max(1) as f64;
-    let work = prepare::build_working(
+    let mut work = prepare::build_working(
         &img,
         bbox,
         factor,
@@ -278,53 +389,78 @@ pub fn auto_digitize(
     let (w, h) = (work.w, work.h);
 
     // Pixel size estimate from the foreground box (final scale is computed after cleanup).
-    let fg_w = {
+    let fg_box = |fg: &[bool]| {
         let (mut x0, mut x1) = (usize::MAX, 0);
         for y in 0..h {
             for x in 0..w {
-                if work.fg[y * w + x] {
+                if fg[y * w + x] {
                     x0 = x0.min(x);
                     x1 = x1.max(x + 1);
                 }
             }
         }
-        if x0 >= x1 {
-            return Err(no_content());
-        }
-        x1 - x0
+        (x0 < x1).then_some(x1 - x0)
     };
+    let fg_w = fg_box(&work.fg).ok_or_else(no_content)?;
     let px_est = s.width_mm / fg_w as f64;
     let min_px = (s.min_region_mm2 / (px_est * px_est)).max(1.0);
 
+    let line_layer = detect_line_art(&s, &work, px_est, s.width_mm * (1.0 + aspect));
+    if s.style == DigitizeStyle::Auto {
+        s.style = if line_layer.is_some() { DigitizeStyle::Illustration } else { DigitizeStyle::Logo };
+    }
+    if let Some(layer) = &line_layer {
+        // The anti-aliasing halo is about one source pixel wide (more when upscaled).
+        let halo = work.upscale.max(1.0).ceil() as usize;
+        lineart::inpaint(&mut work, &layer.mask, halo);
+    }
+
+    let min_salient = (min_px * s.salient_factor()).max(1.0);
     let q = quantize::quantize(
         &work,
-        &QuantParams { k: s.k, merge_de00: MERGE_DE00, min_cluster_px: min_px.ceil() as usize },
+        &QuantParams { k: s.k, merge_de00: MERGE_DE00, min_cluster_px: min_salient.ceil() as usize },
     );
     if q.centers.is_empty() {
         return Err(no_content());
     }
+    let bg_lab = work.bg.map(|b| b.lab);
+    let color_of = |c: u16| if c == BG { bg_lab } else { q.centers.get(c as usize).copied() };
     let seg0 = segment::segment(&q.labels, w, h);
-    let labels = segment::merge_small(&q.labels, &seg0, min_px);
+    let labels = segment::merge_small(&q.labels, &seg0, min_px, Some((&color_of, min_salient)));
     drop(seg0);
     let mut seg = segment::segment(&labels, w, h);
     // Anti-aliasing fringes between two colors (≈ 1–2 source pixels wide).
-    let bg_lab = work.bg.map(|b| b.lab);
-    let color_of = |c: u16| if c == BG { bg_lab } else { q.centers.get(c as usize).copied() };
     let fringe_half_width = work.upscale.max(1.0);
     if let Some(l2) = segment::merge_fringes(&labels, &seg, &color_of, fringe_half_width) {
         let s2 = segment::segment(&l2, w, h);
-        let l3 = segment::merge_small(&l2, &s2, min_px);
+        let l3 = segment::merge_small(&l2, &s2, min_px, Some((&color_of, min_salient)));
         seg = segment::segment(&l3, w, h);
+    }
+    // Illustrations: thin color slivers (shading strokes thinner than a satin line, left-overs
+    // of anti-aliasing around the removed line art) merge into their dominant neighbour.
+    if s.style == DigitizeStyle::Illustration
+        && let Some(l2) = merge_thin_regions(&seg, px_est, &color_of)
+    {
+        seg = segment::segment(&l2, w, h);
     }
     drop(work);
 
-    // Final scale and centre from the cleaned-up foreground.
+    // Final scale and centre from the cleaned-up foreground (and the line art).
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0, 0);
     for r in seg.regions.iter().filter(|r| !r.is_bg()) {
         bx0 = bx0.min(r.x0);
         by0 = by0.min(r.y0);
         bx1 = bx1.max(r.x1);
         by1 = by1.max(r.y1);
+    }
+    if let Some(layer) = &line_layer {
+        for i in (0..w * h).filter(|&i| layer.mask[i]) {
+            let (x, y) = (i % w, i / w);
+            bx0 = bx0.min(x);
+            by0 = by0.min(y);
+            bx1 = bx1.max(x + 1);
+            by1 = by1.max(y + 1);
+        }
     }
     if bx0 >= bx1 {
         return Err(no_content());
@@ -334,11 +470,411 @@ pub fn auto_digitize(
     let to_mm = |p: &(f64, f64)| Point::new((p.0 - cx) * px_mm, (p.1 - cy) * px_mm);
 
     let classes = classify::classify(&seg, px_mm, &ClassParams::default());
-    let objects = build_objects(&s, &seg, &classes, &q.centers, px_mm, &to_mm);
+    let mut centers = q.centers.clone();
+    // Thread indices of the line art (per line color) and of the contour, decided before the
+    // regions are ordered: regions of those colors go last and join the line block.
+    // A line color that would exceed `max_colors` uses the closest region color instead when
+    // that is similar enough (black outlines in a near-black navy).
+    let used_colors = {
+        let mut used: Vec<u16> = seg.regions.iter().filter(|r| !r.is_bg()).map(|r| r.color).collect();
+        used.sort_unstable();
+        used.dedup();
+        used
+    };
+    let line_color_idx: Vec<usize> = line_layer
+        .as_ref()
+        .map(|l| {
+            let mut n_used = used_colors.len();
+            l.colors
+                .iter()
+                .map(|&c| {
+                    let nearest = used_colors.iter().map(|&u| u as usize).min_by(|&a, &b| {
+                        color::ciede2000(centers[a], c).total_cmp(&color::ciede2000(centers[b], c))
+                    });
+                    match nearest {
+                        Some(i)
+                            if n_used >= s.k && color::ciede2000(centers[i], c) < LINE_COLOR_SUBST_DE00 =>
+                        {
+                            i
+                        }
+                        _ => {
+                            let before = centers.len();
+                            let i = color_index(&mut centers, c);
+                            if centers.len() > before {
+                                n_used += 1;
+                            }
+                            i
+                        }
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The darkest line color (outlines) is also the automatic contour color.
+    let line_color =
+        line_layer.as_ref().and_then(|l| l.colors.iter().copied().min_by(|a, b| a.l.total_cmp(&b.l)));
+    let contour_idx = s.outlines.then(|| {
+        let contour =
+            s.outline_color.map(color::rgb8_to_lab).or(line_color).unwrap_or(color::rgb8_to_lab(CONTOUR_RGB));
+        color_index(&mut centers, contour)
+    });
+    let late: Vec<usize> = line_color_idx.iter().copied().chain(contour_idx).collect();
+    let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &late);
+    let vec = Vectorize {
+        tol_px: (s.tolerance_mm() / px_mm).max(0.8),
+        corner_deg: s.corner_deg(),
+        smooth_iterations: s.smooth_iterations(),
+        frame: (w as f64, h as f64),
+    };
+    // Line art and contours: one block per color at the end, chained to minimise jumps.
+    let mut line_objects = Vec::new();
+    if let Some(layer) = &line_layer {
+        for (k, &ci) in line_color_idx.iter().enumerate() {
+            let sub: Vec<bool> = layer.labels.iter().map(|&l| l as usize == k).collect();
+            line_objects.extend(line_art_objects(&s, &sub, w, h, px_mm, &vec, &to_mm, ci, &centers));
+        }
+    }
+    if let Some(ci) = contour_idx {
+        let near_line = line_layer.as_ref().map(|l| dilate(&l.mask, w, h, 2));
+        line_objects.extend(contour_objects(
+            &s,
+            &seg,
+            &classes,
+            &centers,
+            ci,
+            near_line.as_deref(),
+            px_mm,
+            &vec,
+            &to_mm,
+        ));
+    }
+    // Continue with the thread the regions ended with. Region objects of the line colors
+    // (sewn last anyway) join the line chain, so black fills and black lines are visited in
+    // one nearest-neighbour tour.
+    let line_threads: Vec<usize> = line_objects.iter().map(|o| o.thread).collect();
+    let mut k = objects.len();
+    while k > 0 && line_threads.contains(&objects[k - 1].thread) {
+        k -= 1;
+    }
+    let tail = objects.split_off(k);
+    let start = objects.last().and_then(|o| object_points(o).last().copied());
+    let last_thread = tail.first().or(objects.last()).map(|o| o.thread);
+    let chain: Vec<Object> = tail.into_iter().chain(line_objects).collect();
+    objects.extend(chain_line_objects(chain, last_thread, start));
     if objects.is_empty() {
         return Err(no_content());
     }
-    Ok(assign_threads(objects, &q.centers))
+    Ok(assign_threads(objects, &centers))
+}
+
+/// Widest stroke handled as line art (mm); wider dark strokes go through the region pipeline
+/// (satin columns).
+const LINE_ART_MAX_MM: f64 = 1.2;
+/// Shortest line-art or contour piece kept (mm).
+const LINE_MIN_LEN_MM: f64 = 1.5;
+/// Line pieces whose ends are closer than this (mm) are joined into one line.
+const LINE_BRIDGE_MM: f64 = 1.2;
+/// Thin color regions contrasting at least this much (ΔE00) with their dominant neighbour are
+/// kept as details in illustrations.
+const THIN_DETAIL_DE00: f64 = 30.0;
+/// Line art is "strong" (auto mode) when its centre lines are at least this many times the
+/// design's width + height long.
+const LINE_ART_STRONG_FACTOR: f64 = 2.0;
+/// A line color beyond `max_colors` is replaced by the closest region color within this ΔE00.
+const LINE_COLOR_SUBST_DE00: f64 = 30.0;
+/// Default contour color.
+const CONTOUR_RGB: Rgb = Rgb::new(0x1b, 0x1b, 0x1b);
+
+/// Detect the line-art layer according to the options (auto: only a strong layer).
+fn detect_line_art(
+    s: &Settings,
+    work: &prepare::Working,
+    px_mm: f64,
+    w_plus_h_mm: f64,
+) -> Option<lineart::LineArtLayer> {
+    let wanted = match s.line_art {
+        LineArtMode::Off => false,
+        LineArtMode::On => true,
+        LineArtMode::Auto => s.style != DigitizeStyle::Photo,
+    };
+    if !wanted {
+        return None;
+    }
+    let p = lineart::LineArtParams {
+        max_width_px: (LINE_ART_MAX_MM / px_mm).max(1.5),
+        contrast: s.line_contrast() as f32,
+        max_l: 50.0,
+        blob_min_px: (0.2 / (px_mm * px_mm)).max(6.0),
+        min_len_px: (LINE_MIN_LEN_MM / px_mm).max(3.0),
+    };
+    let layer = lineart::detect(work, &p)?;
+    let strong = layer.length_px * px_mm >= LINE_ART_STRONG_FACTOR * w_plus_h_mm;
+    let keep = match s.line_art {
+        LineArtMode::On => true,
+        _ => s.style == DigitizeStyle::Illustration || strong,
+    };
+    keep.then_some(layer)
+}
+
+/// Index of a center close to `c` (ΔE00 < merge threshold), or a new one.
+fn color_index(centers: &mut Vec<color::Lab>, c: color::Lab) -> usize {
+    if let Some(i) = (0..centers.len())
+        .filter(|&i| color::ciede2000(centers[i], c) < MERGE_DE00)
+        .min_by(|&a, &b| color::ciede2000(centers[a], c).total_cmp(&color::ciede2000(centers[b], c)))
+    {
+        return i;
+    }
+    centers.push(c);
+    centers.len() - 1
+}
+
+/// Binary dilation by `r` pixels (square).
+fn dilate(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+    let mut out = vec![false; w * h];
+    for i in (0..w * h).filter(|&i| mask[i]) {
+        let (x, y) = (i % w, i / w);
+        for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
+            for xx in x.saturating_sub(r)..=(x + r).min(w - 1) {
+                out[yy * w + xx] = true;
+            }
+        }
+    }
+    out
+}
+
+/// Stitch for a line of `width_mm`: satin line from 0.8 mm, bean from 0.5 mm, else a run.
+fn line_stitch(width_mm: f64, px_mm: f64, run_len: f64) -> (StitchKind, &'static str) {
+    if width_mm >= SATIN_LINE_MIN_MM {
+        let width = (((width_mm + 0.5 * px_mm) * 10.0).ceil() / 10.0).max(SATIN_LINE_MIN_MM);
+        (StitchKind::Satin(SatinParams { width, centre_line: true, ..SatinParams::default() }), "satin line")
+    } else if width_mm >= 0.5 {
+        (StitchKind::Run(RunParams { length: run_len, repeats: 3 }), "line")
+    } else {
+        (StitchKind::Run(RunParams { length: run_len, repeats: 1 }), "line")
+    }
+}
+
+/// Run stitch length for line art and contours (shorter for fine detail).
+fn line_run_length(s: &Settings) -> f64 {
+    lerp(2.5, 1.8, s.detail)
+}
+
+/// Running-stitch length for one line (mm): `base`, shortened on tight curves so a small
+/// ring (an iris outline) stays round instead of becoming a polygon: √(0.8·R) keeps the
+/// chord within 0.1 mm of a curve of radius R; at least 0.8 mm.
+fn curve_run_length(pts: &[(f64, f64)], closed: bool, px_mm: f64, base: f64) -> f64 {
+    let pts = trace::smooth_contour(pts, closed, 40.0, 4, &|_| false);
+    let r_mm = lines::typical_radius_px(&pts, closed, 0.8 / px_mm) * px_mm;
+    (0.8 * r_mm).sqrt().clamp(0.8, base.max(0.8))
+}
+
+fn piece_object(
+    piece: &lines::LinePiece,
+    stitch: StitchKind,
+    vec: &Vectorize,
+    to_mm: &dyn Fn(&(f64, f64)) -> Point,
+    color: usize,
+    name: String,
+) -> Option<Object> {
+    let closed = piece.closed && piece.pts.len() >= 4;
+    let sp = match vec.subpath(&piece.pts, closed, to_mm) {
+        Some((_, sp)) => sp,
+        None if closed => vec.subpath(&piece.pts, false, to_mm)?.1,
+        None => return None,
+    };
+    Some(Object::new(Shape::Path { path: Path { subpaths: vec![sp] } }, stitch, color).with_name(name))
+}
+
+/// Objects for the line-art layer.
+#[allow(clippy::too_many_arguments)]
+fn line_art_objects(
+    s: &Settings,
+    mask: &[bool],
+    w: usize,
+    h: usize,
+    px_mm: f64,
+    vec: &Vectorize,
+    to_mm: &dyn Fn(&(f64, f64)) -> Point,
+    color: usize,
+    centers: &[color::Lab],
+) -> Vec<Object> {
+    let name = color::color_name(centers[color]);
+    // Close 1-2 px gaps so broken outlines become continuous lines.
+    let closed = erode(&dilate(mask, w, h, 1), w, h, 1);
+    let pieces = lines::mask_lines(&closed, w, h, SATIN_LINE_MIN_MM / px_mm, line_min_len_mm(s) / px_mm);
+    lines::bridge(pieces, LINE_BRIDGE_MM / px_mm, SATIN_LINE_MIN_MM / px_mm)
+        .iter()
+        .filter_map(|p| {
+            let run_len = curve_run_length(&p.pts, p.closed, px_mm, line_run_length(s));
+            let (stitch, label) = line_stitch(p.width_px * px_mm, px_mm, run_len);
+            piece_object(p, stitch, vec, to_mm, color, format!("{name} {label}"))
+        })
+        .collect()
+}
+
+/// Contour objects: every visible region boundary once (shared edges between two regions
+/// get one line, plus the outer silhouette), in the contour color. Boundaries along existing
+/// line art, along thin line regions, or against a region as dark as the contour are skipped.
+#[allow(clippy::too_many_arguments)]
+fn contour_objects(
+    s: &Settings,
+    seg: &segment::Segmentation,
+    cls: &Classification,
+    centers: &[color::Lab],
+    color: usize,
+    near_line: Option<&[bool]>,
+    px_mm: f64,
+    vec: &Vectorize,
+    to_mm: &dyn Fn(&(f64, f64)) -> Point,
+) -> Vec<Object> {
+    let contour = centers[color];
+    let blocks = |r: u32| -> bool {
+        // Regions that never get a contour drawn against them.
+        if r == lines::OUTSIDE {
+            return false;
+        }
+        let reg = &seg.regions[r as usize];
+        if reg.is_bg() {
+            return false;
+        }
+        let class = cls.classes[r as usize].as_ref().map(|c| c.class);
+        class == Some(Class::Run)
+            || centers.get(reg.color as usize).is_some_and(|&c| c.dist(contour) < CONTOUR_SAME_DE)
+    };
+    let is_bg = |r: u32| r == lines::OUTSIDE || seg.regions[r as usize].is_bg();
+    let draw = |a: u32, pa: Option<usize>, b: u32, pb: Option<usize>| -> bool {
+        if is_bg(a) && is_bg(b) || blocks(a) || blocks(b) {
+            return false;
+        }
+        let near = |p: Option<usize>| p.is_some_and(|i| near_line.is_some_and(|m| m[i]));
+        !(near(pa) || near(pb))
+    };
+    let (stitch, label) = match s.outline_style {
+        OutlineStyle::Run => {
+            (StitchKind::Run(RunParams { length: line_run_length(s), repeats: 1 }), "contour")
+        }
+        OutlineStyle::Bean => {
+            (StitchKind::Run(RunParams { length: line_run_length(s), repeats: 3 }), "contour")
+        }
+        OutlineStyle::Satin => (
+            StitchKind::Satin(SatinParams {
+                width: s.outline_width_mm,
+                centre_line: true,
+                ..SatinParams::default()
+            }),
+            "contour",
+        ),
+    };
+    let name = color::color_name(contour);
+    let pieces = lines::boundary_lines(seg, &draw, line_min_len_mm(s) / px_mm);
+    lines::bridge(pieces, LINE_BRIDGE_MM / px_mm, f64::INFINITY)
+        .iter()
+        .filter_map(|p| {
+            let mut stitch = stitch.clone();
+            if let StitchKind::Run(r) = &mut stitch {
+                r.length = curve_run_length(&p.pts, p.closed, px_mm, r.length);
+            }
+            piece_object(p, stitch, vec, to_mm, color, format!("{name} {label}"))
+        })
+        .collect()
+}
+
+/// Contour is skipped against regions closer than this (ΔE76) to the contour color.
+const CONTOUR_SAME_DE: f32 = 20.0;
+
+/// Reverse an open subpath (handles swap sides).
+fn reversed(sp: &SubPath) -> SubPath {
+    SubPath {
+        nodes: sp
+            .nodes
+            .iter()
+            .rev()
+            .map(|n| kasnak_core::PathNode { p: n.p, h_in: n.h_out, h_out: n.h_in, kind: n.kind })
+            .collect(),
+        closed: sp.closed,
+    }
+}
+
+/// Outline points of an object (path nodes, or both rails of a column).
+fn object_points(o: &Object) -> Vec<Point> {
+    let nodes =
+        |p: &Path| -> Vec<Point> { p.subpaths.iter().flat_map(|sp| sp.nodes.iter().map(|n| n.p)).collect() };
+    match &o.shape {
+        Shape::Path { path } => nodes(path),
+        Shape::Column { rail_a, rail_b, .. } => {
+            let mut v = nodes(rail_a);
+            v.extend(nodes(rail_b));
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Order the objects of the line colors by nearest neighbour, grouped by thread (the one
+/// the regions ended with first), starting near `start`. Open lines are entered at their
+/// nearer end (reversed when needed) and left at the other; closed lines, fills and columns
+/// are entered and left near their closest outline point.
+fn chain_line_objects(
+    mut objs: Vec<Object>,
+    first_thread: Option<usize>,
+    start: Option<Point>,
+) -> Vec<Object> {
+    // Entry distance from `at`, exit point and whether to reverse the line.
+    let visit = |o: &Object, at: Option<Point>| -> (f64, Option<Point>, bool) {
+        if let Shape::Path { path } = &o.shape
+            && !matches!(o.stitch, StitchKind::Fill(_))
+            && path.subpaths.len() == 1
+            && !path.subpaths[0].closed
+            && !path.subpaths[0].nodes.is_empty()
+        {
+            let sp = &path.subpaths[0];
+            let (a, b) = (sp.nodes[0].p, sp.nodes[sp.nodes.len() - 1].p);
+            let (da, db) = at.map_or((0.0, 0.0), |p| (p.dist(a), p.dist(b)));
+            return if db < da { (db, Some(a), true) } else { (da, Some(b), false) };
+        }
+        let pts = object_points(o);
+        match at {
+            Some(p) => pts
+                .iter()
+                .map(|q| (p.dist(*q), *q))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+                .map_or((f64::MAX, Some(p), false), |(d, q)| (d, Some(q), false)),
+            None => (0.0, pts.first().copied(), false),
+        }
+    };
+    // Threads in order of first appearance, the one the regions ended with first.
+    let mut threads: Vec<usize> =
+        first_thread.filter(|t| objs.iter().any(|o| o.thread == *t)).into_iter().collect();
+    for o in &objs {
+        if !threads.contains(&o.thread) {
+            threads.push(o.thread);
+        }
+    }
+    let mut out = Vec::with_capacity(objs.len());
+    let mut at: Option<Point> = start;
+    for t in threads {
+        let mut group: Vec<Object> = Vec::new();
+        let mut rest = Vec::new();
+        for o in objs.drain(..) {
+            if o.thread == t { group.push(o) } else { rest.push(o) }
+        }
+        objs = rest;
+        while !group.is_empty() {
+            let (i, (_, exit, reverse)) = group
+                .iter()
+                .map(|o| visit(o, at))
+                .enumerate()
+                .min_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.0.cmp(&b.0)))
+                .expect("non-empty group");
+            let mut o = group.remove(i);
+            if reverse && let Shape::Path { path } = &mut o.shape {
+                path.subpaths[0] = reversed(&path.subpaths[0]);
+            }
+            at = exit.or(at);
+            out.push(o);
+        }
+    }
+    out
 }
 
 /// Default ΔE76 color tolerance of [`digitize_region`].
@@ -412,13 +948,30 @@ pub fn digitize_region(
     // Specks go, holes smaller than the minimum are filled; the clicked region always stays.
     let min_px = (s.min_region_mm2 / (px_mm * px_mm)).max(1.0).min(area_px as f64 * 0.5);
     let seg0 = segment::segment(&labels, ww, wh);
-    let labels = segment::merge_small(&labels, &seg0, min_px);
+    let labels = segment::merge_small(&labels, &seg0, min_px, None);
     let seg = segment::segment(&labels, ww, wh);
     let (ox, oy) = (crop.x0 as f64, crop.y0 as f64);
     let to_mm = |p: &(f64, f64)| Point::new((ox + p.0 * sx) * mm_per_px, (oy + p.1 * sy) * mm_per_px);
     let classes = classify::classify(&seg, px_mm, &ClassParams::default());
-    let centers = [sel.color];
-    let objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm);
+    let mut centers = vec![sel.color];
+    // Contour: the region's boundary in the contour thread (skipped when the region itself
+    // is as dark as the contour color).
+    let contour_idx = s.outlines.then(|| {
+        let c = color::rgb8_to_lab(s.outline_color.unwrap_or(CONTOUR_RGB));
+        color_index(&mut centers, c)
+    });
+    let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &[]);
+    if let Some(ci) = contour_idx
+        && !objects.is_empty()
+    {
+        let vec = Vectorize {
+            tol_px: (s.tolerance_mm() / px_mm).max(0.8),
+            corner_deg: s.corner_deg(),
+            smooth_iterations: s.smooth_iterations(),
+            frame: (ww as f64, wh as f64),
+        };
+        objects.extend(contour_objects(&s, &seg, &classes, &centers, ci, None, px_mm, &vec, &to_mm));
+    }
     if objects.is_empty() {
         return Err(Error::Invalid("the selected region is too small to digitize".into()));
     }
@@ -429,10 +982,11 @@ pub fn digitize_region(
 #[derive(Clone, Copy)]
 enum ItemKind {
     Region(u32),
-    Outline(u32),
 }
 
 /// Order the regions and build the objects (with color index in `Object::thread`).
+/// `late_colors`: colors that also have line art sewn at the end; their regions go last so
+/// they join the line block.
 fn build_objects(
     s: &Settings,
     seg: &segment::Segmentation,
@@ -440,6 +994,7 @@ fn build_objects(
     centers: &[color::Lab],
     px_mm: f64,
     to_mm: &dyn Fn(&(f64, f64)) -> Point,
+    late_colors: &[usize],
 ) -> Vec<Object> {
     let n = seg.regions.len();
     let column_params = columns::ColumnParams {
@@ -461,6 +1016,9 @@ fn build_objects(
     let mut is_network = vec![false; n];
     for (r, c) in classes.iter_mut().enumerate() {
         let Some(c) = c else { continue };
+        if c.class == Class::Satin && !s.columns() {
+            c.class = Class::Fill;
+        }
         if c.class != Class::Satin {
             continue;
         }
@@ -473,11 +1031,23 @@ fn build_objects(
             let wmax = la.columns.iter().map(|c| c.max_width_px).fold(0.0, f64::max);
             len > 0.0 && len >= 3.0 * wmax
         };
+        // Columns whose stitches fan (tight turns for their width) look radial: fill instead.
+        let fans = |la: &columns::LineArt| {
+            let len: f64 = la.columns.iter().map(|c| c.length_px).sum();
+            let fan: f64 = la.columns.iter().map(|c| c.length_px * c.fan_fraction).sum();
+            fan > MAX_FAN_FRACTION * len
+        };
+        // A small piece cut into several columns (a shadow crescent in an eye) is a small fill.
+        let fragmented = |la: &columns::LineArt| {
+            la.columns.len() > 2 && la.area_px as f64 * px_mm * px_mm < DETAIL_MAX_MM2
+        };
         match columns::decompose(seg, r as u32, &column_params) {
             Some(la)
                 if (la.uncovered_px as f64) <= MAX_UNCOVERED_FRACTION * la.area_px as f64
                     && (la.multi_px as f64) <= MAX_MULTI_FRACTION * la.area_px as f64
-                    && (holes || elongated(&la)) =>
+                    && (holes || elongated(&la))
+                    && !fans(&la)
+                    && !fragmented(&la) =>
             {
                 // Line art: a network with holes, or a long stroke separating three or more
                 // regions (sewn on top of what it frames).
@@ -492,6 +1062,10 @@ fn build_objects(
     let class_of = |r: u32| classes[r as usize].as_ref().map(|c| c.class);
     let color_depth = color_depths(seg, classes, centers.len());
     let design_angle = design_fill_angle(seg, classes);
+    // Illustrations and photos: outlines come from the line-art layer (or there are none);
+    // colored lines are shading strokes sewn with their color (no on-top constraint, later
+    // fills overlap their edges).
+    let flat_lines = matches!(s.style, DigitizeStyle::Illustration | DigitizeStyle::Photo);
     let mut items: Vec<Item> = Vec::new();
     let mut kinds: Vec<ItemKind> = Vec::new();
     let mut item_of = vec![usize::MAX; n];
@@ -501,36 +1075,34 @@ fn build_objects(
         // Line art (an outline network framing other regions) is sewn on top of everything
         // it frames: after ordinary satins, with the run lines.
         item_of[r as usize] = items.len();
-        let depth = if class == Class::Fill { color_depth[reg.color as usize] } else { 0.0 };
+        let late = if late_colors.contains(&(reg.color as usize)) { LATE_DEPTH } else { 0.0 };
+        let depth = if class == Class::Fill || !is_network[r as usize] {
+            color_depth[reg.color as usize]
+        } else {
+            0.0
+        } + late;
         items.push(Item {
             color: reg.color,
-            rank: if is_network[r as usize] { LINE_ART_RANK } else { class.rank() },
+            // Satin pieces that are not line art share the fills' rank, so a color's fills
+            // and satins can be one block.
+            rank: if is_network[r as usize] && !flat_lines {
+                LINE_ART_RANK
+            } else if class == Class::Satin || (flat_lines && class == Class::Run) {
+                0
+            } else {
+                class.rank()
+            },
             area: reg.area as f64,
             depth,
             centroid: reg.centroid(),
+            bbox: (reg.x0 as f64, reg.y0 as f64, reg.x1 as f64, reg.y1 as f64),
         });
         kinds.push(ItemKind::Region(r));
-    }
-    let mut outline_of = vec![usize::MAX; n];
-    if s.outlines {
-        for &r in &fg {
-            if class_of(r) == Some(Class::Fill) {
-                let reg = &seg.regions[r as usize];
-                outline_of[r as usize] = items.len();
-                items.push(Item {
-                    color: reg.color,
-                    rank: 3,
-                    area: reg.area as f64,
-                    depth: 0.0,
-                    centroid: reg.centroid(),
-                });
-                kinds.push(ItemKind::Outline(r));
-            }
-        }
     }
     // Layering constraints between touching regions, always from the lower to the higher key.
     let key = |r: u32| (items[item_of[r as usize]].rank, -(seg.regions[r as usize].area as f64), r);
     let mut before = Vec::new();
+    let mut prefer = Vec::new();
     for &a in &fg {
         for &b in seg.adj[a as usize].keys() {
             if b <= a || classes[b as usize].is_none() {
@@ -539,22 +1111,22 @@ fn build_objects(
             let (lo, hi) =
                 if key(a).partial_cmp(&key(b)) == Some(std::cmp::Ordering::Less) { (a, b) } else { (b, a) };
             let (il, ih) = (item_of[lo as usize], item_of[hi as usize]);
-            let enclosed = seg.adj[hi as usize].keys().all(|&k| k == lo);
-            if items[il].rank < items[ih].rank || items[il].area >= 1.5 * items[ih].area || enclosed {
+            // Only real overlaps force an order: line art and satins on top of the fills they
+            // touch. Touching fills need none (the earlier one extends under the later one),
+            // so each color can be sewn as one block.
+            if items[il].rank < items[ih].rank {
                 before.push((il, ih));
-            }
-        }
-        let o = outline_of[a as usize];
-        if o != usize::MAX {
-            before.push((item_of[a as usize], o));
-            for &b in seg.adj[a as usize].keys() {
-                if classes[b as usize].is_some() {
-                    before.push((item_of[b as usize], o));
-                }
+            } else if items[ih].area * DETAIL_AREA_RATIO <= items[il].area
+                && items[ih].area * px_mm * px_mm <= DETAIL_MAX_MM2
+            {
+                // Small details (an eye white, an iris, a button) preferably go on top of the
+                // much larger region around them: sewn first, the big fill's edge would cover
+                // a millimetre-sized detail. Soft: it steers the color order only.
+                prefer.push((il, ih));
             }
         }
     }
-    let order = order::sequence(&items, &before);
+    let order = order::sequence(&items, &before, &prefer);
     let mut pos = vec![0usize; items.len()];
     for (p, &i) in order.iter().enumerate() {
         pos[i] = p;
@@ -573,24 +1145,16 @@ fn build_objects(
         (s.line_underlap_mm(w) / px_mm) as f32
     };
     let is_line = |qc: &RegionClass| matches!(qc.class, Class::Satin | Class::Run);
+    // Typical half width of line art (px): fills never grow deeper than this under it (a
+    // blob in a network is not a stroke).
+    let half_px = |qc: &RegionClass| -> f32 {
+        let w = if qc.class == Class::Run { qc.line_width_mm } else { qc.width_mm };
+        (0.5 * w / px_mm) as f32
+    };
     let fill_angle = |c: &RegionClass| if c.axis_ratio >= 3.0 { c.fill_angle_deg } else { design_angle };
     let mut objects = Vec::new();
     for &it in &order {
         match kinds[it] {
-            ItemKind::Outline(r) => {
-                let Some(c) = classes[r as usize].as_ref() else { continue };
-                if let Some(path) = rings_to_path(&c.rings, &vec, to_mm) {
-                    let color = seg.regions[r as usize].color;
-                    objects.push(
-                        Object::new(
-                            Shape::Path { path },
-                            StitchKind::Run(RunParams { length: 2.5, repeats: 1 }),
-                            color as usize,
-                        )
-                        .with_name(format!("{} outline", color::color_name(centers[color as usize]))),
-                    );
-                }
-            }
             ItemKind::Region(r) => {
                 let Some(c) = classes[r as usize].as_ref() else { continue };
                 let color = seg.regions[r as usize].color;
@@ -629,16 +1193,56 @@ fn build_objects(
                         // satin lines, runs): up to its medial axis plus a small underlap, so
                         // the line covers the seam and no fill shows outside it.
                         let radius = |q: u32| -> Option<f32> {
+                            // A fill sewn after a touching satin piece still overlaps its edge.
+                            if later(q).is_none()
+                                && classes.get(q as usize).and_then(|c| c.as_ref()).is_some_and(|c| {
+                                    c.class == Class::Satin || (flat_lines && c.class == Class::Run)
+                                })
+                                && item_of[q as usize] != usize::MAX
+                            {
+                                return Some(overlap_px);
+                            }
                             let qc = later(q)?;
-                            Some(if is_line(qc) { qc.max_dt_px + 1.0 + underlap_px(qc) } else { overlap_px })
+                            Some(if is_line(qc) {
+                                qc.max_dt_px.min(half_px(qc)) + 1.0 + underlap_px(qc)
+                            } else {
+                                overlap_px
+                            })
                         };
                         let limit = |q: u32, gi: usize| -> f32 {
                             match later(q) {
-                                Some(qc) if is_line(qc) => cls.dt[gi] + 1.0 + underlap_px(qc),
+                                Some(qc) if is_line(qc) => {
+                                    cls.dt[gi].min(half_px(qc)) + 1.0 + underlap_px(qc)
+                                }
                                 _ => f32::INFINITY,
                             }
                         };
-                        let grown = distance::grow_region(seg, r, &radius, Some(&limit));
+                        let mut grown = distance::grow_region(seg, r, &radius, Some(&limit));
+                        let max_hole = (UNDER_HOLE_MM2 / (px_mm * px_mm)) as usize;
+                        // Only under later fills: lines and satins get the usual underlap.
+                        fill_later_holes(
+                            &mut grown,
+                            seg,
+                            &|q| later(q).is_some_and(|qc| qc.class == Class::Fill),
+                            max_hole,
+                        );
+                        // A small detail sewn earlier (the color order could not put it on top)
+                        // keeps a margin, so this fill's row ends do not cover it.
+                        let area_r = seg.regions[r as usize].area as f64;
+                        let earlier_detail = |q: u32| -> bool {
+                            let qa = seg.regions[q as usize].area as f64;
+                            classes.get(q as usize).is_some_and(|c| c.is_some())
+                                && item_of[q as usize] != usize::MAX
+                                && pos[item_of[q as usize]] < my
+                                && qa * DETAIL_AREA_RATIO <= area_r
+                                && qa * px_mm * px_mm <= DETAIL_MAX_MM2
+                        };
+                        carve_near(
+                            &mut grown,
+                            seg,
+                            &earlier_detail,
+                            (DETAIL_MARGIN_MM / px_mm).round() as usize,
+                        );
                         let rings = trace::trace_rings(&grown);
                         let Some(path) = rings_to_path(&rings, &vec, to_mm) else { continue };
                         if c.class == Class::Fill {
@@ -666,8 +1270,23 @@ fn build_objects(
                         let satin_line = lw >= SATIN_LINE_MIN_MM;
                         let lines =
                             if satin_line { skeleton::strokes(&m, spur) } else { skeleton::trails(&m, spur) };
+                        // A satin line around a tight curve (an eye white around the iris)
+                        // fans: such a region is a small fill instead.
+                        let fans = |lines: &[(Vec<(f64, f64)>, bool)]| {
+                            let half = 0.5 * lw / px_mm;
+                            let (mut fan, mut total) = (0.0, 0.0);
+                            for (pts, closed) in lines {
+                                let l: f64 =
+                                    pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+                                fan += l * columns::line_fan_fraction(pts, *closed, half);
+                                total += l;
+                            }
+                            fan > MAX_FAN_FRACTION * total
+                        };
+                        let lines = lines.filter(|l| !(satin_line && fans(l)));
                         let Some(lines) = lines else {
-                            // Too branched to be a line (texture, hatching): a small fill instead.
+                            // Too branched to be a line (texture, hatching) or fanning: a small
+                            // fill instead.
                             if let Some(path) = rings_to_path(&c.rings, &vec, to_mm) {
                                 objects.push(fill_object(path));
                             }
@@ -708,7 +1327,13 @@ fn build_objects(
                                 )
                             } else {
                                 let repeats = if lw >= 0.5 { 3 } else { 1 };
-                                (StitchKind::Run(RunParams { length: 2.0, repeats }), "line")
+                                (
+                                    StitchKind::Run(RunParams {
+                                        length: curve_run_length(&pts, closed, px_mm, 2.0),
+                                        repeats,
+                                    }),
+                                    "line",
+                                )
                             };
                             objects.push(
                                 Object::new(
@@ -957,6 +1582,167 @@ pub fn analyze_image(image_bytes: &[u8]) -> Result<ImageInfo> {
     out.suggested_colors = order.len().max(1);
     out.palette = order.iter().map(|&i| color::lab_to_rgb(q.centers[i])).collect();
     Ok(out)
+}
+
+/// Labels with thin regions (stroke width below a satin line) merged into the neighbour
+/// sharing the longest border (the background drops them). `None` when nothing changed.
+fn merge_thin_regions(
+    seg: &segment::Segmentation,
+    px_mm: f64,
+    color_of: &dyn Fn(u16) -> Option<color::Lab>,
+) -> Option<Vec<u16>> {
+    let cls = classify::classify(seg, px_mm, &ClassParams::default());
+    let mut target: Vec<Option<u16>> = vec![None; seg.regions.len()];
+    let mut changed = false;
+    for (r, c) in cls.classes.iter().enumerate() {
+        let Some(c) = c else { continue };
+        if c.class != Class::Run || c.line_width_mm >= SATIN_LINE_MIN_MM {
+            continue;
+        }
+        let best = seg.adj[r].iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)));
+        if let Some((&nb, _)) = best {
+            let (c, cn) = (color_of(seg.regions[r].color), color_of(seg.regions[nb as usize].color));
+            // A thin region in strong contrast (an iris band, a highlight) is a real detail.
+            if let (Some(c), Some(cn)) = (c, cn)
+                && color::ciede2000(c, cn) >= THIN_DETAIL_DE00
+            {
+                continue;
+            }
+            target[r] = Some(seg.regions[nb as usize].color);
+            changed = true;
+        }
+    }
+    changed.then(|| {
+        seg.id.iter().map(|&id| target[id as usize].unwrap_or(seg.regions[id as usize].color)).collect()
+    })
+}
+
+/// Binary erosion by `r` pixels (square); outside the image counts as set.
+fn erode(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+    (0..w * h)
+        .map(|i| {
+            if !mask[i] {
+                return false;
+            }
+            let (x, y) = (i % w, i / w);
+            (y.saturating_sub(r)..=(y + r).min(h - 1))
+                .all(|yy| (x.saturating_sub(r)..=(x + r).min(w - 1)).all(|xx| mask[yy * w + xx]))
+        })
+        .collect()
+}
+
+/// Shortest line-art / contour piece kept (mm): shorter fragments only add trims.
+fn line_min_len_mm(s: &Settings) -> f64 {
+    lerp(2.5, LINE_MIN_LEN_MM, s.detail)
+}
+/// Fill the holes of `m` (a grown region mask) that hold at most `max_px` pixels, all of
+/// foreground regions for which `later` is true.
+fn fill_later_holes(
+    m: &mut LocalMask,
+    seg: &segment::Segmentation,
+    later: &dyn Fn(u32) -> bool,
+    max_px: usize,
+) {
+    let (w, h) = (m.w, m.h);
+    // Outside: unset pixels reachable from the mask border.
+    let mut outside = vec![false; w * h];
+    let mut stack: Vec<usize> = (0..w * h)
+        .filter(|&i| {
+            let (x, y) = (i % w, i / w);
+            (x == 0 || y == 0 || x + 1 == w || y + 1 == h) && !m.data[i]
+        })
+        .collect();
+    for &i in &stack {
+        outside[i] = true;
+    }
+    let nb = |i: usize| -> [Option<usize>; 4] {
+        let (x, y) = (i % w, i / w);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then(|| i + 1),
+            (y > 0).then(|| i - w),
+            (y + 1 < h).then(|| i + w),
+        ]
+    };
+    while let Some(i) = stack.pop() {
+        for j in nb(i).into_iter().flatten() {
+            if !m.data[j] && !outside[j] {
+                outside[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    let mut seen = outside;
+    for start in 0..w * h {
+        if m.data[start] || seen[start] {
+            continue;
+        }
+        let mut comp = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < comp.len() {
+            for j in nb(comp[k]).into_iter().flatten() {
+                if !m.data[j] && !seen[j] {
+                    seen[j] = true;
+                    comp.push(j);
+                }
+            }
+            k += 1;
+        }
+        let ok = comp.len() <= max_px
+            && comp.iter().all(|&i| {
+                let (gx, gy) = (m.x0 + i % w, m.y0 + i / w);
+                let id = seg.id[gy * seg.w + gx];
+                !seg.regions[id as usize].is_bg() && later(id)
+            });
+        if ok {
+            for i in comp {
+                m.data[i] = true;
+            }
+        }
+    }
+}
+
+/// Clear the pixels of `m` within `k` pixels (8-connected steps inside the mask) of a region
+/// for which `near` is true.
+fn carve_near(m: &mut LocalMask, seg: &segment::Segmentation, near: &dyn Fn(u32) -> bool, k: usize) {
+    if k == 0 {
+        return;
+    }
+    let (w, h) = (m.w, m.h);
+    let global = |i: usize| -> (usize, usize) { (m.x0 + i % w, m.y0 + i / w) };
+    let mut dist = vec![usize::MAX; w * h];
+    let mut queue = std::collections::VecDeque::new();
+    for i in (0..w * h).filter(|&i| m.data[i]) {
+        let (gx, gy) = global(i);
+        let touches = [(gx.wrapping_sub(1), gy), (gx + 1, gy), (gx, gy.wrapping_sub(1)), (gx, gy + 1)]
+            .into_iter()
+            .any(|(x, y)| x < seg.w && y < seg.h && near(seg.id[y * seg.w + x]));
+        if touches {
+            dist[i] = 1;
+            queue.push_back(i);
+        }
+    }
+    while let Some(i) = queue.pop_front() {
+        if dist[i] >= k {
+            continue;
+        }
+        let (x, y) = (i % w, i / w);
+        for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+            for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                let j = yy * w + xx;
+                if m.data[j] && dist[j] == usize::MAX {
+                    dist[j] = dist[i] + 1;
+                    queue.push_back(j);
+                }
+            }
+        }
+    }
+    for (v, d) in m.data.iter_mut().zip(&dist) {
+        if *d != usize::MAX {
+            *v = false;
+        }
+    }
 }
 
 #[cfg(test)]
