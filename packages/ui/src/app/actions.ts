@@ -306,10 +306,7 @@ export function createActions(c: Controller): Action[] {
       icon: Play,
       keys: ['mod+shift+r'],
       enabled: hasObjects,
-      run: () => {
-        const s = c.store.getState();
-        c.store.setState({ simulator: { ...s.simulator, open: !s.simulator.open, playing: false, progress: s.simulator.open ? s.simulator.progress : 0 } });
-      },
+      run: () => c.openSimulator(!c.store.getState().simulator.open),
     },
     { id: 'view.grid', group: 'view', label: 'view.grid', icon: Grid3x3, keys: ["mod+'"], run: () => c.setPref('showGrid', !c.store.getState().showGrid) },
     { id: 'view.rulers', group: 'view', label: 'view.rulers', icon: Ruler, keys: ['mod+shift+u'], run: () => c.setPref('showRulers', !c.store.getState().showRulers) },

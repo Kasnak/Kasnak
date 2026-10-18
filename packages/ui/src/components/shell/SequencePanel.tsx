@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Eye, EyeOff, ListOrdered, Lock, Trash2 } from 'lucide-react';
 import type { KObject, ObjectId } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
+import { objectAt } from '../../lib/sim';
 import { colorBlocks } from '../../lib/objects';
 import { EMPTY_OBJECTS, EMPTY_THREADS } from '../../store/store';
 import { ObjectIcon } from '../common/ObjectIcon';
@@ -22,6 +23,8 @@ interface DragState {
 export function SequencePanel() {
   const { t } = useTranslation();
   const c = useController();
+  // Simulator: the object being sewn now (highlighted).
+  const sewing = useApp((s) => (s.simulator.open ? (objectAt(s.simObjectStarts, s.simulator.progress)?.id ?? null) : null));
   const objects = useApp((s) => s.design?.objects ?? EMPTY_OBJECTS);
   const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
   const selection = useApp((s) => s.selection);
@@ -80,6 +83,11 @@ export function SequencePanel() {
     setMarker(null);
     if (d?.started && d.target !== null) {
       void c.moveInSequence(d.ids, d.target);
+      return;
+    }
+    // While simulating, a click jumps the simulator to where the object starts.
+    if (c.store.getState().simulator.open) {
+      c.simJumpToObject(o.id);
       return;
     }
     // plain click = select
@@ -146,7 +154,8 @@ export function SequencePanel() {
                           aria-selected={sel}
                           tabIndex={0}
                           data-seq-index={i}
-                          className={`k-seq-card${sel ? ' selected' : ''}${o.visible ? '' : ' hidden-obj'}${o.locked ? ' locked' : ''}`}
+                          className={`k-seq-card${sel ? ' selected' : ''}${o.visible ? '' : ' hidden-obj'}${o.locked ? ' locked' : ''}${sewing === o.id ? ' sewing' : ''}`}
+                          aria-current={sewing === o.id ? 'step' : undefined}
                           onPointerDown={(e) => onCardPointerDown(e, o)}
                           onPointerMove={onCardPointerMove}
                           onPointerUp={(e) => onCardPointerUp(e, o)}

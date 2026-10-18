@@ -1,5 +1,5 @@
 // SVG overlay above the stitches: hoop outline, selection/hover outlines, bounding box with
-// scale + rotate handles, fill-angle handle, tool previews, warnings and the simulator needle.
+// scale + rotate handles, fill-angle handle, tool previews, warnings and the simulator trim flash.
 
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,10 +8,12 @@ import { useApp, useAppShallow } from '../app/context';
 import { pathToSvg, polylinesToSvg } from '../lib/bezier';
 import { formatNum } from '../lib/format';
 import { worldToScreen } from '../lib/view';
-import { decodeBuffer, outOfFieldPath, positionAt } from '../lib/stitchBuffer';
+import { decodeBuffer, outOfFieldPath } from '../lib/stitchBuffer';
+import { Scissors } from 'lucide-react';
 import { currentHoop } from '../store/store';
 import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
 import { manualSegments } from '../tools/digitizeTools';
+import { TraceOverlay } from '../tools/traceOverlay';
 import type { ToolPreview } from '../store/store';
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
@@ -169,6 +171,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
           return <rect key={`n${i}`} className={`k-node${rail}${active ? ' active' : ''}`} x={sp.x - 4} y={sp.y - 4} width={8} height={8} />;
         })}
       {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}
+      {preview?.kind === 'trace' && <TraceOverlay preview={preview} toScreen={toScreen} locale={i18n.language} viewport={viewport} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 
       {showHandles && smin && smax && (
@@ -240,7 +243,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
             <rect key={which} className="k-pin exit" x={p.x - 5.5} y={p.y - 5.5} width={11} height={11} rx={2} />
           );
         })}
-      {simulatorOpen && <NeedleMarker toScreen={toScreen} />}
+      {simulatorOpen && <TrimFlash toScreen={toScreen} />}
     </svg>
   );
 });
@@ -310,18 +313,18 @@ const OutOfHoop = memo(function OutOfHoop({ hw, hh }: { hw: number; hh: number }
   return <path className="k-out-of-hoop" d={d} vectorEffect="non-scaling-stroke" />;
 });
 
-function NeedleMarker({ toScreen }: { toScreen: (p: Point) => Point }) {
-  const pattern = useApp((s) => s.pattern);
-  const progress = useApp((s) => s.simulator.progress);
-  const decoded = useMemo(() => (pattern ? decodeBuffer(pattern.buffer) : null), [pattern]);
-  if (!decoded) return null;
-  const p = positionAt(decoded, progress);
-  if (!p) return null;
-  const s = toScreen(p);
+/**
+ * Simulator (D-41): a small scissors flash where a trim happens. The needle, presser foot, loose
+ * jump threads and recent stitches are drawn by the stitch renderer (`simulation` option).
+ */
+function TrimFlash({ toScreen }: { toScreen: (p: Point) => Point }) {
+  useApp((s) => s.simulator.progress); // re-check the flash age while sewing
+  const flash = useApp((s) => s.simFlash);
+  if (!flash || performance.now() - flash.at >= 700) return null;
+  const fp = toScreen(flash);
   return (
-    <g className="k-needle" transform={`translate(${s.x} ${s.y})`}>
-      <circle r={7} />
-      <path d="M-11 0H-4M4 0H11M0 -11V-4M0 4V11" />
+    <g className="k-sim-flash" transform={`translate(${fp.x - 9} ${fp.y - 26})`}>
+      <Scissors size={18} />
     </g>
   );
 }

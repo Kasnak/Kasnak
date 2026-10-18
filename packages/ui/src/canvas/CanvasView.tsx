@@ -20,6 +20,8 @@ import { extension } from '../lib/format';
 import { Controller } from '../store/controller';
 
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+/** Simulator: stitches highlighted behind the needle. */
+const RECENT_STITCHES = 24;
 
 export function CanvasView() {
   const { t } = useTranslation();
@@ -90,10 +92,14 @@ export function CanvasView() {
     };
     const pushOptions = () => {
       const s = store.getState();
+      const sim = s.simulator.open;
       r.setOptions({
-        mode: s.renderMode,
+        // The simulator shows realistic thread on desktop (flat on the web).
+        mode: sim && s.simulator.realistic && controller.engine.features.realisticRender ? 'realistic' : s.renderMode,
         showJumps: s.showJumps,
-        progress: s.simulator.open ? s.simulator.progress : undefined,
+        progress: sim ? s.simulator.progress : undefined,
+        // Needle + presser foot, untrimmed jump threads and the recent-stitch glow (renderer).
+        simulation: sim ? { untrimmedJumps: true, needle: true, recent: s.simulator.highlight ? RECENT_STITCHES : 0 } : null,
         dimmed: s.tool === 'nodes',
       });
     };

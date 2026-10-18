@@ -1253,15 +1253,6 @@
   font-weight: 700;
   font-family: var(--font);
 }
-.k-needle circle {
-  fill: none;
-  stroke: var(--danger);
-  stroke-width: 2;
-}
-.k-needle path {
-  stroke: var(--danger);
-  stroke-width: 2;
-}
 .k-pin {
   stroke: var(--panel);
   stroke-width: 2;
@@ -1425,61 +1416,7 @@ p.k-empty-drop {
 
 /* ----- simulator ---------------------------------------------------------------------------------- */
 
-.k-simulator {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(760px, calc(100% - 28px));
-  padding: 8px 10px;
-  border-radius: 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  z-index: 6;
-}
-.k-sim-controls {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.k-sim-play {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.k-sim-play:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--on-accent);
-}
-.k-sim-scrubber {
-  flex: 1;
-  min-width: 80px;
-}
-.k-sim-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 150px;
-  font-size: var(--fs-sm);
-}
-.k-sim-thread {
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-2);
-}
-.k-sim-count {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+
 .k-simulator .k-select {
   width: 104px;
 }
@@ -4058,4 +3995,325 @@ p.k-field-hint {
 .k-outline-controls {
   padding-left: 10px;
   border-left: 2px solid var(--border);
+}
+
+/* ----- sewing simulator (D-41) ------------------------------------------------------------------ */
+
+.k-sim-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 8px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.k-sim-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.k-sim-transport {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.k-sim-play {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.k-sim-play:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+.k-sim-panel .k-segmented {
+  width: auto;
+  flex-wrap: nowrap;
+}
+.k-sim-panel .k-segmented button {
+  padding: 0 7px;
+}
+.k-sim-scrubber {
+  position: relative;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--panel-3);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+.k-sim-scrubber:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.k-sim-block {
+  position: absolute;
+  top: 3px;
+  bottom: 6px;
+  opacity: 0.85;
+}
+.k-sim-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+.k-sim-played {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--accent);
+}
+.k-sim-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--panel);
+}
+.k-sim-status {
+  color: var(--text-2);
+}
+/* Status: the info keeps a fixed basis so the options wrap the same way whatever is being sewn
+   (no layout jumps while playing); long thread / object names are cut with an ellipsis. */
+.k-sim-info {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex: 1 1 340px;
+  min-width: 0;
+  overflow: hidden;
+}
+.k-sim-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 14px;
+  margin-left: auto;
+}
+.k-sim-time,
+.k-sim-info > span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k-sim-info > .k-sim-object {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k-sim-time {
+  color: var(--text);
+  font-weight: 600;
+}
+.k-sim-kind {
+  min-width: 6.5em;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel-3);
+}
+.k-sim-thread {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-sim-thread .k-swatch {
+  flex: none;
+}
+.k-sim-object {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-sim-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--text);
+}
+.k-sim-volume {
+  width: 80px;
+}
+.k-sim-event {
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 260px;
+  max-width: calc(100% - 32px);
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.k-sim-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs);
+}
+.k-sim-event-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.k-sim-recording {
+  display: grid;
+  gap: 8px;
+}
+.k-sim-recording progress {
+  width: 100%;
+}
+.k-sim-video-options {
+  display: grid;
+  gap: 10px;
+}
+/* canvas marks */
+.k-sim-flash {
+  color: var(--danger);
+}
+.k-seq-card.sewing {
+  box-shadow: 0 0 0 2px var(--danger);
+}
+@media (max-width: 760px) {
+  .k-sim-object {
+    display: none;
+  }
+  .k-sim-info {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-sim-flash {
+    display: none;
+  }
+}
+
+/* closed / open shape tools: clean tracing line (tools/traceOverlay.tsx) */
+.k-trace {
+  --trace-line: #d6246e;
+  --trace-halo: rgba(255, 255, 255, 0.85);
+  --trace-snap: #0b74d1;
+}
+:root[data-theme='dark'] .k-trace {
+  --trace-line: #ff5c9d;
+  --trace-halo: rgba(10, 12, 16, 0.8);
+  --trace-snap: #4fb0ff;
+}
+.k-trace-halo {
+  fill: none;
+  stroke: var(--trace-halo);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.k-trace-path {
+  fill: none;
+  stroke: var(--trace-line);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.k-trace-path.closed {
+  fill: color-mix(in srgb, var(--trace-line) 10%, transparent);
+}
+.k-trace-pending {
+  fill: none;
+  stroke: var(--trace-line);
+  stroke-width: 1.6;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+.k-trace-closing {
+  stroke: var(--trace-line);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+  opacity: 0.45;
+}
+.k-trace-node {
+  fill: var(--panel);
+  stroke: var(--trace-line);
+  stroke-width: 1.5;
+}
+.k-trace-node.first {
+  stroke-width: 2;
+}
+.k-trace-node.active {
+  fill: var(--trace-line);
+}
+.k-trace-node-dot {
+  fill: var(--trace-line);
+}
+.k-trace-close-ring {
+  fill: color-mix(in srgb, var(--trace-line) 15%, transparent);
+  stroke: var(--trace-line);
+  stroke-width: 1.5;
+}
+.k-trace-cursor {
+  fill: var(--trace-line);
+  stroke: var(--trace-halo);
+  stroke-width: 1.5;
+}
+.k-trace-snap path {
+  fill: var(--trace-snap);
+  stroke: var(--trace-halo);
+  stroke-width: 1.5;
+}
+.k-trace-snap line {
+  stroke: var(--trace-snap);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.k-trace-readout rect {
+  fill: var(--panel);
+  stroke: var(--border-strong);
+}
+.k-trace-readout text {
+  fill: var(--text);
+  font-size: 12px;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.k-trace-readout.close rect {
+  stroke: var(--trace-line);
+}
+.k-trace-options-btn {
+  padding: 0 6px;
+}
+.k-trace-popover {
+  display: grid;
+  gap: 8px;
+  max-width: 340px;
+}
+.k-trace-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  display: grid;
+  gap: 4px;
 }

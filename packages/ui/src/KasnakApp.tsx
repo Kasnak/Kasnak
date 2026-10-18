@@ -17,7 +17,7 @@ import { StatusBar } from './components/shell/StatusBar';
 import { SequencePanel } from './components/shell/SequencePanel';
 import { TabBar } from './components/shell/TabBar';
 import { serializeClipboard } from './lib/clipboard';
-import { SimulatorBar } from './components/shell/SimulatorBar';
+import { SimEventCard, SimulatorPanel } from './components/shell/SimulatorPanel';
 import { BusyOverlay, Toasts } from './components/shell/Toasts';
 import { PropertiesPanel } from './components/panels/PropertiesPanel';
 import { AiPanel } from './components/ai/AiPanel';
@@ -136,6 +136,45 @@ function Shell() {
       }
       if (typing && !GLOBAL_WHILE_TYPING.has(combo)) return;
       const tool = c.activeTool;
+      // Simulator keys (D-41): Space play/pause, ←/→ ±1 (Shift ±10, Ctrl ±100), ↑/↓ object
+      // (Shift: colour), Home / End.
+      if (s.simulator.open && !typing && !s.dialog) {
+        const step = e.ctrlKey || e.metaKey ? 100 : e.shiftKey ? 10 : 1;
+        const handled = (() => {
+          switch (e.key) {
+            case ' ':
+              if ((e.target as HTMLElement | null)?.tagName === 'BUTTON') return false;
+              c.simTogglePlay();
+              return true;
+            case 'ArrowLeft':
+              c.simStep(-step);
+              return true;
+            case 'ArrowRight':
+              c.simStep(step);
+              return true;
+            case 'ArrowUp':
+              if (e.shiftKey) c.simJumpColor(-1);
+              else c.simJumpObject(-1);
+              return true;
+            case 'ArrowDown':
+              if (e.shiftKey) c.simJumpColor(1);
+              else c.simJumpObject(1);
+              return true;
+            case 'Home':
+              c.simSeek(0);
+              return true;
+            case 'End':
+              c.simSeek(Number.MAX_SAFE_INTEGER);
+              return true;
+            default:
+              return false;
+          }
+        })();
+        if (handled) {
+          e.preventDefault();
+          return;
+        }
+      }
       // Keyboard creation (UX F6): Enter on the focused canvas places the tool's default object.
       if (
         !typing &&
@@ -174,7 +213,7 @@ function Shell() {
       }
       if (e.key === 'Escape' && !typing) {
         if (s.toolPreview || s.dragTransform || s.dragAngle !== null) tool?.cancel();
-        else if (s.simulator.open) c.store.setState({ simulator: { ...s.simulator, open: false, playing: false } });
+        else if (s.simulator.open) c.openSimulator(false);
         else if (s.tool !== 'select') c.setTool('select');
         else c.select([]);
         return;
@@ -226,8 +265,9 @@ function Shell() {
         <TabBar />
         <div className="k-canvas-wrap">
           <CanvasView />
-          <SimulatorBar />
+          <SimEventCard />
         </div>
+        <SimulatorPanel />
         <SequencePanel />
       </main>
       <aside className={`k-right${propsCollapsed ? ' collapsed' : ''}`} aria-label={t('props.title')}>

@@ -22,8 +22,9 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ```
 ┌ TopBar: logo · File Edit Arrange View Help · doc name · undo/redo ·· machine+hoop · fabric · AI · settings · Export ┐
 ├ ToolBar ┬ CanvasView (background SVG → WebGL stitches → overlay SVG, rulers, tool hint)  ┬ Properties ┤
-│ tools   │   SimulatorBar (when open)                                                    │ (+ AI panel)│
-│ swatch  ├ SequencePanel ("color film": color blocks → object cards)                     │            │
+│ tools   │   (simulator event card over the canvas while waiting)                        │ (+ AI panel)│
+│ swatch  ├ SimulatorPanel (docked, when open)                                            │            │
+│         ├ SequencePanel ("color film": color blocks → object cards)                     │            │
 ├ StatusBar: size · stitches · colors · trims · time · warnings popover ·· zoom ───────────┴────────────┤
 ```
 
@@ -101,7 +102,7 @@ on the client, so the drag never waits for the engine.
 fallback, inert in jsdom). `CanvasView` subscribes to the store outside React and pushes pattern
 / view / options / overlay, then `requestRender()` (rAF-coalesced). Layers: background SVG
 (fabric inside the hoop, adaptive grid) → stitch canvas (transparent) → overlay SVG (hoop
-outline, outlines, handles, previews, warnings, entry/exit pins, simulator needle) → rulers.
+outline, outlines, handles, previews, warnings, entry/exit pins, simulator trim flash) → rulers.
 The **selected object** is shown by its SVG outline + box; the renderer overlay
 (`setOverlay(objectStitches)`) is used during drags, in the object's own thread colour, so colours
 and layering stay true at rest (decision, see the report).
@@ -418,6 +419,47 @@ preview is cancelled), marks the document unsaved and shows a toast — "Changed
 <label>" with an **Undo** action (`mcp`), the restart notice (`engine-restart`), or a generic
 notice (`external`).
 
+## 7d. Sewing simulation (D-41)
+
+View → Simulator (Ctrl+Shift+R) opens a **docked panel** between the canvas and the sewing order
+(`components/shell/SimulatorPanel.tsx`); it never floats over the work. Escape closes it.
+
+- **Machine time** (`lib/sim.ts`): `timeModelFor(machine)` mirrors the engine's `TimeModel` —
+  home 650 spm / multi-needle 900 spm; jump 0.2 s + distance at 80 mm/s from the last needle
+  position; trim 6 s / 2 s; colour change 45 s / 5 s; stop 30 s. `buildTimeline` gives every
+  command's start time, so the simulated total equals `stats().estimated_seconds` (tested within
+  1 %). Progress is fractional (`n + f`, the renderer's convention); `timeAt` / `progressAt` map
+  between progress and machine time. Speeds ×1 (real machine time), ×2, ×5, ×10, ×50 and Max
+  (×50, or faster so that a long design plays in about 30 s). The status row shows elapsed /
+  −remaining time, "Stitch n of total", the current command kind, thread and object.
+- **Events:** playback (`controller.simAdvance(dt)`) stops at a colour change with a card "Change
+  thread" and the next thread (name, brand, code, swatch), and at a stop with "Machine stop" —
+  for appliqué objects the first stop says to place the fabric, the second to trim it. Continue
+  (button, Space) resumes; the auto-continue switch runs through. Trims show a short scissors flash
+  (hidden under reduced motion).
+- **Renderer:** `CanvasView` passes `simulation: { untrimmedJumps, needle, recent }` to
+  `@kasnak/renderer`, which draws loose jump threads until the cut, the needle with its presser
+  foot and the recent-stitch highlight (switchable). The needle position, events and colour
+  blocks use the renderer's `needleState`, `eventsBetween` and `blockRanges`. While the
+  simulator is open the stitches are drawn realistic on the desktop (switchable), flat on the web.
+- **Navigation:** Space play / pause; ← / → ±1 stitch (Shift ±10, Ctrl/⌘ ±100); ↑ / ↓ previous
+  / next object (Shift: colour); Home / End. The scrubber (`role="slider"`) is coloured by thread
+  blocks with ticks at stops; click or drag to seek. The sewing-order card of the object being
+  sewn is highlighted (`aria-current="step"`) and clicking a card jumps to its first stitch
+  (object starts: `objectRanges` matches each object's first stitch in the planned stream).
+- **Follow needle** pans smoothly when the needle leaves the middle half of the view (a jump cut
+  under reduced motion).
+- **Sound** (`lib/simSound.ts`, only where WebAudio exists): a synthesised needle click (noise
+  through a high-pass + a short low thump), off by default, volume slider, at most 24 ticks per
+  second whatever the speed.
+- **Export video…** (`lib/simVideo.ts`, disabled without MediaRecorder / `captureStream`): an
+  offscreen renderer plays the sew-out at ×10 … ×100 or Max into a 720p / 1080p canvas (fabric,
+  hoop, stitches, needle, optional 2 s title card with the design name and sewing time),
+  recorded as WebM (VP9 / VP8) with a progress bar and Cancel; saved with `host.saveFile` as
+  `<design>-sew-out.webm` (the web host downloads it).
+- The panel rows wrap rather than scroll at 1366 × 768 and below; under 760 px the object name is
+  hidden.
+
 ## 8. AI assistant (desktop, `engine.ai`)
 
 Provider picker (local/cloud badge), provider settings (presets, base URL, model list,
@@ -485,3 +527,5 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF / thread shopping list (desktop) are not exposed yet.
+- Simulator video export records in real time (the video takes as long as it plays) and needs
+  MediaRecorder; there is no frame-exact (offline) encoder.

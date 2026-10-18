@@ -32,6 +32,8 @@ import {
 } from '@kasnak/engine-api';
 import type { Backdrop, EmbInfo, Point } from '@kasnak/engine-api';
 import { fitBackdrop, sameBackdrop } from '../lib/backdrop';
+import { blockRanges, buildTimeline, needleAt, objectAt, objectRanges, progressAt, simEvents, timeAt, timeModelFor, type BlockRange, type SimEvent, type Timeline } from '../lib/sim';
+import { decodeBuffer, type DecodedStitches } from '../lib/stitchBuffer';
 import { NEW_FILL_KINDS, NEW_LINE_KINDS, stitchForNew, type NewFillKind, type NewLineKind } from '../lib/newStitch';
 import { outlineOptions, sanitizeDigitizePrefs, type DigitizePrefs } from '../lib/digitizePrefs';
 import { imageMime, imageSize } from '../lib/image';
@@ -100,6 +102,14 @@ interface ExecOptions {
   endPreview?: boolean;
   /** Don't toast on error (caller handles it). */
   quiet?: boolean;
+}
+
+/** Simulation data of the current pattern (D-41). */
+export interface SimData {
+  decoded: DecodedStitches;
+  timeline: Timeline;
+  events: SimEvent[];
+  blocks: BlockRange[];
 }
 
 /** Where a paste lands: offset next to the copy / centred in the view ("auto") or in place. */
@@ -1250,6 +1260,164 @@ export class Controller {
     } finally {
       this.set({ busy: null });
     }
+  }
+
+  // ----- sewing simulation (D-41) ------------------------------------------------------------
+
+  private simCache: { pattern: PatternData; needles: number; data: SimData } | null = null;
+
+  /** Decoded stream, machine-time timeline, events and colour blocks of the current pattern. */
+  simData(): SimData | null {
+    const pattern = this.s.pattern;
+    if (!pattern) return null;
+    const machine = currentMachine(this.s);
+    const needles = machine?.needles ?? 1;
+    const c = this.simCache;
+    if (c && c.pattern === pattern && c.needles === needles) return c.data;
+    const decoded = decodeBuffer(pattern.buffer);
+    const data: SimData = { decoded, timeline: buildTimeline(decoded, timeModelFor(machine)), events: simEvents(decoded), blocks: blockRanges(decoded) };
+    this.simCache = { pattern, needles, data };
+    return data;
+  }
+
+  private simObjectsFor: PatternData | null = null;
+  private simObjectsPromise: Promise<void> = Promise.resolve();
+
+  /** Where each object starts in the stream (for the sewing-order highlight and object jumps). */
+  async loadSimObjects(): Promise<void> {
+    const pattern = this.s.pattern;
+    const data = this.simData();
+    const design = this.s.design;
+    if (!pattern || !data || !design) return;
+    if (this.simObjectsFor === pattern) return this.simObjectsPromise;
+    this.simObjectsFor = pattern;
+    this.simObjectsPromise = this.computeSimObjects(pattern, data, design);
+    return this.simObjectsPromise;
+  }
+
+  private async computeSimObjects(pattern: PatternData, data: SimData, design: Design): Promise<void> {
+    const session = this.current;
+    const firsts = await Promise.all(
+      design.objects
+        .filter((o) => o.visible)
+        .map(async (o) => {
+          try {
+            const buf = await session.engine.objectStitches(o.id);
+            const d = decodeBuffer(buf);
+            for (let i = 0; i < d.count; i++) if (d.kind[i] === 0) return { id: o.id, first: { x: d.x[i], y: d.y[i] } };
+          } catch {
+            /* object without stitches */
+          }
+          return { id: o.id, first: null };
+        }),
+    );
+    if (session !== this.current || this.s.pattern !== pattern) return;
+    this.set({ simObjectStarts: objectRanges(data.decoded, firsts) });
+  }
+
+  private setSim(patch: Partial<AppState['simulator']>): void {
+    this.set({ simulator: { ...this.s.simulator, ...patch } });
+  }
+
+  openSimulator(open = true): void {
+    if (open) {
+      this.setSim({ open: true, playing: false, progress: 0, event: null });
+      void this.loadSimObjects();
+    } else this.setSim({ open: false, playing: false, event: null });
+  }
+
+  /** Seek to a (fractional) command count; stops playback and clears a pending event. */
+  simSeek(progress: number): void {
+    const d = this.simData();
+    const max = d?.decoded.count ?? 0;
+    this.setSim({ progress: Math.max(0, Math.min(max, progress)), playing: false, event: null });
+  }
+
+  simStep(n: number): void {
+    this.simSeek(Math.round(this.s.simulator.progress) + n);
+  }
+
+  simTogglePlay(): void {
+    const sim = this.s.simulator;
+    const d = this.simData();
+    if (!d) return;
+    if (sim.event) {
+      // Continue after a colour change / stop: the event is done.
+      this.setSim({ event: null, progress: sim.event.index + 1, playing: true });
+      return;
+    }
+    if (sim.playing) this.setSim({ playing: false });
+    else this.setSim({ playing: true, progress: sim.progress >= d.decoded.count ? 0 : sim.progress });
+  }
+
+  /** Previous / next object start. */
+  simJumpObject(dir: 1 | -1): void {
+    const starts = this.s.simObjectStarts;
+    const p = Math.floor(this.s.simulator.progress);
+    const target = dir > 0 ? starts.find((r) => r.start > p) : [...starts].reverse().find((r) => r.start < p);
+    if (target) this.simSeek(target.start);
+    else this.simSeek(dir > 0 ? (this.simData()?.decoded.count ?? 0) : 0);
+  }
+
+  /** Previous / next colour block start. */
+  simJumpColor(dir: 1 | -1): void {
+    const d = this.simData();
+    if (!d) return;
+    const p = Math.floor(this.s.simulator.progress);
+    const target = dir > 0 ? d.blocks.find((b) => b.start > p) : [...d.blocks].reverse().find((b) => b.start < p);
+    if (target) this.simSeek(target.start);
+    else this.simSeek(dir > 0 ? d.decoded.count : 0);
+  }
+
+  simJumpToObject(id: string): void {
+    const r = this.s.simObjectStarts.find((x) => x.id === id);
+    if (r) this.simSeek(r.start);
+  }
+
+  /** Machine-time multiplier of "Max": the whole sew-out in about 30 s (at least ×50). */
+  simMaxSpeed(): number {
+    const d = this.simData();
+    return Math.max(50, (d?.timeline.total ?? 0) / 30);
+  }
+
+  /**
+   * Advance playback by `dt` seconds of real time at the chosen speed. Stops at colour changes
+   * and stops (unless auto-continue), flashes trims, ends at the end. Returns the needle drops
+   * done (for the sound) and the needle position (for "follow needle").
+   */
+  simAdvance(dt: number, now = performance.now()): { stitches: number; needle: Point | null } {
+    const d = this.simData();
+    const sim = this.s.simulator;
+    if (!d || !sim.playing || sim.event) return { stitches: 0, needle: null };
+    const speed = sim.speed > 0 ? sim.speed : this.simMaxSpeed();
+    const from = sim.progress;
+    let to = progressAt(d.timeline, timeAt(d.timeline, from) + dt * speed);
+    let event: AppState['simulator']['event'] = null;
+    let flash: AppState['simFlash'] = null;
+    for (const e of d.events) {
+      if (e.index < from) continue;
+      if (e.index >= to) break;
+      if (e.kind === 'trim') {
+        flash = { x: d.decoded.x[e.index], y: d.decoded.y[e.index], at: now };
+        continue;
+      }
+      if (!sim.autoContinue) {
+        to = e.index; // wait before the colour change / stop
+        event = { kind: e.kind, index: e.index };
+        break;
+      }
+    }
+    let stitches = 0;
+    for (let i = Math.ceil(from); i < Math.floor(to); i++) if (d.decoded.kind[i] === 0) stitches++;
+    const end = to >= d.decoded.count;
+    this.setSim({ progress: Math.min(to, d.decoded.count), playing: !end && !event, event });
+    if (flash) this.set({ simFlash: flash });
+    return { stitches, needle: needleAt(d.decoded, to) };
+  }
+
+  /** The object being sewn now. */
+  simCurrentObject(): string | null {
+    return objectAt(this.s.simObjectStarts, this.s.simulator.progress)?.id ?? null;
   }
 
   // ----- tracing backdrop (D-36) ------------------------------------------------------------

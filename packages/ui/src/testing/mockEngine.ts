@@ -52,7 +52,8 @@ import {
   rectsIntersect,
 } from '../lib/geometry';
 import { ellipsePath, rectanglePath } from '../lib/shapes';
-import { encodeBuffer, type StitchRecord } from '../lib/stitchBuffer';
+import { decodeBuffer, encodeBuffer, type StitchRecord } from '../lib/stitchBuffer';
+import { buildTimeline, timeModelFor } from '../lib/sim';
 import { CAP_HEIGHT, GLYPH_ADVANCE, SPACE_ADVANCE, glyphStrokes } from './mockFont';
 
 // ----- catalogs ---------------------------------------------------------------------------------
@@ -423,7 +424,12 @@ export function generateRuns(o: KObject): Point[][] {
       return out;
     }
     case 'applique':
-      return [...lines.map((l) => resample(l.points, 2.5, l.closed)), ...lines.map((l) => zigzag(l.points, st.cover_width, st.cover_spacing, l.closed))];
+      // placement, tack-down, cover (the pattern stops after the first two stages)
+      return [
+        ...lines.map((l) => resample(l.points, 2.5, l.closed)),
+        ...lines.map((l) => resample(l.points, 1.5, l.closed)),
+        ...lines.map((l) => zigzag(l.points, st.cover_width, st.cover_spacing, l.closed)),
+      ];
     case 'manual':
       return lines.map((l) => l.points);
     default:
@@ -749,7 +755,10 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           curThread = o.thread;
           threads.push(clone(d.palette[o.thread] ?? { color: '#000000', name: '?' }));
         }
-        for (const run of runs) {
+        // Appliqué: a machine stop after the placement and after the tack-down stage.
+        const stage = o.stitch.type === 'applique' ? runs.length / 3 : 0;
+        for (const [ri, run] of runs.entries()) {
+          if (stage > 0 && (ri === stage || ri === 2 * stage) && last) records.push({ x: last.x, y: last.y, kind: 4, block });
           const start = run[0];
           if (last && dist(last, start) > 1) {
             if (dist(last, start) >= trimAt) records.push({ x: last.x, y: last.y, kind: 2, block });
@@ -781,12 +790,16 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       let jumps = 0;
       let trims = 0;
       let colors = 0;
+      let stops = 0;
       for (const r of records) {
         if (r.kind === 0) stitches++;
         else if (r.kind === 1) jumps++;
         else if (r.kind === 2) trims++;
         else if (r.kind === 3) colors++;
+        else if (r.kind === 4) stops++;
       }
+      // The engine's time model (docs/engine/engine.md §6), like the simulator's.
+      const tl = buildTimeline(decodeBuffer(encodeBuffer(records)), timeModelFor(machineOf(d)));
       const b = boundsOfPoints(records.filter((r) => r.kind === 0));
       return {
         object_count: d.objects.length,
@@ -794,12 +807,12 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         jump_count: jumps,
         trim_count: trims,
         color_changes: colors,
-        stops: 0,
+        stops,
         thread_count: threads.length,
         distinct_threads: new Set(d.objects.map((o) => o.thread)).size,
         width_mm: b ? b.max.x - b.min.x : 0,
         height_mm: b ? b.max.y - b.min.y : 0,
-        estimated_seconds: (stitches / 800) * 60 + trims * 6 + colors * 30,
+        estimated_seconds: tl.total,
       };
     };
 

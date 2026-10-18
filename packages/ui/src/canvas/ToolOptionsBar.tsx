@@ -12,6 +12,7 @@ import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
+import { TraceOptions } from '../tools/TraceOptions';
 import { OutlineControls } from '../components/dialogs/OutlineControls';
 import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
@@ -147,6 +148,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
           onChange={(k) => store.setState({ nextPointKind: k })}
         />
       )}
+      {pointTool && <TraceOptions />}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">

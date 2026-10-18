@@ -36,6 +36,8 @@ import type {
 import type { Size, View } from '../lib/view';
 import type { NewFillKind, NewLineKind } from '../lib/newStitch';
 import { DEFAULT_DIGITIZE_PREFS, type DigitizePrefs } from '../lib/digitizePrefs';
+import { DEFAULT_TRACE_PREFS, type TracePrefs } from '../tools/tracePrefs';
+import type { TracePreview } from '../tools/traceModel';
 
 export type ToolId =
   | 'select'
@@ -92,7 +94,9 @@ export type ToolPreview =
     }
   | { kind: 'polyline'; points: Point[]; closed: boolean }
   | { kind: 'marquee'; rect: Rect }
-  | { kind: 'measure'; a: Point; b: Point };
+  | { kind: 'measure'; a: Point; b: Point }
+  /** Closed / open shape tools (tools/traceModel.ts). */
+  | TracePreview;
 
 export type ConfirmChoice = 'save' | 'discard' | 'cancel';
 
@@ -153,11 +157,38 @@ export interface Toast {
 export interface SimulatorState {
   open: boolean;
   playing: boolean;
-  /** Commands drawn (0..commandCount). */
+  /** Commands done (0..commandCount), fractional while a stitch is under way (D-41). */
   progress: number;
-  /** Stitches per second. */
+  /** Playback speed as a multiple of real machine time; 0 = as fast as possible. */
   speed: number;
+  /** Keep the needle in view. */
+  follow: boolean;
+  /** Highlight the most recent stitches. */
+  highlight: boolean;
+  /** Realistic thread (desktop). */
+  realistic: boolean;
+  /** Synthesised needle sound. */
+  sound: boolean;
+  volume: number;
+  /** Don't wait at colour changes / stops. */
+  autoContinue: boolean;
+  /** Waiting at a colour change or stop (command index) until Continue. */
+  event: { kind: 'color' | 'stop'; index: number } | null;
 }
+
+export const INITIAL_SIMULATOR: SimulatorState = {
+  open: false,
+  playing: false,
+  progress: 0,
+  speed: 10,
+  follow: false,
+  highlight: true,
+  realistic: true,
+  sound: false,
+  volume: 0.4,
+  autoContinue: false,
+  event: null,
+};
 
 export interface AiMessage {
   id: number;
@@ -256,6 +287,10 @@ export interface AppState {
   angleHover: boolean;
   /** Phone layout: the properties bottom sheet is folded (UX F27). */
   propsCollapsed: boolean;
+  /** Simulator: where each object starts in the planned stream (sewing-order highlight / jump). */
+  simObjectStarts: { id: string; start: number }[];
+  /** Simulator: a trim just happened here (scissors flash). */
+  simFlash: { x: number; y: number; at: number } | null;
   // point shape tools
   /** Point kind a plain (left) click places with the closed / open shape tools. */
   nextPointKind: 'corner' | 'curve';
@@ -267,6 +302,8 @@ export interface AppState {
   newLineWidth: number;
   /** Last image → embroidery choices (style, line art, contour); also the region tool's contour. */
   digitizePrefs: DigitizePrefs;
+  /** Closed / open shape tools: stitch preview, edge snapping, smoothness (tools/tracePrefs.ts). */
+  tracePrefs: TracePrefs;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -348,7 +385,7 @@ export function initialState(): AppState {
     showJumps: false,
     showGrid: true,
     showRulers: true,
-    simulator: { open: false, playing: false, progress: 0, speed: 200 },
+    simulator: INITIAL_SIMULATOR,
     tool: 'select',
     polygonSides: 6,
     starPoints: 5,
@@ -382,11 +419,14 @@ export function initialState(): AppState {
     toolHint: null,
     angleHover: false,
     propsCollapsed: false,
+    simObjectStarts: [],
+    simFlash: null,
     nextPointKind: 'corner',
     newFill: 'fill',
     newLine: 'run',
     newLineWidth: 3,
     digitizePrefs: DEFAULT_DIGITIZE_PREFS,
+    tracePrefs: DEFAULT_TRACE_PREFS,
   };
 }
 
