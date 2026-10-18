@@ -395,7 +395,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "travel_length": {"type": "number", "description": "longest stitch of hidden travel runs mm (1–5, default 2.5)"},
                     "start": {"type": "string", "description": "where sewing starts: auto (first object), centre (hoop centre) or a point \"x,y\" in mm"},
                     "end": {"type": "string", "description": "where sewing ends: auto (last object), centre or a point \"x,y\" in mm"},
-                    "update_defaults": {"type": "boolean", "description": "true: use the current stitch defaults (older designs keep the old ones; changes how the design sews)"}
+                    "update_defaults": {"type": "boolean", "description": "true: switch an older design to the current stitch defaults; values the user never changed move to the new defaults, edited values stay (changes how it sews; one undo step)"}
                 }),
                 &[],
             ),

@@ -376,15 +376,28 @@ impl Ctx<'_> {
             }
         }
 
-        // ----- update to current defaults (D-48)
+        // ----- update to current defaults (D-48, D-53): the version, plus every value the user
+        // never changed moves to the new defaults (`Design::defaults_upgrade_commands`; edited
+        // values are kept).
         let update = match args.get("update_defaults").filter(|v| !v.is_null()) {
             None => false,
             Some(v) => boolean(v).ok_or("update_defaults must be true or false")?,
         };
-        if update && settings.defaults_version < DEFAULTS_VERSION {
+        let mut upgrade: Vec<Command> = Vec::new();
+        if update && before.settings.defaults_version < DEFAULTS_VERSION {
+            for cmd in before.defaults_upgrade_commands() {
+                match cmd {
+                    Command::Batch { commands, .. } => upgrade.extend(commands),
+                    other => upgrade.push(other),
+                }
+            }
+            // The settings of this call (incl. any other changes) replace the upgrade's own.
+            upgrade.retain(|c| !matches!(c, Command::SetSettings { .. }));
+            let moved = upgrade.iter().filter(|c| matches!(c, Command::UpdateObject { .. })).count();
             changes.push(format!(
-                "Stitch defaults updated v{} → v{DEFAULTS_VERSION} (the design now sews with the current defaults)",
-                settings.defaults_version
+                "Stitch defaults updated v{} → v{DEFAULTS_VERSION}: {moved} object{} with untouched values moved to the current defaults (edited values kept)",
+                before.settings.defaults_version,
+                if moved == 1 { "" } else { "s" }
             ));
             settings.defaults_version = DEFAULTS_VERSION;
         } else if update {
@@ -395,6 +408,9 @@ impl Ctx<'_> {
         if meta != before.meta {
             cmds.push(Command::SetMeta { meta: meta.clone() });
         }
+        let upgraded =
+            !upgrade.is_empty() || (update && settings.defaults_version != before.settings.defaults_version);
+        cmds.extend(upgrade);
         if settings != before.settings {
             cmds.push(Command::SetSettings { settings: settings.clone() });
         }
@@ -405,7 +421,19 @@ impl Ctx<'_> {
             ));
         }
         let changed = changes.clone();
-        self.commit(cmds, changes)?;
+        if upgraded {
+            let label = match changes.len() {
+                1 => "Update to current defaults".to_string(),
+                n => format!(
+                    "Update to current defaults (+{} more setting{})",
+                    n - 1,
+                    if n == 2 { "" } else { "s" }
+                ),
+            };
+            self.commit_labeled(cmds, changes, label)?;
+        } else {
+            self.commit(cmds, changes)?;
+        }
         Ok((
             json!({"ok": true, "changed": changed, "name": meta.name, "settings": settings, "notes": notes}),
             None,

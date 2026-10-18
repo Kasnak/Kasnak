@@ -885,10 +885,58 @@ fn custom_fabric_start_end_travel_and_defaults() {
     assert_eq!((s.travel_length, s.defaults_version), (3.5, DEFAULTS_VERSION));
     assert_eq!(e.design().meta.author, "Ekrem");
     assert!(out.changes.iter().any(|c| c.contains("Stitch defaults updated v1 → v")), "{:?}", out.changes);
+    assert_eq!(e.undo_label(), Some("Update to current defaults (+4 more settings)"));
     let mut e = Engine::with_design(d.clone());
     assert!(run(&mut e, "set_design_settings", json!({"start": "somewhere"})).is_err());
     assert!(run(&mut e, "set_design_settings", json!({"fabric": "silk-of-dreams"})).is_err());
     assert_eq!(e.design(), &d);
+}
+
+#[test]
+fn update_defaults_moves_untouched_values_and_keeps_edited_ones() {
+    // D-53: a v1 design — one satin still at the v1 values, one the user edited.
+    let v1_satin = SatinParams { auto_spacing: false, push_comp: Some(0.0), ..SatinParams::default() };
+    let v1_locks = kasnak_core::LockSettings {
+        style: LockStyle::BackAndForth,
+        length: 0.7,
+        count: 3,
+        tie_off_style: None,
+        tie_off_length: None,
+        tie_off_count: None,
+        ..Default::default()
+    };
+    let mut untouched = rect("Untouched", 0.0, 0.0, 5.0, 20.0, 0);
+    untouched.stitch = StitchKind::Satin(v1_satin.clone());
+    untouched.locks = v1_locks.clone();
+    let mut edited = rect("Edited", 10.0, 0.0, 5.0, 20.0, 0);
+    edited.stitch = StitchKind::Satin(SatinParams { spacing: 0.3, push_comp: Some(0.1), ..v1_satin });
+    edited.locks = kasnak_core::LockSettings { count: 4, ..v1_locks };
+    let mut d = design(vec![untouched, edited.clone()]);
+    d.settings.defaults_version = 1;
+    let (u, ed) = (d.objects[0].id, d.objects[1].id);
+
+    let (e, out) = one_step(&d, "set_design_settings", json!({"update_defaults": true}));
+    assert_eq!(e.undo_label(), Some("Update to current defaults"));
+    assert_eq!(e.design().settings.defaults_version, DEFAULTS_VERSION);
+    let StitchKind::Satin(p) = obj(&e, u).stitch else { panic!() };
+    assert!(p.auto_spacing && p.push_comp.is_none(), "untouched values move to the new defaults");
+    assert_eq!(obj(&e, u).locks.style, LockStyle::RunBack);
+    assert_eq!(obj(&e, ed), edited, "edited values are kept");
+    assert!(out.changes[0].contains("1 object with untouched values"), "{:?}", out.changes);
+    // The same result as the core command the UI applies.
+    let mut via_core = d.clone();
+    for c in d.defaults_upgrade_commands() {
+        kasnak_engine::apply_command(&mut via_core, c).unwrap();
+    }
+    assert_eq!(e.design(), &via_core);
+    // Already current: nothing applied, a note.
+    let out = run(
+        &mut Engine::with_design(via_core.clone()),
+        "set_design_settings",
+        json!({"update_defaults": true}),
+    )
+    .unwrap();
+    assert!(out.command.is_none() && result(&out)["notes"][0].as_str().unwrap().contains("already"));
 }
 
 #[test]
