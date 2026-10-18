@@ -345,8 +345,13 @@ export interface EngineApi {
 
 /**
  * Geometry operations used by the shaping commands. All inputs and outputs are in design mm;
- * results use corner nodes only (curves are flattened, 0.05 mm tolerance). They change nothing:
- * the UI applies results with normal commands (one undo step per action).
+ * results use corner nodes only (curves are flattened, 0.05 mm tolerance; refit with
+ * `simplify(result, 0.05)` if smooth nodes are wanted). They change nothing: the UI applies
+ * results with normal commands (one undo step per action).
+ *
+ * Every area result is cleaned (D-47): nodes closer than 0.01 mm merged, collinear nodes removed,
+ * islands and holes under 0.3 mm² or thinner than 0.1 mm dropped, outer rings clockwise and holes
+ * counter-clockwise. Invalid input rejects with an English message.
  */
 export interface GeometryApi {
   /**
@@ -362,9 +367,16 @@ export interface GeometryApi {
   simplify(path: Path, tolerance: number): Promise<Path>;
   /** Separate islands: one path per outer outline with its own holes (AR-14, IN-16). */
   breakApart(path: Path): Promise<Path[]>;
-  /** Split overlapping areas into adjoining pieces, front (last) on top; pieces overlap by `overlap` mm (AR-12). */
+  /**
+   * Split overlapping areas into adjoining pieces, front (last) on top; pieces overlap by
+   * `overlap` mm (AR-12). Returns exactly one path per input, same order (a piece may hold
+   * several islands; uncovered inputs come back with their original nodes).
+   */
   divide(paths: Path[], overlap: number): Promise<Path[]>;
-  /** Cut a closed or open path along a polyline; closed pieces overlap by `overlap` mm (AR-15). */
+  /**
+   * Cut a closed or open path along a polyline; closed pieces overlap by `overlap` mm (AR-15).
+   * Returns `[input]` (cleaned) when the line cuts nothing.
+   */
   knife(path: Path, line: Point[], overlap: number): Promise<Path[]>;
 }
 
