@@ -386,6 +386,24 @@ fn find_machine(id: &str) -> Result<MachineProfile> {
     })
 }
 
+/// Whether the selected hoop can stay with machine `m`: one of its hoops, or the design's own
+/// custom hoop (D-44: kept in the design, valid with every machine).
+fn hoop_available(settings: &kasnak_engine::core::DesignSettings, m: &MachineProfile) -> bool {
+    settings.hoop.as_ref().is_none_or(|h| {
+        m.hoops.iter().any(|x| &x.id == h) || settings.custom_hoop.as_ref().is_some_and(|c| &c.id == h)
+    })
+}
+
+/// Name of the selected hoop: the design's custom hoop or a hoop of `machine` (else its id).
+fn hoop_name(settings: &kasnak_engine::core::DesignSettings, machine: &MachineProfile) -> Option<String> {
+    let id = settings.hoop.as_ref()?;
+    if let Some(c) = settings.custom_hoop.as_ref().filter(|c| &c.id == id) {
+        let oval = if c.shape == kasnak_engine::core::HoopShape::Oval { ", oval" } else { "" };
+        return Some(format!("{} ({:.0} × {:.0} mm{oval}, custom)", c.name, c.width, c.height));
+    }
+    Some(machine.hoops.iter().find(|h| &h.id == id).map_or(id.clone(), |h| h.name.clone()))
+}
+
 /// Apply `--machine`, `--fabric` and `--hoop` to the design settings.
 /// Without `--machine`, a machine-file `output` whose format the design's machine cannot write
 /// selects the first built-in machine for that format first (so `--hoop` is checked against it).
@@ -399,10 +417,10 @@ fn apply_design_opts(engine: &mut Engine, opts: &DesignOpts, output: Option<&Pat
         if !current.formats.iter().any(|f| f == ext)
             && let Some(m) = Engine::machines().into_iter().find(|m| m.formats.iter().any(|f| f == ext))
         {
-            settings.machine = m.id;
-            if !settings.hoop.as_ref().is_some_and(|h| m.hoops.iter().any(|x| &x.id == h)) {
+            if !hoop_available(&settings, &m) {
                 settings.hoop = None;
             }
+            settings.machine = m.id;
         }
     }
     if let Some(f) = &opts.fabric {
@@ -414,8 +432,13 @@ fn apply_design_opts(engine: &mut Engine, opts: &DesignOpts, output: Option<&Pat
     }
     if let Some(h) = &opts.hoop {
         let machine = find_machine(&settings.machine).unwrap_or_else(|_| engine.machine());
-        if !machine.hoops.iter().any(|x| &x.id == h) {
-            let ids: Vec<String> = machine.hoops.iter().map(|x| x.id.clone()).collect();
+        // The design's own custom hoop (D-44) is valid with every machine.
+        let custom = settings.custom_hoop.as_ref().is_some_and(|c| &c.id == h);
+        if !custom && !machine.hoops.iter().any(|x| &x.id == h) {
+            let mut ids: Vec<String> = machine.hoops.iter().map(|x| x.id.clone()).collect();
+            if let Some(c) = &settings.custom_hoop {
+                ids.push(format!("{} (the design's own hoop \"{}\")", c.id, c.name));
+            }
             bail!("machine \"{}\" has no hoop \"{h}\"; available: {}", machine.id, ids.join(", "));
         }
         settings.hoop = Some(h.clone());
@@ -500,10 +523,10 @@ fn machine_for_format(engine: &mut Engine, format: Format, explicit: bool) -> Re
     }
     if let Some(m) = Engine::machines().into_iter().find(|m| m.formats.iter().any(|f| f == ext)) {
         let mut settings = engine.design().settings.clone();
-        settings.machine = m.id;
-        if !settings.hoop.as_ref().is_some_and(|h| m.hoops.iter().any(|x| &x.id == h)) {
+        if !hoop_available(&settings, &m) {
             settings.hoop = None;
         }
+        settings.machine = m.id;
         engine.apply(Command::SetSettings { settings }).map_err(engine_error)?;
     }
     Ok(())
@@ -742,6 +765,7 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
             "machine": machine.id,
             "machine_name": format!("{} {}", machine.brand, machine.model),
             "hoop": engine.design().settings.hoop,
+            "hoop_name": hoop_name(&engine.design().settings, &machine),
             "defaults_version": engine.design().settings.defaults_version,
             "size_mm": [stats.width_mm, stats.height_mm],
             "bounds": pattern.bounds(),
@@ -754,10 +778,7 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
     }
     out.line(format!("{} — {kind}", file.display()));
     out.line(format!("  Title:         {}", engine.design().meta.name));
-    let hoop = match &engine.design().settings.hoop {
-        Some(id) => machine.hoops.iter().find(|h| &h.id == id).map_or(id.clone(), |h| h.name.clone()),
-        None => "not selected".to_string(),
-    };
+    let hoop = hoop_name(&engine.design().settings, &machine).unwrap_or_else(|| "not selected".to_string());
     out.line(format!("  Hoop:          {hoop}"));
     out.line(format!("  Size:          {:.1} × {:.1} mm", stats.width_mm, stats.height_mm));
     out.line(format!("  Objects:       {}", stats.object_count));

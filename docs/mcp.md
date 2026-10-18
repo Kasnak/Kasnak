@@ -117,11 +117,20 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
 ## What the server offers
 
 - **Tools:** everything in `kasnak_tools::definitions` (with `render_preview`, since MCP
-  clients accept images): `list_objects`, `get_object`, `get_design`, `set_stitch_type`,
-  `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`, `transform`,
-  `delete_objects`, `auto_sequence`, `set_design_settings`, `list_catalog`, `import_svg`,
-  `apply_command`, `new_design`, `undo`, `redo`, `run_validation`, `get_stats`,
-  `export_design`, `render_preview`, and headless/file mode `open_file`, `save_design`.
+  clients accept images): `list_objects` (also "select same"), `get_object`, `get_design`,
+  `set_stitch_type` (also "paste stitch settings"), `set_params`, `set_thread`, `reorder`
+  (also move one step / to start / end, colour blocks, click order), `add_text`, `add_shape`
+  (also rounded rectangles and satin rings), `transform` (also duplicate / step and repeat,
+  make same size, mirror across a line, rotate to fit), `delete_objects`, `auto_sequence`,
+  `set_design_settings` (also custom hoop / fabric, start / end point, travel length, update to
+  current defaults), `list_catalog`, `import_svg`, `shape_objects` (weld, subtract, intersect,
+  divide, combine, break apart, outline / offset, simplify, close path, remove / fill holes,
+  knife, knockdown), `edit_groups`, `edit_guides`, `edit_palette`, `apply_command`,
+  `new_design`, `undo`, `redo`, `run_validation`, `get_stats`, `export_design`,
+  `render_preview`, and headless/file mode `open_file`, `save_design` — 27 tools on the live app
+  server, 29 headless. Every wave K1/K2 edit the app offers is one call and one undo step
+  (`docs/ai.md` §5a). New tools appear automatically: the server and WebMCP list
+  `kasnak_tools::definitions`.
   Results are text (compact JSON plus "Changes:" lines) and, for previews, PNG image content.
   Tool failures come back as results with `isError: true` and a message for the model;
   unknown tools and malformed requests are JSON-RPC errors.

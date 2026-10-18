@@ -28,37 +28,69 @@ fn ids_schema() -> Value {
         "description": "Object ids (short ids from list_objects, full ids, exact names or sewing positions). Omit to use the current selection."})
 }
 
-/// Partial stitch / text parameters (shared by several tools).
+/// Partial stitch / text / object parameters (the full list; `set_params`).
 pub(crate) fn params_schema() -> Value {
     let num = |d: &str| json!({"type": "number", "description": d});
-    json!({
-        "type": "object",
-        "description": "Partial stitch parameters for the object's stitch type (values are clamped to safe ranges). \
-            run: length, repeats. satin: spacing, pull_comp, pull_comp_percent, short_stitches, split_width, width, centre_line, angle_deg. \
-            fill: angle_deg, spacing, stitch_length, stagger, pull_comp, min_segment, travel_inset. \
-            contour: spacing, stitch_length, spiral, inward. applique: tack_down_width, cover_width, cover_spacing, stops. \
-            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle). All: underlay.",
-        "properties": {
-            "length": num("run stitch length mm (1.0–6.0, default 2.5)"),
-            "repeats": {"type": "integer", "description": "run passes: 1 = single, 3 = bean/triple run"},
-            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, fill/contour 0.25–1.0; default 0.4). Smaller = denser"),
+    let int = |d: &str| json!({"type": "integer", "description": d});
+    let flag = |d: &str| json!({"type": "boolean", "description": d});
+    let lock_styles = json!(["run_back", "back_and_forth", "triangle", "none"]);
+    // Split into parts: one json! literal this big exceeds the macro recursion limit.
+    let mut props = Map::new();
+    for part in [
+        json!({
+            "length": num("run stitch length mm (1.0–6.0, default 2.0)"),
+            "repeats": int("run: 1 = single, 3 = bean/triple run; stipple 1 or 3; cross: each arm 1 or 2 times"),
+            "passes": int("run: sew the whole line this many times (1–9; open lines go back and forth)"),
+            "style": {"type": "string", "enum": ["plain", "back", "stem", "blanket", "alternating", "handmade"], "description": "run line look: back = backstitch, stem = rope-like band, blanket = comb teeth (appliqué edge), alternating = single/triple, handmade = irregular"},
+            "stem_width": num("stem style band width mm (0.5–4, default 1.2)"),
+            "tooth_length": num("blanket style tooth length mm (0.5–12, default 2.5)"),
+            "tooth_spacing": num("blanket style distance between teeth mm (0.5–12, default 2.5)"),
+            "flip": flag("blanket style: teeth on the other side"),
+            "every": int("alternating style: every n-th stitch is tripled (2–6, default 2)"),
+            "randomness": num("handmade style irregularity 0–1 (default 0.5)"),
+            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, above 1 = open zigzag up to 5; fill/contour 0.25–1.0; default 0.4; stipple 1–15 line distance; open_fill 0.8–15 row distance). Smaller = denser"),
+            "auto_spacing": flag("satin: spacing follows the column width (wide denser, narrow more open; `spacing` = value at 2.5 mm). Default on for new satins"),
             "pull_comp": num("pull compensation mm (0–1.0, default 0.2)"),
             "pull_comp_percent": num("satin extra pull compensation as a fraction of width (0–0.5)"),
-            "short_stitches": {"type": "boolean", "description": "satin: shorten inner stitches on tight curves"},
+            "pull_comp_sides": {"type": "array", "items": {"type": "number"}, "nullable": true, "description": "satin per-side pull compensation [side A, side B] mm (0–1); null = both sides use pull_comp"},
+            "push_comp": {"type": "number", "nullable": true, "description": "satin push compensation (shortens column ends) mm 0–1; null = automatic (default for new satins)"},
+            "short_stitches": flag("satin: shorten inner stitches on tight curves"),
             "split_width": num("satin wider than this (mm, 5–12, default 7) becomes split satin"),
             "width": num("satin column width for open lines and centre-line loops, mm (0.8–12, default 3)"),
-            "centre_line": {"type": "boolean", "description": "satin on a closed shape: true = sew the outline as a satin border loop of `width`; false (default) = fill the shape with satin columns"},
-            "angle_deg": {"type": "number", "nullable": true, "description": "degrees, 0 = horizontal, positive = clockwise. fill: row angle (default 45). satin: null = automatic (default; stitches turn with the shape), a number = fixed angle, all stitches parallel (0 = horizontal, 90 = vertical; 0–180). text: glyph stitch angle (null = automatic)"},
-            "stitch_length": num("fill stitch length mm (2.0–7.0, default 4.0) / contour (1.0–6.0, default 2.5)"),
-            "stagger": {"type": "integer", "description": "fill stagger pattern rows (2–5, default 4)"},
+            "centre_line": flag("satin on a closed shape: true = sew the outline as a satin border loop of `width`; false (default) = fill the shape with satin columns"),
+            "angle_deg": {"type": "number", "nullable": true, "description": "degrees, 0 = horizontal, positive = clockwise. fill / open_fill: row angle (default 45). satin: null = automatic (default; stitches turn with the shape), a number = fixed angle, all stitches parallel (0 = horizontal, 90 = vertical; 0–180). text: glyph stitch angle (null = automatic)"},
+            "corner": {"type": "string", "enum": ["fan", "mitre", "cap", "overlap"], "description": "satin border / line corners"},
+            "layers": int("satin raised layers (1–5, default 1)"),
+            "along": flag("satin: rows run along the column instead of across"),
+            "keep_long": flag("satin: keep stitches longer than the machine maximum (the machine splits them)"),
+            "rough_edge": {"type": "object", "nullable": true, "description": "fill / satin fluffy edge; null = clean, {} = on with defaults",
+                "properties": {
+                    "amount": num("depth mm (0.2–10, default 1.5)"),
+                    "randomness": num("0 = regular saw-tooth, 1 = random (default 0.7)"),
+                    "sides": {"type": "string", "enum": ["both", "a", "b"], "description": "satin side A / B, fill row starts (a) / ends (b)"}
+                }},
+            "density_profile": {"type": "array", "nullable": true, "items": {"type": "array", "items": {"type": "number"}},
+                "description": "fill / satin gradient density: 2–8 stops [at 0–1 along the stitching, spacing factor 0.5–4], e.g. fade out [[0,1],[1,3]], fade in [[0,3],[1,1]], light middle [[0,1],[0.5,2.5],[1,1]]; null = even"}
+        }),
+        json!({
+            "stitch_length": num("fill (2.0–7.0, default 4.0), contour (1.0–6.0), stipple (1–5, default 2), open_fill (1–12, default 3) stitch length mm"),
+            "stagger": int("fill stagger pattern rows (2–5, default 4)"),
             "min_segment": num("fill: drop row segments shorter than this, mm (0.2–2.0)"),
             "travel_inset": num("fill: travel run inset from the outline, mm (0–2.0)"),
-            "spiral": {"type": "boolean", "description": "contour: connect rings into one spiral"},
-            "inward": {"type": "boolean", "description": "contour: sew from the outline inward"},
+            "random_offset": num("fill random needle points 0–1 (0 = regular, hides needle-point lines)"),
+            "spiral": flag("contour: connect rings into one spiral"),
+            "inward": flag("contour: sew from the outline inward"),
             "tack_down_width": num("applique tack-down width mm (0.5–4.0)"),
-            "cover_width": num("applique cover satin width mm (1.0–10.0)"),
+            "cover_width": num("applique cover satin / blanket width mm (1.0–10.0)"),
             "cover_spacing": num("applique cover satin spacing mm (0.25–0.8)"),
-            "stops": {"type": "boolean", "description": "applique: machine stops for placing/trimming fabric"},
+            "stops": flag("applique: machine stops for placing/trimming fabric"),
+            "cover": {"type": "string", "enum": ["satin", "blanket", "triple_run", "none"], "description": "applique finishing stitch (none = raw edge)"},
+            "cut_line": flag("applique: start with a cutting line on the appliqué fabric, then a stop"),
+            "cell": num("cross-stitch cell size mm (1–15, default 2.5)"),
+            "coverage": num("cross-stitch: part of a cell inside the shape needed for a cross (0.1–1, default 0.5)"),
+            "design_grid": flag("cross-stitch: align the grid to the design (neighbours share one grid)"),
+            "pattern": {"type": "string", "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string"], "description": "open fill pattern (grid = knockdown base)"},
+            "trapunto": flag("open fill: travel along the outline so nothing shows through"),
             "text": {"type": "string", "description": "text objects: the text (\\n = new line)"},
             "height_mm": num("text: capital letter height mm (2–300; below ~5 mm sews poorly)"),
             "letter_spacing": num("text: extra space between letters mm (-5–20)"),
@@ -67,6 +99,51 @@ pub(crate) fn params_schema() -> Value {
             "align": {"type": "string", "enum": ["left", "center", "right"]},
             "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run"], "description": "text: how letters are stitched"},
             "underlay": {"type": "string", "enum": ["auto", "none"], "description": "underlay: auto (recommended) or none"}
+        }),
+        json!({
+            "name": {"type": "string", "description": "object name"},
+            "visible": flag("show / hide the object"),
+            "locked": flag("lock / unlock the object (false unlocks a locked object; only when the user asks)"),
+            "connector": {"type": "string", "enum": ["auto", "trim", "travel", "stop"], "description": "after this object: auto, always trim, always travel (no trim), or stop the machine"},
+            "remove_overlaps": flag("cut away this object's stitching where objects sewn later cover it"),
+            "angle_lines": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "stitch-direction lines across a closed fill / satin / contour shape: [[x1, y1, x2, y2], …] in design mm, each from side to side (1 = fixed angle, 2+ = blended); [] clears"},
+            "tie_in": flag("lock stitches when starting after a trim / colour change"),
+            "tie_off": flag("lock stitches before a trim / colour change / end"),
+            "lock_style": {"type": "string", "enum": lock_styles.clone(), "description": "tie-in shape (run_back = default)"},
+            "lock_length": num("lock stitch length mm (0.3–2)"),
+            "lock_count": int("number of lock stitches (1–8)"),
+            "tie_off_style": {"type": "string", "enum": lock_styles, "nullable": true, "description": "tie-off shape; null = same as the tie-in"},
+            "tie_off_length": {"type": "number", "nullable": true, "description": "tie-off stitch length mm (0.3–2); null = lock_length"},
+            "tie_off_count": {"type": "integer", "nullable": true, "description": "tie-off stitch count (1–8); null = lock_count"}
+        }),
+    ] {
+        if let Value::Object(m) = part {
+            props.extend(m);
+        }
+    }
+    json!({
+        "type": "object",
+        "description": "Partial parameters; only the keys valid for the object's stitch type (values are clamped to safe ranges). \
+            run: length, repeats, passes, style (+ stem_width | tooth_length, tooth_spacing, flip | every | randomness). \
+            satin: spacing, auto_spacing, pull_comp, pull_comp_percent, pull_comp_sides, push_comp, short_stitches, split_width, width, centre_line, angle_deg, corner, layers, along, keep_long, rough_edge, density_profile. \
+            fill: angle_deg, spacing, stitch_length, stagger, pull_comp, min_segment, travel_inset, random_offset, rough_edge, density_profile. \
+            contour: spacing, stitch_length, spiral, inward. applique: tack_down_width, cover_width, cover_spacing, stops, cover, cut_line. \
+            stipple: spacing, stitch_length, repeats. cross: cell, repeats, coverage, design_grid. open_fill: pattern, angle_deg, spacing, stitch_length, trapunto. \
+            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle). \
+            Every object: underlay, name, visible, locked, connector, remove_overlaps, angle_lines, lock stitches (tie_in, tie_off, lock_style, lock_length, lock_count, tie_off_style, tie_off_length, tie_off_count).",
+        "properties": props
+    })
+}
+
+/// Compact params schema for tools that take the same keys as `set_params`.
+fn short_params_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Optional parameters for the new stitch type: any keys of set_params (e.g. spacing, width, angle_deg, style, pull_comp).",
+        "properties": {
+            "spacing": {"type": "number", "description": "density mm (smaller = denser)"},
+            "width": {"type": "number", "description": "satin line width mm"},
+            "angle_deg": {"type": "number", "nullable": true, "description": "stitch angle degrees (satin: null = automatic)"}
         }
     })
 }
@@ -121,11 +198,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "list_objects",
             "List objects",
-            "List the design's objects in sewing order: id, name, stitch type with key parameters, thread, shape kind and bounds in mm.",
+            "List the design's objects in sewing order: id, name, stitch type with key parameters, thread, shape kind, bounds in mm, group; plus the groups. With `same`: \"select same\" — the visible, unlocked objects with the same thread, stitch type or a similar size (±15 %) as the `like` objects (default: the selection).",
             obj(
                 json!({
                     "offset": {"type": "integer", "description": "first object (0-based), default 0"},
-                    "limit": {"type": "integer", "description": "maximum objects, default 100"}
+                    "limit": {"type": "integer", "description": "maximum objects, default 100"},
+                    "same": {"type": "string", "enum": ["thread", "stitch", "size"], "description": "find objects like the `like` objects"},
+                    "like": {"type": "array", "items": {"type": "string"}, "description": "reference objects for `same` (default: the selection)"}
                 }),
                 &[],
             ),
@@ -145,20 +224,24 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_stitch_type",
             "Set stitch type",
-            "Change the stitch type of objects. Parameters reset to the new type's defaults unless given in params. Closed shapes: fill, satin, contour, applique, run, bean. Open lines: run, bean, satin (width param). Text: run, satin, fill.",
+            "Change the stitch type of objects; parameters reset to the new type's defaults unless given in params (the same type keeps its parameters). Closed shapes: any type. Open lines: run types and satin / open_zigzag. Satin columns: satin. Text: run, satin, fill. Run styles (backstitch, stem, blanket, alternating, handmade) and open_zigzag / knockdown are presets. Or `from`: copy another object's complete stitch settings (type, parameters, underlay, lock stitches, overlap removal, connector) — \"paste stitch settings\".",
             obj(
                 json!({
                     "ids": ids_schema(),
-                    "type": {"type": "string", "enum": ["run", "bean", "satin", "fill", "contour", "applique"]},
-                    "params": params_schema()
+                    "type": {"type": "string", "enum": [
+                        "run", "bean", "satin", "fill", "contour", "applique", "stipple", "cross", "open_fill",
+                        "knockdown", "backstitch", "stem", "blanket", "alternating", "handmade", "open_zigzag"
+                    ]},
+                    "from": {"type": "string", "description": "copy the stitch settings of this object instead of giving a type"},
+                    "params": short_params_schema()
                 }),
-                &["type"],
+                &[],
             ),
         ),
         def(
             "set_params",
             "Set stitch parameters",
-            "Change some parameters of objects' current stitch type (and text properties of text objects). Only the given keys change; values are clamped to safe ranges.",
+            "Change some parameters of objects' current stitch type (and text properties of text objects), plus object settings every object has: name, visible, locked, connector, remove_overlaps, angle_lines, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
             obj(json!({"ids": ids_schema(), "params": params_schema()}), &["params"]),
         ),
         def(
@@ -176,10 +259,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "reorder",
             "Change sewing order",
-            "Change the sewing order: either `order` with ALL object ids in the new order, or `id` + `position` (1 = sewn first) to move one object.",
+            "Change the sewing order: `move` the objects `ids` one step later / earlier or to the start / end (blocks: true moves the whole colour blocks holding them); `order` with object ids (all of them = the new order; some = sew these in this order, starting where the earliest of them was); or `id` + `position` (1 = sewn first).",
             obj(
                 json!({
-                    "order": {"type": "array", "items": {"type": "string"}, "description": "all object ids in the new sewing order"},
+                    "move": {"type": "string", "enum": ["forward", "backward", "start", "end"], "description": "forward = one step later, backward = one step earlier"},
+                    "ids": ids_schema(),
+                    "blocks": {"type": "boolean", "description": "with move: move the colour blocks (runs of the same thread) holding the objects"},
+                    "order": {"type": "array", "items": {"type": "string"}, "description": "object ids in the order to sew them"},
                     "id": {"type": "string", "description": "object to move"},
                     "position": {"type": "integer", "description": "new sewing position of `id` (1 = first)"}
                 }),
@@ -212,12 +298,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "add_shape",
             "Add shape",
-            "Add a shape object: rect, ellipse, polygon (regular with `sides`, or custom `points`), star, or line (open; custom `points` for a polyline). Centred at x/y (mm, 0,0 = hoop centre). Default stitch: fill for closed shapes, run for lines.",
+            "Add a shape object: rect (corner_radius for rounded corners), ellipse, ring (satin ring `band` mm wide), polygon (regular with `sides`, or custom `points`), star, or line (open; custom `points` for a polyline). Centred at x/y (mm, 0,0 = hoop centre). Default stitch: fill for closed shapes, run for lines, satin for rings.",
             obj(
                 with_thread(json!({
-                    "shape": {"type": "string", "enum": ["rect", "ellipse", "polygon", "star", "line"]},
+                    "shape": {"type": "string", "enum": ["rect", "ellipse", "ring", "polygon", "star", "line"]},
                     "width": {"type": "number", "description": "width mm (default 30)"},
                     "height": {"type": "number", "description": "height mm (default = width)"},
+                    "corner_radius": {"type": "number", "description": "rect: rounded corner radius mm"},
+                    "band": {"type": "number", "description": "ring: band width mm (default 4)"},
                     "x": {"type": "number", "description": "centre x mm (default 0)"},
                     "y": {"type": "number", "description": "centre y mm (default 0)"},
                     "rotation_deg": {"type": "number", "description": "rotation, positive = clockwise"},
@@ -226,8 +314,11 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "inner_ratio": {"type": "number", "description": "star inner/outer radius ratio (0.1–0.95, default 0.5)"},
                     "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}},
                         "description": "custom vertices [[x, y], ...] in mm (polygon: closed, line: open polyline)"},
-                    "stitch": {"type": "string", "enum": ["fill", "satin", "run", "bean", "contour", "applique"]},
-                    "params": params_schema(),
+                    "stitch": {"type": "string", "enum": [
+                        "fill", "satin", "run", "bean", "backstitch", "stem", "blanket", "handmade", "open_zigzag",
+                        "contour", "applique", "stipple", "cross", "open_fill"
+                    ]},
+                    "params": short_params_schema(),
                     "name": {"type": "string"}
                 })),
                 &["shape"],
@@ -235,8 +326,8 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         ),
         def(
             "transform",
-            "Move / scale / rotate",
-            "Move, scale, rotate or mirror objects. Scaling/rotation/mirroring is about each object's centre (pivot 'each', default) or the centre of all given objects (pivot 'group'). Rotation positive = clockwise.",
+            "Move / scale / rotate / copy",
+            "Move, scale, rotate or mirror objects about each object's centre (pivot 'each', default), the centre of all of them (pivot 'group') or pivot_point. Rotation positive = clockwise. mirror_line mirrors across any line. copies: n makes n copies instead (the k-th moved k times: duplicate, step and repeat, circular arrays with rotate_deg + pivot_point; groups are copied; no offset = 3 mm like Duplicate). match width/height/size scales them to the reference object's box. center: true centres them in the hoop afterwards (with rotate_deg 90 + pivot group = rotate to fit).",
             obj(
                 json!({
                     "ids": ids_schema(),
@@ -247,7 +338,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "scale_y": {"type": "number"},
                     "rotate_deg": {"type": "number"},
                     "mirror": {"type": "string", "enum": ["horizontal", "vertical"]},
-                    "pivot": {"type": "string", "enum": ["each", "group"]}
+                    "mirror_line": {"type": "array", "items": {"type": "number"}, "description": "mirror across the line [x1, y1, x2, y2] (mm)"},
+                    "pivot": {"type": "string", "enum": ["each", "group"]},
+                    "pivot_point": {"type": "array", "items": {"type": "number"}, "description": "[x, y] mm to scale / rotate about"},
+                    "copies": {"type": "integer", "description": "make this many transformed copies (1–200) instead of changing the objects"},
+                    "match": {"type": "string", "enum": ["width", "height", "size"], "description": "make the same width / height / size as `reference`"},
+                    "reference": {"type": "string", "description": "match: the object to match (default: the last of ids)"},
+                    "center": {"type": "boolean", "description": "centre the objects on the hoop centre after the transform"}
                 }),
                 &[],
             ),
@@ -267,16 +364,38 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_design_settings",
             "Design settings",
-            "Change design settings: name, machine profile, hoop, fabric, thread chart and travel/trim thresholds. Ids come from list_catalog.",
+            "Change design settings: name / author / notes, machine profile, hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), thread chart, travel / trim thresholds, travel stitch length, start / end point, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
             obj(
                 json!({
                     "name": {"type": "string", "description": "design title"},
+                    "author": {"type": "string"},
+                    "notes": {"type": "string", "description": "design notes"},
                     "machine": {"type": "string", "description": "machine profile id (list_catalog machines)"},
-                    "hoop": {"type": "string", "nullable": true, "description": "hoop id of the machine, or null for none"},
-                    "fabric": {"type": "string", "description": "fabric profile id (list_catalog fabrics)"},
+                    "hoop": {"type": "string", "nullable": true, "description": "hoop id or name of the machine, or the design's custom hoop; null for none"},
+                    "custom_hoop": {"type": "object", "nullable": true, "description": "add and select a hoop of your own (kept in the design, works with every machine); null removes it",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "width": {"type": "number", "description": "sewing field width mm (20–1500)"},
+                            "height": {"type": "number", "description": "sewing field height mm (20–1500)"},
+                            "shape": {"type": "string", "enum": ["rect", "oval"]}
+                        }},
+                    "fabric": {"type": "string", "description": "fabric profile id (list_catalog fabrics) or the custom fabric"},
+                    "custom_fabric": {"type": "object", "nullable": true, "description": "add and select a fabric profile of your own (kept in the design); null removes it",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "based_on": {"type": "string", "description": "built-in fabric id to start from (default: the current fabric)"},
+                            "spacing_factor": {"type": "number", "description": "density factor 0.7–1.6 (>1 = less dense)"},
+                            "pull_comp_add": {"type": "number", "description": "extra pull compensation mm 0–0.6"},
+                            "underlay": {"type": "string", "enum": ["light", "standard", "strong"]},
+                            "notes": {"type": "string", "description": "stabiliser advice"}
+                        }},
                     "thread_chart": {"type": "string", "nullable": true, "description": "thread chart id (list_catalog thread_charts) or null"},
                     "travel_threshold": {"type": "number", "description": "same-color gaps up to this (mm, 0–10, default 2) use a hidden travel run"},
-                    "trim_threshold": {"type": "number", "nullable": true, "description": "jumps at least this long get a trim (mm, 0.5–50); null = machine default"}
+                    "trim_threshold": {"type": "number", "nullable": true, "description": "jumps at least this long get a trim (mm, 0.5–50); null = machine default"},
+                    "travel_length": {"type": "number", "description": "longest stitch of hidden travel runs mm (1–5, default 2.5)"},
+                    "start": {"type": "string", "description": "where sewing starts: auto (first object), centre (hoop centre) or a point \"x,y\" in mm"},
+                    "end": {"type": "string", "description": "where sewing ends: auto (last object), centre or a point \"x,y\" in mm"},
+                    "update_defaults": {"type": "boolean", "description": "true: use the current stitch defaults (older designs keep the old ones; changes how the design sews)"}
                 }),
                 &[],
             ),
@@ -307,13 +426,86 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
             ),
         ),
         destructive(def(
+            "shape_objects",
+            "Shape objects",
+            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece).",
+            obj(
+                with_thread(json!({
+                    "op": {"type": "string", "enum": [
+                        "weld", "subtract", "subtract_back", "intersect", "divide", "combine", "break_apart", "outline",
+                        "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown"
+                    ]},
+                    "ids": ids_schema(),
+                    "overlap": {"type": "number", "description": "divide / knife / fill_holes overlap mm (0–3)"},
+                    "distance": {"type": "number", "description": "outline: distance from the objects mm (-10…20, default 2; negative = inside)"},
+                    "style": {"type": "string", "enum": ["run", "bean", "satin", "ring"], "description": "outline stitch (default run)"},
+                    "width": {"type": "number", "description": "outline satin / ring width mm (default 2)"},
+                    "tolerance": {"type": "number", "description": "simplify tolerance mm (0.02–3, default 0.2)"},
+                    "smooth": {"type": "boolean", "description": "close_path: smooth joint instead of straight"},
+                    "line": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "knife line [[x, y], …] mm (at least 2 points)"},
+                    "fabric_color": {"type": "string", "description": "#rrggbb fabric colour for choosing outline / knockdown threads (default natural #f4f1ea)"},
+                    "name": {"type": "string", "description": "outline: name of the new object"}
+                })),
+                &["op"],
+            ),
+        )),
+        def(
+            "edit_groups",
+            "Groups",
+            "Groups keep objects together for selecting and editing; they never change the sewing order. op group (ids; nests inside the group that already holds them all, or `parent`), ungroup (`group`, or the groups of ids; members move up one level), rename (`group`, `name`), hide / show / lock / unlock (all objects of the group), collapse / expand (the sewing-order panel). Groups and their ids are listed by list_objects.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": ["group", "ungroup", "rename", "hide", "show", "lock", "unlock", "collapse", "expand"]},
+                    "ids": ids_schema(),
+                    "group": {"type": "string", "description": "group id or name"},
+                    "name": {"type": "string", "description": "group name (group / rename)"},
+                    "parent": {"type": "string", "description": "group: nest the new group in this group"}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_guides",
+            "Guides",
+            "Guide lines for aligning (never stitched, saved in the design). op add (orientation + position, or `guides`), move (orientation + position → to), remove (orientation + position, within 1 mm), clear, centre (guides through the hoop centre). Horizontal = a line at y = position, vertical = at x = position.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": ["add", "move", "remove", "clear", "centre"]},
+                    "orientation": {"type": "string", "enum": ["horizontal", "vertical"]},
+                    "position": {"type": "number", "description": "mm from the hoop centre"},
+                    "to": {"type": "number", "description": "move: new position mm"},
+                    "guides": {"type": "array", "description": "add several", "items": {"type": "object", "properties": {
+                        "orientation": {"type": "string", "enum": ["horizontal", "vertical"]},
+                        "position": {"type": "number"}
+                    }}}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_palette",
+            "Edit palette",
+            "Thread palette housekeeping: remove_unused (drop threads no object uses; objects are remapped), update (change thread `palette_index`: color, name, brand, code — every object using it changes), add (a new palette thread without assigning it; set_thread assigns threads).",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": ["remove_unused", "update", "add"]},
+                    "palette_index": {"type": "integer", "description": "update: the thread to change"},
+                    "color": {"type": "string", "description": "#rrggbb"},
+                    "name": {"type": "string"},
+                    "brand": {"type": "string", "nullable": true},
+                    "code": {"type": "string", "nullable": true}
+                }),
+                &["op"],
+            ),
+        ),
+        destructive(def(
             "apply_command",
             "Apply raw command",
-            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
+            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta, set_groups, set_guides or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
             obj(
                 json!({
                     "command": {"type": "object", "description": "the command JSON, e.g. {\"type\": \"update_object\", \"object\": {...}} (a JSON string is accepted too)",
-                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "batch"]}},
+                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "set_groups", "set_guides", "batch"]}},
                         "required": ["type"]}
                 }),
                 &["command"],

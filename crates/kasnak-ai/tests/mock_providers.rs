@@ -200,7 +200,9 @@ async fn openai_tool_loop_makes_selected_object_satin() {
     let set_type = tools.iter().find(|t| t["function"]["name"] == "set_stitch_type").unwrap();
     assert_eq!(set_type["type"], "function");
     assert_eq!(set_type["function"]["parameters"]["type"], "object");
-    assert_eq!(set_type["function"]["parameters"]["required"], json!(["type"]));
+    // `type`, or `from` to copy another object's stitch settings (wave K1, SE-13).
+    let props = &set_type["function"]["parameters"]["properties"];
+    assert!(props["type"].is_object() && props["from"].is_object());
     assert!(tools.iter().any(|t| t["function"]["name"] == "render_preview"), "gpt-* is vision capable");
 
     let msgs = reqs[1].body["messages"].as_array().unwrap();

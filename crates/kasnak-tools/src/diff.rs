@@ -46,6 +46,13 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     if order != target {
         out.push(Command::Reorder { ids: target });
     }
+    // Groups last: their members must exist (the engine prunes stale members), D-43.
+    if before.groups != after.groups {
+        out.push(Command::SetGroups { groups: after.groups.clone() });
+    }
+    if before.guides != after.guides {
+        out.push(Command::SetGuides { guides: after.guides.clone() });
+    }
     out
 }
 
@@ -75,6 +82,16 @@ mod tests {
         b.palette.pop();
         b.settings.travel_threshold = 3.0;
         b.backdrop = Some(kasnak_core::Backdrop { asset: "backdrop-x.png".into(), ..Default::default() });
+        // A group holding a new object, and a guide.
+        b.groups.push(kasnak_core::Group {
+            id: ObjectId::new_v4(),
+            name: "G".into(),
+            parent: None,
+            members: vec![b.objects[0].id, b.objects[1].id],
+            collapsed: false,
+        });
+        b.guides
+            .push(kasnak_core::Guide { orientation: kasnak_core::GuideOrientation::Vertical, position: 4.0 });
         let cmds = diff_commands(&a, &b);
         let mut replay = a.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands: cmds, label: String::new() })

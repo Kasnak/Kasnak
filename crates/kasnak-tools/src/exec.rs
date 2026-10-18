@@ -8,20 +8,25 @@
 use crate::ToolOptions;
 use crate::defs::{definitions, files_enabled};
 use crate::diff::diff_commands;
-use crate::params::{PKind, apply_params, boolean, coerce, new_stitch_kind, number, parse_hex_color};
+use crate::params::{
+    PKind, apply_params, boolean, check_shape, coerce, connector_name, line_arg, new_stitch_kind, number,
+    parse_hex_color, point_arg, stitch_kind_for, unlocks,
+};
 use crate::summary::{
-    bounds_json, fmt_num, id_prefix_len, label, object_bounds, object_record, resolve_object, round1,
-    short_id, stitch_name, truncate,
+    bounds_json, current_custom_fabric, fmt_num, group_chain, group_label, group_objects, groups_json,
+    hoop_text, id_prefix_len, label, object_bounds, object_record, resolve_object, round1, short_id,
+    stitch_name, truncate,
 };
 use kasnak_core::{
-    Affine, Baseline, Command, Design, Error, FillParams, FontRef, GlyphStitch, Object, ObjectId, Path,
-    Point, Rect, RunParams, SatinParams, Shape, StitchKind, TextAlign, TextSpec, Thread, Underlay,
+    Affine, Baseline, Command, Design, Error, FillParams, FontRef, GlyphStitch, GroupId, Object, ObjectId,
+    Path, PathNode, Point, Rect, RunParams, SatinParams, Shape, StitchKind, SubPath, TextAlign, TextSpec,
+    Thread, Underlay,
 };
 use kasnak_engine::{Engine, Format, RenderOptions, SvgImportOptions};
 use serde_json::{Map, Value, json};
 
 /// Thread chosen by `palette_index` / `color`: index, optional `SetPalette`, change line.
-type ThreadChoice = (usize, Option<Command>, Option<String>);
+pub(crate) type ThreadChoice = (usize, Option<Command>, Option<String>);
 
 /// Tool result: JSON for the model plus an optional PNG image.
 pub(crate) type Outcome = Result<(Value, Option<Vec<u8>>), String>;
@@ -53,10 +58,10 @@ fn step_label(tool: &str, changes: &[String]) -> String {
 
 /// One tool call in progress.
 pub(crate) struct Ctx<'a> {
-    engine: &'a mut Engine,
-    selection: Vec<ObjectId>,
-    options: ToolOptions,
-    tool: String,
+    pub(crate) engine: &'a mut Engine,
+    pub(crate) selection: Vec<ObjectId>,
+    pub(crate) options: ToolOptions,
+    pub(crate) tool: String,
     /// The command this call applied (at most one).
     pub applied: Option<Command>,
     /// Change lines of this call.
@@ -70,7 +75,7 @@ impl<'a> Ctx<'a> {
         Ctx { engine, selection, options, tool: tool.to_string(), applied: None, changes: Vec::new() }
     }
 
-    fn design(&self) -> &Design {
+    pub(crate) fn design(&self) -> &Design {
         self.engine.design()
     }
 
@@ -113,6 +118,10 @@ impl<'a> Ctx<'a> {
             "set_design_settings" => self.set_design_settings(args),
             "list_catalog" => self.list_catalog(args),
             "import_svg" => self.import_svg(args),
+            "shape_objects" => self.shape_objects(args),
+            "edit_groups" => self.edit_groups(args),
+            "edit_guides" => self.edit_guides(args),
+            "edit_palette" => self.edit_palette(args),
             "apply_command" => self.apply_raw_command(args),
             "new_design" => self.new_design(args),
             "undo" => self.undo(),
@@ -133,36 +142,72 @@ impl<'a> Ctx<'a> {
     // ----- helpers ----------------------------------------------------------------------
 
     /// Apply `cmds` to the engine as ONE command (a labelled batch = one undo step).
-    fn commit(&mut self, cmds: Vec<Command>, changes: Vec<String>) -> Result<(), String> {
+    pub(crate) fn commit(&mut self, cmds: Vec<Command>, changes: Vec<String>) -> Result<(), String> {
+        let label = step_label(&self.tool, &changes);
+        self.commit_labeled(cmds, changes, label)
+    }
+
+    /// [`Ctx::commit`] with an explicit undo label.
+    pub(crate) fn commit_labeled(
+        &mut self,
+        cmds: Vec<Command>,
+        changes: Vec<String>,
+        label: String,
+    ) -> Result<(), String> {
         if cmds.is_empty() {
             return Ok(());
         }
-        let label = step_label(&self.tool, &changes);
-        let cmd = Command::Batch { commands: cmds, label };
+        let cmd = Command::Batch { commands: cmds, label: truncate(&label, 80) };
         self.engine.apply(cmd.clone()).map_err(|e| error_text(&e))?;
         self.applied = Some(cmd);
         self.changes.extend(changes);
         Ok(())
     }
 
-    fn id_len(&self) -> usize {
+    pub(crate) fn id_len(&self) -> usize {
         id_prefix_len(self.design())
     }
 
-    fn sid(&self, id: ObjectId) -> String {
+    pub(crate) fn sid(&self, id: ObjectId) -> String {
         short_id(id, self.id_len())
     }
 
     /// Object ids from `ids` (array or single value) or `id`; default = selection.
-    /// Strings are ids / id prefixes / names; numbers are sewing positions (`n`, 1 = first).
-    fn ids_arg(&self, args: &Map<String, Value>) -> Result<Vec<ObjectId>, String> {
+    /// Strings are ids / id prefixes / names; numbers are sewing positions (`n`, 1 = first);
+    /// `"all"` = every object.
+    pub(crate) fn ids_arg(&self, args: &Map<String, Value>) -> Result<Vec<ObjectId>, String> {
         let raw = args.get("ids").or_else(|| args.get("id")).or_else(|| args.get("object_ids"));
+        self.ids_from(raw)
+    }
+
+    /// Like [`Ctx::ids_arg`], but `None` when no ids are given and nothing is selected.
+    pub(crate) fn ids_or_none(&self, args: &Map<String, Value>) -> Result<Option<Vec<ObjectId>>, String> {
+        let raw = args.get("ids").or_else(|| args.get("id")).or_else(|| args.get("object_ids"));
+        let empty = match raw {
+            None | Some(Value::Null) => true,
+            Some(Value::Array(a)) => a.is_empty(),
+            _ => false,
+        };
+        if empty && self.selection.is_empty() {
+            return Ok(None);
+        }
+        self.ids_from(raw).map(Some)
+    }
+
+    /// Object ids from a JSON value (see [`Ctx::ids_arg`]).
+    pub(crate) fn ids_from(&self, raw: Option<&Value>) -> Result<Vec<ObjectId>, String> {
         let items: Vec<Value> = match raw {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(a)) => a.clone(),
             Some(v @ (Value::String(_) | Value::Number(_))) => vec![v.clone()],
             Some(_) => return Err("ids must be a list of object ids".into()),
         };
+        if items.iter().any(|v| {
+            v.as_str()
+                .is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "all" | "*" | "everything"))
+        }) {
+            return Ok(self.design().objects.iter().map(|o| o.id).collect());
+        }
         let objects = &self.design().objects;
         let refs: Vec<String> = items
             .iter()
@@ -200,21 +245,24 @@ impl<'a> Ctx<'a> {
         Ok(out)
     }
 
-    fn object(&self, id: ObjectId) -> Result<Object, String> {
+    pub(crate) fn object(&self, id: ObjectId) -> Result<Object, String> {
         self.design().object(id).cloned().ok_or_else(|| format!("no object {}", self.sid(id)))
     }
 
-    fn editable(&self, id: ObjectId) -> Result<Object, String> {
+    pub(crate) fn editable(&self, id: ObjectId) -> Result<Object, String> {
         let o = self.object(id)?;
         if o.locked {
-            return Err(format!("{} is locked; ask the user to unlock it first", label(self.design(), &o)));
+            return Err(format!(
+                "{} is locked; ask the user to unlock it first (set_params locked: false unlocks it)",
+                label(self.design(), &o)
+            ));
         }
         Ok(o)
     }
 
     /// Thread index from `palette_index` / `color` (+ `name`); may append a palette entry
     /// (returned as a `SetPalette` command, already reflected in the returned index).
-    fn thread_arg(&self, args: &Map<String, Value>) -> Result<Option<ThreadChoice>, String> {
+    pub(crate) fn thread_arg(&self, args: &Map<String, Value>) -> Result<Option<ThreadChoice>, String> {
         let palette = &self.design().palette;
         if let Some(v) = args.get("palette_index").filter(|v| !v.is_null()) {
             let i = number(v).ok_or("palette_index must be an integer")?;
@@ -259,6 +307,9 @@ impl<'a> Ctx<'a> {
     // ----- read-only tools --------------------------------------------------------------
 
     fn list_objects(&mut self, args: &Map<String, Value>) -> Outcome {
+        if let Some(same) = args.get("same").filter(|v| !v.is_null()) {
+            return self.select_same(args, same);
+        }
         let d = self.design();
         let offset = args.get("offset").and_then(number).unwrap_or(0.0).max(0.0) as usize;
         let limit = args.get("limit").and_then(number).unwrap_or(100.0).clamp(1.0, 300.0) as usize;
@@ -272,8 +323,60 @@ impl<'a> Ctx<'a> {
             .map(|(i, o)| object_record(d, o, i, len))
             .collect();
         let selection: Vec<String> = self.selection.iter().map(|id| short_id(*id, len)).collect();
+        let mut v =
+            json!({"total": d.objects.len(), "offset": offset, "objects": objects, "selection": selection});
+        if !d.groups.is_empty() {
+            v["groups"] = json!(groups_json(d, len));
+        }
+        Ok((v, None))
+    }
+
+    /// SE-03 "select same": visible, unlocked objects with the same thread, stitch type or a
+    /// similar size (width and height within 15 %, at least 0.5 mm) as the `like` objects.
+    fn select_same(&mut self, args: &Map<String, Value>, same: &Value) -> Outcome {
+        let kind = same.as_str().map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+        let kind = match kind.as_str() {
+            "thread" | "color" | "colour" => "thread",
+            "stitch" | "stitch_type" | "type" => "stitch",
+            "size" | "similar_size" => "size",
+            _ => return Err("same must be thread, stitch or size".into()),
+        };
+        let refs = match args.get("like").filter(|v| !v.is_null()) {
+            Some(v) => self.ids_from(Some(v))?,
+            None => self.ids_arg(args)?,
+        };
+        let d = self.design();
+        let kind_of = |o: &Object| if matches!(o.shape, Shape::Text(_)) { "text" } else { o.stitch.name() };
+        let ref_objs: Vec<&Object> = refs.iter().filter_map(|id| d.object(*id)).collect();
+        let boxes: Vec<Rect> = ref_objs.iter().map(|o| object_bounds(o)).filter(|b| !b.is_empty()).collect();
+        let similar = |a: &Rect, b: &Rect| {
+            let close = |x: f64, y: f64| (x - y).abs() <= (0.15 * x.max(y)).max(0.5);
+            close(a.width(), b.width()) && close(a.height(), b.height())
+        };
+        let found: Vec<(usize, &Object)> = d
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.visible && !o.locked)
+            .filter(|(_, o)| match kind {
+                "thread" => ref_objs.iter().any(|r| r.thread == o.thread),
+                "stitch" => ref_objs.iter().any(|r| kind_of(r) == kind_of(o)),
+                _ => {
+                    refs.contains(&o.id) || {
+                        let b = object_bounds(o);
+                        !b.is_empty() && boxes.iter().any(|r| similar(r, &b))
+                    }
+                }
+            })
+            .collect();
+        let len = self.id_len();
+        let ids: Vec<String> = found.iter().map(|(_, o)| short_id(o.id, len)).collect();
+        let objects: Vec<Value> = found.iter().take(300).map(|(i, o)| object_record(d, o, *i, len)).collect();
         Ok((
-            json!({"total": d.objects.len(), "offset": offset, "objects": objects, "selection": selection}),
+            json!({
+                "same": kind, "count": ids.len(), "ids": ids, "objects": objects,
+                "note": "pass these ids to other tools (the tools cannot change the user's selection)"
+            }),
             None,
         ))
     }
@@ -318,6 +421,25 @@ impl<'a> Ctx<'a> {
         }
         if !o.transform.is_identity() {
             v["transform"] = json!(o.transform.0.map(|x| (x * 1000.0).round() / 1000.0));
+        }
+        v["locks"] = json!(o.locks);
+        v["connector"] = json!(connector_name(o.connector));
+        v["remove_overlaps"] = json!(o.remove_overlaps);
+        if !o.angle_lines.is_empty() {
+            // Design mm, like every other coordinate the tools show.
+            let lines: Vec<Value> = o
+                .angle_lines
+                .iter()
+                .map(|[a, b]| {
+                    let (a, b) = (o.transform.apply(*a), o.transform.apply(*b));
+                    json!([round1(a.x), round1(a.y), round1(b.x), round1(b.y)])
+                })
+                .collect();
+            v["angle_lines"] = json!(lines);
+        }
+        let chain = group_chain(d, id);
+        if !chain.is_empty() {
+            v["groups"] = json!(chain.iter().map(|g| group_label(g)).collect::<Vec<_>>());
         }
         Ok((v, None))
     }
@@ -384,32 +506,50 @@ impl<'a> Ctx<'a> {
 
     fn set_stitch_type(&mut self, args: &Map<String, Value>) -> Outcome {
         let ids = self.ids_arg(args)?;
-        let type_name = args
-            .get("type")
-            .or_else(|| args.get("stitch"))
-            .or_else(|| args.get("stitch_type"))
-            .and_then(Value::as_str)
-            .ok_or("type is required (run, bean, satin, fill, contour or applique)")?;
         let params = match args.get("params") {
             Some(Value::Object(m)) => Some(m.clone()),
             None | Some(Value::Null) => None,
             Some(_) => return Err("params must be an object".into()),
         };
+        let from = args.get("from").or_else(|| args.get("copy_from")).or_else(|| args.get("like"));
+        if let Some(src) = from.filter(|v| !v.is_null()) {
+            return self.copy_stitch_settings(&ids, src, params.as_ref());
+        }
+        let type_name = args
+            .get("type")
+            .or_else(|| args.get("stitch"))
+            .or_else(|| args.get("stitch_type"))
+            .and_then(Value::as_str)
+            .ok_or(
+                "type is required (run, bean, backstitch, stem, blanket, alternating, handmade, satin, open_zigzag, \
+                 fill, contour, applique, stipple, cross, open_fill, knockdown), or `from` to copy another object's \
+                 stitch settings",
+            )?;
         let mut cmds = Vec::new();
         let mut changes = Vec::new();
         let mut notes = Vec::new();
         let mut unchanged = Vec::new();
+        let unlock = params.as_ref().is_some_and(unlocks);
         for id in &ids {
-            let mut o = self.editable(*id)?;
+            let mut o = if unlock { self.object(*id)? } else { self.editable(*id)? };
             let lbl = label(self.design(), &o);
             let old_name = stitch_name(&o);
-            let kind = new_stitch_kind(type_name, &o.shape).map_err(|e| format!("{lbl}: {e}"))?;
+            let (kind, preset) = stitch_kind_for(type_name, &o.shape).map_err(|e| format!("{lbl}: {e}"))?;
             let same = kind.name() == o.stitch.name()
                 && match (&kind, &o.stitch) {
                     (StitchKind::Run(a), StitchKind::Run(b)) => (a.repeats >= 3) == (b.repeats >= 3),
                     _ => true,
                 };
-            if !same {
+            let mut diffs = Vec::new();
+            if same {
+                // Same stitch kind: keep its parameters, apply what the name implies (a run
+                // style, open zigzag spacing, the knockdown grid …).
+                let mut preset = preset;
+                if matches!(o.stitch, StitchKind::Run(_)) && !preset.contains_key("style") {
+                    preset.insert("style".into(), json!("plain"));
+                }
+                diffs = apply_params(&mut o, &preset, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
+            } else {
                 if let Shape::Text(t) = &mut o.shape {
                     t.glyph_stitch = match kind {
                         StitchKind::Satin(_) => GlyphStitch::Satin,
@@ -419,9 +559,8 @@ impl<'a> Ctx<'a> {
                 }
                 o.stitch = kind;
             }
-            let mut diffs = Vec::new();
             if let Some(p) = &params {
-                diffs = apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
+                diffs.extend(apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?);
             }
             let new_name = stitch_name(&o);
             if same && diffs.is_empty() {
@@ -438,6 +577,83 @@ impl<'a> Ctx<'a> {
         let changed = changes.clone();
         self.commit(cmds, changes)?;
         Ok((json!({"ok": true, "changed": changed, "already": unchanged, "notes": notes}), None))
+    }
+
+    /// SE-13 "paste stitch settings": the source's stitch type and parameters, underlay, lock
+    /// stitches, overlap removal and connector. Objects whose shape cannot take the stitch type
+    /// are skipped (text only takes the same stitch type), as in the UI.
+    fn copy_stitch_settings(
+        &mut self,
+        ids: &[ObjectId],
+        src: &Value,
+        params: Option<&Map<String, Value>>,
+    ) -> Outcome {
+        let src_ref = match src {
+            Value::String(s) => s.clone(),
+            Value::Number(_) => {
+                self.ids_from(Some(src))?.first().map(|id| id.to_string()).unwrap_or_default()
+            }
+            _ => return Err("from must be an object id".into()),
+        };
+        let src_id = resolve_object(self.design(), &src_ref)?;
+        let source = self.object(src_id)?;
+        if matches!(source.stitch, StitchKind::Manual | StitchKind::Imported) {
+            return Err(format!(
+                "{} has manual / imported stitches; there are no stitch settings to copy",
+                label(self.design(), &source)
+            ));
+        }
+        let src_label = label(self.design(), &source);
+        let unlock = params.is_some_and(unlocks);
+        let mut cmds = Vec::new();
+        let mut changes = Vec::new();
+        let mut skipped = Vec::new();
+        let mut notes = Vec::new();
+        for id in ids.iter().filter(|id| **id != src_id) {
+            let mut o = if unlock { self.object(*id)? } else { self.editable(*id)? };
+            let lbl = label(self.design(), &o);
+            let accepts = match &o.shape {
+                Shape::Text(_) => o.stitch.name() == source.stitch.name(),
+                shape => check_shape(&source.stitch, shape).is_ok(),
+            };
+            if !accepts {
+                skipped.push(format!(
+                    "{lbl}: a {} cannot take {} settings",
+                    crate::summary::shape_kind(&o),
+                    source.stitch.name()
+                ));
+                continue;
+            }
+            let before = o.clone();
+            o.stitch = source.stitch.clone();
+            o.underlay = source.underlay.clone();
+            o.locks = source.locks.clone();
+            o.remove_overlaps = source.remove_overlaps;
+            o.connector = source.connector;
+            if let Some(p) = params {
+                apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
+            }
+            if o == before {
+                continue;
+            }
+            changes.push(format!("{lbl}: stitch settings of {src_label} ({})", stitch_name(&o)));
+            cmds.push(Command::UpdateObject { object: o });
+        }
+        if cmds.is_empty() {
+            return Ok((
+                json!({"ok": true, "changed": [], "skipped": skipped, "message": "nothing to change"}),
+                None,
+            ));
+        }
+        let n = cmds.len();
+        let label = if n == 1 {
+            changes[0].clone()
+        } else {
+            format!("Paste stitch settings of {src_label} ({n} objects)")
+        };
+        let changed = changes.clone();
+        self.commit_labeled(cmds, changes, label)?;
+        Ok((json!({"ok": true, "changed": changed, "skipped": skipped, "notes": notes}), None))
     }
 
     fn set_params(&mut self, args: &Map<String, Value>) -> Outcome {
@@ -462,8 +678,10 @@ impl<'a> Ctx<'a> {
         let mut cmds = Vec::new();
         let mut changes = Vec::new();
         let mut notes = Vec::new();
+        // `locked: false` unlocks (SE-10 "unlock all"); otherwise locked objects are refused.
+        let unlock = unlocks(&params);
         for id in &ids {
-            let mut o = self.editable(*id)?;
+            let mut o = if unlock { self.object(*id)? } else { self.editable(*id)? };
             let lbl = label(self.design(), &o);
             let diffs = apply_params(&mut o, &params, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
             if diffs.is_empty() {
@@ -515,27 +733,45 @@ impl<'a> Ctx<'a> {
     }
 
     fn reorder(&mut self, args: &Map<String, Value>) -> Outcome {
+        if let Some(m) = args.get("move").filter(|v| !v.is_null()) {
+            return self.reorder_move(args, m);
+        }
         let d = self.design();
         let current: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        let mut click_order = false;
         let new_order: Vec<ObjectId> = if let Some(order) = args.get("order").filter(|v| !v.is_null()) {
             let list = order.as_array().ok_or("order must be a list of object ids")?;
             let mut ids = Vec::new();
             for v in list {
-                let s = v.as_str().ok_or("order must contain object ids")?;
-                let id = resolve_object(d, s)?;
+                let id = match v {
+                    Value::String(s) => resolve_object(d, s)?,
+                    Value::Number(_) => {
+                        *self.ids_from(Some(v))?.first().ok_or("order must contain object ids")?
+                    }
+                    _ => return Err("order must contain object ids".into()),
+                };
                 if ids.contains(&id) {
-                    return Err(format!("{s} appears twice in order"));
+                    return Err(format!("{v} appears twice in order"));
                 }
                 ids.push(id);
             }
-            if ids.len() != current.len() {
-                return Err(format!(
-                    "order must list all {} objects (got {}); to move one object use id + position",
-                    current.len(),
-                    ids.len()
-                ));
+            if ids.is_empty() {
+                return Err("order is empty; list object ids in the order they should be sewn".into());
             }
-            ids
+            if ids.len() == current.len() {
+                ids
+            } else {
+                // SQ-03 "sew in click order": the listed objects, in this order, start where
+                // the earliest of them was; the others keep their order around them.
+                click_order = true;
+                let set: std::collections::HashSet<ObjectId> = ids.iter().copied().collect();
+                let first = current.iter().position(|id| set.contains(id)).unwrap_or(0);
+                let mut next: Vec<ObjectId> =
+                    current[..first].iter().copied().filter(|id| !set.contains(id)).collect();
+                next.extend(ids.iter().copied());
+                next.extend(current[first..].iter().copied().filter(|id| !set.contains(id)));
+                next
+            }
         } else {
             let s = args.get("id").and_then(Value::as_str).ok_or("give order, or id + position")?;
             let id = resolve_object(d, s)?;
@@ -557,9 +793,80 @@ impl<'a> Ctx<'a> {
             .filter_map(|(i, id)| d.object(*id).map(|o| format!("{} → {}", label(d, o), i + 1)))
             .take(6)
             .collect();
-        let change = format!("Sewing order changed: {}", moved.join(", "));
+        let change = format!(
+            "{}: {}",
+            if click_order { "Sew in the given order" } else { "Sewing order changed" },
+            moved.join(", ")
+        );
         let order: Vec<String> = new_order.iter().map(|id| short_id(*id, len)).collect();
         self.commit(vec![Command::Reorder { ids: new_order }], vec![change])?;
+        Ok((json!({"ok": true, "order": order}), None))
+    }
+
+    /// SQ-02: move objects (or, with `blocks`, the colour blocks holding them) one step later /
+    /// earlier, or to the start / end of the sewing order.
+    fn reorder_move(&mut self, args: &Map<String, Value>, m: &Value) -> Outcome {
+        let mv =
+            m.as_str().map(|s| s.trim().to_ascii_lowercase().replace([' ', '-'], "_")).unwrap_or_default();
+        let (mv, what) = match mv.as_str() {
+            "forward" | "later" | "next" | "down" | "one_later" | "one_step_later" | "step_later" => {
+                ("forward", "one step later")
+            }
+            "backward" | "back" | "earlier" | "previous" | "up" | "one_earlier" | "one_step_earlier"
+            | "step_earlier" => ("backward", "one step earlier"),
+            "start" | "first" | "beginning" | "to_start" => ("start", "first"),
+            "end" | "last" | "to_end" => ("end", "last"),
+            _ => {
+                return Err(
+                    "move must be forward (one step later), backward (one step earlier), start or end".into(),
+                );
+            }
+        };
+        let blocks = match args.get("blocks") {
+            None | Some(Value::Null) => false,
+            Some(v) => boolean(v).ok_or("blocks must be true or false")?,
+        };
+        let ids = self.ids_arg(args)?;
+        let d = self.design();
+        let current: Vec<ObjectId> = d.objects.iter().map(|o| o.id).collect();
+        let sel: std::collections::HashSet<ObjectId> = ids.iter().copied().collect();
+        let next: Vec<ObjectId> = if blocks {
+            // Colour blocks: consecutive objects with the same thread (the sewing-order film).
+            let mut groups: Vec<Vec<ObjectId>> = Vec::new();
+            let mut last_thread = None;
+            for o in &d.objects {
+                if last_thread == Some(o.thread) {
+                    if let Some(b) = groups.last_mut() {
+                        b.push(o.id);
+                    }
+                } else {
+                    groups.push(vec![o.id]);
+                }
+                last_thread = Some(o.thread);
+            }
+            move_items(groups, |b| b.iter().any(|id| sel.contains(id)), mv).concat()
+        } else {
+            move_items(current.clone(), |id| sel.contains(id), mv)
+        };
+        if next == current {
+            return Ok((json!({"ok": true, "message": format!("already {what}")}), None));
+        }
+        let n = ids.len();
+        let names: Vec<String> =
+            ids.iter().filter_map(|id| d.object(*id)).take(4).map(|o| label(d, o)).collect();
+        let change = if blocks {
+            format!("Colour block of {} sewn {what}", names.join(", "))
+        } else {
+            format!("{} sewn {what}", names.join(", "))
+        };
+        let label_text = if blocks {
+            format!("Move colour block {what}")
+        } else {
+            format!("Sew {n} object{} {what}", if n == 1 { "" } else { "s" })
+        };
+        let len = self.id_len();
+        let order: Vec<String> = next.iter().map(|id| short_id(*id, len)).collect();
+        self.commit_labeled(vec![Command::Reorder { ids: next }], vec![change], label_text)?;
         Ok((json!({"ok": true, "order": order}), None))
     }
 
@@ -578,14 +885,17 @@ impl<'a> Ctx<'a> {
 
     fn transform(&mut self, args: &Map<String, Value>) -> Outcome {
         let ids = self.ids_arg(args)?;
+        if let Some(m) = args.get("match").filter(|v| !v.is_null()) {
+            return self.match_size(&ids, args, m);
+        }
         let get = |k: &str| -> Result<Option<f64>, String> {
             match args.get(k) {
                 None | Some(Value::Null) => Ok(None),
                 Some(v) => number(v).map(Some).ok_or_else(|| format!("{k} must be a number")),
             }
         };
-        let dx = get("dx")?.unwrap_or(0.0);
-        let dy = get("dy")?.unwrap_or(0.0);
+        let mut dx = get("dx")?.unwrap_or(0.0);
+        let mut dy = get("dy")?.unwrap_or(0.0);
         let s = get("scale")?;
         let mut sx = get("scale_x")?.or(s).unwrap_or(1.0);
         let mut sy = get("scale_y")?.or(s).unwrap_or(1.0);
@@ -603,20 +913,80 @@ impl<'a> Ctx<'a> {
             None => {}
             Some(m) if m == "horizontal" || m == "x" => {
                 sx = -sx;
-                mirror_text = Some("mirrored horizontally");
+                mirror_text = Some("mirrored horizontally".to_string());
             }
             Some(m) if m == "vertical" || m == "y" => {
                 sy = -sy;
-                mirror_text = Some("mirrored vertically");
+                mirror_text = Some("mirrored vertically".to_string());
             }
             Some(m) => return Err(format!("mirror must be horizontal or vertical (got {m})")),
         }
-        let group = matches!(args.get("pivot").and_then(Value::as_str), Some("group" | "selection"));
-        let is_noop = dx == 0.0 && dy == 0.0 && sx == 1.0 && sy == 1.0 && rot.rem_euclid(360.0) == 0.0;
-        if is_noop {
-            return Err("nothing to do: give dx/dy, scale, rotate_deg or mirror".into());
+        // AR-06: mirror across any line (design mm).
+        let reflection = match args.get("mirror_line").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => {
+                let [a, b] = line_arg(v).ok_or("mirror_line must be [x1, y1, x2, y2] in mm")?;
+                if a.dist(b) < 1e-6 {
+                    return Err("mirror_line needs two different points".into());
+                }
+                mirror_text = Some(format!(
+                    "mirrored across the line ({}, {})–({}, {})",
+                    fmt_num(a.x),
+                    fmt_num(a.y),
+                    fmt_num(b.x),
+                    fmt_num(b.y)
+                ));
+                Some(reflection_across(a, b))
+            }
+        };
+        let pivot_point = match args.get("pivot_point").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(point_arg(v).ok_or("pivot_point must be [x, y] in mm")?),
+        };
+        let group = pivot_point.is_none()
+            && matches!(args.get("pivot").and_then(Value::as_str), Some("group" | "selection" | "all"));
+        let copies = match args.get("copies").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => {
+                let n = number(v).ok_or("copies must be a number (1–200)")?.round();
+                if !(1.0..=200.0).contains(&n) {
+                    return Err("copies must be 1–200".into());
+                }
+                Some(n as usize)
+            }
+        };
+        let center = match args.get("center").or_else(|| args.get("centre")) {
+            None | Some(Value::Null) => false,
+            Some(v) => boolean(v).ok_or("center must be true or false")?,
+        };
+        if center && copies.is_some() {
+            return Err("center cannot be combined with copies; centre the design in a second call".into());
         }
-        let objects: Vec<Object> = ids.iter().map(|id| self.editable(*id)).collect::<Result<_, _>>()?;
+        let mut is_noop = dx == 0.0
+            && dy == 0.0
+            && sx == 1.0
+            && sy == 1.0
+            && rot.rem_euclid(360.0) == 0.0
+            && reflection.is_none();
+        let mut notes = Vec::new();
+        if is_noop && copies.is_some() {
+            // Like the app's Duplicate (Ctrl+D): copies land 3 mm right and down.
+            (dx, dy) = (3.0, 3.0);
+            is_noop = false;
+            notes.push("no offset given: the copies are moved by (3, 3) mm like Duplicate".to_string());
+        }
+        if is_noop && !center {
+            return Err(
+                "nothing to do: give dx/dy, scale, rotate_deg, mirror, mirror_line, copies, match or center"
+                    .into(),
+            );
+        }
+        // Copies may be made of locked objects (they are not edited); a transform may not.
+        let objects: Vec<Object> = if copies.is_some() {
+            ids.iter().map(|id| self.object(*id)).collect::<Result<_, _>>()?
+        } else {
+            ids.iter().map(|id| self.editable(*id)).collect::<Result<_, _>>()?
+        };
         let group_center = objects.iter().fold(Rect::EMPTY, |r, o| r.union(&object_bounds(o))).center();
         let mut what = Vec::new();
         if dx != 0.0 || dy != 0.0 {
@@ -637,36 +1007,230 @@ impl<'a> Ctx<'a> {
             what.push(format!("rotated {}°", fmt_num(rot)));
         }
         if let Some(m) = mirror_text {
-            what.push(m.to_string());
+            what.push(m);
         }
-        let mut cmds = Vec::new();
-        let mut changes = Vec::new();
-        for mut o in objects {
-            let b = object_bounds(&o);
-            if b.is_empty() && !group {
-                return Err(format!("{} has no geometry to transform", label(self.design(), &o)));
+        // The transform of each object (about its own centre, the group centre or a point).
+        let mut transforms = Vec::with_capacity(objects.len());
+        for o in &objects {
+            let b = object_bounds(o);
+            if b.is_empty() && !group && pivot_point.is_none() && !is_noop {
+                return Err(format!("{} has no geometry to transform", label(self.design(), o)));
             }
-            let c = if group { group_center } else { b.center() };
-            let t = Affine::translate(-c.x, -c.y)
+            let c = pivot_point.unwrap_or(if group { group_center } else { b.center() });
+            let mut t = Affine::translate(-c.x, -c.y)
                 .then(&Affine::scale(sx, sy))
                 .then(&Affine::rotate(rot.to_radians()))
                 .then(&Affine::translate(c.x + dx, c.y + dy));
-            o.transform = o.transform.then(&t);
-            if o.transform.0.iter().any(|x| !x.is_finite()) || o.transform.determinant().abs() < 1e-9 {
-                return Err("the transform would make the object degenerate".into());
+            if let Some(r) = &reflection {
+                t = t.then(r);
             }
-            if let Some(p) = o.entry.as_mut() {
-                *p = t.apply(*p);
+            transforms.push(t);
+        }
+        if let Some(n) = copies {
+            return self.add_copies(objects, &transforms, n, &what, notes);
+        }
+        let mut moved: Vec<Object> = Vec::with_capacity(objects.len());
+        for (mut o, t) in objects.into_iter().zip(&transforms) {
+            if !is_noop {
+                apply_transform(&mut o, t)?;
             }
-            if let Some(p) = o.exit.as_mut() {
-                *p = t.apply(*p);
+            moved.push(o);
+        }
+        if center {
+            // HO-04 "rotate to fit" ends by centring the design in the hoop.
+            let c = moved.iter().fold(Rect::EMPTY, |r, o| r.union(&object_bounds(o))).center();
+            if c.x.is_finite() && c.y.is_finite() && (c.x.abs() > 1e-6 || c.y.abs() > 1e-6) {
+                let t = Affine::translate(-c.x, -c.y);
+                for o in &mut moved {
+                    apply_transform(o, &t)?;
+                }
+                what.push("centred in the hoop".to_string());
             }
+        }
+        if what.is_empty() {
+            return Ok((json!({"ok": true, "message": "already centred in the hoop"}), None));
+        }
+        let mut cmds = Vec::new();
+        let mut changes = Vec::new();
+        for o in moved {
             changes.push(format!("{}: {}", label(self.design(), &o), what.join(", ")));
             cmds.push(Command::UpdateObject { object: o });
         }
         let changed = changes.clone();
-        self.commit(cmds, changes)?;
-        Ok((json!({"ok": true, "changed": changed}), None))
+        let label_text = if changes.len() == 1 {
+            changes[0].clone()
+        } else {
+            let mut w = what.join(", ");
+            if let Some(first) = w.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            format!("{w} ({} objects)", changes.len())
+        };
+        self.commit_labeled(cmds, changes, label_text)?;
+        Ok((json!({"ok": true, "changed": changed, "notes": notes}), None))
+    }
+
+    /// SE-08 duplicate / step and repeat (and AR-06 mirrored copies): `n` copies, the k-th
+    /// with the transform applied k times, sewn right after the originals; groups are copied.
+    fn add_copies(
+        &mut self,
+        objects: Vec<Object>,
+        transforms: &[Affine],
+        n: usize,
+        what: &[String],
+        notes: Vec<String>,
+    ) -> Outcome {
+        let d = self.design();
+        // Originals in sewing order (as the app copies them).
+        let mut items: Vec<(usize, Object, Affine)> = objects
+            .into_iter()
+            .zip(transforms.iter().copied())
+            .filter_map(|(o, t)| d.object_index(o.id).map(|i| (i, o, t)))
+            .collect();
+        items.sort_by_key(|p| p.0);
+        let Some(last) = items.iter().map(|p| p.0).max() else { return Err("no objects to copy".into()) };
+        let originals: Vec<ObjectId> = items.iter().map(|p| p.1.id).collect();
+        let copied_groups = clipboard_groups(d, &originals);
+        let mut groups = d.groups.clone();
+        let count = items.len();
+        let objs = if count == 1 { label(d, &items[0].1) } else { format!("{count} objects") };
+        let mut at = last + 1;
+        let mut cmds = Vec::new();
+        let mut added: Vec<Vec<ObjectId>> = Vec::new();
+        for k in 1..=n {
+            let mut ids = Vec::with_capacity(items.len());
+            for (_, o, t) in &items {
+                let mut c = o.clone();
+                c.id = ObjectId::new_v4();
+                let mut tk = Affine::IDENTITY;
+                for _ in 0..k {
+                    tk = tk.then(t);
+                }
+                apply_transform(&mut c, &tk)?;
+                ids.push(c.id);
+                cmds.push(Command::AddObject { object: c, index: Some(at) });
+                at += 1;
+            }
+            if !copied_groups.is_empty() {
+                let map: std::collections::HashMap<ObjectId, ObjectId> =
+                    originals.iter().copied().zip(ids.iter().copied()).collect();
+                groups.extend(remap_groups(&copied_groups, &map));
+                cmds.push(Command::SetGroups { groups: groups.clone() });
+            }
+            added.push(ids);
+        }
+        let how = if what.is_empty() { String::new() } else { format!(" (each {})", what.join(", ")) };
+        let change = if n == 1 {
+            format!("Duplicated {objs}{how}")
+        } else {
+            format!("Step and repeat: {n} copies of {objs}{how}")
+        };
+        self.commit(cmds, vec![change.clone()])?;
+        let len = self.id_len();
+        let added_ids: Vec<Vec<String>> =
+            added.iter().map(|v| v.iter().map(|id| short_id(*id, len)).collect()).collect();
+        Ok((json!({"ok": true, "changed": [change], "copies": added_ids, "notes": notes}), None))
+    }
+
+    /// AR-02 make same width / height / size: every unit (a group whose objects are all given
+    /// counts as one) is scaled about its own centre to the box of the reference unit.
+    fn match_size(&mut self, ids: &[ObjectId], args: &Map<String, Value>, m: &Value) -> Outcome {
+        let which = match m.as_str().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("width" | "same_width") => "width",
+            Some("height" | "same_height") => "height",
+            Some("size" | "same_size" | "both") => "size",
+            _ => return Err("match must be width, height or size".into()),
+        };
+        let reference = match args.get("reference").filter(|v| !v.is_null()) {
+            Some(v) => *self.ids_from(Some(v))?.first().ok_or("reference must be an object id")?,
+            None => *ids.last().ok_or("give the objects to resize and a reference")?,
+        };
+        let d = self.design();
+        // Units: the outermost group of an object when all its objects are given, else the object.
+        let mut all: Vec<ObjectId> = ids.to_vec();
+        if !all.contains(&reference) {
+            all.push(reference);
+        }
+        let mut units: Vec<Vec<ObjectId>> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in &all {
+            if seen.contains(id) {
+                continue;
+            }
+            let unit: Vec<ObjectId> = match group_chain(d, *id).last() {
+                Some(top) => {
+                    let members = group_objects(d, top.id);
+                    if members.iter().all(|m| all.contains(m)) { members } else { vec![*id] }
+                }
+                None => vec![*id],
+            };
+            seen.extend(unit.iter().copied());
+            units.push(unit);
+        }
+        if units.len() < 2 {
+            return Err(
+                "give at least two objects (or groups) to match; the last one is the reference".into()
+            );
+        }
+        let bbox = |unit: &[ObjectId]| {
+            unit.iter().filter_map(|id| d.object(*id)).fold(Rect::EMPTY, |r, o| r.union(&object_bounds(o)))
+        };
+        let ref_unit = units.iter().find(|u| u.contains(&reference)).cloned().unwrap_or_default();
+        let rb = bbox(&ref_unit);
+        if rb.is_empty() {
+            return Err("the reference has no size".into());
+        }
+        let ref_label = d.object(reference).map(|o| label(d, o)).unwrap_or_default();
+        let mut cmds = Vec::new();
+        let mut changes = Vec::new();
+        let mut skipped = Vec::new();
+        for u in units.iter().filter(|u| **u != ref_unit) {
+            let b = bbox(u);
+            if b.is_empty() {
+                continue;
+            }
+            let sx = if which != "height" && b.width() > 1e-6 && rb.width() > 1e-6 {
+                rb.width() / b.width()
+            } else {
+                1.0
+            };
+            let sy = if which != "width" && b.height() > 1e-6 && rb.height() > 1e-6 {
+                rb.height() / b.height()
+            } else {
+                1.0
+            };
+            if (sx - 1.0).abs() < 1e-9 && (sy - 1.0).abs() < 1e-9 {
+                continue;
+            }
+            let c = b.center();
+            let t =
+                Affine::translate(-c.x, -c.y).then(&Affine::scale(sx, sy)).then(&Affine::translate(c.x, c.y));
+            for id in u {
+                let Some(o) = d.object(*id) else { continue };
+                if o.locked {
+                    skipped.push(format!("{} is locked", label(d, o)));
+                    continue;
+                }
+                let mut o = o.clone();
+                apply_transform(&mut o, &t)?;
+                changes.push(format!(
+                    "{}: scaled to {}% × {}% (same {which} as {ref_label})",
+                    label(d, &o),
+                    fmt_num(sx * 100.0),
+                    fmt_num(sy * 100.0),
+                ));
+                cmds.push(Command::UpdateObject { object: o });
+            }
+        }
+        if cmds.is_empty() {
+            return Ok((
+                json!({"ok": true, "message": format!("already the same {which}"), "skipped": skipped}),
+                None,
+            ));
+        }
+        let changed = changes.clone();
+        self.commit_labeled(cmds, changes, format!("Make same {which}"))?;
+        Ok((json!({"ok": true, "changed": changed, "skipped": skipped}), None))
     }
 
     fn add_text(&mut self, args: &Map<String, Value>) -> Outcome {
@@ -834,9 +1398,20 @@ impl<'a> Ctx<'a> {
         let top = -std::f64::consts::FRAC_PI_2;
         let (path, closed, default_name) = match shape_name.as_str() {
             "rect" | "rectangle" | "square" => {
-                (Path::rect(cx - w / 2.0, cy - h / 2.0, w, h), true, "Rectangle")
+                // IN-02: rounded corners (the radius is baked into the path, as in the app).
+                let r = f("corner_radius", PKind::F(0.0, w.min(h) / 2.0), 0.0, &mut notes)?;
+                if r > 1e-6 {
+                    (rounded_rect(cx - w / 2.0, cy - h / 2.0, w, h, r), true, "Rectangle")
+                } else {
+                    (Path::rect(cx - w / 2.0, cy - h / 2.0, w, h), true, "Rectangle")
+                }
             }
             "ellipse" | "circle" | "oval" => (Path::ellipse(cx, cy, w / 2.0, h / 2.0), true, "Ellipse"),
+            "ring" | "satin_ring" => {
+                // IN-03: a satin column whose rails are the outer and inner ellipse, 8 radial rungs.
+                let band = f("band", PKind::F(0.3, (w.min(h) / 2.0 - 0.2).max(0.3)), 4.0, &mut notes)?;
+                return self.add_ring(args, cx, cy, w / 2.0, h / 2.0, band, rot, notes);
+            }
             "polygon" => match custom {
                 Some(pts) if pts.len() >= 3 => (Path::polyline(&pts, true), true, "Polygon"),
                 Some(_) => return Err("a polygon needs at least 3 points".into()),
@@ -867,7 +1442,9 @@ impl<'a> Ctx<'a> {
                 ),
             },
             other => {
-                return Err(format!("unknown shape '{other}'. Use rect, ellipse, polygon, star or line"));
+                return Err(format!(
+                    "unknown shape '{other}'. Use rect, ellipse, ring, polygon, star or line"
+                ));
             }
         };
         let path = if rot != 0.0 {
@@ -917,6 +1494,201 @@ impl<'a> Ctx<'a> {
         self.commit(cmds, changes)?;
         Ok((json!({"ok": true, "id": self.sid(id), "notes": notes}), None))
     }
+
+    /// IN-03 ring: a satin column with the outer and inner ellipse as closed rails (same start
+    /// and direction) and 8 radial rungs, like the app's ring tool.
+    #[allow(clippy::too_many_arguments)]
+    fn add_ring(
+        &mut self,
+        args: &Map<String, Value>,
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        band: f64,
+        rot: f64,
+        mut notes: Vec<String>,
+    ) -> Outcome {
+        if let Some(s) = args.get("stitch").and_then(Value::as_str)
+            && !s.trim().eq_ignore_ascii_case("satin")
+        {
+            return Err(
+                "a ring is a satin column; use stitch satin (or an ellipse for other stitches)".into()
+            );
+        }
+        let w = band.min(rx.min(ry) - 0.2).max(0.3);
+        let (irx, iry) = (rx - w, ry - w);
+        let rotate = Affine::rotate_about(rot.to_radians(), Point::new(cx, cy));
+        let rail_a = Path::ellipse(cx, cy, rx, ry).transform(&rotate);
+        let rail_b = Path::ellipse(cx, cy, irx, iry).transform(&rotate);
+        let rungs: Vec<[Point; 2]> = (0..8)
+            .map(|i| {
+                let a = i as f64 / 8.0 * std::f64::consts::TAU;
+                [
+                    rotate.apply(Point::new(cx + rx * a.cos(), cy + ry * a.sin())),
+                    rotate.apply(Point::new(cx + irx * a.cos(), cy + iry * a.sin())),
+                ]
+            })
+            .collect();
+        let shape = Shape::Column { rail_a, rail_b, rungs };
+        let thread = self.thread_arg(args)?;
+        let mut cmds = Vec::new();
+        let mut changes = Vec::new();
+        let thread_index = match thread {
+            Some((i, cmd, change)) => {
+                cmds.extend(cmd);
+                changes.extend(change);
+                i
+            }
+            None => 0,
+        };
+        let mut o = Object::new(shape, StitchKind::Satin(SatinParams::default()), thread_index);
+        if let Some(p) = args.get("params").filter(|v| !v.is_null()) {
+            let p = p.as_object().ok_or("params must be an object")?;
+            apply_params(&mut o, p, &mut notes)?;
+        }
+        o.name = args
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|n| truncate(n.trim(), 60))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Ring".to_string());
+        let id = o.id;
+        changes.push(format!(
+            "Added ring '{}' ({} × {} mm, band {} mm, satin) at ({}, {})",
+            o.name,
+            fmt_num(2.0 * rx),
+            fmt_num(2.0 * ry),
+            fmt_num(w),
+            fmt_num(cx),
+            fmt_num(cy)
+        ));
+        cmds.push(Command::AddObject { object: o, index: None });
+        self.commit(cmds, changes)?;
+        Ok((json!({"ok": true, "id": self.sid(id), "notes": notes}), None))
+    }
+}
+
+// ----- geometry and arrangement helpers -------------------------------------------------------
+
+/// Compose `t` onto the object's transform (entry / exit points move along).
+pub(crate) fn apply_transform(o: &mut Object, t: &Affine) -> Result<(), String> {
+    let next = o.transform.then(t);
+    if next.0.iter().any(|x| !x.is_finite()) || next.determinant().abs() < 1e-9 {
+        return Err("the transform would make the object degenerate".into());
+    }
+    o.transform = next;
+    if let Some(p) = o.entry.as_mut() {
+        *p = t.apply(*p);
+    }
+    if let Some(p) = o.exit.as_mut() {
+        *p = t.apply(*p);
+    }
+    Ok(())
+}
+
+/// Reflection across the line through `a` and `b`.
+fn reflection_across(a: Point, b: Point) -> Affine {
+    let angle = (b.y - a.y).atan2(b.x - a.x);
+    let (s2, c2) = (2.0 * angle).sin_cos();
+    Affine::translate(-a.x, -a.y)
+        .then(&Affine([c2, s2, s2, -c2, 0.0, 0.0]))
+        .then(&Affine::translate(a.x, a.y))
+}
+
+/// Rectangle with rounded corners of radius `r` (clockwise, like `Path::rect`), as the app
+/// builds it (`roundedRectPath`).
+fn rounded_rect(x: f64, y: f64, w: f64, h: f64, r: f64) -> Path {
+    const K: f64 = 0.552_284_749_830_793_4;
+    let (x0, y0, x1, y1) = (x, y, x + w, y + h);
+    let r = r.min(w.min(h) / 2.0);
+    let node = |p: Point, h_in: Option<Point>, h_out: Option<Point>| PathNode {
+        p,
+        h_in,
+        h_out,
+        kind: kasnak_core::NodeKind::Smooth,
+    };
+    let nodes = vec![
+        node(Point::new(x0 + r, y0), Some(Point::new(x0 + r - K * r, y0)), None),
+        node(Point::new(x1 - r, y0), None, Some(Point::new(x1 - r + K * r, y0))),
+        node(Point::new(x1, y0 + r), Some(Point::new(x1, y0 + r - K * r)), None),
+        node(Point::new(x1, y1 - r), None, Some(Point::new(x1, y1 - r + K * r))),
+        node(Point::new(x1 - r, y1), Some(Point::new(x1 - r + K * r, y1)), None),
+        node(Point::new(x0 + r, y1), None, Some(Point::new(x0 + r - K * r, y1))),
+        node(Point::new(x0, y1 - r), Some(Point::new(x0, y1 - r + K * r)), None),
+        node(Point::new(x0, y0 + r), None, Some(Point::new(x0, y0 + r - K * r))),
+    ];
+    Path { subpaths: vec![SubPath { nodes, closed: true }] }
+}
+
+/// New order after moving the selected items one step later / earlier or to the start / end
+/// (SQ-02; `items` are objects or colour blocks).
+fn move_items<T>(mut items: Vec<T>, selected: impl Fn(&T) -> bool, mv: &str) -> Vec<T> {
+    match mv {
+        "forward" => {
+            for i in (0..items.len().saturating_sub(1)).rev() {
+                if selected(&items[i]) && !selected(&items[i + 1]) {
+                    items.swap(i, i + 1);
+                }
+            }
+            items
+        }
+        "backward" => {
+            for i in 1..items.len() {
+                if selected(&items[i]) && !selected(&items[i - 1]) {
+                    items.swap(i, i - 1);
+                }
+            }
+            items
+        }
+        "start" => {
+            let (a, b): (Vec<T>, Vec<T>) = items.into_iter().partition(|t| selected(t));
+            a.into_iter().chain(b).collect()
+        }
+        _ => {
+            let (a, b): (Vec<T>, Vec<T>) = items.into_iter().partition(|t| selected(t));
+            b.into_iter().chain(a).collect()
+        }
+    }
+}
+
+/// The groups holding `ids` (and their ancestors), members restricted to `ids`, parents that
+/// were not copied dropped — the app's `clipboardGroups`.
+pub(crate) fn clipboard_groups(d: &Design, ids: &[ObjectId]) -> Vec<kasnak_core::Group> {
+    if d.groups.is_empty() {
+        return Vec::new();
+    }
+    let keep: std::collections::HashSet<GroupId> =
+        ids.iter().flat_map(|id| group_chain(d, *id).into_iter().map(|g| g.id)).collect();
+    d.groups
+        .iter()
+        .filter(|g| keep.contains(&g.id))
+        .map(|g| kasnak_core::Group {
+            members: g.members.iter().copied().filter(|m| ids.contains(m)).collect(),
+            parent: g.parent.filter(|p| keep.contains(p)),
+            ..g.clone()
+        })
+        .collect()
+}
+
+/// `groups` with new group ids and members mapped through `map` (old object id → new id).
+pub(crate) fn remap_groups(
+    groups: &[kasnak_core::Group],
+    map: &std::collections::HashMap<ObjectId, ObjectId>,
+) -> Vec<kasnak_core::Group> {
+    let gid: std::collections::HashMap<GroupId, GroupId> =
+        groups.iter().map(|g| (g.id, GroupId::new_v4())).collect();
+    let out: Vec<kasnak_core::Group> = groups
+        .iter()
+        .map(|g| kasnak_core::Group {
+            id: gid[&g.id],
+            parent: g.parent.and_then(|p| gid.get(&p).copied()),
+            members: g.members.iter().filter_map(|m| map.get(m).copied()).collect(),
+            ..g.clone()
+        })
+        .collect();
+    let parents: std::collections::HashSet<GroupId> = out.iter().filter_map(|g| g.parent).collect();
+    out.into_iter().filter(|g| !g.members.is_empty() || parents.contains(&g.id)).collect()
 }
 
 // ----- document-level tools (MCP) -----------------------------------------------------------
@@ -994,6 +1766,12 @@ fn describe_diff(before: &Design, after: &Design) -> String {
     if before.backdrop != after.backdrop {
         parts.push("backdrop changed".into());
     }
+    if before.groups != after.groups {
+        parts.push("groups changed".into());
+    }
+    if before.guides != after.guides {
+        parts.push("guides changed".into());
+    }
     parts.join(", ")
 }
 
@@ -1044,158 +1822,6 @@ impl Ctx<'_> {
         Ok((json!({"design": design}), None))
     }
 
-    fn set_design_settings(&mut self, args: &Map<String, Value>) -> Outcome {
-        let before = self.design().clone();
-        let mut settings = before.settings.clone();
-        let mut meta = before.meta.clone();
-        let mut changes = Vec::new();
-        let mut notes = Vec::new();
-        let given = |k: &str| args.get(k).is_some();
-        let opt_str = |k: &str| -> Result<Option<String>, String> {
-            match args.get(k) {
-                None | Some(Value::Null) => Ok(None),
-                Some(Value::String(s)) => {
-                    let s = s.trim();
-                    Ok(if s.is_empty() || s.eq_ignore_ascii_case("none") {
-                        None
-                    } else {
-                        Some(s.to_string())
-                    })
-                }
-                Some(_) => Err(format!("{k} must be a string")),
-            }
-        };
-        if let Some(name) = opt_str("name")? {
-            let name = truncate(&name, 200);
-            if name != meta.name {
-                changes.push(format!("Design name '{}' → '{name}'", meta.name));
-                meta.name = name;
-            }
-        }
-        let machines = Engine::machines();
-        if let Some(m) = opt_str("machine")? {
-            let found = machines.iter().find(|p| p.id.eq_ignore_ascii_case(&m)).ok_or_else(|| {
-                let ids: Vec<&str> = machines.iter().map(|p| p.id.as_str()).collect();
-                format!("unknown machine '{m}'. Available: {}", ids.join(", "))
-            })?;
-            if found.id != settings.machine {
-                changes.push(format!("Machine {} → {}", settings.machine, found.id));
-                settings.machine = found.id.clone();
-                let hoop_ok = settings.hoop.as_ref().is_none_or(|h| found.hoops.iter().any(|x| &x.id == h));
-                if !hoop_ok && !given("hoop") {
-                    notes.push("the previous hoop does not exist on this machine; hoop cleared".to_string());
-                    settings.hoop = None;
-                }
-            }
-        }
-        if given("hoop") {
-            let machine = machines.iter().find(|p| p.id == settings.machine);
-            let hoop = match opt_str("hoop")? {
-                None => None,
-                Some(h) => {
-                    let hoops = machine.map(|m| m.hoops.clone()).unwrap_or_default();
-                    let found = hoops
-                        .iter()
-                        .find(|x| x.id.eq_ignore_ascii_case(&h) || x.name.eq_ignore_ascii_case(&h));
-                    match found {
-                        Some(x) => Some(x.id.clone()),
-                        None => {
-                            let ids: Vec<String> = hoops.iter().map(|x| x.id.clone()).collect();
-                            return Err(format!(
-                                "unknown hoop '{h}' for machine {}. Available: {}",
-                                settings.machine,
-                                if ids.is_empty() { "none".to_string() } else { ids.join(", ") }
-                            ));
-                        }
-                    }
-                }
-            };
-            if hoop != settings.hoop {
-                changes.push(format!(
-                    "Hoop {} → {}",
-                    settings.hoop.as_deref().unwrap_or("none"),
-                    hoop.as_deref().unwrap_or("none")
-                ));
-                settings.hoop = hoop;
-            }
-        }
-        if let Some(f) = opt_str("fabric")? {
-            let fabrics = Engine::fabrics();
-            let found = fabrics.iter().find(|p| p.id.eq_ignore_ascii_case(&f)).ok_or_else(|| {
-                let ids: Vec<&str> = fabrics.iter().map(|p| p.id.as_str()).collect();
-                format!("unknown fabric '{f}'. Available: {}", ids.join(", "))
-            })?;
-            if found.id != settings.fabric {
-                changes.push(format!("Fabric {} → {}", settings.fabric, found.id));
-                settings.fabric = found.id.clone();
-            }
-        }
-        if given("thread_chart") {
-            let chart = match opt_str("thread_chart")? {
-                None => None,
-                Some(c) => {
-                    let charts = Engine::thread_charts();
-                    let found = charts.iter().find(|x| x.id.eq_ignore_ascii_case(&c)).ok_or_else(|| {
-                        let ids: Vec<&str> = charts.iter().map(|x| x.id.as_str()).collect();
-                        format!("unknown thread chart '{c}'. Available: {}", ids.join(", "))
-                    })?;
-                    Some(found.id.clone())
-                }
-            };
-            if chart != settings.thread_chart {
-                changes.push(format!(
-                    "Thread chart {} → {}",
-                    settings.thread_chart.as_deref().unwrap_or("none"),
-                    chart.as_deref().unwrap_or("none")
-                ));
-                settings.thread_chart = chart;
-            }
-        }
-        if let Some(v) = args.get("travel_threshold").filter(|v| !v.is_null()) {
-            let t = coerce("travel_threshold", PKind::F(0.0, 10.0), v, &mut notes)?.as_f64().unwrap_or(2.0);
-            if (t - settings.travel_threshold).abs() > 1e-9 {
-                changes.push(format!(
-                    "Travel threshold {} → {} mm",
-                    fmt_num(settings.travel_threshold),
-                    fmt_num(t)
-                ));
-                settings.travel_threshold = t;
-            }
-        }
-        if given("trim_threshold") {
-            let t = match args.get("trim_threshold") {
-                Some(Value::Null) | None => None,
-                Some(v) => coerce("trim_threshold", PKind::F(0.5, 50.0), v, &mut notes)?.as_f64(),
-            };
-            if t != settings.trim_threshold {
-                let show = |x: Option<f64>| {
-                    x.map(|v| format!("{} mm", fmt_num(v))).unwrap_or("machine default".into())
-                };
-                changes.push(format!("Trim threshold {} → {}", show(settings.trim_threshold), show(t)));
-                settings.trim_threshold = t;
-            }
-        }
-        let mut cmds = Vec::new();
-        if meta != before.meta {
-            cmds.push(Command::SetMeta { meta: meta.clone() });
-        }
-        if settings != before.settings {
-            cmds.push(Command::SetSettings { settings: settings.clone() });
-        }
-        if cmds.is_empty() {
-            return Ok((
-                json!({"ok": true, "message": "nothing changed", "settings": settings, "notes": notes}),
-                None,
-            ));
-        }
-        let changed = changes.clone();
-        self.commit(cmds, changes)?;
-        Ok((
-            json!({"ok": true, "changed": changed, "name": meta.name, "settings": settings, "notes": notes}),
-            None,
-        ))
-    }
-
     fn list_catalog(&mut self, args: &Map<String, Value>) -> Outcome {
         let kind = args
             .get("kind")
@@ -1220,14 +1846,30 @@ impl Ctx<'_> {
                         })
                     })
                     .collect();
-                json!({"machines": list, "current": {"machine": settings.machine, "hoop": settings.hoop}})
+                let mut current = json!({"machine": settings.machine, "hoop": settings.hoop});
+                if let Some(h) = &settings.custom_hoop {
+                    // D-44: the design's own hoop, usable on any machine.
+                    current["custom_hoop"] = json!({
+                        "id": h.id, "name": h.name, "width_mm": h.width, "height_mm": h.height,
+                        "shape": h.shape, "selected": settings.hoop.as_ref() == Some(&h.id),
+                        "text": hoop_text(h),
+                    });
+                }
+                json!({"machines": list, "current": current})
             }
             "fabrics" | "fabric" => {
-                let list: Vec<Value> = Engine::fabrics()
+                let mut list: Vec<Value> = Engine::fabrics()
                     .iter()
                     .map(|f| json!({"id": f.id, "name": f.name, "notes": f.notes}))
                     .collect();
-                json!({"fabrics": list, "current": settings.fabric})
+                if let Some(f) = &settings.custom_fabric {
+                    list.push(json!({
+                        "id": f.id, "name": f.name, "notes": f.notes, "custom": true,
+                        "spacing_factor": f.spacing_factor, "pull_comp_add": f.pull_comp_add, "underlay": f.underlay,
+                    }));
+                }
+                let current_name = current_custom_fabric(settings).map(|f| f.name.clone());
+                json!({"fabrics": list, "current": settings.fabric, "current_custom": current_name})
             }
             "fonts" | "font" => {
                 let fonts = Engine::fonts();

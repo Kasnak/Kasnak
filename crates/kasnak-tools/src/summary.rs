@@ -5,7 +5,9 @@
 //! simple form; tools accept that prefix, the full UUID or an exact object name.
 
 use kasnak_core::{
-    Affine, Baseline, Design, Object, ObjectId, Point, Rect, Shape, StitchKind, TextAlign, TextSpec,
+    Affine, AppliqueCover, Baseline, Connector, CornerStyle, Design, DesignSettings, FabricProfile, Group,
+    GroupId, GuideOrientation, Hoop, HoopShape, Object, ObjectId, Point, Rect, RunStyle, Shape, StitchKind,
+    TextAlign, TextSpec,
 };
 use serde_json::{Value, json};
 
@@ -24,6 +26,8 @@ pub fn truncate(s: &str, max_chars: usize) -> String {
 pub const MAX_CONTEXT_OBJECTS: usize = 150;
 /// Maximum palette entries listed in the system prompt.
 const MAX_CONTEXT_THREADS: usize = 64;
+/// Maximum groups listed in the system prompt.
+const MAX_CONTEXT_GROUPS: usize = 40;
 
 /// Length of the displayed id prefix: the smallest `n ≥ 8` making all prefixes unique.
 pub fn id_prefix_len(design: &Design) -> usize {
@@ -171,10 +175,20 @@ pub fn shape_kind(o: &Object) -> &'static str {
     }
 }
 
-/// Key parameters of the stitch type as JSON (compact).
+/// Key parameters of the stitch type as JSON (compact; wave K2 values only when not the
+/// default, so the context stays small).
 pub fn key_params(o: &Object) -> Value {
     match &o.stitch {
-        StitchKind::Run(p) => json!({"length": round2(p.length), "repeats": p.repeats}),
+        StitchKind::Run(p) => {
+            let mut v = json!({"length": round2(p.length), "repeats": p.repeats});
+            if p.style != RunStyle::Plain {
+                v["style"] = json!(run_style_name(&p.style));
+            }
+            if p.passes > 1 {
+                v["passes"] = json!(p.passes);
+            }
+            v
+        }
         StitchKind::Satin(p) => {
             let mut v = json!({"spacing": round2(p.spacing), "pull_comp": round2(p.pull_comp)});
             // Fixed stitch angle in degrees, or "auto" (stitches turn with the shape).
@@ -185,30 +199,241 @@ pub fn key_params(o: &Object) -> Value {
             let open = matches!(&o.shape, Shape::Path { path } if !path.is_closed());
             if open || p.centre_line {
                 v["width"] = json!(round2(p.width));
+                if p.corner != CornerStyle::Fan {
+                    v["corner"] = json!(p.corner);
+                }
             }
             if p.centre_line {
                 v["centre_line"] = json!(true);
             }
+            if p.auto_spacing {
+                v["auto_spacing"] = json!(true);
+            }
+            if p.layers > 1 {
+                v["layers"] = json!(p.layers);
+            }
+            if p.along {
+                v["along"] = json!(true);
+            }
+            effects(&mut v, p.rough_edge.is_some(), p.density_profile.is_some());
             v
         }
-        StitchKind::Fill(p) => json!({
-            "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length)
-        }),
+        StitchKind::Fill(p) => {
+            let mut v = json!({
+                "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length)
+            });
+            if p.random_offset > 0.0 {
+                v["random_offset"] = json!(round2(p.random_offset));
+            }
+            effects(&mut v, p.rough_edge.is_some(), p.density_profile.is_some());
+            v
+        }
         StitchKind::Contour(p) => {
             json!({"spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length), "spiral": p.spiral})
         }
         StitchKind::Applique(p) => {
-            json!({"cover_width": round2(p.cover_width), "tack_down_width": round2(p.tack_down_width)})
+            let mut v =
+                json!({"cover_width": round2(p.cover_width), "tack_down_width": round2(p.tack_down_width)});
+            if p.cover != AppliqueCover::Satin {
+                v["cover"] = json!(p.cover);
+            }
+            if p.cut_line {
+                v["cut_line"] = json!(true);
+            }
+            v
         }
         StitchKind::Stipple(p) => {
-            json!({"spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length)})
+            let mut v = json!({"spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length)});
+            if p.repeats > 1 {
+                v["repeats"] = json!(p.repeats);
+            }
+            v
         }
-        StitchKind::Cross(p) => json!({"cell": round2(p.cell)}),
+        StitchKind::Cross(p) => {
+            let mut v = json!({"cell": round2(p.cell)});
+            if p.repeats > 1 {
+                v["repeats"] = json!(p.repeats);
+            }
+            v
+        }
         StitchKind::OpenFill(p) => {
-            json!({"pattern": p.pattern, "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing)})
+            let mut v =
+                json!({"pattern": p.pattern, "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing)});
+            if p.trapunto {
+                v["trapunto"] = json!(true);
+            }
+            v
         }
         StitchKind::Manual | StitchKind::Imported => json!({}),
     }
+}
+
+fn effects(v: &mut Value, rough: bool, gradient: bool) {
+    if rough {
+        v["rough_edge"] = json!(true);
+    }
+    if gradient {
+        v["density_profile"] = json!(true);
+    }
+}
+
+/// `plain`, `back`, `stem`, … (the serde tag of a run style).
+pub fn run_style_name(s: &RunStyle) -> &'static str {
+    match s {
+        RunStyle::Plain => "plain",
+        RunStyle::Back => "back",
+        RunStyle::Stem { .. } => "stem",
+        RunStyle::Blanket { .. } => "blanket",
+        RunStyle::Alternating { .. } => "alternating",
+        RunStyle::Handmade { .. } => "handmade",
+    }
+}
+
+// ----- hoops, fabrics, groups -------------------------------------------------------------
+
+/// The hoop selected in `settings`: the design's custom hoop when it is the selected id
+/// (D-44), else the machine's hoop with that id.
+pub fn current_hoop(settings: &DesignSettings) -> Option<Hoop> {
+    let id = settings.hoop.as_ref()?;
+    if let Some(c) = settings.custom_hoop.as_ref().filter(|c| &c.id == id) {
+        return Some(c.clone());
+    }
+    kasnak_core::defaults::machine_by_id(&settings.machine)?.hoops.into_iter().find(|h| &h.id == id)
+}
+
+/// The design's custom fabric when it is the selected fabric.
+pub fn current_custom_fabric(settings: &DesignSettings) -> Option<&FabricProfile> {
+    settings.custom_fabric.as_ref().filter(|f| f.id == settings.fabric)
+}
+
+/// "Name (130 × 180 mm, oval)".
+pub fn hoop_text(h: &Hoop) -> String {
+    format!(
+        "{} ({} × {} mm{})",
+        h.name,
+        fmt_num(h.width),
+        fmt_num(h.height),
+        if h.shape == HoopShape::Oval { ", oval" } else { "" }
+    )
+}
+
+/// Short id of a group (8 hex digits of its UUID).
+pub fn group_short_id(id: GroupId) -> String {
+    id.simple().to_string()[..8].to_string()
+}
+
+/// Label of a group: `'Petals'` or `group 1a2b3c4d`.
+pub fn group_label(g: &Group) -> String {
+    if g.name.trim().is_empty() {
+        format!("group {}", group_short_id(g.id))
+    } else {
+        format!("'{}'", g.name.trim())
+    }
+}
+
+/// Resolve a group reference: full UUID, unique id prefix (≥ 4 hex digits) or exact name.
+pub fn resolve_group(design: &Design, reference: &str) -> Result<GroupId, String> {
+    let t = reference.trim();
+    if t.is_empty() {
+        return Err("empty group id".into());
+    }
+    if design.groups.is_empty() {
+        return Err("the design has no groups".into());
+    }
+    if let Ok(id) = GroupId::parse_str(t) {
+        return design
+            .groups
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| g.id)
+            .ok_or_else(|| format!("no group {t}"));
+    }
+    let hex: String = t.chars().filter(|c| *c != '-').collect::<String>().to_ascii_lowercase();
+    if hex.len() >= 4 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        let found: Vec<GroupId> = design
+            .groups
+            .iter()
+            .filter(|g| g.id.simple().to_string().starts_with(&hex))
+            .map(|g| g.id)
+            .collect();
+        match found.len() {
+            1 => return Ok(found[0]),
+            n if n > 1 => return Err(format!("group id '{t}' is ambiguous ({n} groups match)")),
+            _ => {}
+        }
+    }
+    let found: Vec<GroupId> =
+        design.groups.iter().filter(|g| g.name.trim().eq_ignore_ascii_case(t)).map(|g| g.id).collect();
+    match found.len() {
+        1 => Ok(found[0]),
+        0 => {
+            let names: Vec<String> = design.groups.iter().take(20).map(group_label).collect();
+            Err(format!("unknown group '{t}'. Groups: {}", names.join(", ")))
+        }
+        n => Err(format!("{n} groups are named '{t}'; use the group id instead")),
+    }
+}
+
+/// Groups around an object, innermost first (cycle-safe).
+pub fn group_chain(design: &Design, id: ObjectId) -> Vec<&Group> {
+    let mut out: Vec<&Group> = Vec::new();
+    let mut g = design.group_of(id);
+    while let Some(x) = g {
+        if out.iter().any(|y| y.id == x.id) {
+            break;
+        }
+        out.push(x);
+        g = x.parent.and_then(|p| design.groups.iter().find(|y| y.id == p));
+    }
+    out
+}
+
+/// Every object in a group and its sub-groups, in sewing order.
+pub fn group_objects(design: &Design, gid: GroupId) -> Vec<ObjectId> {
+    let mut groups = vec![gid];
+    let mut i = 0;
+    while i < groups.len() {
+        let cur = groups[i];
+        for g in &design.groups {
+            if g.parent == Some(cur) && !groups.contains(&g.id) {
+                groups.push(g.id);
+            }
+        }
+        i += 1;
+    }
+    design
+        .objects
+        .iter()
+        .filter(|o| design.group_of(o.id).is_some_and(|g| groups.contains(&g.id)))
+        .map(|o| o.id)
+        .collect()
+}
+
+/// Compact description of the groups (for list_objects and the context).
+pub fn groups_json(design: &Design, id_len: usize) -> Vec<Value> {
+    design
+        .groups
+        .iter()
+        .map(|g| {
+            let objects = group_objects(design, g.id);
+            let mut v = json!({
+                "id": group_short_id(g.id),
+                "name": g.name,
+                "objects": objects.iter().map(|id| short_id(*id, id_len)).collect::<Vec<_>>(),
+            });
+            if let Some(p) = g.parent {
+                v["parent"] = json!(group_short_id(p));
+            }
+            let members: Vec<&Object> = objects.iter().filter_map(|id| design.object(*id)).collect();
+            if !members.is_empty() && members.iter().all(|o| !o.visible) {
+                v["hidden"] = json!(true);
+            }
+            if !members.is_empty() && members.iter().all(|o| o.locked) {
+                v["locked"] = json!(true);
+            }
+            v
+        })
+        .collect()
 }
 
 /// Stitch type name as shown to the model ("bean" for a triple run).
@@ -262,6 +487,18 @@ pub fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -
     if o.locked {
         v["locked"] = json!(true);
     }
+    if let Some(g) = design.group_of(o.id) {
+        v["group"] = json!(if g.name.trim().is_empty() { group_short_id(g.id) } else { g.name.clone() });
+    }
+    if o.connector != Connector::Auto {
+        v["connector"] = json!(o.connector);
+    }
+    if o.remove_overlaps {
+        v["remove_overlaps"] = json!(true);
+    }
+    if !o.angle_lines.is_empty() {
+        v["angle_lines"] = json!(o.angle_lines.len());
+    }
     v
 }
 
@@ -270,16 +507,49 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
     let id_len = id_prefix_len(design);
     let mut s = String::new();
     let name = if design.meta.name.trim().is_empty() { "Untitled" } else { design.meta.name.trim() };
-    s.push_str(&format!(
-        "Design \"{}\": machine profile {}, fabric {}{}.\n",
-        truncate(name, 60),
-        design.settings.machine,
-        design.settings.fabric,
-        match &design.settings.hoop {
-            Some(h) => format!(", hoop {h}"),
-            None => String::new(),
+    let settings = &design.settings;
+    let fabric = match current_custom_fabric(settings) {
+        Some(f) => format!("{} (custom fabric \"{}\")", f.id, truncate(&f.name, 40)),
+        None => settings.fabric.clone(),
+    };
+    let hoop = match (&settings.hoop, current_hoop(settings)) {
+        (Some(id), Some(h)) => {
+            let custom = settings.custom_hoop.as_ref().is_some_and(|c| &c.id == id);
+            format!(", hoop {id}{}: {}", if custom { " (custom)" } else { "" }, hoop_text(&h))
         }
+        (Some(id), None) => format!(", hoop {id} (unknown on this machine)"),
+        (None, _) => String::new(),
+    };
+    s.push_str(&format!(
+        "Design \"{}\": machine profile {}, fabric {fabric}{hoop}.\n",
+        truncate(name, 60),
+        settings.machine,
     ));
+    if settings.defaults_version < kasnak_core::defaults::DEFAULTS_VERSION {
+        s.push_str(&format!(
+            "Made with older stitch defaults (v{}); set_design_settings update_defaults: true switches to v{} (changes how it sews; only when asked).\n",
+            settings.defaults_version,
+            kasnak_core::defaults::DEFAULTS_VERSION
+        ));
+    }
+    let anchor = |a: &kasnak_core::Anchor| match a {
+        kasnak_core::Anchor::Auto => None,
+        kasnak_core::Anchor::Centre => Some("hoop centre".to_string()),
+        kasnak_core::Anchor::Point { at } => Some(format!("({}, {})", fmt_num(at.x), fmt_num(at.y))),
+    };
+    let mut extra = Vec::new();
+    if let Some(a) = anchor(&settings.start) {
+        extra.push(format!("starts at {a}"));
+    }
+    if let Some(a) = anchor(&settings.end) {
+        extra.push(format!("ends at {a}"));
+    }
+    if (settings.travel_length - 2.5).abs() > 1e-9 {
+        extra.push(format!("travel stitch length {} mm", fmt_num(settings.travel_length)));
+    }
+    if !extra.is_empty() {
+        s.push_str(&format!("Sewing {}.\n", extra.join(", ")));
+    }
     let all = design.objects.iter().fold(Rect::EMPTY, |r, o| r.union(&object_bounds(o)));
     if !all.is_empty() {
         s.push_str(&format!(
@@ -323,6 +593,45 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
                 MAX_CONTEXT_OBJECTS
             ));
         }
+    }
+    if !design.groups.is_empty() {
+        let list: Vec<String> = design
+            .groups
+            .iter()
+            .take(MAX_CONTEXT_GROUPS)
+            .map(|g| {
+                let n = group_objects(design, g.id).len();
+                let parent = g
+                    .parent
+                    .and_then(|p| design.groups.iter().find(|x| x.id == p))
+                    .map(|p| format!(" in {}", group_label(p)))
+                    .unwrap_or_default();
+                format!(
+                    "{} {} ({n} object{}){parent}",
+                    group_short_id(g.id),
+                    group_label(g),
+                    if n == 1 { "" } else { "s" }
+                )
+            })
+            .collect();
+        let more = design.groups.len().saturating_sub(MAX_CONTEXT_GROUPS);
+        s.push_str(&format!(
+            "Groups (editing aid; never change the sewing order): {}{}\n",
+            list.join("; "),
+            if more > 0 { format!("; … {more} more") } else { String::new() }
+        ));
+    }
+    if !design.guides.is_empty() {
+        let list: Vec<String> = design
+            .guides
+            .iter()
+            .take(20)
+            .map(|g| match g.orientation {
+                GuideOrientation::Horizontal => format!("horizontal y={}", fmt_num(g.position)),
+                GuideOrientation::Vertical => format!("vertical x={}", fmt_num(g.position)),
+            })
+            .collect();
+        s.push_str(&format!("Guides: {}\n", list.join(", ")));
     }
     let selected: Vec<String> = selection
         .iter()

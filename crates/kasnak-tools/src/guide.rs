@@ -45,6 +45,25 @@ angle of the letters in each letter's own frame (null = automatic).
 - Denser stitching (smaller spacing) covers better but adds stitches; on stretchy or thin fabric \
 prefer moderate density and keep underlay on \"auto\". Values outside the safe ranges are clamped \
 and reported in `notes`.
+- More stitch types: stipple (meandering line), cross (cross-stitch), open_fill (light patterns), \
+knockdown (open grid that flattens towel / fleece pile, sewn first). Run lines: style \
+plain/back/stem/blanket/alternating/handmade, passes. Satin: auto_spacing, pull_comp_sides, push_comp \
+(null = auto), corner, layers (raised), along, keep_long. Fill: random_offset. Fill and satin: \
+rough_edge, density_profile (gradient). Applique: cover, cut_line. Every object: connector (after it: \
+auto/trim/travel/stop), remove_overlaps, angle_lines, lock stitches (lock_style …, tie_off_*), \
+visible, locked (unlock only when asked). All via set_params / set_stitch_type.
+
+## Arranging and shaping (each call one undo step, like the app's menus)
+- shape_objects op: weld, subtract, subtract_back, intersect, divide, combine (the TOP object = the \
+last sewn keeps its id, settings and place; the others are removed), break_apart, outline (run / \
+bean / satin / ring around objects), simplify, close_path, remove_holes, fill_holes, knife, knockdown.
+- edit_groups (group, ungroup, rename, hide, lock …; groups never change the sewing order), \
+edit_guides, edit_palette (remove_unused threads, update a thread's colour).
+- reorder move forward/backward/start/end (blocks = whole colour blocks); transform copies \
+(duplicate, step and repeat), match (same size as a reference), mirror_line, center; list_objects \
+same = select same thread / stitch / size.
+- set_design_settings: custom_hoop {name, width, height, shape} (kept in the design, survives \
+machine changes), custom_fabric, start / end point, travel_length, update_defaults (only when asked).
 
 ## Working with the tools
 1. Look first: list_objects (or get_design for the full JSON); list_catalog for machines, hoops, \

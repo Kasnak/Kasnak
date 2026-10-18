@@ -24,12 +24,21 @@
 //! - [`ToolOutput::text`] is compact JSON for the model; `render_preview` adds a PNG.
 //!
 //! ## Tools
-//! Read-only: `list_objects`, `get_object`, `get_design`, `get_stats`, `run_validation`,
-//! `list_catalog`, `render_preview` (vision), `export_design` (when not writing files).
+//! Read-only: `list_objects` (also "select same"), `get_object`, `get_design`, `get_stats`,
+//! `run_validation`, `list_catalog`, `render_preview` (vision), `export_design` (when not
+//! writing files).
 //! Editing: `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`,
 //! `transform`, `delete_objects`, `auto_sequence`, `set_design_settings`, `import_svg`,
-//! `apply_command`, `new_design`, `undo`, `redo`. Files (native + `files`): `open_file`,
-//! `save_design`, and `export_design` with `path`.
+//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `apply_command`,
+//! `new_design`, `undo`, `redo`. Files (native + `files`): `open_file`, `save_design`, and
+//! `export_design` with `path`.
+//!
+//! Waves K1 / K2 (D-42…D-48) are covered so an agent can do every design edit the app offers in
+//! one call, with the same result: the new stitch parameters and kinds (`params.rs`), shaping
+//! (`shaping.rs`, on `kasnak_engine::shaping`), groups / guides / palette (`arrange.rs`),
+//! sewing-order moves, duplicate / step and repeat / same size / mirror across a line
+//! (`transform`), custom hoops and fabrics, start / end points and "update to current defaults"
+//! (`settings.rs`). Related operations share one tool with an `op` so the tool list stays small.
 //!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
@@ -38,11 +47,14 @@
 //! Additions: the [`summary`] helpers (short ids, bounds, compact object records) used by
 //! `kasnak-ai`.
 
+mod arrange;
 mod defs;
 mod diff;
 mod exec;
 mod guide;
 mod params;
+mod settings;
+mod shaping;
 pub mod summary;
 
 use kasnak_core::{Command, Design, Error, ObjectId, Result};
