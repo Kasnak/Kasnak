@@ -5,11 +5,12 @@
 //! colored lines; realistic mode draws shaded thread.
 //!
 //! ## Design
-//! - **Fit:** the image is exactly `width_px × height_px`. The drawn geometry (stitches, plus
-//!   jumps when shown) is scaled uniformly to fit inside the area left by `padding_px` and
+//! - **Fit:** the image is exactly `width_px × height_px`. The needle penetrations
+//!   ([`needle_bounds`]) are scaled uniformly to fit inside the area left by `padding_px` and
 //!   centred, but never magnified beyond [`MAX_PX_PER_MM`] (tiny designs stay small in the
-//!   middle of the image). [`RgbaImage::px_per_mm`] / [`RgbaImage::origin_px`] report the
-//!   mapping.
+//!   middle of the image). Jumps never enlarge the frame, so moves to a far design start or
+//!   end point (SQ-11) do not shrink the picture; shown jump lines that leave it are clipped.
+//!   [`RgbaImage::px_per_mm`] / [`RgbaImage::origin_px`] report the mapping.
 //! - **Stitches:** every stitch is an anti-aliased capsule (line with round caps) of thread
 //!   width ([`FLAT_THREAD_WIDTH_MM`] / [`REALISTIC_THREAD_WIDTH_MM`], at least 1 px), drawn in
 //!   command order so later stitches cover earlier ones. Colors follow
@@ -64,6 +65,10 @@ pub struct RenderOptions {
     pub show_jumps: bool,
     /// Empty margin around the design (pixels).
     pub padding_px: u32,
+    /// Colorway to show (CO-08, D-49); `None` = the main palette. The renderer itself draws the
+    /// threads of the pattern it is given: the engine reads this field and passes the pattern
+    /// planned for that colorway.
+    pub colorway: Option<usize>,
 }
 
 impl Default for RenderOptions {
@@ -75,6 +80,7 @@ impl Default for RenderOptions {
             realistic: true,
             show_jumps: false,
             padding_px: 16,
+            colorway: None,
         }
     }
 }
@@ -177,6 +183,7 @@ pub fn thumbnail_options() -> RenderOptions {
         realistic: true,
         show_jumps: false,
         padding_px: THUMBNAIL_PADDING_PX,
+        colorway: None,
     }
 }
 
@@ -196,7 +203,9 @@ pub fn render_thumbnail_jpeg(pattern: &StitchPattern) -> Result<Vec<u8>> {
 fn draw(pattern: &StitchPattern, options: &RenderOptions) -> RgbaImage {
     let (w, h) = (options.width_px, options.height_px);
     let thread_mm = if options.realistic { REALISTIC_THREAD_WIDTH_MM } else { FLAT_THREAD_WIDTH_MM };
-    let bounds = drawn_bounds(pattern, options.show_jumps);
+    // Fit the needle drops only: jumps (shown or not) never enlarge the picture, so a far start
+    // or end point (SQ-11) does not shrink the design; jump lines leaving the frame are clipped.
+    let bounds = needle_bounds(pattern);
     let (scale, origin) = fit(bounds, thread_mm, w, h, options.padding_px);
 
     let bg = match options.background {
@@ -275,26 +284,17 @@ fn valid(x: f64, y: f64) -> bool {
     x.is_finite() && y.is_finite() && x.abs() <= MAX_COORD_MM && y.abs() <= MAX_COORD_MM
 }
 
-/// Bounds of everything that will be drawn.
-fn drawn_bounds(pattern: &StitchPattern, with_jumps: bool) -> Rect {
+/// Bounds of the needle penetrations of a pattern: every valid `Stitch` command up to the
+/// first `End` (commands with non-finite or absurd coordinates are skipped). Jumps, including
+/// the moves to a design's start and end points (SQ-11), never count: they do not put thread
+/// in the fabric. Renders, OS thumbnails, `.kas` metadata and report sizes all use these bounds.
+pub fn needle_bounds(pattern: &StitchPattern) -> Rect {
     let mut r = Rect::EMPTY;
-    walk(pattern, |e| match e {
-        Event::Stitch { from, to, .. } => {
-            r.include(from);
-            r.include(to);
-        }
-        Event::Jump { from, to, .. } if with_jumps => {
-            r.include(from);
-            r.include(to);
-        }
-        _ => {}
-    });
-    // Lone penetrations (a single stitch) still deserve a frame.
-    if r.is_empty() {
-        for c in &pattern.commands {
-            if c.kind == CmdKind::Stitch && valid(c.x, c.y) {
-                r.include(c.pos());
-            }
+    for c in &pattern.commands {
+        match c.kind {
+            CmdKind::Stitch if valid(c.x, c.y) => r.include(c.pos()),
+            CmdKind::End => break,
+            _ => {}
         }
     }
     r

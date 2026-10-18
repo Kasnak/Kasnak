@@ -67,7 +67,7 @@ type is ignored (it never prevents opening the design).
 |---|---|---|
 | `title`, `author` | string | `DesignMeta.name` / `.author` (omitted when empty) |
 | `machine`, `hoop`, `fabric` | string | `DesignSettings` ids |
-| `width_mm`, `height_mm` | number | stitched area (needle penetrations; jumps excluded) |
+| `width_mm`, `height_mm` | number | stitched area: bounds of the needle penetrations up to the first `End` (`kasnak_render::needle_bounds`); jumps, including moves to a design start / end point (SQ-11), are excluded |
 | `stitch_count`, `trim_count` | integer | planned stitch pattern |
 | `color_count` | integer | color blocks = thread changes + 1 |
 | `threads` | array of Thread | threads in sewing order, one per block (color, name, brand, code) |
@@ -140,7 +140,8 @@ Look and freedesktop thumbnailers:
 
 - **Image:** 512 × 512 px baseline JPEG (JFIF, YCbCr 4:2:0, quality 85), realistic render on
   an opaque light fabric background `#f4f1ea` with a 20 px margin
-  (`kasnak_render::render_thumbnail_jpeg`).
+  (`kasnak_render::render_thumbnail_jpeg`). The design is framed by its needle penetrations
+  only, so a far design start / end point (SQ-11) never shrinks it.
 - **Placement:** the **second** zip entry, right after `manifest.json`, **stored**
   (compression method 0, sizes in the local header). A shell extension can find it in the
   central directory (or as the second local header) and copy the bytes out without

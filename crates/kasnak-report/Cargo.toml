@@ -1,0 +1,21 @@
+[package]
+name = "kasnak-report"
+description = "Kasnak printable PDF reports: worksheets, approval sheets, true-size placement prints and contact sheets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kasnak-core.workspace = true
+kasnak-render.workspace = true
+miniz_oxide = "0.9"
+pdf-writer = "0.15"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+subsetter = { version = "0.2.6", default-features = false }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json = "1"

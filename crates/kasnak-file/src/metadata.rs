@@ -61,14 +61,12 @@ pub struct KasMetadata {
 impl KasMetadata {
     /// The numbers only a planned stitch pattern can give: size, counts and thread list.
     /// (The engine passes this to [`save_kas_with_metadata`](crate::save_kas_with_metadata).)
+    ///
+    /// `width_mm` / `height_mm` are the needle-drop bounds (the same rule as
+    /// `kasnak_render::needle_bounds`): valid `Stitch` commands up to the first `End`; jumps,
+    /// including the moves to a design start or end point (SQ-11), never count.
     pub fn from_pattern(pattern: &StitchPattern) -> KasMetadata {
-        let bounds = Rect::from_points(
-            pattern
-                .commands
-                .iter()
-                .filter(|c| c.kind == CmdKind::Stitch && c.x.is_finite() && c.y.is_finite())
-                .map(|c| c.pos()),
-        );
+        let bounds = needle_bounds(pattern);
         let stitches = pattern.stitch_count() as u64;
         let blocks = if stitches == 0 { 0 } else { pattern.color_change_count() as u32 + 1 };
         KasMetadata {
@@ -147,6 +145,23 @@ impl KasMetadata {
                 .collect(),
         }
     }
+}
+
+/// Coordinates beyond this (mm) are treated as corrupt (as in `kasnak-render`).
+const MAX_COORD_MM: f64 = 10_000.0;
+
+/// Bounds of the needle penetrations: valid `Stitch` commands up to the first `End`.
+fn needle_bounds(pattern: &StitchPattern) -> Rect {
+    let valid = |v: f64| v.is_finite() && v.abs() <= MAX_COORD_MM;
+    let mut r = Rect::EMPTY;
+    for c in &pattern.commands {
+        match c.kind {
+            CmdKind::Stitch if valid(c.x) && valid(c.y) => r.include(c.pos()),
+            CmdKind::End => break,
+            _ => {}
+        }
+    }
+    r
 }
 
 fn round3(v: f64) -> f64 {

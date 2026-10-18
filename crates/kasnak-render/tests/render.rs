@@ -192,6 +192,7 @@ fn jumps_are_hidden_unless_requested() {
         width_px: 520,
         height_px: 100,
         padding_px: 0,
+        colorway: None,
     };
     let hidden = render_rgba(&p, &mk(false)).unwrap();
     let shown = render_rgba(&p, &mk(true)).unwrap();
@@ -503,4 +504,56 @@ fn jpeg_encoder_handles_odd_sizes_and_qualities() {
     }
     let bad = RgbaImage { width: 2, height: 2, data: vec![0; 3], px_per_mm: 1.0, origin_px: (0.0, 0.0) };
     assert!(encode_jpeg(&bad, 85).is_err());
+}
+
+/// The pattern with moves to a far start point and a far end point (SQ-11), as the planner
+/// writes them: jumps only, no needle drop at the anchors.
+fn with_far_anchors(p: &StitchPattern) -> StitchPattern {
+    let mut q = p.clone();
+    q.commands.insert(0, cmd(-180.0, 150.0, CmdKind::Jump));
+    q.commands.insert(1, cmd(p.commands[0].x, p.commands[0].y, CmdKind::Jump));
+    let last = *p.commands.last().unwrap();
+    q.commands.push(cmd(last.x, last.y, CmdKind::Trim));
+    q.commands.push(cmd(220.0, -160.0, CmdKind::Jump));
+    q.commands.push(cmd(220.0, -160.0, CmdKind::End));
+    q
+}
+
+#[test]
+fn needle_bounds_ignore_jumps_and_anchors() {
+    let p = sample_pattern();
+    let q = with_far_anchors(&p);
+    assert_eq!(kasnak_render::needle_bounds(&q), kasnak_render::needle_bounds(&p));
+    let odd = StitchPattern {
+        commands: vec![
+            cmd(-90.0, -90.0, CmdKind::Jump),
+            cmd(1.0, 2.0, CmdKind::Stitch),
+            cmd(f64::NAN, 5.0, CmdKind::Stitch),
+            cmd(1e9, 5.0, CmdKind::Stitch),
+            cmd(4.0, 6.0, CmdKind::Stitch),
+            cmd(90.0, 90.0, CmdKind::Jump),
+            cmd(90.0, 90.0, CmdKind::End),
+            cmd(50.0, 50.0, CmdKind::Stitch),
+        ],
+        threads: vec![],
+        name: String::new(),
+    };
+    let b = kasnak_render::needle_bounds(&odd);
+    assert_eq!((b.min.x, b.min.y, b.max.x, b.max.y), (1.0, 2.0, 4.0, 6.0));
+    assert!(kasnak_render::needle_bounds(&StitchPattern::default()).is_empty());
+}
+
+#[test]
+fn far_anchors_do_not_change_renders_or_thumbnails() {
+    let p = sample_pattern();
+    let q = with_far_anchors(&p);
+    for realistic in [false, true] {
+        let opts = RenderOptions { realistic, width_px: 300, height_px: 240, ..Default::default() };
+        assert_eq!(render_rgba(&q, &opts).unwrap(), render_rgba(&p, &opts).unwrap(), "realistic={realistic}");
+        // Shown jumps are drawn, but the frame still fits the needle drops only.
+        let shown = RenderOptions { show_jumps: true, ..opts };
+        let (a, b) = (render_rgba(&q, &shown).unwrap(), render_rgba(&p, &shown).unwrap());
+        assert_eq!((a.px_per_mm, a.origin_px), (b.px_per_mm, b.origin_px));
+    }
+    assert_eq!(kasnak_render::render_thumbnail_rgba(&q), kasnak_render::render_thumbnail_rgba(&p));
 }

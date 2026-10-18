@@ -646,3 +646,34 @@ fn read_thumbnail_jpeg_is_fast_on_large_files() {
     assert!(per_call < 0.05, "{per_call} s");
     assert!(per_call * 20.0 < load, "much faster than loading the design");
 }
+
+/// `.kas` metadata size and the OS thumbnail use the needle drops only: moves to a far design
+/// start / end point (SQ-11) change neither, and the size agrees with `kasnak_render`.
+#[test]
+fn metadata_and_thumbnail_ignore_anchor_moves() {
+    use kasnak_core::StitchPattern;
+    use kasnak_file::KasMetadata;
+    let mut commands = Vec::new();
+    for i in 0..=40 {
+        let y = i as f64 * 0.5;
+        commands.push(StitchCmd::new(if i % 2 == 0 { -12.0 } else { 18.0 }, y - 4.0, CmdKind::Stitch));
+    }
+    let plain = StitchPattern { commands, threads: vec![Thread::default()], name: String::new() };
+    let mut anchored = plain.clone();
+    anchored.commands.insert(0, StitchCmd::new(-90.0, 70.0, CmdKind::Jump));
+    anchored.commands.insert(1, StitchCmd::new(-12.0, -4.0, CmdKind::Jump));
+    anchored.commands.push(StitchCmd::new(18.0, 16.0, CmdKind::Trim));
+    anchored.commands.push(StitchCmd::new(100.0, -80.0, CmdKind::Jump));
+    anchored.commands.push(StitchCmd::new(100.0, -80.0, CmdKind::End));
+    anchored.commands.push(StitchCmd::new(300.0, 300.0, CmdKind::Stitch)); // after End: ignored
+
+    let (a, b) = (KasMetadata::from_pattern(&anchored), KasMetadata::from_pattern(&plain));
+    assert_eq!((a.width_mm, a.height_mm), (Some(30.0), Some(20.0)));
+    assert_eq!((a.width_mm, a.height_mm), (b.width_mm, b.height_mm));
+    let r = kasnak_render::needle_bounds(&anchored);
+    assert_eq!((a.width_mm, a.height_mm), (Some(r.width()), Some(r.height())));
+    assert_eq!(
+        kasnak_render::render_thumbnail_jpeg(&anchored).unwrap(),
+        kasnak_render::render_thumbnail_jpeg(&plain).unwrap()
+    );
+}
