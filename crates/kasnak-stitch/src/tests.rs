@@ -87,7 +87,7 @@ fn kinds() -> Vec<(&'static str, StitchKind, f64)> {
     // (name, kind, extra margin beyond the shape bounds)
     vec![
         ("run", StitchKind::Run(RunParams::default()), 0.05),
-        ("bean", StitchKind::Run(RunParams { length: 2.0, repeats: 3 }), 0.05),
+        ("bean", StitchKind::Run(RunParams { length: 2.0, repeats: 3, ..Default::default() }), 0.05),
         ("satin", StitchKind::Satin(SatinParams::default()), 2.0),
         ("fill", StitchKind::Fill(FillParams::default()), 0.5),
         ("fill_0", StitchKind::Fill(FillParams { angle_deg: 0.0, ..Default::default() }), 0.5),
@@ -427,7 +427,7 @@ fn bean_triples_stitches() {
             .unwrap();
     let bean = gen_obj(&Object::new(
         Shape::Path { path },
-        StitchKind::Run(RunParams { repeats: 3, length: 2.5 }),
+        StitchKind::Run(RunParams { repeats: 3, length: 2.5, ..Default::default() }),
         0,
     ))
     .unwrap();
@@ -480,8 +480,8 @@ fn errors_and_degenerate_inputs() {
     // Weird parameters never panic and still produce stitches.
     let shape = Shape::Path { path: Path::rect(0.0, 0.0, 10.0, 10.0) };
     let weird = [
-        StitchKind::Run(RunParams { length: f64::NAN, repeats: 0 }),
-        StitchKind::Run(RunParams { length: -3.0, repeats: 255 }),
+        StitchKind::Run(RunParams { length: f64::NAN, repeats: 0, ..Default::default() }),
+        StitchKind::Run(RunParams { length: -3.0, repeats: 255, ..Default::default() }),
         StitchKind::Satin(SatinParams {
             spacing: 0.0,
             pull_comp: f64::INFINITY,
@@ -491,6 +491,7 @@ fn errors_and_degenerate_inputs() {
             centre_line: true,
             angle_deg: Some(f64::NAN),
             short_stitches: true,
+            ..Default::default()
         }),
         StitchKind::Fill(FillParams {
             angle_deg: f64::NAN,
@@ -500,6 +501,7 @@ fn errors_and_degenerate_inputs() {
             pull_comp: -50.0,
             min_segment: f64::NAN,
             travel_inset: 1e9,
+            ..Default::default()
         }),
         StitchKind::Contour(ContourParams { spacing: 1e-9, stitch_length: 1e9, spiral: true, inward: false }),
         StitchKind::Applique(AppliqueParams {
@@ -507,6 +509,7 @@ fn errors_and_degenerate_inputs() {
             cover_width: 1e9,
             cover_spacing: 0.0,
             stops: true,
+            ..Default::default()
         }),
     ];
     for k in weird {
@@ -830,7 +833,11 @@ fn fuzz_random_shapes_and_params_never_panic() {
         }
         let r = |rng: &mut Rng, lo: f64, hi: f64| lo + (hi - lo) * rng.next();
         let kinds = [
-            StitchKind::Run(RunParams { length: r(&mut rng, -1.0, 9.0), repeats: (rng.next() * 6.0) as u8 }),
+            StitchKind::Run(RunParams {
+                length: r(&mut rng, -1.0, 9.0),
+                repeats: (rng.next() * 6.0) as u8,
+                ..Default::default()
+            }),
             StitchKind::Satin(SatinParams {
                 spacing: r(&mut rng, -0.1, 2.0),
                 pull_comp: r(&mut rng, -1.0, 1.0),
@@ -840,6 +847,7 @@ fn fuzz_random_shapes_and_params_never_panic() {
                 width: r(&mut rng, 0.0, 10.0),
                 centre_line: rng.next() < 0.3,
                 angle_deg: if rng.next() < 0.4 { Some(r(&mut rng, -400.0, 400.0)) } else { None },
+                ..Default::default()
             }),
             StitchKind::Fill(FillParams {
                 angle_deg: r(&mut rng, -400.0, 400.0),
@@ -849,6 +857,7 @@ fn fuzz_random_shapes_and_params_never_panic() {
                 pull_comp: r(&mut rng, -1.0, 1.0),
                 min_segment: r(&mut rng, -1.0, 3.0),
                 travel_inset: r(&mut rng, -1.0, 3.0),
+                ..Default::default()
             }),
             StitchKind::Contour(ContourParams {
                 spacing: r(&mut rng, 0.1, 3.0),
@@ -861,6 +870,7 @@ fn fuzz_random_shapes_and_params_never_panic() {
                 cover_width: r(&mut rng, -1.0, 8.0),
                 cover_spacing: r(&mut rng, 0.0, 1.0),
                 stops: rng.next() < 0.5,
+                ..Default::default()
             }),
             StitchKind::Manual,
             StitchKind::Imported,

@@ -47,10 +47,22 @@
           "type": "array",
           "items": { "$ref": "#/$defs/Thread" }
         },
-        "objects": {
-          "description": "Objects in sewing order. Default: empty.",
+        "objects": { "description": "Objects in sewing order. Default: empty.", "type": "array", "items": { "$ref": "#/$defs/Object" } },
+        "backdrop": {
+          "oneOf": [{ "$ref": "#/$defs/Backdrop" }, { "type": "null" }],
+          "description": "Tracing image under the design (D-36); omitted when none. Never stitched."
+        },
+        "groups": {
           "type": "array",
-          "items": { "$ref": "#/$defs/Object" }
+          "items": { "$ref": "#/$defs/Group" },
+          "default": [],
+          "description": "Object groups (D-43); editing aid only, never changes sewing order. Omitted when empty."
+        },
+        "guides": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Guide" },
+          "default": [],
+          "description": "Guide lines (CV-05); never stitched. Omitted when empty."
         }
       }
     },
@@ -70,10 +82,25 @@
         "machine": { "type": "string", "default": "generic-vp3", "description": "Machine profile id." },
         "hoop": { "type": ["string", "null"], "default": null, "description": "Hoop id within the machine profile." },
         "fabric": { "type": "string", "default": "woven-cotton", "description": "Fabric profile id." },
-        "travel_threshold": { "type": "number", "default": 2.0, "description": "Same-color gaps up to this length (mm) are connected with travel runs." },
+        "travel_threshold": { "type": "number", "default": 2, "description": "Same-color gaps up to this length (mm) are connected with travel runs." },
         "trim_threshold": { "type": ["number", "null"], "default": null, "description": "Jumps at least this long (mm) get a trim; null = machine default." },
         "thread_chart": { "type": ["string", "null"], "default": null, "description": "Preferred thread chart id." },
-        "defaults_version": { "type": "integer", "minimum": 1, "description": "Generation of stitch defaults the design was made with (kasnak_core::defaults::DEFAULTS_VERSION for new designs). Missing = 1 (files written before the field existed)." }
+        "defaults_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Generation of stitch defaults the design was made with (kasnak_core::defaults::DEFAULTS_VERSION for new designs). Missing = 1 (files written before the field existed)."
+        },
+        "custom_hoop": {
+          "oneOf": [{ "$ref": "#/$defs/Hoop" }, { "type": "null" }],
+          "description": "User hoop copied into the design (D-44); used when hoop = custom_hoop.id. Omitted when none."
+        },
+        "custom_fabric": {
+          "oneOf": [{ "$ref": "#/$defs/FabricProfile" }, { "type": "null" }],
+          "description": "User fabric copied into the design (D-44); used when fabric = custom_fabric.id. Omitted when none."
+        },
+        "start": { "$ref": "#/$defs/Anchor" },
+        "end": { "$ref": "#/$defs/Anchor" },
+        "travel_length": { "type": "number", "default": 2.5, "description": "Longest hidden-travel stitch (mm)." }
       }
     },
     "Color": {
@@ -91,18 +118,8 @@
         "code": { "type": ["string", "null"], "description": "Brand catalogue code; omitted when unknown." }
       }
     },
-    "Uuid": {
-      "type": "string",
-      "pattern": "^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$"
-    },
-    "Point": {
-      "type": "object",
-      "required": ["x", "y"],
-      "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" }
-      }
-    },
+    "Uuid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$" },
+    "Point": { "type": "object", "required": ["x", "y"], "properties": { "x": { "type": "number" }, "y": { "type": "number" } } },
     "Affine": {
       "description": "SVG matrix [a, b, c, d, e, f]: x' = a*x + c*y + e, y' = b*x + d*y + f. Omitted when identity.",
       "type": "array",
@@ -124,36 +141,23 @@
     "SubPath": {
       "type": "object",
       "required": ["nodes"],
-      "properties": {
-        "nodes": { "type": "array", "items": { "$ref": "#/$defs/PathNode" } },
-        "closed": { "type": "boolean", "default": false }
-      }
+      "properties": { "nodes": { "type": "array", "items": { "$ref": "#/$defs/PathNode" } }, "closed": { "type": "boolean", "default": false } }
     },
     "Path": {
       "description": "Segment i→i+1 is a cubic Bezier (p_i, h_out_i or p_i, h_in_i+1 or p_i+1, p_i+1); a straight line when both handles are absent. Filled paths use the even-odd rule (holes are subpaths).",
       "type": "object",
       "required": ["subpaths"],
-      "properties": {
-        "subpaths": { "type": "array", "items": { "$ref": "#/$defs/SubPath" } }
-      }
+      "properties": { "subpaths": { "type": "array", "items": { "$ref": "#/$defs/SubPath" } } }
     },
     "CmdKind": { "enum": ["stitch", "jump", "trim", "color_change", "stop", "end"] },
     "StitchCmd": {
       "type": "object",
       "required": ["x", "y", "kind"],
-      "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" },
-        "kind": { "$ref": "#/$defs/CmdKind" }
-      }
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "kind": { "$ref": "#/$defs/CmdKind" } }
     },
     "FontRef": {
       "oneOf": [
-        {
-          "type": "object",
-          "required": ["source", "name"],
-          "properties": { "source": { "const": "builtin" }, "name": { "type": "string" } }
-        },
+        { "type": "object", "required": ["source", "name"], "properties": { "source": { "const": "builtin" }, "name": { "type": "string" } } },
         {
           "type": "object",
           "required": ["source", "family"],
@@ -164,11 +168,7 @@
             "italic": { "type": "boolean", "default": false }
           }
         },
-        {
-          "type": "object",
-          "required": ["source", "asset"],
-          "properties": { "source": { "const": "embedded" }, "asset": { "type": "string" } }
-        }
+        { "type": "object", "required": ["source", "asset"], "properties": { "source": { "const": "embedded" }, "asset": { "type": "string" } } }
       ]
     },
     "Baseline": {
@@ -177,32 +177,16 @@
         {
           "type": "object",
           "required": ["type", "radius"],
-          "properties": {
-            "type": { "const": "arc" },
-            "radius": { "type": "number" },
-            "clockwise": { "type": "boolean", "default": true }
-          }
+          "properties": { "type": { "const": "arc" }, "radius": { "type": "number" }, "clockwise": { "type": "boolean", "default": true } }
         },
-        {
-          "type": "object",
-          "required": ["type", "radius"],
-          "properties": { "type": { "const": "circle" }, "radius": { "type": "number" } }
-        },
-        {
-          "type": "object",
-          "required": ["type", "path"],
-          "properties": { "type": { "const": "path" }, "path": { "$ref": "#/$defs/Path" } }
-        }
+        { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "circle" }, "radius": { "type": "number" } } },
+        { "type": "object", "required": ["type", "path"], "properties": { "type": { "const": "path" }, "path": { "$ref": "#/$defs/Path" } } }
       ]
     },
     "Shape": {
       "description": "Object geometry, tagged with \"type\".",
       "oneOf": [
-        {
-          "type": "object",
-          "required": ["type", "path"],
-          "properties": { "type": { "const": "path" }, "path": { "$ref": "#/$defs/Path" } }
-        },
+        { "type": "object", "required": ["type", "path"], "properties": { "type": { "const": "path" }, "path": { "$ref": "#/$defs/Path" } } },
         {
           "type": "object",
           "required": ["type", "rail_a", "rail_b"],
@@ -229,23 +213,20 @@
             "type": { "const": "text" },
             "text": { "type": "string", "default": "", "description": "A line feed character starts a new line." },
             "font": { "$ref": "#/$defs/FontRef", "default": { "source": "builtin", "name": "kasnak-sans" } },
-            "height_mm": { "type": "number", "default": 10.0, "description": "Height of capital letters." },
-            "letter_spacing": { "type": "number", "default": 0.0 },
+            "height_mm": { "type": "number", "default": 10, "description": "Height of capital letters." },
+            "letter_spacing": { "type": "number", "default": 0 },
             "line_spacing": { "type": "number", "default": 1.3, "description": "Factor of height_mm." },
             "baseline": { "$ref": "#/$defs/Baseline", "default": { "type": "straight" } },
             "align": { "enum": ["left", "center", "right"], "default": "center" },
             "glyph_stitch": { "enum": ["auto", "satin", "fill", "run"], "default": "auto" },
-            "weight": { "type": "number", "default": 1.0, "description": "1.0 = normal, > 1 bolder." },
+            "weight": { "type": "number", "default": 1, "description": "1.0 = normal, > 1 bolder." },
             "angle_deg": { "type": ["number", "null"], "default": null, "description": "Glyph stitch angle in each glyph's frame; null = automatic." }
           }
         },
         {
           "type": "object",
           "required": ["type", "stitches"],
-          "properties": {
-            "type": { "const": "stitches" },
-            "stitches": { "type": "array", "items": { "$ref": "#/$defs/StitchCmd" } }
-          }
+          "properties": { "type": { "const": "stitches" }, "stitches": { "type": "array", "items": { "$ref": "#/$defs/StitchCmd" } } }
         }
       ]
     },
@@ -258,7 +239,9 @@
           "properties": {
             "type": { "const": "run" },
             "length": { "type": "number", "default": 2.5 },
-            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "1 = run, 3 = bean." }
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "1 = run, 3 = bean." },
+            "style": { "$ref": "#/$defs/RunStyle", "default": { "type": "plain" } },
+            "passes": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "Whole-line repeats; open lines alternate direction." }
           }
         },
         {
@@ -268,12 +251,36 @@
             "type": { "const": "satin" },
             "spacing": { "type": "number", "default": 0.4 },
             "pull_comp": { "type": "number", "default": 0.2 },
-            "pull_comp_percent": { "type": "number", "default": 0.0 },
+            "pull_comp_percent": { "type": "number", "default": 0 },
             "short_stitches": { "type": "boolean", "default": true },
-            "split_width": { "type": "number", "default": 7.0 },
-            "width": { "type": "number", "default": 3.0, "description": "Column width when the path is a centre line: open paths, and closed paths with centre_line." },
-            "centre_line": { "type": "boolean", "default": false, "description": "Sew a closed path as a border loop of `width` along it instead of filling the shape with automatic columns." },
-            "angle_deg": { "type": ["number", "null"], "default": null, "description": "null = automatic (stitches turn with the column); a number = fixed stitch angle in degrees (0 = horizontal, positive = clockwise on screen)." }
+            "split_width": { "type": "number", "default": 7 },
+            "width": {
+              "type": "number",
+              "default": 3,
+              "description": "Column width when the path is a centre line: open paths, and closed paths with centre_line."
+            },
+            "centre_line": {
+              "type": "boolean",
+              "default": false,
+              "description": "Sew a closed path as a border loop of `width` along it instead of filling the shape with automatic columns."
+            },
+            "angle_deg": {
+              "type": ["number", "null"],
+              "default": null,
+              "description": "null = automatic (stitches turn with the column); a number = fixed stitch angle in degrees (0 = horizontal, positive = clockwise on screen)."
+            },
+            "auto_spacing": { "type": "boolean", "default": false, "description": "Missing = false (old behaviour); new objects are written with true." },
+            "pull_comp_sides": {
+              "oneOf": [{ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, { "type": "null" }],
+              "default": null
+            },
+            "push_comp": { "type": ["number", "null"], "default": 0, "description": "null = automatic. Missing = 0 (off, old behaviour)." },
+            "corner": { "enum": ["fan", "mitre", "cap", "overlap"], "default": "fan" },
+            "layers": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 },
+            "along": { "type": "boolean", "default": false },
+            "keep_long": { "type": "boolean", "default": false },
+            "rough_edge": { "oneOf": [{ "$ref": "#/$defs/RoughEdge" }, { "type": "null" }], "default": null },
+            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null }
           }
         },
         {
@@ -281,13 +288,16 @@
           "required": ["type"],
           "properties": {
             "type": { "const": "fill" },
-            "angle_deg": { "type": "number", "default": 45.0, "description": "Row direction; 0 = horizontal, positive = clockwise on screen." },
+            "angle_deg": { "type": "number", "default": 45, "description": "Row direction; 0 = horizontal, positive = clockwise on screen." },
             "spacing": { "type": "number", "default": 0.4 },
-            "stitch_length": { "type": "number", "default": 3.5 },
+            "stitch_length": { "type": "number", "default": 4 },
             "stagger": { "type": "integer", "minimum": 0, "maximum": 255, "default": 4 },
             "pull_comp": { "type": "number", "default": 0.2 },
             "min_segment": { "type": "number", "default": 0.5 },
-            "travel_inset": { "type": "number", "default": 0.4 }
+            "travel_inset": { "type": "number", "default": 0.4 },
+            "random_offset": { "type": "number", "default": 0 },
+            "rough_edge": { "oneOf": [{ "$ref": "#/$defs/RoughEdge" }, { "type": "null" }], "default": null },
+            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null }
           }
         },
         {
@@ -307,9 +317,44 @@
           "properties": {
             "type": { "const": "applique" },
             "tack_down_width": { "type": "number", "default": 1.5 },
-            "cover_width": { "type": "number", "default": 3.0 },
+            "cover_width": { "type": "number", "default": 3 },
             "cover_spacing": { "type": "number", "default": 0.4 },
-            "stops": { "type": "boolean", "default": true }
+            "stops": { "type": "boolean", "default": true },
+            "cover": { "enum": ["satin", "blanket", "triple_run", "none"], "default": "satin" },
+            "cut_line": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "stipple" },
+            "spacing": { "type": "number", "default": 2.5 },
+            "stitch_length": { "type": "number", "default": 2 },
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "cross" },
+            "cell": { "type": "number", "default": 2.5 },
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 },
+            "coverage": { "type": "number", "default": 0.5 },
+            "design_grid": { "type": "boolean", "default": true }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "open_fill" },
+            "pattern": { "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string"], "default": "zigzag" },
+            "angle_deg": { "type": "number", "default": 45 },
+            "spacing": { "type": "number", "default": 2 },
+            "stitch_length": { "type": "number", "default": 3 },
+            "trapunto": { "type": "boolean", "default": false }
           }
         },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "manual" } } },
@@ -320,10 +365,10 @@
       "type": "object",
       "properties": {
         "kind": { "enum": ["center_run", "edge_run", "zig_zag", "double_zig_zag", "tatami"], "default": "center_run" },
-        "spacing": { "type": "number", "default": 2.0 },
+        "spacing": { "type": "number", "default": 2 },
         "stitch_length": { "type": "number", "default": 2.5 },
         "inset": { "type": "number", "default": 0.4 },
-        "angle_offset_deg": { "type": "number", "default": 90.0 }
+        "angle_offset_deg": { "type": "number", "default": 90 }
       }
     },
     "Underlay": {
@@ -334,10 +379,7 @@
         {
           "type": "object",
           "required": ["mode", "layers"],
-          "properties": {
-            "mode": { "const": "manual" },
-            "layers": { "type": "array", "items": { "$ref": "#/$defs/UnderlayLayer" } }
-          }
+          "properties": { "mode": { "const": "manual" }, "layers": { "type": "array", "items": { "$ref": "#/$defs/UnderlayLayer" } } }
         }
       ]
     },
@@ -366,8 +408,134 @@
         "entry": { "oneOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }], "description": "Pinned entry point; omitted when not set." },
         "exit": { "oneOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }], "description": "Pinned exit point; omitted when not set." },
         "visible": { "type": "boolean", "default": true },
-        "locked": { "type": "boolean", "default": false }
+        "locked": { "type": "boolean", "default": false },
+        "angle_lines": {
+          "type": "array",
+          "items": { "type": "array", "prefixItems": [{ "$ref": "#/$defs/Point" }, { "$ref": "#/$defs/Point" }], "minItems": 2, "maxItems": 2 },
+          "default": [],
+          "description": "Stitch-direction lines in shape coordinates (IN-09); omitted when empty."
+        },
+        "remove_overlaps": {
+          "type": "boolean",
+          "default": false,
+          "description": "Remove stitching hidden under objects sewn later (EF-20); omitted when false."
+        },
+        "connector": {
+          "enum": ["auto", "trim", "travel", "stop"],
+          "default": "auto",
+          "description": "Connection to the next object (SQ-06); omitted when auto."
+        }
       }
+    },
+    "Backdrop": {
+      "type": "object",
+      "properties": {
+        "asset": { "type": "string", "default": "", "description": "Asset name inside the .kas (assets/<asset>)." },
+        "center": { "$ref": "#/$defs/Point" },
+        "width": { "type": "number", "default": 100 },
+        "height": { "type": "number", "default": 100 },
+        "rotation_deg": { "type": "number", "default": 0 },
+        "opacity": { "type": "number", "default": 0.5 },
+        "visible": { "type": "boolean", "default": true },
+        "locked": { "type": "boolean", "default": true }
+      }
+    },
+    "Group": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Uuid" },
+        "name": { "type": "string", "default": "" },
+        "parent": { "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }], "description": "Enclosing group; omitted when top level." },
+        "members": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Uuid" },
+          "default": [],
+          "description": "Objects directly in this group; an object is in at most one group."
+        },
+        "collapsed": { "type": "boolean", "default": false }
+      }
+    },
+    "Guide": {
+      "type": "object",
+      "required": ["orientation", "position"],
+      "properties": {
+        "orientation": { "enum": ["horizontal", "vertical"] },
+        "position": { "type": "number", "description": "y of a horizontal guide, x of a vertical guide (mm)." }
+      }
+    },
+    "Anchor": {
+      "description": "Design start / end point (SQ-11), tagged with \"type\". Omitted when auto.",
+      "oneOf": [
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "auto" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "centre" } } },
+        { "type": "object", "required": ["type", "at"], "properties": { "type": { "const": "point" }, "at": { "$ref": "#/$defs/Point" } } }
+      ]
+    },
+    "Hoop": {
+      "type": "object",
+      "required": ["id", "name", "width", "height"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "shape": { "enum": ["rect", "oval"], "default": "rect" }
+      }
+    },
+    "FabricProfile": {
+      "type": "object",
+      "required": ["id", "name", "spacing_factor", "pull_comp_add", "underlay"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "spacing_factor": { "type": "number" },
+        "pull_comp_add": { "type": "number" },
+        "underlay": { "enum": ["light", "standard", "strong"] },
+        "notes": { "type": "string", "default": "" }
+      }
+    },
+    "RoughEdge": {
+      "type": "object",
+      "properties": {
+        "amount": { "type": "number", "default": 1.5 },
+        "randomness": { "type": "number", "default": 0.7 },
+        "sides": { "enum": ["both", "a", "b"], "default": "both" }
+      }
+    },
+    "DensityProfile": {
+      "type": "object",
+      "properties": {
+        "stops": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "object", "required": ["at", "factor"], "properties": { "at": { "type": "number" }, "factor": { "type": "number" } } }
+        }
+      }
+    },
+    "RunStyle": {
+      "description": "Look of a running-stitch line, tagged with \"type\" (D-45).",
+      "oneOf": [
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "plain" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "back" } } },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "stem" }, "width": { "type": "number", "default": 1.2 } } },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "blanket" },
+            "tooth_length": { "type": "number", "default": 2.5 },
+            "spacing": { "type": "number", "default": 2.5 },
+            "flip": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "alternating" }, "every": { "type": "integer", "minimum": 0, "maximum": 255, "default": 2 } }
+        },
+        { "type": "object", "required": ["type"], "properties": { "type": { "const": "handmade" }, "randomness": { "type": "number", "default": 0.5 } } }
+      ]
     }
   }
 }

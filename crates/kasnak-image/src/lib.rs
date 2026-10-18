@@ -648,9 +648,9 @@ fn line_stitch(width_mm: f64, px_mm: f64, run_len: f64) -> (StitchKind, &'static
         let width = (((width_mm + 0.5 * px_mm) * 10.0).ceil() / 10.0).max(SATIN_LINE_MIN_MM);
         (StitchKind::Satin(SatinParams { width, centre_line: true, ..SatinParams::default() }), "satin line")
     } else if width_mm >= 0.5 {
-        (StitchKind::Run(RunParams { length: run_len, repeats: 3 }), "line")
+        (StitchKind::Run(RunParams { length: run_len, repeats: 3, ..Default::default() }), "line")
     } else {
-        (StitchKind::Run(RunParams { length: run_len, repeats: 1 }), "line")
+        (StitchKind::Run(RunParams { length: run_len, repeats: 1, ..Default::default() }), "line")
     }
 }
 
@@ -750,12 +750,14 @@ fn contour_objects(
         !(near(pa) || near(pb))
     };
     let (stitch, label) = match s.outline_style {
-        OutlineStyle::Run => {
-            (StitchKind::Run(RunParams { length: line_run_length(s), repeats: 1 }), "contour")
-        }
-        OutlineStyle::Bean => {
-            (StitchKind::Run(RunParams { length: line_run_length(s), repeats: 3 }), "contour")
-        }
+        OutlineStyle::Run => (
+            StitchKind::Run(RunParams { length: line_run_length(s), repeats: 1, ..Default::default() }),
+            "contour",
+        ),
+        OutlineStyle::Bean => (
+            StitchKind::Run(RunParams { length: line_run_length(s), repeats: 3, ..Default::default() }),
+            "contour",
+        ),
         OutlineStyle::Satin => (
             StitchKind::Satin(SatinParams {
                 width: s.outline_width_mm,
@@ -1331,6 +1333,7 @@ fn build_objects(
                                     StitchKind::Run(RunParams {
                                         length: curve_run_length(&pts, closed, px_mm, 2.0),
                                         repeats,
+                                        ..Default::default()
                                     }),
                                     "line",
                                 )

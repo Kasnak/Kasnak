@@ -1,6 +1,7 @@
 //! The design document.
 
 use crate::object::{Object, ObjectId};
+use crate::profile::{FabricProfile, Hoop};
 use crate::thread::Thread;
 use serde::{Deserialize, Serialize};
 
@@ -41,10 +42,31 @@ pub struct DesignSettings {
     /// current version.
     #[serde(default = "first_defaults_version")]
     pub defaults_version: u32,
+    /// A user-defined hoop (HO-03, D-44), copied into the design so the file stays portable.
+    /// Used instead of the machine's hoops when `hoop == Some(custom_hoop.id)`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_hoop: Option<Hoop>,
+    /// A user-defined fabric profile (EF-18, D-44), copied into the design. Used instead of
+    /// the built-in fabrics when `fabric == custom_fabric.id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_fabric: Option<FabricProfile>,
+    /// Where sewing starts (SQ-11). `Auto` = at the first object's entry (old behaviour).
+    #[serde(skip_serializing_if = "Anchor::is_auto")]
+    pub start: Anchor,
+    /// Where sewing ends (SQ-11). `Auto` = at the last object's exit (old behaviour).
+    #[serde(skip_serializing_if = "Anchor::is_auto")]
+    pub end: Anchor,
+    /// Longest stitch of hidden travel runs (mm, SQ-07). Default 2.5.
+    #[serde(default = "default_travel_length")]
+    pub travel_length: f64,
 }
 
 fn first_defaults_version() -> u32 {
     1
+}
+
+fn default_travel_length() -> f64 {
+    2.5
 }
 
 impl Default for DesignSettings {
@@ -57,8 +79,76 @@ impl Default for DesignSettings {
             trim_threshold: None,
             thread_chart: None,
             defaults_version: crate::defaults::DEFAULTS_VERSION,
+            custom_hoop: None,
+            custom_fabric: None,
+            start: Anchor::Auto,
+            end: Anchor::Auto,
+            travel_length: default_travel_length(),
         }
     }
+}
+
+/// Start or end point of the whole design (SQ-11).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Anchor {
+    /// First object's entry / last object's exit.
+    #[default]
+    Auto,
+    /// The hoop centre (design origin).
+    Centre,
+    /// A chosen point (design mm).
+    Point { at: crate::geom::Point },
+}
+
+impl Anchor {
+    pub fn is_auto(&self) -> bool {
+        matches!(self, Anchor::Auto)
+    }
+}
+
+/// Group identifier.
+pub type GroupId = uuid::Uuid;
+
+/// A named group of objects (AR-08, D-43). Groups are an editing aid only: they never change
+/// the sewing order (`Design::objects`), and an object belongs to at most one group (the
+/// innermost). Groups nest through `parent`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: GroupId,
+    #[serde(default)]
+    pub name: String,
+    /// Enclosing group, if nested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<GroupId>,
+    /// Objects directly in this group.
+    #[serde(default)]
+    pub members: Vec<ObjectId>,
+    /// Collapsed in the sequence panel (UI state saved with the design).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collapsed: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Orientation of a guide line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideOrientation {
+    /// A horizontal line at y = `position`.
+    Horizontal,
+    /// A vertical line at x = `position`.
+    Vertical,
+}
+
+/// A guide line (CV-05): never stitched, saved with the design.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub orientation: GuideOrientation,
+    /// Design mm.
+    pub position: f64,
 }
 
 /// An embroidery design: objects (in sewing order), their threads and settings.
@@ -80,6 +170,12 @@ pub struct Design {
     /// Optional tracing image shown under the design (never stitched).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backdrop: Option<Backdrop>,
+    /// Object groups (D-43); editing aid only, never affects sewing order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+    /// Guide lines (CV-05); never stitched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Guide>,
 }
 
 /// A tracing image placed under the design (PLAN.md D-36). The image bytes are a `.kas`
@@ -133,7 +229,57 @@ impl Design {
             palette: crate::defaults::default_palette(),
             objects: Vec::new(),
             backdrop: None,
+            groups: Vec::new(),
+            guides: Vec::new(),
         }
+    }
+
+    /// Keep groups consistent with the objects: drop member ids that no longer exist, parents
+    /// that no longer exist or would form a cycle, and groups left with no members and no
+    /// child groups. Engines call this after removing objects or replacing groups.
+    pub fn prune_groups(&mut self) {
+        let ids: std::collections::HashSet<ObjectId> = self.objects.iter().map(|o| o.id).collect();
+        let mut seen_member = std::collections::HashSet::new();
+        for g in &mut self.groups {
+            // An object belongs to at most one group: the first listing wins.
+            g.members.retain(|m| ids.contains(m) && seen_member.insert(*m));
+        }
+        loop {
+            let group_ids: std::collections::HashSet<GroupId> = self.groups.iter().map(|g| g.id).collect();
+            let parent_of: std::collections::HashMap<GroupId, Option<GroupId>> =
+                self.groups.iter().map(|g| (g.id, g.parent)).collect();
+            for g in &mut self.groups {
+                if let Some(p) = g.parent {
+                    // Missing parent, or a cycle back to this group → make it top level.
+                    let mut cur = Some(p);
+                    let mut steps = 0;
+                    let mut bad = false;
+                    while let Some(c) = cur {
+                        if !group_ids.contains(&c) || c == g.id || steps > group_ids.len() {
+                            bad = true;
+                            break;
+                        }
+                        cur = parent_of.get(&c).copied().flatten();
+                        steps += 1;
+                    }
+                    if bad {
+                        g.parent = None;
+                    }
+                }
+            }
+            let parents: std::collections::HashSet<GroupId> =
+                self.groups.iter().filter_map(|g| g.parent).collect();
+            let before = self.groups.len();
+            self.groups.retain(|g| !g.members.is_empty() || parents.contains(&g.id));
+            if self.groups.len() == before {
+                break;
+            }
+        }
+    }
+
+    /// The group an object belongs to directly, if any.
+    pub fn group_of(&self, id: ObjectId) -> Option<&Group> {
+        self.groups.iter().find(|g| g.members.contains(&id))
     }
 
     pub fn object(&self, id: ObjectId) -> Option<&Object> {
@@ -207,6 +353,107 @@ mod tests {
         assert_eq!(map[0], 2, "identical thread reused");
         assert_eq!(map[1], map[2]);
         assert_eq!(d.palette[map[1]], poppy, "same color, different thread: kept");
+    }
+
+    #[test]
+    fn old_files_keep_old_behaviour_new_objects_get_new_defaults() {
+        use crate::params::{CornerStyle, SatinParams};
+        // An object saved before wave K2 (no auto_spacing / push_comp fields).
+        let json = r#"{ "type": "satin", "spacing": 0.4, "pull_comp": 0.2 }"#;
+        let old: StitchKind = serde_json::from_str(json).unwrap();
+        let StitchKind::Satin(p) = old else { panic!() };
+        assert!(!p.auto_spacing, "old satins keep fixed spacing");
+        assert_eq!(p.push_comp, Some(0.0), "old satins keep push compensation off");
+        assert_eq!(p.corner, CornerStyle::Fan);
+        assert_eq!(p.layers, 1);
+        let new = SatinParams::default();
+        assert!(new.auto_spacing);
+        assert_eq!(new.push_comp, None);
+        // Old settings: no start/end/travel fields.
+        let s: DesignSettings = serde_json::from_str(r#"{ "machine": "generic-vp3" }"#).unwrap();
+        assert!(s.start.is_auto() && s.end.is_auto());
+        assert_eq!(s.travel_length, 2.5);
+        assert!(s.custom_hoop.is_none());
+    }
+
+    #[test]
+    fn k2_fields_roundtrip() {
+        use crate::object::Connector;
+        use crate::params::{RoughEdge, RunParams, RunStyle};
+        let mut d = Design::new();
+        let mut o = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 20.0, 10.0) },
+            StitchKind::Fill(FillParams { rough_edge: Some(RoughEdge::default()), ..Default::default() }),
+            1,
+        );
+        o.connector = Connector::Stop;
+        o.remove_overlaps = true;
+        o.angle_lines = vec![[crate::geom::Point::new(0.0, 0.0), crate::geom::Point::new(20.0, 10.0)]];
+        d.objects.push(o);
+        d.objects.push(Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 5.0, 5.0) },
+            StitchKind::Run(RunParams {
+                style: RunStyle::Blanket { tooth_length: 2.0, spacing: 3.0, flip: true },
+                ..Default::default()
+            }),
+            0,
+        ));
+        d.guides.push(Guide { orientation: GuideOrientation::Vertical, position: 12.5 });
+        d.settings.start = Anchor::Centre;
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(json.contains(r#""connector":"stop""#));
+        assert!(json.contains(r#""type":"blanket""#));
+        let back: Design = serde_json::from_str(&json).unwrap();
+        assert_eq!(d, back);
+        // Defaults are not written.
+        let plain = serde_json::to_string(&Design::new()).unwrap();
+        assert!(!plain.contains("groups") && !plain.contains("guides") && !plain.contains("\"start\""));
+    }
+
+    #[test]
+    fn prune_groups_drops_stale_members_and_empty_groups() {
+        let mut d = Design::new();
+        let a = Object::new(Shape::Points { points: vec![] }, StitchKind::Manual, 0);
+        let b = Object::new(Shape::Points { points: vec![] }, StitchKind::Manual, 0);
+        let (ida, idb) = (a.id, b.id);
+        d.objects = vec![a, b];
+        let outer = uuid::Uuid::new_v4();
+        let inner = uuid::Uuid::new_v4();
+        let lonely = uuid::Uuid::new_v4();
+        d.groups = vec![
+            Group { id: outer, name: "outer".into(), parent: None, members: vec![], collapsed: false },
+            Group {
+                id: inner,
+                name: "inner".into(),
+                parent: Some(outer),
+                members: vec![ida, idb],
+                collapsed: false,
+            },
+            Group {
+                id: lonely,
+                name: "gone".into(),
+                parent: Some(uuid::Uuid::new_v4()),
+                members: vec![idb],
+                collapsed: false,
+            },
+        ];
+        d.prune_groups();
+        assert_eq!(d.groups.len(), 2, "group whose only member is listed earlier is dropped");
+        assert_eq!(d.group_of(idb).unwrap().id, inner);
+        d.objects.retain(|o| o.id != ida && o.id != idb);
+        d.prune_groups();
+        assert!(d.groups.is_empty(), "outer had only the inner group, which became empty");
+        // Cycles are broken instead of looping forever.
+        let (g1, g2) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let c = Object::new(Shape::Points { points: vec![] }, StitchKind::Manual, 0);
+        let idc = c.id;
+        d.objects.push(c);
+        d.groups = vec![
+            Group { id: g1, name: String::new(), parent: Some(g2), members: vec![idc], collapsed: false },
+            Group { id: g2, name: String::new(), parent: Some(g1), members: vec![], collapsed: false },
+        ];
+        d.prune_groups();
+        assert!(d.groups.iter().any(|g| g.id == g1));
     }
 
     #[test]

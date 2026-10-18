@@ -50,7 +50,7 @@ fn build_design(e: &mut Engine) {
     .with_name("Border");
     let run = Object::new(
         Shape::Path { path: Path::polyline(&[Point::new(-25.0, 12.0), Point::new(25.0, 12.0)], false) },
-        StitchKind::Run(RunParams { length: 2.5, repeats: 3 }),
+        StitchKind::Run(RunParams { length: 2.5, repeats: 3, ..Default::default() }),
         0,
     )
     .with_name("Line");

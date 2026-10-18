@@ -21,6 +21,13 @@ pub enum StitchKind {
     Contour(ContourParams),
     /// Applique sequence on a closed path.
     Applique(AppliqueParams),
+    /// Stipple / meander: one random wandering line filling a closed path (D-45, wave K2).
+    Stipple(StippleParams),
+    /// Cross-stitch: X stitches on a grid inside a closed path (D-45, wave K2).
+    Cross(CrossParams),
+    /// Open (light, decorative) fill of a closed path: zigzag, comb, grid, … (D-45, wave K2).
+    /// Also used for knockdown bases on high-pile fabric (`defaults::knockdown_params`).
+    OpenFill(OpenFillParams),
     /// Stitch exactly at the points of `Shape::Points`.
     Manual,
     /// Stitches imported from a machine file (`Shape::Stitches`); sewn as-is.
@@ -42,6 +49,9 @@ impl StitchKind {
             StitchKind::Fill(_) => "fill",
             StitchKind::Contour(_) => "contour",
             StitchKind::Applique(_) => "applique",
+            StitchKind::Stipple(_) => "stipple",
+            StitchKind::Cross(_) => "cross",
+            StitchKind::OpenFill(_) => "open_fill",
             StitchKind::Manual => "manual",
             StitchKind::Imported => "imported",
         }
@@ -56,12 +66,77 @@ pub struct RunParams {
     pub length: f64,
     /// 1 = single run, 3 = bean (forward-back-forward). Other odd numbers allowed.
     pub repeats: u8,
+    /// Look of the line (D-45). Default: plain running stitch.
+    pub style: RunStyle,
+    /// How many times the whole line is sewn (D-45, IN-11). Open lines alternate direction
+    /// (forward, back, forward…) so an even count ends where it started; closed lines go round
+    /// again in the same direction. Later passes reuse the first pass's needle points.
+    /// Default 1.
+    pub passes: u8,
 }
 
 impl Default for RunParams {
     fn default() -> Self {
-        RunParams { length: 2.5, repeats: 1 }
+        RunParams { length: 2.5, repeats: 1, style: RunStyle::Plain, passes: 1 }
     }
+}
+
+/// Look of a running-stitch line (D-45). Every variant follows the path; `RunParams::length`
+/// is the base stitch length. Random variation is seeded from the object id so the output is
+/// reproducible.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunStyle {
+    /// Plain running stitch (bean when `repeats == 3`).
+    #[default]
+    Plain,
+    /// Backstitch: hand-embroidery look; each stitch steps back over part of the previous one.
+    Back,
+    /// Stem stitch: overlapping slanted stitches forming a rope-like band.
+    Stem {
+        /// Band width (mm).
+        #[serde(default = "default_stem_width")]
+        width: f64,
+    },
+    /// Blanket / E-stitch: a base line with teeth on one side (classic appliqué edge).
+    Blanket {
+        /// Tooth length across the line (mm).
+        #[serde(default = "default_tooth_length")]
+        tooth_length: f64,
+        /// Distance between teeth along the line (mm).
+        #[serde(default = "default_tooth_spacing")]
+        spacing: f64,
+        /// Teeth on the other side of the line.
+        #[serde(default)]
+        flip: bool,
+    },
+    /// Alternating single and triple stitches: every `every`-th stitch is tripled.
+    Alternating {
+        #[serde(default = "default_alternate_every")]
+        every: u8,
+    },
+    /// Hand-made look: stitch length and position vary randomly.
+    Handmade {
+        /// 0 = regular, 1 = very irregular.
+        #[serde(default = "default_randomness")]
+        randomness: f64,
+    },
+}
+
+fn default_stem_width() -> f64 {
+    1.2
+}
+fn default_tooth_length() -> f64 {
+    2.5
+}
+fn default_tooth_spacing() -> f64 {
+    2.5
+}
+fn default_alternate_every() -> u8 {
+    2
+}
+fn default_randomness() -> f64 {
+    0.5
 }
 
 /// Satin column.
@@ -93,6 +168,46 @@ pub struct SatinParams {
     /// clockwise on screen — the same convention as `FillParams::angle_deg`). Applies to every
     /// satin source: closed shapes, centre lines / border loops and `Shape::Column` rails.
     pub angle_deg: Option<f64>,
+    // ----- wave K2 (D-45). Fields missing in older files keep the old behaviour (field-level
+    // serde defaults); `Default` gives the recommended values for new objects. -----
+    /// Automatic spacing (EF-09): `spacing` applies to a column about 4 mm wide; narrower
+    /// columns sew denser and wider ones lighter. Missing in old files = `false`.
+    #[serde(default)]
+    pub auto_spacing: bool,
+    /// Independent pull compensation per side (EF-07): `[rail A side, rail B side]` in mm,
+    /// replacing `pull_comp` (the percentage still applies). `None` = both sides use `pull_comp`.
+    #[serde(default)]
+    pub pull_comp_sides: Option<[f64; 2]>,
+    /// Push compensation (EF-08): shortens column ends that sew too long (mm). `None` =
+    /// automatic from width and fabric. Missing in old files = `Some(0.0)` (off).
+    #[serde(default = "legacy_push_comp")]
+    pub push_comp: Option<f64>,
+    /// Corner style of satin borders and centre lines (EF-14). Missing = `Fan` (old behaviour).
+    #[serde(default)]
+    pub corner: CornerStyle,
+    /// Raised satin (OS-10): number of stacked satin passes. Default 1.
+    #[serde(default = "one_u8")]
+    pub layers: u8,
+    /// Sew rows **along** the column (following the rails) instead of across it (OS-12).
+    #[serde(default)]
+    pub along: bool,
+    /// Keep stitches longer than the machine maximum and let the machine split them (EF-13).
+    /// Default false: Kasnak splits long satin evenly.
+    #[serde(default)]
+    pub keep_long: bool,
+    /// Rough / fluffy edges (DE-01). `None` = clean edges.
+    #[serde(default)]
+    pub rough_edge: Option<RoughEdge>,
+    /// Gradient density along the column (FS-17). `None` = even density.
+    #[serde(default)]
+    pub density_profile: Option<DensityProfile>,
+}
+
+fn legacy_push_comp() -> Option<f64> {
+    Some(0.0)
+}
+fn one_u8() -> u8 {
+    1
 }
 
 impl Default for SatinParams {
@@ -106,8 +221,80 @@ impl Default for SatinParams {
             width: 3.0,
             centre_line: false,
             angle_deg: None,
+            auto_spacing: true,
+            pull_comp_sides: None,
+            push_comp: None,
+            corner: CornerStyle::Fan,
+            layers: 1,
+            along: false,
+            keep_long: false,
+            rough_edge: None,
+            density_profile: None,
         }
     }
+}
+
+/// Corner style of satin borders (EF-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerStyle {
+    /// Stitches fan around the inner corner point (Kasnak's original behaviour).
+    #[default]
+    Fan,
+    /// Sharp mitred corner.
+    Mitre,
+    /// Square cap: the column ends and a new one starts across it.
+    Cap,
+    /// The two legs overlap at the corner.
+    Overlap,
+}
+
+/// Rough / fluffy edge effect (DE-01). Random variation is seeded from the object id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoughEdge {
+    /// Maximum inward shortening of edge stitches (mm).
+    pub amount: f64,
+    /// 0 = regular saw-tooth, 1 = fully random.
+    pub randomness: f64,
+    /// Which edges are rough.
+    pub sides: EdgeSides,
+}
+
+impl Default for RoughEdge {
+    fn default() -> Self {
+        RoughEdge { amount: 1.5, randomness: 0.7, sides: EdgeSides::Both }
+    }
+}
+
+/// Which edges an effect applies to: satin rail A / rail B sides, fill row starts / row ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeSides {
+    #[default]
+    Both,
+    A,
+    B,
+}
+
+/// Gradient density (FS-17): spacing multipliers at positions along the stitch progression
+/// (fill: across the rows, from the first row to the last; satin: from column start to end).
+/// Between stops the factor is interpolated linearly; outside the first/last stop it is held.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DensityProfile {
+    /// Sorted by `at`; at least 2 stops to have an effect.
+    pub stops: Vec<DensityStop>,
+}
+
+/// One stop of a [`DensityProfile`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DensityStop {
+    /// Position 0..=1.
+    pub at: f64,
+    /// Spacing multiplier (1 = the object's `spacing`, 4 = four times more open). Values
+    /// below 0.5 are clamped by the generator.
+    pub factor: f64,
 }
 
 /// Tatami fill.
@@ -129,6 +316,13 @@ pub struct FillParams {
     pub min_segment: f64,
     /// Inset of travel runs from the outline (mm).
     pub travel_inset: f64,
+    /// Random needle-point offset (FS-02): 0 = regular pattern, 1 = fully random within a
+    /// stitch length. Seeded from the object id (reproducible). Default 0.
+    pub random_offset: f64,
+    /// Rough / fluffy edges (DE-01). `None` = clean edges.
+    pub rough_edge: Option<RoughEdge>,
+    /// Gradient density across the rows (FS-17). `None` = even density.
+    pub density_profile: Option<DensityProfile>,
 }
 
 impl Default for FillParams {
@@ -141,6 +335,9 @@ impl Default for FillParams {
             pull_comp: 0.2,
             min_segment: 0.5,
             travel_inset: 0.4,
+            random_offset: 0.0,
+            rough_edge: None,
+            density_profile: None,
         }
     }
 }
@@ -177,11 +374,124 @@ pub struct AppliqueParams {
     pub cover_spacing: f64,
     /// Insert machine stops after the placement line and after the tack-down.
     pub stops: bool,
+    /// Cover stitch (AP-03). Default satin.
+    pub cover: AppliqueCover,
+    /// Start with a cutting line on the appliqué fabric (hooped alone), then a stop (AP-04).
+    pub cut_line: bool,
 }
 
 impl Default for AppliqueParams {
     fn default() -> Self {
-        AppliqueParams { tack_down_width: 1.5, cover_width: 3.0, cover_spacing: 0.4, stops: true }
+        AppliqueParams {
+            tack_down_width: 1.5,
+            cover_width: 3.0,
+            cover_spacing: 0.4,
+            stops: true,
+            cover: AppliqueCover::Satin,
+            cut_line: false,
+        }
+    }
+}
+
+/// Cover (finishing) stitch of an appliqué (AP-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppliqueCover {
+    /// Satin border of `cover_width` / `cover_spacing`.
+    #[default]
+    Satin,
+    /// Blanket stitch edge (teeth of `cover_width`).
+    Blanket,
+    /// Triple (bean) run along the edge.
+    TripleRun,
+    /// Raw edge: no cover, only the tack-down.
+    None,
+}
+
+/// Stipple / meander fill (FS-12).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StippleParams {
+    /// Typical distance between neighbouring parts of the wandering line (mm).
+    pub spacing: f64,
+    /// Stitch length (mm).
+    pub stitch_length: f64,
+    /// 1 = single run, 3 = bean.
+    pub repeats: u8,
+}
+
+impl Default for StippleParams {
+    fn default() -> Self {
+        StippleParams { spacing: 2.5, stitch_length: 2.0, repeats: 1 }
+    }
+}
+
+/// Cross-stitch fill (FS-13).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CrossParams {
+    /// Grid cell size (mm); each cell inside the shape gets one X.
+    pub cell: f64,
+    /// How many times each arm is sewn (1 or 2).
+    pub repeats: u8,
+    /// Minimum fraction (0..1) of a cell that must lie inside the shape to get a cross.
+    pub coverage: f64,
+    /// Align the grid to the design origin (so neighbouring objects share one grid) instead of
+    /// the object's own bounds.
+    pub design_grid: bool,
+}
+
+impl Default for CrossParams {
+    fn default() -> Self {
+        CrossParams { cell: 2.5, repeats: 1, coverage: 0.5, design_grid: true }
+    }
+}
+
+/// Open fill pattern (FS-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenPattern {
+    /// Zigzag rows.
+    #[default]
+    Zigzag,
+    /// Comb: parallel rows with short teeth.
+    Comb,
+    /// Parallel run lines.
+    Parallel,
+    /// Crossing run lines (grid); also the knockdown base.
+    Grid,
+    /// Loops along each row.
+    Coil,
+    /// Concentric rings following the outline.
+    Concentric,
+    /// Wavy "string" lines.
+    String,
+}
+
+/// Open (light, decorative) fill (FS-14, FS-16).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenFillParams {
+    pub pattern: OpenPattern,
+    /// Row direction (degrees, same convention as `FillParams::angle_deg`).
+    pub angle_deg: f64,
+    /// Distance between pattern rows (mm).
+    pub spacing: f64,
+    /// Stitch length (mm).
+    pub stitch_length: f64,
+    /// Route connecting travel along the outline so nothing shows through (DE-03).
+    pub trapunto: bool,
+}
+
+impl Default for OpenFillParams {
+    fn default() -> Self {
+        OpenFillParams {
+            pattern: OpenPattern::Zigzag,
+            angle_deg: 45.0,
+            spacing: 2.0,
+            stitch_length: 3.0,
+            trapunto: false,
+        }
     }
 }
 

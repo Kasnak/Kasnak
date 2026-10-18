@@ -134,7 +134,11 @@ fn shapes() -> Vec<(&'static str, Shape)> {
 fn kinds() -> Vec<(&'static str, StitchKind, Underlay)> {
     vec![
         ("run", StitchKind::Run(RunParams::default()), Underlay::Auto),
-        ("bean", StitchKind::Run(RunParams { length: 2.0, repeats: 3 }), Underlay::Auto),
+        (
+            "bean",
+            StitchKind::Run(RunParams { length: 2.0, repeats: 3, ..Default::default() }),
+            Underlay::Auto,
+        ),
         ("satin", StitchKind::Satin(SatinParams::default()), Underlay::None),
         ("satin_underlay", StitchKind::Satin(SatinParams::default()), Underlay::Auto),
         ("fill45", StitchKind::Fill(FillParams::default()), Underlay::None),

@@ -5,15 +5,20 @@
 
 import type {
   AutoDigitizeOptions,
+  BoolOp,
+  ColorPreview,
   Command,
+  DensityGrid,
   Design,
   DesignStats,
   FabricProfile,
   FontList,
   ImageInfo,
   Format,
+  JoinStyle,
   MachineProfile,
   ObjectId,
+  Path,
   Point,
   Polyline,
   Rect,
@@ -321,6 +326,46 @@ export interface EngineApi {
     point: Point,
     options: Partial<AutoDigitizeOptions> & { tolerance?: number },
   ): Promise<ObjectId[]>;
+
+  // ----- wave K1 / K2 (D-46) -----
+  /**
+   * Optional: colour-reduction preview for the image dialog (AD-04), using the same crop /
+   * adjustment / colour options as autoDigitize. Fast enough to call on slider changes
+   * (debounced). Desktop and web.
+   */
+  previewColors?(image: Uint8Array, options: Partial<AutoDigitizeOptions>): Promise<ColorPreview>;
+  /** Optional: shape geometry operations (AR-09…AR-16, IN-15/16). Pure: nothing is changed. */
+  geometry?: GeometryApi;
+  /**
+   * Optional: thread-layer coverage of the whole design (CV-23 density map). `cell` in mm
+   * (0.5–5); the engine may enlarge it to stay under ~1 M cells.
+   */
+  densityGrid?(cell: number): Promise<DensityGrid>;
+}
+
+/**
+ * Geometry operations used by the shaping commands. All inputs and outputs are in design mm;
+ * results use corner nodes only (curves are flattened, 0.05 mm tolerance). They change nothing:
+ * the UI applies results with normal commands (one undo step per action).
+ */
+export interface GeometryApi {
+  /**
+   * The area covered by objects as one closed path (outer outlines + holes), transforms applied:
+   * closed shapes by their outline, columns by the area between the rails, open lines by their
+   * stroke (run: 0.5 mm, satin line: its width), text by its glyph areas.
+   */
+  outline(ids: ObjectId[]): Promise<Path>;
+  boolean(op: BoolOp, a: Path, b: Path): Promise<Path>;
+  /** Grow (> 0) or shrink (< 0) closed areas; open subpaths become stroke outlines. */
+  offset(path: Path, distance: number, join?: JoinStyle): Promise<Path>;
+  /** Fewer nodes within `tolerance` mm; curves are refitted as smooth nodes where possible. */
+  simplify(path: Path, tolerance: number): Promise<Path>;
+  /** Separate islands: one path per outer outline with its own holes (AR-14, IN-16). */
+  breakApart(path: Path): Promise<Path[]>;
+  /** Split overlapping areas into adjoining pieces, front (last) on top; pieces overlap by `overlap` mm (AR-12). */
+  divide(paths: Path[], overlap: number): Promise<Path[]>;
+  /** Cut a closed or open path along a polyline; closed pieces overlap by `overlap` mm (AR-15). */
+  knife(path: Path, line: Point[], overlap: number): Promise<Path[]>;
 }
 
 /** Preview and metadata of an EMB file (D-34). */

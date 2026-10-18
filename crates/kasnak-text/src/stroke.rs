@@ -182,7 +182,11 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
         match piece {
             Piece::Travel { path } => parts.push(Part {
                 path,
-                stitch: StitchKind::Run(RunParams { length: TRAVEL_STITCH_MM, repeats: 1 }),
+                stitch: StitchKind::Run(RunParams {
+                    length: TRAVEL_STITCH_MM,
+                    repeats: 1,
+                    ..Default::default()
+                }),
                 underlay: Some(Underlay::None),
                 travel: true,
             }),
@@ -193,7 +197,9 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                         centre_line: closed_loop,
                         ..SatinParams::default()
                     }),
-                    StrokeMode::Run { repeats, length } => StitchKind::Run(RunParams { length, repeats }),
+                    StrokeMode::Run { repeats, length } => {
+                        StitchKind::Run(RunParams { length, repeats, ..Default::default() })
+                    }
                 };
                 if matches!(mode, StrokeMode::Run { .. })
                     && let Some(prev) = parts.last_mut()

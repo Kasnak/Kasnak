@@ -182,6 +182,45 @@ pub struct Object {
     pub visible: bool,
     #[serde(default)]
     pub locked: bool,
+    /// User stitch-direction lines across a closed fill / satin shape (IN-09, D-45), in the
+    /// shape's own coordinates (before `transform`), each from one side of the shape to the
+    /// other. With two or more lines the generator blends the stitch angle between them;
+    /// with one line it acts as a fixed angle. Ignored by other stitch types.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub angle_lines: Vec<[Point; 2]>,
+    /// Remove this object's stitching where objects sewn **later** cover it (EF-20). Non-
+    /// destructive: the shape is kept and the cut is redone on every regeneration.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub remove_overlaps: bool,
+    /// How the machine gets from this object to the next one (SQ-06). `Auto` = the planner
+    /// decides from the design thresholds (D-40).
+    #[serde(default, skip_serializing_if = "Connector::is_auto")]
+    pub connector: Connector,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Connection from an object to the next one in sewing order (SQ-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Connector {
+    /// Planner decides (hidden travel, jump or trim by distance and colour).
+    #[default]
+    Auto,
+    /// Always tie off and trim after this object.
+    Trim,
+    /// Always connect with a travel run (no trim), even over long distances.
+    Travel,
+    /// Tie off and stop the machine after this object (e.g. to add appliqué fabric or foam).
+    Stop,
+}
+
+impl Connector {
+    pub fn is_auto(&self) -> bool {
+        matches!(self, Connector::Auto)
+    }
 }
 
 impl Object {
@@ -200,6 +239,9 @@ impl Object {
             exit: None,
             visible: true,
             locked: false,
+            angle_lines: Vec::new(),
+            remove_overlaps: false,
+            connector: Connector::Auto,
         }
     }
 

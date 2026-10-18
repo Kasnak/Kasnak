@@ -88,6 +88,11 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
         StitchKind::Applique(p) => {
             (applique::generate(&geo, p, &object.underlay, entry, &env)?, PostMode::Generated)
         }
+        // Wave K2 (D-45): generators are being added; until then these kinds report a clear
+        // error and the object shows as "could not be stitched".
+        StitchKind::Stipple(_) | StitchKind::Cross(_) | StitchKind::OpenFill(_) => {
+            return Err(kasnak_core::Error::NotImplemented(object.stitch.name()));
+        }
         StitchKind::Manual => (manual(&geo), PostMode::Manual),
         StitchKind::Imported => match &geo {
             Geo::Stitches(cmds) => {

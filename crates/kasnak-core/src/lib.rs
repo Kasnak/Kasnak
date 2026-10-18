@@ -25,17 +25,24 @@ pub mod stitch;
 pub mod thread;
 
 pub use command::Command;
-pub use design::{Backdrop, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings};
+pub use design::{
+    Anchor, Backdrop, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings, Group, GroupId, Guide,
+    GuideOrientation,
+};
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
 pub use object::{
-    Baseline, DEFAULT_BUILTIN_FONT, FontRef, GlyphStitch, Object, ObjectId, Shape, TextAlign, TextSpec,
+    Baseline, Connector, DEFAULT_BUILTIN_FONT, FontRef, GlyphStitch, Object, ObjectId, Shape, TextAlign,
+    TextSpec,
 };
 pub use params::{
-    AppliqueParams, ContourParams, FillParams, LockSettings, LockStyle, RunParams, SatinParams, StitchKind,
-    Underlay, UnderlayKind, UnderlayLayer,
+    AppliqueCover, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile, DensityStop,
+    EdgeSides, FillParams, LockSettings, LockStyle, OpenFillParams, OpenPattern, RoughEdge, RunParams,
+    RunStyle, SatinParams, StippleParams, StitchKind, Underlay, UnderlayKind, UnderlayLayer,
 };
 pub use path::{NodeKind, Path, PathNode, Polyline, SubPath};
-pub use profile::{ColorChangeMode, FabricProfile, Hoop, MachineProfile, TrimMode, UnderlayStrength};
+pub use profile::{
+    ColorChangeMode, FabricProfile, Hoop, HoopShape, MachineProfile, TrimMode, UnderlayStrength,
+};
 pub use stitch::{CmdKind, ObjectStitches, StitchCmd, StitchPattern};
 pub use thread::{Rgb, Thread};

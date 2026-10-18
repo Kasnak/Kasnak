@@ -35,6 +35,11 @@ pub enum Command {
         #[serde(default)]
         backdrop: Option<crate::design::Backdrop>,
     },
+    /// Replace the object groups (D-43). The engine prunes stale members afterwards
+    /// (`Design::prune_groups`).
+    SetGroups { groups: Vec<crate::design::Group> },
+    /// Replace the guide lines (CV-05).
+    SetGuides { guides: Vec<crate::design::Guide> },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -61,6 +66,8 @@ impl Command {
             Command::SetSettings { .. } => "Change design settings".into(),
             Command::SetMeta { .. } => "Change design info".into(),
             Command::SetBackdrop { .. } => "Change backdrop".into(),
+            Command::SetGroups { .. } => "Change groups".into(),
+            Command::SetGuides { .. } => "Change guides".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

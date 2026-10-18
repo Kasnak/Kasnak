@@ -200,6 +200,13 @@ pub fn key_params(o: &Object) -> Value {
         StitchKind::Applique(p) => {
             json!({"cover_width": round2(p.cover_width), "tack_down_width": round2(p.tack_down_width)})
         }
+        StitchKind::Stipple(p) => {
+            json!({"spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length)})
+        }
+        StitchKind::Cross(p) => json!({"cell": round2(p.cell)}),
+        StitchKind::OpenFill(p) => {
+            json!({"pattern": p.pattern, "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing)})
+        }
         StitchKind::Manual | StitchKind::Imported => json!({}),
     }
 }

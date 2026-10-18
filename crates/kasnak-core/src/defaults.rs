@@ -9,7 +9,13 @@ use crate::thread::{Rgb, Thread};
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 1;
+pub const DEFAULTS_VERSION: u32 = 2;
+
+// Version history:
+// 1 — first defaults (D-31).
+// 2 — wave K2 (D-45): new satin objects use automatic spacing and automatic push
+//     compensation. Older designs keep their saved values (fields missing in old files load
+//     with the old behaviour), so they sew exactly as before.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {
@@ -226,6 +232,19 @@ pub fn machine_by_id(id: &str) -> Option<MachineProfile> {
 /// Fabric profile by id.
 pub fn fabric_by_id(id: &str) -> Option<FabricProfile> {
     builtin_fabrics().into_iter().find(|f| f.id == id)
+}
+
+/// Knockdown base for high-pile fabric (FS-16): a light open grid that flattens towel or
+/// fleece pile under the design, without topping. The UI places it on an outline offset
+/// around the selection (about 2 mm) and sews it first.
+pub fn knockdown_params() -> crate::params::OpenFillParams {
+    crate::params::OpenFillParams {
+        pattern: crate::params::OpenPattern::Grid,
+        angle_deg: 45.0,
+        spacing: 2.0,
+        stitch_length: 3.0,
+        trapunto: false,
+    }
 }
 
 #[cfg(test)]

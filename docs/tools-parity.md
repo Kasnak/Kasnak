@@ -1,5 +1,8 @@
 # Tool parity plan
 
+> **Superseded (2026-10-18)** by [tools-catalogue.md](tools-catalogue.md) (PLAN.md D-42), which lists
+> every tool with its status and delivery wave (K1–K6). Kept for history.
+
 Owner request (2026-10-17): Kasnak should offer the tools a professional digitizer expects from
 a full commercial suite (reference: the owner's screenshots of a commercial digitizing
 program's menus, toolbars and object properties). Kasnak implements **the same functions with

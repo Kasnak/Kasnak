@@ -125,6 +125,41 @@ export interface RunParams {
   length: number;
   /** 1 = run, 3 = bean. */
   repeats: number;
+  /** Look of the line (D-45). Missing = plain. */
+  style?: RunStyle;
+  /** Whole-line repeats (IN-11): open lines alternate direction, closed lines go round again. Missing = 1. */
+  passes?: number;
+}
+
+/** Look of a running-stitch line (D-45). Random variation is seeded from the object id. */
+export type RunStyle =
+  | { type: 'plain' }
+  | { type: 'back' }
+  | { type: 'stem'; width: number }
+  | { type: 'blanket'; tooth_length: number; spacing: number; flip: boolean }
+  | { type: 'alternating'; every: number }
+  | { type: 'handmade'; randomness: number };
+
+export type RunStyleName = RunStyle['type'];
+
+/** Satin corner style (EF-14). */
+export type CornerStyle = 'fan' | 'mitre' | 'cap' | 'overlap';
+
+/** Which edges an effect applies to: satin rail A / B sides, fill row starts / ends. */
+export type EdgeSides = 'both' | 'a' | 'b';
+
+/** Rough / fluffy edges (DE-01). */
+export interface RoughEdge {
+  /** Maximum inward shortening of edge stitches (mm). */
+  amount: number;
+  /** 0 = regular, 1 = fully random. */
+  randomness: number;
+  sides: EdgeSides;
+}
+
+/** Gradient density (FS-17): spacing multipliers at positions 0..1 along the stitch progression. */
+export interface DensityProfile {
+  stops: { at: number; factor: number }[];
 }
 
 export interface SatinParams {
@@ -139,6 +174,22 @@ export interface SatinParams {
   centre_line: boolean;
   /** null = automatic (stitches turn with the shape); number = fixed stitch angle in degrees (0 = horizontal, clockwise positive). */
   angle_deg: number | null;
+  // ----- wave K2 (D-45). Optional: missing in older designs = old behaviour. -----
+  /** Automatic spacing by column width (EF-09); `spacing` applies at ~4 mm. Missing = false; new objects true. */
+  auto_spacing?: boolean;
+  /** Independent pull compensation [rail A side, rail B side] (mm); null = linked (`pull_comp`). */
+  pull_comp_sides?: [number, number] | null;
+  /** Push compensation (mm); null = automatic. Missing = 0 (off); new objects null. */
+  push_comp?: number | null;
+  corner?: CornerStyle;
+  /** Raised satin: stacked passes (OS-10). Missing = 1. */
+  layers?: number;
+  /** Rows along the column instead of across (OS-12). */
+  along?: boolean;
+  /** Let the machine split long satin stitches (EF-13). */
+  keep_long?: boolean;
+  rough_edge?: RoughEdge | null;
+  density_profile?: DensityProfile | null;
 }
 
 export interface FillParams {
@@ -149,6 +200,10 @@ export interface FillParams {
   pull_comp: number;
   min_segment: number;
   travel_inset: number;
+  /** Random needle offset 0..1 (FS-02). Missing = 0. */
+  random_offset?: number;
+  rough_edge?: RoughEdge | null;
+  density_profile?: DensityProfile | null;
 }
 
 export interface ContourParams {
@@ -163,6 +218,43 @@ export interface AppliqueParams {
   cover_width: number;
   cover_spacing: number;
   stops: boolean;
+  /** Cover stitch (AP-03). Missing = satin. */
+  cover?: AppliqueCover;
+  /** Start with a cutting line + stop (AP-04). */
+  cut_line?: boolean;
+}
+
+export type AppliqueCover = 'satin' | 'blanket' | 'triple_run' | 'none';
+
+/** Stipple / meander fill (FS-12). */
+export interface StippleParams {
+  spacing: number;
+  stitch_length: number;
+  /** 1 = run, 3 = bean. */
+  repeats: number;
+}
+
+/** Cross-stitch fill (FS-13). */
+export interface CrossParams {
+  /** Grid cell (mm). */
+  cell: number;
+  repeats: number;
+  /** Minimum inside fraction of a cell (0..1). */
+  coverage: number;
+  /** Align the grid to the design origin. */
+  design_grid: boolean;
+}
+
+export type OpenPattern = 'zigzag' | 'comb' | 'parallel' | 'grid' | 'coil' | 'concentric' | 'string';
+
+/** Open (light) fill (FS-14); also the knockdown base (FS-16, pattern 'grid'). */
+export interface OpenFillParams {
+  pattern: OpenPattern;
+  angle_deg: number;
+  spacing: number;
+  stitch_length: number;
+  /** Route travel along the outline (DE-03). */
+  trapunto: boolean;
 }
 
 export type StitchKind =
@@ -171,6 +263,9 @@ export type StitchKind =
   | ({ type: 'fill' } & FillParams)
   | ({ type: 'contour' } & ContourParams)
   | ({ type: 'applique' } & AppliqueParams)
+  | ({ type: 'stipple' } & StippleParams)
+  | ({ type: 'cross' } & CrossParams)
+  | ({ type: 'open_fill' } & OpenFillParams)
   | { type: 'manual' }
   | { type: 'imported' };
 
@@ -216,7 +311,37 @@ export interface KObject {
   exit?: Point;
   visible: boolean;
   locked: boolean;
+  /** Stitch-direction lines across a closed fill/satin (IN-09), shape coordinates (before transform). */
+  angle_lines?: [Point, Point][];
+  /** Remove stitching hidden under objects sewn later (EF-20). */
+  remove_overlaps?: boolean;
+  /** Connection to the next object (SQ-06). Missing = 'auto'. */
+  connector?: Connector;
 }
+
+/** How the machine gets from an object to the next (SQ-06). */
+export type Connector = 'auto' | 'trim' | 'travel' | 'stop';
+
+export type GroupId = string; // UUID
+
+/** Named group (D-43): editing aid only; never changes sewing order. An object is in at most one group. */
+export interface Group {
+  id: GroupId;
+  name: string;
+  parent?: GroupId | null;
+  /** Objects directly in this group. */
+  members: ObjectId[];
+  collapsed?: boolean;
+}
+
+/** Guide line (CV-05): horizontal at y = position or vertical at x = position (mm). */
+export interface Guide {
+  orientation: 'horizontal' | 'vertical';
+  position: number;
+}
+
+/** Design start / end point (SQ-11). */
+export type Anchor = { type: 'auto' } | { type: 'centre' } | { type: 'point'; at: Point };
 
 export interface DesignMeta {
   name: string;
@@ -235,6 +360,15 @@ export interface DesignSettings {
   thread_chart: string | null;
   /** Generation defaults version the design was made with (D-31). */
   defaults_version: number;
+  /** User hoop copied into the design (HO-03, D-44); used when `hoop === custom_hoop.id`. */
+  custom_hoop?: Hoop | null;
+  /** User fabric copied into the design (EF-18, D-44); used when `fabric === custom_fabric.id`. */
+  custom_fabric?: FabricProfile | null;
+  /** Missing = auto. */
+  start?: Anchor;
+  end?: Anchor;
+  /** Longest hidden-travel stitch (mm, SQ-07). Missing = 2.5. */
+  travel_length?: number;
 }
 
 /** Design origin (0,0) is the hoop centre. */
@@ -246,6 +380,10 @@ export interface Design {
   objects: KObject[];
   /** Optional tracing image under the design (D-36). */
   backdrop?: Backdrop | null;
+  /** Object groups (D-43). Missing = none. */
+  groups?: Group[];
+  /** Guide lines (CV-05). Missing = none. */
+  guides?: Guide[];
 }
 
 /** Tracing image placed under the design; bytes are an engine asset (D-36). */
@@ -274,6 +412,8 @@ export type Command =
   | { type: 'set_settings'; settings: DesignSettings }
   | { type: 'set_meta'; meta: DesignMeta }
   | { type: 'set_backdrop'; backdrop: Backdrop | null }
+  | { type: 'set_groups'; groups: Group[] }
+  | { type: 'set_guides'; guides: Guide[] }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------
@@ -283,6 +423,8 @@ export interface Hoop {
   name: string;
   width: number;
   height: number;
+  /** Sewing-field shape. Missing = 'rect'. */
+  shape?: 'rect' | 'oval';
 }
 
 export type ColorChangeMode = 'stop' | 'needle_change';
@@ -382,6 +524,52 @@ export interface AutoDigitizeOptions {
   outline_style: 'run' | 'bean' | 'satin';
   /** Satin contour width (mm, 0.3–10). */
   outline_width_mm: number;
+  // ----- wave K1 image track (D-46). Optional; missing = unchanged image. -----
+  /** Crop in image pixels, applied first; null = whole image (AD-03). */
+  crop?: { x: number; y: number; width: number; height: number } | null;
+  /** -1..1, 0 = unchanged (AD-04). */
+  brightness?: number;
+  /** -1..1, 0 = unchanged (AD-04). */
+  contrast?: number;
+  /** 0..1, 0 = off (AD-04). */
+  sharpen?: number;
+  /** Match region colours to this thread chart id while digitizing (AD-05); null = image colours. */
+  thread_chart?: string | null;
+  /** Click-to-digitize only (IN-20): what the clicked region becomes. Missing = 'fill'. */
+  region_mode?: RegionMode;
+}
+
+/** Click-to-digitize mode (IN-20). */
+export type RegionMode = 'fill' | 'satin' | 'centre_run' | 'outline_run';
+
+/** Colour-reduction preview of an image (AD-04). */
+export interface ColorPreview {
+  /** PNG of the reduced image (longest side ≤ 512 px), after crop / adjustments / background removal. */
+  png: Uint8Array;
+  width_px: number;
+  height_px: number;
+  /** Final colours ('#rrggbb'), largest area first; thread-matched when `thread_chart` is set. */
+  palette: string[];
+  /** Thread names when matched to a chart (same order as palette), else empty. */
+  thread_names: string[];
+}
+
+/** Boolean operation on closed paths (AR-09…AR-11). `xor` keeps the non-overlapping parts. */
+export type BoolOp = 'union' | 'subtract' | 'intersect' | 'xor';
+
+/** Offset corner join. */
+export type JoinStyle = 'round' | 'miter' | 'bevel';
+
+/** Stitch coverage grid of the whole design (CV-23, EF-20). */
+export interface DensityGrid {
+  /** Top-left corner of cell (0, 0) in design mm. */
+  origin: Point;
+  /** Cell size (mm). */
+  cell: number;
+  cols: number;
+  rows: number;
+  /** Row-major, cols × rows: how many thread layers cover each cell (0..255, saturating). */
+  layers: Uint8Array;
 }
 
 /** Result of analysing an image before auto-digitizing (kasnak_image::ImageInfo). */

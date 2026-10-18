@@ -137,8 +137,13 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
     let h = spec.height_mm;
     let weight = spec.weight;
     let pull_comp = (0.2 + 0.3 * (weight - 1.0)).clamp(0.0, 1.0);
-    let run =
-        || StitchKind::Run(RunParams { length: run_length(h), repeats: if weight > 1.2 { 3 } else { 1 } });
+    let run = || {
+        StitchKind::Run(RunParams {
+            length: run_length(h),
+            repeats: if weight > 1.2 { 3 } else { 1 },
+            ..Default::default()
+        })
+    };
     let satin = || StitchKind::Satin(SatinParams { pull_comp, ..SatinParams::default() });
     let fill = || {
         StitchKind::Fill(FillParams { angle_deg: GLYPH_FILL_ANGLE_DEG, pull_comp, ..FillParams::default() })
@@ -161,7 +166,10 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
         GlyphStitch::Fill => {
             let mut parts = vec![Part::new(path.clone(), fill())];
             if weight > 1.0 {
-                parts.push(Part::new(path, StitchKind::Run(RunParams { length: 2.0, repeats: 1 })));
+                parts.push(Part::new(
+                    path,
+                    StitchKind::Run(RunParams { length: 2.0, repeats: 1, ..Default::default() }),
+                ));
             }
             parts
         }

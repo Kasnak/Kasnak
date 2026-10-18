@@ -4,21 +4,25 @@
 import type {
   AppliqueParams,
   ContourParams,
+  CrossParams,
   FillParams,
   KObject,
   LockSettings,
+  OpenFillParams,
+  RoughEdge,
   RunParams,
   SatinParams,
   Shape,
   StitchKind,
   StitchKindName,
+  StippleParams,
   TextSpec,
   UnderlayLayer,
 } from './types';
 
 export const DEFAULT_BUILTIN_FONT = 'kasnak-sans';
 
-export const defaultRun = (): RunParams => ({ length: 2.5, repeats: 1 });
+export const defaultRun = (): RunParams => ({ length: 2.5, repeats: 1, style: { type: 'plain' }, passes: 1 });
 
 export const defaultSatin = (): SatinParams => ({
   spacing: 0.4,
@@ -29,6 +33,15 @@ export const defaultSatin = (): SatinParams => ({
   width: 3,
   centre_line: false,
   angle_deg: null,
+  auto_spacing: true,
+  pull_comp_sides: null,
+  push_comp: null,
+  corner: 'fan',
+  layers: 1,
+  along: false,
+  keep_long: false,
+  rough_edge: null,
+  density_profile: null,
 });
 
 export const defaultFill = (): FillParams => ({
@@ -39,6 +52,9 @@ export const defaultFill = (): FillParams => ({
   pull_comp: 0.2,
   min_segment: 0.5,
   travel_inset: 0.4,
+  random_offset: 0,
+  rough_edge: null,
+  density_profile: null,
 });
 
 export const defaultContour = (): ContourParams => ({
@@ -53,7 +69,30 @@ export const defaultApplique = (): AppliqueParams => ({
   cover_width: 3,
   cover_spacing: 0.4,
   stops: true,
+  cover: 'satin',
+  cut_line: false,
 });
+
+export const defaultStipple = (): StippleParams => ({ spacing: 2.5, stitch_length: 2, repeats: 1 });
+
+export const defaultCross = (): CrossParams => ({ cell: 2.5, repeats: 1, coverage: 0.5, design_grid: true });
+
+export const defaultOpenFill = (): OpenFillParams => ({
+  pattern: 'zigzag',
+  angle_deg: 45,
+  spacing: 2,
+  stitch_length: 3,
+  trapunto: false,
+});
+
+/** Knockdown base for towels / fleece (FS-16), like Rust `defaults::knockdown_params`. */
+export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pattern: 'grid' });
+
+/** Default rough edge (DE-01). */
+export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7, sides: 'both' });
+
+/** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
+export const DEFAULTS_VERSION = 2;
 
 export const defaultLocks = (): LockSettings => ({
   tie_in: true,
@@ -97,6 +136,12 @@ export function defaultStitch(kind: StitchKindName): StitchKind {
       return { type: 'contour', ...defaultContour() };
     case 'applique':
       return { type: 'applique', ...defaultApplique() };
+    case 'stipple':
+      return { type: 'stipple', ...defaultStipple() };
+    case 'cross':
+      return { type: 'cross', ...defaultCross() };
+    case 'open_fill':
+      return { type: 'open_fill', ...defaultOpenFill() };
     case 'manual':
       return { type: 'manual' };
     case 'imported':

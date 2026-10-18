@@ -221,3 +221,72 @@ Additive: fractional `progress` (partial last stitch), `setOptions({ simulation:
 recent, recentColor } | null })`, helpers `needleState(data, progress)`, `eventsBetween(data, from, to)`,
 `blockRanges(data)`, and `createStitchRenderer(canvas, { preferBackend?, preserveDrawingBuffer? })`.
 See `docs/renderer.md` §8.
+
+---
+
+## Waves K1 / K2 (2026-10-18, D-42…D-46)
+
+The tool catalogue (`docs/tools-catalogue.md`) is delivered in waves. K1 = everyday editing,
+arranging and image input; K2 = stitch quality and everyday stitch types. All additions are
+additive; fields missing in older files load with the **old** behaviour (D-45).
+
+### kasnak-core (done, PM)
+- `Design::{groups: Vec<Group>, guides: Vec<Guide>}`, `Group { id, name, parent, members, collapsed }`,
+  `Guide { orientation, position }`, `Command::{SetGroups, SetGuides}`, `Design::prune_groups()`,
+  `Design::group_of(id)` (D-43). Engines prune after `RemoveObjects` and `SetGroups`.
+- `DesignSettings::{custom_hoop, custom_fabric, start, end, travel_length}`, `Anchor { Auto, Centre,
+  Point { at } }`, `Hoop::shape` / `HoopShape { Rect, Oval }` (D-44, SQ-07, SQ-11).
+- `Object::{angle_lines: Vec<[Point; 2]>, remove_overlaps: bool, connector: Connector}`,
+  `Connector { Auto, Trim, Travel, Stop }`.
+- `RunParams::{style: RunStyle, passes}`, `RunStyle { Plain, Back, Stem{width}, Blanket{tooth_length,
+  spacing, flip}, Alternating{every}, Handmade{randomness} }`.
+- `SatinParams::{auto_spacing, pull_comp_sides, push_comp, corner, layers, along, keep_long,
+  rough_edge, density_profile}`, `CornerStyle`, `RoughEdge { amount, randomness, sides }`,
+  `EdgeSides`, `DensityProfile { stops: Vec<DensityStop { at, factor }> }`.
+- `FillParams::{random_offset, rough_edge, density_profile}`.
+- `AppliqueParams::{cover: AppliqueCover, cut_line}`.
+- New kinds `StitchKind::{Stipple(StippleParams), Cross(CrossParams), OpenFill(OpenFillParams)}`
+  (`"stipple"`, `"cross"`, `"open_fill"`), `OpenPattern`, `defaults::knockdown_params()`.
+- `DEFAULTS_VERSION = 2`.
+
+### kasnak-engine (engine team)
+```rust
+pub mod shaping {                       // pure functions, design mm, corner nodes out
+    pub enum BoolOp { Union, Subtract, Intersect, Xor }      // serde snake_case
+    pub enum JoinStyle { Round, Miter, Bevel }               // serde snake_case
+    pub fn boolean(op: BoolOp, a: &Path, b: &Path) -> Result<Path>;
+    pub fn offset(path: &Path, distance: f64, join: JoinStyle) -> Result<Path>;
+    pub fn simplify(path: &Path, tolerance: f64) -> Result<Path>;
+    pub fn break_apart(path: &Path) -> Result<Vec<Path>>;
+    pub fn divide(paths: &[Path], overlap: f64) -> Result<Vec<Path>>;
+    pub fn knife(path: &Path, line: &[Point], overlap: f64) -> Result<Vec<Path>>;
+}
+impl Engine {
+    pub fn outline_of(&mut self, ids: &[ObjectId]) -> Result<Path>;
+    pub fn density_grid(&mut self, cell: f64) -> Result<DensityGrid>;
+    pub fn preview_colors(image: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>;
+}
+pub struct DensityGrid { pub origin: Point, pub cell: f64, pub cols: u32, pub rows: u32, pub layers: Vec<u8> }
+```
+Planning honours `connector`, `remove_overlaps`, `settings.{start, end, travel_length}`; hoop and
+fabric lookups honour `custom_hoop` / `custom_fabric` (and oval hoops in validation).
+
+### kasnak-image (image team)
+`AutoDigitizeOptions::{crop: Option<CropRect { x, y, width, height }>, brightness, contrast,
+sharpen, thread_chart: Option<String>, region_mode: RegionMode}` (all `#[serde(default)]`),
+`RegionMode { Fill, Satin, CentreRun, OutlineRun }`,
+`pub fn preview_colors(image: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>`,
+`ColorPreview { png, width_px, height_px, palette: Vec<String>, thread_names: Vec<String> }`.
+
+### kasnak-stitch (stitch team)
+Implements every new parameter and the three new kinds (`generate` dispatch). Random effects are
+seeded from the object id.
+
+### @kasnak/engine-api (done, PM)
+Types mirror all of the above (`Group`, `Guide`, `Anchor`, `Connector`, `RunStyle`, `CornerStyle`,
+`RoughEdge`, `DensityProfile`, `AppliqueCover`, `StippleParams`, `CrossParams`, `OpenFillParams`,
+`RegionMode`, `ColorPreview`, `BoolOp`, `JoinStyle`, `DensityGrid`); new commands `set_groups`,
+`set_guides`. Optional EngineApi members: `previewColors(image, options)`, `geometry: GeometryApi`
+(`outline`, `boolean`, `offset`, `simplify`, `breakApart`, `divide`, `knife`), `densityGrid(cell)`.
+Defaults: `defaultStipple`, `defaultCross`, `defaultOpenFill`, `knockdownParams`,
+`defaultRoughEdge`, `DEFAULTS_VERSION`.

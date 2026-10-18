@@ -79,7 +79,7 @@ fn sample_design() -> Design {
     ));
     d.objects.push(Object::new(
         Shape::Points { points: vec![Point::new(0.1, 0.2), Point::new(-3.0, 4.5)] },
-        StitchKind::Run(RunParams { length: 2.0, repeats: 3 }),
+        StitchKind::Run(RunParams { length: 2.0, repeats: 3, ..Default::default() }),
         5,
     ));
     d

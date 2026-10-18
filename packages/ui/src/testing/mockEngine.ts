@@ -679,6 +679,26 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           return 'Rename';
         case 'set_backdrop':
           return 'Tracing image';
+        case 'set_groups':
+          return 'Change groups';
+        case 'set_guides':
+          return 'Change guides';
+      }
+    };
+
+    // Mirrors Rust Design::prune_groups (D-43): stale members, missing parents, empty groups.
+    const pruneGroups = (d: Design): void => {
+      if (!d.groups) return;
+      const ids = new Set(d.objects.map((o) => o.id));
+      const seen = new Set<string>();
+      for (const g of d.groups) g.members = g.members.filter((m) => ids.has(m) && !seen.has(m) && (seen.add(m), true));
+      for (;;) {
+        const gids = new Set(d.groups.map((g) => g.id));
+        for (const g of d.groups) if (g.parent && (!gids.has(g.parent) || g.parent === g.id)) g.parent = null;
+        const parents = new Set<string>(d.groups.flatMap((g) => (g.parent ? [g.parent] : [])));
+        const before = d.groups.length;
+        d.groups = d.groups.filter((g): boolean => g.members.length > 0 || parents.has(g.id));
+        if (d.groups.length === before) break;
       }
     };
 
@@ -699,6 +719,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         }
         case 'remove_objects':
           d.objects = d.objects.filter((o) => !c.ids.includes(o.id));
+          pruneGroups(d);
           break;
         case 'reorder': {
           const map = new Map(d.objects.map((o) => [o.id, o]));
@@ -719,6 +740,13 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         case 'set_backdrop':
           if (c.backdrop && !assets.has(c.backdrop.asset)) throw new Error('unknown asset');
           d.backdrop = c.backdrop ? clone(c.backdrop) : null;
+          break;
+        case 'set_groups':
+          d.groups = clone(c.groups);
+          pruneGroups(d);
+          break;
+        case 'set_guides':
+          d.guides = clone(c.guides);
           break;
         case 'batch':
           for (const sub of c.commands) applyTo(d, sub);

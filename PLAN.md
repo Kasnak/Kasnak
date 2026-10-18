@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.3 |
-| Last updated | 2026-10-17 |
+| Plan version | 0.4 |
+| Last updated | 2026-10-18 |
 | Project folder | `D:\KasnakDev` |
 
 ---
@@ -46,7 +46,9 @@ A free embroidery design tool that is:
 7. **Testable engine.** The stitch engine is a pure Rust library usable from a CLI, the desktop app and the web.
 
 ### 1.4 Non-goals for 1.0
-- Industrial Schiffli, sequins and bling/rhinestones, chenille, cutwork and borer tools.
+- Industrial Schiffli, sequins and bling/rhinestones, chenille, cutwork and borer tools, bead
+  devices and cording / coiling attachments (all need special machine hardware, D-42).
+- Combined print + embroidery production (D-42).
 - Multi-head production management, machine networking and live machine connection.
 - Cloud accounts, sync or collaboration (maybe after 1.0).
 - Mobile apps (Tauri supports mobile; we revisit after 1.0).
@@ -98,6 +100,11 @@ A free embroidery design tool that is:
 | D-39 | Tabs: several designs open at once | Each tab is an independent document (own engine, undo history, file, dirty state, view, selection). `EngineApi.createDocument/activate/closeDocument`; per-document autosave and recovery; MCP acts on the active tab; files opened while Kasnak runs (second launch, file association) open as new tabs in the running app. Copy/paste between tabs (and between Kasnak windows via the system clipboard) carries objects plus their threads, merged into the target palette, one undo step. | 2026-10-17, owner request. |
 | D-40 | Hidden travel and order within colour blocks | Same-colour hops are sewn as hidden travel runs when a path exists under areas sewn later (any colour) or over areas already sewn in the current colour block (0.5 mm inset, bounded detour); otherwise jump + trim. Inside a colour block the planner may reorder non-overlapping objects to shorten travel (never on caps; overlaps keep their order). | 2026-10-18. Anime test 207 → 111 trims, 53 → 42 min; goat 49 → 20 trims. |
 | D-41 | Sewing simulation | The simulator plays the planned stitch stream like the machine: machine-timed playback using the engine's time model (total = `stats.estimated_seconds`), speed multipliers, needle marker with sub-stitch motion, jump threads visible until trimmed, colour-change / stop / trim events with thread names, navigation by stitch / object / colour, thread-coloured scrubber, optional needle sound, WebM export of the sew-out. | 2026-10-18, owner request "sewing simulation". |
+| D-42 | Full tool catalogue | Kasnak aims to offer almost every tool of a professional digitizing suite, modernised (live preview on canvas, smart defaults with an Advanced disclosure, command palette + shortcut + MCP tool for every action, one undo step per action, touch/pen-friendly). The inventory, status and plan live in `docs/tools-catalogue.md` (293 entries, waves K1–K6), which replaces `docs/tools-parity.md`. Beads, cording/coiling and print + embroidery join the §1.4 non-goals (they need special hardware or another trade). | 2026-10-18, owner request "add almost every one … just modernize them". Source: the vendor's public user documentation, read as a user (D-12). |
+| D-43 | Groups | Groups are a design-level list (`Design::groups`) of named groups holding object ids, nested through `parent`; an object is in at most one group. Groups never change sewing order (the object list stays the only order); hiding/locking a group is applied to its members. `SetGroups` replaces the list; the engine prunes stale members after every change (`Design::prune_groups`). Guides are a design-level list too (`SetGuides`). | 2026-10-18, wave K1. Keeps the planner, formats and undo model untouched. |
+| D-44 | User hoops and fabrics | User-defined hoops and fabric profiles are kept by the app (outside designs). When one is chosen, a **copy** is stored in the design (`settings.custom_hoop` / `custom_fabric`) and referenced by id, so a design opens with the same hoop and fabric on any computer. Hoops gain a shape (rectangle or oval). | 2026-10-18, waves K1/K2 (HO-03, EF-18). |
+| D-45 | New stitch parameters keep old designs stable | Wave K2 adds run styles (back, stem, blanket, alternating, hand-made) and passes, satin auto-spacing / per-side pull / push compensation / corner styles / layers / along / keep-long, fill random offset, rough edges and gradient density, appliqué cover choice and cut line, three new area stitch kinds (stipple, cross, open fill incl. knockdown), angle lines, overlap removal and a connector override per object, and design start/end points and travel length. Rule: a field missing in an older file loads with the **old** behaviour; `Default` gives the recommended value for new objects (new satins: automatic spacing and push compensation). `DEFAULTS_VERSION` becomes 2. Random effects are seeded from the object id so output is reproducible. | 2026-10-18, extends D-31. |
+| D-46 | Geometry and image calls on EngineApi | Shaping commands (weld, subtract, intersect, divide, knife, offset, simplify, break apart) use pure `EngineApi.geometry` calls and apply results as ordinary commands (one undo step). The image dialog gets crop, brightness/contrast/sharpen, thread-chart matching and a live colour-reduction preview (`previewColors`); click-to-digitize gets a mode (fill, satin, centre-line run, outline run). The density map uses `densityGrid`. All optional methods, desktop and web. | 2026-10-18, waves K1/K2. |
 
 ---
 
@@ -865,3 +872,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | 2026-10-17 | 0.1 | Initial master plan: decisions D-01…D-14, architecture, algorithms, formats, AI, roadmap. |
 | 2026-10-17 | 0.2 | PM kickoff of the full build: D-15…D-25 added; Q-01, Q-02, Q-08 closed; contracts extended (EngineApi TS, AI API, built-in font, satin line). |
 | 2026-10-17 | 0.3 | First working build. Owner requests added during the build: angle control for all area stitches (D-28), reverse-engineering material handled clean-room (D-29, D-34), MCP (D-32), density convention from a professional reference (D-33), OS thumbnails (D-35), tracing image (D-36), product preview (D-37), UX team (D-38), tabs (D-39); requirements from the industry-workflow review (§4.1b); tool-parity plan (docs/tools-parity.md). |
+| 2026-10-18 | 0.4 | Hidden travel (D-40), sewing simulation (D-41). Full tool catalogue adopted (D-42, `docs/tools-catalogue.md`) with the K1/K2 contracts: groups and guides (D-43), user hoops and fabrics (D-44), new stitch parameters and kinds with stable old designs (D-45), geometry / image / density calls (D-46). Non-goals extended (beads, cording, print + embroidery). |

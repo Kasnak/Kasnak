@@ -84,6 +84,8 @@ fn stitch_spec(k: &StitchKind) -> &'static [PSpec] {
         StitchKind::Fill(_) => FILL_SPEC,
         StitchKind::Contour(_) => CONTOUR_SPEC,
         StitchKind::Applique(_) => APPLIQUE_SPEC,
+        // Wave K2 kinds: parameters editable by the assistant once the ai team adds specs.
+        StitchKind::Stipple(_) | StitchKind::Cross(_) | StitchKind::OpenFill(_) => &[],
         StitchKind::Manual | StitchKind::Imported => &[],
     }
 }

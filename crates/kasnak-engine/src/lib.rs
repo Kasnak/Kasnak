@@ -1116,6 +1116,7 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
         Command::RemoveObjects { ids } => {
             let remove: HashSet<ObjectId> = ids.into_iter().collect();
             design.objects.retain(|o| !remove.contains(&o.id));
+            design.prune_groups();
         }
         Command::Reorder { ids } => {
             if ids.len() != design.objects.len() {
@@ -1142,6 +1143,11 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
         Command::SetSettings { settings } => design.settings = settings,
         Command::SetMeta { meta } => design.meta = meta,
         Command::SetBackdrop { backdrop } => design.backdrop = backdrop,
+        Command::SetGroups { groups } => {
+            design.groups = groups;
+            design.prune_groups();
+        }
+        Command::SetGuides { guides } => design.guides = guides,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_command(design, c)?;

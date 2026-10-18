@@ -11,11 +11,31 @@ pub struct Hoop {
     pub width: f64,
     /// Sewable height (mm).
     pub height: f64,
+    /// Shape of the sewing field (HO-03). Default rectangle.
+    #[serde(default, skip_serializing_if = "HoopShape::is_rect")]
+    pub shape: HoopShape,
 }
 
 impl Hoop {
     pub fn new(id: &str, name: &str, width: f64, height: f64) -> Self {
-        Hoop { id: id.into(), name: name.into(), width, height }
+        Hoop { id: id.into(), name: name.into(), width, height, shape: HoopShape::Rect }
+    }
+}
+
+/// Shape of a hoop's sewing field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoopShape {
+    /// Rectangle `width × height` centred on the origin.
+    #[default]
+    Rect,
+    /// Ellipse (circle when width = height) inscribed in `width × height`.
+    Oval,
+}
+
+impl HoopShape {
+    pub fn is_rect(&self) -> bool {
+        matches!(self, HoopShape::Rect)
     }
 }
 
