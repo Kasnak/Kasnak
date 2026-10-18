@@ -112,6 +112,7 @@ export function installShell(c: Controller): () => void {
         history: next?.history ?? modelFromState(s.doc),
         densityGrid: null,
       });
+      if (store.getState().display.density) void refreshDensity();
       return;
     }
     if (s.doc !== lastDoc) {
@@ -257,4 +258,8 @@ export function jumpHistory(c: Controller, position: number, toStart = false): P
       canUndo: () => store.getState().doc.canUndo,
       canRedo: () => store.getState().doc.canRedo,
     },
-    store.
+    store.getState().history,
+    position,
+    toStart,
+  );
+}

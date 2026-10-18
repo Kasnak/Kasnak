@@ -503,4 +503,6 @@ describe('context help', () => {
     expect(topicFor(host.querySelector('#s'), st)).toBe('panel.sequence');
     expect(topicFor(host.querySelector('#t'), st, (l) => (l === 'Pen' ? 'pen' : null))).toBe('tool.pen');
     expect(topicFor(null, st)).toBe('tool.select');
-    host.remove()
+    host.remove();
+  });
+});

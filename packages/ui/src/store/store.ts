@@ -645,4 +645,5 @@ export function suggestedStem(s: Pick<AppState, 'design' | 'file' | 'untitledN'>
 function fileStem(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
   const dot = base.lastIndexOf('.');
-  return dot > 0 ? base.slice(0, dot) : ba
+  return dot > 0 ? base.slice(0, dot) : base;
+}

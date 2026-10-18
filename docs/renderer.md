@@ -58,6 +58,7 @@ r.requestRender();                                // or r.render() for an immedi
 | `src/buffer.ts` | pure: decode (fast aligned path + DataView path), counts, bounds, needle position, `encodeStitchBuffer` |
 | `src/segments.ts` | pure: command stream → stitch / jump / loose-thread segments, runs, progress → instances, GPU packing |
 | `src/simulation.ts` | pure: needle state, simulator events, colour-block ranges (cached lookup tables) |
+| `src/markers.ts` | pure: display-filter layers — needle points, function markers (trim / stop / colour change), outline packing (§9) |
 | `src/color.ts` | pure: hex parsing, per-block palette with fallbacks |
 | `src/style.ts` | pure: per-frame style (widths, fades, alphas) written into a reused object; option merging |
 | `src/view.ts` | pure: view math (`fitView`, `zoomAt`, `panBy`, `worldToScreen`, `screenToWorld`) |
@@ -106,7 +107,7 @@ the segment: capsule shape (round ends) and analytic anti-aliasing, no MSAA.
 
 Per frame: stitches (realistic shadows share the call), jumps, and with the simulation on loose
 threads (realistic: shadow + thread), recent-stitch glow and the needle quad; then overlay glow +
-core — at most 8 draw calls. No allocations and no uploads in `render()`: the partial last segment
+core — at most 8 draw calls (13 with every display filter of §9 on). No allocations and no uploads in `render()`: the partial last segment
 is a uniform (`u_partialIndex` / `u_partialEnd` = needle position), and sub-ranges (loose threads
 still attached, last N stitches) re-point the instance attributes of a VAO (`vertexAttribPointer`
 offset), which is state, not an upload.
@@ -114,7 +115,8 @@ offset), which is state, not an upload.
 Widths: thread = `threadWidthMm` (default 0.4 mm) × zoom × dpr, never below 1 device px. Jumps:
 1.2 CSS px, dashed 5/3 CSS px, thread colour tinted 35 % towards a grey that contrasts with the
 background (dark grey on light/transparent, light grey on dark). Overlay: 1.15 × thread width
-+ 0.5 px, plus a 4 CSS px glow at 35 % opacity. `dimmed`: main pattern at 28 % opacity.
++ 0.5 px, plus a 4 CSS px glow at 35 % opacity. `dimmed`: main pattern at 28 % opacity. Flat threads always use the real thread width × zoom; with
+`flatShading` they also get a round-thread shading (§9.3).
 
 ### 4.1 Flat mode
 Solid capsule per stitch in the thread colour (premultiplied alpha, `ONE, ONE_MINUS_SRC_ALPHA`).
@@ -199,6 +201,10 @@ confirm 60 fps at 1920×1080 on such hardware (Benchmark loop checkbox in the de
 - Simulation (§8): fractional `progress`, `setOptions({ simulation })`, `needleState`,
   `eventsBetween`, `blockRanges`, types `SimulationOptions`, `NeedleState`, `SimulationEvent`,
   `BlockRange`, `LooseThreadList`, `NEVER_CUT`; `createStitchRenderer(canvas, { preserveDrawingBuffer })`.
+- Display filters and thread look (§9, waves K1/K2): options `showStitches`, `needlePoints`,
+  `functionMarkers`, `flatShading`; method `setOutlines(lines | null)` with type `OutlineLine`;
+  helpers `buildNeedlePoints`, `buildFunctionMarkers`, `markerCountAtProgress`, `packOutlines`,
+  type `PointList`.
 
 ## 7. Limits and known gaps
 
@@ -286,3 +292,64 @@ rec.stop();
   outside the rendering task (e.g. `toBlob` later); it costs some speed.
 Verified in Chromium: 6 s / 30 fps export of the demo (1024×663, VP9, ~1.1 MB); decoded frames
 show the design growing over time.
+
+## 9. Display filters, thread look and outlines (waves K1 / K2: CV-09, CV-10)
+
+Everything is optional and off by default except `showStitches` (true); existing callers see no
+change. Layers are built **on demand** (only while their option is on) from the decoded pattern,
+uploaded once per `setPattern` / option switch, and drawn with no per-frame upload or allocation.
+
+```ts
+renderer.setOptions({
+  showStitches: false,      // hide the stitches (jumps, markers, points, outlines, overlay stay)
+  needlePoints: true,       // a dot at every needle penetration
+  functionMarkers: true,    // badges at trims, stops and colour changes
+  flatShading: 0.55,        // flat mode: round-thread shading (0 = solid)
+});
+renderer.setOutlines([{ points: [x0, y0, x1, y1, …], closed: true, color: '#1f5fbf' }]); // or null
+```
+
+### 9.1 Needle points
+One point per finite `stitch` command (its position is a penetration), in command order, so
+`progress` maps to a count by binary search (`markerCountAtProgress`: commands `< floor(progress)`).
+Drawn with the line program as zero-length segments (the capsule distance function makes discs):
+a light halo (0.9 CSS px wider, 75 %) then a dark dot (radius 0.12 mm × zoom clamped to 1.3–2.4 CSS
+px), colours from the background contrast (`markerColorsFor`). They fade in with zoom
+(`smoothstep(1.5, 4, px/mm)`), because below ~50 % the dots would only grey the design.
+
+### 9.2 Function markers
+Trims, stops and colour changes at the **needle position** when they happen (their own coordinates
+are ignored by contract; before any needle position the command's finite coordinates are used).
+Markers at the same position (trim + colour change) get a `slot` and sit side by side. A colour
+change carries the **next** block (`block + 1`), so its badge shows the thread to load. Own instanced
+program (`MARKER_VS/FS`): one screen-sized quad per marker (radius 0.9 mm × zoom clamped to 5.5–8
+CSS px) with a soft shadow, dark outline, white halo and body — trim red with a white ×, stop amber
+with pause bars, colour change in the next thread colour. `progress` hides markers that have not
+happened yet. Canvas2D draws the same shapes with arcs and strokes.
+
+### 9.3 Flat thread look (CV-09, UX F16)
+Flat threads were already as wide as real thread at the current zoom (`threadWidthMm` × zoom, ≥ 1
+device px). `flatShading` adds the line program's round-thread shading — darker rims, a soft crown,
+a faint highlight — weighted by `smoothstep(2.5, 6, thread px)`, so zoomed-out views stay crisp solid
+colour while zoomed-in satin and lettering read as individual threads instead of a flat ribbon with
+saw-teeth. The app uses 0.55 (Show ▸ Thread look). WebGL2 only (Canvas2D stays solid).
+
+### 9.4 Outlines (`setOutlines`)
+Vector outlines on top of the stitches (below points / markers / overlay): every polyline becomes
+segments in the segment instance layout, twice — line colour and a contrasting halo (dark under
+light colours, light under dark; luminance > 0.62) — drawn as two instanced calls at 1.4 CSS px with a
+3.4 CSS px halo. The app gives this its own renderer instance on a canvas above the stitch canvas, so
+an object wireframe costs ~0.2 ms per frame instead of an SVG re-rasterised on every view change.
+
+### 9.5 Cost
+300,840 stitches, 1920 × 1080, RTX 3080 (ANGLE / D3D11, headless Chrome), synchronous render +
+1-px readPixels, median (p95):
+
+| | Flat | Realistic |
+|---|---|---|
+| fit, filters off | 0.7 (1.0) ms | 1.2 (1.7) ms |
+| fit, all filters + 500 outlines (20k segments) | 0.9 (1.2) ms | 1.2 (1.5) ms |
+| 10 px/mm, all filters + outlines | 2.3 (2.7) ms | 1.7 (1.9) ms |
+
+Building the needle-point layer for 300k stitches: one pass + one upload when switched on (about the
+cost of `setPattern`). GPU memory: 24 bytes per needle point, 20 per marker, 48 per outline segment.

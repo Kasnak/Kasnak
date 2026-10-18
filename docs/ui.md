@@ -20,12 +20,12 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ## 1. Layout (PLAN §9.1)
 
 ```
-┌ TopBar: logo · File Edit Arrange View Help · doc name · undo/redo ·· machine+hoop · fabric · AI · settings · Export ┐
-├ ToolBar ┬ CanvasView (background SVG → WebGL stitches → overlay SVG, rulers, tool hint)  ┬ Properties ┤
-│ tools   │   (simulator event card over the canvas while waiting)                        │ (+ AI panel)│
-│ swatch  ├ SimulatorPanel (docked, when open)                                            │            │
-│         ├ SequencePanel ("color film": color blocks → object cards)                     │            │
-├ StatusBar: size · stitches · colors · trims · time · warnings popover ·· zoom ───────────┴────────────┤
+┌ TopBar: logo · File Edit Arrange Shape View Help · undo/redo · quick strip ·· machine+hoop · fabric · AI · settings · Export ┐
+├ ToolBar ┬ CanvasView (garment → background SVG → WebGL stitches → overlay SVG, rulers)    ┬ Properties  ┤
+│ tools   │   + shell layers (outlines, density map + legend), F1 help card, sim event card │ (+ History) │
+│ swatch  ├ SimulatorPanel (docked, when open)                                            │ (+ AI panel)│
+│         ├ SequencePanel ("color film": color blocks → object cards)                     │             │
+├ StatusBar: hint · size · stitches · colors · trims · time · warnings (+ fixes) · Show ·· zoom ───────┴─────────────┤
 ```
 
 CSS grid in `styles/index.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
@@ -127,10 +127,12 @@ equality) or `useAppShallow(selector)`. **Selectors must return stable reference
 | tabs | `tabs` (`TabInfo`: id, title, path, dirty), `activeTab` |
 | tracing image | `backdropImage` (blob URL + pixel size of `design.backdrop.asset`), `backdropDrag` (live placement while dragging / scrubbing opacity), `regionTolerance` |
 | ui | `language`, `theme`, `aiOpen`, `aiProvider*`, `aiMessages`, `sequenceOpen`, `dialog`, `toasts`, `busy`, `focusField` |
+| shell (§15) | `shortcutOverrides`, `quickStrip`, `uiScale`, `touchMode`, `gridPrefs`, `display` (per tab), `garment` (per tab), `densityGrid`, `historyOpen`, `history` (per tab), `helpTopic`, `showOpen` |
 
 `isDirty = doc.revision !== savedRevision`. Settings persisted with `host.saveSetting`
 (`ui.language`, `ui.theme`, `ui.showGrid`, `ui.showRulers`, `ui.showJumps`, `ui.renderMode`,
-`ui.sequenceOpen`, `ui.firstRunDone`, `ui.defaultMachine`, `ai.provider`).
+`ui.sequenceOpen`, `ui.firstRunDone`, `ui.defaultMachine`, `ai.provider`; shell: `ui.shortcuts`,
+`ui.quickStrip`, `ui.scale`, `ui.touch`, `ui.grid`, `ui.display`, `ui.garment`, `ui.historyOpen`).
 
 ### Tabs (D-39)
 
@@ -387,8 +389,11 @@ it in `tools/index.ts` (`createTool`, `TOOL_KEYS`), add an icon in `app/actions.
 `app/actions.ts` is the single registry: id, group, i18n label, icon, key combos, `enabled(s)`,
 `available` (feature flags), optional `dynamicLabel` (Undo X). Menus, the command palette
 (Ctrl/⌘+K), the context menu and the keyboard handler (in `KasnakApp`) all read it. Key combos are
-normalised by `eventCombo` (`mod+shift+z`, `delete`, `+`). While typing in a field only the file
-shortcuts and Ctrl+K work. The active tool sees keys first (Enter/Backspace/arrows).
+normalised by `eventCombo` (`mod+shift+z`, `delete`, `+`, `shift+1` — Shift+digit keeps Shift and
+the digit from `e.code`). While typing in a field only the file shortcuts, Ctrl+K and F1 work. The
+active tool sees keys first (Enter/Backspace/arrows). **Every shortcut is user-defined on top of
+these defaults** (CU-03, §15): `useActions()` applies `shortcutOverrides`, so menus, palette, "?"
+list, tooltips (`useShortcut(id)`) and the keyboard handler (`effectiveKeys(c, id)`) always agree.
 
 Shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, Ctrl+N/O/I/S/Shift+S/E/Shift+E, Del/Backspace,
 Ctrl+D/C/X/V/A, Ctrl+Shift+V (paste in place), Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab /
@@ -396,7 +401,8 @@ Ctrl+1…9 (tabs; on the web Alt+T / Alt+W / Alt+← → / Alt+1…9 because bro
 `tabCombos(web)`), Enter on the focused canvas (shape / text tools: place the default object at the
 view centre), Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
 (fit) / 1 (100 %), C O U A (column, holes, manual, appliqué), Shift+2 (selection), Ctrl+' grid, Ctrl+Shift+J jumps, Ctrl+Shift+R simulator,
-Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts.
+Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts, F1 context help,
+Ctrl+Shift+H history panel.
 
 ## 6. Panels and dialogs
 
@@ -673,11 +679,11 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - The starter templates build satin borders as rings (closed path with an outer ring and a
   hole, sewn as one satin column), which works on every engine build; switching them to
   `centre_line` borders (editable width) is an option once that engine feature has shipped.
-- No UI scaling setting yet (PLAN §9.3); no rulers-to-guides, snapping. (Boolean ops and groups: see §14.)
+- UI scale, custom shortcuts, history, display filters: see §15 (and its known gaps). Boolean ops
+  and groups: see §14.
 - Node editing covers path objects and satin columns (both rails); not text or imported stitches.
-- Deferred from UX review 1: F16 (thread width / caps in the flat view — renderer team), F31 live
-  colour-reduction preview and F32 hover preview of the region a click would take (both need an
-  engine preview API).
+- Deferred from UX review 1: F31 live colour-reduction preview and F32 hover preview of the region a
+  click would take (both need an engine preview API). F16 is done: flat "thread look" (§15).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF / thread shopping list (desktop) are not exposed yet.
@@ -941,3 +947,149 @@ dim 0.15 ms, hide 9–12 ms. Geometry runs in the engine (IPC / worker), never o
 - Divide maps the engine's pieces 1:1 to the selected objects (the contract returns one path per input).
 - No dedicated MCP tools for these commands yet (D-42 asks for one per action; the AI / MCP teams own the
   tool set).
+
+## 15. Shell, preferences and view — waves K1 / K2 (ui-shell)
+
+Spec: `docs/tools-catalogue.md` rows CU-03, CU-05, CU-09, HL-05, SE-09, CV-22, CV-10, CV-09, CV-23,
+CV-04, HO-03 (oval), CV-16; quality bar D-47. Code: `src/shell/*` (pure logic + runtime glue,
+unit tested in `shell/shell.test.ts`), components `components/shell/{QuickStrip, ShowPopover,
+CanvasLayers, HistoryPanel, HelpCard}.tsx`, `components/dialogs/ShortcutsDialog.tsx`,
+`canvas/CanvasBackground.tsx`, `shell/OvalHoop.tsx`; app tests `Shell.test.tsx`.
+`installShell(controller)` (called by `KasnakApp` next to `controller.init()`) loads the
+preferences, keeps the per-tab view state and the undo history, mirrors Jumps and fetches the
+density map. Strings: `shell.*` in `shell/i18n.ts` (EN + TR, mounted in `i18n/en.ts` / `tr.ts`).
+
+### Custom shortcuts (CU-03)
+
+- Every action of the registry can be rebound: "?" opens the list, **Customise** (also Settings ▸
+  Keyboard shortcuts, Help ▸ Customise shortcuts, palette) turns it into the editor. Click a key chip,
+  press the new combination (Esc cancels); `+` adds a second key, `×` removes all keys, ↺ resets one
+  action, **Reset all** resets everything; the pin toggles the quick strip.
+- **No dead keys:** a key already used elsewhere shows "Ctrl+K is already used by “Command palette”"
+  with **Use it here instead** (it is removed from the other action, `assignShortcut`); keys the canvas,
+  focus or tab switching handle before the registry (Esc, Enter, Space, Tab, arrows, Ctrl/Alt+1…9) are
+  refused with the reason (`reservedReason`); a banner counts remaining duplicates; on the web, keys
+  browsers keep (Ctrl+W/T/N…) are marked with a warning. A unit test checks that the registry's
+  defaults have no duplicates and no reserved keys.
+- Storage: only changed actions (`normalizeOverrides`), host setting `ui.shortcuts`. Export / import
+  JSON (`{ kind: 'kasnak-shortcuts', version: 1, bindings }`, unknown ids skipped and counted).
+- Everywhere: `useActions()` (menus, palette, "?" list, context menus), `useShortcut(id)` for
+  tooltips, `effectiveKeys(c, id)` for non-React code (copy / paste / palette / typing-mode keys in
+  `KasnakApp`).
+
+### Quick strip (CU-05)
+
+User-pinned commands as icon buttons after undo / redo in the top bar (hidden from compact level 3,
+the measure key includes the count). Pin with the strip's `+` picker (search), the pin button or
+**Alt+Enter** in the command palette, a right click on any menu command, or the pin in the shortcut
+editor; right-click a strip button to move it left / right or remove it. At most 12; host setting
+`ui.quickStrip`. Buttons follow the action's enabled state and dynamic label.
+
+### Interface size and touch (CU-09)
+
+Settings ▸ Interface: size 90 / 100 / 110 / 125 / 140 / 150 % and **Large touch targets** (also palette
+actions "Larger / Smaller interface", "Large touch targets"). The chrome (top bar, tool bar, panels,
+status bar, tab bar, sequence, simulator, menus, popovers, tooltips, dialogs, toasts) is zoomed with
+CSS `zoom: var(--k-ui-scale)`; the grid tracks are scaled with it. **The canvas is never scaled**, so
+stitches stay pixel-sharp and pointer maths unchanged. Zoomed fixed boxes are capped to the window.
+Touch mode (`.kasnak-app[data-touch]`, `html[data-k-touch]`) gives 40 px buttons / menu rows, bigger
+switches and chips, and draws canvas handles 1.6× (hit tolerances are the tools' business; ui-canvas
+reads `touchMode`). Host settings `ui.scale`, `ui.touch`.
+
+### Context help (HL-05)
+
+F1 (rebindable, works while typing) opens a card over the canvas for the focused panel (history,
+simulator, sewing order, AI, properties → "design" or "object") or the hovered panel, else the
+active tool: *What it does*, *How to use it* (steps), *Shortcuts* (current keys, custom ones
+included), "All shortcuts" and the F1 hint. It follows tool changes while open; Esc / F1 / × close it.
+Texts: `shell.help.topics.<id>.{what, how}` for 20 tools and 8 panels in EN and TR; a tool without its
+own text (added later) shows its status-bar hint as steps, so F1 never comes back empty.
+
+### History panel (SE-09)
+
+View ▸ Show ▸ History, Ctrl+Shift+H, or the action "History panel": docked in the right column.
+Lists the undo steps of the active document with their translated labels (`displayLabel`), newest at
+the bottom, the current one highlighted, redo steps struck through until a new change. Click a step
+to go there (repeated `undo` / `redo` through the command queue, `jumpHistory`), **Start** goes before
+every step. Labels are tracked on the client (`shell/history.ts`): each DocState change is classified
+as undo (top undo label moved to the redo stack), redo, or a new step; anything that does not fit
+re-synchronises from the engine and marks unknown older / later steps. Per document (keyed by the
+tab's engine), at most 300 steps kept.
+
+### One-click fixes (CV-22)
+
+`fixesFor(controller, warning, all)` maps warning codes to existing commands, each one undo step:
+`hoop_too_small` → *Use a hoop that fits* (smallest machine hoop holding the design) / *Shrink to fit
+the hoop*; `outside_hoop` → *Centre in the hoop* (or shrink); `unknown_hoop` → pick a hoop;
+`unknown_machine` / `unknown_fabric` → *Open the design settings*; `backdrop_missing` → *Remove the
+tracing image*; `tiny_object` → *Remove all tiny objects*; `empty_object` → *Remove empty objects*;
+`too_many_trims` / `too_many_color_changes` → *Auto-sequence*; `satin_too_wide` → *Change to fill*;
+`imported_scaled` → *Back to 100 %*; `thread_out_of_range` → first thread; every object warning also
+*Select*. Shown in the status-bar warnings popover and in the export dialog's checks. Fit to hoop
+honours oval hoops (the box corners on the ellipse, `fitScaleFor`).
+
+### Show popover: display filters, thread look, density, garment (CV-10, CV-09, CV-23, CV-16)
+
+**Show** in the status bar (badge = filters on; also View ▸ Show and palette actions) — per tab, new
+tabs start with the last choice (density off), host setting `ui.display`:
+
+| Switch | Implementation |
+|---|---|
+| Stitches | renderer `showStitches` |
+| Outlines | every visible object's outline (`engine.objectOutlines`, cached per object JSON) drawn by an **own renderer instance** (`setOutlines`: instanced lines + contrasting halo) in `CanvasLayers` |
+| Needle points | renderer `needlePoints` (dots fade in from ~50 % zoom) |
+| Jumps and travel | renderer `showJumps`; the same setting as View ▸ Jumps (mirrored both ways) |
+| Trims, stops and thread changes | renderer `functionMarkers` (× trim, pause stop, next-thread disc) |
+| Thread look (CV-09) | renderer `flatShading` 0.55: flat threads keep their real width × zoom and get a round-thread shading once ≥ 2.5–6 px wide |
+| Grid | the existing `showGrid` |
+| Density map (CV-23) | needs `engine.densityGrid` (feature-detected; the switch is disabled with "Not available with this engine yet"). Asked for as soon as the document revision changes (in parallel with the pattern refresh), cell 1 mm; drawn as one canvas pixel per cell, CSS-transformed (no redraw on pan / zoom), stitches dimmed; legend card (1 … 7+ layers, "normal → too thick", share of the stitched area with ≥ 4 layers, ×) and a "3 layers" readout under the pointer |
+| Garment underlay (CV-16) | item, placement, fabric colour, opacity; the `@kasnak/garments` artwork rasterised once (≤ 8 px/mm, ≤ 4096 px) into a canvas under everything, CSS-transformed so the **placement centre sits on the hoop centre** and the placement is upright, at true size; the placement area is dashed; the hoop fabric becomes a light veil. Host setting `ui.garment` |
+
+`displayRenderOptions(s)` (shell/display.ts) is spread into CanvasView's `setOptions` (a two-line,
+commented edit in CanvasView, PM-approved).
+
+### Grid (CV-04)
+
+Settings ▸ Grid: **Automatic spacing** (as before: minor ≥ 12 px apart; inch units use inch
+fractions via `niceLengthStep`) or a fixed spacing (mm field shown in the user's unit) with a major
+line every n lines; lines closer than 6 px are hidden and majors thinned, so the grid never turns
+grey. Origin = hoop centre. Store `gridPrefs: { auto, spacing, majorEvery }` (host setting `ui.grid`);
+**snapping uses `gridSnapStep(s)`** (shell/grid.ts, the minor spacing in mm).
+
+### Oval hoops (HO-03)
+
+`currentHoop(s).shape === 'oval'`: elliptical fabric (CanvasBackground), oval frame, dashed oval
+field and the red tint of stitches outside the ellipse (`shell/OvalHoop.tsx`, mounted by a minimal,
+commented edit in CanvasOverlay). The top-bar hoop chips list machine hoops, my hoops and the
+design's own hoop (`hoopChoices` / `chooseHoop` from ui-panels).
+
+### Measured (D-47)
+
+Production build of the dev harness, own headless Chrome (ANGLE / D3D11, RTX 3080), 1440 × 900,
+mock engine, 50,930 stitches / 54 objects, wheel-driven pan and zoom, 120 frames each:
+
+| Scenario | avg frame | p95 | longest task |
+|---|---|---|---|
+| pan, filters off | 9.7 ms | 12.3 ms | < 50 ms (none) |
+| zoom, filters off | 11.2 ms | 18.0 ms | none |
+| pan, everything on (outlines, points, markers, jumps, thread look, density, garment) | 11.0 ms | 18.1 ms | none |
+| zoom, everything on | 10.9 ms | 18.0 ms | none |
+| pan at 12 px/mm, everything on | 9.8 ms | 12.2 ms | none |
+
+(p95 18 ms = one missed vsync in the headless compositor, identical with everything off.) Density map
+after an edit: 95–152 ms until the new map is shown (pattern refresh alone 84–96 ms) — under the
+200 ms budget. Before the outlines moved to the renderer and the garment to a raster, the same pan cost
+61 ms (SVG outlines) and 25–46 ms (SVG garment); both are now at the baseline.
+
+### Known gaps (ui-shell)
+
+- The density map uses the engine's grid; the mock engine computes it from the stitch buffer in JS
+  (`densityGridFromBuffer`) — fine for the UI, not a stitch reference. The real adapters are wired by
+  the bindings developer.
+- Garment underlay: raster up to 8 px/mm, slightly soft beyond ~12 px/mm on hi-dpi screens (the
+  product preview remains the place for detailed mock-ups); no shading mask on the stitches here.
+- History cannot preview a step without going there (the engine has no "state at step n" call), and
+  labels of steps made before the panel tracked the document are unknown ("Start · Earlier steps").
+- Touch mode enlarges canvas handles visually; the tools' hit tolerances are ui-canvas's
+  (`touchMode` in the store).
+- Help texts cover the 20 drawing / editing tools and 8 panels; newer tools fall back to their hint.
