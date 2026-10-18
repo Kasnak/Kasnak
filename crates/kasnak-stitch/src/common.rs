@@ -46,8 +46,16 @@ pub(crate) const SPLIT_STAGGER_V2: [f64; 3] = [0.37, 0.425, 0.48];
 /// machine formats round both ends to 0.1 mm, which can lengthen a stitch by up to 0.14 mm.
 pub(crate) const QUANT_MARGIN_V2: f64 = 0.15;
 /// Satin progress from defaults v2: at least this share of the faster rail's advance, so the
-/// outer rail of curves opens at most ~11 % beyond the centre spacing (reference 5–10 %).
-pub(crate) const RAIL_PROGRESS_V2: f64 = 0.9;
+/// outer rail of curves opens at most 25 % beyond the centre spacing (reference: 18–25 % on
+/// curves, median 1.23–1.25; v1 allows 33 %).
+pub(crate) const RAIL_PROGRESS_V2: f64 = 0.8;
+/// Wide satin in tight turns from defaults v2: on columns at least `INNER_THIN_WIDTH` mm
+/// wide, where the inner rail's same-rail spacing falls below `INNER_MIN_SPACING`, a share
+/// `1 − spacing / INNER_MIN_SPACING` (at most half; at least one in four on tight curves) of
+/// the inner needle points is shortened (78 %), evenly spread, so the rail keeps about that
+/// mean spacing (reference: inner rail 0.25 mm in wide turns).
+pub(crate) const INNER_THIN_WIDTH: f64 = 6.0;
+pub(crate) const INNER_MIN_SPACING: f64 = 0.22;
 /// Short stitches from defaults v2 (D-48): depth of a shortened stitch (reference 79 %) and of
 /// the extra step at sharp inner corners. On tight curves one inner point in four is
 /// shortened (reference 8–16 % of the inner points); fans keep every other.
@@ -58,9 +66,11 @@ pub(crate) const SEVERE_FRACTION_V2: f64 = 0.9;
 pub(crate) const ZIGZAG_SPACING_V2: f64 = 1.25;
 pub(crate) const ZIGZAG_INSET_V2: f64 = 0.25;
 pub(crate) const ZIGZAG_SPLIT_V2: f64 = 4.0;
-/// Fill underlay from defaults v2 (D-48): edge run stitch length and inset, row spacing
+/// Fill underlay from defaults v2 (D-48): edge run stitch length and inset (0.1 mm from the
+/// outline: with the fill's pull compensation it lies ≈ 0.5 mm inside the row ends, like the
+/// reference; the rows keep the 0.5 mm inset of the second entry below), row spacing
 /// (adjacent rows) per fabric strength (light, standard, strong) and row stitch length (mm).
-pub(crate) const FILL_EDGE_V2: (f64, f64) = (2.0, 0.5);
+pub(crate) const FILL_EDGE_V2: (f64, f64) = (2.0, 0.1);
 pub(crate) const FILL_ROWS_V2: [f64; 3] = [2.5, 1.5, 1.2];
 pub(crate) const FILL_ROW_LENGTH_V2: f64 = 5.5;
 /// Fills at least this open (same-direction row spacing, mm) are "light": from defaults v2

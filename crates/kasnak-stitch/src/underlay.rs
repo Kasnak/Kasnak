@@ -103,8 +103,8 @@ fn too_small(polys: &[Polygon]) -> bool {
     kasnak_geom::polygon::area(polys) < 4.0 || kasnak_geom::width_estimate(polys) < 1.5
 }
 
-/// Automatic layers for a tatami fill. Defaults v2 (D-48): an edge run (2.0 mm, 0.5 mm in)
-/// then rows of 5.5 mm stitches, 1.5 mm apart (light fabric 2.5, strong 1.2); light fills
+/// Automatic layers for a tatami fill. Defaults v2 (D-48): an edge run (2.0 mm, 0.1 mm in)
+/// then rows (0.5 mm in) of 5.5 mm stitches, 1.5 mm apart (light fabric 2.5, strong 1.2); light fills
 /// (`light`) get the edge run only (none on light fabric).
 pub(crate) fn auto_fill(
     strength: UnderlayStrength,
@@ -118,6 +118,7 @@ pub(crate) fn auto_fill(
     if v2 {
         let (len, inset) = FILL_EDGE_V2;
         let edge = layer(UnderlayKind::EdgeRun, 2.0, len, inset);
+        let rows_inset = 0.5;
         let i = match strength {
             UnderlayStrength::Light => 0,
             UnderlayStrength::Standard => 1,
@@ -130,7 +131,7 @@ pub(crate) fn auto_fill(
             kind: UnderlayKind::Tatami,
             spacing: FILL_ROWS_V2[i],
             stitch_length: FILL_ROW_LENGTH_V2,
-            inset,
+            inset: rows_inset,
             angle_offset_deg: 90.0,
         };
         return vec![edge, rows];

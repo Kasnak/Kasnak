@@ -3015,7 +3015,7 @@ fn k2_defaults_v2() {
         .iter()
         .filter(|q| {
             let d = q.x.min(40.0 - q.x).min(q.y).min(30.0 - q.y);
-            (d - 0.5).abs() < 0.05
+            (d - 0.1).abs() < 0.05
         })
         .count();
     assert!(on_edge >= 18, "v2 fill underlay starts with an edge run: {first:?}");
@@ -3297,16 +3297,23 @@ fn report_k2_numbers() {
 /// Largest distance from a point of a satin border loop (0.15 mm inside its rails) to the
 /// nearest stitch, sampled every `step` mm.
 fn loop_gap(s: &ObjectStitches, ring: &[Point], half: f64, step: f64) -> f64 {
+    loop_gap_at(s, ring, half, step).0
+}
+
+fn loop_gap_at(s: &ObjectStitches, ring: &[Point], half: f64, step: f64) -> (f64, Point) {
     let idx = SegmentIndex::new(segments(s));
     let b = kasnak_core::Rect::from_points(ring.iter().copied()).inflate(half);
-    let mut worst: f64 = 0.0;
+    let mut worst = (0.0, Point::ZERO);
     let mut y = b.min.y;
     while y < b.max.y {
         let mut x = b.min.x;
         while x < b.max.x {
             let q = p(x, y);
             if kasnak_geom::polyline::dist_point_polyline(q, ring, true) < half - 0.15 {
-                worst = worst.max(idx.nearest(q, 5.0).map_or(f64::INFINITY, |n| n.1));
+                let g = idx.nearest(q, 5.0).map_or(f64::INFINITY, |n| n.1);
+                if g > worst.0 {
+                    worst = (g, q);
+                }
             }
             x += step;
         }
@@ -3328,9 +3335,14 @@ fn k2_v2_letter_o_coverage_and_quantisation() {
         0,
     );
     o.underlay = Underlay::None;
-    let (g1, g2) = (loop_gap(&gen_v(&o, 1), &ring, 3.5, 0.2), loop_gap(&gen_v(&o, 2), &ring, 3.5, 0.2));
-    println!("letter O worst gap: v1 {g1:.3}, v2 {g2:.3}");
-    assert!(g2 < 0.22 && g2 < g1, "v1 {g1}, v2 {g2}");
+    let (g1, (g2, at)) =
+        (loop_gap(&gen_v(&o, 1), &ring, 3.5, 0.2), loop_gap_at(&gen_v(&o, 2), &ring, 3.5, 0.2));
+    let d = kasnak_geom::polyline::dist_point_polyline(at, &ring, true);
+    println!(
+        "letter O worst gap: v1 {g1:.3}, v2 {g2:.3} at {at:?}, {d:.2} mm from the centre line, |p| {:.2}",
+        at.length()
+    );
+    assert!(g2 < 0.235 && g2 < g1, "v1 {g1}, v2 {g2}");
     // Quantisation-safe stitches in v2 (machine formats round to 0.1 mm).
     let limit = machine().max_stitch - crate::common::QUANT_MARGIN_V2 + 1e-9;
     o.underlay = Underlay::Auto;
@@ -3344,5 +3356,64 @@ fn k2_v2_letter_o_coverage_and_quantisation() {
     for (name, obj) in [("O", &o), ("fill", &f), ("wide satin", &wide)] {
         let longest = stitch_lengths(&gen_v(obj, 2)).into_iter().fold(0.0, f64::max);
         assert!(longest <= limit, "{name}: {longest}");
+    }
+}
+
+/// Same-rail spacing of a satin arc (centre line of radius `r`): (centre, inner rail, outer
+/// rail, inner rail median gap) in mm. Rail values are the mean spacing (rail arc length per
+/// hole) of needle points within 0.05 mm of the rail (pull compensation 0); the centre value
+/// is 2 × the centre arc length per stitch.
+fn arc_spacing(s: &ObjectStitches, r: f64, width: f64, arc: f64) -> (f64, f64, f64, f64) {
+    let pts = needles(s);
+    let (rin, rout) = (r - width / 2.0, r + width / 2.0);
+    let angles = |rad: f64| -> Vec<f64> {
+        let mut a: Vec<f64> =
+            pts.iter().filter(|q| (q.length() - rad).abs() < 0.05).map(|q| q.y.atan2(q.x)).collect();
+        a.sort_by(f64::total_cmp);
+        a.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+        a
+    };
+    let rail = |rad: f64| -> f64 { rad * arc / angles(rad).len().max(1) as f64 };
+    let median = |rad: f64| -> f64 {
+        let a = angles(rad);
+        let mut d: Vec<f64> = a.windows(2).map(|w| (w[1] - w[0]) * rad).collect();
+        d.sort_by(f64::total_cmp);
+        d.get(d.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    // Full stitches cross the centre circle once each.
+    let crossings = segments(s).iter().filter(|(a, b)| (a.length() - r) * (b.length() - r) < 0.0).count();
+    (2.0 * r * arc / crossings.max(1) as f64, rail(rin), rail(rout), median(rin))
+}
+
+/// D-48 (v2): wide satin in a tight turn keeps the reference spacing: centre and outer rail
+/// like the reference (outer ≤ 1.25 × centre) and the inner rail at least ~0.22 mm.
+#[test]
+fn k2_v2_wide_tight_turn() {
+    let (r, width, arc) = (13.5, 9.0, std::f64::consts::PI);
+    let centre: Vec<Point> = (0..=180)
+        .map(|i| {
+            let a = arc * i as f64 / 180.0;
+            p(r * a.cos(), r * a.sin())
+        })
+        .collect();
+    let mut o = Object::new(
+        Shape::Path { path: Path::polyline(&centre, false) },
+        StitchKind::Satin(SatinParams { width, pull_comp: 0.0, push_comp: Some(0.0), ..Default::default() }),
+        0,
+    );
+    o.underlay = Underlay::None;
+    for v in [1, 2] {
+        let s = gen_v(&o, v);
+        let (c, i, out, im) = arc_spacing(&s, r, width, arc);
+        println!(
+            "wide turn v{v}: {} stitches, centre {c:.3}, inner rail {i:.3} (median gap {im:.3}), outer rail {out:.3}",
+            s.stitch_count()
+        );
+        if v == 2 {
+            // Nominal same-rail spacing at a 9 mm stitch: 0.40 × 0.78.
+            let nominal = 0.4 * 0.78;
+            assert!(i >= 0.22, "inner rail {i}");
+            assert!(out <= 1.26 * nominal && c >= 0.9 * nominal, "centre {c}, outer {out}");
+        }
     }
 }

@@ -418,16 +418,17 @@ Measured from the professional reference (`docs/quality/reference-metrics.md`):
 | Item | v1 (designs before D-48) | v2 |
 |---|---|---|
 | Split satin | `n = ceil(len / split)` pieces at `k/n`, odd stitches at `(k − ½)/n` (2 and 3 pieces alternate) | `n = ceil(len / split)` pieces; split points shifted by `2·(f − ½)/n`, `f` cycling 0.37 / 0.425 / 0.48 (measured from the stitch start, so the side alternates), clamped so no piece exceeds `split` |
-| Short stitches | every other inner point on tight curves at 60 % (sharp-corner extra step 80 %) | one inner point in four at 78 % (reference: 8–16 % of the inner points, 79 %); fans (< 0.3) keep every other point (78 % / 90 %); trigger unchanged (same-rail spacing < 0.6 × the other rail) |
-| Outer rail of curves | progress ≥ 0.75 × the faster rail (outer rail up to 1.33 × the centre spacing) | ≥ 0.9 × (up to 1.11 ×; reference 5–10 % above the centre) |
+| Short stitches | every other inner point on tight curves at 60 % (sharp-corner extra step 80 %) | one inner point in four at 78 % (reference: 8–16 % of the inner points, 79 %), spread by error diffusion; fans (< 0.3) keep every other point (78 % / 90 %); trigger unchanged (same-rail spacing < 0.6 × the other rail) |
+| Wide satin in tight turns | – | columns ≥ 6 mm whose inner rail spacing falls below 0.22 mm shorten a share `1 − spacing / 0.22` (≤ ½, ≥ ¼ on tight curves) of the inner points at 78 %, so the inner rail keeps ≈ 0.22–0.26 mm per hole (reference 0.25) |
+| Outer rail of curves | progress ≥ 0.75 × the faster rail (outer rail up to 1.33 × the nominal spacing) | ≥ 0.8 × (outer rail up to 1.25 × the nominal spacing; reference on curves 18–25 % above the centre) |
 | Longest stitch | machine maximum | machine maximum − 0.15 mm (`QUANT_MARGIN_V2`): formats round both ends to 0.1 mm, so exported stitches stay within the maximum and re-import adds no splits |
 | Satin zig-zag underlay (auto, > 4 mm) | 2.0 mm per stitch, inset 0.4 | 1.25 mm per stitch, inset 0.25, legs split at 4.0 mm |
-| Fill underlay (auto) | tatami +90° (light 3.5 / standard 2.5 / strong edge run + 2.0), stitch 3.0 | edge run (2.0 mm, 0.5 mm in) **then** rows +90° at 2.5 / 1.5 / 1.2 mm (light / standard / strong fabric), stitch 5.5 mm |
+| Fill underlay (auto) | tatami +90° (light 3.5 / standard 2.5 / strong edge run + 2.0), stitch 3.0 | edge run (2.0 mm, 0.1 mm from the outline ≈ 0.3–0.5 mm inside the stitched row ends) **then** rows (0.5 mm in) +90° at 2.5 / 1.5 / 1.2 mm (light / standard / strong fabric), stitch 5.5 mm |
 | Light fills (`spacing` ≥ 0.8) | same as other fills | edge run only (none on light fabric) |
 | Travel stitch | 3.0 mm | 2.5 mm |
 
 A lettering "O" (40 mm, weight 3 → 7 mm border loop): largest gap from a point inside the
-band to the nearest stitch 0.24 mm (v1) → 0.21 mm (v2); the floor for this density on a
+band to the nearest stitch 0.24 mm (v1) → 0.23 mm (v2); the floor for this density on a
 straight column is ≈ 0.16 mm (a 40-weight thread is ≈ 0.35 mm wide).
 
 Appliqué covers use the version too (their satin goes through `column_sequence`). Satin
@@ -449,10 +450,11 @@ All curves and constants of the new effects live in one place, `src/common.rs` (
 | `CORNER_STYLE_MAX_DEG` | 120° (mitre); caps / overlaps 90° | sharpest styled corner |
 | `SPLIT_STAGGER_V2` | 0.37, 0.425, 0.48 | v2 split points |
 | `SHORT_FRACTION_V2`, `SEVERE_FRACTION_V2` | 0.78, 0.9 | v2 short stitch depths (one inner point in four on tight curves) |
-| `RAIL_PROGRESS_V2` | 0.9 | v2 satin progress vs the faster rail (outer rail density on curves) |
+| `RAIL_PROGRESS_V2` | 0.8 | v2 satin progress vs the faster rail (outer rail ≤ 1.25 × nominal on curves) |
+| `INNER_THIN_WIDTH`, `INNER_MIN_SPACING` | 6.0 mm, 0.22 mm | v2 wide satin: inner rail kept at ≥ ≈ 0.22 mm per hole |
 | `QUANT_MARGIN_V2` | 0.15 mm | v2 stitches stay this far below the machine maximum |
 | `ZIGZAG_SPACING_V2`, `ZIGZAG_INSET_V2`, `ZIGZAG_SPLIT_V2` | 1.25, 0.25, 4.0 mm | v2 satin zig-zag underlay |
-| `FILL_EDGE_V2`, `FILL_ROWS_V2`, `FILL_ROW_LENGTH_V2` | (2.0, 0.5), [2.5, 1.5, 1.2], 5.5 mm | v2 fill underlay (edge run, rows per fabric strength) |
+| `FILL_EDGE_V2`, `FILL_ROWS_V2`, `FILL_ROW_LENGTH_V2` | (2.0, 0.1), [2.5, 1.5, 1.2], 5.5 mm | v2 fill underlay (edge run stitch / inset, rows per fabric strength, rows 0.5 mm in) |
 | `LIGHT_FILL_SPACING` | 0.8 mm | v2: fills this open get no tatami underlay |
 | `TRAVEL_LEN_V2` | 2.5 mm | v2 travel stitch |
 | `WARP_CELLS`, `WARP_ROW_PERCENTILE` | 40, 0.2 | angle-line field grid, fan density compensation |

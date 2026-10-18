@@ -23,10 +23,10 @@
 //! the pre-wave code (bit-identical output).
 
 use crate::common::{
-    ALONG_LENGTH, ALONG_STAGGER, CORNER_DEG, Env, Link, MAX_POINTS, PUSH_MAX_FRACTION, Plan, Profile,
-    RAIL_PROGRESS_V2, RAISED_INSET, RAISED_MAX_INSET, RAISED_SPACING, ROUGH_MAX_FRACTION, Rough,
-    SEVERE_FRACTION_V2, SHORT_FRACTION_V2, SPLIT_STAGGER_V2, Warp, ZIGZAG_SPLIT_V2, auto_spacing_factor,
-    gap_link, num,
+    ALONG_LENGTH, ALONG_STAGGER, CORNER_DEG, Env, INNER_MIN_SPACING, INNER_THIN_WIDTH, Link, MAX_POINTS,
+    PUSH_MAX_FRACTION, Plan, Profile, RAIL_PROGRESS_V2, RAISED_INSET, RAISED_MAX_INSET, RAISED_SPACING,
+    ROUGH_MAX_FRACTION, Rough, SEVERE_FRACTION_V2, SHORT_FRACTION_V2, SPLIT_STAGGER_V2, Warp,
+    ZIGZAG_SPLIT_V2, auto_spacing_factor, gap_link, num,
 };
 use crate::shape::{Geo, Line, polygons_of};
 use crate::underlay;
@@ -1560,6 +1560,8 @@ pub(crate) fn satin_stitches_fx(col: &Column, o: &SatinOpts, fx: &SatinFx) -> Ve
     let mut needles: Vec<Point> = Vec::with_capacity(np + 1);
     // Edge points sewn so far on the object's side A / B (rough-edge pattern index).
     let mut edge_count = [0i64; 2];
+    // v2 short stitches: share of points still owed per column side (error diffusion).
+    let mut owed = [0.0f64; 2];
     for (k, &(pa, pb)) in pairs.iter().enumerate() {
         let on_a = k % 2 == 0;
         let (side, other) = if on_a { (pa, pb) } else { (pb, pa) };
@@ -1602,7 +1604,24 @@ pub(crate) fn satin_stitches_fx(col: &Column, o: &SatinOpts, fx: &SatinFx) -> Ve
                 let d_other = t0.dist(t1);
                 // Fixed angle: only fans (lines pivoting on one rail) get short stitches.
                 let crowded = if fixed { SEVERE_RATIO } else { SHORT_RATIO };
-                if d_other > 1e-9 && d_side < crowded * d_other {
+                // D-48: on wide columns whose inner rail would crowd below INNER_MIN_SPACING,
+                // an evenly spread share of its points is shortened so the rail keeps about
+                // that spacing (holes per mm); tight curves shorten at least one in four.
+                let thin = if fx.v2 && !fixed && w >= INNER_THIN_WIDTH && d_side < d_other {
+                    (1.0 - d_side / INNER_MIN_SPACING).clamp(0.0, 0.5)
+                } else {
+                    0.0
+                };
+                let tight = d_other > 1e-9 && d_side < crowded * d_other;
+                if fx.v2 && !(tight && !fixed && d_side < SEVERE_RATIO * d_other) && (tight || thin > 0.0) {
+                    let rate = if tight { thin.max(0.25) } else { thin };
+                    let acc = &mut owed[k % 2];
+                    *acc += rate;
+                    if *acc >= 1.0 - 1e-9 {
+                        *acc -= 1.0;
+                        needle = other.lerp(side, SHORT_FRACTION_V2);
+                    }
+                } else if d_other > 1e-9 && d_side < crowded * d_other {
                     // Pattern over the points of this side: full, short, (severe: 80 %), short.
                     let (short, severe) = if fx.v2 {
                         (SHORT_FRACTION_V2, SEVERE_FRACTION_V2)
