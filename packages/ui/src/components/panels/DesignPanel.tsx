@@ -4,9 +4,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../../app/context';
-import { machineLabel } from '../../app/labels';
 import { currentMachine, documentName, isGenericName } from '../../store/store';
-import { Disclosure, FieldRow, NumberField, Section, Select, SwitchRow } from '../common/controls';
+import { Disclosure, NumberField, Section, SwitchRow } from '../common/controls';
 import { PaletteEditor } from './PaletteEditor';
 import { BackdropSection } from './BackdropSection';
 import { NewStitchSection } from './NewStitchPickers';
@@ -18,6 +17,7 @@ import { FabricSection } from './FabricSection';
 import { DesignInfoFields, DesignPointsSection, TravelLengthField } from './DesignPointsSection';
 import { UnitsPicker } from './UnitsPicker';
 import { DefaultsNotice } from './DefaultsNotice';
+import { MachineSection } from './MachineSection';
 import { useLengthUnit } from '../common/useLengthUnit';
 // ui-production (K3): thread usage (CO-13), needle map summary (CO-14)
 import { ThreadUsageSection } from '../../production/ThreadUsageSection';
@@ -27,7 +27,6 @@ export function DesignPanel() {
   const { t, i18n } = useTranslation();
   const c = useController();
   const design = useApp((s) => s.design);
-  const machines = useApp((s) => s.machines);
   const machine = useApp(currentMachine);
   const stats = useApp((s) => s.stats);
   const unit = useLengthUnit();
@@ -86,15 +85,7 @@ export function DesignPanel() {
         )}
       </Section>
       <Section title={t('machine.title')}>
-        <FieldRow label={t('machine.machine')} htmlFor="k-machine">
-          <Select
-            id="k-machine"
-            ariaLabel={t('machine.machine')}
-            value={st.machine}
-            options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
-            onChange={(v) => void c.setMachine(v)}
-          />
-        </FieldRow>
+        <MachineSection />
         {machine && <HoopSection />}
         {/* ui-production (K3, CO-14) */}
         {machine && <NeedleSummary />}

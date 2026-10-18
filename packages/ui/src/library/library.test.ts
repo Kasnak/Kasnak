@@ -366,7 +366,7 @@ describe('library backup (LB-09)', () => {
   });
   it('covers every user asset of the K3 contract', () => {
     expect(BACKUP_ASSETS.map((a) => a.key).sort()).toEqual(
-      ['ui.exportSets', 'ui.fabrics', 'ui.hoops', 'ui.importOptions', 'ui.needleLoads', 'ui.newDefaults', 'ui.quickStrip', 'ui.reportSettings', 'ui.shortcuts', 'ui.templates', 'ui.userCharts'].sort(),
+      ['ui.exportSets', 'ui.fabrics', 'ui.hoops', 'ui.importOptions', 'ui.machines', 'ui.needleLoads', 'ui.newDefaults', 'ui.quickStrip', 'ui.reportSettings', 'ui.shortcuts', 'ui.templates', 'ui.userCharts'].sort(),
     );
   });
 });

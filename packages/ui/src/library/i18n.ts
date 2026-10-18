@@ -279,6 +279,7 @@ export const libraryEn = {
     restoreFrom: 'From {{name}} ({{date}})',
     hoops: 'My hoops',
     fabrics: 'My fabrics',
+    machines: 'My machines', // ui-panels (K3)
     charts: 'Thread charts and my stash',
     templates: 'Templates',
     shortcuts: 'Keyboard shortcuts',
@@ -598,6 +599,7 @@ export const libraryTr: LibraryStrings = {
     restoreFrom: '{{name}} ({{date}})',
     hoops: 'Kasnaklarım',
     fabrics: 'Kumaşlarım',
+    machines: 'Makinelerim', // ui-panels (K3)
     charts: 'İplik kartelaları ve stokum',
     templates: 'Şablonlar',
     shortcuts: 'Klavye kısayolları',

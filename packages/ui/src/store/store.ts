@@ -45,6 +45,7 @@ import { DEFAULT_LENGTH_UNIT, type LengthUnit } from '../lib/units';
 import { DEFAULT_HOOP_PREFS, type HoopPrefs } from '../lib/userHoops';
 import { EMPTY_FABRICS, type UserFabric } from '../lib/userFabrics';
 import type { PointPick } from '../lib/pointPick';
+import { EMPTY_MACHINES } from '../lib/userMachines';
 // ui-canvas (K1)
 import { DEFAULT_SNAP_PREFS, type SnapHint, type SnapPrefs } from '../tools/snap';
 import type { GuideDrag } from '../tools/guides';
@@ -360,6 +361,8 @@ export interface AppState {
   userFabrics: UserFabric[];
   /** Canvas pick mode for the design start / end point (SQ-11, lib/pointPick.ts); null = off. */
   pointPick: PointPick | null;
+  /** My machines (OU-03, lib/userMachines.ts). Host setting `ui.machines`. */
+  userMachines: MachineProfile[];
   // ----- ui-canvas (K1) -----
   /** Magnetic snapping toggles (CV-06, tools/snap.ts). */
   snapPrefs: SnapPrefs;
@@ -550,6 +553,7 @@ export function initialState(): AppState {
     hoopPrefs: DEFAULT_HOOP_PREFS,
     userFabrics: EMPTY_FABRICS,
     pointPick: null,
+    userMachines: EMPTY_MACHINES,
     // ui-canvas (K1)
     snapPrefs: DEFAULT_SNAP_PREFS,
     snapHint: null,
@@ -604,6 +608,9 @@ export function selectedObjects(s: AppState): KObject[] {
 
 export function currentMachine(s: AppState): MachineProfile | undefined {
   const id = s.design?.settings.machine;
+  // ui-panels (K3): a user machine copied into the design wins when selected (OU-03, D-44)
+  const custom = s.design?.settings.custom_machine;
+  if (custom && custom.id === id) return custom;
   return s.machines.find((m) => m.id === id) ?? s.machines[0];
 }
 

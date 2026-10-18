@@ -8,6 +8,7 @@ import type { Controller } from '../store/controller';
 import { errorMessage } from '../lib/format';
 import { sanitizeHoopPrefs, HOOP_PREFS_SETTING, type HoopPrefs } from '../lib/userHoops';
 import { FABRIC_PREFS_SETTING, sanitizeFabrics } from '../lib/userFabrics';
+import { MACHINE_PREFS_SETTING, sanitizeMachines } from '../lib/userMachines';
 import { MAX_QUICK, SHELL_SETTINGS, sanitizeOverrides, sanitizeQuickStrip } from '../shell/prefs';
 import { IMPORT_PREFS_SETTING, sanitizeImportPrefs } from './importOptions';
 import { sanitizeTemplates, TEMPLATES_SETTING } from './templates';
@@ -130,6 +131,8 @@ export const BACKUP_ASSETS: AssetKind[] = [
     apply: (c, v) => c.store.setState({ hoopPrefs: sanitizeHoopPrefs(v) }),
   },
   idList(FABRIC_PREFS_SETTING, 'library.backup.fabrics', (v) => (Array.isArray(v) ? sanitizeFabrics(v) : undefined), (c, v) => c.store.setState({ userFabrics: sanitizeFabrics(v) })),
+  // ui-panels (K3): my machines (OU-03)
+  idList(MACHINE_PREFS_SETTING, 'library.backup.machines', (v) => (Array.isArray(v) ? sanitizeMachines(v) : undefined), (c, v) => c.store.setState({ userMachines: sanitizeMachines(v) })),
   idList('ui.userCharts', 'library.backup.charts', (v) =>
     Array.isArray(v) ? v.filter((x) => isObject(x) && typeof x.id === 'string' && typeof x.name === 'string' && Array.isArray(x.threads)) : undefined,
   ),

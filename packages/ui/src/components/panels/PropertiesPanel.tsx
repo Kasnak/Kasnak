@@ -8,6 +8,7 @@ import { MultiPanel, ObjectPanel } from './ObjectPanel';
 import { loadLengthUnit } from '../common/useLengthUnit';
 import { loadHoopPrefs } from '../../lib/userHoops';
 import { loadUserFabrics } from '../../lib/userFabrics';
+import { loadUserMachines } from '../../lib/userMachines';
 
 export function PropertiesPanel() {
   const { t } = useTranslation();
@@ -23,6 +24,7 @@ export function PropertiesPanel() {
     loadLengthUnit(c);
     loadHoopPrefs(c);
     loadUserFabrics(c);
+    loadUserMachines(c);
   }, [c]);
   return (
     <section className="k-properties" aria-label={t('props.title')}>

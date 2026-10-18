@@ -13,6 +13,7 @@ import { addStop, factorAt, normalizeProfile, removeStop } from './DensityProfil
 import { stitchForNew } from '../../lib/newStitch';
 import { availableStitchKinds, objectAngle, withAngle } from '../../lib/objects';
 import { defaultRunStyle } from './K2Params';
+import { machineInputErrors, machineSettingsPatch, makeUserMachine, parseKasmachine, sanitizeMachine, sanitizeMachines, serializeKasmachine } from '../../lib/userMachines';
 
 const rect = (): KObject => makePathObject(rectanglePath({ x: 0, y: 0 }, { x: 20, y: 20 }), 0, 'R');
 
@@ -199,5 +200,49 @@ describe('gradient density (FS-17)', () => {
     expect(removeStop(removeStop(four, 1), 1).stops).toHaveLength(2);
     expect(removeStop(p, 0).stops).toHaveLength(2);
     expect(normalizeProfile({ stops: [{ at: 1.5, factor: 9 }, { at: -1, factor: 0.1 }] })).toEqual({ stops: [{ at: 0, factor: 0.5 }, { at: 1, factor: 4 }] });
+  });
+});
+
+describe('user machines (OU-03)', () => {
+  const base = {
+    id: 'generic-pes',
+    brand: 'Generic',
+    model: 'PES',
+    formats: ['pes', 'dst'],
+    needles: 1,
+    trimmer: false,
+    color_change: 'stop' as const,
+    trim_mode: { type: 'command' as const },
+    max_stitch: 7,
+    min_stitch: 0.3,
+    max_jump: 12.1,
+    trim_threshold: 2,
+    hoops: [
+      { id: 'h1', name: '100 × 100', width: 100, height: 100 },
+      { id: 'h2', name: '130 × 180', width: 130, height: 180 },
+    ],
+    notes: '',
+  };
+
+  it('sanitizes to the engine ranges and refuses unusable machines', () => {
+    const m = sanitizeMachine({ ...base, id: 'user-a', max_stitch: 99, min_stitch: 30, max_jump: -1, trim_threshold: 1e9, needles: 0, formats: ['PES', 'xyz', 'pes'], trim_mode: { type: 'jumps', count: 40 } });
+    expect(m).toMatchObject({ max_stitch: 50, min_stitch: 12.5, max_jump: 1, trim_threshold: 1000, needles: 1, formats: ['pes'], trim_mode: { type: 'jumps', count: 9 } });
+    expect(sanitizeMachine({ ...base, formats: ['xyz'] })).toBeNull();
+    expect(sanitizeMachine({ ...base, hoops: [] })).toBeNull();
+    expect(sanitizeMachine({ ...base, brand: '', model: ' ' })).toBeNull();
+    expect(sanitizeMachines([{ ...base, id: 'user-a' }, { ...base, id: 'user-a' }, 'junk'])).toHaveLength(1);
+    expect(machineInputErrors({ brand: '', model: '', formats: [], hoops: [] })).toEqual(['myMachines.errorName', 'myMachines.errorFormats', 'myMachines.errorHoops']);
+  });
+
+  it('round-trips .kasmachine and copies user machines into the design with a fitting hoop', () => {
+    const m = makeUserMachine(base, { brand: 'Shop', model: 'Big', needles: 10, color_change: 'needle_change' })!;
+    expect(m.id.startsWith('user-')).toBe(true);
+    expect(parseKasmachine(serializeKasmachine(m))).toEqual(m);
+    expect(parseKasmachine(new TextEncoder().encode(JSON.stringify({ ...base, id: 'their-id' }))).id).toBe('user-their-id');
+    expect(() => parseKasmachine(new TextEncoder().encode('{}'))).toThrow('myMachines.errorFile');
+    const patch = machineSettingsPatch(m, false, { width: 120, height: 150 });
+    expect(patch).toMatchObject({ machine: m.id, hoop: 'h2' });
+    expect(patch.custom_machine).toEqual(m);
+    expect(machineSettingsPatch(base, true, null)).toEqual({ machine: 'generic-pes', hoop: 'h1' });
   });
 });

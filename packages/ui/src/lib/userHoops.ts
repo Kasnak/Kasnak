@@ -87,7 +87,7 @@ export function hoopChoices(machine: MachineProfile | undefined, settings: Pick<
   const fav = new Set(prefs.favourites);
   const out: HoopChoice[] = [];
   for (const h of machine?.hoops ?? []) out.push({ hoop: h, source: 'machine', favourite: fav.has(h.id) });
-  for (const h of prefs.mine) out.push({ hoop: h, source: 'mine', favourite: fav.has(h.id) });
+  for (const h of prefs.mine) if (!out.some((c) => c.hoop.id === h.id)) out.push({ hoop: h, source: 'mine', favourite: fav.has(h.id) });
   const custom = settings?.custom_hoop;
   if (custom && !out.some((c) => c.hoop.id === custom.id)) out.push({ hoop: custom, source: 'design', favourite: fav.has(custom.id) });
   if (!favouritesOnly) return out;

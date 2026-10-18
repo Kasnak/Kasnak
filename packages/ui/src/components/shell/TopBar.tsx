@@ -18,10 +18,12 @@ import { QuickStrip, togglePin } from './QuickStrip';
 import { ShowMenuItems } from './ShowPopover';
 import { Eye, Star } from 'lucide-react';
 import { chooseHoop, hoopChoices } from '../../lib/userHoops';
+import { chooseMachine } from '../../lib/userMachines';
+import { machineName } from '../panels/MachineSection';
 import { currentFabric, currentHoop, currentMachine, documentName, FABRIC_COLORS, isDirty } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { Logo } from './Logo';
-import { cmdLabel, displayLabel, fabricLabel, machineLabel } from '../../app/labels';
+import { cmdLabel, displayLabel, fabricLabel } from '../../app/labels';
 
 /**
  * Compact levels (each includes the previous ones):
@@ -448,6 +450,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
   const { t } = useTranslation();
   const c = useController();
   const machines = useApp((s) => s.machines);
+  const userMachines = useApp((s) => s.userMachines);
   const machine = useApp(currentMachine);
   const hoop = useApp(currentHoop);
   const hoopId = useApp((s) => s.design?.settings.hoop ?? null);
@@ -455,7 +458,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
   const hoopPrefs = useApp((s) => s.hoopPrefs);
   const settings = useApp((s) => s.design?.settings);
   if (!machine) return null;
-  const label = machineLabel(t, machine);
+  const label = machineName(t, machine);
   const choices = hoopChoices(machine, settings, hoopPrefs);
   return (
     <Popover.Root>
@@ -479,16 +482,17 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
         <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8}>
           <h4 className="k-popover-title">{t('machine.title')}</h4>
           <div className="k-option-list" role="listbox" aria-label={t('machine.title')}>
-            {machines.map((m) => (
+            {[...machines, ...userMachines].map((m) => (
               <button
                 key={m.id}
                 type="button"
                 role="option"
                 aria-selected={m.id === machine.id}
                 className={`k-option${m.id === machine.id ? ' selected' : ''}`}
-                onClick={() => void c.setMachine(m.id)}
+                // ui-panels (OU-03): my machines are copied into the design by chooseMachine
+                onClick={() => void (machines.some((b) => b.id === m.id) ? c.setMachine(m.id) : chooseMachine(c, m))}
               >
-                <span className="k-option-main">{machineLabel(t, m)}</span>
+                <span className="k-option-main">{machineName(t, m)}</span>
                 <span className="k-option-sub">
                   {m.formats.map((f) => f.toUpperCase()).join(', ')} · {t('machine.needles', { count: m.needles })}
                 </span>

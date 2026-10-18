@@ -777,6 +777,19 @@ change applies to every selected object as **one** undo step.
   changes"). My fabrics: use, export (`.kasfabric` = `{ "format": "kasnak-fabric", "version": 1,
   "fabric": {…} }` JSON via `host.saveFile`), remove; **Import fabric…** (`host.openFile`, ≤ 64 KB,
   validated and clamped, ids forced into `user-…`).
+- **Machine** (OU-03, D-44; `MachineSection`, `lib/userMachines.ts`): the select lists built-in
+  machines, "My machines" and the design's own copy. **Save as my machine** / **Edit my machine**
+  opens an editor: brand, model or name, file formats (chips; preferred format first), needles, and
+  under Advanced: thread trimmer, colour change (stop / needle change), how trims are written (trim
+  code / n jumps / none), longest stitch, shortest stitch (≤ longest / 4), longest frame move, trim
+  threshold — all lengths in the user's units — hoops (the machine's own plus my hoops) and notes.
+  Values are clamped to the engine's safe ranges (`sanitize_machine`: max stitch 1–50 mm, trim
+  threshold 0.1–1000, max jump 1–1000, needles ≥ 1). Saving stores the machine in My machines
+  (`ui.machines`) and uses it: `settings.machine = id`, a copy in `settings.custom_machine` and a hoop
+  the design fits in — one undo step "Change machine"; `currentMachine(s)` returns the copy. My
+  machines: use, export (`.kasmachine` = `{ "format": "kasnak-machine", "version": 1, "machine": {…} }`),
+  remove; **Import machine…** (≤ 256 KB, validated, ids forced into `user-…`). The library backup
+  (`library/backup.ts`) carries `ui.machines`.
 - **Jumps and trims ▸ Advanced:** travel stitch length 1–5 mm (`settings.travel_length`, SQ-07;
   missing = 2.5 mm).
 - **Start and end point** (SQ-11; `DesignPointsSection`): per anchor Automatic · Hoop centre · Point.

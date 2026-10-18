@@ -9,7 +9,7 @@ import { AppContext } from '../../app/context';
 import { createI18n } from '../../i18n';
 import { createMockEngine, type MockEngineOptions } from '../../testing/mockEngine';
 import { Controller, SETTINGS } from '../../store/controller';
-import { createAppStore, currentFabric, currentHoop } from '../../store/store';
+import { createAppStore, currentFabric, currentHoop, currentMachine } from '../../store/store';
 import { makePathObject } from '../../lib/objects';
 import { rectanglePath } from '../../lib/shapes';
 import { finishPointPick } from '../../lib/pointPick';
@@ -17,6 +17,8 @@ import { serializeKasfabric } from '../../lib/userFabrics';
 import { NumberInput } from '../common/NumberInput';
 import { PropertiesPanel } from './PropertiesPanel';
 import { createPanelActions } from './actions';
+import { serializeKasmachine } from '../../lib/userMachines';
+import { BACKUP_ASSETS } from '../../library/backup';
 
 afterEach(cleanup);
 
@@ -471,5 +473,47 @@ describe('lock stitches and defaults (D-48)', () => {
       await c.settled();
     });
     expect(d().settings.defaults_version).toBe(1);
+  });
+});
+
+describe('my machines (OU-03)', () => {
+  it('saves the current machine as my machine with an advanced editor, exports, imports and backs up', async () => {
+    const { engine, store } = await setup([], { settings: { 'ui.units': 'in' } });
+    const baseTrimmer = currentMachine(store.getState())!.trimmer;
+    fireEvent.click(screen.getByRole('button', { name: /Save as my machine/ }));
+    const form = screen.getByRole('form', { name: 'Save as my machine' });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Brand' }), { target: { value: 'Shop' } });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Model or name' }), { target: { value: 'Ten needle' } });
+    const formats = within(form).getByRole('group', { name: 'File formats' });
+    fireEvent.click(within(formats).getByRole('button', { name: 'DST' }));
+    type(within(form).getByRole('spinbutton', { name: 'Needles' }), '10');
+    fireEvent.click(within(form).getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(within(form).getByRole('switch', { name: 'Thread trimmer' }));
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Colour change' })).getByRole('radio', { name: 'Needle change' }));
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Trims are written as' })).getByRole('radio', { name: 'Jumps' }));
+    type(within(form).getByRole('spinbutton', { name: 'Jumps per trim' }), '4');
+    // lengths in the user's unit (inches here): 0.5 in = 12.7 mm
+    const longest = within(form).getByRole('spinbutton', { name: 'Longest stitch' });
+    expect(longest.parentElement?.textContent).toContain('in');
+    type(longest, '0.5');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save and use' }));
+    await waitFor(() => expect(engine.mock.getDesign().settings.custom_machine).toMatchObject({ brand: 'Shop', model: 'Ten needle', needles: 10, trimmer: !baseTrimmer, color_change: 'needle_change', trim_mode: { type: 'jumps', count: 4 } }));
+    const s = engine.mock.getDesign().settings;
+    expect(s.machine).toBe(s.custom_machine?.id);
+    expect(s.custom_machine?.formats).toContain('dst');
+    expect(s.custom_machine?.max_stitch).toBeCloseTo(12.7, 2);
+    expect(currentMachine(store.getState())?.id).toBe(s.machine);
+    expect(engine.mock.settings.get('ui.machines')).toHaveLength(1);
+    expect((screen.getByRole('combobox', { name: 'Machine' }) as HTMLSelectElement).value).toBe(s.machine);
+    // export / import
+    fireEvent.click(screen.getByRole('button', { name: /My machines \(1\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export Shop Ten needle as a .kasmachine file' }));
+    await waitFor(() => expect(engine.mock.saved.at(-1)?.name).toBe('Shop Ten needle.kasmachine'));
+    engine.mock.nextOpenFile = { name: 'b.kasmachine', bytes: serializeKasmachine({ ...s.custom_machine!, id: 'user-other', brand: 'Other', model: 'One' }) };
+    fireEvent.click(screen.getByRole('button', { name: /Import machine/ }));
+    await waitFor(() => expect(store.getState().userMachines.map((m) => m.brand)).toEqual(['Shop', 'Other']));
+    // the library backup carries ui.machines
+    const asset = BACKUP_ASSETS.find((a) => a.key === 'ui.machines');
+    expect(asset?.count(engine.mock.settings.get('ui.machines'))).toBe(2);
   });
 });
