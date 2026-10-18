@@ -6049,3 +6049,132 @@ p.k-field-hint {
 .kasnak-app[data-ui-scale] .k-arr-bar {
   zoom: var(--k-ui-scale, 1);
 }
+
+/* ===== ui-shell (K1 image track): crop, live colour preview, adjustments, region mode ===== */
+.k-digitize-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 120px;
+}
+.k-digitize-updating {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(17, 21, 28, 0.78);
+  color: #fff;
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+.k-crop {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  touch-action: none;
+}
+.k-digitize-preview .k-crop img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: fill;
+  border-radius: 0;
+  user-select: none;
+}
+.k-crop-frame {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgba(10, 12, 16, 0.5);
+  outline: 1.5px solid #fff;
+}
+.k-crop-move {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: move;
+}
+.k-crop-move:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.k-crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1.5px solid #1b2230;
+  border-radius: 2px;
+  background: #fff;
+  transform: translate(-50%, -50%);
+}
+:root[data-k-touch] .k-crop-handle {
+  width: 22px;
+  height: 22px;
+}
+.k-crop-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.k-crop-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.k-crop-handle.n { left: 50%; top: 0; cursor: ns-resize; }
+.k-crop-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
+.k-crop-handle.e { left: 100%; top: 50%; cursor: ew-resize; }
+.k-crop-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.k-crop-handle.s { left: 50%; top: 100%; cursor: ns-resize; }
+.k-crop-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.k-crop-handle.w { left: 0; top: 50%; cursor: ew-resize; }
+.k-digitize-crop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+}
+.k-digitize-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+.k-digitize-palette ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.k-digitize-palette li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.k-digitize-thread {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.k-digitize-adjust {
+  margin: 6px 0;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.k-digitize-adjust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+.k-region-mode .k-segmented button {
+  white-space: nowrap;
+}
+/* ===== end ui-shell (K1 image track) ===== */

@@ -436,7 +436,7 @@ Ctrl+Shift+H history panel.
 - **Add a panel section:** a component receiving `{ obj, preview, commit, cancel }` from
   `useObjectEdit(ids)`; use `preview(mutator)` while dragging and `commit(mutator, label)` on
   release.
-- **Image → embroidery options:** Style (Auto / Logo / Illustration / Painting-photo, one-line hint), "Outlines from the drawing" (line art Auto / On / Off), and "Add contour" with — only while on — contour colour (Auto = darkest line colour or black; palette threads, the design's thread chart, any colour) and stitch (running / triple / satin + width). Remembered per user (`ui.digitize`, `DigitizePrefs`); "Digitize region" uses the same contour choices (switch, colour, stitch in its options chip).
+- **Image → embroidery options:** Style (Auto / Logo / Illustration / Painting-photo, one-line hint), "Outlines from the drawing" (line art Auto / On / Off), and "Add contour" with — only while on — contour colour (Auto = darkest line colour or black; palette threads, the design's thread chart, any colour) and stitch (running / triple / satin + width). Remembered per user (`ui.digitize`, `DigitizePrefs`); "Digitize region" uses the same contour choices (switch, colour, stitch in its options chip). Crop, brightness / contrast / sharpen, the live colour preview, the thread chart and the click modes of "Digitize region": §15 *Image track*.
 - **Dialogs** are a union in `store.dialog` rendered by `DialogHost`: export (formats with the
   machine's preferred first, file name, checks summary), export PNG, image → embroidery (uses the
   optional `analyzeImage`: suggested colour count prefilled — 0 = automatic up to 12, max 32 —,
@@ -1080,6 +1080,40 @@ mock engine, 50,930 stitches / 54 objects, wheel-driven pan and zoom, 120 frames
 after an edit: 95–152 ms until the new map is shown (pattern refresh alone 84–96 ms) — under the
 200 ms budget. Before the outlines moved to the renderer and the garment to a raster, the same pan cost
 61 ms (SVG outlines) and 25–46 ms (SVG garment); both are now at the baseline.
+
+### Image track: crop, adjustments, live preview, thread chart, click modes (AD-03…05, IN-20; ui-shell)
+
+Code: `components/dialogs/{AutoDigitizeDialog, ImageCropView}.tsx`, `shell/imageTrack.ts`,
+`shell/RegionModeChip.tsx`; tests `ImageTrack.test.tsx`. Engine side: `docs/engine/auto-digitize.md`.
+
+- **Live colour preview (AD-04).** When the engine has `previewColors` (feature-detected), the
+  dialog shows *Preview* (the reduced picture from the engine, after crop / adjustments / background
+  removal / chart) or *Original · Crop*. The first call starts as soon as a picture is there (it warms
+  the engine's cache — the slow call); afterwards every option change goes through a latest-wins
+  scheduler (`PreviewScheduler`): one call in flight, at most one start per 60 ms, the newest options
+  always win, nothing is lost at the end of a drag; sliders update their own state at once and never
+  wait. "Updating the preview…" shows while a call runs. Below: the reduced palette ("5 colours") with
+  the thread names when a chart is chosen.
+- **Adjustments (AD-04):** Brightness and Contrast (−100…100 %), Sharpen (0…100 %) — live while
+  dragging, remembered on release; *Reset* returns to 0.
+- **Thread chart (AD-05):** "Picture colours" or any chart from `engine.threadCharts()` →
+  `options.thread_chart`; a stale saved id falls back to the picture colours.
+- **Crop (AD-03):** in *Original · Crop*, a frame with eight handles over the picture (drag the frame
+  to move it; arrow keys move a focused handle 1 px, Shift 10 px; at least 8 px; fractional pixels
+  are kept); "Crop 640 × 410 px" and *Whole picture*. The crop belongs to the picture (a new picture
+  starts uncropped); a crop covering the whole picture is sent as `null`.
+- **Click-to-digitize modes (IN-20):** the region tool's options chip has *A click makes: Fill ·
+  Satin · Centre run · Outline run* → `region_mode` (with the remembered chart). Engine refusals that
+  name a remedy become a warning toast in the user's language with that action — "This area is about
+  41.7 mm wide: too wide for satin (up to 8 mm). **Use fill**", "This shape has no centre line for a
+  run… **Use outline run**" — which switches the mode and digitizes the same spot again.
+- **Remembered per user:** `imagePrefs` (brightness, contrast, sharpen, thread_chart, region_mode),
+  host setting `ui.imagePrefs`.
+- **Measured (mock engine, production build, own headless Chrome):** slider step → new preview on
+  screen: median 28.7 ms, p95 43.9 ms (engine call 2 ms + scheduler + PNG decode + render); a
+  continuous drag (one step per frame for 60 frames) keeps 7.3 ms average frames (max 21 ms), makes 7
+  engine calls instead of 60 and shows the final value 6 ms after the last step. With the real engine
+  add its 30–100 ms per call (first call up to ~300 ms, hidden behind the warm-up).
 
 ### Known gaps (ui-shell)
 

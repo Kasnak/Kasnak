@@ -48,6 +48,8 @@ import { rectCenter, rectContainsPoint, translation, unionRects } from '../lib/g
 import { rectanglePath } from '../lib/shapes';
 import { borderThread, canAddBorder, cloneObjects, makePathObject, nextName, IMPORTED_SCALE_LIMIT, importedScaleChange, objectById, removeThreadPlan, reorderIds } from '../lib/objects';
 import { concatBuffers } from '../lib/stitchBuffer';
+// ui-shell (K1 image track)
+import { regionOptions, regionRefusalToast } from '../shell/imageTrack';
 import { fitRect, zoomAt, PX_PER_MM } from '../lib/view';
 import {
   blankDocSnapshot,
@@ -1558,12 +1560,14 @@ export class Controller {
       this.run(async () => {
         try {
           // The region gets the same contour choices as image → embroidery.
-          const ids = await engine.digitizeBackdropRegion!(point, { tolerance: this.s.regionTolerance, ...outlineOptions(this.s.digitizePrefs) });
+          // ui-shell (IN-20, AD-05): the click mode and the remembered thread chart
+          const ids = await engine.digitizeBackdropRegion!(point, { tolerance: this.s.regionTolerance, ...outlineOptions(this.s.digitizePrefs), ...regionOptions(this.s) });
           await this.syncDocument(null, ids);
           ok = ids.length > 0;
           if (!ok) this.toast('info', this.t('backdrop.regionEmpty'));
         } catch (e) {
-          this.toast('error', this.t('errors.digitize', { message: errorMessage(e) }));
+          // ui-shell (IN-20): a refusal that names a remedy ("use fill") becomes a toast with that action
+          if (!regionRefusalToast(this, errorMessage(e), point)) this.toast('error', this.t('errors.digitize', { message: errorMessage(e) }));
         }
       }),
     );

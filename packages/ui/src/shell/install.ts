@@ -6,6 +6,7 @@ import type { EngineApi } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import type { AppState } from '../store/store';
 import { DENSITY_CELL_MM } from './density';
+import { IMAGE_PREFS_SETTING, sanitizeImagePrefs } from './imageTrack';
 import { EMPTY_HISTORY, jumpTo, modelFromState, nextModel, type HistoryModel } from './history';
 import {
   MAX_QUICK,
@@ -66,7 +67,7 @@ export function installShell(c: Controller): () => void {
     }
   };
   void (async () => {
-    const [keys, quick, scale, touch, grid, display, garment, historyOpen, jumps] = await Promise.all([
+    const [keys, quick, scale, touch, grid, display, garment, historyOpen, jumps, imagePrefs] = await Promise.all([
       load<unknown>(SHELL_SETTINGS.shortcuts),
       load<unknown>(SHELL_SETTINGS.quickStrip),
       load<unknown>(SHELL_SETTINGS.uiScale),
@@ -76,6 +77,7 @@ export function installShell(c: Controller): () => void {
       load<unknown>(SHELL_SETTINGS.garment),
       load<unknown>(SHELL_SETTINGS.historyOpen),
       load<unknown>('ui.showJumps'),
+      load<unknown>(IMAGE_PREFS_SETTING),
     ]);
     if (disposed) return;
     const d = sanitizeDisplay(display, jumps === true);
@@ -90,6 +92,7 @@ export function installShell(c: Controller): () => void {
       display: d,
       garment: g,
       historyOpen: historyOpen === true,
+      imagePrefs: sanitizeImagePrefs(imagePrefs),
     });
   })();
 

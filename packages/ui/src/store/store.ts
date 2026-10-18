@@ -64,6 +64,7 @@ import {
   type ShortcutOverrides,
 } from '../shell/prefs';
 import { EMPTY_HISTORY, type HistoryModel } from '../shell/history';
+import { DEFAULT_IMAGE_PREFS, type ImagePrefs } from '../shell/imageTrack';
 
 export type ToolId =
   | 'select'
@@ -400,6 +401,8 @@ export interface AppState {
   helpTopic: string | null;
   /** The "Show" display-filter popover is open (CV-10). */
   showOpen: boolean;
+  /** Image adjustments, thread chart and click-to-digitize mode last used (AD-03…05, IN-20; shell/imageTrack.ts). Host setting `ui.imagePrefs`. */
+  imagePrefs: ImagePrefs;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -556,6 +559,7 @@ export function initialState(): AppState {
     history: EMPTY_HISTORY,
     helpTopic: null,
     showOpen: false,
+    imagePrefs: DEFAULT_IMAGE_PREFS,
   };
 }
 

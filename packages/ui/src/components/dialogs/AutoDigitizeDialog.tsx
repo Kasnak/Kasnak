@@ -1,10 +1,17 @@
-// Image → embroidery (desktop): pick an image, choose size / colors / detail, auto-digitize,
-// then the new objects are selected for tweaking.
+// Image → embroidery (desktop): pick an image, crop it, adjust brightness / contrast / sharpness,
+// choose size / colours / detail / thread chart, watch the live colour-reduction preview, then
+// auto-digitize; the new objects are selected for tweaking.
+//
+// Wave K1 image track (ui-shell: AD-03 crop, AD-04 adjustments + live preview, AD-05 thread chart):
+// `engine.previewColors` (optional, feature-detected) is called once as soon as an image is there
+// (it warms the engine's cache: the first call is the slow one), then for every change through a
+// latest-wins scheduler (one call in flight, at most one start per 60 ms); sliders never wait.
+// Adjustments and the chart are remembered per user (imagePrefs); the crop belongs to the image.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ImagePlus, LoaderCircle, Wand2 } from 'lucide-react';
-import type { ImageInfo } from '@kasnak/engine-api';
+import { ImagePlus, LoaderCircle, RotateCcw, Wand2 } from 'lucide-react';
+import type { AutoDigitizeOptions, ColorPreview, ImageInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
 import { Modal } from '../common/Modal';
@@ -14,6 +21,10 @@ import { OutlineControls } from './OutlineControls';
 import type { DigitizePrefs } from '../../lib/digitizePrefs';
 import { currentHoop } from '../../store/store';
 import { errorMessage } from '../../lib/format';
+import { ImageCropView } from './ImageCropView';
+import { effectiveCrop, knownChart, PreviewScheduler, setImagePrefs, type CropRect } from '../../shell/imageTrack';
+
+type Adjust = { brightness: number; contrast: number; sharpen: number };
 
 export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -22,6 +33,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const busy = useApp((s) => s.busy);
   const machines = useApp((s) => s.machines);
   const fabrics = useApp((s) => s.fabrics);
+  const charts = useApp((s) => s.charts);
   const settings = useApp((s) => s.design?.settings);
   const [image, setImage] = useState<{ name: string; bytes: Uint8Array; fromEmb?: boolean } | null>(() => {
     const p = c.pendingImage;
@@ -36,8 +48,14 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const [removeBg, setRemoveBg] = useState(true);
   // Style, line art and contour: the user's last choices (saved in the host settings).
   const prefs = useApp((s) => s.digitizePrefs);
+  // Adjustments and chart: the user's last choices too (imagePrefs); live while a slider moves.
+  const imagePrefs = useApp((s) => s.imagePrefs);
+  const [adjust, setAdjust] = useState<Adjust>(() => ({ brightness: imagePrefs.brightness, contrast: imagePrefs.contrast, sharpen: imagePrefs.sharpen }));
+  const chart = knownChart({ charts }, imagePrefs.thread_chart);
   const [minRegion, setMinRegion] = useState(2);
   const [info, setInfo] = useState<ImageInfo | null>(null);
+  const [crop, setCrop] = useState<CropRect | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
   // Optional engine analysis: suggested colour count, main colours, background, proportions.
   useEffect(() => {
@@ -50,6 +68,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
       .then((i) => {
         if (!alive) return;
         setInfo(i);
+        if (i.width_px > 0 && i.height_px > 0) setSize((cur) => cur ?? { w: i.width_px, h: i.height_px });
         if (i.suggested_colors > 0) {
           setColors(Math.max(1, Math.min(32, Math.round(i.suggested_colors))));
           setAutoColors(false);
@@ -60,6 +79,11 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
       alive = false;
     };
   }, [image, c]);
+  // A new picture: the crop starts over.
+  useEffect(() => {
+    setCrop(null);
+    setSize(null);
+  }, [image]);
   const heightMm = info && info.content_width_px > 0 ? (width * info.content_height_px) / info.content_width_px : null;
 
   const ext = image?.name.split('.').pop()?.toLowerCase();
@@ -86,29 +110,100 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const [fabricChoice, setFabricChoice] = useState<string | null>(null);
   const [autoColors, setAutoColors] = useState(true);
 
+  /** Everything the engine needs, for the preview and for "Make embroidery". */
+  const options = useMemo<Partial<AutoDigitizeOptions>>(
+    () => ({
+      width_mm: width,
+      max_colors: autoColors ? 0 : Math.max(1, colors),
+      detail,
+      remove_background: removeBg,
+      min_region_mm2: minRegion,
+      style: prefs.style,
+      line_art: prefs.line_art,
+      outlines: prefs.outlines,
+      outline_color: prefs.outline_color,
+      outline_style: prefs.outline_style,
+      outline_width_mm: prefs.outline_width_mm,
+      crop: size ? effectiveCrop(crop, size.w, size.h) : null,
+      brightness: adjust.brightness,
+      contrast: adjust.contrast,
+      sharpen: adjust.sharpen,
+      thread_chart: chart,
+    }),
+    [width, autoColors, colors, detail, removeBg, minRegion, prefs, crop, size, adjust, chart],
+  );
+
+  // ----- live colour preview (AD-04) -----
+  const canPreview = typeof c.engine.previewColors === 'function';
+  const [preview, setPreview] = useState<{ data: ColorPreview; ms: number } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [view, setView] = useState<'preview' | 'original'>(canPreview ? 'preview' : 'original');
+  const schedulerRef = useRef<PreviewScheduler<{ bytes: Uint8Array; o: Partial<AutoDigitizeOptions> }, ColorPreview> | null>(null);
+  const engine = c.engine;
+  useEffect(() => {
+    if (!canPreview) return;
+    const s = new PreviewScheduler<{ bytes: Uint8Array; o: Partial<AutoDigitizeOptions> }, ColorPreview>(
+      ({ bytes, o }) => {
+        setPreviewBusy(true);
+        return engine.previewColors!(bytes, o);
+      },
+      (data, ms) => {
+        setPreviewBusy(false);
+        setPreviewError(null);
+        setPreview({ data, ms });
+      },
+      (e) => {
+        setPreviewBusy(false);
+        setPreviewError(errorMessage(e));
+      },
+      60,
+    );
+    schedulerRef.current = s;
+    return () => {
+      s.dispose();
+      schedulerRef.current = null;
+    };
+  }, [canPreview, engine]);
+  // A new picture: no stale preview; the first request (warm-up) starts at once.
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
+  }, [image]);
+  useEffect(() => {
+    if (image) schedulerRef.current?.request({ bytes: image.bytes, o: options });
+  }, [image, options]);
+  const previewUrl = useObjectUrl(preview?.data.png, 'image/png');
+
   const run = async () => {
     if (!image) return;
     if (machineChoice && settings && machineChoice !== settings.machine) await c.setMachine(machineChoice);
     if (fabricChoice && settings && fabricChoice !== settings.fabric) await c.setSettings({ fabric: fabricChoice }, cmdLabel('cmd.fabric'));
-    const ok = await c.autoDigitize(
-      image.bytes,
-      {
-        width_mm: width,
-        max_colors: autoColors ? 0 : Math.max(1, colors),
-        detail,
-        remove_background: removeBg,
-        min_region_mm2: minRegion,
-        style: prefs.style,
-        line_art: prefs.line_art,
-        outlines: prefs.outlines,
-        outline_color: prefs.outline_color,
-        outline_style: prefs.outline_style,
-        outline_width_mm: prefs.outline_width_mm,
-      },
-      image.name,
-    );
+    const ok = await c.autoDigitize(image.bytes, options as AutoDigitizeOptions, image.name);
     if (ok) onClose();
   };
+
+  const adjustField = (key: keyof Adjust, min: number) => (
+    <NumberField
+      key={key}
+      label={t(`shell.image.${key}`)}
+      value={Math.round(adjust[key] * 100)}
+      min={min}
+      max={100}
+      step={5}
+      decimals={0}
+      unit="%"
+      slider
+      onPreview={(v) => setAdjust((a) => ({ ...a, [key]: v / 100 }))}
+      onCommit={(v) => {
+        setAdjust((a) => ({ ...a, [key]: v / 100 }));
+        setImagePrefs(c, { [key]: v / 100 });
+      }}
+    />
+  );
+  const adjusted = adjust.brightness !== 0 || adjust.contrast !== 0 || adjust.sharpen !== 0;
+  const showPreview = canPreview && view === 'preview' && !!previewUrl;
+  const cropText = size && crop ? t('shell.image.cropSize', { w: Math.round(crop.width), h: Math.round(crop.height) }) : null;
 
   return (
     <Modal
@@ -133,7 +228,66 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
       <div className="k-digitize">
         <div className="k-digitize-preview">
           {image && url ? (
-            <img src={url} alt={image.name} />
+            <>
+              {canPreview && (
+                <Segmented<'preview' | 'original'>
+                  ariaLabel={t('shell.image.view')}
+                  value={view}
+                  options={[
+                    { value: 'preview', label: t('shell.image.preview') },
+                    { value: 'original', label: `${t('shell.image.original')} · ${t('shell.image.crop')}` },
+                  ]}
+                  onChange={setView}
+                />
+              )}
+              <div className="k-digitize-stage" aria-busy={previewBusy}>
+                {showPreview ? (
+                  <img className="k-digitize-reduced" src={previewUrl!} alt={t('shell.image.preview')} data-preview-ms={preview ? Math.round(preview.ms) : undefined} />
+                ) : (
+                  <ImageCropView
+                    url={url}
+                    alt={image.name}
+                    size={size}
+                    crop={crop}
+                    onCrop={setCrop}
+                    onSize={(s) => {
+                      // The decoded picture's own size wins over the analysis; a crop made on another size starts over.
+                      if (size && (size.w !== s.w || size.h !== s.h)) setCrop(null);
+                      setSize(s);
+                    }}
+                  />
+                )}
+                {canPreview && previewBusy && (
+                  <span className="k-digitize-updating" role="status">
+                    <LoaderCircle size={13} className="k-spin" aria-hidden /> {t('shell.image.previewing')}
+                  </span>
+                )}
+              </div>
+              {!showPreview && (
+                <div className="k-digitize-crop-row">
+                  <span className="k-muted">{cropText ?? t('shell.image.cropHint')}</span>
+                  {crop && (
+                    <button type="button" className="k-btn ghost small" onClick={() => setCrop(null)}>
+                      {t('shell.image.cropReset')}
+                    </button>
+                  )}
+                </div>
+              )}
+              {previewError && <p className="k-banner warning">{t('shell.image.previewFailed', { message: previewError })}</p>}
+              {preview && preview.data.palette.length > 0 && (
+                <div className="k-digitize-palette" aria-label={t('shell.image.colours', { count: preview.data.palette.length })}>
+                  <span className="k-muted">{t('shell.image.colours', { count: preview.data.palette.length })}</span>
+                  <ul>
+                    {preview.data.palette.map((col, i) => (
+                      <li key={`${col}-${i}`} title={col}>
+                        <span className="k-swatch small" style={{ background: col }} />
+                        {preview.data.thread_names[i] && <span className="k-digitize-thread">{preview.data.thread_names[i]}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
           ) : (
             <button type="button" className="k-dropzone" onClick={() => void pick()}>
               <ImagePlus size={28} aria-hidden />
@@ -153,7 +307,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
           {info && (
             <div className="k-digitize-info">
               {heightMm !== null && <div>{t('digitize.size', { w: width, h: Math.round(heightMm) })}</div>}
-              {info.palette.length > 0 && (
+              {info.palette.length > 0 && !preview && (
                 <div className="k-digitize-colors" aria-label={t('digitize.detected')}>
                   <span className="k-muted">{t('digitize.detected')}</span>
                   {info.palette.slice(0, 12).map((col) => (
@@ -199,9 +353,43 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
               step={1}
               decimals={0}
               slider
+              onPreview={(v) => setColors(Math.max(1, Math.round(v)))}
               onCommit={(v) => setColors(Math.max(1, Math.round(v)))}
             />
           )}
+          {/* AD-05: match the colours to a thread chart (the machine file names them the same) */}
+          <FieldRow label={t('shell.image.chart')} htmlFor="k-digitize-chart">
+            <Select<string>
+              id="k-digitize-chart"
+              ariaLabel={t('shell.image.chart')}
+              value={chart ?? ''}
+              options={[{ value: '', label: t('shell.image.chartImage') }, ...charts.map((ch) => ({ value: ch.id, label: ch.name }))]}
+              onChange={(v) => setImagePrefs(c, { thread_chart: v || null })}
+            />
+          </FieldRow>
+          {chart && <p className="k-field-hint">{t('shell.image.chartHint')}</p>}
+          {/* AD-04: picture adjustments, live in the preview */}
+          <div className="k-digitize-adjust" role="group" aria-label={t('shell.image.adjust')}>
+            <div className="k-digitize-adjust-head">
+              <span className="k-field-label">{t('shell.image.adjust')}</span>
+              {adjusted && (
+                <button
+                  type="button"
+                  className="k-btn ghost small"
+                  onClick={() => {
+                    setAdjust({ brightness: 0, contrast: 0, sharpen: 0 });
+                    setImagePrefs(c, { brightness: 0, contrast: 0, sharpen: 0 });
+                  }}
+                >
+                  <RotateCcw size={13} aria-hidden /> {t('shell.image.resetAdjust')}
+                </button>
+              )}
+            </div>
+            {adjustField('brightness', -100)}
+            {adjustField('contrast', -100)}
+            {adjustField('sharpen', 0)}
+            <p className="k-field-hint">{t('shell.image.adjustHint')}</p>
+          </div>
           <NumberField
             label={t('digitize.detail')}
             hint={t('digitize.detailHint')}

@@ -19,6 +19,7 @@ import { OutlineControls } from '../components/dialogs/OutlineControls';
 import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
+import { RegionModeChip } from '../shell/RegionModeChip'; // ui-shell (IN-20)
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -134,6 +135,8 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
           />
         </label>
       )}
+      {/* ui-shell (IN-20): what a click makes — fill, satin, centre run, outline run */}
+      {tool === 'region' && <RegionModeChip />}
       {tool === 'region' && (
         <span className="k-inline-field">
           {t('digitize.outlines')}
