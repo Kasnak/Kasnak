@@ -462,13 +462,13 @@ that id wins, then the first user chart with it. Users of it:
 - machine import `thread_chart` (`import_machine_file_with`, `convert_file_with`): the resolved
   chart is passed to `kasnak_formats::read_any_with_options`; an unknown id keeps the file's
   colours and adds a warning to `last_import_report()`;
-- auto-digitize, `digitize_backdrop_region` and `preview_colors_with_user_charts`: built-in
-  ids go to `kasnak-image` unchanged; for a user chart the image is digitized with its own
-  colours and every thread is then replaced by its nearest chart thread (CIEDE2000), threads
-  that land on the same chart thread merged (objects renumbered). The preview keeps the
-  reduced image colours in its PNG; palette and names come from the chart. (`kasnak-image`
-  merges clusters that map to the same thread *before* segmentation for built-in charts, so
-  two touching regions of one user-chart thread stay two objects — see Known gaps.)
+- auto-digitize, `digitize_backdrop_region` and `preview_colors_with_user_charts`: a user
+  chart named by `options.thread_chart` is passed to `kasnak_image::{auto_digitize,
+  digitize_region, preview_colors}_with_chart`, so it is matched exactly like a built-in chart:
+  colour clusters that land on the same chart thread are merged **before** segmentation (two
+  touching reds that map to one chart red become one region), and the preview image, palette
+  and names use the chart's threads. No chart, built-in ids and unknown ids go to
+  `kasnak-image` unchanged (the same results as before; unknown ids are its error).
 - `all_thread_charts()` lists built-ins then user charts (clashing or repeated ids left out);
   `Engine::thread_charts()` (built-ins only) is unchanged.
 
@@ -582,7 +582,8 @@ Formats that cannot be written (`!Format::can_write()`) give the writer's error.
   identical slots); needles per block; user machines (planning without trimmer, multi-needle
   time model, validation against their hoops, cache key on generator values, sanitizing and
   `invalid_machine`); user charts (lookup order, clashes, session lifetime, not saved;
-  auto-digitize and colour preview with a user chart); machine import with a user chart and
+  auto-digitize and colour preview with a user chart, two touching reds merged into one region
+  before segmentation, built-in ids and no chart identical to kasnak-image); machine import with a user chart and
   default options unchanged; `convert_file` for machine files, `.kas`, user charts and
   refusals; vector export (SVG outlines / stitches in a colorway, DXF appliqué pieces);
   reports (every kind is a PDF, invalid colorway); PDF / AI routing; DXF outlines exported and
@@ -608,9 +609,6 @@ Formats that cannot be written (`!Format::can_write()`) give the writer's error.
   separately.
 - Thread usage (§6b) uses one fabric thickness and tension for every design; the constants are
   starting values for Phase 9 sew-out measurements.
-- User charts in auto-digitizing are matched after digitizing (`kasnak-image` only accepts
-  built-in chart ids), so two touching regions that map to the same user-chart thread stay two
-  objects of the same thread, and the colour-preview PNG shows the reduced image colours.
 - `preview_colors` (associated function) knows only built-in charts; front ends that want user
   charts in the image dialog call `preview_colors_with_user_charts` on the engine instance.
 - Previews regenerate changed objects on every call (no incremental generation inside an

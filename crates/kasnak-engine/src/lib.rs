@@ -756,12 +756,9 @@ impl Engine {
         image_bytes: &[u8],
         options: &AutoDigitizeOptions,
     ) -> Result<Vec<ObjectId>> {
-        // A user thread chart (D-51) is matched here; built-in charts by kasnak-image.
-        let (objects, threads) = self.with_user_chart(
-            options,
-            |o| kasnak_image::auto_digitize(image_bytes, o),
-            forward::map_to_chart,
-        )?;
+        // `thread_chart` may name a user chart of this session (D-51).
+        let (objects, threads) =
+            kasnak_image::auto_digitize_with_chart(image_bytes, options, self.digitize_chart(options))?;
         self.add_imported(objects, &threads, "Auto-digitize image")
     }
 
@@ -1060,10 +1057,13 @@ impl Engine {
             (pixel.x.floor() as u32).min(px.0.saturating_sub(1)),
             (pixel.y.floor() as u32).min(px.1.saturating_sub(1)),
         );
-        let (mut objects, threads) = self.with_user_chart(
+        let (mut objects, threads) = kasnak_image::digitize_region_with_chart(
+            &bytes,
+            seed,
+            mm_per_px,
             options,
-            |o| kasnak_image::digitize_region(&bytes, seed, mm_per_px, o, tolerance),
-            forward::map_to_chart,
+            tolerance,
+            self.digitize_chart(options),
         )?;
         if objects.is_empty() {
             return Err(Error::Invalid("no region found under the point".into()));

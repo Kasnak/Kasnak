@@ -392,6 +392,76 @@ fn user_charts_are_found_and_built_ins_win() {
     assert!(!String::from_utf8_lossy(&e.save_kas().unwrap()).contains("user-stash"));
 }
 
+/// A 96×64 PNG: two touching red rectangles of clearly different reds on white.
+fn two_reds_png() -> Vec<u8> {
+    let mut img = image::RgbaImage::from_pixel(96, 64, image::Rgba([255, 255, 255, 255]));
+    for y in 12..52 {
+        for x in 8..88 {
+            let c = if x < 48 { [235, 60, 50, 255] } else { [150, 0, 45, 255] };
+            img.put_pixel(x, y, image::Rgba(c));
+        }
+    }
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
+#[test]
+fn user_chart_merges_touching_regions_before_segmentation() {
+    let png = two_reds_png();
+    let base = AutoDigitizeOptions { width_mm: 40.0, max_colors: 2, ..Default::default() };
+    let threads_of = |e: &Engine, ids: &[ObjectId]| -> Vec<Thread> {
+        ids.iter().map(|id| e.design().thread_of(e.design().object(*id).unwrap())).collect()
+    };
+    // Without a chart: two reds, two regions.
+    let mut plain = Engine::new();
+    let ids = plain.auto_digitize(&png, &base).unwrap();
+    let mut distinct: Vec<Thread> = Vec::new();
+    for t in threads_of(&plain, &ids) {
+        if !distinct.contains(&t) {
+            distinct.push(t);
+        }
+    }
+    assert_eq!(distinct.len(), 2, "two reds without a chart: {distinct:?}");
+    // With a user chart holding one red: one region of the chart's red.
+    let mut e = Engine::new();
+    let mut chart = stash();
+    chart.threads.push(Thread::new(Rgb::new(20, 30, 120), "Navy"));
+    e.set_user_charts(vec![chart]);
+    let options = AutoDigitizeOptions { thread_chart: Some("user-stash".into()), ..base.clone() };
+    let ids = e.auto_digitize(&png, &options).unwrap();
+    let threads = threads_of(&e, &ids);
+    assert!(threads.iter().all(|t| t.name == "Cherry"), "{threads:?}");
+    let fills = ids
+        .iter()
+        .filter(|id| matches!(e.design().object(**id).unwrap().stitch, StitchKind::Fill(_)))
+        .count();
+    let plain_fills =
+        plain.design().objects.iter().filter(|o| matches!(o.stitch, StitchKind::Fill(_))).count();
+    assert_eq!(fills, 1, "the two reds merge into one region before segmentation");
+    assert!(plain_fills >= 2);
+    // The colour preview merges them too and shows the chart's colours.
+    let p = e.preview_colors_with_user_charts(&png, &options).unwrap();
+    assert_eq!(p.palette, vec![Rgb::new(180, 20, 30).to_hex()]);
+    assert_eq!(p.thread_names, vec!["Cherry".to_string()]);
+    // Built-in ids and no chart behave exactly as kasnak-image does on its own.
+    for chart in [None, Some(kasnak_threads::CHART_EXTENDED.to_string())] {
+        let o = AutoDigitizeOptions { thread_chart: chart, ..base.clone() };
+        let a = e.preview_colors_with_user_charts(&png, &o).unwrap();
+        let b = Engine::preview_colors(&png, &o).unwrap();
+        assert_eq!((a.palette, a.thread_names, a.png), (b.palette, b.thread_names, b.png));
+        let mut direct = kasnak_image::auto_digitize(&png, &o).unwrap();
+        let mut fresh = Engine::new();
+        fresh.set_user_charts(vec![stash()]);
+        let ids = fresh.auto_digitize(&png, &o).unwrap();
+        assert_eq!(ids.len(), direct.0.len());
+        let mine: Vec<Thread> =
+            ids.iter().map(|id| fresh.design().thread_of(fresh.design().object(*id).unwrap())).collect();
+        let theirs: Vec<Thread> = direct.0.drain(..).map(|obj| direct.1[obj.thread].clone()).collect();
+        assert_eq!(mine, theirs);
+    }
+}
+
 #[test]
 fn auto_digitize_matches_a_user_chart() {
     let mut e = Engine::new();

@@ -5,7 +5,7 @@
 
 use crate::profiles::{find_chart, sanitize_machine};
 use crate::{EMB_UNSUPPORTED, Engine, Format, current_timestamp, file_stem};
-use kasnak_core::{CmdKind, Error, Object, ObjectId, Polyline, Result, Shape, Thread};
+use kasnak_core::{CmdKind, Error, ObjectId, Polyline, Result, Shape};
 use kasnak_image::{AutoDigitizeOptions, ColorPreview};
 use kasnak_svg::SvgImportOptions;
 use kasnak_threads::ThreadChart;
@@ -192,94 +192,29 @@ impl Engine {
         kasnak_report::report(&design, &pattern, &stats, request, logo, mockup)
     }
 
-    /// Auto-digitize (or digitize a region, or preview colours) with `options`, finding
-    /// `thread_chart` among the user's charts too (D-51). Built-in ids go straight to
-    /// `kasnak-image`; for a user chart the image is digitized with the image colours and
-    /// every thread is then replaced by its nearest chart thread (CIEDE2000), threads that
-    /// land on the same chart thread are merged.
-    pub(crate) fn with_user_chart<T>(
-        &self,
-        options: &AutoDigitizeOptions,
-        run: impl FnOnce(&AutoDigitizeOptions) -> Result<T>,
-        map: impl FnOnce(T, &ThreadChart) -> T,
-    ) -> Result<T> {
-        let user = options
+    /// The user chart (D-51) that `options.thread_chart` names, for the `*_with_chart` entry
+    /// points of `kasnak-image`. `None` for no chart, for built-in ids (kasnak-image resolves
+    /// those itself, exactly as before) and for unknown ids (kasnak-image reports them).
+    pub(crate) fn digitize_chart(&self, options: &AutoDigitizeOptions) -> Option<&ThreadChart> {
+        options
             .thread_chart
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty() && kasnak_threads::chart_by_id(id).is_none())
-            .and_then(|id| self.user_charts.iter().find(|c| c.id == id));
-        let Some(chart) = user else { return run(options) };
-        if chart.threads.is_empty() {
-            return Err(Error::Invalid(format!("thread chart \"{}\" has no threads", chart.id)));
-        }
-        let plain = AutoDigitizeOptions { thread_chart: None, ..options.clone() };
-        Ok(map(run(&plain)?, chart))
+            .and_then(|id| self.user_charts.iter().find(|c| c.id == id))
     }
 
     /// [`Engine::preview_colors`] that also finds the user's charts of this session (D-51):
-    /// with a user chart the palette and thread names come from the chart (the preview image
-    /// keeps the reduced image colours).
+    /// `options.thread_chart` may name a built-in or a user chart; clusters that match the same
+    /// chart thread are merged as in auto-digitizing, and the palette, names and preview image
+    /// use the chart's threads.
     pub fn preview_colors_with_user_charts(
         &self,
         image: &[u8],
         options: &AutoDigitizeOptions,
     ) -> Result<ColorPreview> {
-        self.with_user_chart(
-            options,
-            |o| kasnak_image::preview_colors(image, o),
-            |mut p, chart| {
-                let mut palette = Vec::with_capacity(p.palette.len());
-                let mut names = Vec::with_capacity(p.palette.len());
-                for hex in &p.palette {
-                    let t = kasnak_core::Rgb::from_hex(hex)
-                        .and_then(|c| kasnak_threads::nearest_thread(c, &chart.threads))
-                        .and_then(|i| chart.threads.get(i));
-                    match t {
-                        Some(t) => {
-                            palette.push(t.color.to_hex());
-                            names.push(t.name.clone());
-                        }
-                        None => {
-                            palette.push(hex.clone());
-                            names.push(String::new());
-                        }
-                    }
-                }
-                p.palette = palette;
-                p.thread_names = names;
-                p
-            },
-        )
+        kasnak_image::preview_colors_with_chart(image, options, self.digitize_chart(options))
     }
-}
-
-/// Replace every thread by its nearest thread of `chart` (CIEDE2000) and merge threads that
-/// land on the same chart thread; objects are renumbered.
-pub(crate) fn map_to_chart(
-    (mut objects, threads): (Vec<Object>, Vec<Thread>),
-    chart: &ThreadChart,
-) -> (Vec<Object>, Vec<Thread>) {
-    let mut out: Vec<Thread> = Vec::new();
-    let mut remap: Vec<usize> = Vec::with_capacity(threads.len());
-    for t in &threads {
-        let mapped = kasnak_threads::nearest_thread(t.color, &chart.threads)
-            .and_then(|i| chart.threads.get(i))
-            .cloned()
-            .unwrap_or_else(|| t.clone());
-        let k = match out.iter().position(|x| *x == mapped) {
-            Some(k) => k,
-            None => {
-                out.push(mapped);
-                out.len() - 1
-            }
-        };
-        remap.push(k);
-    }
-    for o in &mut objects {
-        o.thread = remap.get(o.thread).copied().unwrap_or(0);
-    }
-    (objects, out)
 }
 
 /// Convert a `.kas` design or a machine file to a machine file (LB-03 batch conversion; no
