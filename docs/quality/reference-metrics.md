@@ -105,8 +105,10 @@ outer rail spacing ≥ 0.8). Curved parts give the same medians at the centre li
   satin (narrow areas are turning fills).
 - Kasnak's current `AUTO_SPACING` table (new objects, default on) runs the **opposite way**:
   its spacing is 25–30 % smaller than the reference at 1–2 mm and up to 65 % larger at 8–10 mm.
-- Adjacent stitches (zig-zag) are half the same-rail value (A: 0.16–0.22 mm). On curves the
-  outer rail runs 5–10 % above the centre value.
+- Adjacent stitches (zig-zag) are half the same-rail value (A: 0.16–0.22 mm). On near-straight
+  parts the outer rail runs 5–10 % above the centre value; on curved parts (inner / outer rail
+  spacing < 0.8) 18–25 % (outer / centre median 1.23 in A, 1.25 in B; corrected 2026-10-19, see
+  §11).
 
 ### 2.2 Split satin
 
@@ -335,3 +337,125 @@ satin 0.80 same rail, 166 needle drops / cm², 36 uncut jumps — superseded by 
 | Fill-to-border overlap 0.9 mm | M (one design) |
 | Corner handling | L |
 | Light / layered fill densities | M (style-dependent by nature) |
+
+## 11. Benchmark after defaults v2 (2026-10-19)
+
+Kasnak re-measured against reference A with the same method, after defaults v2 (PLAN D-48) and
+the 0.9 mm fill-to-border overlap in auto-digitize. CLI: debug build of the K2 / D-48 engine
+(built 2026-10-18 22:22); its v1 output of the K-now design is byte-identical to K-now, so v1
+designs still sew exactly as before.
+
+| Label | What was stitched |
+|---|---|
+| K-now | the goat design of §8 (`defaults_version` 1), unchanged |
+| **K-v2u** | the same design after "Update to current defaults": only `settings.defaults_version` 1 → 2 (the update action changes nothing else; object parameters keep their stored v1 values) |
+| **K-v2** | as K-v2u plus, on every object, the parameters a new object gets: `auto_spacing: true` on all 19 satins and the v2 locks (`run_back` 1.0 mm × 2, tie-off `back_and_forth` 0.5 mm × 2) on all 30 objects. A variant that also set automatic push compensation and `travel_length` 2.5 differed by < 0.3 % in every number. |
+| **K-dig** | the goat artwork auto-digitized now with default options except `--width 92.5` (the reference's width; a new design, so all v2 defaults and the 0.9 mm overlap) |
+| K-dig80 | the same with all default options (80 mm wide), for per-area numbers and the overlap |
+
+The satin shapes of K-dig are the same as those of K-now (same source, same scale); its fills
+differ by the new overlap.
+
+### 11.1 Production efficiency (time model of §1)
+
+| | A | K-now | K-v2u | K-v2 | **K-dig** | K-dig80 |
+|---|---|---|---|---|---|---|
+| Size (mm) | 92.5 × 118.7 | 92.7 × 119.5 | 92.7 × 119.5 | 92.7 × 119.5 | 92.5 × 119.4 | 79.9 × 103.3 |
+| Needle drops | 15 603 | 15 280 | 16 172 | 16 688 | **15 525** | 12 373 |
+| Needle drops / cm² covered | 220 | 214 | 227 | 234 | 218 | 230 |
+| Colour changes | 2 | 2 | 2 | 2 | 2 | 2 |
+| Connectors inside blocks (all locked) | 18 | 18 | 20 | 20 | **17** | 15 |
+| Cut codes in total | 8 (+ 9 locked long moves, 1 plain) | 20 | 22 | 22 | 20 | 18 |
+| Sewing time (min) | 26.4 / 27.3 | 26.9 | 28.5 | 29.3 | **27.3** | 22.2 |
+| Underlay + travel share | 19 % | 13.5 % | 16.4 % | 16.0 % | 16.7 % | 16.7 % |
+
+Kasnak's cut codes include one before each colour change and at the end (3; kept on purpose by
+D-48). The old goat shapes carry the old 1.5 mm overlap, so v2's heavier underlay makes K-v2u /
+K-v2 3.6–7 % heavier than the reference; re-digitized (K-dig) the totals match.
+
+### 11.2 Sew-out quality
+
+Satin same-rail spacing (mm), median, near-straight parts, n in brackets:
+
+| Width | A | K-now | K-v2u | K-v2 | K-dig |
+|---|---|---|---|---|---|
+| ≤ 1 | 0.45 (3) | 0.40 | 0.40 | 0.41 (2) | 0.41 (2) |
+| 1–2 | 0.44 (71) | 0.40 | 0.40 | 0.43 (80) | 0.43 (78) |
+| 2–3 | 0.40 (386) | 0.40 | 0.40 | 0.39 (247) | 0.39 (242) |
+| 3–4 | 0.37 (1473) | 0.40 | 0.40 | 0.37 (1541) | 0.37 (1544) |
+| 4–5 | 0.36 (586) | 0.40 | 0.40 | 0.36 (345) | 0.36 (355) |
+| 5–6 | 0.33 (27) | 0.40 | 0.40 | 0.33 (76) | 0.33 (64) |
+| 6–8 | 0.32 (24) | 0.40 | 0.39 | 0.32 (70) | 0.32 (83) |
+| 8–10 | 0.31 (141) | 0.40 (3) | 0.39 (10) | 0.27 (24) | 0.25 [0.16–0.29] (23) |
+
+- **1–8 mm: within ±0.01 mm of the reference** (K-v2, K-dig). Curved 3–6 mm parts also match:
+  centre 0.34, outer 0.42, inner 0.26–0.27 mm, outer / centre 1.25 (A 0.36 / 0.44 / 0.27,
+  1.23; B 0.34 / 0.42 / 0.27, 1.25).
+- **≥ 6 mm: denser.** 82 % of K-dig's wide satin lies in tight turns (median inner / outer
+  0.51), against 56 % in gentler turns in A (0.70): the outer rail matches (0.36 mm), but the
+  centre falls to 0.26 (A 0.30) and the inner rail to 0.19 (A 0.25). The reference digitizer
+  uses tatami for wide turning areas; Kasnak's auto-digitize makes 6–10 mm satin columns there
+  (the CLI warns "satin up to 10.2 mm wide"). The spacing rule itself behaves like the
+  reference at equal curvature (previous bullet).
+- K-v2u keeps fixed 0.40 spacing and the v1 locks: "Update to current defaults" does not
+  switch the per-object parameters.
+
+| Measure | A | K-now | K-v2 / K-dig | Verdict |
+|---|---|---|---|---|
+| Split satin | > 7.0 mm, 2 pieces, split at 37 / 43 / 48 % (p10 / p50 / p90), longest piece 6.9 mm | 2 / 3 pieces at 50 % / 25–75 % | > 6.9 mm, 2 pieces (519 of 521), 37 / 42 / 48 %, longest piece 6.9 mm | ✓ |
+| Short stitches: depth | 79 % | 59 % | 77 % | ✓ |
+| Short stitches: share of inner points, by inner / outer < 0.5 / 0.5–0.7 / 0.7–0.85 / straight | 16 / 8 / 0 / 0 % (B 35 / 9 / 0 / 2 %) | 6 / 19 / 5 / 2 % | 27 / 9–10 / 2 / 0 % | ✓ (within A–B) |
+| Satin edge-run underlay | 2.15 mm stitches, 0.50 mm in | 1.98, 0.58 | 1.98–1.99, 0.57–0.58 | ✓ |
+| Satin zig-zag underlay (≈ 6–7 mm columns) | 1.21–1.24 mm per stitch, 0.41–0.47 mm in, ~3.7 mm pieces | 1.68–1.80, 0.6–0.8 | 0.96–1.33, ~0.5 in, 2.8–3.2 mm pieces | ✓ |
+| Fill underlay: layers | edge run → rows | rows | edge run → rows | ✓ |
+| Fill underlay rows | 1.45 mm, 5.0–5.6 mm stitches, 0° to the top | 1.6–1.9, 3.0, +90° | 1.45–1.52, 5.4–5.5, +90° | ✓ spacing and length; ✗ angle (kept by D-48 until a sew-out) |
+| Fill underlay edge run: distance inside the top's row ends | 0.50 mm | – | 0.9–1.0 mm | ✗ 0.4–0.5 mm too far in |
+| Locks: tie-in | 2 forward + 2 back, step 0.82–0.94, extent 1.5–1.9 mm | 3 × 0.71 | 2 forward + 2 back, step 0.92, extent 1.91 | ✓ (K-v2u ✗: keeps v1) |
+| Locks: tie-off | 1 back + 1 forward, 0.5 mm | 3 × 0.71 | 1 back + 1 forward, 0.50 mm | ✓ (K-v2u ✗) |
+| Zero-length stitch before a cut code | 8 of 8 (B: 0 of 20) | no | no | optional |
+| Fill density / length / offset | 0.205 / 0.39, 4.0, ¼ | 0.200 / 0.40, 4.0, ¼ | 0.200 / 0.40, 4.0, ¼ | ✓ |
+| Fill rows under a later satin border | 0.92 [0.79–1.11] mm | 1.50 [1.34–1.65] | K-dig 1.05 [1.00–1.11] (K-dig80 the same); K-v2 1.51 (old shapes) | ✓ within the reference IQR, median 0.13 mm high |
+| Travel | none on bare fabric; 2.2 mm stitches | same; 2.26 | none on bare fabric (2 routes lie half on already sewn fill of the same colour); 2.0 mm (p90 2.7) | ✓ |
+| Longest stitch | 7.03 | 7.04 | 6.87 (machine maximum − 0.15) | ✓ |
+
+### 11.3 Verdict per D-47 axis (new designs, K-dig vs A)
+
+| Axis | Item | Verdict | Gap |
+|---|---|---|---|
+| Production | needle drops | ✓ | −0.5 % |
+| Production | locked connectors / cut codes | ✓ | 17 vs 18 connectors; +3 cuts at colour changes and the end (deliberate) |
+| Production | colour changes | ✓ | equal |
+| Production | sewing time | ✓ | 27.3 vs 26.4–27.3 min |
+| Production | old designs after "Update to current defaults" (K-v2u) | ✗ | +3.6 % stitches, +2 connectors, +4–8 % time (old 1.5 mm overlap shapes + heavier v2 underlay) |
+| Quality | fill density, length, offsets | ✓ | – |
+| Quality | satin spacing 1–8 mm | ✓ | ±0.01 mm |
+| Quality | wide satin ≥ 8 mm (auto-digitized) | ✗ | centre 0.25–0.27 vs 0.31 mm (≈ 20 % denser); inner rail of wide turns 0.19 vs 0.25 mm |
+| Quality | split satin, short stitches | ✓ | – |
+| Quality | satin underlay | ✓ | – |
+| Quality | fill underlay | ✗ (partly) | angle +90° vs 0° (sew-out pending, D-48); edge run 0.4–0.5 mm further inside |
+| Quality | locks | ✓ | – (K-v2u ✗) |
+| Quality | fill-to-border overlap | ✓ | 1.05 vs 0.92 mm (within the reference IQR) |
+| Quality | travel | ✓ | – |
+
+### 11.4 Remaining gaps and suggested fixes
+
+1. **Wide satin in tight turns (auto-digitize)**: use a turning fill (or split the column) for
+   columns wider than ~7 mm whose inner / outer rail ratio drops below ~0.6, as the reference
+   digitizer does; failing that, thin the inner rail of wide columns (drop every other inner
+   point where the inner spacing falls below ~0.22 mm). Owner: image team first, then stitch
+   team.
+2. **"Update to current defaults" is partial**: it should also set the D-45 / D-48 object
+   parameters to the new defaults (satin `auto_spacing`, automatic push compensation, v2
+   locks) — or offer that as an explicit option — otherwise updated designs keep fixed 0.40
+   satin spacing and 0.7 mm × 3 locks. Owner: tools / core.
+3. **Fill edge-run underlay**: inset ≈ 0.1 mm from the outline (`FILL_EDGE_V2` 0.5 → ~0.1), so
+   that with the fill's pull compensation it lies ≈ 0.5 mm inside the stitched row ends like
+   the reference. Owner: stitch team.
+4. **Fill-to-border overlap**: measured 1.05 mm for a 0.9 mm target; reduce the growth under
+   borders by ~0.15 mm (0.7 → 0.55 mm before pull compensation). Minor. Owner: image team.
+5. **Fill underlay angle** (+90° vs 0°) and the **cut before a colour change**: unchanged by
+   decision (D-48); settle them with the §13.3 sew-out.
+
+Confidence: production numbers H; satin 1–8 mm H; wide-satin finding M (23 straight samples;
+the cause is confirmed by splitting the samples by curvature); underlay parameters M;
+overlap M.

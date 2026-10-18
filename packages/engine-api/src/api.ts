@@ -374,6 +374,11 @@ export interface EngineApi {
    * take a chart id (auto-digitize, import options, reports) also find them. Replaces the list.
    */
   setUserCharts?(charts: ThreadChart[]): Promise<void>;
+  /**
+   * Optional (D-53): "Update to current defaults" — sets the defaults version and moves values the
+   * user never changed (old fixed satin density, old lock stitches) to the new defaults. One undo step.
+   */
+  upgradeDefaults?(): Promise<DocState>;
   /** Optional: what the import options changed when the last machine file was opened (IO-07); null otherwise. */
   lastImportReport?(): Promise<ImportReport | null>;
   /** Optional: read a user thread chart from CSV or .kasthreads (CO-05). Pure. */

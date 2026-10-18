@@ -330,6 +330,54 @@ impl Design {
         self.groups.iter().find(|g| g.members.contains(&id))
     }
 
+    /// "Update to current defaults" (D-31, D-48, D-53): the commands that bring an older design
+    /// to `defaults::DEFAULTS_VERSION`, as one batch the caller applies (one undo step). Besides
+    /// the version, settings the user never changed move to the new defaults: satins still at
+    /// the old fixed density get automatic spacing and push compensation, and lock stitches still
+    /// at the old defaults get the new tie-in / tie-off. Values the user edited are kept. Returns
+    /// an empty list when the design is already current.
+    pub fn defaults_upgrade_commands(&self) -> Vec<crate::command::Command> {
+        use crate::command::Command;
+        use crate::params::{LockSettings, LockStyle, SatinParams, StitchKind};
+        let target = crate::defaults::DEFAULTS_VERSION;
+        if self.settings.defaults_version >= target {
+            return Vec::new();
+        }
+        let old_locks = |l: &LockSettings| {
+            l.style == LockStyle::BackAndForth
+                && l.length == 0.7
+                && l.count == 3
+                && l.tie_off_style.is_none()
+                && l.tie_off_length.is_none()
+                && l.tie_off_count.is_none()
+        };
+        let new_locks = LockSettings::default();
+        let new_satin = SatinParams::default();
+        let mut commands = Vec::new();
+        for o in &self.objects {
+            let mut u = o.clone();
+            if let StitchKind::Satin(p) = &mut u.stitch {
+                if !p.auto_spacing && p.spacing == 0.4 {
+                    p.auto_spacing = new_satin.auto_spacing;
+                }
+                if p.push_comp == Some(0.0) {
+                    p.push_comp = new_satin.push_comp;
+                }
+            }
+            if old_locks(&u.locks) {
+                u.locks =
+                    LockSettings { tie_in: u.locks.tie_in, tie_off: u.locks.tie_off, ..new_locks.clone() };
+            }
+            if u != *o {
+                commands.push(Command::UpdateObject { object: u });
+            }
+        }
+        let mut settings = self.settings.clone();
+        settings.defaults_version = target;
+        commands.push(Command::SetSettings { settings });
+        vec![Command::Batch { commands, label: "Update to current defaults".into() }]
+    }
+
     pub fn object(&self, id: ObjectId) -> Option<&Object> {
         self.objects.iter().find(|o| o.id == id)
     }
@@ -502,6 +550,48 @@ mod tests {
         ];
         d.prune_groups();
         assert!(d.groups.iter().any(|g| g.id == g1));
+    }
+
+    #[test]
+    fn defaults_upgrade_changes_only_untouched_values() {
+        use crate::command::Command;
+        use crate::params::{LockSettings, LockStyle, SatinParams};
+        // An object saved with v1 values (as an old file loads them).
+        let v1_satin: SatinParams = serde_json::from_str(r#"{ "spacing": 0.4 }"#).unwrap();
+        let v1_locks = LockSettings {
+            style: LockStyle::BackAndForth,
+            length: 0.7,
+            count: 3,
+            tie_off_style: None,
+            tie_off_length: None,
+            tie_off_count: None,
+            ..LockSettings::default()
+        };
+        let mut d = Design::new();
+        d.settings.defaults_version = 1;
+        let mut untouched = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 5.0, 20.0) },
+            StitchKind::Satin(v1_satin.clone()),
+            0,
+        );
+        untouched.locks = v1_locks.clone();
+        let mut edited = untouched.clone();
+        edited.id = uuid::Uuid::new_v4();
+        edited.stitch = StitchKind::Satin(SatinParams { spacing: 0.3, push_comp: Some(0.1), ..v1_satin });
+        edited.locks = LockSettings { count: 4, ..v1_locks };
+        d.objects = vec![untouched.clone(), edited.clone()];
+        let cmds = d.defaults_upgrade_commands();
+        let [Command::Batch { commands, .. }] = cmds.as_slice() else { panic!("one batch") };
+        assert_eq!(commands.len(), 2, "one update (untouched object) + settings");
+        let Command::UpdateObject { object } = &commands[0] else { panic!() };
+        assert_eq!(object.id, untouched.id);
+        let StitchKind::Satin(p) = &object.stitch else { panic!() };
+        assert!(p.auto_spacing && p.push_comp.is_none());
+        assert_eq!(object.locks.style, LockStyle::RunBack);
+        let Command::SetSettings { settings } = &commands[1] else { panic!() };
+        assert_eq!(settings.defaults_version, crate::defaults::DEFAULTS_VERSION);
+        d.settings.defaults_version = crate::defaults::DEFAULTS_VERSION;
+        assert!(d.defaults_upgrade_commands().is_empty(), "already current");
     }
 
     #[test]
