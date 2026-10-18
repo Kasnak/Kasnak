@@ -43,7 +43,7 @@ import type {
   ThreadChart,
   Warning,
 } from '@kasnak/engine-api';
-import { defaultFill, defaultSatin, newObject } from '@kasnak/engine-api';
+import { DEFAULTS_VERSION, defaultFill, defaultSatin, newObject } from '@kasnak/engine-api';
 import { flattenPath, transformPolyline, polylinePath } from '../lib/bezier';
 import {
   applyAffine,
@@ -198,7 +198,7 @@ function mockChart(): ThreadChart {
 function newDesign(): Design {
   return {
     meta: { name: 'Untitled', author: '', notes: '', created: null, modified: null },
-    settings: { machine: 'generic-vp3', hoop: null, fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null, defaults_version: 1 },
+    settings: { machine: 'generic-vp3', hoop: null, fabric: 'woven-cotton', travel_threshold: 2, trim_threshold: null, thread_chart: null, defaults_version: DEFAULTS_VERSION },
     palette: DEFAULT_PALETTE.map((t) => ({ ...t })),
     objects: [],
   };
