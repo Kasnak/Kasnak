@@ -425,11 +425,13 @@ pub struct StippleParams {
     pub stitch_length: f64,
     /// 1 = single run, 3 = bean.
     pub repeats: u8,
+    /// Look of the wandering line (run, back, stem …; FS-12). Default plain.
+    pub style: RunStyle,
 }
 
 impl Default for StippleParams {
     fn default() -> Self {
-        StippleParams { spacing: 2.5, stitch_length: 2.0, repeats: 1 }
+        StippleParams { spacing: 2.5, stitch_length: 2.0, repeats: 1, style: RunStyle::Plain }
     }
 }
 

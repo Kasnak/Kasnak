@@ -232,6 +232,8 @@ export interface StippleParams {
   stitch_length: number;
   /** 1 = run, 3 = bean. */
   repeats: number;
+  /** Look of the wandering line (FS-12). Missing = plain. */
+  style?: RunStyle;
 }
 
 /** Cross-stitch fill (FS-13). */
@@ -462,6 +464,8 @@ export interface FabricProfile {
   pull_comp_add: number;
   underlay: UnderlayStrength;
   notes: string;
+  /** Sewn on a cap frame (centre-out order, no reordering). Missing = false. */
+  cap?: boolean;
 }
 
 // ----- engine results --------------------------------------------------------------------

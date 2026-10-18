@@ -290,3 +290,14 @@ Types mirror all of the above (`Group`, `Guide`, `Anchor`, `Connector`, `RunStyl
 (`outline`, `boolean`, `offset`, `simplify`, `breakApart`, `divide`, `knife`), `densityGrid(cell)`.
 Defaults: `defaultStipple`, `defaultCross`, `defaultOpenFill`, `knockdownParams`,
 `defaultRoughEdge`, `DEFAULTS_VERSION`.
+
+### Versioned generation (D-48)
+- `kasnak_stitch::generate_with(object, ctx, defaults_version) -> Result<ObjectStitches>`;
+  `generate` = version 1 (exact pre-K2 behaviour). Version ≥ 2 = defaults v2 (split satin, short
+  stitches, underlay and travel tuned to `docs/quality/reference-metrics.md`).
+- `kasnak_text::expand_text_with(object, defaults_version)`; `expand_text` = version 1 (glyph
+  satins with fixed spacing and no push compensation).
+- `kasnak_engine::generate_object_with(object, machine, fabric, defaults_version)`; the engine
+  passes `design.settings.defaults_version` and keys its stitch cache on it.
+- `LockStyle::RunBack`, `LockSettings::{tie_off_style, tie_off_length, tie_off_count}` and
+  `LockSettings::tie_off_settings()`.

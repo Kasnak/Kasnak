@@ -187,6 +187,7 @@ pub fn builtin_fabrics() -> Vec<FabricProfile> {
             pull_comp_add,
             underlay,
             notes: notes.into(),
+            cap: id == "cap",
         }
     };
     use UnderlayStrength::*;

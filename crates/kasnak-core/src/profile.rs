@@ -112,4 +112,8 @@ pub struct FabricProfile {
     /// Stabiliser / topping advice shown to the user.
     #[serde(default)]
     pub notes: String,
+    /// Sewn on a cap frame: centre-out, bottom-up order, no reordering within colour blocks.
+    /// User fabrics made from the cap profile keep it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cap: bool,
 }

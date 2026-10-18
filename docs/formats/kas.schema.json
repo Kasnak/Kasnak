@@ -331,7 +331,8 @@
             "type": { "const": "stipple" },
             "spacing": { "type": "number", "default": 2.5 },
             "stitch_length": { "type": "number", "default": 2 },
-            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 },
+            "style": { "$ref": "#/$defs/RunStyle", "default": { "type": "plain" } }
           }
         },
         {
@@ -502,7 +503,12 @@
         "spacing_factor": { "type": "number" },
         "pull_comp_add": { "type": "number" },
         "underlay": { "enum": ["light", "standard", "strong"] },
-        "notes": { "type": "string", "default": "" }
+        "notes": { "type": "string", "default": "" },
+        "cap": {
+          "type": "boolean",
+          "default": false,
+          "description": "Sewn on a cap frame (centre-out order, no reordering within colour blocks). Omitted when false."
+        }
       }
     },
     "RoughEdge": {

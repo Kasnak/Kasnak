@@ -73,7 +73,7 @@ export const defaultApplique = (): AppliqueParams => ({
   cut_line: false,
 });
 
-export const defaultStipple = (): StippleParams => ({ spacing: 2.5, stitch_length: 2, repeats: 1 });
+export const defaultStipple = (): StippleParams => ({ spacing: 2.5, stitch_length: 2, repeats: 1, style: { type: 'plain' } });
 
 export const defaultCross = (): CrossParams => ({ cell: 2.5, repeats: 1, coverage: 0.5, design_grid: true });
 
