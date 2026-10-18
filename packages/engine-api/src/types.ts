@@ -533,7 +533,8 @@ export interface FontList {
   system: string[];
 }
 
-export type Format = 'dst' | 'vp3' | 'pes' | 'jef' | 'exp';
+/** Machine formats Kasnak writes (export). */
+export type Format = 'dst' | 'vp3' | 'pes' | 'jef' | 'exp' | 'tap';
 
 export const FORMATS: { id: Format; name: string }[] = [
   { id: 'vp3', name: 'Pfaff / Husqvarna VP3' },
@@ -541,6 +542,19 @@ export const FORMATS: { id: Format; name: string }[] = [
   { id: 'pes', name: 'Brother PES' },
   { id: 'jef', name: 'Janome JEF' },
   { id: 'exp', name: 'Melco EXP' },
+  { id: 'tap', name: 'Happy TAP' },
+];
+
+/** Machine formats Kasnak opens but does not write (OU-02, K3). */
+export const READ_ONLY_FORMATS: { ext: string; name: string }[] = [
+  { ext: 'sew', name: 'Janome SEW' },
+  { ext: 'u01', name: 'Barudan U01' },
+];
+
+/** Every machine-file extension Kasnak can open (lower case, no dot). */
+export const READABLE_MACHINE_EXTENSIONS: string[] = [
+  ...FORMATS.map((f) => f.id as string),
+  ...READ_ONLY_FORMATS.map((f) => f.ext),
 ];
 
 // ----- options ---------------------------------------------------------------------------
