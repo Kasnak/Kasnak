@@ -119,8 +119,8 @@ fn satin_objects(
             && (la.uncovered_px as f64) <= SATIN_MAX_UNCOVERED * la.area_px as f64
             && (la.multi_px as f64) <= SATIN_MAX_MULTI * la.area_px as f64
         {
-            let rings: Vec<Vec<(f64, f64)>> =
-                la.leftovers.iter().flat_map(crate::trace::trace_rings).collect();
+            let (cols, leftovers) = la.sewn();
+            let rings: Vec<Vec<(f64, f64)>> = leftovers.iter().flat_map(crate::trace::trace_rings).collect();
             if let Some(path) = rings_to_path(&rings, vec, to_mm) {
                 objects.push(
                     Object::new(
@@ -132,7 +132,7 @@ fn satin_objects(
                 );
             }
             let n0 = objects.len();
-            for col in chain_columns(la.columns) {
+            for col in chain_columns(cols) {
                 objects.extend(column_object(&col, vec, to_mm, px_mm, color, &name));
             }
             if objects.len() > n0 {

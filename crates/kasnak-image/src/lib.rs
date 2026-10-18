@@ -28,15 +28,16 @@
 //!    follow the skeleton (satin centre line of the real width from 0.8 mm, run below);
 //!    stroke-like regions — including branched line-art networks with holes — become **satin
 //!    columns** (`Shape::Column`, variable width, one per stroke, tapered tips, small fills
-//!    under wide junctions) unless their stitches would fan; the rest become fills with one
+//!    under wide junctions; parts ≥ 7 mm wide in a tight turn are left to that fill, as a
+//!    professional digitizer sews wide turning areas as tatami) unless their stitches would fan; the rest become fills with one
 //!    design-wide angle.
 //! 8. **Order**: color blocks on the overlap constraints (line art and satins on top of the
 //!    fills they touch; small details preferably on top of the region around them); fills by
 //!    depth (the color whose fills span the largest hull — a background circle — first); line
 //!    art and contours last, chained to minimise jumps.
 //! 9. **Vectorise**: every fill grows under the touching objects sewn after it (overlap; under
-//!    a satin border 0.9 mm once stitched, as in professional designs — PLAN D-48 — or up to
-//!    the medial axis of a narrow line), is traced along pixel cracks with holes, simplified
+//!    a satin border about 0.9 mm once stitched, as in professional designs — PLAN D-48 — or up
+//!    to the medial axis of a narrow line), is traced along pixel cracks with holes, simplified
 //!    (Douglas–Peucker) and smoothed into cubic Bezier nodes. Outer rings run clockwise on
 //!    screen, holes counter-clockwise.
 //! 10. **Contours** (`outlines`): every visible region boundary once, in one contrasting
@@ -58,6 +59,9 @@
 //! Crop is applied first; brightness / contrast / sharpen recolor the denoised working image
 //! (line art, background and the automatic color count are decided on the colors before
 //! them); a thread chart replaces the colors by the nearest chart threads while digitizing.
+//! [`auto_digitize_with_chart`], [`digitize_region_with_chart`] and
+//! [`preview_colors_with_chart`] take a resolved [`ThreadChart`] (a user chart, D-51) instead
+//! of a built-in chart id.
 
 mod adjust;
 mod chart;
@@ -78,7 +82,8 @@ mod segment;
 mod skeleton;
 mod trace;
 
-pub use preview::preview_colors;
+pub use kasnak_threads::ThreadChart;
+pub use preview::{PREVIEW_MAX_PIXELS, PREVIEW_MAX_SIDE, preview_colors, preview_colors_with_chart};
 
 use adjust::Adjust;
 use chart::ChartMatcher;
@@ -283,6 +288,11 @@ const MIN_RUN_LEN_MM: f64 = 1.0;
 const SATIN_LINE_MIN_MM: f64 = 0.8;
 /// Widest satin column (mm); wider parts of line art are filled under the columns.
 const COLUMN_MAX_MM: f64 = 10.0;
+/// Column parts at least this wide (mm) in a tight turn (inner rail shorter than 0.6 of the
+/// outer one) are cut out of the column and sewn as the fill underneath: a professional
+/// digitizer uses tatami for wide turning areas and satin only in gentle turns
+/// (`docs/quality/reference-metrics.md` §11.2).
+const WIDE_TIGHT_SATIN_MM: f64 = 7.0;
 /// Stroke-like regions whose columns leave more than this fraction uncovered stay fills.
 const MAX_UNCOVERED_FRACTION: f64 = 0.25;
 /// ... or whose columns overlap on more than this fraction (strokes meeting in a wide core).
@@ -303,13 +313,13 @@ const UNDER_HOLE_MM2: f64 = 6.0;
 /// Margin (mm) a fill keeps from a small detail that had to be sewn before it (about the
 /// fill's pull compensation).
 const DETAIL_MARGIN_MM: f64 = 0.2;
-/// How far a fill reaches under a satin border sewn after it (line art: satin columns, satin
-/// lines, runs), measured on the stitches: 0.9 mm, as in the professional reference designs
-/// (`docs/quality/reference-metrics.md` §3, PLAN D-48; it was ≈ 1.5 mm before). The fill shape
-/// stops the fill's pull compensation short of it, since the rows are extended by that much.
-/// Narrow borders keep the rule "up to the medial axis plus a small underlap", which reaches
-/// less.
-const FILL_UNDER_BORDER_MM: f64 = 0.9;
+/// How far the fill **shape** reaches under a satin border sewn after it (line art: satin
+/// columns, satin lines, runs). The stitched rows reach further (pull compensation, row-end
+/// placement): the reference designs tuck 0.9 mm (`docs/quality/reference-metrics.md` §3,
+/// PLAN D-48); a 0.7 mm shape measured 1.05 mm stitched on the goat (§11), so the shape stops
+/// at 0.55 mm. (Before D-48 fills reached the border's centre line, ≈ 1.5 mm.) Narrow borders
+/// keep the rule "up to the medial axis plus a small underlap" when that reaches less.
+const FILL_UNDER_BORDER_SHAPE_MM: f64 = 0.55;
 /// A line sharing at least this share of its outline with one fill lies inside that fill (fill
 /// on both sides): the fill stays continuous under it instead of tucking under a border.
 const INSIDE_LINE_SHARE: f64 = 0.75;
@@ -462,8 +472,21 @@ pub fn auto_digitize(
     image_bytes: &[u8],
     options: &AutoDigitizeOptions,
 ) -> Result<(Vec<Object>, Vec<Thread>)> {
+    auto_digitize_with_chart(image_bytes, options, None)
+}
+
+/// [`auto_digitize`] matching the colors to `chart` (a resolved chart, e.g. one of the user's
+/// own) instead of the built-in chart named by `options.thread_chart`, which is then ignored.
+/// `None` = as `auto_digitize`. The colors are matched while digitizing (colors on one thread
+/// become one region), with CIEDE2000 (the palette metric for the ids `brother-pec` /
+/// `janome-jef`); a chart without threads is an error.
+pub fn auto_digitize_with_chart(
+    image_bytes: &[u8],
+    options: &AutoDigitizeOptions,
+    chart: Option<&ThreadChart>,
+) -> Result<(Vec<Object>, Vec<Thread>)> {
     let mut s = Settings::new(options)?;
-    let chart = ChartMatcher::from_id(options.thread_chart.as_deref())?;
+    let chart = ChartMatcher::resolve(options.thread_chart.as_deref(), chart)?;
     let adjust = Adjust::new(options.brightness, options.contrast, options.sharpen);
     let mut img = raster::decode(image_bytes)?;
     if let Some(c) = &options.crop {
@@ -1100,11 +1123,25 @@ pub fn digitize_region(
     options: &AutoDigitizeOptions,
     tolerance: f64,
 ) -> Result<(Vec<Object>, Vec<Thread>)> {
+    digitize_region_with_chart(image_bytes, pixel, mm_per_px, options, tolerance, None)
+}
+
+/// [`digitize_region`] matching the region's thread to `chart` (a resolved chart, e.g. one of
+/// the user's own) instead of the built-in chart named by `options.thread_chart`, which is then
+/// ignored. `None` = as `digitize_region`.
+pub fn digitize_region_with_chart(
+    image_bytes: &[u8],
+    pixel: (u32, u32),
+    mm_per_px: f64,
+    options: &AutoDigitizeOptions,
+    tolerance: f64,
+    chart: Option<&ThreadChart>,
+) -> Result<(Vec<Object>, Vec<Thread>)> {
     if !mm_per_px.is_finite() || mm_per_px <= 0.0 || mm_per_px > 1000.0 {
         return Err(Error::Invalid(format!("mm_per_px must be a positive number, got {mm_per_px}")));
     }
     let tol = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { DEFAULT_REGION_TOLERANCE };
-    let chart = ChartMatcher::from_id(options.thread_chart.as_deref())?;
+    let chart = ChartMatcher::resolve(options.thread_chart.as_deref(), chart)?;
     let img = raster::decode(image_bytes)?;
     let sel = region::select(&img, (pixel.0 as usize, pixel.1 as usize), tol as f32)?;
     let bb = sel.bbox;
@@ -1194,6 +1231,7 @@ fn column_params(s: &Settings, px_mm: f64) -> columns::ColumnParams {
         min_len_px: (1.0 / px_mm).max(3.0),
         leftover_min_px: (0.25 / (px_mm * px_mm)).max(4.0),
         overlap_px: s.overlap_mm() / px_mm,
+        wide_tight_px: WIDE_TIGHT_SATIN_MM / px_mm,
     }
 }
 
@@ -1351,9 +1389,9 @@ fn build_objects(
         frame: (seg.w as f64, seg.h as f64),
     };
     let overlap_px = (s.overlap_mm() / px_mm) as f32;
-    // Wide borders: the fill tucks FILL_UNDER_BORDER_MM under them once stitched (its rows are
-    // extended by the fill's pull compensation), not up to their medial axis.
-    let under_border_px = ((FILL_UNDER_BORDER_MM - FillParams::default().pull_comp) / px_mm) as f32;
+    // Wide borders: the fill tucks about 0.9 mm under them once stitched, not up to their
+    // medial axis.
+    let under_border_px = (FILL_UNDER_BORDER_SHAPE_MM / px_mm) as f32;
     // How far (px) a fill may reach past the medial axis of line art `qc` sewn on top of it.
     let underlap_px = |qc: &RegionClass| -> f32 {
         let w = if qc.class == Class::Run { qc.line_width_mm } else { qc.width_mm };
@@ -1384,12 +1422,12 @@ fn build_objects(
                 {
                     // Line art: fills for what the columns leave uncovered, then the columns.
                     // All uncovered pieces (junction blobs, gaps) as one fill under the columns.
-                    let rings: Vec<Vec<(f64, f64)>> =
-                        la.leftovers.iter().flat_map(trace::trace_rings).collect();
+                    let (cols, leftovers) = la.sewn();
+                    let rings: Vec<Vec<(f64, f64)>> = leftovers.iter().flat_map(trace::trace_rings).collect();
                     if let Some(path) = rings_to_path(&rings, &vec, to_mm) {
                         objects.push(fill_object(path));
                     }
-                    for col in chain_columns(la.columns) {
+                    for col in chain_columns(cols) {
                         if let Some(o) = column_object(&col, &vec, to_mm, px_mm, color, &name) {
                             objects.push(o);
                         }
@@ -1407,7 +1445,7 @@ fn build_objects(
                         // Under fills and satin shapes: the overlap. Under line art (columns,
                         // satin lines, runs): up to its medial axis plus a small underlap, so
                         // the line covers the seam and no fill shows outside it — at most
-                        // FILL_UNDER_BORDER_MM (stitched) under a border between this fill and
+                        // FILL_UNDER_BORDER_SHAPE_MM under a border between this fill and
                         // something else. A line inside this fill (a smile across a face: the
                         // fill on both sides) keeps the fill continuous underneath.
                         let border_cap = |q: u32| -> f32 {

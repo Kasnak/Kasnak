@@ -779,12 +779,12 @@ fn fills_tuck_under_line_art_like_the_reference() {
     let StitchKind::Satin(sp) = &ring.stitch else { panic!() };
     let w = sp.width; // ≈ 6 mm
     assert!((w - 6.0).abs() < 0.8, "ring column width {w}");
-    // The fill shape reaches 0.7 mm under the ring; its rows add 0.2 mm pull compensation, so
-    // the stitches tuck 0.9 mm under the border like the professional reference (PLAN D-48).
+    // The fill shape reaches 0.55 mm under the ring; stitched (pull compensation, row ends)
+    // that is about 0.9 mm, like the professional reference (PLAN D-48).
     let edge = 150.0 * 0.2;
     for q in &path_of(fill).flatten(0.01)[0].points {
         let r = q.length();
-        assert!((r - (edge + 0.7)).abs() < 0.25, "fill edge at r = {r}, expected {}", edge + 0.7);
+        assert!((r - (edge + 0.55)).abs() < 0.25, "fill edge at r = {r}, expected {}", edge + 0.55);
     }
     // Sewing order: fill first, ring on top.
     assert!(
@@ -827,4 +827,52 @@ fn timing_1000px_logo_under_two_seconds() {
     let secs = t.elapsed().as_secs_f64();
     println!("1000x1000 logo: {} objects in {secs:.3} s", objects.len());
     assert!(secs < 2.0, "{secs} s");
+}
+
+/// Black line art like a goat horn: a 4 mm stroke with a 90° bend of 10 mm radius where it
+/// swells to 7.5 mm (inner / outer rail ratio there ≈ 0.45). 0.1 mm per px at 38 mm wide.
+fn wide_tight_bend() -> Canvas {
+    let mut c = Canvas::new(460, 480, WHITE);
+    c.fill(&stroke(60.0, 100.0, 300.0, 100.0, 20.0), BLACK);
+    c.fill(&stroke(400.0, 200.0, 400.0, 440.0, 20.0), BLACK);
+    let n = 60;
+    let edge = |outer: bool| -> Vec<(f64, f64)> {
+        (0..=n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                let a = -std::f64::consts::FRAC_PI_2 * (1.0 - t);
+                let hw = 20.0 + 17.5 * (std::f64::consts::PI * t).sin();
+                let r = if outer { 100.0 + hw } else { 100.0 - hw };
+                (300.0 + r * a.cos(), 200.0 + r * a.sin())
+            })
+            .collect()
+    };
+    let mut pts = edge(true);
+    pts.extend(edge(false).into_iter().rev());
+    c.fill(&polygon(pts), BLACK);
+    c
+}
+
+#[test]
+fn wide_tight_turns_of_line_art_are_filled_not_satin() {
+    let (objects, threads) = digitize(&wide_tight_bend().png(), &opts(38.0));
+    check_invariants(&objects, &threads);
+    for o in &objects {
+        let w = match &o.stitch {
+            StitchKind::Satin(s) => s.width,
+            _ => 0.0,
+        };
+        eprintln!("{} {:?} width {w:.2}", o.name, std::mem::discriminant(&o.shape));
+    }
+    let cols: Vec<&Object> = objects.iter().filter(|o| is_column(o)).collect();
+    assert!(cols.len() >= 2, "the narrow sides stay satin columns: {objects:#?}");
+    assert!(objects.iter().any(is_fill), "the wide turn is a fill");
+    // No satin column part is 7 mm or wider any more.
+    for o in &cols {
+        let Shape::Column { rail_a, rail_b, .. } = &o.shape else { unreachable!() };
+        let (a, b) = (&rail_a.flatten(0.05)[0].points, &rail_b.flatten(0.05)[0].points);
+        let widest =
+            a.iter().map(|p| b.iter().map(|q| p.dist(*q)).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
+        assert!(widest < 7.2, "column {} reaches {widest:.2} mm", o.name);
+    }
 }

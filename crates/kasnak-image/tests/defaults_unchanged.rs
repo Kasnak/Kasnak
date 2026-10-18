@@ -7,10 +7,12 @@
 //! object, its kind, name, thread, sub-path / node / rung counts, bounds and main stitch
 //! parameters. Counts and names must match exactly; numbers within 0.02 (so a last-bit
 //! difference in a platform's math library cannot fail the test). It was recorded from the code
-//! *before* the K1 options, then re-recorded once for the one deliberate change of that wave:
-//! fills tuck 0.9 mm (stitched) under satin borders instead of reaching the border's centre
-//! (PLAN D-48) — that re-recording changed only fill outlines next to borders. Re-record only
-//! on purpose: `KASNAK_BLESS=1 cargo test -p kasnak-image --test defaults_unchanged`.
+//! *before* the K1 options, then re-recorded only for deliberate output changes, each checked to
+//! touch nothing else: fills tuck about 0.9 mm (stitched) under satin borders instead of
+//! reaching the border's centre (PLAN D-48; shape reach 0.7 mm, then 0.55 mm after the §11
+//! measurement) — fill outlines next to borders only; satin columns are cut where they are
+//! ≥ 7 mm wide in a tight turn (§11.2) — no PNG sample has such a part. Re-record only on
+//! purpose: `KASNAK_BLESS=1 cargo test -p kasnak-image --test defaults_unchanged`.
 
 use kasnak_core::{Object, Path, Rect, Shape, StitchKind, Thread};
 use kasnak_image::{AutoDigitizeOptions, RegionMode, auto_digitize, digitize_region};

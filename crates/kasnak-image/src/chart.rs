@@ -11,6 +11,7 @@
 use crate::color::{Lab, lab_to_rgb};
 use crate::quantize::{BG, Quantized};
 use kasnak_core::{Error, Result, Thread};
+use kasnak_threads::ThreadChart;
 
 /// A thread chart ready for matching.
 #[derive(Clone)]
@@ -34,15 +35,31 @@ impl ChartMatcher {
                 known.join(", ")
             )));
         };
+        ChartMatcher::from_chart(&chart).map(Some)
+    }
+
+    /// A resolved chart (built-in or the user's own): CIEDE2000, or the palette metric for
+    /// the fixed machine palettes (ids `brother-pec`, `janome-jef`). A chart without threads
+    /// is an error.
+    pub fn from_chart(chart: &ThreadChart) -> Result<ChartMatcher> {
         if chart.threads.is_empty() {
-            return Err(Error::Invalid(format!("thread chart \"{id}\" has no threads")));
+            return Err(Error::Invalid(format!("thread chart \"{}\" has no threads", chart.id)));
         }
-        let (candidates, palette_metric) = match id {
+        let (candidates, palette_metric) = match chart.id.as_str() {
             kasnak_threads::CHART_PEC => (kasnak_threads::PEC_MATCHABLE.min(chart.threads.len()), true),
             kasnak_threads::CHART_JEF => (chart.threads.len(), true),
             _ => (chart.threads.len(), false),
         };
-        Ok(Some(ChartMatcher { threads: chart.threads, candidates, palette_metric }))
+        Ok(ChartMatcher { threads: chart.threads.clone(), candidates, palette_metric })
+    }
+
+    /// The chart to match: `chart` when given (the options' id is then ignored), else the
+    /// built-in chart named by `thread_chart`.
+    pub fn resolve(id: Option<&str>, chart: Option<&ThreadChart>) -> Result<Option<ChartMatcher>> {
+        match chart {
+            Some(c) => ChartMatcher::from_chart(c).map(Some),
+            None => ChartMatcher::from_id(id),
+        }
     }
 
     /// Index of the chart thread nearest to `c`.
@@ -123,6 +140,25 @@ mod tests {
         assert!(e.contains("madeira-classic") && e.contains("kasnak-basic"), "{e}");
         let m = ChartMatcher::from_id(Some("brother-pec")).unwrap().unwrap();
         assert_eq!(m.candidates, kasnak_threads::PEC_MATCHABLE);
+    }
+
+    #[test]
+    fn user_charts_are_used_as_given() {
+        let user = ThreadChart {
+            id: "my-cones".into(),
+            name: "My cones".into(),
+            threads: vec![
+                Thread::new(Rgb::new(200, 0, 0), "Cone red"),
+                Thread::new(Rgb::new(0, 0, 200), "Cone blue"),
+            ],
+        };
+        let m = ChartMatcher::resolve(Some("nope"), Some(&user)).unwrap().unwrap();
+        assert_eq!(m.threads, user.threads, "the id in the options is ignored");
+        assert_eq!(m.nearest(rgb8_to_lab(Rgb::new(220, 30, 30))), 0);
+        let empty = ThreadChart { id: "x".into(), name: "x".into(), threads: vec![] };
+        assert!(ChartMatcher::resolve(None, Some(&empty)).is_err());
+        assert!(ChartMatcher::resolve(Some("nope"), None).is_err());
+        assert!(ChartMatcher::resolve(None, None).unwrap().is_none());
     }
 
     #[test]

@@ -28,6 +28,7 @@ use crate::{
     analyze_colors, contour_index, detect_line_art, line_color_indices, no_content,
 };
 use kasnak_core::{Error, Result};
+use kasnak_threads::ThreadChart;
 use std::sync::{Arc, Mutex};
 
 /// Longest side of the preview image (pixels).
@@ -125,8 +126,19 @@ fn entry<T>(decoded: &Arc<Decoded>, f: impl FnOnce(&mut Cache) -> T) -> Option<T
 /// threads when `thread_chart` is set. Errors are those of `auto_digitize` (including
 /// "nothing to digitize" when nothing is left after background removal).
 pub fn preview_colors(image: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview> {
+    preview_colors_with_chart(image, options, None)
+}
+
+/// [`preview_colors`] matching the colors to `chart` (a resolved chart, e.g. one of the
+/// user's own) instead of the built-in chart named by `options.thread_chart`, which is then
+/// ignored. `None` = as `preview_colors`.
+pub fn preview_colors_with_chart(
+    image: &[u8],
+    options: &AutoDigitizeOptions,
+    chart: Option<&ThreadChart>,
+) -> Result<ColorPreview> {
     let s = Settings::new(options)?;
-    let chart = ChartMatcher::from_id(options.thread_chart.as_deref())?;
+    let chart = ChartMatcher::resolve(options.thread_chart.as_deref(), chart)?;
     let adjust = Adjust::new(options.brightness, options.contrast, options.sharpen);
     let decoded = decoded_for(image)?;
     let crop = match &options.crop {

@@ -28,6 +28,9 @@ use crate::trace;
 const FAN_COMPRESSION: f64 = 0.5;
 /// Same for constant-width satin lines (an eye white around the iris fans at ~0.4).
 const LINE_FAN_COMPRESSION: f64 = 0.3;
+/// Inner / outer rail length ratio below which a turn is tight. With `c` = half width /
+/// radius of the centre line the ratio is `(1 − c) / (1 + c)`, so 0.6 is `c` = 0.25.
+pub(crate) const TIGHT_RAIL_RATIO: f64 = 0.6;
 
 /// One satin column in working-image pixel coordinates.
 #[derive(Debug, Clone)]
@@ -80,6 +83,16 @@ pub(crate) struct LineArt {
     pub area_px: usize,
     /// Region pixels covered by two or more columns (big where strokes meet in a wide core).
     pub multi_px: usize,
+    /// When wide tight turns were cut out: the column pieces to sew and their leftover fill
+    /// (`columns` / `leftovers` describe the whole columns the region is judged on).
+    pub cut: Option<(Vec<ColumnGeom>, Vec<LocalMask>)>,
+}
+
+impl LineArt {
+    /// The columns and leftover fill to sew.
+    pub fn sewn(self) -> (Vec<ColumnGeom>, Vec<LocalMask>) {
+        self.cut.unwrap_or((self.columns, self.leftovers))
+    }
 }
 
 /// Parameters in working pixels.
@@ -96,6 +109,9 @@ pub(crate) struct ColumnParams {
     pub leftover_min_px: f64,
     /// Leftover fills reach this far under the columns.
     pub overlap_px: f64,
+    /// Parts at least this wide (full width) in a tight turn are cut out of the columns and
+    /// left to the leftover fill.
+    pub wide_tight_px: f64,
 }
 
 /// Decompose region `rid` into satin columns. `None` when no usable stroke exists.
@@ -116,13 +132,32 @@ pub(crate) fn decompose(seg: &Segmentation, rid: u32, p: &ColumnParams) -> Optio
         (1.2 * half_at_local(q.0, q.1)).round().max(6.0) as usize
     })?;
     let geo = Geo { mask: &mask, dt: &dt };
-    let columns: Vec<ColumnGeom> = strokes.iter().filter_map(|s| build_column(s, &geo, p)).collect();
+    let built: Vec<(ColumnGeom, Option<Vec<ColumnGeom>>)> =
+        strokes.iter().filter_map(|s| build_column(s, &geo, p)).collect();
+    let any_cut = built.iter().any(|(_, pieces)| pieces.is_some());
+    let mut columns: Vec<ColumnGeom> = Vec::with_capacity(built.len());
+    let mut sewn: Vec<ColumnGeom> = Vec::new();
+    for (whole, pieces) in built {
+        if any_cut {
+            match pieces {
+                Some(pc) => sewn.extend(pc),
+                None => sewn.push(whole.clone()),
+            }
+        }
+        columns.push(whole);
+    }
     if columns.is_empty() {
         return None;
     }
     let (leftovers, uncovered_px, multi_px) = leftovers(&mask, &columns, p);
     let area_px = mask.data.iter().filter(|&&b| b).count();
-    Some(LineArt { columns, leftovers, uncovered_px, area_px, multi_px })
+    // The region is judged on the whole columns; the pieces cut at wide tight turns are what is
+    // sewn, the cut parts join the leftover fill.
+    let cut = any_cut.then(|| {
+        let (left, _, _) = self::leftovers(&mask, &sewn, p);
+        (sewn, left)
+    });
+    Some(LineArt { columns, leftovers, uncovered_px, area_px, multi_px, cut })
 }
 
 /// Region geometry helpers in working coordinates.
@@ -274,7 +309,13 @@ pub(crate) fn resample(pts: &[(f64, f64)], closed: bool, step: f64) -> Vec<(f64,
     out
 }
 
-fn build_column(s: &skeleton::Stroke, geo: &Geo, p: &ColumnParams) -> Option<ColumnGeom> {
+/// The column of one stroke, and the pieces actually sewn when wide tight turns are cut out
+/// of it (`None` = the whole column). `None` when the stroke gives no column.
+fn build_column(
+    s: &skeleton::Stroke,
+    geo: &Geo,
+    p: &ColumnParams,
+) -> Option<(ColumnGeom, Option<Vec<ColumnGeom>>)> {
     if s.pts.len() < 2 {
         return None;
     }
@@ -346,47 +387,145 @@ fn build_column(s: &skeleton::Stroke, geo: &Geo, p: &ColumnParams) -> Option<Col
     };
     let hp = smooth(&hp);
     let hm = smooth(&hm);
+    // Turn rate of the centre line against a half width, measured over about one column width
+    // so pixel noise of the centre line does not count (compression = turn per px × half
+    // width).
+    let compression = |j: usize, hw: f64| -> Option<f64> {
+        let k = ((hp[j].max(hm[j]) / p.step_px).round() as usize).clamp(1, (m / 4).max(1));
+        let (j0, j1) =
+            if s.closed { ((j + m - k) % m, (j + k) % m) } else { (j.saturating_sub(k), (j + k).min(m - 1)) };
+        if j1 <= j0 && !s.closed {
+            return None;
+        }
+        let (n0, n1) = (ns[j0], ns[j1]);
+        let dot = (n0.0 * n1.0 + n0.1 * n1.1).clamp(-1.0, 1.0);
+        let ds = dist(c[j0], c[j1]).max(1e-9);
+        Some(dot.acos() / ds * hw)
+    };
     // Fanning: where the stitch direction turns fast compared with the half width, the inner
-    // rail collapses and the stitches fan out (compression = turn per px × half width). The
-    // turn is measured over about one column width so pixel noise of the centre line does
-    // not count.
-    let fans = (0..m)
-        .filter(|&j| {
-            let hw = hp[j].max(hm[j]);
-            let k = ((hw / p.step_px).round() as usize).clamp(1, (m / 4).max(1));
-            let (j0, j1) = if s.closed {
-                ((j + m - k) % m, (j + k) % m)
-            } else {
-                (j.saturating_sub(k), (j + k).min(m - 1))
-            };
-            if j1 <= j0 && !s.closed {
-                return false;
-            }
-            let (n0, n1) = (ns[j0], ns[j1]);
-            let dot = (n0.0 * n1.0 + n0.1 * n1.1).clamp(-1.0, 1.0);
-            let ds = dist(c[j0], c[j1]).max(1e-9);
-            dot.acos() / ds * hw > FAN_COMPRESSION
-        })
-        .count();
-    let fan_fraction = fans as f64 / m as f64;
+    // rail collapses and the stitches fan out.
+    let fans: Vec<bool> =
+        (0..m).map(|j| compression(j, hp[j].max(hm[j])).is_some_and(|v| v > FAN_COMPRESSION)).collect();
     let a: Vec<(f64, f64)> = (0..m).map(|j| (c[j].0 + ns[j].0 * hp[j], c[j].1 + ns[j].1 * hp[j])).collect();
     let b: Vec<(f64, f64)> = (0..m).map(|j| (c[j].0 - ns[j].0 * hm[j], c[j].1 - ns[j].1 * hm[j])).collect();
-    let k = ((p.rung_spacing_px / p.step_px).round() as usize).max(1);
-    let rungs: Vec<[(f64, f64); 2]> = if s.closed {
-        (0..m).step_by(k).map(|j| [a[j], b[j]]).collect()
-    } else {
-        (k..m.saturating_sub(k)).step_by(k).map(|j| [a[j], b[j]]).collect()
+    // Tight turns, where the inner rail is shorter than TIGHT_RAIL_RATIO of the outer one:
+    // either the centre line turns that fast for the mean half width (compression above
+    // (1 − ratio) / (1 + ratio)), or the rails between two rungs (what the satin generator
+    // maps onto each other) have that length ratio.
+    let tight_c = (1.0 - TIGHT_RAIL_RATIO) / (1.0 + TIGHT_RAIL_RATIO);
+    let kr = ((p.rung_spacing_px / p.step_px).round() as usize).max(1);
+    let rung_ratio = |j: usize| -> f64 {
+        let i0 = (j / kr) * kr;
+        let i1 = (i0 + kr).min(m - 1);
+        let (mut la, mut lb) = (0.0, 0.0);
+        for i in i0..i1 {
+            la += dist(a[i], a[i + 1]);
+            lb += dist(b[i], b[i + 1]);
+        }
+        if la.max(lb) <= 1e-9 { 1.0 } else { la.min(lb) / la.max(lb) }
     };
-    let mut widths: Vec<f64> = (0..m).map(|j| hp[j] + hm[j]).collect();
-    widths.sort_by(f64::total_cmp);
-    let width_px = widths[widths.len() / 2];
-    // Stubby pieces (shorter than wide, typically between nearby junctions) are left to the
-    // leftover fill: a column there would only be a fan of crossing stitches.
-    if !s.closed && len < 1.2 * width_px {
-        return None;
+    let tight: Vec<bool> = (0..m)
+        .map(|j| {
+            compression(j, 0.5 * (hp[j] + hm[j])).is_some_and(|v| v > tight_c)
+                || rung_ratio(j) < TIGHT_RAIL_RATIO
+        })
+        .collect();
+    let k = ((p.rung_spacing_px / p.step_px).round() as usize).max(1);
+    // Wide parts in tight turns are not satin material (a professional digitizer sews them as
+    // tatami): the column is cut there, the leftover fill covers the gap.
+    let wide_tight: Vec<bool> = (0..m).map(|j| tight[j] && hp[j] + hm[j] >= p.wide_tight_px).collect();
+    let whole = {
+        let rungs: Vec<[(f64, f64); 2]> = if s.closed {
+            (0..m).step_by(k).map(|j| [a[j], b[j]]).collect()
+        } else {
+            (k..m.saturating_sub(k)).step_by(k).map(|j| [a[j], b[j]]).collect()
+        };
+        let mut widths: Vec<f64> = (0..m).map(|j| hp[j] + hm[j]).collect();
+        widths.sort_by(f64::total_cmp);
+        let width_px = widths[widths.len() / 2];
+        // Stubby pieces (shorter than wide, typically between nearby junctions) are left to the
+        // leftover fill: a column there would only be a fan of crossing stitches.
+        if !s.closed && len < 1.2 * width_px {
+            return None;
+        }
+        let max_width_px = widths[widths.len() - 1];
+        let count = |v: &[bool]| v.iter().filter(|&&x| x).count() as f64 / m as f64;
+        ColumnGeom {
+            a: a.clone(),
+            b: b.clone(),
+            rungs,
+            closed: s.closed,
+            width_px,
+            length_px: len,
+            max_width_px,
+            fan_fraction: count(&fans),
+        }
+    };
+    if !wide_tight.contains(&true) {
+        return Some((whole, None));
     }
-    let max_width_px = widths[widths.len() - 1];
-    Some(ColumnGeom { a, b, rungs, closed: s.closed, width_px, length_px: len, max_width_px, fan_fraction })
+    // Cut out the wide tight parts, widened by half the local width on both sides so the
+    // remaining columns do not end inside the turn; keep the pieces between them.
+    let mut cut = vec![false; m];
+    for j in (0..m).filter(|&j| wide_tight[j]) {
+        let r = (0.5 * (hp[j] + hm[j]) / p.step_px).ceil() as isize;
+        for d in -r..=r {
+            let i = j as isize + d;
+            if s.closed {
+                cut[i.rem_euclid(m as isize) as usize] = true;
+            } else if (0..m as isize).contains(&i) {
+                cut[i as usize] = true;
+            }
+        }
+    }
+    // Runs of kept samples (a closed column starts after a cut sample).
+    let start = if s.closed { cut.iter().position(|&x| x).unwrap_or(0) } else { 0 };
+    let order: Vec<usize> = (0..m).map(|i| (start + i) % m).collect();
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    let mut cur: Vec<usize> = Vec::new();
+    for &j in &order {
+        if cut[j] {
+            if !cur.is_empty() {
+                runs.push(std::mem::take(&mut cur));
+            }
+        } else {
+            cur.push(j);
+        }
+    }
+    if !cur.is_empty() {
+        runs.push(cur);
+    }
+    let pieces = runs
+        .into_iter()
+        .filter_map(|run| {
+            let n = run.len();
+            if n < 3 {
+                return None;
+            }
+            let ra: Vec<(f64, f64)> = run.iter().map(|&j| a[j]).collect();
+            let rb: Vec<(f64, f64)> = run.iter().map(|&j| b[j]).collect();
+            let rlen: f64 = run.windows(2).map(|w| dist(c[w[0]], c[w[1]])).sum();
+            let mut widths: Vec<f64> = run.iter().map(|&j| hp[j] + hm[j]).collect();
+            widths.sort_by(f64::total_cmp);
+            let width_px = widths[n / 2];
+            if rlen < p.min_len_px || rlen < 1.2 * width_px {
+                return None;
+            }
+            let rungs = (k..n.saturating_sub(k)).step_by(k).map(|i| [ra[i], rb[i]]).collect();
+            let frac = |v: &[bool]| run.iter().filter(|&&j| v[j]).count() as f64 / n as f64;
+            Some(ColumnGeom {
+                a: ra,
+                b: rb,
+                rungs,
+                closed: false,
+                width_px,
+                length_px: rlen,
+                max_width_px: widths[n - 1],
+                fan_fraction: frac(&fans),
+            })
+        })
+        .collect();
+    Some((whole, Some(pieces)))
 }
 
 /// Even-odd scanline fill of polygons (working coordinates) into a local coverage grid.
@@ -573,6 +712,7 @@ mod tests {
             min_len_px: 6.0,
             leftover_min_px: 30.0,
             overlap_px: 2.0,
+            wide_tight_px: f64::INFINITY,
         }
     }
 

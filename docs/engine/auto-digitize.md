@@ -31,6 +31,15 @@ pub const AUTO_MAX_COLORS: usize = 12;  // max_colors = 0 means "automatic, up t
 pub fn preview_colors(image_bytes: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>;
 pub struct ColorPreview { png: Vec<u8>, width_px, height_px, palette: Vec<String>, thread_names: Vec<String> }
 pub const PREVIEW_MAX_SIDE: usize = 512; pub const PREVIEW_MAX_PIXELS: usize = 200_000;
+// a resolved chart (user charts, D-51) instead of options.thread_chart; None = the plain call
+pub fn auto_digitize_with_chart(image_bytes: &[u8], options: &AutoDigitizeOptions,
+                                chart: Option<&ThreadChart>) -> Result<(Vec<Object>, Vec<Thread>)>;
+pub fn digitize_region_with_chart(image_bytes: &[u8], pixel: (u32, u32), mm_per_px: f64,
+                                  options: &AutoDigitizeOptions, tolerance: f64,
+                                  chart: Option<&ThreadChart>) -> Result<(Vec<Object>, Vec<Thread>)>;
+pub fn preview_colors_with_chart(image_bytes: &[u8], options: &AutoDigitizeOptions,
+                                 chart: Option<&ThreadChart>) -> Result<ColorPreview>;
+pub use kasnak_threads::ThreadChart;
 ```
 
 Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums are
@@ -109,7 +118,7 @@ clamped, not errors. Library code never panics on hostile input.
 | 8 | Classification | `classify` | Exact Euclidean distance transform to region boundaries; at ridge pixels the local stroke width is `2·(dt + ½)`. `typ` = 75th percentile, `line` = 90th percentile; elongation = `area / typ²`. Rules below. |
 | 9 | Line art → columns | `columns`, `skeleton` | See *Satin columns*. |
 | 10 | Order | `order` | See *Sewing order*. |
-| 11 | Overlap | `distance::grow_region` | Each fill grows (geodesic 5×5 chamfer distance, within ~2 % of Euclidean) into the touching objects sewn **after** it: by the overlap distance under fills and satin shapes, and under line art (columns, satin lines, runs) **up to the line's medial axis plus an underlap** of `min(overlap, ¼ width)` — per pixel, `d ≤ dt + 1 + u` — so the satin covers the seam with margin and no fill shows outside it, but **at most 0.7 mm** under a border between this fill and something else: with the fill's 0.2 mm pull compensation the rows tuck **0.9 mm** under the border, as in the professional reference designs (`docs/quality/reference-metrics.md` §3, PLAN D-48; it was ≈ 1.5 mm). A line lying inside the fill (sharing ≥ 75 % of its outline with it, e.g. a smile across a face) keeps the old rule, so the fill stays continuous underneath instead of getting a slit. Under fills the growth stops at the typical half width of a line region (a blob in a network is not a stroke). **Small holes** (≤ 6 mm²) made only of fills sewn later are filled: the iris continues under its pupil, so the ring keeps its width when the pupil's stitches spread. A fill sewn after a small detail it surrounds (the color order could not put the detail on top) keeps a 0.2 mm margin from it (about its pull compensation). A fill sewn after a touching satin (or, in illustrations, a run line) still overlaps its edge by the overlap distance. Nothing grows into the background. |
+| 11 | Overlap | `distance::grow_region` | Each fill grows (geodesic 5×5 chamfer distance, within ~2 % of Euclidean) into the touching objects sewn **after** it: by the overlap distance under fills and satin shapes, and under line art (columns, satin lines, runs) **up to the line's medial axis plus an underlap** of `min(overlap, ¼ width)` — per pixel, `d ≤ dt + 1 + u` — so the satin covers the seam with margin and no fill shows outside it, but **at most 0.55 mm** under a border between this fill and something else: stitched (pull compensation, row ends) that is about **0.9 mm**, as in the professional reference designs (`docs/quality/reference-metrics.md` §3, PLAN D-48; it was ≈ 1.5 mm; a 0.7 mm shape measured 1.05 mm stitched, §11). A line lying inside the fill (sharing ≥ 75 % of its outline with it, e.g. a smile across a face) keeps the old rule, so the fill stays continuous underneath instead of getting a slit. Under fills the growth stops at the typical half width of a line region (a blob in a network is not a stroke). **Small holes** (≤ 6 mm²) made only of fills sewn later are filled: the iris continues under its pupil, so the ring keeps its width when the pupil's stitches spread. A fill sewn after a small detail it surrounds (the color order could not put the detail on top) keeps a 0.2 mm margin from it (about its pull compensation). A fill sewn after a touching satin (or, in illustrations, a run line) still overlaps its edge by the overlap distance. Nothing grows into the background. |
 | 12 | Vectorise | `trace` | Crack following along pixel edges (inside on the right, right turn first at saddles = 4-connectivity); vertices are pixel-edge **midpoints**. Corner-preserving smoothing (corners = local maxima of the turning angle over ±4 samples above 40°; other vertices get [1 2 1]/4 passes); points on the image frame stay put. Douglas–Peucker. Bezier: vertices turning more than `corner_deg` (and frame points) are corners, the others get Catmull-Rom tangents (handles ⅓ of the adjacent segment). |
 | 13 | Lines | `skeleton` | Zhang–Suen thinning (candidate-list implementation: cost ∝ area, not area × width), redundant staircase pixels removed (Yokoi number = 1). Graph: node pixels (degree ≠ 2) clustered; spurs pruned (relative to the local stroke radius for line art); short edges between junction nodes contracted; pass-through nodes merged. **Satin lines** (0.8–1.2 mm) and **columns**: strokes without retracing — edge ends paired at each node by straightest continuation measured past the junction zone (bend < 60° at junctions). **Run lines** (< 0.8 mm): one Chinese-postman trail per component. Networks with more than 64 branch ends (a whole picture's boundaries, hatching) give strokes without a limit instead of nothing. Lines shorter than 1 mm are dropped. Running-stitch length follows the curve: `√(0.8 · R)` for the typical (20th percentile) radius of curvature R, between 0.8 mm and the base length, so a 2 mm iris ring stays round. |
 | 13a | Line-art objects | `lines::mask_lines`, `lines::bridge` | Per line color: the mask is closed (dilate + erode 1 px) so 1–2 px breaks vanish, thinned and split into pieces per network — trails (runs) below 0.8 mm width, strokes (satin centre lines of the measured width, `centre_line = true`) from 0.8 mm. Stitch by width: **run** (< 0.5 mm), **bean** ×3 (0.5–0.8 mm), **satin line** (≥ 0.8 mm). Pieces shorter than `lerp(2.5, 1.5, detail)` mm are dropped; open ends closer than 1.2 mm are joined (same stitch class). |
@@ -153,11 +162,20 @@ line art:
    centre line through turns. Stubby pieces shorter than 1.2× their width are dropped.
 3. Rails are smoothed, simplified and turned into Bezier nodes like every other path
    (`Shape::Column { rail_a, rail_b, rungs }`; closed rails for a ring).
-4. Coverage: the columns are rasterised; uncovered parts of the region (wide junction blobs,
+4. **Wide tight turns** (reference-metrics §11.2): where a column is at least **7 mm** wide in a
+   tight turn — the inner rail shorter than 0.6 of the outer one, measured from the centre
+   line's turn rate against the half width (`c > 0.25`) or between two rungs — the column is
+   cut (widened by half the local width on both sides) and that part is left to the fill
+   underneath: a professional digitizer sews wide turning areas as tatami and only gentle turns
+   as satin. The region is judged (columns or fill) on the whole columns as before; only what is
+   sewn changes. Goat at 92.5 mm: column rail length 810 → 688 mm, rail length ≥ 6 mm wide
+   10.8 % → 1.2 %, ≥ 7 mm 6.3 % → 0 %; 30 → 33 objects (the horn bases are fills, the horns
+   satin).
+5. Coverage: the columns are rasterised; uncovered parts of the region (wide junction blobs,
    a nose blob, gaps between columns) more than 1 px from any column are grown 1.5 px +
    overlap under the columns and emitted as **one fill object** (several outer rings) sewn
    just before the columns. Pieces under 0.25 mm² are ignored.
-5. Columns are chained greedily by nearest end (reversed when the far end is closer),
+6. Columns are chained greedily by nearest end (reversed when the far end is closer),
    starting with the longest, to minimise jumps.
 
 ## Sewing order
@@ -188,8 +206,9 @@ line art:
 `thread_chart: null` and `region_mode: "fill"` no new code runs; the output is bit-identical to
 the code before these options (checked on 792 cases — the owner's anime and goat images, every
 sample, six option sets, 60 clicks — against the previous version built from git, see
-*Testing*). The only deliberate output change of the wave is the 0.9 mm fill-to-border overlap
-(stage 11, D-48).
+*Testing*). The deliberate output changes are the fill-to-border overlap (stage 11, D-48) and cutting
+satin columns where they are ≥ 7 mm wide in a tight turn (*Satin columns*, reference-metrics
+§11.2); with those two switched off the 792 cases are identical.
 
 **Crop** (`adjust::crop`) cuts the decoded image before the background detection, so the
 background, the content box and `width_mm` refer to the cropped part.
@@ -232,7 +251,9 @@ thread are merged **before** segmentation (one region, not two touching regions 
 thread); line-art and contour colors reuse a cluster on the same thread. The color heuristics
 keep working on the image colors; only the returned threads (color, name, brand, code) come
 from the chart, one per chart entry. `""` means no chart; an unknown id is an `Invalid` error
-listing the known ids.
+listing the known ids. User charts (D-51) live in the engine session: the `*_with_chart` entry
+points take the resolved `ThreadChart` and ignore `thread_chart`, with the same
+merge-before-segmentation quality (the plain functions call them with `None`).
 
 ## Color preview (`preview_colors`, AD-04)
 
@@ -412,7 +433,10 @@ duplicating the line-art lines.
   color restoration (numbers above), automatic color count unchanged by contrast, chart threads
   (all four charts, CIEDE2000-nearest), preview (size, transparency, palette = digitized
   colors, chart names, crop aspect, cache determinism, adjustments follow auto-digitize) and an
-  ignored 2000 px timing test (median slider step < 150 ms). `tests/region_modes.rs` — the four
+  ignored 2000 px timing test (median slider step < 150 ms), user charts through the
+  `*_with_chart` entry points (two touching reds on one user thread become one region).
+  `tests/auto_digitize.rs` also checks the wide-tight-turn cut on a horn-like bend (4 mm stroke
+  swelling to 7.5 mm in a 10 mm-radius turn: the bend is a fill, the legs satin columns). `tests/region_modes.rs` — the four
   modes with the geometry numbers above, satin refusal over 8 mm, chart on a clicked region.
 - Full-precision regression check (developer tool, private images stay local):
   `cargo run -p kasnak-image --release --example fingerprint -- <images> --click X,Y …` prints an

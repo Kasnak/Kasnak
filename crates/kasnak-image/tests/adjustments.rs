@@ -394,3 +394,57 @@ fn timing_preview_2000px_slider_drag_under_150_ms() {
     );
     assert!(times[5] < 150.0, "{times:?}");
 }
+
+#[test]
+fn user_charts_merge_colors_before_segmentation() {
+    // Two touching reds and a blue bar; the user's chart has one red and one blue cone.
+    let mut c = Canvas::new(600, 300, WHITE);
+    c.fill(&rect(40.0, 40.0, 300.0, 260.0), [225, 30, 35, 255]);
+    c.fill(&rect(300.0, 40.0, 560.0, 260.0), [170, 20, 30, 255]);
+    c.fill(&rect(40.0, 270.0, 560.0, 290.0), [30, 70, 200, 255]);
+    let bytes = c.png();
+    let user = kasnak_image::ThreadChart {
+        id: "my-cones".into(),
+        name: "My cones".into(),
+        threads: vec![
+            Thread {
+                color: Rgb::new(200, 25, 30),
+                name: "Cone red".into(),
+                brand: Some("Shop".into()),
+                code: Some("7".into()),
+            },
+            Thread {
+                color: Rgb::new(25, 60, 190),
+                name: "Cone blue".into(),
+                brand: Some("Shop".into()),
+                code: Some("9".into()),
+            },
+        ],
+    };
+    // The options' id is ignored when a chart is given.
+    let o = AutoDigitizeOptions {
+        width_mm: 60.0,
+        thread_chart: Some("not-a-chart".into()),
+        ..Default::default()
+    };
+    let (objects, threads) = kasnak_image::auto_digitize_with_chart(&bytes, &o, Some(&user)).unwrap();
+    assert_eq!(threads.len(), 2, "{threads:?}");
+    assert!(threads.iter().all(|t| user.threads.contains(t)));
+    let red = threads.iter().position(|t| t.name == "Cone red").unwrap();
+    assert_eq!(
+        objects.iter().filter(|o| o.thread == red).count(),
+        1,
+        "both reds are one region: {objects:#?}"
+    );
+    let plain = AutoDigitizeOptions { thread_chart: None, ..o.clone() };
+    let (objects0, _) = auto_digitize(&bytes, &plain).unwrap();
+    assert!(objects0.len() > objects.len(), "without the chart the reds are two regions");
+    assert!(auto_digitize(&bytes, &o).is_err(), "the unknown id is an error without a chart");
+    // Preview and click-to-digitize with the same chart.
+    let p = kasnak_image::preview_colors_with_chart(&bytes, &o, Some(&user)).unwrap();
+    assert_eq!(p.thread_names, ["Cone red", "Cone blue"]);
+    assert_eq!(p.palette, ["#c8191e", "#193cbe"]);
+    let (_, t) =
+        kasnak_image::digitize_region_with_chart(&bytes, (100, 100), 0.1, &o, 12.0, Some(&user)).unwrap();
+    assert_eq!(t, [user.threads[0].clone()]);
+}
