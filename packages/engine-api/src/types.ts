@@ -370,7 +370,18 @@ export interface AutoDigitizeOptions {
   /** 0 = simple, 1 = fine detail. */
   detail: number;
   min_region_mm2: number;
+  /** Add one contrasting contour around every visible region boundary (sewn last). */
   outlines: boolean;
+  /** Heuristic preset; 'auto' picks illustration or logo (never photo). */
+  style: 'auto' | 'logo' | 'illustration' | 'photo';
+  /** Detect dark thin strokes as line art (sewn last as run/bean/satin line). */
+  line_art: 'auto' | 'on' | 'off';
+  /** Contour thread '#rrggbb'; null = darkest line-art colour, else #1b1b1b. */
+  outline_color: string | null;
+  /** Contour stitch: running, triple (bean) or satin line. */
+  outline_style: 'run' | 'bean' | 'satin';
+  /** Satin contour width (mm, 0.3–10). */
+  outline_width_mm: number;
 }
 
 /** Result of analysing an image before auto-digitizing (kasnak_image::ImageInfo). */
