@@ -1,7 +1,7 @@
 // createWasmEngine with a fake worker speaking the worker protocol: documents (tabs, D-39) and
 // crash recovery.
 import { describe, expect, it } from 'vitest';
-import type { Design, DocumentChangedEvent, HostApi } from '@kasnak/engine-api';
+import type { Design, DocumentChangedEvent, HostApi, Path } from '@kasnak/engine-api';
 import { createWasmEngine, type RestartInfo } from './client';
 import type { MainToWorker, WorkerToMain } from './protocol';
 
@@ -17,6 +17,8 @@ const design = (name: string, objects = 0): Design =>
 class FakeWorker {
   static all: FakeWorker[] = [];
   static crash = new Set<string>();
+  /** Methods that fail with [name, message] (non-fatal). */
+  static errors = new Map<string, [string, string]>();
   calls: { doc: string; method: string; args: unknown[] }[] = [];
   docs = new Map<string, Design>();
   private listeners: ((e: { data: WorkerToMain }) => void)[] = [];
@@ -41,6 +43,8 @@ class FakeWorker {
       const fail = (name: string, message: string, fatal = false) =>
         this.emit({ id, ok: false, error: { name, message, fatal } });
       if (FakeWorker.crash.has(method)) return fail('EngineCrashedError', `panic in ${method}`, true);
+      const error = FakeWorker.errors.get(method);
+      if (error) return fail(error[0], error[1]);
       if (method === 'createDoc') {
         if (this.docs.has(doc)) return fail('InvalidInputError', 'exists');
         this.docs.set(doc, design('Untitled'));
@@ -57,6 +61,8 @@ class FakeWorker {
       else if (method === 'loadDesign') this.docs.set(doc, args[0] as Design);
       else if (method === 'openFile') this.docs.set(doc, design(`from ${String(args[0])}`));
       else if (method === 'saveKas') result = new Uint8Array([7]);
+      else if (method.startsWith('geometry')) result = JSON.stringify({ method, args });
+      else if (method === 'densityGrid') result = { origin: { x: 0, y: 0 }, cell: args[0], cols: 1, rows: 1, layers: new Uint8Array([2]) };
       this.emit({ id, ok: true, result });
     });
   }
@@ -192,5 +198,60 @@ describe('engine crash recovery', () => {
     FakeWorker.crash = new Set();
     await expect(engine.state()).resolves.toMatchObject({ revision: 1 });
     await engine.dispose();
+  });
+});
+
+describe('waves K1 / K2 (D-46)', () => {
+  const sq: Path = { subpaths: [{ closed: true, nodes: [{ p: { x: 0, y: 0 }, kind: 'corner' }] }] };
+
+  it('routes geometry and densityGrid calls to the document engine', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set();
+    const a = await start();
+    const b = await a.createDocument();
+    const g = b.geometry!;
+    expect(g).toBeDefined();
+    expect(a.previewColors).toBeUndefined(); // web lite: no image dialog (D-23)
+    // The fake worker echoes { method, args } as JSON text; paths travel as JSON text.
+    const echo = (r: unknown) => r as unknown as { method: string; args: unknown[] };
+    const t = JSON.stringify;
+    expect(echo(await g.outline(['x']))).toEqual({ method: 'geometryOutline', args: [['x']] });
+    expect(echo(await g.boolean('xor', sq, sq))).toEqual({ method: 'geometryBoolean', args: ['xor', t(sq), t(sq)] });
+    expect(echo(await g.offset(sq, 2))).toEqual({ method: 'geometryOffset', args: [t(sq), 2, null] });
+    expect(echo(await g.offset(sq, -1, 'bevel'))).toEqual({ method: 'geometryOffset', args: [t(sq), -1, 'bevel'] });
+    expect(echo(await g.simplify(sq, 0.2))).toEqual({ method: 'geometrySimplify', args: [t(sq), 0.2] });
+    expect(echo(await g.breakApart(sq))).toEqual({ method: 'geometryBreakApart', args: [t(sq)] });
+    expect(echo(await g.divide([sq], 0.3))).toEqual({ method: 'geometryDivide', args: [t([sq]), 0.3] });
+    const line = [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+    expect(echo(await g.knife(sq, line, 0.1))).toEqual({ method: 'geometryKnife', args: [t(sq), t(line), 0.1] });
+    for (const c of FakeWorker.all[0].calls.filter((c) => c.method !== 'geometryOutline' && c.method.startsWith('geometry'))) {
+      expect(c.args.filter((x) => typeof x === 'object' && x !== null)).toEqual([]); // no object clones
+    }
+    const grid = await b.densityGrid!(0.5);
+    expect(grid).toMatchObject({ cell: 0.5, cols: 1, rows: 1 });
+    expect(Array.from(grid.layers)).toEqual([2]);
+    const w = FakeWorker.all[0];
+    expect(w.calls.filter((c) => c.method.startsWith('geometry') || c.method === 'densityGrid').every((c) => c.doc === b.documentId)).toBe(true);
+    await a.dispose();
+  });
+
+  it('engine errors keep their name and English message', async () => {
+    FakeWorker.all = [];
+    FakeWorker.errors = new Map([['geometryOffset', ['InvalidInputError', 'invalid input: offset distance must be a finite number']]]);
+    const a = await start();
+    await expect(a.geometry!.offset(sq, Number.NaN)).rejects.toMatchObject({
+      name: 'InvalidInputError',
+      message: 'invalid input: offset distance must be a finite number',
+    });
+    FakeWorker.errors = new Map();
+    await expect(a.state()).resolves.toMatchObject({ revision: 1 });
+    await a.dispose();
+  });
+
+  it('keeps the web lite limits', async () => {
+    FakeWorker.all = [];
+    const a = await start();
+    expect(a.features).toMatchObject({ maxStitches: 30_000, maxObjects: 50, advancedStitches: false, autoDigitize: false });
+    await a.dispose();
   });
 });

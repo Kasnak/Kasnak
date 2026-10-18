@@ -9,7 +9,7 @@
 //   24  N*12 stitch buffer ([f32 x, f32 y, u32 kind | block << 8], docs/contracts.md)
 //   ..  T    UTF-8 JSON array of Thread
 
-import type { EmbInfo, PatternData, Thread } from '@kasnak/engine-api';
+import type { DensityGrid, EmbInfo, PatternData, Thread } from '@kasnak/engine-api';
 
 export const PATTERN_MAGIC = 0x5441504b; // "KPAT" as a little-endian u32
 export const PATTERN_FRAME_VERSION = 1;
@@ -52,6 +52,34 @@ export function decodeEmbFrame(bytes: Uint8Array): EmbInfo {
     comments: meta.comments ?? null,
     previewJpeg: jpeg.byteLength > 0 ? jpeg : null,
   };
+}
+
+/**
+ * Decode `WasmEngine.densityGrid()`: u32 LE header-JSON length, the JSON (`origin`, `cell`,
+ * `cols`, `rows`), then `cols × rows` layer bytes (row-major). The layers are copied into their
+ * own buffer (transferable to the main thread).
+ */
+export function decodeDensityFrame(bytes: Uint8Array): DensityGrid {
+  if (bytes.byteLength < 4) throw new Error('bad density frame: too short');
+  const len = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
+  if (4 + len > bytes.byteLength) throw new Error('bad density frame: length');
+  const h = JSON.parse(utf8.decode(bytes.subarray(4, 4 + len))) as Omit<DensityGrid, 'layers'>;
+  const layers = bytes.slice(4 + len);
+  if (layers.byteLength !== h.cols * h.rows) {
+    throw new Error(`bad density frame: ${layers.byteLength} bytes for ${h.cols} × ${h.rows} cells`);
+  }
+  return { origin: h.origin, cell: h.cell, cols: h.cols, rows: h.rows, layers };
+}
+
+/** Build a density frame (the inverse of `decodeDensityFrame`; used by tests). */
+export function encodeDensityFrame(grid: DensityGrid): Uint8Array {
+  const { layers, ...header } = grid;
+  const json = new TextEncoder().encode(JSON.stringify(header));
+  const out = new Uint8Array(4 + json.byteLength + layers.byteLength);
+  new DataView(out.buffer).setUint32(0, json.byteLength, true);
+  out.set(json, 4);
+  out.set(layers, 4 + json.byteLength);
+  return out;
 }
 
 /** Build a frame (the inverse of `decodePatternFrame`; used by tests and tools). */

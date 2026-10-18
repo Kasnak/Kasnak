@@ -23,10 +23,15 @@
 //! Everything except the thin wasm-bindgen layer lives in [`EngineCore`] and is unit-tested
 //! natively (`cargo test -p kasnak-wasm`).
 //!
+//! - Waves K1 / K2 (D-46): `geometry*` methods (pure shaping, JSON paths) and `densityGrid`
+//!   (binary frame, see [`frame_density`]).
+//!
 //! ## Limits / known gaps
-//! - Auto-digitize is not exported (desktop only; keeps the image pipeline out of the `.wasm`).
+//! - Auto-digitize, click-to-digitize and the colour preview (`previewColors`) are not exported
+//!   (desktop only, PLAN.md D-23; keeps the image pipeline out of the `.wasm`).
 
 mod core;
+mod shaping;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -35,6 +40,7 @@ pub use crate::core::{
     DocState, EngineCore, Limits, PATTERN_FRAME_VERSION, PATTERN_HEADER_LEN, PATTERN_MAGIC, WebError,
     WebResult, decode_frame, frame_pattern,
 };
+pub use crate::shaping::frame_density;
 pub use crate::tools::{WebToolOutput, base64_encode, parse_tool_options};
 
 use std::sync::Mutex;
@@ -292,6 +298,57 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = readEmb)]
     pub fn read_emb(&self, bytes: &[u8]) -> JsResult<Vec<u8>> {
         js(EngineCore::read_emb(bytes))
+    }
+
+    // ----- geometry and density map (waves K1 / K2, D-46) -----------------------------------
+
+    /// `Path` JSON: the area covered by the objects in `ids` (JSON array of object ids).
+    #[wasm_bindgen(js_name = geometryOutline)]
+    pub fn geometry_outline(&mut self, ids: &str) -> JsResult<String> {
+        js(self.core.geometry_outline(ids))
+    }
+
+    /// `Path` JSON: `op` (`union` / `subtract` / `intersect` / `xor`) of two `Path` JSONs.
+    #[wasm_bindgen(js_name = geometryBoolean)]
+    pub fn geometry_boolean(&self, op: &str, a: &str, b: &str) -> JsResult<String> {
+        js(EngineCore::geometry_boolean(op, a, b))
+    }
+
+    /// `Path` JSON: `path` grown (> 0) or shrunk (< 0); `join` = `round` / `miter` / `bevel` or
+    /// empty for round.
+    #[wasm_bindgen(js_name = geometryOffset)]
+    pub fn geometry_offset(&self, path: &str, distance: f64, join: &str) -> JsResult<String> {
+        js(EngineCore::geometry_offset(path, distance, join))
+    }
+
+    /// `Path` JSON with fewer nodes within `tolerance` mm.
+    #[wasm_bindgen(js_name = geometrySimplify)]
+    pub fn geometry_simplify(&self, path: &str, tolerance: f64) -> JsResult<String> {
+        js(EngineCore::geometry_simplify(path, tolerance))
+    }
+
+    /// `Path[]` JSON: one path per island.
+    #[wasm_bindgen(js_name = geometryBreakApart)]
+    pub fn geometry_break_apart(&self, path: &str) -> JsResult<String> {
+        js(EngineCore::geometry_break_apart(path))
+    }
+
+    /// `Path[]` JSON: `paths` (JSON array, last on top) split into adjoining pieces.
+    #[wasm_bindgen(js_name = geometryDivide)]
+    pub fn geometry_divide(&self, paths: &str, overlap: f64) -> JsResult<String> {
+        js(EngineCore::geometry_divide(paths, overlap))
+    }
+
+    /// `Path[]` JSON: `path` cut along `line` (JSON array of points).
+    #[wasm_bindgen(js_name = geometryKnife)]
+    pub fn geometry_knife(&self, path: &str, line: &str, overlap: f64) -> JsResult<String> {
+        js(EngineCore::geometry_knife(path, line, overlap))
+    }
+
+    /// Thread-layer grid of the planned design as a frame (see [`frame_density`]).
+    #[wasm_bindgen(js_name = densityGrid)]
+    pub fn density_grid(&mut self, cell: f64) -> JsResult<Vec<u8>> {
+        js(self.core.density_grid(cell))
     }
 
     // ----- agent tools (WebMCP, PLAN.md D-32) -----------------------------------------------

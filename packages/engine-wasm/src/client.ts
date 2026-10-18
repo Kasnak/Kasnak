@@ -5,6 +5,7 @@
 // object (`documentId`, own undo history, own web limits, own onDocumentChanged listeners).
 
 import type {
+  BoolOp,
   Command,
   Design,
   DocumentChangedEvent,
@@ -13,10 +14,13 @@ import type {
   Features,
   FontList,
   Format,
+  GeometryApi,
   HostApi,
+  JoinStyle,
   McpApi,
   MachineProfile,
   ObjectId,
+  Path,
   Point,
   Rect,
   RenderOptions,
@@ -32,6 +36,7 @@ import {
   type CallMessage,
   type EngineLimits,
   type InitMessage,
+  type Json,
   type WorkerMethod,
   type WorkerMethods,
   type WorkerToMain,
@@ -491,6 +496,22 @@ class WebSession {
   private makeApi(rec: DocRecord): WasmEngineApi {
     const rpc = this.rpc;
     const doc = rec.id;
+    // Shaping calls (D-46): pure, so any document's engine can run them; outline reads this one.
+    // Paths cross to the worker as JSON text (see protocol.ts: much cheaper than cloning objects).
+    const text = JSON.stringify;
+    const path = async (p: Promise<Json<Path>>): Promise<Path> => JSON.parse(await p) as Path;
+    const paths = async (p: Promise<Json<Path[]>>): Promise<Path[]> => JSON.parse(await p) as Path[];
+    const geometry: GeometryApi = {
+      outline: (ids: ObjectId[]) => path(rpc.call(doc, 'geometryOutline', ids)),
+      boolean: (op: BoolOp, a: Path, b: Path) => path(rpc.call(doc, 'geometryBoolean', op, text(a), text(b))),
+      offset: (p: Path, distance: number, join?: JoinStyle) =>
+        path(rpc.call(doc, 'geometryOffset', text(p), distance, join ?? null)),
+      simplify: (p: Path, tolerance: number) => path(rpc.call(doc, 'geometrySimplify', text(p), tolerance)),
+      breakApart: (p: Path) => paths(rpc.call(doc, 'geometryBreakApart', text(p))),
+      divide: (list: Path[], overlap: number) => paths(rpc.call(doc, 'geometryDivide', text(list ?? []), overlap)),
+      knife: (p: Path, line: Point[], overlap: number) =>
+        paths(rpc.call(doc, 'geometryKnife', text(p), text(line ?? []), overlap)),
+    };
     return {
       platform: 'web',
       features: this.features,
@@ -569,6 +590,8 @@ class WebSession {
         this.rememberAsset(name, bytes);
         return bytes;
       },
+      geometry,
+      densityGrid: (cell: number) => rpc.call(doc, 'densityGrid', cell),
       autoDigitize: () =>
         Promise.reject(
           namedError(

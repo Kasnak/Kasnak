@@ -14,7 +14,7 @@ export {
 } from './client';
 export { WEB_FEATURES, DESKTOP_APP_URL } from './features';
 export { createWebHost, downloadBytes, type AutosaveSnapshot, type WebHost, type WebHostOptions } from './host';
-export { decodePatternFrame, encodePatternFrame } from './frame';
+export { decodeDensityFrame, decodePatternFrame, encodeDensityFrame, encodePatternFrame } from './frame';
 export { ERROR_NAMES, isLimitError, namedError, type EngineLimits, type WireError } from './protocol';
 export {
   WebMcp,

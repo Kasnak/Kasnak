@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePatternFrame, encodePatternFrame, PATTERN_HEADER_LEN } from './frame';
+import { decodeDensityFrame, decodePatternFrame, encodeDensityFrame, encodePatternFrame, PATTERN_HEADER_LEN } from './frame';
 
 function stitchBuffer(cmds: [number, number, number, number][]): ArrayBuffer {
   const buf = new ArrayBuffer(cmds.length * 12);
@@ -53,5 +53,26 @@ describe('pattern frame', () => {
     const v2 = frame.slice();
     v2[4] = 2;
     expect(() => decodePatternFrame(v2)).toThrow(/version/);
+  });
+});
+
+describe('density frame (D-46)', () => {
+  it('round-trips header and binary layers', () => {
+    const grid = { origin: { x: -1.5, y: 2 }, cell: 0.5, cols: 3, rows: 2, layers: new Uint8Array([0, 1, 2, 3, 4, 255]) };
+    const d = decodeDensityFrame(encodeDensityFrame(grid));
+    expect(d).toMatchObject({ origin: { x: -1.5, y: 2 }, cell: 0.5, cols: 3, rows: 2 });
+    expect(Array.from(d.layers)).toEqual([0, 1, 2, 3, 4, 255]);
+    // standalone buffer, so the worker can transfer it
+    expect(d.layers.byteOffset).toBe(0);
+    expect(d.layers.buffer.byteLength).toBe(6);
+  });
+
+  it('rejects malformed frames', () => {
+    expect(() => decodeDensityFrame(new Uint8Array(2))).toThrow(/too short/);
+    const ok = encodeDensityFrame({ origin: { x: 0, y: 0 }, cell: 1, cols: 2, rows: 2, layers: new Uint8Array(4) });
+    expect(() => decodeDensityFrame(ok.subarray(0, ok.length - 1))).toThrow(/3 bytes for 2 × 2/);
+    const bad = ok.slice();
+    new DataView(bad.buffer).setUint32(0, 9999, true);
+    expect(() => decodeDensityFrame(bad)).toThrow(/length/);
   });
 });

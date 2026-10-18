@@ -6,7 +6,7 @@
 //   offset 8   N bytes UTF-8 JSON header (space padded)
 //   offset 8+N payload (stitch records: 12 bytes each, 4-byte aligned)
 
-import type { PatternData, Thread } from '@kasnak/engine-api';
+import type { ColorPreview, DensityGrid, PatternData, Point, Thread } from '@kasnak/engine-api';
 
 /** 'KSF1' read as a little-endian u32. */
 export const FRAME_MAGIC = 0x3146534b;
@@ -74,6 +74,43 @@ export function decodePattern(buffer: ArrayBuffer): PatternData {
   };
 }
 
+interface DensityHeader {
+  origin: Point;
+  cell: number;
+  cols: number;
+  rows: number;
+}
+
+/** Decode a `density_grid` response: `{origin, cell, cols, rows}` + `cols × rows` layer bytes. */
+export function decodeDensityGrid(buffer: ArrayBuffer): DensityGrid {
+  const frame = decodeFrame<DensityHeader>(buffer);
+  const { origin, cell, cols, rows } = frame.header;
+  if (frame.payloadLength !== cols * rows) {
+    throw new Error(`invalid density grid: ${frame.payloadLength} bytes for ${cols} × ${rows} cells`);
+  }
+  return { origin, cell, cols, rows, layers: framePayload(buffer, frame) };
+}
+
+interface ColorPreviewHeader {
+  width_px: number;
+  height_px: number;
+  palette: string[];
+  thread_names: string[];
+}
+
+/** Decode a `preview_colors` response: `{width_px, height_px, palette, thread_names}` + PNG. */
+export function decodeColorPreview(buffer: ArrayBuffer): ColorPreview {
+  const frame = decodeFrame<ColorPreviewHeader>(buffer);
+  const h = frame.header;
+  return {
+    png: framePayload(buffer, frame),
+    width_px: h.width_px,
+    height_px: h.height_px,
+    palette: h.palette ?? [],
+    thread_names: h.thread_names ?? [],
+  };
+}
+
 /**
  * Normalise a binary IPC result to an ArrayBuffer. Tauri delivers raw responses as
  * ArrayBuffer; the postMessage fallback may deliver a typed array or a number array.
@@ -86,6 +123,17 @@ export function toArrayBuffer(value: unknown): ArrayBuffer {
   }
   if (Array.isArray(value)) return Uint8Array.from(value as number[]).buffer;
   throw new Error(`expected binary IPC response, got ${value === null ? 'null' : typeof value}`);
+}
+
+const textEncoder = new TextEncoder();
+
+/**
+ * A JSON request sent as a raw body (UTF-8 bytes): the Rust side parses it straight into typed
+ * arguments, skipping Tauri's intermediate `serde_json::Value` (much faster for large paths).
+ * `NaN` / `±Infinity` become `null` (JSON has no such numbers).
+ */
+export function jsonBody(value: unknown): Uint8Array {
+  return textEncoder.encode(JSON.stringify(value));
 }
 
 /** Header-safe (ASCII) encoding of any string; decoded by `percent_decode` in Rust. */

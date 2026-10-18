@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   FRAME_MAGIC,
   baseName,
+  decodeColorPreview,
+  decodeDensityGrid,
   decodeFrame,
   decodePattern,
   ensureExtension,
@@ -90,6 +92,35 @@ describe('pattern decoding', () => {
     expect(() =>
       decodePattern(makeFrame({ revision: 1, threads: [], commands: 2 }, new Uint8Array(12))),
     ).toThrow(/expected 2/);
+  });
+});
+
+describe('density grid and colour preview frames (D-46)', () => {
+  it('decodes a density grid with binary layers', () => {
+    const layers = new Uint8Array([0, 1, 2, 3, 4, 5]);
+    const grid = decodeDensityGrid(makeFrame({ origin: { x: -2, y: 3 }, cell: 0.5, cols: 3, rows: 2 }, layers));
+    expect(grid).toMatchObject({ origin: { x: -2, y: 3 }, cell: 0.5, cols: 3, rows: 2 });
+    expect(grid.layers).toBeInstanceOf(Uint8Array);
+    expect(Array.from(grid.layers)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(grid.layers.byteOffset).toBe(0);
+    expect(grid.layers.buffer.byteLength).toBe(6);
+  });
+
+  it('decodes an empty grid and rejects a size mismatch', () => {
+    const empty = decodeDensityGrid(makeFrame({ origin: { x: 0, y: 0 }, cell: 1, cols: 0, rows: 0 }, new Uint8Array()));
+    expect(empty.layers.length).toBe(0);
+    expect(() =>
+      decodeDensityGrid(makeFrame({ origin: { x: 0, y: 0 }, cell: 1, cols: 2, rows: 2 }, new Uint8Array(3))),
+    ).toThrow(/3 bytes for 2 × 2/);
+  });
+
+  it('decodes a colour preview with the PNG as bytes', () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const header = { width_px: 300, height_px: 200, palette: ['#ff0000', '#00ff00'], thread_names: [] };
+    const p = decodeColorPreview(makeFrame(header, png));
+    expect(p).toMatchObject({ width_px: 300, height_px: 200, palette: ['#ff0000', '#00ff00'], thread_names: [] });
+    expect(p.png).toBeInstanceOf(Uint8Array);
+    expect(Array.from(p.png)).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 });
 

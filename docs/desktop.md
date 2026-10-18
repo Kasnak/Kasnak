@@ -74,6 +74,21 @@ Commands return `Result<T, String>`; `kasnak_core::Error` is turned into its `Di
 (`invalid input: no object …`). The TS adapter rethrows rejections as `DesktopIpcError` (an
 `Error` with `command` and the readable `message`).
 
+### Waves K1 / K2 (D-46)
+- `geometry` (shaping) commands are pure: `geometry_outline` locks its document, the others
+  run on a blocking worker without any document lock. Their arguments are one JSON text sent as
+  a **raw body** (`jsonBody()` in `frame.ts`; a 2,000-node path is ~136 KB) and parsed straight
+  into typed structs (`BooleanArgs`, `OffsetArgs`, …), skipping Tauri's `serde_json::Value`
+  step; results are JSON text serialised on the worker thread. Numbers JSON cannot carry
+  (`NaN`, `±Infinity` arrive as `null`) are passed to the engine as NaN, so the engine's own
+  message ("invalid input: offset distance …") reaches the UI.
+- `density_grid` and `preview_colors` return frames: the layer bytes and the PNG never travel
+  as JSON number arrays. `preview_colors` needs no document (like `analyze_image`).
+- New `AutoDigitizeOptions` fields, commands (`set_groups`, `set_guides`) and object / settings
+  fields pass through untouched: the Rust serde types are the source of truth and ignore
+  nothing the UI sends that they know (tested in `engine_cmds::tests::k1_k2_*`).
+- Measured round trips (D-47): see "Performance" below.
+
 ### Command reference
 JSON argument names are camelCase on the JS side (Tauri convention). Every document command
 also takes `doc` (or the `x-kasnak-doc` header).
@@ -103,7 +118,16 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `readEmb(bytes)` | `read_emb` | **raw body** → **frame** `{title, author, subject, comments, created, modified, hasPreview}` + preview JPEG |
 | `putAsset(bytes, fileName)` | `put_asset` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → asset name |
 | `getAsset(name)` | `get_asset` | `{name}` → raw bytes |
-| `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance`: ΔE76, default `kasnak_image::DEFAULT_REGION_TOLERANCE` = 12) → `ObjectId[]`, one undo step |
+| `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance`: ΔE76, default `kasnak_image::DEFAULT_REGION_TOLERANCE` = 12; `region_mode`, `thread_chart`, … pass through) → `ObjectId[]`, one undo step |
+| `previewColors(image, options)` | `preview_colors` | **raw body** + `x-kasnak-options` (partial `AutoDigitizeOptions`: crop, brightness, contrast, sharpen, thread_chart, …) → **frame** `{width_px, height_px, palette, thread_names}` + PNG bytes (no document) |
+| `geometry.outline(ids)` | `geometry_outline` | `{doc, ids}` → `Path` |
+| `geometry.boolean(op, a, b)` | `geometry_boolean` | **raw JSON body** `{op, a, b}` → `Path` (no document) |
+| `geometry.offset(path, distance, join?)` | `geometry_offset` | **raw JSON body** `{path, distance, join}` (`join` null = round) → `Path` |
+| `geometry.simplify(path, tolerance)` | `geometry_simplify` | **raw JSON body** `{path, tolerance}` → `Path` |
+| `geometry.breakApart(path)` | `geometry_break_apart` | **raw JSON body** `{path}` → `Path[]` |
+| `geometry.divide(paths, overlap)` | `geometry_divide` | **raw JSON body** `{paths, overlap}` → `Path[]` (one per input) |
+| `geometry.knife(path, line, overlap)` | `geometry_knife` | **raw JSON body** `{path, line, overlap}` → `Path[]` |
+| `densityGrid(cell)` | `density_grid` | `{doc, cell}` → **frame** `{origin, cell, cols, rows}` + `cols × rows` layer bytes |
 | `documentId` / `createDocument()` | `document_list` / `create_document` | → `{documents, active}` / new id |
 | `activate()` / `closeDocument()` | `activate_document` / `close_document` | `{doc}` |
 | `onDocumentChanged(listener)` | event `kasnak://document-changed` | `{doc, revision, source, label}` |
@@ -134,7 +158,8 @@ in JS); requests with bytes send a raw body (`invoke(cmd, uint8Array, { headers 
 parameters in headers.
 
 **Frame** — used when bytes need metadata (`pattern`, `preview_pattern`, `save_kas`,
-`take_recovery`, `take_recoveries`, `startup_file`, `read_emb`):
+`take_recovery`, `take_recoveries`, `startup_file`, `read_emb`, `density_grid`,
+`preview_colors`):
 
 ```
 offset 0    4 bytes  magic "KSF1"
@@ -246,6 +271,33 @@ values must be ASCII; Rust decodes them with `framing::percent_decode` (UTF-8 ch
 - CSP: `default-src 'self'`, IPC endpoints, inline styles allowed (React/Radix style
   attributes; `dangerousDisableAssetCspModification: ["style-src"]` keeps them working), no
   remote content. Dev mode has no CSP (Vite HMR).
+
+## Performance (D-47, measured 2026-10-18)
+
+`cargo test -p kasnak-desktop --release --lib -- --ignored --nocapture timing` measures the Rust
+half of each call exactly as the command runs it (request body text → typed arguments → engine →
+result JSON text / frame), on the shared dev machine (12 threads, other builds running, ~45 % CPU
+load). 2,000-node closed paths; B is a 0.75× copy shifted 25 mm:
+
+| call | smooth circle | 8-petal flower | saw-tooth (sharp corner at every node) |
+|---|---|---|---|
+| parse + serialise one path (136 KB JSON) | 1.2 ms | 1.8 ms | 1.2 ms |
+| boolean union / subtract | 4.0 / 4.1 ms | 4.7 / 3.9 ms | 8.2 / 7.6 ms |
+| offset +1 mm round / −1 mm miter | 1.6 / 1.7 ms | 2.0 / 2.2 ms | 38 / 36 ms |
+| simplify 0.1 mm | 4.6 ms | 5.4 ms | 10.5 ms |
+| break apart | 2.6 ms | 2.1 ms | 3.6 ms |
+| divide 0.3 mm | 5.7 ms | 6.0 ms | 27 ms |
+| knife 0.3 mm | 7.1 ms | 9.0 ms | 19.5 ms |
+
+The webview adds `JSON.stringify` + UTF-8 encoding of the arguments (≈ 0.5 ms per 2,000-node
+path), the IPC transfer and `JSON.parse` of the result (≈ 1.2 ms per path, measured in Chromium,
+the engine of WebView2): typical shapes stay around 5–15 ms per round trip, well under the 50 ms
+budget; only the saw-tooth worst case gets near it (engine time). An earlier version passed the
+paths as ordinary Tauri JSON arguments: Tauri first builds a `serde_json::Value` tree, which alone
+cost 7–9 ms per call for these paths, hence the raw JSON bodies.
+
+`density_grid` on a 50,536-stitch design (71 fills): 8.5 ms at 1 mm (the UI's cell size), 14 ms at
+0.5 mm, including the frame; the layer bytes are copied once into the response.
 
 ## Building
 

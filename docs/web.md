@@ -47,9 +47,13 @@ to WebAssembly. There is no server: the build is a static site that works offlin
 
 - Calls are processed **strictly in order** (a promise queue in the worker; init first).
 - JSON is stringified/parsed **in the worker**; the main thread only structured-clones objects.
+  Exception: the shaping calls (`geometry*`) send paths as **JSON text** both ways (`Json<T>` in
+  `protocol.ts`): a string crosses `postMessage` as one copy, while a 2,000-node path object
+  costs ~3 ms of structured cloning on each thread; stringify (0.4 ms) + parse (1.2 ms) on the
+  main thread are cheaper than the clone they replace.
 - **Binary results are transferred** (`ArrayBuffer` of `objectStitches`, `PatternData.buffer`,
-  the `Uint8Array`s of `saveKas` / `exportMachine` / `renderPng`). Binary *arguments*
-  (`openFile` bytes) are copied, so callers keep their buffers.
+  `DensityGrid.layers`, the `Uint8Array`s of `saveKas` / `exportMachine` / `renderPng`).
+  Binary *arguments* (`openFile` bytes) are copied, so callers keep their buffers.
 - Catalogs (`machines`, `fabrics`, `threadCharts`, `fonts`) are fetched once and cached.
 - `autoDigitize` rejects immediately with `UnsupportedError` (not in the web edition).
 
@@ -181,11 +185,58 @@ event to that document's listeners).
   data is never read). The worker frames it as `u32` JSON length + JSON + JPEG.
 - `digitizeBackdropRegion` is not offered on the web (no image pipeline in the `.wasm`).
 
+## Geometry and density map (waves K1 / K2, D-46)
+
+- `engine.geometry` (`GeometryApi`: `outline`, `boolean`, `offset`, `simplify`, `breakApart`,
+  `divide`, `knife`) → worker methods `geometryOutline`, `geometryBoolean`, `geometryOffset`,
+  `geometrySimplify`, `geometryBreakApart`, `geometryDivide`, `geometryKnife` →
+  `WasmEngine.geometry*` (`crates/kasnak-wasm/src/shaping.rs` → `kasnak_engine::shaping` /
+  `Engine::outline_of`). Pure: only `outline` reads the document; nothing changes (the UI applies
+  results with `apply`, which keeps the web limits). Paths travel as JSON text from the client to
+  the wasm and back (the worker does not touch them); `op` / `join` as plain names (`join`
+  empty = round). Numbers are passed as JS numbers, so `NaN` reaches the
+  engine and comes back as its own `InvalidInputError` message; unknown `op` / `join` names and
+  malformed paths are `ParseError`s.
+- `engine.densityGrid(cell)` → worker `densityGrid` → `WasmEngine.densityGrid` returns a frame
+  `u32 LE header length | JSON {origin, cell, cols, rows} | cols × rows layer bytes`; the worker
+  decodes it (`decodeDensityFrame`) and **transfers** `layers` (a standalone `Uint8Array`).
+- `previewColors` is **not** offered (no image dialog in the lite edition, D-23; it would pull the
+  image pipeline into the `.wasm`). The UI hides it by presence.
+- Tested natively (`cargo test -p kasnak-wasm`: `k1_k2::*`, incl. a pass-through test of every
+  K1/K2 command and field through `apply` → `design()` → `loadDesign` → `.kas`) and in
+  `client.test.ts` / `frame.test.ts`.
+
+### Performance (D-47, measured 2026-10-18)
+
+Full round trips `UI thread → client → worker → wasm → worker → UI thread`, measured in the dev
+page (`window.__kasnak`, release `.wasm`, Chromium, shared dev machine under build load);
+2,000-node closed paths, B a 0.75× copy shifted 25 mm:
+
+| call | smooth circle | 8-petal flower | saw-tooth (sharp corner at every node) |
+|---|---|---|---|
+| boolean union / subtract | 8.5 / 8.9 ms | 10.0 / 10.6 ms | 15.9 / 15.4 ms |
+| offset +1 mm round / −1 mm miter | 5.5 / 5.2 ms | 6.2 / 6.2 ms | 57 / 52 ms |
+| simplify 0.1 mm | 23 ms | 26 ms | 28 ms |
+| break apart | 6.9 ms | 6.0 ms | 8.3 ms |
+| divide 0.3 mm | 13.7 ms | 15.0 ms | 48 ms |
+| knife 0.3 mm | 14.4 ms | 15.7 ms | 29 ms |
+| outline of 72 squares | 1.1 ms | | |
+
+Typical shapes are well under the 50 ms budget; the saw-tooth worst case is engine time
+(offset joins at 2,000 sharp corners). Sending paths as JSON text instead of objects halved the
+adapter overhead (break apart of a 2,000-node circle: 14.5 → 6.9 ms; the same call straight on a
+main-thread `WasmEngine` takes 6.0 ms).
+
+`densityGrid` on a 51,228-stitch design (72 imported fills): 14.7 ms at 1 mm (the UI's cell),
+22 ms at 0.5 mm; the first call after planning 22 ms (planning itself, via `stats()`, 79 ms).
+
 ## Features and limits
 
 `WEB_FEATURES`: `ai`, `autoDigitize`, `systemFonts`, `realisticRender`, `advancedStitches`,
 `productionSheet` all `false`; `maxStitches: 30000`, `maxObjects: 50`; `ai: null`. Override with
-`createWasmEngine({ features: { maxStitches: null } })` (tests, kiosk builds).
+`createWasmEngine({ features: { maxStitches: null } })` (tests, kiosk builds). Optional EngineApi
+members are offered by presence: `geometry` and `densityGrid` yes; `previewColors`,
+`digitizeBackdropRegion` no.
 
 Limits are a product choice, not copy protection (PLAN.md §10). The UI hides what is missing;
 the adapter enforces only what the UI cannot know in advance:
@@ -240,6 +291,12 @@ it with a hand-written interface, so `tsc` passes even before the first wasm bui
 All far below the 3 MB gzip budget (PLAN.md §13.2). `s` is the default: within 4 % of `z` after
 compression while keeping more speed. `auto_digitize` is not exported, so the `image` crate is
 dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `KasnakApp`.
+
+Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine), **1,606 KiB
+gzip / 6,423 KiB raw / 1,106 KiB brotli** after waves K1/K2 (2026-10-18 evening). The growth is
+the K1/K2 engine, stitch and tool code; the shaping engine was already linked through the
+kasnak-tools shaping tools, so the `geometry*` / `densityGrid` exports add only glue. Still
+within the 3 MB budget (54 %). The full `KasnakApp` bundle is ~1.3 MB raw / 418 KiB gzip.
 
 ## Bundling details (Vite)
 

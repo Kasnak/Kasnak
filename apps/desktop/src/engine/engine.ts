@@ -7,7 +7,10 @@ import { listen } from '@tauri-apps/api/event';
 import type {
   AiApi,
   AutoDigitizeOptions,
+  BoolOp,
+  ColorPreview,
   Command,
+  DensityGrid,
   Design,
   DesignStats,
   DocState,
@@ -18,12 +21,15 @@ import type {
   Features,
   FontList,
   Format,
+  GeometryApi,
   HostApi,
   ImageInfo,
+  JoinStyle,
   MachineProfile,
   McpApi,
   McpStatus,
   ObjectId,
+  Path,
   PatternData,
   Point,
   Polyline,
@@ -40,12 +46,19 @@ import {
   DOC_HEADER,
   NAME_HEADER,
   OPTIONS_HEADER,
+  decodeColorPreview,
+  decodeDensityGrid,
   decodeFrame,
   decodePattern,
   encodeHeaderValue,
   framePayload,
+  jsonBody,
 } from './frame';
 
+/**
+ * Everything, no limits. Optional EngineApi members are offered by presence: the desktop has
+ * all of them, including `geometry`, `densityGrid` and `previewColors` (D-46).
+ */
 export const DESKTOP_FEATURES: Features = Object.freeze({
   ai: true,
   autoDigitize: true,
@@ -88,6 +101,26 @@ interface EmbHeader {
   subject: string | null;
   comments: string | null;
   hasPreview: boolean;
+}
+
+/**
+ * Shaping calls (D-46). Pure: only `outline` reads a document. The others send their arguments
+ * as one JSON raw body (`jsonBody`), parsed by Rust straight into typed structs. Numbers that
+ * JSON cannot carry (NaN, ±Infinity) arrive as null and the engine rejects them with its own
+ * message.
+ */
+function desktopGeometry(doc: string): GeometryApi {
+  return {
+    outline: (ids: ObjectId[]) => call<Path>('geometry_outline', { doc, ids }),
+    boolean: (op: BoolOp, a: Path, b: Path) => call<Path>('geometry_boolean', jsonBody({ op, a, b })),
+    offset: (path: Path, distance: number, join?: JoinStyle) =>
+      call<Path>('geometry_offset', jsonBody({ path, distance, join: join ?? null })),
+    simplify: (path: Path, tolerance: number) => call<Path>('geometry_simplify', jsonBody({ path, tolerance })),
+    breakApart: (path: Path) => call<Path[]>('geometry_break_apart', jsonBody({ path })),
+    divide: (paths: Path[], overlap: number) => call<Path[]>('geometry_divide', jsonBody({ paths, overlap })),
+    knife: (path: Path, line: Point[], overlap: number) =>
+      call<Path[]>('geometry_knife', jsonBody({ path, line, overlap })),
+  };
 }
 
 /** The EngineApi of document `doc`. */
@@ -193,6 +226,17 @@ function documentEngine(doc: string, common: Common): EngineApi {
     getAsset: async (name: string) => new Uint8Array(await callBinary('get_asset', withDoc({ name }))),
     digitizeBackdropRegion: (point: Point, options: Partial<AutoDigitizeOptions> & { tolerance?: number }) =>
       call<ObjectId[]>('digitize_backdrop_region', withDoc({ point, options })),
+
+    // waves K1 / K2 (D-46)
+    geometry: desktopGeometry(doc),
+    densityGrid: async (cell: number): Promise<DensityGrid> =>
+      decodeDensityGrid(await callBinary('density_grid', withDoc({ cell }))),
+    previewColors: async (image: Uint8Array, options: Partial<AutoDigitizeOptions>): Promise<ColorPreview> =>
+      decodeColorPreview(
+        await callBinary('preview_colors', image, {
+          [OPTIONS_HEADER]: encodeHeaderValue(JSON.stringify(options ?? {})),
+        }),
+      ),
   };
 }
 

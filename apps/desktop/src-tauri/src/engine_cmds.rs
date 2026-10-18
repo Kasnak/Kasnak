@@ -8,12 +8,14 @@
 use crate::framing::{STITCH_RECORD_BYTES, base_name, frame};
 use crate::host::{doc_header, name_header, options_header, raw_body};
 use crate::session::{CmdResult, DocState, Documents, blocking, with_doc};
-use kasnak_core::{Command, MachineProfile, ObjectId, Point, Polyline, Rect, StitchPattern};
+use kasnak_core::{Command, MachineProfile, ObjectId, Path, Point, Polyline, Rect, StitchPattern};
+use kasnak_engine::shaping::{self, BoolOp, JoinStyle};
 use kasnak_engine::{
-    AutoDigitizeOptions, DesignStats, Engine, FontList, Format, RenderOptions, SvgImportOptions, ThreadChart,
-    Warning, encode_commands,
+    AutoDigitizeOptions, ColorPreview, DensityGrid, DesignStats, Engine, FontList, Format, RenderOptions,
+    SvgImportOptions, ThreadChart, Warning, encode_commands,
 };
-use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::OnceLock;
 use tauri::ipc::{Request, Response};
@@ -281,8 +283,7 @@ pub async fn import_svg(
 pub async fn auto_digitize(app: AppHandle, request: Request<'_>) -> CmdResult<Vec<ObjectId>> {
     let doc = doc_header(&request)?;
     let bytes = raw_body(&request)?;
-    let options: AutoDigitizeOptions = serde_json::from_value(options_header(&request)?)
-        .map_err(|e| format!("bad auto-digitize options: {e}"))?;
+    let options = digitize_options(options_header(&request)?)?;
     with_doc(&app, &doc, "auto_digitize", move |s| s.engine.auto_digitize(&bytes, &options).map_err(err))
         .await
 }
@@ -431,6 +432,213 @@ pub async fn digitize_backdrop_region(
     .await
 }
 
+// ----- geometry (EngineApi.geometry, D-46): pure shaping calls, nothing changes --------------
+//
+// Arguments arrive as one JSON **raw body** (`{op, a, b}`, `{path, distance, join}`, …) and are
+// parsed straight into typed structs on the worker thread: Tauri's JSON arguments would first
+// become a `serde_json::Value` tree, which costs several milliseconds for a 2,000-node path.
+// Results are JSON text serialised on the worker thread. Engine errors come back as their
+// English `Display` text.
+
+/// A numeric argument that may arrive as `null`: JS serialises `NaN` / `±Infinity` as `null`,
+/// so `None` is passed on as NaN and the engine answers with its own message.
+fn number(value: Option<f64>) -> f64 {
+    value.unwrap_or(f64::NAN)
+}
+
+/// Serialise an engine result (or its error text) as a JSON response.
+pub fn geometry_json<T: Serialize>(result: kasnak_core::Result<T>) -> CmdResult<Response> {
+    json_response(&result.map_err(err)?)
+}
+
+/// Parse a geometry request body (JSON text) into its typed arguments.
+pub fn geometry_args<A: DeserializeOwned>(body: &[u8]) -> CmdResult<A> {
+    serde_json::from_slice(body).map_err(|e| format!("bad geometry arguments: {e}"))
+}
+
+/// Run a pure shaping call on a blocking worker: parse `body`, call `f`, serialise the result.
+async fn geometry_call<A, T, F>(name: &'static str, body: Vec<u8>, f: F) -> CmdResult<Response>
+where
+    A: DeserializeOwned,
+    T: Serialize,
+    F: FnOnce(A) -> kasnak_core::Result<T> + Send + 'static,
+{
+    blocking(name, move || geometry_json(f(geometry_args::<A>(&body)?))).await
+}
+
+/// `geometry.boolean` body.
+#[derive(Deserialize)]
+pub struct BooleanArgs {
+    pub op: BoolOp,
+    pub a: Path,
+    pub b: Path,
+}
+
+/// `geometry.offset` body (`join` null / missing = round).
+#[derive(Deserialize)]
+pub struct OffsetArgs {
+    pub path: Path,
+    pub distance: Option<f64>,
+    pub join: Option<JoinStyle>,
+}
+
+/// `geometry.simplify` body.
+#[derive(Deserialize)]
+pub struct SimplifyArgs {
+    pub path: Path,
+    pub tolerance: Option<f64>,
+}
+
+/// `geometry.breakApart` body.
+#[derive(Deserialize)]
+pub struct PathArgs {
+    pub path: Path,
+}
+
+/// `geometry.divide` body.
+#[derive(Deserialize)]
+pub struct DivideArgs {
+    pub paths: Vec<Path>,
+    pub overlap: Option<f64>,
+}
+
+/// `geometry.knife` body.
+#[derive(Deserialize)]
+pub struct KnifeArgs {
+    pub path: Path,
+    pub line: Vec<Point>,
+    pub overlap: Option<f64>,
+}
+
+/// `geometry.outline(ids)`: the area covered by objects of document `doc` (one path).
+#[tauri::command]
+pub async fn geometry_outline(app: AppHandle, doc: String, ids: Vec<ObjectId>) -> CmdResult<Response> {
+    with_doc(&app, &doc, "geometry_outline", move |s| geometry_json(s.engine.outline_of(&ids))).await
+}
+
+/// `geometry.boolean(op, a, b)`: raw JSON body `{op, a, b}` → `Path`.
+#[tauri::command]
+pub async fn geometry_boolean(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_boolean", body, |a: BooleanArgs| shaping::boolean(a.op, &a.a, &a.b)).await
+}
+
+/// `geometry.offset(path, distance, join?)`: raw JSON body `{path, distance, join}` → `Path`.
+#[tauri::command]
+pub async fn geometry_offset(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_offset", body, |a: OffsetArgs| {
+        shaping::offset(&a.path, number(a.distance), a.join.unwrap_or_default())
+    })
+    .await
+}
+
+/// `geometry.simplify(path, tolerance)`: raw JSON body `{path, tolerance}` → `Path`.
+#[tauri::command]
+pub async fn geometry_simplify(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_simplify", body, |a: SimplifyArgs| {
+        shaping::simplify(&a.path, number(a.tolerance))
+    })
+    .await
+}
+
+/// `geometry.breakApart(path)`: raw JSON body `{path}` → `Path[]`.
+#[tauri::command]
+pub async fn geometry_break_apart(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_break_apart", body, |a: PathArgs| shaping::break_apart(&a.path)).await
+}
+
+/// `geometry.divide(paths, overlap)`: raw JSON body `{paths, overlap}` → `Path[]` (one per input).
+#[tauri::command]
+pub async fn geometry_divide(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_divide", body, |a: DivideArgs| shaping::divide(&a.paths, number(a.overlap))).await
+}
+
+/// `geometry.knife(path, line, overlap)`: raw JSON body `{path, line, overlap}` → `Path[]`.
+#[tauri::command]
+pub async fn geometry_knife(request: Request<'_>) -> CmdResult<Response> {
+    let body = raw_body(&request)?;
+    geometry_call("geometry_knife", body, |a: KnifeArgs| shaping::knife(&a.path, &a.line, number(a.overlap)))
+        .await
+}
+
+// ----- density map (EngineApi.densityGrid, CV-23) and colour preview (AD-04) ----------------
+
+#[derive(Serialize)]
+struct DensityHeader {
+    origin: Point,
+    cell: f64,
+    cols: u32,
+    rows: u32,
+}
+
+/// Frame a density grid: `{origin, cell, cols, rows}` header + `cols × rows` layer bytes
+/// (row-major), so the layers never travel as a JSON number array.
+pub fn density_frame(grid: &DensityGrid) -> CmdResult<Vec<u8>> {
+    let cells = grid.cols as usize * grid.rows as usize;
+    if grid.layers.len() != cells {
+        return Err(format!("density grid has {} layers for {cells} cells", grid.layers.len()));
+    }
+    let header = DensityHeader { origin: grid.origin, cell: grid.cell, cols: grid.cols, rows: grid.rows };
+    frame(&header, &grid.layers)
+}
+
+/// `densityGrid(cell)`: thread layers of document `doc` on a grid of `cell` mm, as a frame
+/// (see [`density_frame`]).
+#[tauri::command]
+pub async fn density_grid(app: AppHandle, doc: String, cell: Option<f64>) -> CmdResult<Response> {
+    with_doc(&app, &doc, "density_grid", move |s| {
+        let grid = s.engine.density_grid(number(cell)).map_err(err)?;
+        density_frame(&grid).map(Response::new)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct ColorPreviewHeader<'a> {
+    width_px: u32,
+    height_px: u32,
+    palette: &'a [String],
+    thread_names: &'a [String],
+}
+
+/// Frame a colour preview: `{width_px, height_px, palette, thread_names}` header + PNG bytes.
+pub fn color_preview_frame(preview: &ColorPreview) -> CmdResult<Vec<u8>> {
+    let header = ColorPreviewHeader {
+        width_px: preview.width_px,
+        height_px: preview.height_px,
+        palette: &preview.palette,
+        thread_names: &preview.thread_names,
+    };
+    frame(&header, &preview.png)
+}
+
+/// Partial `AutoDigitizeOptions` JSON (`null` = defaults).
+pub fn digitize_options(options: Value) -> CmdResult<AutoDigitizeOptions> {
+    let options = match options {
+        Value::Null => Value::Object(Map::new()),
+        v => v,
+    };
+    serde_json::from_value(options).map_err(|e| format!("bad auto-digitize options: {e}"))
+}
+
+/// `previewColors(image, options)`: raw image bytes in the body, partial `AutoDigitizeOptions`
+/// JSON in `x-kasnak-options`; returns a frame (see [`color_preview_frame`]). Needs no
+/// document, so it never waits for an engine lock.
+#[tauri::command]
+pub async fn preview_colors(request: Request<'_>) -> CmdResult<Response> {
+    let bytes = raw_body(&request)?;
+    let options = digitize_options(options_header(&request)?)?;
+    blocking("preview_colors", move || {
+        let preview = Engine::preview_colors(&bytes, &options).map_err(err)?;
+        color_preview_frame(&preview).map(Response::new)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,5 +680,294 @@ mod tests {
         // third record: color block 1, kind stitch
         let flags = u32::from_le_bytes(records[32..36].try_into().unwrap());
         assert_eq!(flags, 1 << 8);
+    }
+
+    // ----- waves K1 / K2 ------------------------------------------------------------------
+
+    use kasnak_core::{FillParams, Object, Shape, StitchKind};
+
+    fn json(resp: Response) -> Value {
+        match tauri::ipc::IpcResponse::body(resp).unwrap() {
+            tauri::ipc::InvokeResponseBody::Json(json) => serde_json::from_str(&json).unwrap(),
+            tauri::ipc::InvokeResponseBody::Raw(_) => panic!("expected a JSON body"),
+        }
+    }
+
+    fn fill_square(x: f64, y: f64, size: f64) -> Object {
+        Object::new(
+            Shape::Path { path: Path::rect(x, y, size, size) },
+            StitchKind::Fill(FillParams::default()),
+            0,
+        )
+    }
+
+    #[test]
+    fn geometry_results_are_ts_shaped_json_and_errors_are_engine_text() {
+        // Arguments exactly as the TS adapter sends them.
+        let a: Path =
+            serde_json::from_value(serde_json::to_value(Path::rect(0.0, 0.0, 10.0, 10.0)).unwrap()).unwrap();
+        let b = Path::rect(5.0, 5.0, 10.0, 10.0);
+        let op: BoolOp = serde_json::from_value(serde_json::json!("union")).unwrap();
+        let v = json(geometry_json(shaping::boolean(op, &a, &b)).unwrap());
+        let nodes = v["subpaths"][0]["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), 8, "L-shaped union of two squares: {v}");
+        assert_eq!(nodes[0]["kind"], "corner");
+        assert!(nodes[0]["p"]["x"].is_number() && v["subpaths"][0]["closed"] == true);
+
+        let pieces = json(geometry_json(shaping::break_apart(&Path::rect(0.0, 0.0, 1.0, 1.0))).unwrap());
+        assert_eq!(pieces.as_array().unwrap().len(), 1);
+        let join: JoinStyle = serde_json::from_value(serde_json::json!("miter")).unwrap();
+        assert!(geometry_json(shaping::offset(&a, 1.0, join)).is_ok());
+
+        // NaN arrives as null from JS and reaches the engine, which explains the problem.
+        let e =
+            geometry_json(shaping::offset(&a, number(None), JoinStyle::Round)).err().expect("NaN distance");
+        assert!(e.starts_with("invalid input:") && e.contains("offset distance"), "{e}");
+        let e =
+            geometry_json(shaping::knife(&a, &[Point::new(1.0, 1.0)], 0.2)).err().expect("one-point knife");
+        assert!(e.contains("knife line"), "{e}");
+    }
+
+    /// Request bodies exactly as `desktopGeometry` in the TS adapter encodes them.
+    #[test]
+    fn geometry_bodies_parse_into_typed_arguments() {
+        let sq = serde_json::to_value(Path::rect(0.0, 0.0, 10.0, 10.0)).unwrap();
+        let body = |v: Value| v.to_string().into_bytes();
+        let b: BooleanArgs =
+            geometry_args(&body(serde_json::json!({ "op": "xor", "a": sq, "b": sq }))).unwrap();
+        assert_eq!(b.op, BoolOp::Xor);
+        let o: OffsetArgs = geometry_args(&body(serde_json::json!({ "path": sq, "distance": 2.5 }))).unwrap();
+        assert_eq!((o.distance, o.join), (Some(2.5), None), "missing join = default (round)");
+        // JSON.stringify(NaN) = null: the engine sees NaN and explains.
+        let o: OffsetArgs =
+            geometry_args(&body(serde_json::json!({ "path": sq, "distance": null, "join": "bevel" })))
+                .unwrap();
+        assert_eq!(o.join, Some(JoinStyle::Bevel));
+        let e = geometry_json(shaping::offset(&o.path, number(o.distance), o.join.unwrap_or_default()))
+            .err()
+            .expect("NaN distance");
+        assert!(e.contains("offset distance"), "{e}");
+        let s: SimplifyArgs =
+            geometry_args(&body(serde_json::json!({ "path": sq, "tolerance": 0.2 }))).unwrap();
+        assert_eq!(s.tolerance, Some(0.2));
+        let d: DivideArgs =
+            geometry_args(&body(serde_json::json!({ "paths": [sq, sq], "overlap": 0.3 }))).unwrap();
+        assert_eq!(d.paths.len(), 2);
+        let k: KnifeArgs = geometry_args(&body(
+            serde_json::json!({ "path": sq, "line": [{ "x": 0, "y": 5 }, { "x": 10, "y": 5 }], "overlap": 0.2 }),
+        ))
+        .unwrap();
+        assert_eq!(k.line.len(), 2);
+        let pieces = json(geometry_json(shaping::knife(&k.path, &k.line, number(k.overlap))).unwrap());
+        assert_eq!(pieces.as_array().unwrap().len(), 2);
+        // Bad bodies are readable errors.
+        let e = geometry_args::<BooleanArgs>(b"{\"op\":\"weld\"}").err().expect("unknown op");
+        assert!(e.starts_with("bad geometry arguments:") && e.contains("weld"), "{e}");
+        assert!(geometry_args::<PathArgs>(b"not json").is_err());
+    }
+
+    #[test]
+    fn density_grid_travels_as_a_binary_frame() {
+        let mut engine = Engine::new();
+        engine.apply(Command::AddObject { object: fill_square(0.0, 0.0, 20.0), index: None }).unwrap();
+        let grid = engine.density_grid(1.0).unwrap();
+        assert!(grid.cols > 0 && grid.rows > 0);
+        let bytes = density_frame(&grid).unwrap();
+        let (header, layers) = split_frame(&bytes).unwrap();
+        let h: Value = serde_json::from_str(header).unwrap();
+        assert_eq!(h["cols"], grid.cols);
+        assert_eq!(h["rows"], grid.rows);
+        assert_eq!(h["cell"], grid.cell);
+        assert_eq!(h["origin"]["x"], grid.origin.x);
+        assert_eq!(layers, grid.layers.as_slice());
+        assert!(layers.iter().any(|&l| l >= 2), "a fill reads about two layers");
+        // Empty design: empty grid, still a valid frame.
+        let empty = Engine::new().density_grid(1.0).unwrap();
+        let empty_bytes = density_frame(&empty).unwrap();
+        let (_, layers) = split_frame(&empty_bytes).unwrap();
+        assert!(layers.is_empty());
+        let bad = DensityGrid { cols: 2, rows: 2, layers: vec![1], ..Default::default() };
+        assert!(density_frame(&bad).is_err());
+    }
+
+    #[test]
+    fn color_preview_png_is_binary_and_options_pass_through() {
+        // A real PNG from the engine's own renderer: a filled square on white.
+        let mut engine = Engine::new();
+        engine.apply(Command::AddObject { object: fill_square(0.0, 0.0, 30.0), index: None }).unwrap();
+        let png = engine
+            .render_png(&RenderOptions { width_px: 120, height_px: 120, ..Default::default() })
+            .unwrap();
+        let options = digitize_options(serde_json::json!({
+            "max_colors": 2,
+            "crop": { "x": 0, "y": 0, "width": 100, "height": 120 },
+            "brightness": 0.1,
+            "contrast": 0.2,
+            "sharpen": 0.3,
+            "thread_chart": null,
+            "region_mode": "outline_run",
+            "some_future_field": true
+        }))
+        .unwrap();
+        assert_eq!(options.max_colors, 2);
+        assert_eq!(options.crop.map(|c| c.width), Some(100.0));
+        assert_eq!((options.brightness, options.contrast, options.sharpen), (0.1, 0.2, 0.3));
+        assert_eq!(options.region_mode, kasnak_engine::RegionMode::OutlineRun);
+        assert_eq!(digitize_options(Value::Null).unwrap(), AutoDigitizeOptions::default());
+        assert!(digitize_options(serde_json::json!({ "region_mode": "bogus" })).is_err());
+
+        let preview = Engine::preview_colors(&png, &options).unwrap();
+        let bytes = color_preview_frame(&preview).unwrap();
+        let (header, payload) = split_frame(&bytes).unwrap();
+        let h: Value = serde_json::from_str(header).unwrap();
+        assert_eq!(h["width_px"], preview.width_px);
+        assert_eq!(h["palette"].as_array().unwrap().len(), preview.palette.len());
+        assert!(h.get("png").is_none(), "the PNG never travels as a JSON number array");
+        assert_eq!(&payload[1..4], b"PNG");
+        assert_eq!(payload, preview.png.as_slice());
+        // Thread-chart matching and region modes pass through region_options too.
+        let (o, _) =
+            region_options(serde_json::json!({ "region_mode": "satin", "thread_chart": "x" })).unwrap();
+        assert_eq!(o.region_mode, kasnak_engine::RegionMode::Satin);
+        assert_eq!(o.thread_chart.as_deref(), Some("x"));
+    }
+
+    /// Commands and fields added in waves K1/K2 survive the JSON path UI → Rust → UI.
+    #[test]
+    fn k1_k2_commands_and_fields_pass_through() {
+        let mut engine = Engine::new();
+        let square = fill_square(0.0, 0.0, 10.0);
+        let id = square.id;
+        engine.apply(Command::AddObject { object: square.clone(), index: None }).unwrap();
+        let mut object = serde_json::to_value(&square).unwrap();
+        object["angle_lines"] = serde_json::json!([[{ "x": 0.0, "y": 0.0 }, { "x": 10.0, "y": 10.0 }]]);
+        object["remove_overlaps"] = true.into();
+        object["connector"] = "trim".into();
+        object["stitch"]["random_offset"] = 0.25.into();
+        let group = serde_json::json!({
+            "id": "6f1c1d4e-2d1e-4a40-9d55-1f8f3f0f7a10", "name": "Petals", "parent": null,
+            "members": [id.to_string()], "collapsed": true
+        });
+        let mut settings = serde_json::to_value(&engine.design().settings).unwrap();
+        settings["custom_hoop"] = serde_json::json!({ "id": "my-oval", "name": "Oval", "width": 140.0, "height": 200.0, "shape": "oval" });
+        settings["hoop"] = "my-oval".into();
+        settings["start"] = serde_json::json!({ "type": "centre" });
+        settings["end"] = serde_json::json!({ "type": "point", "at": { "x": 5.0, "y": 6.0 } });
+        settings["travel_length"] = 3.5.into();
+        for command in [
+            serde_json::json!({ "type": "update_object", "object": object }),
+            serde_json::json!({ "type": "set_groups", "groups": [group] }),
+            serde_json::json!({ "type": "set_guides", "guides": [{ "orientation": "vertical", "position": 12.5 }] }),
+            serde_json::json!({ "type": "set_settings", "settings": settings }),
+        ] {
+            let cmd: Command =
+                serde_json::from_value(command.clone()).unwrap_or_else(|e| panic!("{command}: {e}"));
+            engine.apply(cmd).unwrap();
+        }
+        let design = serde_json::to_value(engine.design()).unwrap();
+        let o = &design["objects"][0];
+        assert_eq!(o["angle_lines"][0][1]["x"], 10.0);
+        assert_eq!(o["remove_overlaps"], true);
+        assert_eq!(o["connector"], "trim");
+        assert_eq!(o["stitch"]["random_offset"], 0.25);
+        assert_eq!(design["groups"][0]["name"], "Petals");
+        assert_eq!(design["groups"][0]["members"][0], id.to_string());
+        assert_eq!(design["guides"][0], serde_json::json!({ "orientation": "vertical", "position": 12.5 }));
+        assert_eq!(design["settings"]["custom_hoop"]["shape"], "oval");
+        assert_eq!(design["settings"]["start"]["type"], "centre");
+        assert_eq!(design["settings"]["end"]["at"]["y"], 6.0);
+        assert_eq!(design["settings"]["travel_length"], 3.5);
+    }
+
+    /// D-47 timings of the Rust half of the IPC round trip (argument JSON → engine → result
+    /// JSON / frame). Run: `cargo test -p kasnak-desktop --release -- --ignored --nocapture timing`.
+    #[test]
+    #[ignore]
+    fn timing_geometry_and_density() {
+        use std::time::Instant;
+        // 2,000-node closed shapes: a smooth circle, a smooth 8-petal flower and a worst-case
+        // saw-tooth (a sharp corner at every node); B overlaps A, shifted right.
+        let shape = |kind: &str, n: usize, scale: f64, cx: f64| -> Path {
+            let pts: Vec<Point> = (0..n)
+                .map(|i| {
+                    let t = i as f64 / n as f64 * std::f64::consts::TAU;
+                    let r = match kind {
+                        "circle" => 40.0,
+                        "flower" => 32.0 + 8.0 * (8.0 * t).cos(),
+                        _ => {
+                            if i % 2 == 0 {
+                                40.0
+                            } else {
+                                38.0
+                            }
+                        }
+                    } * scale;
+                    Point::new(cx + r * t.cos(), r * t.sin())
+                })
+                .collect();
+            Path::polyline(&pts, true)
+        };
+        let time = |label: &str, f: &mut dyn FnMut()| {
+            f();
+            let n = 20;
+            let t = Instant::now();
+            for _ in 0..n {
+                f();
+            }
+            eprintln!("{label}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
+        };
+        // Body text → typed arguments → engine → result JSON text, exactly as the commands do
+        // (the JS side adds JSON.stringify / JSON.parse of the same text and the transfer).
+        fn run<A: DeserializeOwned, T: Serialize>(body: &str, f: impl FnOnce(A) -> kasnak_core::Result<T>) {
+            let _ = geometry_json(f(geometry_args::<A>(body.as_bytes()).unwrap())).unwrap();
+        }
+        for kind in ["circle", "flower", "sawtooth"] {
+            let (a, b) = (shape(kind, 2000, 1.0, 0.0), shape(kind, 2000, 0.75, 25.0));
+            let union = serde_json::json!({ "op": "union", "a": a, "b": b }).to_string();
+            let subtract = serde_json::json!({ "op": "subtract", "a": a, "b": b }).to_string();
+            let grow = serde_json::json!({ "path": a, "distance": 1.0, "join": null }).to_string();
+            let shrink = serde_json::json!({ "path": a, "distance": -1.0, "join": "miter" }).to_string();
+            let simplify = serde_json::json!({ "path": a, "tolerance": 0.1 }).to_string();
+            let single = serde_json::json!({ "path": a }).to_string();
+            let divide = serde_json::json!({ "paths": [a, b], "overlap": 0.3 }).to_string();
+            let line = [Point::new(-50.0, 1.0), Point::new(50.0, 2.0)];
+            let knife = serde_json::json!({ "path": a, "line": line, "overlap": 0.3 }).to_string();
+            eprintln!("--- {kind} (2,000 nodes, {} KB per path)", single.len() / 1024);
+            time("  JSON only (parse one path + serialise it)", &mut || {
+                run(&single, |x: PathArgs| Ok(x.path))
+            });
+            time("  boolean union", &mut || run(&union, |x: BooleanArgs| shaping::boolean(x.op, &x.a, &x.b)));
+            time("  boolean subtract", &mut || {
+                run(&subtract, |x: BooleanArgs| shaping::boolean(x.op, &x.a, &x.b))
+            });
+            let offset =
+                |x: OffsetArgs| shaping::offset(&x.path, number(x.distance), x.join.unwrap_or_default());
+            time("  offset +1 mm round", &mut || run(&grow, offset));
+            time("  offset -1 mm miter", &mut || run(&shrink, offset));
+            time("  simplify 0.1 mm", &mut || {
+                run(&simplify, |x: SimplifyArgs| shaping::simplify(&x.path, 0.1))
+            });
+            time("  break apart", &mut || run(&single, |x: PathArgs| shaping::break_apart(&x.path)));
+            time("  divide 0.3 mm", &mut || run(&divide, |x: DivideArgs| shaping::divide(&x.paths, 0.3)));
+            time("  knife 0.3 mm", &mut || run(&knife, |x: KnifeArgs| shaping::knife(&x.path, &x.line, 0.3)));
+        }
+
+        // ~50k stitches: a grid of fills.
+        let mut engine = Engine::new();
+        let mut objects = 0;
+        while engine.stitch_pattern().unwrap().stitch_count() < 50_000 {
+            let (x, y) = ((objects % 6) as f64 * 22.0 - 60.0, (objects / 6) as f64 * 22.0 - 60.0);
+            engine.apply(Command::AddObject { object: fill_square(x, y, 20.0), index: None }).unwrap();
+            objects += 1;
+        }
+        let stitches = engine.stitch_pattern().unwrap().stitch_count();
+        time(&format!("density grid 1 mm, {stitches} stitches, {objects} objects (frame)"), &mut || {
+            let grid = engine.density_grid(1.0).unwrap();
+            let _ = density_frame(&grid).unwrap();
+        });
+        time(&format!("density grid 0.5 mm, {stitches} stitches (frame)"), &mut || {
+            let grid = engine.density_grid(0.5).unwrap();
+            let _ = density_frame(&grid).unwrap();
+        });
     }
 }

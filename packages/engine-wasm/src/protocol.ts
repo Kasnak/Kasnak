@@ -15,7 +15,9 @@
 // kills all of them (one wasm instance); the client then restores every open document.
 
 import type {
+  BoolOp,
   Command,
+  DensityGrid,
   Design,
   DesignStats,
   DocState,
@@ -23,9 +25,12 @@ import type {
   FabricProfile,
   FontList,
   Format,
+  JoinStyle,
   MachineProfile,
   ObjectId,
+  Path,
   PatternData,
+  Point,
   Polyline,
   Rect,
   RenderOptions,
@@ -33,6 +38,9 @@ import type {
   ThreadChart,
   Warning,
 } from '@kasnak/engine-api';
+
+/** JSON text of a `T` (the type parameter only documents what the text holds). */
+export type Json<T> = string & { readonly __jsonOf?: T };
 
 /** Limits passed to the engine (null = unlimited). */
 export interface EngineLimits {
@@ -79,6 +87,22 @@ export interface WorkerMethods {
   putAsset: { args: [bytes: Uint8Array, fileName: string]; result: string };
   getAsset: { args: [name: string]; result: Uint8Array };
   readEmb: { args: [bytes: Uint8Array]; result: EmbInfo };
+  /**
+   * Shaping (EngineApi.geometry, D-46): pure, except geometryOutline reads the document. Paths,
+   * path lists and the knife line travel as **JSON text** both ways (`Json<T>`): a string crosses
+   * postMessage as one copy, while an object needs a structured-clone walk on both threads (about
+   * 3 ms each way for a 2,000-node path). The client stringifies / parses; the worker passes the
+   * text straight to and from the wasm engine.
+   */
+  geometryOutline: { args: [ids: ObjectId[]]; result: Json<Path> };
+  geometryBoolean: { args: [op: BoolOp, a: Json<Path>, b: Json<Path>]; result: Json<Path> };
+  geometryOffset: { args: [path: Json<Path>, distance: number, join: JoinStyle | null]; result: Json<Path> };
+  geometrySimplify: { args: [path: Json<Path>, tolerance: number]; result: Json<Path> };
+  geometryBreakApart: { args: [path: Json<Path>]; result: Json<Path[]> };
+  geometryDivide: { args: [paths: Json<Path[]>, overlap: number]; result: Json<Path[]> };
+  geometryKnife: { args: [path: Json<Path>, line: Json<Point[]>, overlap: number]; result: Json<Path[]> };
+  /** Density map (CV-23): layers decoded from a binary frame and transferred. */
+  densityGrid: { args: [cell: number]; result: DensityGrid };
   /** Agent tools (kasnak-tools, D-32); never file tools on the web. */
   toolDefinitions: { args: [options: ToolOptions]; result: ToolDef[] };
   toolInstructions: { args: []; result: string };

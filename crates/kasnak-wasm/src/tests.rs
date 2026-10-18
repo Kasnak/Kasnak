@@ -574,3 +574,235 @@ fn assets_and_emb() {
     let e = EngineCore::read_emb(b"definitely not an emb file").unwrap_err();
     assert!(!e.message.is_empty());
 }
+
+// ----- waves K1 / K2 (D-46) ------------------------------------------------------------------
+
+mod k1_k2 {
+    use super::*;
+    use crate::frame_density;
+    use kasnak_engine::DensityGrid;
+    use serde_json::{Value, json};
+
+    fn square_json(x: f64, y: f64, size: f64) -> String {
+        serde_json::to_string(&Path::rect(x, y, size, size)).unwrap()
+    }
+
+    fn decode_density(bytes: &[u8]) -> (Value, &[u8]) {
+        let len = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        (serde_json::from_slice(&bytes[4..4 + len]).unwrap(), &bytes[4 + len..])
+    }
+
+    #[test]
+    fn geometry_calls_take_and_return_ts_shaped_json() {
+        let (a, b) = (square_json(0.0, 0.0, 10.0), square_json(5.0, 5.0, 10.0));
+        let union: Value =
+            serde_json::from_str(&EngineCore::geometry_boolean("union", &a, &b).unwrap()).unwrap();
+        assert_eq!(union["subpaths"][0]["nodes"].as_array().unwrap().len(), 8, "{union}");
+        assert_eq!(union["subpaths"][0]["nodes"][0]["kind"], "corner");
+        let cut: Value =
+            serde_json::from_str(&EngineCore::geometry_boolean("subtract", &a, &b).unwrap()).unwrap();
+        assert_eq!(cut["subpaths"].as_array().unwrap().len(), 1);
+
+        for join in ["", "null", "round", "miter", "bevel"] {
+            assert!(EngineCore::geometry_offset(&a, 1.0, join).is_ok(), "{join}");
+        }
+        let grown: Value =
+            serde_json::from_str(&EngineCore::geometry_offset(&a, 1.0, "miter").unwrap()).unwrap();
+        let xs: Vec<f64> = grown["subpaths"][0]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["p"]["x"].as_f64().unwrap())
+            .collect();
+        assert!(xs.iter().any(|&x| (x + 1.0).abs() < 1e-6), "mitred 1 mm offset reaches x = -1: {xs:?}");
+
+        let simple = EngineCore::geometry_simplify(&a, 0.1).unwrap();
+        assert!(serde_json::from_str::<Path>(&simple).is_ok());
+
+        let two = serde_json::to_string(&Path {
+            subpaths: [Path::rect(0.0, 0.0, 5.0, 5.0), Path::rect(10.0, 0.0, 5.0, 5.0)]
+                .into_iter()
+                .flat_map(|p| p.subpaths)
+                .collect(),
+        })
+        .unwrap();
+        let islands: Vec<Path> =
+            serde_json::from_str(&EngineCore::geometry_break_apart(&two).unwrap()).unwrap();
+        assert_eq!(islands.len(), 2);
+
+        let divided: Vec<Path> =
+            serde_json::from_str(&EngineCore::geometry_divide(&format!("[{a},{b}]"), 0.3).unwrap()).unwrap();
+        assert_eq!(divided.len(), 2, "one piece per input");
+
+        let line = json!([{ "x": 5.0, "y": -5.0 }, { "x": 5.0, "y": 15.0 }]).to_string();
+        let pieces: Vec<Path> =
+            serde_json::from_str(&EngineCore::geometry_knife(&a, &line, 0.2).unwrap()).unwrap();
+        assert_eq!(pieces.len(), 2);
+    }
+
+    #[test]
+    fn geometry_errors_are_readable() {
+        let a = square_json(0.0, 0.0, 10.0);
+        let e = EngineCore::geometry_boolean("weld", &a, &a).unwrap_err();
+        assert_eq!(e.name, "ParseError");
+        assert!(e.message.contains("boolean operation"), "{}", e.message);
+        assert_eq!(EngineCore::geometry_offset(&a, 1.0, "pointy").unwrap_err().name, "ParseError");
+        assert_eq!(EngineCore::geometry_simplify("{oops", 0.1).unwrap_err().name, "ParseError");
+        // Engine validation keeps its English message.
+        let e = EngineCore::geometry_offset(&a, f64::NAN, "").unwrap_err();
+        assert_eq!(e.name, "InvalidInputError");
+        assert!(e.message.contains("offset distance"), "{}", e.message);
+        let e = EngineCore::geometry_knife(&a, "[{\"x\":1,\"y\":1}]", 0.2).unwrap_err();
+        assert!(e.message.contains("knife line"), "{}", e.message);
+        assert_eq!(
+            EngineCore::geometry_divide(&format!("[{a}]"), -1.0).unwrap_err().name,
+            "InvalidInputError"
+        );
+    }
+
+    #[test]
+    fn outline_of_objects() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+        core.apply_json(&add(fill_square(5.0, 5.0, 10.0))).unwrap();
+        let design: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        let ids: Vec<Value> = design["objects"].as_array().unwrap().iter().map(|o| o["id"].clone()).collect();
+        let outline: Path =
+            serde_json::from_str(&core.geometry_outline(&Value::from(ids).to_string()).unwrap()).unwrap();
+        assert_eq!(outline.subpaths.len(), 1);
+        assert_eq!(outline.subpaths[0].nodes.len(), 8);
+        assert!(core.geometry_outline("[]").unwrap().contains("subpaths"));
+        assert_eq!(core.geometry_outline("[\"nope\"]").unwrap_err().name, "ParseError");
+        let unknown = format!("[\"{}\"]", kasnak_core::ObjectId::new_v4());
+        assert_eq!(core.geometry_outline(&unknown).unwrap_err().name, "InvalidInputError");
+    }
+
+    #[test]
+    fn density_grid_is_a_binary_frame() {
+        let mut core = EngineCore::new();
+        let empty = core.density_grid(1.0).unwrap();
+        let (h, layers) = decode_density(&empty);
+        assert_eq!((h["cols"].as_u64(), h["rows"].as_u64()), (Some(0), Some(0)));
+        assert!(layers.is_empty());
+
+        core.apply_json(&add(fill_square(0.0, 0.0, 20.0))).unwrap();
+        let bytes = core.density_grid(1.0).unwrap();
+        let (h, layers) = decode_density(&bytes);
+        let (cols, rows) = (h["cols"].as_u64().unwrap() as usize, h["rows"].as_u64().unwrap() as usize);
+        assert!(cols >= 20 && rows >= 20, "{h}");
+        assert_eq!(layers.len(), cols * rows);
+        assert_eq!(h["cell"], 1.0);
+        assert!(h["origin"]["x"].is_number());
+        assert!(layers.iter().any(|&l| l >= 2), "a fill reads about two layers");
+        let bad = DensityGrid { cols: 3, rows: 1, layers: vec![0], ..Default::default() };
+        assert_eq!(frame_density(&bad).unwrap_err().name, "EngineError");
+    }
+
+    /// Commands and fields added in waves K1/K2 survive the JSON path UI → wasm → UI (the stale
+    /// pre-K1 build rejected `set_guides`).
+    #[test]
+    fn k1_k2_commands_and_fields_pass_through() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+        core.apply_json(&add(run_line(20.0))).unwrap();
+        let design: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        let mut fill = design["objects"][0].clone();
+        let mut run = design["objects"][1].clone();
+        let fill_id = fill["id"].clone();
+        fill["angle_lines"] = json!([[{ "x": 0.0, "y": 0.0 }, { "x": 10.0, "y": 10.0 }]]);
+        fill["remove_overlaps"] = true.into();
+        fill["connector"] = "travel".into();
+        fill["stitch"]["random_offset"] = 0.3.into();
+        fill["stitch"]["rough_edge"] = json!({ "amount": 0.8, "randomness": 0.5, "sides": "a" });
+        fill["stitch"]["density_profile"] =
+            json!({ "stops": [{ "at": 0.0, "factor": 1.0 }, { "at": 1.0, "factor": 2.0 }] });
+        fill["locks"]["tie_off_style"] = "run_back".into();
+        fill["locks"]["tie_off_length"] = 0.5.into();
+        run["stitch"]["style"] = json!({ "type": "stem", "width": 1.5 });
+        run["stitch"]["passes"] = 2.into();
+        let mut settings = design["settings"].clone();
+        settings["custom_hoop"] =
+            json!({ "id": "my-oval", "name": "Oval", "width": 140.0, "height": 200.0, "shape": "oval" });
+        settings["hoop"] = "my-oval".into();
+        settings["start"] = json!({ "type": "centre" });
+        settings["end"] = json!({ "type": "point", "at": { "x": 5.0, "y": 6.0 } });
+        settings["travel_length"] = 3.5.into();
+        let group = json!({
+            "id": "6f1c1d4e-2d1e-4a40-9d55-1f8f3f0f7a10", "name": "Petals", "parent": null,
+            "members": [fill_id], "collapsed": true
+        });
+        for command in [
+            json!({ "type": "update_object", "object": fill }),
+            json!({ "type": "update_object", "object": run }),
+            json!({ "type": "set_groups", "groups": [group] }),
+            json!({ "type": "set_guides", "guides": [{ "orientation": "horizontal", "position": -4.5 }] }),
+            json!({ "type": "set_settings", "settings": settings }),
+        ] {
+            core.apply_json(&command.to_string()).unwrap_or_else(|e| panic!("{command}: {e}"));
+        }
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        let (f, r) = (&d["objects"][0], &d["objects"][1]);
+        assert_eq!(f["angle_lines"][0][1]["y"], 10.0);
+        assert_eq!(f["remove_overlaps"], true);
+        assert_eq!(f["connector"], "travel");
+        assert_eq!(f["stitch"]["random_offset"], 0.3);
+        assert_eq!(f["stitch"]["rough_edge"]["sides"], "a");
+        assert_eq!(f["stitch"]["density_profile"]["stops"][1]["factor"], 2.0);
+        assert_eq!(f["locks"]["tie_off_style"], "run_back");
+        assert_eq!(r["stitch"]["style"], json!({ "type": "stem", "width": 1.5 }));
+        assert_eq!(r["stitch"]["passes"], 2);
+        assert_eq!(d["groups"][0]["members"][0], fill_id);
+        assert_eq!(d["groups"][0]["collapsed"], true);
+        assert_eq!(d["guides"][0], json!({ "orientation": "horizontal", "position": -4.5 }));
+        assert_eq!(d["settings"]["custom_hoop"]["shape"], "oval");
+        assert_eq!(d["settings"]["end"]["at"]["x"], 5.0);
+        assert_eq!(d["settings"]["travel_length"], 3.5);
+        // ...and survive the crash-recovery path (loadDesign) and .kas.
+        let mut fresh = EngineCore::new();
+        fresh.load_design_json(&core.design_json().unwrap()).unwrap();
+        assert_eq!(fresh.design_json().unwrap(), core.design_json().unwrap());
+        let kas = core.save_kas().unwrap();
+        let mut reopened = EngineCore::new();
+        reopened.open_file("x.kas", &kas).unwrap();
+        let back: Value = serde_json::from_str(&reopened.design_json().unwrap()).unwrap();
+        assert_eq!(back["guides"], d["guides"]);
+        assert_eq!(back["objects"][0]["connector"], "travel");
+    }
+
+    /// D-47 timings of the engine side of a web call (JSON in → engine → JSON / frame out),
+    /// natively. Run: `cargo test -p kasnak-wasm --release -- --ignored --nocapture timing`.
+    #[test]
+    #[ignore]
+    fn timing_geometry_and_density() {
+        use std::time::Instant;
+        let ring = |n: usize, r0: f64, r1: f64, cx: f64| -> String {
+            let pts: Vec<Point> = (0..n)
+                .map(|i| {
+                    let t = i as f64 / n as f64 * std::f64::consts::TAU;
+                    let r = if i % 2 == 0 { r0 } else { r1 };
+                    Point::new(cx + r * t.cos(), r * t.sin())
+                })
+                .collect();
+            serde_json::to_string(&Path::polyline(&pts, true)).unwrap()
+        };
+        let (a, b) = (ring(2000, 40.0, 38.0, 0.0), ring(2000, 30.0, 29.0, 25.0));
+        let time = |label: &str, f: &mut dyn FnMut()| {
+            f();
+            let t = Instant::now();
+            for _ in 0..20 {
+                f();
+            }
+            eprintln!("{label}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / 20.0);
+        };
+        time("boolean union 2x2000", &mut || drop(EngineCore::geometry_boolean("union", &a, &b).unwrap()));
+        time("offset 2000 +1 round", &mut || drop(EngineCore::geometry_offset(&a, 1.0, "").unwrap()));
+        let mut core = EngineCore::new();
+        let mut n = 0;
+        while core.engine.stitch_pattern().unwrap().stitch_count() < 50_000 {
+            let (x, y) = ((n % 6) as f64 * 22.0 - 60.0, (n / 6) as f64 * 22.0 - 60.0);
+            core.apply_json(&add(fill_square(x, y, 20.0))).unwrap();
+            n += 1;
+        }
+        time("density 1 mm 50k", &mut || drop(core.density_grid(1.0).unwrap()));
+    }
+}
