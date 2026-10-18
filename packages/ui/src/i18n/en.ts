@@ -173,6 +173,12 @@ export const en = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    closedShape: 'Closed shape (points)',
+    openShape: 'Open shape (points)',
+    nextPoint: 'Next point',
+    pointCorner: 'Corner',
+    pointCurve: 'Curve',
+    pointCurveHint: 'Right click or Alt+click always places a curve point.',
     title: 'Tools',
     select: 'Select and move',
     hand: 'Pan (hand)',
@@ -206,6 +212,9 @@ export const en = {
     regionOutside: 'Click inside the tracing image.',
   },
   hints: {
+    closedShape: 'Click: corner · right click or Alt+click: curve · Shift = 0/45/90° · click the first point or press Enter to close · Backspace removes the last point',
+    openShape: 'Click: corner · right click or Alt+click: curve · Shift = 0/45/90° · Enter or double-click to finish · Backspace removes the last point',
+    closedShapeDone: 'Shape added · press H to draw a hole inside it · Enter to finish · click to start the next shape',
     select: 'Click to select · Shift-click to add · drag to move · drag empty space to select an area',
     hand: 'Drag to pan the view',
     rect: 'Drag to draw · Shift = square · Alt = from centre · click for a 30 mm shape',
@@ -414,6 +423,8 @@ export const en = {
   },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {
+    tool_closedShape: 'trace points corner curve lasso digitize closed shape',
+    tool_openShape: 'trace points corner curve line digitize open path',
     tool_text: 'lettering name monogram letters word type',
     edit_addText: 'lettering name monogram letters word type',
     edit_addShape: 'square rectangle box',
@@ -426,6 +437,15 @@ export const en = {
     file_addBackdrop: 'trace tracing picture photo background image',
     view_productPreview: 'mockup mock-up shirt t-shirt garment product',
     help_welcome: 'templates start examples',
+  },
+  newStitch: {
+    title: 'New objects',
+    hint: 'Stitch types that newly drawn shapes get. Closed shapes use “New fills”, open lines use “New lines”.',
+    fills: 'New fills',
+    lines: 'New lines',
+    width: 'Satin width',
+    fill: { fill: 'Fill', satin: 'Satin (columns)', contour: 'Contour', applique: 'Appliqué' },
+    line: { run: 'Running stitch', triple: 'Triple run', satin: 'Satin line' },
   },
   canvas: {
     label: 'Design canvas',

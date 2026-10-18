@@ -13,6 +13,7 @@ import {
 import { createNodeTool } from './nodeTool';
 import { createAppliqueTool, createColumnTool, createHoleTool, createManualTool } from './digitizeTools';
 import { createRegionTool } from './regionTool';
+import { createPointShapeTool } from './pointShapeTools';
 import { createSelectTool } from './selectTool';
 import type { Tool, ToolContext } from './types';
 
@@ -51,6 +52,10 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createAppliqueTool(ctx);
     case 'region':
       return createRegionTool(ctx);
+    case 'closedShape':
+      return createPointShapeTool(ctx, true);
+    case 'openShape':
+      return createPointShapeTool(ctx, false);
   }
 }
 
@@ -71,6 +76,8 @@ export const TOOL_KEYS: Partial<Record<string, ToolId>> = {
   o: 'hole',
   u: 'manual',
   a: 'applique',
+  k: 'closedShape',
+  j: 'openShape',
 };
 
 export function toolShortcut(id: ToolId): string | undefined {

@@ -1,0 +1,76 @@
+// "New fills" / "New lines": the stitch types newly drawn objects get (closed shapes / open
+// paths), shown in the tool options chip and the Design panel. Saved per user.
+
+import { useTranslation } from 'react-i18next';
+import { useApp, useController } from '../../app/context';
+import { ADVANCED_FILLS, NEW_FILL_KINDS, NEW_LINE_KINDS, type NewFillKind, type NewLineKind } from '../../lib/newStitch';
+import { NumberInput } from '../common/NumberInput';
+import { FieldRow, Section, Select } from '../common/controls';
+
+function useChoices() {
+  const { t } = useTranslation();
+  const c = useController();
+  const adv = c.engine.features.advancedStitches;
+  return {
+    fills: NEW_FILL_KINDS.filter((k) => adv || !ADVANCED_FILLS.includes(k)).map((k) => ({ value: k, label: t(`newStitch.fill.${k}`) })),
+    lines: NEW_LINE_KINDS.map((k) => ({ value: k, label: t(`newStitch.line.${k}`) })),
+  };
+}
+
+/** Compact pickers for the tool options chip. */
+export function NewStitchChip({ fills, lines }: { fills: boolean; lines: boolean }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const newFill = useApp((s) => s.newFill);
+  const newLine = useApp((s) => s.newLine);
+  const width = useApp((s) => s.newLineWidth);
+  const choices = useChoices();
+  return (
+    <>
+      {fills && (
+        <label className="k-inline-field">
+          {t('newStitch.fills')}
+          <Select<NewFillKind> ariaLabel={t('newStitch.fills')} value={newFill} options={choices.fills} onChange={(v) => c.setNewStitch({ newFill: v })} />
+        </label>
+      )}
+      {lines && (
+        <label className="k-inline-field">
+          {t('newStitch.lines')}
+          <Select<NewLineKind> ariaLabel={t('newStitch.lines')} value={newLine} options={choices.lines} onChange={(v) => c.setNewStitch({ newLine: v })} />
+        </label>
+      )}
+      {lines && newLine === 'satin' && (
+        <label className="k-inline-field">
+          {t('newStitch.width')}
+          <NumberInput value={width} min={0.5} max={12} step={0.5} decimals={1} unit={t('units.mm')} ariaLabel={t('newStitch.width')} onCommit={(v) => c.setNewStitch({ newLineWidth: v })} />
+        </label>
+      )}
+    </>
+  );
+}
+
+/** Design panel section. */
+export function NewStitchSection() {
+  const { t } = useTranslation();
+  const c = useController();
+  const newFill = useApp((s) => s.newFill);
+  const newLine = useApp((s) => s.newLine);
+  const width = useApp((s) => s.newLineWidth);
+  const choices = useChoices();
+  return (
+    <Section title={t('newStitch.title')}>
+      <p className="k-field-hint">{t('newStitch.hint')}</p>
+      <FieldRow label={t('newStitch.fills')} htmlFor="k-new-fill">
+        <Select<NewFillKind> id="k-new-fill" ariaLabel={t('newStitch.fills')} value={newFill} options={choices.fills} onChange={(v) => c.setNewStitch({ newFill: v })} />
+      </FieldRow>
+      <FieldRow label={t('newStitch.lines')} htmlFor="k-new-line">
+        <Select<NewLineKind> id="k-new-line" ariaLabel={t('newStitch.lines')} value={newLine} options={choices.lines} onChange={(v) => c.setNewStitch({ newLine: v })} />
+      </FieldRow>
+      {newLine === 'satin' && (
+        <FieldRow label={t('newStitch.width')}>
+          <NumberInput value={width} min={0.5} max={12} step={0.5} decimals={1} unit={t('units.mm')} ariaLabel={t('newStitch.width')} onCommit={(v) => c.setNewStitch({ newLineWidth: v })} />
+        </FieldRow>
+      )}
+    </Section>
+  );
+}

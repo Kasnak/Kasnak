@@ -11,6 +11,7 @@ import { Segmented } from '../components/common/controls';
 import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
+import { NewStitchChip } from '../components/panels/NewStitchPickers';
 import { selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
 
@@ -22,6 +23,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const sides = useApp((s) => s.polygonSides);
   const points = useApp((s) => s.starPoints);
   const tolerance = useApp((s) => s.regionTolerance);
+  const nextPointKind = useApp((s) => s.nextPointKind);
   const simulator = useApp((s) => s.simulator.open);
   const empty = useApp((s) => (s.design?.objects.length ?? 0) === 0);
   const hasSelection = useApp((s) => s.selection.length > 0);
@@ -69,7 +71,12 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   }, [box, tool]);
 
   const showSkew = tool === 'select' && hasSelection;
-  const hasOptions = showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region';
+  // Which "new stitch" pickers a drawing tool uses (closed shapes → fills, open paths → lines).
+  const fillsPicker = ['rect', 'ellipse', 'polygon', 'star', 'closedShape', 'line', 'pen', 'freehand'].includes(tool);
+  const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
+  const pointTool = tool === 'closedShape' || tool === 'openShape';
+  const hasOptions =
+    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || fillsPicker || linesPicker;
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -119,6 +126,18 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
           />
         </label>
       )}
+      {pointTool && (
+        <Segmented<'corner' | 'curve'>
+          ariaLabel={t('tools.nextPoint')}
+          value={nextPointKind}
+          options={[
+            { value: 'corner', label: t('tools.pointCorner') },
+            { value: 'curve', label: t('tools.pointCurve'), description: t('tools.pointCurveHint') },
+          ]}
+          onChange={(k) => store.setState({ nextPointKind: k })}
+        />
+      )}
+      {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">
           {t('tools.sides')}

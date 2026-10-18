@@ -4014,3 +4014,13 @@ p.k-field-hint {
     display: none;
   }
 }
+/* closed / open shape tools: curve points are round */
+.k-node.curve {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.k-tool-options .k-select {
+  min-width: 0;
+  max-width: 150px;
+}

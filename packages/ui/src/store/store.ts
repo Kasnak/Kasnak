@@ -34,6 +34,7 @@ import type {
   Warning,
 } from '@kasnak/engine-api';
 import type { Size, View } from '../lib/view';
+import type { NewFillKind, NewLineKind } from '../lib/newStitch';
 
 export type ToolId =
   | 'select'
@@ -53,7 +54,9 @@ export type ToolId =
   | 'hole'
   | 'manual'
   | 'applique'
-  | 'region';
+  | 'region'
+  | 'closedShape'
+  | 'openShape';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type Language = 'en' | 'tr';
@@ -75,6 +78,8 @@ export type ToolPreview =
       rungs?: [Point, Point][];
       /** Rail-A / rail-B membership of `nodes` (satin column tool). */
       nodeRails?: (0 | 1)[];
+      /** Closed / open shape tools: which nodes are curve points (drawn round). */
+      curveNodes?: boolean[];
     }
   | {
       kind: 'manual';
@@ -250,6 +255,15 @@ export interface AppState {
   angleHover: boolean;
   /** Phone layout: the properties bottom sheet is folded (UX F27). */
   propsCollapsed: boolean;
+  // point shape tools
+  /** Point kind a plain (left) click places with the closed / open shape tools. */
+  nextPointKind: 'corner' | 'curve';
+  /** Stitch type of new closed shapes ("New fills"). */
+  newFill: NewFillKind;
+  /** Stitch type of new open paths ("New lines"). */
+  newLine: NewLineKind;
+  /** Width of new satin lines (mm). */
+  newLineWidth: number;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -365,6 +379,10 @@ export function initialState(): AppState {
     toolHint: null,
     angleHover: false,
     propsCollapsed: false,
+    nextPointKind: 'corner',
+    newFill: 'fill',
+    newLine: 'run',
+    newLineWidth: 3,
   };
 }
 

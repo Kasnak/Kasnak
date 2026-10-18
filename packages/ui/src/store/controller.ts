@@ -32,6 +32,7 @@ import {
 } from '@kasnak/engine-api';
 import type { Backdrop, EmbInfo, Point } from '@kasnak/engine-api';
 import { fitBackdrop, sameBackdrop } from '../lib/backdrop';
+import { NEW_FILL_KINDS, NEW_LINE_KINDS, stitchForNew, type NewFillKind, type NewLineKind } from '../lib/newStitch';
 import { imageMime, imageSize } from '../lib/image';
 import { centringDelta, makeClipboard, parseClipboard, pasteCommands, serializeClipboard } from '../lib/clipboard';
 import type { Tool } from '../tools/types';
@@ -79,6 +80,9 @@ export const SETTINGS = {
   aiProvider: 'ai.provider',
   sequenceOpen: 'ui.sequenceOpen',
   fabricColor: 'ui.fabricColor',
+  newFill: 'ui.newFill',
+  newLine: 'ui.newLine',
+  newLineWidth: 'ui.newLineWidth',
 } as const;
 
 /** English names of the engine's default palette (kasnak-core defaults), localised for new documents. */
@@ -224,6 +228,11 @@ export class Controller {
         return null;
       }
     };
+    const [newFill, newLine, newLineWidth] = await Promise.all([
+      load<NewFillKind>(SETTINGS.newFill),
+      load<NewLineKind>(SETTINGS.newLine),
+      load<number>(SETTINGS.newLineWidth),
+    ]);
     const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen, defaultMachine, fabricColor] = await Promise.all([
       load<Language>(SETTINGS.language),
       load<ThemePref>(SETTINGS.theme),
@@ -253,6 +262,9 @@ export class Controller {
       propsCollapsed: isPhone(),
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
+      newFill: newFill && NEW_FILL_KINDS.includes(newFill) ? newFill : 'fill',
+      newLine: newLine && NEW_LINE_KINDS.includes(newLine) ? newLine : 'run',
+      newLineWidth: typeof newLineWidth === 'number' && newLineWidth > 0 ? newLineWidth : 3,
     });
 
     try {
@@ -1094,6 +1106,8 @@ export class Controller {
 
   /** Tools whose click places a default object (keyboard: Enter on the canvas). */
   static readonly PLACE_TOOLS: ReadonlySet<ToolId> = new Set(['rect', 'ellipse', 'polygon', 'star', 'text']);
+  /** Tools that use the right button (curve points); the canvas context menu stays closed for them. */
+  static readonly RIGHT_CLICK_TOOLS: ReadonlySet<ToolId> = new Set(['closedShape', 'openShape']);
 
   /** Place the active click tool's default object at the view centre, as a click there would. */
   placeAtCenter(): boolean {
@@ -1136,7 +1150,7 @@ export class Controller {
   addShapeAtCenter(): Promise<boolean> {
     const s = this.s;
     const c = { x: s.view.centerX, y: s.view.centerY };
-    const obj = makePathObject(rectanglePath({ x: c.x - 15, y: c.y - 15 }, { x: c.x + 15, y: c.y + 15 }), this.activeThreadIndex(), nextName(s.design, this.t('shapes.rect')));
+    const obj = makePathObject(rectanglePath({ x: c.x - 15, y: c.y - 15 }, { x: c.x + 15, y: c.y + 15 }), this.activeThreadIndex(), nextName(s.design, this.t('shapes.rect')), this.newStitch(true));
     return this.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
   }
 
@@ -1158,6 +1172,19 @@ export class Controller {
     this.set({ [key]: value } as Partial<AppState>);
     const map = { showGrid: SETTINGS.grid, showRulers: SETTINGS.rulers, showJumps: SETTINGS.jumps, sequenceOpen: SETTINGS.sequenceOpen };
     void this.engine.host.saveSetting(map[key], value).catch(() => undefined);
+  }
+
+  /** "New fills" / "New lines" pickers: stitch types for new objects, saved per user. */
+  setNewStitch(patch: Partial<Pick<AppState, 'newFill' | 'newLine' | 'newLineWidth'>>): void {
+    this.set(patch);
+    if (patch.newFill) void this.root.host.saveSetting(SETTINGS.newFill, patch.newFill).catch(() => undefined);
+    if (patch.newLine) void this.root.host.saveSetting(SETTINGS.newLine, patch.newLine).catch(() => undefined);
+    if (patch.newLineWidth !== undefined) void this.root.host.saveSetting(SETTINGS.newLineWidth, patch.newLineWidth).catch(() => undefined);
+  }
+
+  /** The stitch a new closed or open path gets (from the pickers). */
+  newStitch(closed: boolean): StitchKind {
+    return stitchForNew(closed, this.s, this.engine.features.advancedStitches);
   }
 
   setFabricColor(color: string): void {

@@ -175,6 +175,12 @@ export const tr: Translation = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    closedShape: 'Kapalı şekil (noktalarla)',
+    openShape: 'Açık şekil (noktalarla)',
+    nextPoint: 'Sonraki nokta',
+    pointCorner: 'Köşe',
+    pointCurve: 'Eğri',
+    pointCurveHint: 'Sağ tıklama veya Alt+tıklama her zaman eğri noktası koyar.',
     title: 'Araçlar',
     select: 'Seç ve taşı',
     hand: 'Kaydır (el)',
@@ -208,6 +214,9 @@ export const tr: Translation = {
     regionOutside: 'Referans görselin içine tıklayın.',
   },
   hints: {
+    closedShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · Shift = 0/45/90° · kapatmak için ilk noktaya tıklayın veya Enter · Backspace son noktayı siler',
+    openShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · Shift = 0/45/90° · bitirmek için Enter veya çift tıklama · Backspace son noktayı siler',
+    closedShapeDone: 'Şekil eklendi · içine delik çizmek için H · bitirmek için Enter · yeni şekil için tıklayın',
     select: 'Seçmek için tıklayın · eklemek için Shift+tıklama · taşımak için sürükleyin · alan seçmek için boşlukta sürükleyin',
     hand: 'Görünümü kaydırmak için sürükleyin',
     rect: 'Çizmek için sürükleyin · Shift = kare · Alt = merkezden · 30 mm şekil için tıklayın',
@@ -415,6 +424,8 @@ export const tr: Translation = {
     note: 'Gerçek boyut: dikişler ürün üzerinde gerçek boyutlarıyla çizilir.',
   },
   keywords: {
+    tool_closedShape: 'kopya nokta köşe eğri kement dijitalleştir kapalı şekil',
+    tool_openShape: 'kopya nokta köşe eğri çizgi dijitalleştir açık yol',
     tool_text: 'yazı harf isim monogram kelime',
     edit_addText: 'yazı harf isim monogram kelime',
     edit_addShape: 'kare dikdörtgen kutu',
@@ -427,6 +438,15 @@ export const tr: Translation = {
     file_addBackdrop: 'referans resim fotoğraf arka plan görsel',
     view_productPreview: 'önizleme tişört giysi ürün mockup',
     help_welcome: 'şablon başla örnek',
+  },
+  newStitch: {
+    title: 'Yeni nesneler',
+    hint: 'Yeni çizilen şekillerin alacağı dikiş türleri. Kapalı şekiller “Yeni dolgular”, açık çizgiler “Yeni çizgiler” seçimini kullanır.',
+    fills: 'Yeni dolgular',
+    lines: 'Yeni çizgiler',
+    width: 'Saten genişliği',
+    fill: { fill: 'Dolgu', satin: 'Saten (sütunlar)', contour: 'Kontur', applique: 'Aplike' },
+    line: { run: 'Düz dikiş', triple: 'Üçlü dikiş', satin: 'Saten çizgi' },
   },
   canvas: {
     label: 'Tasarım tuvali',

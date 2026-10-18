@@ -203,6 +203,8 @@ re-activated.
 | Freehand | F | RDP simplify + Catmull-Rom smoothing; ending near the start closes |
 | Satin line | S | open centre line with `SatinParams.width`; closing on the first point makes a closed path with `centre_line: true` (a border loop of `width`) |
 | Satin column | C | two rails: clicks alternate first side / other side (hint says which), drag = curve handles, Backspace removes the last point, Enter / double-click finishes. → `Shape::Column { rail_a, rail_b, rungs }` with satin; every left/right pair is also a rung (stitch direction). Live preview of rails (two colours), rungs and the resulting stitches (`controller.preview`). Node editing edits both rails; rungs follow their nodes |
+| Closed shape (points) | K | point-by-point digitizing for tracing: click = corner, right click / Alt+click (or the "Next point: Curve" chip) = curve point; curve points get smooth handles from their neighbours (`pointsToPath`, tangent prev→next, handle = ⅓ of the neighbouring segment), corners stay sharp (NodeKind corner / smooth, kept for node editing). Shift = 0/45/90°, Backspace removes the last point, Esc cancels; click the first point or Enter closes. Live path + stitch preview (`controller.preview`). After closing: H draws a hole into the new shape (hole tool aimed at it), Enter finishes, a click starts the next shape. Right click opens no context menu (`Controller.RIGHT_CLICK_TOOLS`). Keyboard: arrows move a point cursor (Shift 10 mm), Enter drops a point (Alt+Enter a curve), Enter again without moving finishes. Uses "New fills" |
+| Open shape (points) | J | the same for open paths; Enter or double-click finishes; uses "New lines" |
 | Fill with holes | O | with a closed fill/satin/contour/appliqué selected: each closed path drawn becomes an extra subpath (hole, even-odd) of that object — mapped through the inverse object transform, one undo step "Add hole"; a hole outside the shape is refused with a toast. With nothing suitable selected the first closed path becomes a new fill (the outline, selected) and the following ones its holes. **Add hole** (Edit menu, context menu, object panel) selects this tool for the selected object |
 | Manual stitches | U | click each needle point; Shift = 45° steps; the overlay shows every stitch with its length, red when longer than the machine's `max_stitch`, amber when shorter than `min_stitch`; Backspace / Enter / double-click → `Shape::Points` + `StitchKind::Manual` |
 | Appliqué | A | draw a closed shape (click/drag/close like the pen) → appliqué object with defaults; with a closed shape selected the options bar offers "Make the selected shape an appliqué". The sewing-order card shows it as one object with three stage pips (placement · tack-down · cover) and a tooltip about the machine stops. Advanced-stitches feature only |
@@ -210,7 +212,14 @@ re-activated.
 | Hand | H | pan |
 | Measure | M | distance and angle |
 
-The tool bar is grouped (`role="group"`, `toolGroups.*`): select & edit (select, nodes, hand, measure) · shapes · lines & satin (line, pen, freehand, satin line, satin column) · fills (holes, image → embroidery) · lettering · special (manual, appliqué). Tooltips show the tool name and shortcut. Under 820 px / 640 px window height the buttons shrink and the bar scrolls instead of clipping.
+**New objects** ("New fills": fill / satin columns / contour / appliqué — the last two with advanced
+stitches; "New lines": running / triple run / satin line + width) decide the stitch of every newly drawn
+shape — rectangle, ellipse, polygon, star, line, pen, freehand and the point tools (closed → fills, open →
+lines). They are in the tool options chip and the Design panel, saved per user (`ui.newFill`,
+`ui.newLine`, `ui.newLineWidth`; `controller.newStitch(closed)`). There is no design-wide stitch angle
+in the contract yet, so new fills use the engine's default angle.
+
+The tool bar is grouped (`role="group"`, `toolGroups.*`): select & edit (select, nodes, hand, measure) · shapes · lines & satin (line, pen, freehand, satin line, satin column, open shape) · fills (closed shape, holes, digitize region, image → embroidery) · lettering · special (manual, appliqué). Tooltips show the tool name and shortcut. Under 820 px / 640 px window height the buttons shrink and the bar scrolls instead of clipping.
 The digitizing tools live in `tools/digitizeTools.ts` (`NodePlacer` = pen-style click/drag node placement, `columnFromClicks`, `manualSegments`, `holeTarget`).
 
 **Add a tool:** add the id to `ToolId` (store.ts), write `createXTool(ctx)` in `tools/`, register

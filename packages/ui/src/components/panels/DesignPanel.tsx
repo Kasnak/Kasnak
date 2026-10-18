@@ -8,6 +8,7 @@ import { currentFabric, currentMachine, documentName, isGenericName } from '../.
 import { Disclosure, FieldRow, NumberField, Section, Select, SwitchRow } from '../common/controls';
 import { PaletteEditor } from './PaletteEditor';
 import { BackdropSection } from './BackdropSection';
+import { NewStitchSection } from './NewStitchPickers';
 import { formatInt, formatNum } from '../../lib/format';
 import { durationText } from '../../app/time';
 
@@ -153,6 +154,7 @@ export function DesignPanel() {
         </Disclosure>
       </Section>
       <BackdropSection />
+      <NewStitchSection />
       <PaletteEditor />
     </div>
   );

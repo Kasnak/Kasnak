@@ -59,6 +59,8 @@ import {
   Pipette,
   ImageUp,
   ScanEye,
+  Lasso,
+  Activity,
 } from 'lucide-react';
 import type { Controller } from '../store/controller';
 import type { AppState, ToolId } from '../store/store';
@@ -106,6 +108,8 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   manual: Crosshair,
   applique: Sticker,
   region: Pipette,
+  closedShape: Lasso,
+  openShape: Activity,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -343,6 +347,8 @@ export function createActions(c: Controller): Action[] {
     tool('nodes', 'n'),
     tool('measure', 'm'),
     tool('column', 'c'),
+    tool('closedShape', 'k'),
+    tool('openShape', 'j'),
     tool('hole', 'o'),
     tool('manual', 'u'),
     { ...tool('applique', 'a'), available: f.advancedStitches },

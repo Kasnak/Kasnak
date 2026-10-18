@@ -11,7 +11,7 @@ import {
   type Point,
   type StitchKind,
 } from '@kasnak/engine-api';
-import { polylinePath } from '../lib/bezier';
+import { polylinePath, isClosedPath } from '../lib/bezier';
 import { constrain45, dist, translation } from '../lib/geometry';
 import { makePathObject, nextName } from '../lib/objects';
 import { dragBox, ellipsePath, polygonPath, rectanglePath, starPath } from '../lib/shapes';
@@ -28,7 +28,8 @@ const CLOSE_PX = 9;
 async function commitPath(ctx: ToolContext, path: Path, nameKey: string, stitch?: StitchKind) {
   const s = ctx.state();
   const thread = Math.min(s.activeThread, Math.max(0, (s.design?.palette.length ?? 1) - 1));
-  const obj = makePathObject(path, thread, nextName(s.design, ctx.t(nameKey)), stitch);
+  // Without an explicit stitch: the "New fills" / "New lines" choice.
+  const obj = makePathObject(path, thread, nextName(s.design, ctx.t(nameKey)), stitch ?? ctx.controller.newStitch(isClosedPath(path)));
   ctx.store.setState({ toolPreview: null });
   const ok = await ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
   if (ok) ctx.controller.setTool('select');

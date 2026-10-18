@@ -45,7 +45,8 @@ describe('UX review 1', () => {
     const { engine } = await renderApp();
     fireEvent.keyDown(window, { key: 'r' });
     await waitFor(() => expect(document.querySelector('.k-statusbar .k-status-hint')?.textContent).toMatch(/Drag to draw/));
-    expect(document.querySelector('.k-tool-options')).toBeNull(); // nothing floats over the canvas
+    // only the options chip (in a corner) is on the canvas — no hint text over the work
+    expect(document.querySelector('.k-tool-options .k-tool-hint')).toBeNull();
     const canvas = screen.getByRole('application', { name: 'Design canvas' });
     canvas.focus();
     await act(async () => {

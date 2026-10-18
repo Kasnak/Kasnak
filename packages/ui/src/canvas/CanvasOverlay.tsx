@@ -164,6 +164,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
           const sp = toScreen(p);
           const active = preview.active && Math.abs(preview.active.x - p.x) < 1e-9 && Math.abs(preview.active.y - p.y) < 1e-9;
           const rail = preview.nodeRails ? (preview.nodeRails[i] === 1 ? ' rail-b' : ' rail-a') : '';
+          // Curve points are round, corners square (closed / open shape tools).
+          if (preview.curveNodes?.[i]) return <circle key={`n${i}`} className={`k-node curve${active ? ' active' : ''}`} cx={sp.x} cy={sp.y} r={4.5} />;
           return <rect key={`n${i}`} className={`k-node${rail}${active ? ' active' : ''}`} x={sp.x - 4} y={sp.y - 4} width={8} height={8} />;
         })}
       {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}

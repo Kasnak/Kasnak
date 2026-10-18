@@ -15,8 +15,8 @@ import { cmdLabel } from '../../app/labels';
 const GROUPS: { id: string; tools: ToolId[] }[] = [
   { id: 'select', tools: ['select', 'nodes', 'hand', 'measure'] },
   { id: 'shapes', tools: ['rect', 'ellipse', 'polygon', 'star'] },
-  { id: 'lines', tools: ['line', 'pen', 'freehand', 'satin', 'column'] },
-  { id: 'fills', tools: ['hole', 'region'] },
+  { id: 'lines', tools: ['line', 'pen', 'freehand', 'satin', 'column', 'openShape'] },
+  { id: 'fills', tools: ['closedShape', 'hole', 'region'] },
   { id: 'lettering', tools: ['text'] },
   { id: 'special', tools: ['manual', 'applique'] },
 ];

@@ -17,6 +17,7 @@ import { EmptyState } from './EmptyState';
 import { ViewModeSwitch } from './ViewModeSwitch';
 import { CanvasContextMenu } from './CanvasContextMenu';
 import { extension } from '../lib/format';
+import { Controller } from '../store/controller';
 
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 
@@ -243,7 +244,8 @@ export function CanvasView() {
   };
 
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
-    if (e.button === 2) return; // context menu
+    // Right click opens the context menu, except for tools that place curve points with it.
+    if (e.button === 2 && !Controller.RIGHT_CLICK_TOOLS.has(toolId)) return;
     containerRef.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture?.(e.pointerId);
     if (e.button === 1 || (e.button === 0 && spaceDown.current)) {
@@ -276,7 +278,7 @@ export function CanvasView() {
       setPanning(false);
       return;
     }
-    if (e.button === 2) return;
+    if (e.button === 2 && !Controller.RIGHT_CLICK_TOOLS.has(toolId)) return;
     tool.up?.(toPointer(e));
     setCursor(tool.cursor);
   };

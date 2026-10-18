@@ -8,6 +8,7 @@ import type { Point } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
 import { useActions } from '../app/useActions';
 import { formatCombo } from '../app/actions';
+import { Controller } from '../store/controller';
 
 function MenuContent() {
   const { t } = useTranslation();
@@ -76,6 +77,11 @@ export function CanvasContextMenu({ children, toPointer }: { children: ReactNode
         asChild
         onContextMenu={(e) => {
           const s = c.store.getState();
+          // Tools that use the right button (curve points): no menu.
+          if (Controller.RIGHT_CLICK_TOOLS.has(s.tool)) {
+            e.preventDefault();
+            return;
+          }
           if (s.tool !== 'select') return;
           const p = toPointer(e);
           void c
