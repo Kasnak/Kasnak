@@ -1,0 +1,385 @@
+//! Hidden travel routing between same-thread objects.
+//!
+//! A connection between two objects of the same color block (or a trim inside one object) may
+//! be sewn as a travel run when there is a path that stays inside areas that hide it: areas of
+//! objects sewn **later** (any thread; their stitches will cover the travel) or areas already
+//! sewn **in the current color block** (the same thread, so the travel blends into them).
+//! Coverage comes from the objects' own stitches: every stitch segment of an *area* object
+//! (fill, satin, contour, applique, text) marks the cells of a 0.5 mm grid it crosses with the
+//! object's sewing index; the grid keeps the largest index, so "covered by an object of the
+//! current block or a later one" is `last_cover[cell] >= block_start`.
+//!
+//! The path must stay one cell (≈ 0.5 mm) inside that region (only the cells next to the
+//! entry and exit may be on its edge). A straight path may be up to `MAX_STRAIGHT_MM` long; a
+//! path with a detour must not be longer than `min(MAX_DETOUR × straight distance,
+//! MAX_ROUTE_MM)`. It is found with A* on the grid,
+//! straightened by line of sight and then sewn with stitches of at most
+//! [`crate::TRAVEL_STITCH_MAX`].
+
+use kasnak_core::{Point, Rect};
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+/// Longest routed travel relative to the straight distance.
+pub const MAX_DETOUR: f64 = 2.5;
+/// Longest routed travel with a detour (mm).
+pub const MAX_ROUTE_MM: f64 = 25.0;
+/// Longest straight hidden travel (mm).
+pub const MAX_STRAIGHT_MM: f64 = 50.0;
+/// Grid cell size (mm); also the inset of the travel from uncovered areas.
+const CELL: f64 = 0.5;
+/// Cells around the entry / exit that may lie on the edge of the covered region.
+const END_SLACK: i64 = 2;
+/// Largest grid (cells); larger designs use coarser cells.
+const MAX_CELLS: f64 = 4.0e6;
+
+/// Coverage grid of the area objects of a plan.
+pub(crate) struct CoverGrid {
+    origin: Point,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    /// Largest sewing index of an area object whose stitches cross the cell (-1: none).
+    last: Vec<i32>,
+}
+
+impl CoverGrid {
+    /// Build from `(sewing index, needle chunks)` of every area object. `bounds` must contain
+    /// all needle points of the plan.
+    pub fn new<'a>(
+        bounds: Rect,
+        areas: impl IntoIterator<Item = (usize, &'a [Vec<Point>])>,
+    ) -> Option<CoverGrid> {
+        if bounds.is_empty() || !bounds.min.is_finite() || !bounds.max.is_finite() {
+            return None;
+        }
+        let b = bounds.inflate(2.0);
+        let mut cell = CELL;
+        while (b.width() / cell + 1.0) * (b.height() / cell + 1.0) > MAX_CELLS {
+            cell *= 2.0;
+        }
+        let nx = (b.width() / cell).ceil() as usize + 1;
+        let ny = (b.height() / cell).ceil() as usize + 1;
+        let mut g = CoverGrid { origin: b.min, cell, nx, ny, last: vec![-1; nx * ny] };
+        for (index, chunks) in areas {
+            let k = index as i32;
+            for chunk in chunks {
+                if let Some(&p) = chunk.first() {
+                    g.mark(p, k);
+                }
+                for w in chunk.windows(2) {
+                    let len = w[0].dist(w[1]);
+                    if !(len.is_finite() && len <= 15.0) {
+                        continue;
+                    }
+                    let n = (len / cell).ceil().max(1.0) as usize;
+                    for s in 1..=n {
+                        g.mark(w[0].lerp(w[1], s as f64 / n as f64), k);
+                    }
+                }
+            }
+        }
+        Some(g)
+    }
+
+    fn cell_of(&self, p: Point) -> (i64, i64) {
+        (
+            ((p.x - self.origin.x) / self.cell).floor() as i64,
+            ((p.y - self.origin.y) / self.cell).floor() as i64,
+        )
+    }
+
+    fn index(&self, c: (i64, i64)) -> Option<usize> {
+        (c.0 >= 0 && c.1 >= 0 && (c.0 as usize) < self.nx && (c.1 as usize) < self.ny)
+            .then(|| c.1 as usize * self.nx + c.0 as usize)
+    }
+
+    fn center(&self, c: (i64, i64)) -> Point {
+        Point::new(
+            self.origin.x + (c.0 as f64 + 0.5) * self.cell,
+            self.origin.y + (c.1 as f64 + 0.5) * self.cell,
+        )
+    }
+
+    fn mark(&mut self, p: Point, k: i32) {
+        if let Some(i) = self.index(self.cell_of(p)) {
+            self.last[i] = self.last[i].max(k);
+        }
+    }
+
+    /// Covered by the object with sewing index `from` or a later one.
+    fn covered(&self, c: (i64, i64), from: i32) -> bool {
+        self.index(c).is_some_and(|i| self.last[i] >= from)
+    }
+
+    /// Covered with a one-cell margin.
+    fn inner(&self, c: (i64, i64), from: i32) -> bool {
+        (-1..=1).all(|dy| (-1..=1).all(|dx| self.covered((c.0 + dx, c.1 + dy), from)))
+    }
+
+    /// May the travel pass through cell `c`?
+    fn passable(&self, c: (i64, i64), from: i32, a: (i64, i64), b: (i64, i64)) -> bool {
+        if c == a || c == b {
+            return true;
+        }
+        let near = |e: (i64, i64)| (c.0 - e.0).abs().max((c.1 - e.1).abs()) <= END_SLACK;
+        if near(a) || near(b) { self.covered(c, from) } else { self.inner(c, from) }
+    }
+
+    /// Is the straight segment p → q passable (sampled every quarter cell)?
+    fn segment_ok(&self, p: Point, q: Point, from: i32, a: (i64, i64), b: (i64, i64)) -> bool {
+        let n = (p.dist(q) / (self.cell * 0.25)).ceil().max(1.0) as usize;
+        (0..=n).all(|s| self.passable(self.cell_of(p.lerp(q, s as f64 / n as f64)), from, a, b))
+    }
+
+    /// A hidden travel path from `p` to `q` through areas of objects with sewing index `from` or
+    /// later (a polyline starting at `p` and ending at `q`), or `None`.
+    pub fn route(&self, p: Point, q: Point, from: usize) -> Option<Vec<Point>> {
+        let straight = p.dist(q);
+        if !(straight.is_finite() && straight > 0.0) {
+            return None;
+        }
+        if straight > MAX_STRAIGHT_MM {
+            return None;
+        }
+        let from = from as i32;
+        let (a, b) = (self.cell_of(p), self.cell_of(q));
+        self.index(a)?;
+        self.index(b)?;
+        // Straight line first (cheap; allowed up to MAX_STRAIGHT_MM).
+        if self.segment_ok(p, q, from, a, b) {
+            return Some(vec![p, q]);
+        }
+        // Detours only for short connections.
+        if straight > MAX_ROUTE_MM {
+            return None;
+        }
+        let limit = (MAX_DETOUR * straight).min(MAX_ROUTE_MM);
+        let cells = self.astar(a, b, from, limit)?;
+        // Line-of-sight simplification over the cell centres, keeping p and q exact.
+        let mut pts: Vec<Point> = Vec::with_capacity(cells.len() + 2);
+        pts.push(p);
+        pts.extend(cells[1..cells.len().saturating_sub(1)].iter().map(|&c| self.center(c)));
+        pts.push(q);
+        // Greedy forward: extend each straight piece while it stays passable.
+        let mut out = vec![p];
+        let mut i = 0;
+        while i + 1 < pts.len() {
+            let mut j = i + 1;
+            while j + 1 < pts.len() && self.segment_ok(pts[i], pts[j + 1], from, a, b) {
+                j += 1;
+            }
+            out.push(pts[j]);
+            i = j;
+        }
+        let len: f64 = out.windows(2).map(|w| w[0].dist(w[1])).sum();
+        (len <= limit + 1e-9).then_some(out)
+    }
+
+    /// Shortest 8-connected cell path from `a` to `b` no longer than `limit` (mm).
+    fn astar(&self, a: (i64, i64), b: (i64, i64), from: i32, limit: f64) -> Option<Vec<(i64, i64)>> {
+        #[derive(PartialEq)]
+        struct Open(f64, usize);
+        impl Eq for Open {}
+        impl Ord for Open {
+            fn cmp(&self, o: &Self) -> Ordering {
+                o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+            }
+        }
+        impl PartialOrd for Open {
+            fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+                Some(self.cmp(o))
+            }
+        }
+        // Search window: cells within `limit` of both ends (an ellipse's bounding box).
+        let r = (limit / self.cell).ceil() as i64 + 1;
+        let x0 = a.0.min(b.0) - r;
+        let y0 = a.1.min(b.1) - r;
+        let w = (a.0.max(b.0) + r - x0 + 1) as usize;
+        let h = (a.1.max(b.1) + r - y0 + 1) as usize;
+        if w * h > 4_000_000 {
+            return None;
+        }
+        let local = |c: (i64, i64)| -> Option<usize> {
+            let (x, y) = (c.0 - x0, c.1 - y0);
+            (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h).then(|| y as usize * w + x as usize)
+        };
+        let cell_at = |i: usize| ((i % w) as i64 + x0, (i / w) as i64 + y0);
+        let heur = |c: (i64, i64)| (((c.0 - b.0) as f64).hypot((c.1 - b.1) as f64)) * self.cell;
+        // Passability per window cell, computed once (0 unknown, 1 passable, 2 blocked).
+        let mut pass = vec![0u8; w * h];
+        let mut can = |c: (i64, i64)| -> bool {
+            match local(c) {
+                None => false,
+                Some(k) => {
+                    if pass[k] == 0 {
+                        pass[k] = if self.passable(c, from, a, b) { 1 } else { 2 };
+                    }
+                    pass[k] == 1
+                }
+            }
+        };
+        let mut g = vec![f64::INFINITY; w * h];
+        let mut parent = vec![usize::MAX; w * h];
+        let start = local(a)?;
+        let goal = local(b)?;
+        g[start] = 0.0;
+        let mut open = BinaryHeap::new();
+        open.push(Open(heur(a), start));
+        let mut expanded = 0usize;
+        while let Some(Open(f, i)) = open.pop() {
+            if i == goal {
+                let mut path = vec![b];
+                let mut k = goal;
+                while k != start {
+                    k = parent[k];
+                    path.push(cell_at(k));
+                }
+                path.reverse();
+                return Some(path);
+            }
+            if f > limit + 1e-9 {
+                return None;
+            }
+            let c = cell_at(i);
+            if f > g[i] + heur(c) + 1e-9 {
+                continue; // stale entry
+            }
+            expanded += 1;
+            if expanded > 400_000 {
+                return None;
+            }
+            for dy in -1..=1i64 {
+                for dx in -1..=1i64 {
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    let n = (c.0 + dx, c.1 + dy);
+                    let Some(j) = local(n) else { continue };
+                    if !can(n) {
+                        continue;
+                    }
+                    // Diagonal moves must not cut a blocked corner.
+                    if dx != 0 && dy != 0 && !(can((c.0 + dx, c.1)) && can((c.0, c.1 + dy))) {
+                        continue;
+                    }
+                    let step = if dx != 0 && dy != 0 { std::f64::consts::SQRT_2 } else { 1.0 } * self.cell;
+                    let ng = g[i] + step;
+                    if ng < g[j] {
+                        g[j] = ng;
+                        parent[j] = i;
+                        open.push(Open(ng + heur(n), j));
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Points for sewing a travel polyline: every segment split into stitches of at most `max`
+/// (the start point is excluded; the end point is included). Corners are kept, except corners
+/// closer than `min` to the previous point (they would give too-short stitches).
+pub(crate) fn travel_stitches(path: &[Point], max: f64, min: f64) -> Vec<Point> {
+    let mut corners: Vec<Point> = Vec::with_capacity(path.len());
+    for (k, &p) in path.iter().enumerate() {
+        let last = k + 1 == path.len();
+        match corners.last() {
+            Some(&q) if !last && p.dist(q) < min => {}
+            Some(&q) if last && p.dist(q) < min && corners.len() > 1 => {
+                corners.pop();
+                corners.push(p);
+            }
+            _ => corners.push(p),
+        }
+    }
+    let mut out = Vec::new();
+    for w in corners.windows(2) {
+        let n = (w[0].dist(w[1]) / max).ceil().max(1.0) as usize;
+        for s in 1..=n {
+            out.push(w[0].lerp(w[1], s as f64 / n as f64));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Vec<Point>> {
+        // A dense fill: rows every 0.3 mm, stitches of at most 2.5 mm.
+        let mut v = Vec::new();
+        let mut y = y0;
+        while y <= y1 {
+            let n = ((x1 - x0) / 2.5).ceil().max(1.0) as usize;
+            v.push((0..=n).map(|k| Point::new(x0 + (x1 - x0) * k as f64 / n as f64, y)).collect());
+            y += 0.3;
+        }
+        v
+    }
+
+    #[test]
+    fn routes_through_later_areas_only() {
+        // Object 0 (left square) and 1 (right square) are 10 mm apart; object 2 is a large
+        // fill covering both and the gap; object 3 covers a different place.
+        let a = rows(0.0, 0.0, 5.0, 5.0);
+        let b = rows(15.0, 0.0, 20.0, 5.0);
+        let cover = rows(-2.0, -2.0, 22.0, 7.0);
+        let bounds = Rect::new(Point::new(-5.0, -5.0), Point::new(25.0, 10.0));
+        let g =
+            CoverGrid::new(bounds, [(0, a.as_slice()), (1, b.as_slice()), (2, cover.as_slice())]).unwrap();
+        let p = Point::new(5.0, 2.5);
+        let q = Point::new(15.0, 2.5);
+        let path = g.route(p, q, 0).expect("covered by object 2 later");
+        assert_eq!(path.first(), Some(&p));
+        assert_eq!(path.last(), Some(&q));
+        // Without the later cover there is no hidden route.
+        let g = CoverGrid::new(bounds, [(0, a.as_slice()), (1, b.as_slice())]).unwrap();
+        assert!(g.route(p, q, 0).is_none());
+        // A cover sewn *before* object 0 does not hide anything.
+        let g =
+            CoverGrid::new(bounds, [(0, cover.as_slice()), (1, a.as_slice()), (2, b.as_slice())]).unwrap();
+        assert!(g.route(p, q, 1).is_none());
+    }
+
+    #[test]
+    fn detours_around_holes_within_limits() {
+        // A later U-shaped cover: the direct line crosses the uncovered notch (x 4..10, y > 4).
+        let mut cover = rows(0.0, 0.0, 14.0, 4.0); // bottom bar
+        cover.extend(rows(0.0, 4.0, 4.0, 10.0)); // left arm
+        cover.extend(rows(10.0, 4.0, 14.0, 10.0)); // right arm
+        let bounds = Rect::new(Point::new(-5.0, -5.0), Point::new(25.0, 15.0));
+        let g = CoverGrid::new(bounds, [(1, cover.as_slice())]).unwrap();
+        let p = Point::new(2.0, 9.0);
+        let q = Point::new(12.0, 9.0);
+        let path = g.route(p, q, 0).expect("around the U");
+        let len: f64 = path.windows(2).map(|w| w[0].dist(w[1])).sum();
+        assert!(len > 15.0 && len <= 25.0 + 1e-9, "{len}");
+        for w in path.windows(2) {
+            for s in 0..=20 {
+                let m = w[0].lerp(w[1], s as f64 / 20.0);
+                assert!(m.y <= 4.6 || m.x <= 4.6 || m.x >= 9.4, "{m:?} in the notch");
+            }
+        }
+        // A deeper U needs a 34 mm detour: refused (limit min(2.5 × 16, 25) mm).
+        let mut deep = rows(0.0, 0.0, 20.0, 4.0);
+        deep.extend(rows(0.0, 4.0, 4.0, 12.0));
+        deep.extend(rows(16.0, 4.0, 20.0, 12.0));
+        let g = CoverGrid::new(bounds, [(1, deep.as_slice())]).unwrap();
+        assert!(g.route(Point::new(2.0, 11.0), Point::new(18.0, 11.0), 0).is_none());
+    }
+
+    #[test]
+    fn travel_stitch_points() {
+        let path = [Point::new(0.0, 0.0), Point::new(6.0, 0.0), Point::new(6.0, 0.1), Point::new(6.0, 5.0)];
+        let pts = travel_stitches(&path, 2.5, 0.3);
+        assert_eq!(pts.last(), Some(&Point::new(6.0, 5.0)));
+        let mut prev = Point::ZERO;
+        for p in &pts {
+            let d = prev.dist(*p);
+            assert!((0.3 - 1e-9..=2.5 + 1e-9).contains(&d), "{d}");
+            prev = *p;
+        }
+    }
+}

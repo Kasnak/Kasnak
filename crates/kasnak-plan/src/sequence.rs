@@ -23,11 +23,11 @@ const CELL: f64 = 0.5;
 
 /// One sequenced object.
 #[derive(Debug, Clone)]
-struct Node {
-    color: usize,
-    entry: Option<Point>,
-    exit: Option<Point>,
-    reversible: bool,
+pub(crate) struct Node {
+    pub(crate) color: usize,
+    pub(crate) entry: Option<Point>,
+    pub(crate) exit: Option<Point>,
+    pub(crate) reversible: bool,
 }
 
 impl Node {
@@ -86,7 +86,7 @@ fn covered_cells(cmds: &[kasnak_core::StitchCmd]) -> Vec<u64> {
 }
 
 /// Precedence edges `(i, j)` with `i < j` for every overlapping pair of objects.
-fn overlap_pairs(stitches: &[&[kasnak_core::StitchCmd]]) -> Vec<(u32, u32)> {
+pub(crate) fn overlap_pairs(stitches: &[&[kasnak_core::StitchCmd]]) -> Vec<(u32, u32)> {
     let mut all: Vec<(u64, u32)> = Vec::new();
     for (i, s) in stitches.iter().enumerate() {
         all.extend(covered_cells(s).into_iter().map(|c| (c, i as u32)));
@@ -201,7 +201,7 @@ fn two_opt(nodes: &[Node], preds: &[Vec<usize>], start: Option<Point>, seq: &mut
 }
 
 /// Order the objects of one color block: nearest neighbour + 2-opt with precedence.
-fn order_block(
+pub(crate) fn order_block(
     nodes: &[Node],
     block: &[usize],
     preds: &[Vec<usize>],

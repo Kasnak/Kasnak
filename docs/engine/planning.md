@@ -37,8 +37,8 @@ is not in the design are still planned with the first palette thread and default
 | gap | connection |
 |---|---|
 | ≤ 1.0 mm (`DIRECT_STITCH_MAX`) | direct stitch to the entry (skipped when shorter than `machine.min_stitch`) |
-| ≤ `design.settings.travel_threshold` (default 2.0) | travel run: straight line, stitches ≤ 3.0 mm |
-| otherwise | jump; if gap ≥ trim threshold: tie-off, **trim** (only if `machine.trimmer`), and a tie-in at the next object |
+| ≤ `design.settings.travel_threshold` (default 2.0) | travel run: straight line, stitches ≤ 2.5 mm |
+| otherwise | hidden travel run if one exists (§2b); else jump, and if gap ≥ trim threshold: tie-off, **trim** (only if `machine.trimmer`), and a tie-in at the next object |
 
 The trim threshold is `design.settings.trim_threshold` when set, else
 `machine.trim_threshold` ([`trim_threshold`]). Without a trimmer, long jumps still get
@@ -52,6 +52,47 @@ stitch, or a travel run of stitches ≤ 3 mm — because it lies over the just-s
 letter; so letters get no trims inside, only between letters. Generator trims are kept and get locks around them.
 
 Long jumps are **not** split here; format writers split them by `MachineProfile::max_jump`.
+
+## 2b. Hidden travel runs and reordering within color blocks
+
+`plan` uses `PlanOptions::for_design(design)`; `plan_with` takes explicit options.
+
+- **Hidden travel (`route_travel`, on).** A same-thread connection longer than the travel
+  threshold, and a trim (or a plain jump ≥ trim threshold) *inside* a non-imported object, is sewn
+  as a travel run when a path exists that stays inside areas that hide it:
+  - areas of objects sewn **later** (any thread): their stitches cover the travel;
+  - areas already sewn **in the current color block** (same thread), including the current
+    object: the travel lies on thread of its own color.
+
+  Coverage comes from the objects' own stitches: each stitch segment of an *area* object (fill,
+  satin, contour, applique, text; not runs, manual or imported stitches) marks the cells of a
+  0.5 mm grid with the object's sewing index, and the grid keeps the largest index. Then "hidden
+  for the block starting at item *s*" is `last_cover[cell] ≥ s`. The path must stay one cell
+  (0.5 mm) inside the region; only the cells next to the entry and exit may lie on its edge.
+  - A straight hidden path may be up to `MAX_STRAIGHT_MM` (50 mm) long.
+  - A path with a detour is found with A* (8-connected, no corner cutting), straightened by
+    line of sight, and must be at most `min(MAX_DETOUR (2.5) × straight distance,
+    MAX_ROUTE_MM (25 mm))` long.
+
+  Travel stitches are at most `TRAVEL_STITCH_MAX` (2.5 mm) and at least `min_stitch`, without
+  lock stitches. Without such a path, the old rule applies (jump, plus trim at or above the
+  threshold). The grid is built lazily, on the first connection that could be routed.
+- **Reordering within color blocks (`reorder_within_blocks`, on except for fabric `cap`).**
+  Objects of one color block (consecutive objects with the same thread) are reordered:
+  - nearest neighbour + 2-opt from the previous block's exit, as in auto-sequence;
+  - objects whose stitches overlap (0.5 mm grid, with a bounding-box prefilter) keep their
+    relative order, so the look does not change;
+  - the new order is kept only if it shortens the block's travel.
+
+  Caps keep the user's order, because their centre-out sewing order is deliberate.
+
+Measured (release, `crates/kasnak-engine/tests/plan_bench.rs`):
+
+| design | before (trims / jumps / time) | after | plan time |
+|---|---|---|---|
+| anime illustration, 189 objects, 12 blocks | 207 / 228 / 52.6 min | 111 / 132 / 42.1 min | 9 ms |
+| goat logo (auto-digitized, 30 objects, 3 blocks) | 49 / 50 / 30.3 min | 20 / 21 / 27.2 min | 8 ms |
+| 173k-stitch benchmark (72 objects, no routable hops) | 72 / 72 | 72 / 72 | 37 ms |
 
 ## 3. Thread changes and color blocks
 
@@ -150,8 +191,9 @@ auto-sequence; both finish in a few milliseconds (target: well under 1 s).
 
 ## 10. Known gaps
 
-- Travel runs are straight lines; they are not routed inside the shapes or hidden under later
-  stitches. Keep `travel_threshold` small (default 2 mm) to avoid visible travel.
+- Hidden travel uses areas of later objects and of the current color block only; a connection
+  whose way is covered only by earlier objects of other colors stays a jump + trim.
+- Short travel runs (≤ `travel_threshold`) are still straight and not checked for cover.
 - The overlap test is conservative: objects whose stitches merely touch (within one 0.5 mm cell)
   keep their order, which can limit color grouping of adjacent regions.
 - Entry/exit optimisation only flips running stitches; other objects use the generator's entry

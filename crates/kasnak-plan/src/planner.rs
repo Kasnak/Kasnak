@@ -3,15 +3,44 @@
 use crate::PlanContext;
 use crate::locks::lock_points;
 use crate::prepare::{EPS, Op, Prepared};
+use crate::route::{CoverGrid, travel_stitches};
+use crate::sequence::{Node, order_block, overlap_pairs};
 use kasnak_core::{
-    CmdKind, Design, LockSettings, MachineProfile, Object, ObjectStitches, Point, Result, StitchCmd,
+    CmdKind, Design, LockSettings, MachineProfile, Object, ObjectStitches, Point, Rect, Result, StitchCmd,
     StitchKind, StitchPattern, Thread,
 };
 
 /// Same-color gaps up to this length are connected with one direct stitch (mm).
 pub const DIRECT_STITCH_MAX: f64 = 1.0;
 /// Longest stitch of a travel run (mm).
-pub const TRAVEL_STITCH_MAX: f64 = 3.0;
+pub const TRAVEL_STITCH_MAX: f64 = 2.5;
+
+/// Planner options for [`crate::plan_with`]. [`crate::plan`] uses [`PlanOptions::for_design`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanOptions {
+    /// Sew same-thread connections longer than the travel threshold, and trims inside objects,
+    /// as **hidden travel runs** when a path exists inside areas of objects sewn later or areas
+    /// already sewn in the current color block (see `route.rs`); otherwise they stay jumps
+    /// (+ trims).
+    pub route_travel: bool,
+    /// Within a color block, sew objects in the order that chains the nearest exits and entries
+    /// (overlapping objects keep their relative order, so the look does not change).
+    pub reorder_within_blocks: bool,
+}
+
+impl Default for PlanOptions {
+    fn default() -> Self {
+        PlanOptions { route_travel: true, reorder_within_blocks: true }
+    }
+}
+
+impl PlanOptions {
+    /// Defaults for a design: everything on, except reordering on caps (fabric `cap`), whose
+    /// centre-out sewing order is set by the user.
+    pub fn for_design(design: &Design) -> PlanOptions {
+        PlanOptions { reorder_within_blocks: design.settings.fabric != "cap", ..PlanOptions::default() }
+    }
+}
 
 /// Effective trim threshold: the design setting overrides the machine default.
 pub fn trim_threshold(design: &Design, machine: &MachineProfile) -> f64 {
@@ -131,7 +160,11 @@ impl Emitter {
 }
 
 /// One object ready for planning.
-struct Item {
+struct Item<'a> {
+    /// The generator output (for overlap tests).
+    cmds: &'a [StitchCmd],
+    /// An area object (fill, satin, contour, applique, text) whose stitches hide travel runs.
+    area: bool,
     stitches: Prepared,
     thread: Thread,
     locks: LockSettings,
@@ -176,6 +209,7 @@ pub(crate) fn plan_impl(
     design: &Design,
     objects: &[&ObjectStitches],
     ctx: &PlanContext,
+    options: &PlanOptions,
 ) -> Result<StitchPattern> {
     let machine = ctx.machine;
     let trimmer = machine.trimmer;
@@ -183,13 +217,25 @@ pub(crate) fn plan_impl(
     let travel_thr = travel_threshold(design);
     let min_stitch = if machine.min_stitch.is_finite() { machine.min_stitch.max(0.0) } else { 0.0 };
 
+    let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
+        design.objects.iter().map(|o| (o.id, o)).collect();
     let mut items: Vec<Item> = Vec::with_capacity(objects.len());
     let mut total = 0usize;
     for os in objects {
-        let object = design.object(os.object);
+        let object = by_id.get(&os.object).copied();
         let Some(stitches) = Prepared::from_cmds(&os.stitches) else { continue };
         total += os.stitches.len();
         items.push(Item {
+            cmds: &os.stitches,
+            area: object.is_some_and(|o| {
+                matches!(
+                    o.stitch,
+                    StitchKind::Fill(_)
+                        | StitchKind::Satin(_)
+                        | StitchKind::Contour(_)
+                        | StitchKind::Applique(_)
+                ) || matches!(o.shape, kasnak_core::Shape::Text(_))
+            }),
             reversible: is_reversible(object, &stitches),
             stitches,
             thread: thread_for(design, object),
@@ -199,10 +245,20 @@ pub(crate) fn plan_impl(
         });
     }
 
+    if options.reorder_within_blocks {
+        reorder_blocks(&mut items);
+    }
+    // Coverage of area objects for hidden travel runs (indices = final sewing order); built on
+    // the first route attempt only.
+    let grid: std::cell::OnceCell<Option<CoverGrid>> = std::cell::OnceCell::new();
+    let routable = |gap: f64| options.route_travel && gap <= crate::route::MAX_STRAIGHT_MM;
+
     let mut em = Emitter::new(total + total / 8 + 16, min_stitch);
     let mut threads: Vec<Thread> = Vec::new();
     // Index into `em.out` where the previous object's body started, and its lock settings.
     let mut prev: Option<(usize, LockSettings)> = None;
+    // Index of the first item of the current color block.
+    let mut block_start = 0usize;
 
     for i in 0..items.len() {
         // ---- orientation (entry / exit) -------------------------------------------------
@@ -234,6 +290,7 @@ pub(crate) fn plan_impl(
         let mut pending_tie_in = match &prev {
             None => {
                 threads.push(item.thread.clone());
+                block_start = i;
                 em.jump(entry);
                 true
             }
@@ -244,6 +301,7 @@ pub(crate) fn plan_impl(
                     em.op(CmdKind::ColorChange);
                     em.live = false;
                     threads.push(item.thread.clone());
+                    block_start = i;
                     em.jump(entry);
                     true
                 } else if !em.live {
@@ -260,6 +318,21 @@ pub(crate) fn plan_impl(
                         let from = em.pos;
                         for k in 1..n {
                             em.stitch(from.lerp(entry, k as f64 / n as f64));
+                        }
+                        false
+                    } else if let Some(path) = routable(gap)
+                        .then(|| {
+                            grid.get_or_init(|| build_grid(&items)).as_ref()?.route(
+                                em.pos,
+                                entry,
+                                block_start,
+                            )
+                        })
+                        .flatten()
+                    {
+                        // Hidden travel run through areas sewn later (or just sewn).
+                        for p in travel_stitches(&path, TRAVEL_STITCH_MAX, min_stitch.max(EPS)) {
+                            em.stitch(p);
                         }
                         false
                     } else {
@@ -299,6 +372,28 @@ pub(crate) fn plan_impl(
                         em.stitch(from.lerp(chunk[0], k as f64 / n as f64));
                     }
                     skip_first = gap >= EPS && gap < min_stitch && chunk.len() > 1;
+                } else if let Some(path) = (!item.imported
+                    && em.live
+                    && gap > DIRECT_STITCH_MAX
+                    && (ops.is_empty() && gap >= trim_thr || ops.as_slice() == [Op::Trim]))
+                .then(|| {
+                    routable(gap)
+                        .then(|| {
+                            grid.get_or_init(|| build_grid(&items)).as_ref()?.route(
+                                em.pos,
+                                chunk[0],
+                                block_start,
+                            )
+                        })
+                        .flatten()
+                })
+                .flatten()
+                {
+                    // A trim (or long jump) inside the object that can be hidden: travel through
+                    // this object's area or areas sewn later instead of trimming.
+                    for p in travel_stitches(&path, TRAVEL_STITCH_MAX, min_stitch.max(EPS)) {
+                        em.stitch(p);
+                    }
                 } else if ops.is_empty() {
                     // Plain jump inside the object: long jumps get a trim (except imported
                     // stitches, which are sewn as-is).
@@ -354,4 +449,96 @@ pub(crate) fn plan_impl(
     }
 
     Ok(StitchPattern { commands: em.out, threads, name: design.meta.name.clone() })
+}
+
+/// Travel of an order: sum of gaps between consecutive objects, starting at `start`.
+fn travel_of(items: &[&Item], start: Point) -> f64 {
+    let mut pos = start;
+    let mut total = 0.0;
+    for it in items {
+        total += pos.dist(it.stitches.entry());
+        pos = it.stitches.exit();
+    }
+    total
+}
+
+/// Within every color block (a run of consecutive same-thread objects), sew the objects in the
+/// order that chains the nearest exits and entries: nearest neighbour + 2-opt from the previous
+/// block's exit, keeping the relative order of overlapping objects (same rules as
+/// auto-sequence, so the look does not change). Kept only when it shortens the block's travel.
+fn reorder_blocks(items: &mut Vec<Item>) {
+    let mut slots: Vec<Option<Item>> = std::mem::take(items).into_iter().map(Some).collect();
+    let n = slots.len();
+    let mut pos = Point::ZERO;
+    let mut i = 0;
+    while i < n {
+        let thread = slots[i].as_ref().map(|it| it.thread.clone());
+        let mut j = i + 1;
+        while j < n && slots[j].as_ref().map(|it| &it.thread) == thread.as_ref() {
+            j += 1;
+        }
+        let block: Vec<Item> = slots[i..j].iter_mut().filter_map(Option::take).collect();
+        let m = block.len();
+        let mut order: Vec<usize> = (0..m).collect();
+        if (2..=2000).contains(&m) {
+            let nodes: Vec<Node> = block
+                .iter()
+                .map(|it| Node {
+                    color: 0,
+                    entry: Some(it.stitches.entry()),
+                    exit: Some(it.stitches.exit()),
+                    reversible: it.reversible,
+                })
+                .collect();
+            // Only objects whose bounds touch another object's bounds can overlap; rasterize
+            // just those.
+            let bounds: Vec<Rect> = block
+                .iter()
+                .map(|it| Rect::from_points(it.stitches.chunks.iter().flatten().copied()).inflate(0.5))
+                .collect();
+            let touches = |x: &Rect, y: &Rect| {
+                x.min.x <= y.max.x && y.min.x <= x.max.x && x.min.y <= y.max.y && y.min.y <= x.max.y
+            };
+            let cand: Vec<usize> =
+                (0..m).filter(|&k| (0..m).any(|l| l != k && touches(&bounds[k], &bounds[l]))).collect();
+            let cmds: Vec<&[StitchCmd]> = cand.iter().map(|&k| block[k].cmds).collect();
+            let mut preds: Vec<Vec<usize>> = vec![Vec::new(); m];
+            for (a, b) in overlap_pairs(&cmds) {
+                preds[cand[b as usize]].push(cand[a as usize]);
+            }
+            let (seq, _flips, _end) = order_block(&nodes, &order, &preds, Some(pos));
+            let current: Vec<&Item> = block.iter().collect();
+            let proposed: Vec<&Item> = seq.iter().map(|&k| &block[k]).collect();
+            if travel_of(&proposed, pos) + 1e-6 < travel_of(&current, pos) {
+                order = seq;
+            }
+        }
+        let mut block: Vec<Option<Item>> = block.into_iter().map(Some).collect();
+        for k in order {
+            if let Some(it) = block[k].take() {
+                pos = it.stitches.exit();
+                items.push(it);
+            }
+        }
+        i = j;
+    }
+}
+
+/// Coverage grid of the area objects (indices = sewing order), or `None` without area objects.
+fn build_grid(items: &[Item]) -> Option<CoverGrid> {
+    if !items.iter().any(|it| it.area) {
+        return None;
+    }
+    let mut b = Rect::EMPTY;
+    for it in items {
+        for c in &it.stitches.chunks {
+            for p in c {
+                b.include(*p);
+            }
+        }
+    }
+    CoverGrid::new(
+        b,
+        items.iter().enumerate().filter(|(_, it)| it.area).map(|(k, it)| (k, it.stitches.chunks.as_slice())),
+    )
 }

@@ -738,3 +738,121 @@ fn text_glyphs_join_without_jumps_when_close() {
     d.objects = vec![o];
     assert_eq!(run_plan(&d, &s, &machine()).jump_count(), 1);
 }
+
+// ----- hidden travel routing and reordering within color blocks ------------------------------
+
+fn trims_of(order: &[(&Object, ObjectStitches)], opts: &PlanOptions) -> StitchPattern {
+    let mut d = Design::new();
+    d.objects = order.iter().map(|(o, _)| (*o).clone()).collect();
+    let refs: Vec<&ObjectStitches> = order.iter().map(|(_, s)| s).collect();
+    let m = machine();
+    let f = fabric();
+    plan_with(&d, &refs, &PlanContext { machine: &m, fabric: &f }, opts).unwrap()
+}
+
+#[test]
+fn hidden_travel_under_a_later_fill() {
+    let a = fill(0);
+    let b = fill(0);
+    let c = fill(2);
+    let sa = square(&a, 0.0, 0.0, 6.0);
+    let sb = square(&b, 16.0, 0.0, 6.0);
+    let sc = square(&c, -2.0, -2.0, 28.0); // covers both squares and the gap
+    let on = PlanOptions::default();
+    // A, B, then the large fill: the 10+ mm hop from A to B is hidden under C.
+    let p = trims_of(&[(&a, sa.clone()), (&b, sb.clone()), (&c, sc.clone())], &on);
+    check_invariants(&p);
+    assert_eq!(p.trim_count(), 2, "only the color change and the end");
+    let first_cc = p.commands.iter().position(|c| c.kind == CmdKind::ColorChange).unwrap();
+    assert!(
+        p.commands[1..first_cc].iter().all(|c| c.kind != CmdKind::Jump),
+        "A → B is sewn (travel), no jump"
+    );
+    // Every stitch of the travel is between the minimum and 2.5 mm.
+    assert!(shortest_stitch(&p.commands[..first_cc]) >= machine().min_stitch - 1e-9);
+    assert!(
+        p.commands[..first_cc]
+            .windows(2)
+            .filter(|w| w[0].kind == CmdKind::Stitch && w[1].kind == CmdKind::Stitch)
+            .all(|w| w[0].pos().dist(w[1].pos()) <= 3.5 + 1e-9)
+    );
+    // The large fill sewn first: nothing hides the hop any more → jump + trim.
+    let p = trims_of(&[(&c, sc.clone()), (&a, sa.clone()), (&b, sb.clone())], &on);
+    check_invariants(&p);
+    assert_eq!(p.trim_count(), 3);
+    // No cover at all → trim.
+    let p = trims_of(&[(&a, sa.clone()), (&b, sb.clone())], &on);
+    assert_eq!(p.trim_count(), 2);
+    // Routing off: the old behaviour.
+    let off = PlanOptions { route_travel: false, ..on };
+    let p = trims_of(&[(&a, sa), (&b, sb), (&c, sc)], &off);
+    assert_eq!(p.trim_count(), 3);
+}
+
+#[test]
+fn internal_trims_are_routed_when_hidden() {
+    // One fill made of two squares joined by a trim (as kasnak-stitch emits it), then a large
+    // fill of another thread over both.
+    let a = fill(0);
+    let mut cmds = square(&a, 0.0, 0.0, 6.0).stitches;
+    cmds.push(StitchCmd::new(6.0, 6.0, CmdKind::Trim));
+    cmds.push(StitchCmd::jump(p(16.0, 0.0)));
+    cmds.extend(square(&a, 16.0, 0.0, 6.0).stitches);
+    let sa = ObjectStitches::new(a.id, cmds);
+    let c = fill(2);
+    let sc = square(&c, -2.0, -2.0, 28.0);
+    let p = trims_of(&[(&a, sa.clone()), (&c, sc)], &PlanOptions::default());
+    check_invariants(&p);
+    assert_eq!(p.trim_count(), 2, "internal trim replaced by a hidden travel run");
+    let p = trims_of(&[(&a, sa)], &PlanOptions::default());
+    assert_eq!(p.trim_count(), 2, "nothing hides it: the trim stays");
+}
+
+#[test]
+fn objects_are_reordered_within_a_color_block() {
+    // Same-thread squares listed far-near-far: the planner chains them by distance.
+    let objs: Vec<Object> = (0..5).map(|_| fill(0)).collect();
+    let xs = [0.0, 80.0, 20.0, 60.0, 40.0];
+    let order: Vec<(&Object, ObjectStitches)> =
+        objs.iter().zip(xs).map(|(o, x)| (o, square(o, x, 0.0, 4.0))).collect();
+    let jump_len = |p: &StitchPattern| -> f64 {
+        let mut pos = Point::ZERO;
+        let mut total = 0.0;
+        for c in &p.commands {
+            if c.kind == CmdKind::Jump {
+                total += pos.dist(c.pos());
+            }
+            if c.is_move() {
+                pos = c.pos();
+            }
+        }
+        total
+    };
+    let off = PlanOptions { route_travel: false, reorder_within_blocks: false };
+    let on = PlanOptions { route_travel: false, reorder_within_blocks: true };
+    let (a, b) = (trims_of(&order, &off), trims_of(&order, &on));
+    check_invariants(&b);
+    assert_eq!(a.stitch_count(), b.stitch_count());
+    assert!(jump_len(&b) < jump_len(&a) * 0.6, "{} vs {}", jump_len(&b), jump_len(&a));
+    // Overlapping same-thread objects keep their order (border stays on top of its fill).
+    let f0 = fill(0);
+    let border = run(0);
+    let far = fill(0);
+    let sf = square(&f0, 0.0, 0.0, 10.0);
+    let sbo = ObjectStitches::new(border.id, line(p(10.0, 10.0), p(0.0, 10.0), 2.5));
+    let sfar = square(&far, 50.0, 0.0, 4.0);
+    let pat = trims_of(&[(&far, sfar), (&f0, sf), (&border, sbo)], &on);
+    let border_at =
+        pat.commands.iter().position(|c| c.pos() == p(0.0, 10.0) || c.pos() == p(10.0, 10.0)).unwrap();
+    let fill_last = pat
+        .commands
+        .iter()
+        .rposition(|c| c.kind == CmdKind::Stitch && c.pos().y < 9.9 && c.pos().x <= 10.0)
+        .unwrap();
+    assert!(border_at > fill_last, "the border is sewn after its fill");
+    // Caps keep the user's order.
+    let mut cap = Design::new();
+    cap.settings.fabric = "cap".into();
+    assert!(!PlanOptions::for_design(&cap).reorder_within_blocks);
+    assert!(PlanOptions::for_design(&Design::new()).reorder_within_blocks);
+}

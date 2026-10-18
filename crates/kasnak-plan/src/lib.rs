@@ -31,11 +31,13 @@
 mod locks;
 mod planner;
 mod prepare;
+mod route;
 mod sequence;
 
 use kasnak_core::{Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchPattern};
 
-pub use planner::{DIRECT_STITCH_MAX, TRAVEL_STITCH_MAX, travel_threshold, trim_threshold};
+pub use planner::{DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, travel_threshold, trim_threshold};
+pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM};
 
 /// Inputs for planning besides the design.
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +53,17 @@ pub struct PlanContext<'a> {
 /// one thread per color block (consecutive objects with the same thread share a block), and
 /// the stream ends with `End` (empty input gives an empty pattern).
 pub fn plan(design: &Design, objects: &[&ObjectStitches], ctx: &PlanContext) -> Result<StitchPattern> {
-    planner::plan_impl(design, objects, ctx)
+    planner::plan_impl(design, objects, ctx, &PlanOptions::for_design(design))
+}
+
+/// [`plan`] with explicit options (hidden travel routing, reordering within color blocks).
+pub fn plan_with(
+    design: &Design,
+    objects: &[&ObjectStitches],
+    ctx: &PlanContext,
+    options: &PlanOptions,
+) -> Result<StitchPattern> {
+    planner::plan_impl(design, objects, ctx, options)
 }
 
 /// Propose a sewing order that minimises color changes and travel while respecting layering.
