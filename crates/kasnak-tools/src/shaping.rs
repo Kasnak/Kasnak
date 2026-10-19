@@ -33,6 +33,7 @@ pub(crate) const SHAPE_OPS: &[&str] = &[
     "fill_holes",
     "knife",
     "knockdown",
+    "reverse",
 ];
 
 /// The app's default fabric colour ("natural"), used when no `fabric_color` is given.
@@ -257,6 +258,7 @@ impl Ctx<'_> {
             "fill_holes" | "fill_hole" => self.shape_fill_holes(args),
             "knife" | "cut" | "split" => self.shape_knife(args),
             "knockdown" => self.shape_knockdown(args),
+            "reverse" | "reverse_direction" => self.shape_reverse(args),
             other => Err(format!("unknown op '{other}'. Use one of: {}", SHAPE_OPS.join(", "))),
         }
     }
@@ -1078,6 +1080,148 @@ impl Ctx<'_> {
         self.commit_labeled(cmds, changes, format!("Knockdown under {}", plural(targets.len(), "object")))?;
         Ok((json!({"ok": true, "changed": changed, "id": self.sid(id)}), None))
     }
+
+    /// SQ-13 reverse sewing direction (the app's `direction.ts`): lines and satin lines run the
+    /// other way, satin columns reverse both rails and the rungs, areas swap entry / exit — their
+    /// pins when set, else the points where their stitches start and end now become the pins
+    /// the other way round. Pins always swap.
+    fn shape_reverse(&mut self, args: &Map<String, Value>) -> Outcome {
+        let ids = self.ids_arg(args)?;
+        let reversible = |o: &Object| match reverse_kind(o) {
+            Some(_) => Ok(()),
+            None => Err("text and imported stitches cannot be reversed".to_string()),
+        };
+        let (objs, skipped) = self.shape_targets(&ids, reversible);
+        if objs.is_empty() {
+            return Err(self.need("reverse needs lines, satin columns or areas", &skipped));
+        }
+        let mut cmds = Vec::new();
+        let mut changes = Vec::new();
+        for o in &objs {
+            let kind = reverse_kind(o);
+            let ends = if kind == Some(Reverse::Area) && o.entry.is_none() && o.exit.is_none() {
+                self.engine.object_stitches(o.id).ok().and_then(|s| {
+                    let mut it = s.stitches.iter().filter(|c| c.kind == kasnak_core::CmdKind::Stitch);
+                    let first = it.next()?.pos();
+                    let last = it.next_back().map(|c| c.pos()).unwrap_or(first);
+                    Some((first, last))
+                })
+            } else {
+                None
+            };
+            let out = reverse_object(o, ends);
+            if out != *o {
+                changes.push(format!(
+                    "{}: {}",
+                    label(self.design(), o),
+                    match kind {
+                        Some(Reverse::Area) => "start and end swapped",
+                        Some(Reverse::Column) => "column sewn from its other end",
+                        _ => "line runs the other way",
+                    }
+                ));
+                cmds.push(Command::UpdateObject { object: out });
+            }
+        }
+        if cmds.is_empty() {
+            return Err("nothing to reverse (the objects have no stitches yet)".into());
+        }
+        let changed = changes.clone();
+        let n = cmds.len();
+        let label_text = if n == 1 {
+            "Reverse sewing direction".to_string()
+        } else {
+            format!("Reverse sewing direction ({n} objects)")
+        };
+        self.commit_labeled(cmds, changes, label_text)?;
+        Ok((json!({"ok": true, "changed": changed, "skipped": skipped}), None))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reverse {
+    Line,
+    Column,
+    Area,
+}
+
+/// How an object can be reversed (`None`: text, imported stitches).
+fn reverse_kind(o: &Object) -> Option<Reverse> {
+    match &o.shape {
+        Shape::Column { .. } => Some(Reverse::Column),
+        Shape::Points { .. } => Some(Reverse::Line),
+        Shape::Path { path } if !path.is_closed() => Some(Reverse::Line),
+        Shape::Path { .. } => match &o.stitch {
+            StitchKind::Run(_) => Some(Reverse::Line),
+            StitchKind::Satin(p) if p.centre_line => Some(Reverse::Line),
+            _ => Some(Reverse::Area),
+        },
+        _ => None,
+    }
+}
+
+/// The same subpath walked backwards (handles swapped); a closed one keeps its first node.
+fn reverse_subpath(sp: &SubPath) -> SubPath {
+    if sp.nodes.len() < 2 {
+        return sp.clone();
+    }
+    let flipped: Vec<PathNode> =
+        sp.nodes.iter().map(|n| PathNode { p: n.p, h_in: n.h_out, h_out: n.h_in, kind: n.kind }).collect();
+    let nodes = if sp.closed {
+        let mut v = vec![flipped[0]];
+        v.extend(flipped[1..].iter().rev().copied());
+        v
+    } else {
+        flipped.into_iter().rev().collect()
+    };
+    SubPath { nodes, closed: sp.closed }
+}
+
+/// Every subpath reversed; open paths also sew their pieces in the opposite order.
+fn reverse_path(path: &Path) -> Path {
+    let mut subpaths: Vec<SubPath> = path.subpaths.iter().map(reverse_subpath).collect();
+    if !path.is_closed() {
+        subpaths.reverse();
+    }
+    Path { subpaths }
+}
+
+/// `o` sewn the other way (`ends`: where an area's stitches start and end now, used when it has
+/// no pins).
+fn reverse_object(o: &Object, ends: Option<(Point, Point)>) -> Object {
+    let Some(kind) = reverse_kind(o) else { return o.clone() };
+    let mut out = o.clone();
+    if kind == Reverse::Area
+        && o.entry.is_none()
+        && o.exit.is_none()
+        && let Some((first, last)) = ends
+    {
+        out.entry = Some(last);
+        out.exit = Some(first);
+        return out;
+    }
+    let had_pins = o.entry.is_some() || o.exit.is_some();
+    if had_pins {
+        out.entry = o.exit;
+        out.exit = o.entry;
+    }
+    match &o.shape {
+        Shape::Column { rail_a, rail_b, rungs } => {
+            out.shape = Shape::Column {
+                rail_a: reverse_path(rail_a),
+                rail_b: reverse_path(rail_b),
+                rungs: rungs.iter().rev().copied().collect(),
+            };
+        }
+        Shape::Points { points } => {
+            out.shape = Shape::Points { points: points.iter().rev().copied().collect() }
+        }
+        Shape::Path { path } if kind == Reverse::Line || !had_pins => {
+            out.shape = Shape::Path { path: reverse_path(path) };
+        }
+        _ => {}
+    }
+    out
 }
 
 fn bounds_overlap(a: &Rect, b: &Rect) -> bool {

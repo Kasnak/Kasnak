@@ -18,7 +18,8 @@ pub(crate) const GROUP_OPS: &[&str] =
 /// Operations of `edit_guides`.
 pub(crate) const GUIDE_OPS: &[&str] = &["add", "move", "remove", "clear", "centre"];
 /// Operations of `edit_palette`.
-pub(crate) const PALETTE_OPS: &[&str] = &["remove_unused", "update", "add"];
+pub(crate) const PALETTE_OPS: &[&str] =
+    &["remove_unused", "update", "add", "split", "shuffle", "convert", "needles", "suggest_needles"];
 
 /// Guides closer than this to the given position are "that guide" (mm).
 const GUIDE_TOLERANCE: f64 = 1.0;
@@ -444,6 +445,11 @@ impl Ctx<'_> {
         let d = self.design().clone();
         let thread_text = |t: &Thread| format!("{} ({})", t.name, t.color.to_hex());
         match op.as_str() {
+            "split" | "split_thread" => self.split_thread(args),
+            "shuffle" | "shuffle_colours" | "shuffle_colors" => self.shuffle_colours(args),
+            "convert" | "convert_threads" | "match_chart" => self.convert_threads(args),
+            "needles" | "set_needles" | "needle_map" => self.set_needles(args),
+            "suggest_needles" | "suggest" => self.suggest_needle_map(args),
             "remove_unused" | "remove_unused_threads" | "clean" => {
                 // CO-09, as the app's planRemoveUnused: objects are remapped in the same step; one
                 // thread always stays.

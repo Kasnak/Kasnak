@@ -53,6 +53,9 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     if before.guides != after.guides {
         out.push(Command::SetGuides { guides: after.guides.clone() });
     }
+    if before.colorways != after.colorways {
+        out.push(Command::SetColorways { colorways: after.colorways.clone() });
+    }
     out
 }
 

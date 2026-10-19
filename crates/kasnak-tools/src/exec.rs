@@ -122,12 +122,13 @@ impl<'a> Ctx<'a> {
             "edit_groups" => self.edit_groups(args),
             "edit_guides" => self.edit_guides(args),
             "edit_palette" => self.edit_palette(args),
+            "edit_colorways" => self.edit_colorways(args),
             "apply_command" => self.apply_raw_command(args),
             "new_design" => self.new_design(args),
             "undo" => self.undo(),
             "redo" => self.redo(),
             "run_validation" => self.run_validation(),
-            "get_stats" => self.get_stats(),
+            "get_stats" => self.get_stats(args),
             "export_design" => self.export_design(args),
             "render_preview" if self.options.vision => self.render_preview(args),
             "open_file" if files => self.open_file(args),
@@ -154,6 +155,19 @@ impl<'a> Ctx<'a> {
         changes: Vec<String>,
         label: String,
     ) -> Result<(), String> {
+        // D-49: colorways and the needle map follow palette structure changes (as every app command).
+        let cmds = crate::followers::with_palette_followers(self.design(), cmds);
+        self.apply_batch(cmds, changes, label)
+    }
+
+    /// [`Ctx::commit`] without palette followers: for differences of whole designs (open a
+    /// `.kas`, new design, imports), which carry their own colorways and needle map.
+    pub(crate) fn commit_exact(&mut self, cmds: Vec<Command>, changes: Vec<String>) -> Result<(), String> {
+        let label = step_label(&self.tool, &changes);
+        self.apply_batch(cmds, changes, label)
+    }
+
+    fn apply_batch(&mut self, cmds: Vec<Command>, changes: Vec<String>, label: String) -> Result<(), String> {
         if cmds.is_empty() {
             return Ok(());
         }
@@ -475,28 +489,106 @@ impl<'a> Ctx<'a> {
         Ok((json!({"count": warnings.len(), "warnings": list}), None))
     }
 
-    fn get_stats(&mut self) -> Outcome {
+    fn get_stats(&mut self, args: &Map<String, Value>) -> Outcome {
+        let colorway = self.colorway_arg(args.get("colorway"), false)?;
         let s = self.engine.stats().map_err(|e| format!("could not compute statistics: {e}"))?;
-        Ok((
-            json!({
-                "objects": s.object_count,
-                "stitches": s.stitch_count,
-                "jumps": s.jump_count,
-                "trims": s.trim_count,
-                "color_changes": s.color_changes,
-                "stops": s.stops,
-                "threads": s.thread_count,
-                "width_mm": round1(s.width_mm),
-                "height_mm": round1(s.height_mm),
-                "estimated_minutes": round1(s.estimated_seconds / 60.0),
-            }),
-            None,
-        ))
+        // CO-13: thread per palette slot (the same in every colorway, except the rare re-planned
+        // case the engine handles); names in the colorway's threads.
+        let usage = match colorway {
+            None => s.thread_usage.clone(),
+            Some(_) => self
+                .engine
+                .thread_usage_for(colorway, &kasnak_engine::UsageModel::default())
+                .map_err(|e| format!("could not compute thread usage: {}", error_text(&e)))?,
+        };
+        let d = self.design();
+        let palette = d.colorway_palette(colorway);
+        let needles = &d.settings.needles;
+        let rows: Vec<Value> = usage
+            .iter()
+            .filter_map(|u| {
+                let t = palette.get(u.thread)?;
+                let mut v = json!({
+                    "palette_index": u.thread, "name": t.name, "color": t.color.to_hex(),
+                    "stitches": u.stitches, "top_m": round1(u.top_m), "bobbin_m": round1(u.bobbin_m),
+                });
+                if let Some(c) = &t.code {
+                    v["code"] = json!(format!("{} {c}", t.brand.clone().unwrap_or_default()).trim());
+                }
+                if let Some(n) = needles.get(u.thread).filter(|n| **n > 0) {
+                    v["needle"] = json!(n);
+                }
+                Some(v)
+            })
+            .collect();
+        let top: f64 = usage.iter().map(|u| u.top_m).sum();
+        let bobbin: f64 = usage.iter().map(|u| u.bobbin_m).sum();
+        let mut out = json!({
+            "objects": s.object_count,
+            "stitches": s.stitch_count,
+            "jumps": s.jump_count,
+            "trims": s.trim_count,
+            "color_changes": s.color_changes,
+            "stops": s.stops,
+            "threads": s.thread_count,
+            "distinct_threads": s.distinct_threads,
+            "width_mm": round1(s.width_mm),
+            "height_mm": round1(s.height_mm),
+            "estimated_minutes": round1(s.estimated_seconds / 60.0),
+            "thread_usage": rows,
+            "thread_total_m": {"top": round1(top), "bobbin": round1(bobbin)},
+        });
+        if let Some(i) = colorway {
+            out["colorway"] = json!(d.colorways[i].name);
+        }
+        // CV-21 shopping list: usage × pieces × (1 + waste), grouped by thread, whole cones.
+        let wants_list =
+            ["quantity", "cone_m", "waste"].iter().any(|k| args.get(*k).is_some_and(|v| !v.is_null()));
+        if wants_list {
+            let mut notes = Vec::new();
+            let get = |k: &str, kind: PKind, default: f64, notes: &mut Vec<String>| -> Result<f64, String> {
+                match args.get(k).filter(|v| !v.is_null()) {
+                    None => Ok(default),
+                    Some(v) => Ok(coerce(k, kind, v, notes)?.as_f64().unwrap_or(default)),
+                }
+            };
+            let quantity = get("quantity", PKind::I(1, 1_000_000), 1.0, &mut notes)?;
+            let cone = get("cone_m", PKind::F(50.0, 100_000.0), 1000.0, &mut notes)?;
+            let waste = get("waste", PKind::Frac(0.0, 1.0), 0.1, &mut notes)?;
+            let factor = quantity * (1.0 + waste);
+            let mut lines: Vec<(Thread, Vec<usize>, f64)> = Vec::new();
+            for u in &usage {
+                let Some(t) = palette.get(u.thread) else { continue };
+                match lines.iter_mut().find(|l| crate::followers::same_thread(&l.0, t)) {
+                    Some(l) => {
+                        l.1.push(u.thread);
+                        l.2 += u.top_m * factor;
+                    }
+                    None => lines.push((t.clone(), vec![u.thread], u.top_m * factor)),
+                }
+            }
+            let list: Vec<Value> = lines
+                .iter()
+                .map(|(t, slots, m)| {
+                    json!({
+                        "name": t.name, "color": t.color.to_hex(), "brand": t.brand, "code": t.code,
+                        "palette_indexes": slots, "metres": round1(*m),
+                        "cones": ((m / cone) - 1e-9).ceil().max(1.0) as u64,
+                    })
+                })
+                .collect();
+            out["shopping_list"] = json!({
+                "quantity": quantity, "cone_m": cone, "waste": waste, "threads": list,
+                "bobbin_m": round1(bobbin * factor), "top_m": round1(top * factor), "notes": notes,
+            });
+        }
+        Ok((out, None))
     }
 
     fn render_preview(&mut self, args: &Map<String, Value>) -> Outcome {
         let size = args.get("size_px").and_then(number).unwrap_or(768.0).clamp(256.0, 1024.0) as u32;
-        let options = RenderOptions { width_px: size, height_px: size, ..Default::default() };
+        let colorway = self.colorway_arg(args.get("colorway"), false)?;
+        let options = RenderOptions { width_px: size, height_px: size, colorway, ..Default::default() };
         let png =
             self.engine.render_png(&options).map_err(|e| format!("could not render the design: {e}"))?;
         Ok((json!({"image": "attached", "size_px": size}), Some(png)))
@@ -1772,7 +1864,32 @@ fn describe_diff(before: &Design, after: &Design) -> String {
     if before.guides != after.guides {
         parts.push("guides changed".into());
     }
+    if before.colorways != after.colorways {
+        parts.push("colorways changed".into());
+    }
     parts.join(", ")
+}
+
+/// Copy the members of object `extra` into object `v`.
+fn merge_json(v: &mut Value, extra: Value) {
+    if let (Value::Object(a), Value::Object(b)) = (v, extra) {
+        a.extend(b);
+    }
+}
+
+/// Number of pages of a PDF (`/Type /Page` objects, not the `/Pages` tree), at least 1.
+fn pdf_pages(bytes: &[u8]) -> usize {
+    let mut n = 0;
+    for pat in [&b"/Type /Page"[..], &b"/Type/Page"[..]] {
+        let mut i = 0;
+        while i + pat.len() <= bytes.len() {
+            if &bytes[i..i + pat.len()] == pat && bytes.get(i + pat.len()) != Some(&b's') {
+                n += 1;
+            }
+            i += 1;
+        }
+    }
+    n.max(1)
 }
 
 /// File name for exports: the design name without characters that are unsafe in file names.
@@ -1828,24 +1945,34 @@ impl Ctx<'_> {
             .and_then(Value::as_str)
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        let settings = &self.design().settings;
+        let settings = self.design().settings.clone();
+        let machine_json = |m: &kasnak_core::MachineProfile, custom: bool| {
+            let mut v = json!({
+                "id": m.id,
+                "name": format!("{} {}", m.brand, m.model).trim().to_string(),
+                "formats": m.formats,
+                "needles": m.needles,
+                "trimmer": m.trimmer,
+                "hoops": m.hoops.iter().map(|h| json!({
+                    "id": h.id, "name": h.name, "width_mm": h.width, "height_mm": h.height
+                })).collect::<Vec<_>>(),
+            });
+            if custom {
+                v["custom"] = json!(true);
+                v["max_stitch"] = json!(m.max_stitch);
+                v["min_stitch"] = json!(m.min_stitch);
+                v["trim_threshold"] = json!(m.trim_threshold);
+            }
+            v
+        };
         let v = match kind.as_str() {
             "machines" | "machine" => {
-                let list: Vec<Value> = Engine::machines()
-                    .iter()
-                    .map(|m| {
-                        json!({
-                            "id": m.id,
-                            "name": format!("{} {}", m.brand, m.model).trim().to_string(),
-                            "formats": m.formats,
-                            "needles": m.needles,
-                            "trimmer": m.trimmer,
-                            "hoops": m.hoops.iter().map(|h| json!({
-                                "id": h.id, "name": h.name, "width_mm": h.width, "height_mm": h.height
-                            })).collect::<Vec<_>>(),
-                        })
-                    })
-                    .collect();
+                let mut list: Vec<Value> =
+                    Engine::machines().iter().map(|m| machine_json(m, false)).collect();
+                if let Some(m) = &settings.custom_machine {
+                    // OU-03: the design's own machine profile.
+                    list.push(machine_json(m, true));
+                }
                 let mut current = json!({"machine": settings.machine, "hoop": settings.hoop});
                 if let Some(h) = &settings.custom_hoop {
                     // D-44: the design's own hoop, usable on any machine.
@@ -1868,7 +1995,7 @@ impl Ctx<'_> {
                         "spacing_factor": f.spacing_factor, "pull_comp_add": f.pull_comp_add, "underlay": f.underlay,
                     }));
                 }
-                let current_name = current_custom_fabric(settings).map(|f| f.name.clone());
+                let current_name = current_custom_fabric(&settings).map(|f| f.name.clone());
                 json!({"fabrics": list, "current": settings.fabric, "current_custom": current_name})
             }
             "fonts" | "font" => {
@@ -1878,15 +2005,13 @@ impl Ctx<'_> {
                 json!({"builtin": fonts.builtin, "system": system, "system_total": total,
                     "note": "built-in fonts work everywhere; system fonts only on this computer"})
             }
-            "thread_charts" | "thread_chart" | "threads" => {
-                let charts = Engine::thread_charts();
+            "thread_charts" | "thread_chart" | "threads" | "charts" => {
+                // Built-in charts and the user's charts of this session (CO-05, D-51).
+                let user: Vec<String> = self.engine.user_charts().iter().map(|c| c.id.clone()).collect();
                 match args.get("chart").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
                     Some(c) => {
                         let chart =
-                            charts.iter().find(|x| x.id.eq_ignore_ascii_case(c.trim())).ok_or_else(|| {
-                                let ids: Vec<&str> = charts.iter().map(|x| x.id.as_str()).collect();
-                                format!("unknown thread chart '{c}'. Available: {}", ids.join(", "))
-                            })?;
+                            self.engine.thread_chart(c.trim()).ok_or_else(|| self.unknown_chart(c))?;
                         let threads: Vec<Value> = chart
                             .threads
                             .iter()
@@ -1896,25 +2021,106 @@ impl Ctx<'_> {
                         json!({"id": chart.id, "name": chart.name, "total": chart.threads.len(), "threads": threads})
                     }
                     None => {
-                        let list: Vec<Value> = charts
+                        let list: Vec<Value> = self
+                            .engine
+                            .all_thread_charts()
                             .iter()
-                            .map(|c| json!({"id": c.id, "name": c.name, "threads": c.threads.len()}))
+                            .map(|c| {
+                                let mut v = json!({"id": c.id, "name": c.name, "threads": c.threads.len()});
+                                if user.contains(&c.id) {
+                                    v["user"] = json!(true);
+                                }
+                                v
+                            })
                             .collect();
                         json!({"thread_charts": list, "current": settings.thread_chart})
                     }
                 }
             }
+            "conversion" | "convert" | "conversion_table" => self.conversion_table(args)?,
             "formats" | "format" => {
                 let mut list: Vec<Value> = Format::ALL
                     .iter()
                     .map(|f| json!({"id": f.extension(), "name": f.display_name(), "read": f.can_read(), "write": f.can_write()}))
                     .collect();
                 list.push(json!({"id": "kas", "name": "Kasnak design (.kas)", "read": true, "write": true}));
+                list.push(json!({"id": "svg", "name": "SVG (outlines / stitch lines / appliqué pieces)", "read": true, "write": true}));
+                list.push(json!({"id": "dxf", "name": "DXF R12 (outlines / stitch lines / appliqué pieces)", "read": true, "write": true}));
+                list.push(json!({"id": "pdf", "name": "PDF report (worksheet / approval / placement); PDF / AI artwork import", "read": true, "write": true}));
                 json!({"formats": list})
             }
-            _ => return Err("kind must be one of: machines, fabrics, fonts, thread_charts, formats".into()),
+            _ => {
+                return Err(
+                    "kind must be one of: machines, fabrics, fonts, thread_charts, conversion, formats"
+                        .into(),
+                );
+            }
         };
         Ok((v, None))
+    }
+
+    /// CO-06 conversion table: `from` a chart id or "design" (the used threads, in `colorway`
+    /// when given) `to` a chart: nearest thread by CIEDE2000 and a quality word.
+    fn conversion_table(&mut self, args: &Map<String, Value>) -> Result<Value, String> {
+        let to_id = args
+            .get("to")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("to is required (a thread chart id)")?;
+        let to = self.engine.thread_chart(to_id).ok_or_else(|| self.unknown_chart(to_id))?;
+        let quality = |d: Option<f64>| match d {
+            Some(d) if d < 1.0 => "exact",
+            Some(d) if d < 3.0 => "close",
+            Some(d) if d < 6.0 => "fair",
+            Some(_) => "poor",
+            None => "none",
+        };
+        let thread =
+            |t: &Thread| json!({"name": t.name, "code": t.code, "brand": t.brand, "color": t.color.to_hex()});
+        let from = args
+            .get("from")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("design");
+        let (from_name, rows): (String, Vec<Value>) = if from.eq_ignore_ascii_case("design") {
+            let colorway = self.colorway_arg(args.get("colorway"), false)?;
+            let d = self.design();
+            let view = d.colorway_palette(colorway);
+            let rows = crate::production::used_slots(d)
+                .into_iter()
+                .map(|slot| {
+                    let hit = kasnak_threads::nearest_thread_with_distance(view[slot].color, &to.threads);
+                    json!({
+                        "palette_index": slot, "from": thread(&view[slot]),
+                        "to": hit.map(|(k, _)| thread(&to.threads[k])),
+                        "delta_e": hit.map(|(_, de)| round1(de)), "quality": quality(hit.map(|h| h.1)),
+                    })
+                })
+                .collect();
+            ("the design's threads".to_string(), rows)
+        } else {
+            let from_chart = self.engine.thread_chart(from).ok_or_else(|| self.unknown_chart(from))?;
+            let rows = self
+                .engine
+                .conversion_table(&from_chart.id, &to.id)
+                .map_err(|e| error_text(&e))?
+                .iter()
+                .take(1000)
+                .map(|r| {
+                    json!({
+                        "from": thread(&r.from), "to": r.to.as_ref().map(thread),
+                        "delta_e": r.delta_e.map(round1), "quality": quality(r.delta_e),
+                    })
+                })
+                .collect();
+            (from_chart.name.clone(), rows)
+        };
+        Ok(json!({
+            "from": from_name, "to": to.name, "rows": rows,
+            "hint": "edit_palette op convert replaces the threads; edit_colorways op add with chart makes a colorway",
+        }))
     }
 
     fn import_svg(&mut self, args: &Map<String, Value>) -> Outcome {
@@ -1942,7 +2148,7 @@ impl Ctx<'_> {
             return Err("the SVG contains no shapes that can be stitched".into());
         }
         let cmds = diff_commands(&before, scratch.design());
-        self.commit(
+        self.commit_exact(
             cmds,
             vec![format!("Imported SVG: {} object{}", ids.len(), if ids.len() == 1 { "" } else { "s" })],
         )?;
@@ -1996,7 +2202,10 @@ impl Ctx<'_> {
             return Ok((json!({"ok": true, "message": "the design is already new and empty"}), None));
         }
         let n = before.objects.len();
-        self.commit(cmds, vec![format!("New design (removed {n} object{})", if n == 1 { "" } else { "s" })])?;
+        self.commit_exact(
+            cmds,
+            vec![format!("New design (removed {n} object{})", if n == 1 { "" } else { "s" })],
+        )?;
         Ok((json!({"ok": true, "removed_objects": n, "settings_kept": keep}), None))
     }
 
@@ -2029,32 +2238,114 @@ impl Ctx<'_> {
             .get("format")
             .and_then(Value::as_str)
             .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
-            .ok_or("format is required: dst, pes, jef, exp, vp3 or kas")?;
-        let (bytes, ext) = if wanted == "kas" {
-            (self.engine.save_kas().map_err(|e| format!("could not save: {}", error_text(&e)))?, "kas")
-        } else {
-            let format = Format::from_extension(&wanted)
-                .ok_or_else(|| format!("unknown format '{wanted}'. Use dst, pes, jef, exp, vp3 or kas"))?;
-            if !format.can_write() {
-                return Err(format!("{} files cannot be written", format.display_name()));
+            .ok_or("format is required: dst, pes, jef, exp, vp3, kas, svg, dxf or pdf")?;
+        let colorway = self.colorway_arg(args.get("colorway"), false)?;
+        let mut info = json!({});
+        let (bytes, ext) = match wanted.as_str() {
+            "kas" => {
+                (self.engine.save_kas().map_err(|e| format!("could not save: {}", error_text(&e)))?, "kas")
             }
-            let bytes =
-                self.engine.export(format).map_err(|e| format!("could not export: {}", error_text(&e)))?;
-            (bytes, format.extension())
+            "svg" | "dxf" => {
+                // OU-11 / AP-05: outlines, stitch lines or appliqué cut pieces, true size.
+                let content = match args
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .as_deref()
+                {
+                    None | Some("outlines" | "outline") => kasnak_engine::VectorContent::Outlines,
+                    Some("stitches" | "stitch_lines") => kasnak_engine::VectorContent::Stitches,
+                    Some("applique_pieces" | "applique" | "cut_pieces" | "cut_files") => {
+                        kasnak_engine::VectorContent::AppliquePieces
+                    }
+                    Some(other) => {
+                        return Err(format!(
+                            "content must be outlines, stitches or applique_pieces (got {other})"
+                        ));
+                    }
+                };
+                let mirror = match args.get("mirror") {
+                    None | Some(Value::Null) => false,
+                    Some(v) => boolean(v).ok_or("mirror must be true or false")?,
+                };
+                let options = kasnak_engine::VectorExportOptions {
+                    format: if wanted == "svg" {
+                        kasnak_engine::VectorFormat::Svg
+                    } else {
+                        kasnak_engine::VectorFormat::Dxf
+                    },
+                    content,
+                    mirror,
+                    colorway,
+                };
+                info = json!({"content": options.content, "mirror": mirror});
+                let bytes = self
+                    .engine
+                    .export_vector(&options)
+                    .map_err(|e| format!("could not export: {}", error_text(&e)))?;
+                (bytes, if wanted == "svg" { "svg" } else { "dxf" })
+            }
+            "pdf" => {
+                // OU-04 / OU-05 / OU-07: worksheet, approval sheet, true-size placement print.
+                let request = self.report_request(args, colorway)?;
+                info = json!({"report": request.kind, "page": request.page});
+                let bytes = self
+                    .engine
+                    .report(&request, None, None)
+                    .map_err(|e| format!("could not make the PDF: {}", error_text(&e)))?;
+                (bytes, "pdf")
+            }
+            _ => {
+                let format = Format::from_extension(&wanted).ok_or_else(|| {
+                    format!("unknown format '{wanted}'. Use dst, pes, jef, exp, vp3, kas, svg, dxf or pdf")
+                })?;
+                if !format.can_write() {
+                    return Err(format!("{} files cannot be written", format.display_name()));
+                }
+                let options = kasnak_engine::ExportOptions { colorway };
+                let bytes = self
+                    .engine
+                    .export_with(format, &options)
+                    .map_err(|e| format!("could not export: {}", error_text(&e)))?;
+                (bytes, format.extension())
+            }
         };
-        let name = file_name(self.design(), ext);
+        let d = self.design();
+        let mut name = file_name(d, ext);
+        if let Some(i) = colorway {
+            info["colorway"] = json!(d.colorways[i].name);
+            let stem = name.trim_end_matches(&format!(".{ext}")).to_string();
+            name = format!(
+                "{stem} {}.{ext}",
+                d.colorways[i].name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_")
+            );
+        }
         let path = args.get("path").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
         if let (Some(path), true) = (path, files_enabled(&self.options)) {
             let overwrite = args.get("overwrite").and_then(boolean).unwrap_or(false);
             write_file(path, &bytes, overwrite)?;
-            return Ok((json!({"ok": true, "path": path, "format": ext, "size_bytes": bytes.len()}), None));
+            let mut v = json!({"ok": true, "path": path, "format": ext, "size_bytes": bytes.len()});
+            merge_json(&mut v, info);
+            return Ok((v, None));
         }
         if path.is_some() {
             return Err("writing files is not available here; omit `path` to get the file as base64".into());
         }
+        if ext == "pdf" {
+            // A PDF is no use to the model as base64: a short summary instead.
+            let pages = pdf_pages(&bytes);
+            let mut v = json!({
+                "format": "pdf", "file_name": name, "size_bytes": bytes.len(), "pages": pages,
+                "note": "the PDF was made but is not returned here (no file access); the user can print it from the app (File ▸ Print / PDF, Ctrl+P), or call export_design with `path` where file tools are available",
+            });
+            merge_json(&mut v, info);
+            return Ok((v, None));
+        }
         use base64::Engine as _;
         let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        Ok((json!({"format": ext, "file_name": name, "size_bytes": bytes.len(), "base64": data}), None))
+        let mut v = json!({"format": ext, "file_name": name, "size_bytes": bytes.len(), "base64": data});
+        merge_json(&mut v, info);
+        Ok((v, None))
     }
 
     fn open_file(&mut self, args: &Map<String, Value>) -> Outcome {
@@ -2074,16 +2365,38 @@ impl Ctx<'_> {
         }
         let bytes = std::fs::read(p).map_err(|e| format!("cannot read {path}: {e}"))?;
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+        // IO-07 machine-file import options (only when they change something).
+        let mut notes = Vec::new();
+        let mut options = kasnak_engine::MachineImportOptions::default();
+        if let Some(v) = args.get("min_stitch").filter(|v| !v.is_null()) {
+            options.min_stitch =
+                coerce("min_stitch", PKind::F(0.0, 3.0), v, &mut notes)?.as_f64().unwrap_or(0.0);
+        }
+        if let Some(v) = args.get("merge_same_color").filter(|v| !v.is_null()) {
+            options.merge_same_color = boolean(v).ok_or("merge_same_color must be true or false")?;
+        }
+        if let Some(v) = args.get("lenient").filter(|v| !v.is_null()) {
+            options.lenient = boolean(v).ok_or("lenient must be true or false")?;
+        }
+        if let Some(c) =
+            args.get("thread_chart").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty())
+        {
+            let chart = self.engine.thread_chart(c).ok_or_else(|| self.unknown_chart(c))?;
+            options.thread_chart = Some(chart.id);
+        }
         let before = self.design().clone();
-        let (after, change, added) = if name.to_ascii_lowercase().ends_with(".kas") {
+        let mut report = None;
+        let (after, mut change, added) = if name.to_ascii_lowercase().ends_with(".kas") {
             let mut scratch = Engine::new();
             scratch.load_kas(&bytes).map_err(|e| format!("cannot open {name}: {}", error_text(&e)))?;
             (scratch.design().clone(), format!("Opened {name}"), Vec::new())
         } else {
             let mut scratch = Engine::with_design(before.clone());
+            scratch.set_user_charts(self.engine.user_charts().to_vec());
             let ids = scratch
-                .import_file(&name, &bytes)
+                .import_file_with(&name, &bytes, &options)
                 .map_err(|e| format!("cannot import {name}: {}", error_text(&e)))?;
+            report = scratch.last_import_report();
             let n = ids.len();
             (
                 scratch.design().clone(),
@@ -2091,14 +2404,40 @@ impl Ctx<'_> {
                 ids,
             )
         };
+        if let Some(r) = &report {
+            let mut what = Vec::new();
+            if r.removed_stitches > 0 {
+                what.push(format!("removed {} tiny stitches", r.removed_stitches));
+            }
+            if r.merged_blocks > 0 {
+                what.push(format!("merged {} colour blocks", r.merged_blocks));
+            }
+            if r.mapped_threads > 0 {
+                what.push(format!(
+                    "{} threads mapped to the chart (largest ΔE00 {:.1})",
+                    r.mapped_threads, r.max_delta_e
+                ));
+            }
+            if !r.warnings.is_empty() {
+                what.push(format!(
+                    "{} warning{}",
+                    r.warnings.len(),
+                    if r.warnings.len() == 1 { "" } else { "s" }
+                ));
+            }
+            if !what.is_empty() {
+                change.push_str(&format!(" ({})", what.join(", ")));
+            }
+        }
         let cmds = diff_commands(&before, &after);
-        self.commit(cmds, vec![change.clone()])?;
+        self.commit_exact(cmds, vec![change.clone()])?;
         let len = self.id_len();
         let added: Vec<String> = added.iter().map(|id| short_id(*id, len)).collect();
-        Ok((
-            json!({"ok": true, "message": change, "objects": self.design().objects.len(), "added": added}),
-            None,
-        ))
+        let mut v = json!({"ok": true, "message": change, "objects": self.design().objects.len(), "added": added, "notes": notes});
+        if let Some(r) = report {
+            v["import_report"] = json!(r);
+        }
+        Ok((v, None))
     }
 
     fn save_design(&mut self, args: &Map<String, Value>) -> Outcome {

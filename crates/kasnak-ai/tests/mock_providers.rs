@@ -421,7 +421,7 @@ async fn gemini_tool_loop() {
     let decls = r.body["tools"][0]["functionDeclarations"].as_array().unwrap();
     let set_type = decls.iter().find(|t| t["name"] == "set_stitch_type").unwrap();
     assert_eq!(set_type["parameters"]["properties"]["type"]["enum"][2], "satin");
-    assert!(decls.iter().find(|t| t["name"] == "get_stats").unwrap().get("parameters").is_none());
+    assert!(decls.iter().find(|t| t["name"] == "run_validation").unwrap().get("parameters").is_none());
 
     let contents = reqs[1].body["contents"].as_array().unwrap();
     assert_eq!(contents[1]["role"], "model");

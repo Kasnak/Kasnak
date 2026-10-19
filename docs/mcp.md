@@ -122,15 +122,19 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   (also move one step / to start / end, colour blocks, click order), `add_text`, `add_shape`
   (also rounded rectangles and satin rings), `transform` (also duplicate / step and repeat,
   make same size, mirror across a line, rotate to fit), `delete_objects`, `auto_sequence`,
-  `set_design_settings` (also custom hoop / fabric, start / end point, travel length, update to
-  current defaults), `list_catalog`, `import_svg`, `shape_objects` (weld, subtract, intersect,
-  divide, combine, break apart, outline / offset, simplify, close path, remove / fill holes,
-  knife, knockdown), `edit_groups`, `edit_guides`, `edit_palette`, `apply_command`,
-  `new_design`, `undo`, `redo`, `run_validation`, `get_stats`, `export_design`,
-  `render_preview`, and headless/file mode `open_file`, `save_design` — 27 tools on the live app
-  server, 29 headless. Every wave K1/K2 edit the app offers is one call and one undo step
-  (`docs/ai.md` §5a). New tools appear automatically: the server and WebMCP list
-  `kasnak_tools::definitions`.
+  `set_design_settings` (also custom machine / hoop / fabric, fabric colour, start / end point,
+  travel length, update to current defaults), `list_catalog` (also the user's thread charts and
+  conversion tables), `import_svg`, `shape_objects` (weld, subtract, intersect, divide,
+  combine, break apart, outline / offset, simplify, close path, remove / fill holes, knife,
+  knockdown, reverse direction), `edit_groups`, `edit_guides`, `edit_palette` (also split
+  thread, shuffle colours, convert to a chart, needle map and suggestion), `edit_colorways`,
+  `apply_command`, `new_design`, `undo`, `redo`, `run_validation`, `get_stats` (also
+  thread usage and a shopping list), `export_design` (any colorway; also SVG / DXF vectors and PDF
+  worksheet / approval / placement reports), `render_preview`, and headless/file mode
+  `open_file` (also machine-file import options and the import report), `save_design` — 28
+  tools on the live app server, 30 headless. Every wave K1/K2/K3 edit the app offers is one call
+  and one undo step (`docs/ai.md` §5a, §5b). New tools appear automatically: the server and
+  WebMCP list `kasnak_tools::definitions`.
   Results are text (compact JSON plus "Changes:" lines) and, for previews, PNG image content.
   Tool failures come back as results with `isError: true` and a message for the model;
   unknown tools and malformed requests are JSON-RPC errors.

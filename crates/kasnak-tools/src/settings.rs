@@ -74,7 +74,7 @@ fn anchor_arg(key: &str, v: &Value) -> Result<Anchor, String> {
 
 /// The machine hoop or the design's custom hoop matching `h` (id or name).
 fn find_hoop(settings: &DesignSettings, h: &str) -> Result<Hoop, String> {
-    let machine = kasnak_core::defaults::machine_by_id(&settings.machine);
+    let machine = crate::summary::current_machine(settings);
     let hoops = machine.map(|m| m.hoops).unwrap_or_default();
     let matches = |x: &Hoop| x.id.eq_ignore_ascii_case(h) || x.name.eq_ignore_ascii_case(h);
     if let Some(c) = settings.custom_hoop.as_ref().filter(|c| matches(c)) {
@@ -94,7 +94,215 @@ fn find_hoop(settings: &DesignSettings, h: &str) -> Result<Hoop, String> {
     ))
 }
 
+/// Is the selected hoop (if any) usable: the design's custom hoop, or a hoop of the selected
+/// machine?
+fn hoop_available(settings: &DesignSettings) -> bool {
+    settings.hoop.as_ref().is_none_or(|h| {
+        settings.custom_hoop.as_ref().is_some_and(|c| &c.id == h)
+            || crate::summary::current_machine(settings).is_some_and(|m| m.hoops.iter().any(|x| &x.id == h))
+    })
+}
+
+/// The smallest hoop of the selected machine the design fits in, else the largest (the app's
+/// `fittingHoop`, UX F1); the first hoop for an empty design.
+fn fitting_hoop(settings: &DesignSettings, design: &kasnak_core::Rect) -> Option<String> {
+    let m = crate::summary::current_machine(settings)?;
+    let first = m.hoops.first()?.id.clone();
+    if design.is_empty() || design.width() <= 0.0 || design.height() <= 0.0 {
+        return Some(first);
+    }
+    let area = |h: &Hoop| h.width * h.height;
+    let mut fits: Vec<&Hoop> = m
+        .hoops
+        .iter()
+        .filter(|h| h.width + 1e-6 >= design.width() && h.height + 1e-6 >= design.height())
+        .collect();
+    fits.sort_by(|a, b| area(a).total_cmp(&area(b)));
+    match fits.first() {
+        Some(h) => Some(h.id.clone()),
+        None => m.hoops.iter().max_by(|a, b| area(a).total_cmp(&area(b))).map(|h| h.id.clone()),
+    }
+}
+
+/// Machine hoops `{name, width, height, shape}` with ids like the built-in ones ("130x180").
+fn machine_hoops(v: &Value) -> Result<Vec<Hoop>, String> {
+    let list = v.as_array().ok_or("hoops must be a list of {name, width, height, shape}")?;
+    let mut out: Vec<Hoop> = Vec::new();
+    for h in list.iter().take(40) {
+        let o = h.as_object().ok_or("each hoop must be {name, width, height, shape}")?;
+        let size = |k: &str| -> Result<f64, String> {
+            let v =
+                o.get(k).and_then(number).ok_or_else(|| format!("each hoop needs {k} in mm (20–1500)"))?;
+            if !(HOOP_RANGE.0..=HOOP_RANGE.1).contains(&v) {
+                return Err(format!("hoop {k} {} mm is outside 20–1500 mm", fmt_num(v)));
+            }
+            Ok((v * 100.0).round() / 100.0)
+        };
+        let (w, hh) = (size("width")?, size("height")?);
+        let shape =
+            match o.get("shape").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+                Some("oval" | "round" | "circle" | "ellipse") => HoopShape::Oval,
+                _ => HoopShape::Rect,
+            };
+        let mut id = format!("{}x{}", fmt_num(w), fmt_num(hh));
+        let mut n = 2;
+        while out.iter().any(|x| x.id == id) {
+            id = format!("{}x{}-{n}", fmt_num(w), fmt_num(hh));
+            n += 1;
+        }
+        let name = o
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|s| truncate(s.trim(), 60))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{} × {} mm", fmt_num(w), fmt_num(hh)));
+        out.push(Hoop { id, name, width: w, height: hh, shape });
+    }
+    if out.is_empty() {
+        return Err("a machine needs at least one hoop".into());
+    }
+    Ok(out)
+}
+
 impl Ctx<'_> {
+    /// Bounds of the whole design (geometry).
+    fn design_box(&self) -> kasnak_core::Rect {
+        self.design()
+            .objects
+            .iter()
+            .fold(kasnak_core::Rect::EMPTY, |r, o| r.union(&crate::summary::object_bounds(o)))
+    }
+
+    /// A user machine profile from `{brand, model, based_on, formats, needles, trimmer,
+    /// color_change, trim_mode, trim_jumps, max_stitch, min_stitch, max_jump, trim_threshold,
+    /// hoops, notes, id}` — unspecified values come from `based_on` (default: the current
+    /// machine); numbers in the engine's safe ranges (`sanitize_machine`), as the app's editor.
+    fn custom_machine_arg(
+        &self,
+        settings: &DesignSettings,
+        m: &Map<String, Value>,
+        notes: &mut Vec<String>,
+    ) -> Result<kasnak_core::MachineProfile, String> {
+        let mut all = Engine::machines();
+        all.extend(settings.custom_machine.clone());
+        let base = match m.get("based_on").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            Some(b) => all.iter().find(|x| x.id.eq_ignore_ascii_case(b)).cloned().ok_or_else(|| {
+                let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
+                format!("unknown based_on machine '{b}'. Available: {}", ids.join(", "))
+            })?,
+            None => self.engine.machine(),
+        };
+        let mut p = base.clone();
+        let text = |k: &str, max: usize| -> Result<Option<String>, String> {
+            match m.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(s)) => Ok(Some(truncate(s.trim(), max))),
+                Some(_) => Err(format!("{k} must be a string")),
+            }
+        };
+        let brand = text("brand", 60)?;
+        let model = text("model", 60)?;
+        match (brand, model) {
+            (None, None) => p.model = truncate(format!("{} (custom)", base.model).trim(), 60),
+            (b, mo) => {
+                if let Some(b) = b {
+                    p.brand = b;
+                }
+                if let Some(mo) = mo {
+                    p.model = mo;
+                }
+            }
+        }
+        if p.brand.trim().is_empty() && p.model.trim().is_empty() {
+            return Err("custom_machine needs a brand or a model name".into());
+        }
+        if let Some(v) = m.get("formats").filter(|v| !v.is_null()) {
+            let list = v.as_array().ok_or("formats must be a list like [\"dst\", \"pes\"]")?;
+            let mut formats: Vec<String> = Vec::new();
+            for f in list {
+                let s = f.as_str().unwrap_or_default().trim().trim_start_matches('.').to_ascii_lowercase();
+                match kasnak_engine::Format::from_extension(&s) {
+                    Some(fm) if fm.can_write() => {
+                        if !formats.contains(&s) {
+                            formats.push(s);
+                        }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "format '{s}' cannot be written; use writable formats such as dst, pes, jef, exp, vp3"
+                        ));
+                    }
+                }
+            }
+            if formats.is_empty() {
+                return Err("a machine needs at least one format".into());
+            }
+            p.formats = formats;
+        }
+        if let Some(v) = m.get("needles").filter(|v| !v.is_null()) {
+            p.needles = coerce("needles", PKind::I(1, 16), v, notes)?.as_i64().unwrap_or(1) as u8;
+        }
+        if let Some(v) = m.get("trimmer").filter(|v| !v.is_null()) {
+            p.trimmer = boolean(v).ok_or("trimmer must be true or false")?;
+        }
+        if let Some(v) = m.get("color_change").filter(|v| !v.is_null()) {
+            p.color_change = match v.as_str().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+                Some("stop") => kasnak_core::ColorChangeMode::Stop,
+                Some("needle_change" | "needle" | "automatic") => kasnak_core::ColorChangeMode::NeedleChange,
+                _ => return Err("color_change must be stop or needle_change".into()),
+            };
+        }
+        if let Some(v) = m.get("trim_mode").filter(|v| !v.is_null()) {
+            p.trim_mode = match v.as_str().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+                Some("command") => kasnak_core::TrimMode::Command,
+                Some("none") => kasnak_core::TrimMode::None,
+                Some("jumps") => {
+                    let count = match m.get("trim_jumps").filter(|v| !v.is_null()) {
+                        Some(c) => {
+                            coerce("trim_jumps", PKind::I(1, 9), c, notes)?.as_i64().unwrap_or(3) as u8
+                        }
+                        None => 3,
+                    };
+                    kasnak_core::TrimMode::Jumps { count }
+                }
+                _ => return Err("trim_mode must be command, jumps or none".into()),
+            };
+        }
+        let mut num = |k: &str, lo: f64, hi: f64, slot: &mut f64| -> Result<(), String> {
+            if let Some(v) = m.get(k).filter(|v| !v.is_null()) {
+                *slot = coerce(k, PKind::F(lo, hi), v, notes)?.as_f64().unwrap_or(*slot);
+            }
+            Ok(())
+        };
+        num("max_stitch", 1.0, 50.0, &mut p.max_stitch)?;
+        let max_min = p.max_stitch / 4.0;
+        num("min_stitch", 0.0, max_min, &mut p.min_stitch)?;
+        num("max_jump", 1.0, 1000.0, &mut p.max_jump)?;
+        num("trim_threshold", 0.1, 1000.0, &mut p.trim_threshold)?;
+        if let Some(v) = m.get("hoops").filter(|v| !v.is_null()) {
+            p.hoops = machine_hoops(v)?;
+        }
+        if p.hoops.is_empty() {
+            return Err("a machine needs at least one hoop (hoops: [{name, width, height, shape}])".into());
+        }
+        if let Some(n) = text("notes", 1000)? {
+            p.notes = n;
+        }
+        p.id = user_id(m.get("id"))?;
+        let (safe, adjusted) = kasnak_engine::sanitize_machine(&p);
+        if !adjusted.is_empty() {
+            notes.push(format!("adjusted to safe values: {}", adjusted.join(", ")));
+        }
+        // The same machine again (no explicit id) keeps the existing id.
+        if m.get("id").is_none()
+            && let Some(c) = &settings.custom_machine
+            && (kasnak_core::MachineProfile { id: c.id.clone(), ..safe.clone() }) == *c
+        {
+            return Ok(c.clone());
+        }
+        Ok(safe)
+    }
+
     pub(crate) fn set_design_settings(&mut self, args: &Map<String, Value>) -> Outcome {
         let before = self.design().clone();
         let mut settings = before.settings.clone();
@@ -125,13 +333,70 @@ impl Ctx<'_> {
             }
         }
 
+        // ----- custom machine (OU-03): copied into the design and selected
+        match args.get("custom_machine") {
+            None => {}
+            Some(Value::Null) => {
+                if let Some(m) = settings.custom_machine.take() {
+                    if settings.machine == m.id {
+                        settings.machine = DesignSettings::default().machine;
+                        notes.push(format!(
+                            "the custom machine was selected; machine is now {}",
+                            settings.machine
+                        ));
+                        if !hoop_available(&settings) {
+                            settings.hoop = None;
+                        }
+                    }
+                    changes.push(format!("Custom machine '{} {}' removed from the design", m.brand, m.model));
+                }
+            }
+            Some(Value::Object(m)) => {
+                let machine = self.custom_machine_arg(&settings, m, &mut notes)?;
+                if settings.custom_machine.as_ref() != Some(&machine) || settings.machine != machine.id {
+                    changes.push(format!(
+                        "Machine → custom '{} {}' ({} needle{}, {}, max stitch {} mm)",
+                        machine.brand,
+                        machine.model,
+                        machine.needles,
+                        if machine.needles == 1 { "" } else { "s" },
+                        machine.formats.join("/"),
+                        fmt_num(machine.max_stitch)
+                    ));
+                    settings.machine = machine.id.clone();
+                    settings.custom_machine = Some(machine);
+                    if !given("hoop") && (settings.hoop.is_none() || !hoop_available(&settings)) {
+                        settings.hoop = fitting_hoop(&settings, &self.design_box());
+                        notes.push(format!(
+                            "hoop set to {} (the smallest of the machine's hoops the design fits in)",
+                            settings.hoop.as_deref().unwrap_or("none")
+                        ));
+                    }
+                }
+            }
+            Some(_) => {
+                return Err(
+                    "custom_machine must be {brand, model, based_on, formats, needles, …} or null".into()
+                );
+            }
+        }
+
         // ----- machine (a selected custom hoop survives a machine change)
-        let machines = Engine::machines();
+        let mut machines = Engine::machines();
+        machines.extend(settings.custom_machine.clone());
         if let Some(m) = opt_str(args, "machine")? {
-            let found = machines.iter().find(|p| p.id.eq_ignore_ascii_case(&m)).ok_or_else(|| {
-                let ids: Vec<&str> = machines.iter().map(|p| p.id.as_str()).collect();
-                format!("unknown machine '{m}'. Available: {}", ids.join(", "))
-            })?;
+            let found = machines
+                .iter()
+                .find(|p| {
+                    p.id.eq_ignore_ascii_case(&m) || format!("{} {}", p.brand, p.model).trim().eq_ignore_ascii_case(&m)
+                })
+                .ok_or_else(|| {
+                    let ids: Vec<&str> = machines.iter().map(|p| p.id.as_str()).collect();
+                    format!(
+                        "unknown machine '{m}'. Available: {}. A machine of your own: custom_machine {{brand, model, based_on, …}}",
+                        ids.join(", ")
+                    )
+                })?;
             if found.id != settings.machine {
                 changes.push(format!("Machine {} → {}", settings.machine, found.id));
                 settings.machine = found.id.clone();
@@ -305,16 +570,35 @@ impl Ctx<'_> {
             }
         }
 
+        // ----- fabric colour of the main colours (CO-08; colorways have their own)
+        if let Some(v) = args.get("fabric_color") {
+            let c = match v {
+                Value::Null => None,
+                v => Some(
+                    v.as_str()
+                        .and_then(crate::params::parse_hex_color)
+                        .ok_or("fabric_color must be #rrggbb or null (the app's default)")?,
+                ),
+            };
+            if c != settings.fabric_color {
+                let show =
+                    |c: Option<kasnak_core::Rgb>| c.map(|c| c.to_hex()).unwrap_or_else(|| "default".into());
+                changes.push(format!("Fabric colour {} → {}", show(settings.fabric_color), show(c)));
+                settings.fabric_color = c;
+            }
+        }
+
         // ----- thread chart, thresholds, travel length
         if given("thread_chart") {
             let chart = match opt_str(args, "thread_chart")? {
                 None => None,
                 Some(c) => {
-                    let charts = Engine::thread_charts();
-                    let found = charts.iter().find(|x| x.id.eq_ignore_ascii_case(&c)).ok_or_else(|| {
-                        let ids: Vec<&str> = charts.iter().map(|x| x.id.as_str()).collect();
-                        format!("unknown thread chart '{c}'. Available: {}", ids.join(", "))
-                    })?;
+                    // Built-in charts and the user's charts of this session (D-51).
+                    let charts = self.engine.all_thread_charts();
+                    let found = charts
+                        .iter()
+                        .find(|x| x.id.eq_ignore_ascii_case(&c))
+                        .ok_or_else(|| self.unknown_chart(&c))?;
                     Some(found.id.clone())
                 }
             };

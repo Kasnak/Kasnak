@@ -56,9 +56,21 @@ visible, locked (unlock only when asked). All via set_params / set_stitch_type.
 ## Arranging and shaping (each call one undo step, like the app's menus)
 - shape_objects op: weld, subtract, subtract_back, intersect, divide, combine (the TOP object = the \
 last sewn keeps its id, settings and place; the others are removed), break_apart, outline (run / \
-bean / satin / ring around objects), simplify, close_path, remove_holes, fill_holes, knife, knockdown.
+bean / satin / ring around objects), simplify, close_path, remove_holes, fill_holes, knife, knockdown, \
+reverse (sewing direction).
 - edit_groups (group, ungroup, rename, hide, lock …; groups never change the sewing order), \
 edit_guides, edit_palette (remove_unused threads, update a thread's colour).
+
+## Production
+- Colorways = colour versions with the same stitches (the palette is the main colours): \
+edit_colorways (add, also from a thread chart; set_threads, set_fabric, make_main …). export_design, \
+render_preview, get_stats and reports take `colorway`.
+- edit_palette: split (give some objects their own copy of a thread), shuffle, convert to a chart, \
+needles / suggest_needles (multi-needle machines). Colorways and needles follow palette changes.
+- get_stats has thread usage per thread (top / bobbin m) and, with quantity, a shopping list. \
+list_catalog conversion compares threads with a chart.
+- export_design: svg / dxf (outlines, stitches, applique_pieces cut files) and pdf reports \
+(worksheet, approval, placement). set_design_settings custom_machine like custom_hoop.
 - reorder move forward/backward/start/end (blocks = whole colour blocks); transform copies \
 (duplicate, step and repeat), match (same size as a reference), mirror_line, center; list_objects \
 same = select same thread / stitch / size.

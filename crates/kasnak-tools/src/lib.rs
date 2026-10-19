@@ -29,7 +29,7 @@
 //! writing files).
 //! Editing: `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`,
 //! `transform`, `delete_objects`, `auto_sequence`, `set_design_settings`, `import_svg`,
-//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `apply_command`,
+//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `edit_colorways`, `apply_command`,
 //! `new_design`, `undo`, `redo`. Files (native + `files`): `open_file`, `save_design`, and
 //! `export_design` with `path`.
 //!
@@ -39,6 +39,12 @@
 //! sewing-order moves, duplicate / step and repeat / same size / mirror across a line
 //! (`transform`), custom hoops and fabrics, start / end points and "update to current defaults"
 //! (`settings.rs`). Related operations share one tool with an `op` so the tool list stays small.
+//!
+//! Wave K3 (D-49…D-53): colorways (`edit_colorways`), palette tools and the needle map
+//! (`production.rs`), palette followers on every commit (`followers.rs`, the app's
+//! `withPaletteFollowers`), thread usage / shopping list (`get_stats`), exports in a colorway,
+//! SVG / DXF and PDF reports (`export_design`), import options, user charts and conversion tables,
+//! custom machines and reverse direction.
 //!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
@@ -51,8 +57,10 @@ mod arrange;
 mod defs;
 mod diff;
 mod exec;
+mod followers;
 mod guide;
 mod params;
+mod production;
 mod settings;
 mod shaping;
 pub mod summary;

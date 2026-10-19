@@ -298,7 +298,16 @@ pub fn current_hoop(settings: &DesignSettings) -> Option<Hoop> {
     if let Some(c) = settings.custom_hoop.as_ref().filter(|c| &c.id == id) {
         return Some(c.clone());
     }
-    kasnak_core::defaults::machine_by_id(&settings.machine)?.hoops.into_iter().find(|h| &h.id == id)
+    current_machine(settings)?.hoops.into_iter().find(|h| &h.id == id)
+}
+
+/// The selected machine profile: the design's own copy of a user machine when it is the selected
+/// id (OU-03, D-44), else the built-in profile with that id.
+pub fn current_machine(settings: &DesignSettings) -> Option<kasnak_core::MachineProfile> {
+    if let Some(m) = settings.custom_machine.as_ref().filter(|m| m.id == settings.machine) {
+        return Some(m.clone());
+    }
+    kasnak_core::defaults::machine_by_id(&settings.machine)
 }
 
 /// The design's custom fabric when it is the selected fabric.
@@ -520,11 +529,55 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
         (Some(id), None) => format!(", hoop {id} (unknown on this machine)"),
         (None, _) => String::new(),
     };
+    let machine = match settings.custom_machine.as_ref().filter(|m| m.id == settings.machine) {
+        Some(m) => format!(
+            "{} (custom \"{} {}\", {} needle{})",
+            m.id,
+            truncate(&m.brand, 30),
+            truncate(&m.model, 30),
+            m.needles,
+            if m.needles == 1 { "" } else { "s" }
+        ),
+        None => settings.machine.clone(),
+    };
+    let fabric_color =
+        settings.fabric_color.map(|c| format!(", fabric colour {}", c.to_hex())).unwrap_or_default();
     s.push_str(&format!(
-        "Design \"{}\": machine profile {}, fabric {fabric}{hoop}.\n",
+        "Design \"{}\": machine profile {machine}, fabric {fabric}{fabric_color}{hoop}.\n",
         truncate(name, 60),
-        settings.machine,
     ));
+    if !design.colorways.is_empty() {
+        let list: Vec<String> = design
+            .colorways
+            .iter()
+            .enumerate()
+            .take(20)
+            .map(|(i, c)| {
+                let n = c.threads.iter().filter(|t| t.is_some()).count();
+                let fabric = c.fabric_color.map(|f| format!(", fabric {}", f.to_hex())).unwrap_or_default();
+                format!(
+                    "{i} '{}' ({n} thread{} changed{fabric})",
+                    truncate(&c.name, 40),
+                    if n == 1 { "" } else { "s" }
+                )
+            })
+            .collect();
+        s.push_str(&format!(
+            "Colorways (same stitches, other threads; the palette is the main colours): {}\n",
+            list.join("; ")
+        ));
+    }
+    if settings.needles.iter().any(|n| *n > 0) {
+        let list: Vec<String> = settings
+            .needles
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| **n > 0)
+            .take(16)
+            .map(|(slot, n)| format!("{slot}→{n}"))
+            .collect();
+        s.push_str(&format!("Needle map (palette index→needle): {}\n", list.join(", ")));
+    }
     if settings.defaults_version < kasnak_core::defaults::DEFAULTS_VERSION {
         s.push_str(&format!(
             "Made with older stitch defaults (v{}); set_design_settings update_defaults: true switches to v{} (changes how it sews; only when asked).\n",

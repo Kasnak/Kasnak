@@ -364,7 +364,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_design_settings",
             "Design settings",
-            "Change design settings: name / author / notes, machine profile, hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), thread chart, travel / trim thresholds, travel stitch length, start / end point, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
+            "Change design settings: name / author / notes, machine profile (or custom_machine: your own profile stored in the design), hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), fabric_color (main colours), thread chart, travel / trim thresholds, travel stitch length, start / end point, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
             obj(
                 json!({
                     "name": {"type": "string", "description": "design title"},
@@ -380,6 +380,28 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                             "shape": {"type": "string", "enum": ["rect", "oval"]}
                         }},
                     "fabric": {"type": "string", "description": "fabric profile id (list_catalog fabrics) or the custom fabric"},
+                    "custom_machine": {"type": "object", "nullable": true, "description": "add and select a machine profile of your own (kept in the design); unset values come from based_on (default: the current machine); null removes it",
+                        "properties": {
+                            "brand": {"type": "string"},
+                            "model": {"type": "string"},
+                            "based_on": {"type": "string", "description": "machine id to start from"},
+                            "formats": {"type": "array", "items": {"type": "string"}, "description": "file formats it reads, preferred first (dst, pes, jef, exp, vp3)"},
+                            "needles": {"type": "integer", "description": "1–16"},
+                            "trimmer": {"type": "boolean"},
+                            "color_change": {"type": "string", "enum": ["stop", "needle_change"]},
+                            "trim_mode": {"type": "string", "enum": ["command", "jumps", "none"]},
+                            "trim_jumps": {"type": "integer", "description": "trim_mode jumps: jumps per trim (1–9)"},
+                            "max_stitch": {"type": "number", "description": "mm 1–50"},
+                            "min_stitch": {"type": "number", "description": "mm 0 – max_stitch / 4"},
+                            "max_jump": {"type": "number", "description": "mm 1–1000"},
+                            "trim_threshold": {"type": "number", "description": "mm 0.1–1000"},
+                            "hoops": {"type": "array", "items": {"type": "object", "properties": {
+                                "name": {"type": "string"}, "width": {"type": "number"}, "height": {"type": "number"},
+                                "shape": {"type": "string", "enum": ["rect", "oval"]}
+                            }}},
+                            "notes": {"type": "string"}
+                        }},
+                    "fabric_color": {"type": "string", "nullable": true, "description": "#rrggbb fabric colour of the main colours (previews, worksheets); null = the app default"},
                     "custom_fabric": {"type": "object", "nullable": true, "description": "add and select a fabric profile of your own (kept in the design); null removes it",
                         "properties": {
                             "name": {"type": "string"},
@@ -403,11 +425,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "list_catalog",
             "List catalog",
-            "List what is available: machines (with hoops and file formats), fabrics, fonts, thread_charts (give `chart` to list its threads) or formats (export formats).",
+            "List what is available: machines (with hoops and file formats; + the design's custom machine), fabrics, fonts, thread_charts (built-in and the user's charts of this session; `chart` lists one chart's threads), conversion (nearest threads `from` a chart or \"design\" `to` a chart, with ΔE00) or formats.",
             obj(
                 json!({
-                    "kind": {"type": "string", "enum": ["machines", "fabrics", "fonts", "thread_charts", "formats"]},
-                    "chart": {"type": "string", "description": "thread_charts only: list the threads of this chart id"}
+                    "kind": {"type": "string", "enum": ["machines", "fabrics", "fonts", "thread_charts", "conversion", "formats"]},
+                    "chart": {"type": "string", "description": "thread_charts: list the threads of this chart id"},
+                    "from": {"type": "string", "description": "conversion: a chart id, or \"design\" (default: the design's used threads)"},
+                    "to": {"type": "string", "description": "conversion: the target chart id"},
+                    "colorway": {"type": "string", "description": "conversion from the design: threads of this colorway (index or name)"}
                 }),
                 &["kind"],
             ),
@@ -428,12 +453,12 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         destructive(def(
             "shape_objects",
             "Shape objects",
-            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece).",
+            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end).",
             obj(
                 with_thread(json!({
                     "op": {"type": "string", "enum": [
                         "weld", "subtract", "subtract_back", "intersect", "divide", "combine", "break_apart", "outline",
-                        "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown"
+                        "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown", "reverse"
                     ]},
                     "ids": ids_schema(),
                     "overlap": {"type": "number", "description": "divide / knife / fill_holes overlap mm (0–3)"},
@@ -485,15 +510,45 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "edit_palette",
             "Edit palette",
-            "Thread palette housekeeping: remove_unused (drop threads no object uses; objects are remapped), update (change thread `palette_index`: color, name, brand, code — every object using it changes), add (a new palette thread without assigning it; set_thread assigns threads).",
+            "Thread palette (colorways and the needle map follow every change): remove_unused (drop threads no object uses; objects remapped), update (thread `palette_index`: color, name, brand, code — every object using it changes), add (a palette thread; set_thread assigns threads), split (`palette_index`: `ids` — default the later colour blocks — get their own copy of the thread, so a colorway can colour them differently), shuffle (used threads swap places, in `colorway` or the palette), convert (used threads → nearest threads of `chart`, in `colorway` or the palette), needles (multi-needle machines: `needles` per palette slot, 0 = none), suggest_needles (least rethreading; `loaded` = threads on needles 1…n now; applied unless apply is false).",
             obj(
                 json!({
-                    "op": {"type": "string", "enum": ["remove_unused", "update", "add"]},
-                    "palette_index": {"type": "integer", "description": "update: the thread to change"},
+                    "op": {"type": "string", "enum": ["remove_unused", "update", "add", "split", "shuffle", "convert", "needles", "suggest_needles"]},
+                    "palette_index": {"type": "integer", "description": "update / split: the thread"},
                     "color": {"type": "string", "description": "#rrggbb"},
                     "name": {"type": "string"},
                     "brand": {"type": "string", "nullable": true},
-                    "code": {"type": "string", "nullable": true}
+                    "code": {"type": "string", "nullable": true},
+                    "ids": ids_schema(),
+                    "colorway": {"type": "string", "description": "shuffle / convert in this colorway (index or name) instead of the palette"},
+                    "chart": {"type": "string", "description": "convert: thread chart id"},
+                    "needles": {"type": "array", "items": {"type": "integer"}, "description": "needles: needle number per palette slot (0 = unassigned)"},
+                    "loaded": {"type": "array", "items": {"type": "string"}, "nullable": true, "description": "suggest_needles: thread on each needle now (#rrggbb, or null = empty)"},
+                    "apply": {"type": "boolean", "description": "suggest_needles: false = only report the plan"}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_colorways",
+            "Colorways",
+            "Colour versions of the design (same stitches, other threads and fabric; the palette is the main colours). op add (`name`; `chart` = the used threads converted to that chart; `from` = copy a colorway), duplicate, rename, delete, move (`to`), set_threads (`threads`: [{palette_index, color, name, brand, code}], color null = back to the main thread), set_fabric (`fabric_color`, null = like the main design; without colorway = the main fabric), make_main (its threads become the palette, the palette becomes that colorway). `colorway` = index (0 = first) or name. Export, preview, reports and get_stats take `colorway` too.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": ["add", "duplicate", "rename", "delete", "move", "set_threads", "set_fabric", "make_main"]},
+                    "colorway": {"type": "string", "description": "index (0 = first) or name"},
+                    "name": {"type": "string"},
+                    "chart": {"type": "string", "description": "add: convert the used threads to this thread chart"},
+                    "from": {"type": "string", "description": "add: copy this colorway"},
+                    "to": {"type": "integer", "description": "move: new index"},
+                    "threads": {"type": "array", "items": {"type": "object", "properties": {
+                        "palette_index": {"type": "integer"},
+                        "color": {"type": "string", "nullable": true, "description": "#rrggbb; null = the main thread"},
+                        "name": {"type": "string"},
+                        "brand": {"type": "string"},
+                        "code": {"type": "string"}
+                    }}},
+                    "fabric_color": {"type": "string", "nullable": true, "description": "#rrggbb"}
                 }),
                 &["op"],
             ),
@@ -501,11 +556,11 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         destructive(def(
             "apply_command",
             "Apply raw command",
-            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta, set_groups, set_guides or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
+            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta, set_groups, set_guides, set_colorways or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
             obj(
                 json!({
                     "command": {"type": "object", "description": "the command JSON, e.g. {\"type\": \"update_object\", \"object\": {...}} (a JSON string is accepted too)",
-                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "set_groups", "set_guides", "batch"]}},
+                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "set_groups", "set_guides", "set_colorways", "batch"]}},
                         "required": ["type"]}
                 }),
                 &["command"],
@@ -539,21 +594,44 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "get_stats",
             "Design statistics",
-            "Design statistics: stitch count, colors, trims, jumps, size and estimated sewing time.",
-            obj(json!({}), &[]),
+            "Design statistics: stitch count, colors, trims, jumps, size, estimated sewing time and thread usage (top / bobbin metres per palette thread). `quantity` (pieces), `cone_m` (default 1000) and `waste` (default 0.1) add a shopping list (thread metres and whole cones, same threads grouped).",
+            obj(
+                json!({
+                    "colorway": {"type": "string", "description": "thread names of this colorway (index or name)"},
+                    "quantity": {"type": "integer", "description": "pieces to sew (shopping list)"},
+                    "cone_m": {"type": "number", "description": "metres per cone (shopping list, default 1000)"},
+                    "waste": {"type": "number", "description": "extra allowance 0–1 (default 0.1 = 10 %)"}
+                }),
+                &[],
+            ),
         ),
     ];
     let mut export_props = json!({
-        "format": {"type": "string", "enum": ["dst", "pes", "jef", "exp", "vp3", "kas"],
-            "description": "machine format (see list_catalog machines for the user's machine) or kas (Kasnak design file)"}
+        "format": {"type": "string", "enum": ["dst", "pes", "jef", "exp", "vp3", "kas", "svg", "dxf", "pdf"],
+            "description": "machine format (see list_catalog machines), kas (design file), svg / dxf (vector `content`) or pdf (`report`)"},
+        "colorway": {"type": "string", "description": "export / report this colorway (index or name; default the main colours)"},
+        "content": {"type": "string", "enum": ["outlines", "stitches", "applique_pieces"], "description": "svg / dxf: object outlines, stitch lines or appliqué cut pieces"},
+        "mirror": {"type": "boolean", "description": "svg / dxf: mirrored (cutting from the back)"},
+        "report": {"type": "string", "enum": ["worksheet", "approval", "placement"], "description": "pdf: production worksheet, customer approval sheet or true-size placement print"},
+        "customer": {"type": "string"},
+        "company": {"type": "string"},
+        "notes": {"type": "string", "description": "pdf: notes printed on the report"},
+        "page": {"type": "string", "enum": ["a4", "letter"]},
+        "units": {"type": "string", "enum": ["mm", "inch"]},
+        "language": {"type": "string", "enum": ["en", "tr"]},
+        "sections": {"type": "object", "description": "pdf sections on / off (default per report)", "properties": {
+            "picture": {"type": "boolean"}, "colors": {"type": "boolean"}, "sequence": {"type": "boolean"},
+            "stops": {"type": "boolean"}, "fabric": {"type": "boolean"}, "hoop": {"type": "boolean"},
+            "needles": {"type": "boolean"}, "thread_usage": {"type": "boolean"}, "notes": {"type": "boolean"}
+        }}
     });
     let export_description = if files {
         export_props["path"] = json!({"type": "string", "description": "write the file to this path instead of returning base64"});
         export_props["overwrite"] =
             json!({"type": "boolean", "description": "allow replacing an existing file (default false)"});
-        "Export the design as a machine embroidery file. Returns the bytes as base64, or writes them to `path`."
+        "Export the design: a machine file (any colorway), the .kas design, SVG / DXF vectors or a PDF report (worksheet / approval / placement). Writes `path`, else returns base64 (a PDF only as a summary)."
     } else {
-        "Export the design as a machine embroidery file. Returns the file bytes as base64 plus the size."
+        "Export the design: a machine file (any colorway) or .kas as base64; svg / dxf vectors as base64; a pdf report (worksheet / approval / placement) is made and summarised (the user prints it from the app)."
     };
     let export = def("export_design", "Export design", export_description, obj(export_props, &["format"]));
     defs.push(if files { destructive(export) } else { export });
@@ -563,7 +641,10 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
             "Render preview",
             "Render the current design as a PNG image to look at.",
             obj(
-                json!({"size_px": {"type": "integer", "description": "image size in pixels (256–1024, default 768)"}}),
+                json!({
+                    "size_px": {"type": "integer", "description": "image size in pixels (256–1024, default 768)"},
+                    "colorway": {"type": "string", "description": "render this colorway (index or name)"}
+                }),
                 &[],
             ),
         ));
@@ -572,8 +653,17 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         defs.push(destructive(def(
             "open_file",
             "Open file",
-            "Open a file from disk: a .kas design replaces the document (undoable); an .svg or machine file (dst, pes, jef, exp, vp3) is added to the current design.",
-            obj(json!({"path": {"type": "string", "description": "absolute file path"}}), &["path"]),
+            "Open a file from disk: a .kas design replaces the document (undoable); SVG, PDF / AI, DXF and machine files are added to the current design. Machine files take import options (min_stitch, merge_same_color, thread_chart, lenient) and report what they changed.",
+            obj(
+                json!({
+                    "path": {"type": "string", "description": "absolute file path"},
+                    "min_stitch": {"type": "number", "description": "machine files: drop stitches shorter than this mm (0–3)"},
+                    "merge_same_color": {"type": "boolean", "description": "machine files: merge consecutive blocks of the same colour"},
+                    "thread_chart": {"type": "string", "description": "machine files: map the colours to this thread chart"},
+                    "lenient": {"type": "boolean", "description": "machine files: read damaged files as far as possible"}
+                }),
+                &["path"],
+            ),
         )));
         defs.push(destructive(def(
             "save_design",

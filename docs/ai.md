@@ -1,4 +1,5 @@
-# AI subsystem (`kasnak-ai`, `kasnak-tools`)
+| `open_file` ✱ | D | `path`, `min_stitch`, `merge_same_color`, `thread_chart`, `lenient` | Native + `options.files` only. `.kas` replaces the document (undoable); SVG, PDF / AI, DXF and machine files are imported. Machine files use the IO-07 import options (`import_file_with`, user charts included) and return `import_report` (removed stitches, merged blocks, mapped threads, warnings). Max 64 MB. || `render_preview` | R | `size_px` (256–1024), `colorway` | PNG via `Engine::render_png` (in the colorway's threads). Only with `options.vision`. || `export_design` ✱ | R (D with files) | `format` (dst, pes, jef, exp, vp3, kas, svg, dxf, pdf), `colorway`, `content` (outlines, stitches, applique_pieces), `mirror`, `report` (worksheet, approval, placement), `customer`, `company`, `notes`, `page`, `units`, `language`, `sections`; with `files`: `path`, `overwrite` | Machine files in any colorway (`export_with`), the `.kas`, SVG / DXF vectors (`export_vector`) and PDF reports (`report`). Writes `path`, else base64 + size + suggested file name (`… <colorway>.pes`); a PDF without file access returns a short summary (bytes, pages, a hint to print from the app) instead of base64. || `get_stats` | R | `colorway`, `quantity`, `cone_m`, `waste` | Stitches, jumps, trims, colour changes, spools, size, estimated minutes and **thread usage** per palette thread (CO-13: top / bobbin m, stitches, needle; totals); with `quantity` / `cone_m` / `waste` a **shopping list** (CV-21: usage × pieces × (1 + waste), same threads grouped, whole cones; bobbin total). || `edit_palette` | | `op` (remove_unused, update, add, split, shuffle, convert, needles, suggest_needles), `palette_index`, `color`, `name`, `brand`, `code`, `ids`, `colorway`, `chart`, `needles`, `loaded`, `apply` | CO-09 remove unused threads (objects remapped in the same step, one thread always stays), change / add a palette thread; K3 (§5b): split a thread, shuffle colours, convert to a chart, needle map and suggestion. |
+| `edit_colorways` | | `op` (add, duplicate, rename, delete, move, set_threads, set_fabric, make_main), `colorway`, `name`, `chart`, `from`, `to`, `threads`, `fabric_color` | Colorways (CO-08, D-49), one `SetColorways` (+ palette / settings for make_main) per call (§5b). || `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name` | The app's Shape menu (§5a) on `kasnak_engine::shaping`, plus `reverse` (SQ-13, §5b). || `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, conversion, formats), `chart`, `from`, `to`, `colorway` | Machines with hoops and formats (+ the design's custom machine, `custom: true`; the custom hoop under `current`), fabrics (+ the custom fabric), fonts (built-in + system), thread charts — built-in and the user's charts of this session (`user: true`, D-51) — or one chart's threads, a **conversion** table (CO-06: `from` a chart or `"design"` = the used threads, in `colorway`, `to` a chart: nearest thread by CIEDE2000, ΔE00, quality exact / close / fair / poor), export formats (+ svg, dxf, pdf), plus the current choice. |# AI subsystem (`kasnak-ai`, `kasnak-tools`)
 
 Owner: **ai team**. Plan: `PLAN.md` §11, D-32 (MCP), journey 5 in §9.2 ("make the leaves satin
 and the text bolder" → preview → apply as one undo step).
@@ -201,7 +202,7 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
 | `transform` | | `ids`, `dx`, `dy`, `scale`/`scale_x`/`scale_y` (0.05–20), `rotate_deg`, `mirror`, `mirror_line` [x1, y1, x2, y2], `pivot` (each/group), `pivot_point` [x, y], `copies` (1–200), `match` (width/height/size) + `reference`, `center` | Composes onto `Object::transform`; pinned entry/exit points move along. `mirror_line` = AR-06. **`copies`** = duplicate / step and repeat (SE-08): n copies, the k-th transformed k times (circular arrays with `rotate_deg` + `pivot_point`), sewn right after the originals, groups copied with new ids, locked originals allowed; no transform = 3 mm like Ctrl+D. **`match`** = AR-02 make same width / height / size as the reference (default: the last id); a group whose objects are all given counts as one unit; locked objects are skipped. **`center`** centres the result on the hoop centre (with `rotate_deg` 90 + `pivot` group = HO-04 rotate to fit). |
 | `delete_objects` | D | `ids` | `RemoveObjects`. |
 | `auto_sequence` | | – | `Engine::auto_sequence`; returns the `Reorder` it applied. |
-| `set_design_settings` | | `name`, `author`, `notes`, `machine`, `hoop` (null = none), `custom_hoop` ({name, width, height, shape rect/oval} or null), `fabric`, `custom_fabric` ({name, based_on, spacing_factor, pull_comp_add, underlay, notes} or null), `thread_chart`, `travel_threshold` (0–10), `trim_threshold` (0.5–50, null = machine default), `travel_length` (1–5), `start` / `end` (auto, centre or "x,y"), `update_defaults` | `SetMeta`/`SetSettings`; ids validated against the catalog. D-44: `custom_hoop` / `custom_fabric` are copied into `settings.custom_hoop` / `custom_fabric` (id `user-<uuid>`) and selected; `hoop` / `fabric` accept them by id or name; a selected custom hoop survives a machine change (a machine hoop missing on the new machine is cleared). `update_defaults` applies `Design::defaults_upgrade_commands` (D-48, D-53): `defaults_version = DEFAULTS_VERSION` and every value the user never changed (satin spacing / push compensation, lock stitches) moves to the new defaults, edited values stay; one undo step "Update to current defaults". |
+| `set_design_settings` | | `name`, `author`, `notes`, `machine`, `custom_machine` ({brand, model, based_on, formats, needles, trimmer, color_change, trim_mode, trim_jumps, max_stitch, min_stitch, max_jump, trim_threshold, hoops, notes} or null), `fabric_color` (#rrggbb or null), `hoop` (null = none), `custom_hoop` ({name, width, height, shape rect/oval} or null), `fabric`, `custom_fabric` ({name, based_on, spacing_factor, pull_comp_add, underlay, notes} or null), `thread_chart`, `travel_threshold` (0–10), `trim_threshold` (0.5–50, null = machine default), `travel_length` (1–5), `start` / `end` (auto, centre or "x,y"), `update_defaults` | `SetMeta`/`SetSettings`; ids validated against the catalog; `machine` and `thread_chart` also accept the custom machine (id or "brand model") and the user's charts. OU-03: `custom_machine` is copied into `settings.custom_machine` (id `user-<uuid>`, numbers in `sanitize_machine`'s safe ranges, adjusted fields noted) and selected, with the smallest of its hoops the design fits in (the app's `fittingHoop`) unless the current hoop is on it. D-44: `custom_hoop` / `custom_fabric` are copied into `settings.custom_hoop` / `custom_fabric` (id `user-<uuid>`) and selected; `hoop` / `fabric` accept them by id or name; a selected custom hoop survives a machine change (a machine hoop missing on the new machine is cleared). `update_defaults` applies `Design::defaults_upgrade_commands` (D-48, D-53): `defaults_version = DEFAULTS_VERSION` and every value the user never changed (satin spacing / push compensation, lock stitches) moves to the new defaults, edited values stay; one undo step "Update to current defaults". |
 | `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, formats), `chart` | Machines with hoops and formats (+ the design's custom hoop under `current`), fabrics (+ the custom fabric), fonts (built-in + system), thread charts (or one chart's threads), export formats, plus the current choice. |
 | `import_svg` | | `svg` (text), `width_mm`, `center` | SVG shapes as objects (`Engine::import_svg` on a scratch copy → one command). |
 | `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name` | The app's Shape menu (§5a) on `kasnak_engine::shaping`. |
@@ -220,7 +221,7 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
 
 The in-app assistant offers everything except the ✱ tools (history, raw JSON and file/export tools:
 its changes are a proposal the user applies or discards). `select` from PLAN §11.3 is not a tool.
-29 tools with `vision` and `files` (27 without files, 26 without vision either).
+30 tools with `vision` and `files` (28 without files, 27 without vision either).
 
 ### 5a. Waves K1 / K2: same result as the app (D-42…D-48, D-47)
 
@@ -252,6 +253,56 @@ sewing order. Guides: within 1 mm counts as "that guide"; `centre` adds the two 
 Custom hoops / fabrics: the app keeps the user's "My hoops / My fabrics" library in its own settings
 (not visible to the tools); the tools create and select a copy in the design exactly like choosing
 one in the design panel.
+
+### 5b. Wave K3: production, threads and output (D-49…D-53)
+
+Mirrors `packages/ui/src/production/*` (docs/ui.md §16–17); every edit is one undo step with the
+app's label ("Add colourway 'Navy'", "Colourway threads (2)", "Make colourway 'Navy' the main
+colours", "Split thread", "Shuffle colours", "Convert threads to Madeira …", "Needle map",
+"Reverse sewing direction").
+
+- **Colorways** (`edit_colorways`, CO-08): `colorway` = index (0 = first, as `ExportOptions`) or
+  name. `add` appends "Colourway N" (same threads as the palette); with `chart` it is the app's
+  "Make a <chart> colourway" (used threads → nearest chart thread, named after the chart); with
+  `from` a copy. `duplicate` inserts "<name> copy" after it. `set_threads` overrides slots
+  (`color: null` = back to the main thread; overrides equal to the palette thread are dropped, as
+  `normalizeThreads`). `set_fabric` sets a colorway's fabric (null = like the main design) or,
+  without `colorway`, `settings.fabric_color`. `make_main` swaps the palette and the colorway
+  (fabric colours too); the other colorways keep their look.
+- **Palette followers (D-49):** every tool's commands go through a port of the app's
+  `withPaletteFollowers` (`followers.rs`): a palette slot structure change (remove unused, a raw
+  palette edit …) re-maps the colorways and the needle map in the same batch (slots matched by
+  thread in order, ties broken by the objects the command moves; a same-length recolour keeps
+  its indices; only changed values are added). Whole-design differences (open a `.kas`, new
+  design, imports) are applied as they are.
+- **Palette tools** (`edit_palette`): `split` (CO-10) inserts a copy of the thread right after it
+  and moves `ids` (default: the selected objects of that slot, else its later colour blocks) to
+  it, colorways and needles copied; `shuffle` (CO-11) moves the used threads to other used slots
+  (a random cyclic permutation, so every colour changes) in the palette or `colorway`; `convert`
+  (CO-06 "Replace the threads") sets every used thread to the nearest `chart` thread (palette +
+  `settings.thread_chart`, or a colorway).
+- **Needle map** (CO-14, machines with more than one needle — the design's machine, a custom
+  machine wins): `needles` writes `settings.needles` (per palette slot, 0 = unassigned, ≤ the
+  machine's needles); `suggest_needles` is the app's "least rethreading": threads already on the
+  machine (`loaded`, per needle; the app keeps that per machine, the tools get it as an argument)
+  stay (same brand + code, else ΔE00 < 2 and name), new ones go to empty needles, then to needles
+  whose thread is not needed; slots with the same thread share a needle; reports `rethread`,
+  `kept`, `overflow`; `apply: false` only reports.
+- **Thread usage** (`get_stats`): the engine's per-slot model (docs/engine/engine.md §6b), names
+  in the colorway's threads; the shopping list follows the app's `shoppingList`.
+- **Outputs** (`export_design`): machine files via `export_with` (`ExportOptions.colorway`,
+  needles written where the format stores them); SVG / DXF via `export_vector` (appliqué pieces
+  without appliqué objects are an error from the engine); PDF via `Engine::report` without logo or
+  mock-up (company / customer / notes / page / units / language / sections as `ReportRequest`).
+  Reading a report is pointless for a model, so without file access only a summary comes back.
+- **Charts** are session state (`Engine::set_user_charts`, D-51): the tools list and use the
+  charts the app registered (`list_catalog`, `convert`, `edit_colorways add chart`, `open_file
+  thread_chart`, `thread_chart` setting) but cannot add or edit them.
+- **Reverse sewing direction** (`shape_objects op reverse`, SQ-13): as `direction.ts` — lines
+  and satin lines run the other way (handles swapped, a closed path keeps its first node, open
+  pieces sewn in reverse order), satin columns reverse both rails and the rungs, areas swap their
+  entry / exit pins or, without pins, get the points where their stitches start and end now as
+  pins the other way round.
 
 ### Safe parameter ranges (clamped; clamping is reported to the model in `notes`)
 
@@ -312,14 +363,17 @@ name, hex; max 64), every object as one compact JSON line (max 150; more via `li
 (text objects add text/height/weight; hidden/locked flags; group, non-auto connector,
 remove_overlaps, angle-line count; non-default K2 parameters such as a run style, satin
 auto_spacing / layers, rough_edge, density_profile), the groups (short id, name, object count,
-parent; max 40) and guides, and the selection. The first line names the hoop (a custom hoop with
-its name, size and shape) and a custom fabric; a design with older stitch defaults gets one line
+parent; max 40) and guides, and the selection. The first line names the machine (a custom machine
+with its brand, model and needles), the fabric (a custom fabric by name) and its colour, and the
+hoop (a custom hoop with its name, size and shape); colorways (index, name, threads changed, fabric;
+max 20) and the needle map get one line each; a design with older stitch defaults gets one line
 pointing at `update_defaults` (only when asked), non-default start / end points and travel length
 one more. Bounds come from geometry (no stitch generation); text bounds are estimated (0.6 ×
 height per character).
 
 The guide (`instructions()`) has two short K1/K2 paragraphs: the new stitch types and parameters,
-and the arranging / shaping tools with the top-object rule.
+and the arranging / shaping tools with the top-object rule, and a four-line K3 "Production"
+paragraph (colorways, palette tools and needles, thread usage, exports / reports / custom machine).
 
 ## 7. Vision suggestions (P1)
 
@@ -377,6 +431,16 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
   fabrics, start / end / travel length / update defaults, `new_design` clearing groups and guides,
   and a whole K1/K2 session replaying as one batch (the assistant's proposal);
 - unit tests in `params.rs` (style keys in any order, satin K2 keys, percentages, locks, presets);
+- `tests/k3.rs` (wave K3), same one-step / label / replay checks: every colorway op (incl. the
+  chart colorway and make_main), colorways and needles following remove_unused, split / shuffle /
+  convert (palette and colorway), needle map set and suggestion (kept thread, `apply: false`,
+  single-needle refusal), custom machine (safe ranges, fitting hoop, listed, selected by name,
+  removed) and fabric colour, reverse direction (line, pinned area, area from its stitches), thread
+  usage and the shopping list, exports in a colorway (PES bytes differ), SVG / DXF outlines /
+  stitches / appliqué pieces, PDF worksheet / approval / placement (summary without files, a
+  `%PDF` file with them), machine-file import options with the import report, user charts in the
+  catalog / conversion / convert, and a K3 session replaying as one batch; unit tests in
+  `followers.rs` and `production.rs` (derangement, needle suggestion);
 - `cargo check -p kasnak-tools --target wasm32-unknown-unknown`.
 
 `cargo test -p kasnak-ai` (no network, no real keys):
@@ -410,3 +474,10 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
   default natural). Not offered as tools (use `apply_command` or the app): editing the corner radius
   of an existing rounded rectangle, continuing a line (IN-13), triple manual stitches (IN-12),
   shaping text (needs "convert to objects", K4). `shape_objects` labels and change lines are English.
+- K3: user thread charts, machine threading (`ui.needleLoads`), report settings (company, logo),
+  the approval mock-up, export sets and the design library are app state the tools cannot see;
+  reports are made without logo and mock-up. Shuffle is random (the AI proposal records the
+  result, so replay is exact). The conversion table from the design uses the nearest thread by
+  CIEDE2000 without the app's ΔE76 pre-selection (same result, all threads compared). Not offered:
+  batch conversion and the library (desktop host services), "use as default for new objects"
+  (an app preference), "My stash" editing.
