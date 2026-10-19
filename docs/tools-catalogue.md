@@ -13,7 +13,7 @@ here is written in our own words; function names are generic descriptions, not p
 trademarks. The "Also known as" column only uses common industry terms. No reverse-engineering
 material was used.
 
-Status updated 2026-10-18 after waves K1 and K2 (commits up to `4dd6508`).
+Status updated 2026-10-19 after waves K1, K2 and K3 (commits up to `fdff53a`).
 
 **Legend**
 
@@ -57,7 +57,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CV-18 | Several designs open at once | tabs | Works on more than one design and copies between them. | ✅ Tabs (D-39) | — | — | M | — |
 | CV-19 | Sew-out simulation | sew-out simulator | Plays the stitching on screen like the machine. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui, renderer |
 | CV-20 | Travel through the sequence by stitch / object / colour / trim / stop | — | Steps through the stitch order to find problems. | ✅ (D-41 simulator / tracing / Reshape) | (in progress); include "by trim / by stop" and "centre on needle" | — | M | ui |
-| CV-21 | Design information (size, stitches, colours, trims, time) | — | Summarises the design for pricing and planning. | ✅ Design panel + status bar | Add thread length per colour (CO-13) | S | H | ui |
+| CV-21 | Design information (size, stitches, colours, trims, time) | — | Summarises the design for pricing and planning. | ✅ wave K3 | Add thread length per colour (CO-13) | S | H | ui |
 | CV-22 | Quality checks / design integrity | — | Warns about problems before sewing. | ✅ wave K1 | A one-click fix on every warning (split, auto-sequence, remove tiny, fit hoop) | S | H | ui, engine |
 | CV-23 | Density map | — | Shows where stitching piles up too thick. | ✅ wave K2 | Heat-map overlay from the engine's coverage grid; hover shows layer count | M | H | engine, renderer |
 
@@ -171,7 +171,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | EF-16 | Lock stitches (tie-in / tie-off) | — | Secures thread ends. | ✅ styles, per object | — | — | H | — |
 | EF-17 | Fabric profiles | — | Adapts density, underlay and compensation to the fabric. | ✅ built-in profiles | — | — | H | — |
 | EF-18 | Custom fabric profiles | — | Saves tuned settings for a fabric the user sews often. | ✅ wave K2 | "Save as my fabric" from the Design panel; import / share `.kasfabric` | S | M | ui, engine |
-| EF-19 | Backing and topping recommendation | — | Tells the user which stabiliser to use. | 🟡 fabric notes in the Design panel | Show on the worksheet (OU-04) and before export | S | M | ui |
+| EF-19 | Backing and topping recommendation | — | Tells the user which stabiliser to use. | ✅ wave K3 | Show on the worksheet (OU-04) and before export | S | M | ui |
 | EF-20 | Remove overlaps | overlap removal | Cuts away stitching hidden under objects above, so the design is softer and faster. | ✅ wave K2 | Non-destructive per-object switch "cut away under objects above"; density map (CV-23) shows the saving | M | H | stitch, engine |
 
 ### 1.7 Sequencing, connectors & trims
@@ -190,7 +190,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | SQ-10 | Redwork route | redwork | Sews line art as one continuous path that ends where it started, no trims. | 🟡 single-trail routing exists in auto-digitize line art | "Redwork" command on selected runs: one route, doubled segments hidden, start = end | S | H | engine, stitch |
 | SQ-11 | Design start and end point | — | Starts and ends at the hoop centre or a chosen point. | ✅ wave K2 | Design setting: start/end at centre or a pinned point | S | M | engine |
 | SQ-12 | Entry / exit points per object | — | Controls where each object starts and ends. | ✅ pinned entry/exit | — | — | M | — |
-| SQ-13 | Reverse direction / swap sides | — | Changes sewing direction to control push and travel. | ❌ (planner flips runs automatically) | "Reverse direction" command for runs, columns and fills | S | L | stitch, ui |
+| SQ-13 | Reverse direction / swap sides | — | Changes sewing direction to control push and travel. | ✅ wave K3 (K1/K2 leftover) | "Reverse direction" command for runs, columns and fills | S | L | stitch, ui |
 
 ### 1.8 Decorative effects
 
@@ -243,7 +243,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | AD-07 | Vector artwork to embroidery | — | Turns SVG artwork into stitch objects with sensible types. | ✅ SVG import with classification | — | — | H | — |
 | AD-08 | Colour photo stitch | — | Turns photos into shaded multi-colour stitching. | ❌ (photo style gives flat fills) | Dedicated photo mode: rows with tone-driven density and length, 2–6 threads | L | M | image, stitch |
 | AD-09 | Single-colour line photo | — | Engraving-style photo in one thread. | ❌ | Brightness drives line density; fast and striking | M | M | image, stitch |
-| AD-10 | AI suggestions per region (stitch type, angle, order) | — | Improves an auto-digitized design with a vision model. | 🟡 engine function exists, not in the UI | "Ask AI to improve" after digitizing → preview → apply (one undo step) | S | M | ai, ui |
+| AD-10 | AI suggestions per region (stitch type, angle, order) | — | Improves an auto-digitized design with a vision model. | ✅ wave K3 (K1/K2 leftover) | "Ask AI to improve" after digitizing → preview → apply (one undo step) | S | M | ai, ui |
 | AD-11 | Text-to-design | — | Generates artwork from a prompt, then digitizes it. | ❌ [Post] | Image-generation provider → auto-digitize, with consent (§11.4) | M | M | ai |
 | AD-12 | Capture from scanner or phone camera | — | Brings paper sketches in. | ❌ | Phone-photo import with perspective correction rather than scanner drivers | M | L | desktop, image |
 
@@ -255,7 +255,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | AP-02 | Turn a shape into appliqué | — | Converts existing artwork. | ✅ "Make the selected shape an appliqué" | — | — | H | — |
 | AP-03 | Choice of tack-down and cover stitch | — | Satin, blanket, bean or raw-edge finishes. | ✅ wave K2 | Cover: satin · blanket (OS-06) · triple run · none | S | H | stitch |
 | AP-04 | Cutting line stage | — | Sews a line to cut the fabric in the hoop. | ✅ wave K2 | Optional cut-line stage with its own stop | S | M | stitch |
-| AP-05 | Cut files for cutting machines | — | Exports the fabric pieces for a die / blade cutter. | ❌ | SVG / DXF export of piece outlines (mirror option) and a true-size PDF | S | H | io |
+| AP-05 | Cut files for cutting machines | — | Exports the fabric pieces for a die / blade cutter. | ✅ wave K3 | SVG / DXF export of piece outlines (mirror option) and a true-size PDF | S | H | io |
 | AP-06 | Overlapping / partial appliqué | — | Covers only visible edges and groups stops for several pieces. | ❌ | Command that resolves overlaps and batches stages (all placements → one stop → all tack-downs) | M | M | stitch, engine |
 | AP-07 | Show the appliqué fabric | — | Previews the fabric piece's colour or print under the cover. | ❌ | Fabric colour or photo per appliqué in realistic view and product preview | S | M | renderer, ui |
 
@@ -321,17 +321,17 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CO-01 | Design palette (add, edit, delete threads) | — | Chooses the threads of the design. | ✅ palette editor | — | — | H | — |
 | CO-02 | Apply a thread to objects | — | Recolours objects. | ✅ thread picker / active thread | — | — | H | — |
 | CO-03 | Eyedropper | — | Picks a thread from an object or a colour from the tracing image. | ✅ wave K1 | I-key eyedropper; image colours snap to the nearest thread | S | M | ui |
-| CO-04 | Brand thread charts | — | Real thread numbers to buy. | 🟡 generic charts + Brother / Janome palettes (D-18) | Charts from public colour cards and community data; favourite chart per user | M | H | formats |
-| CO-05 | User thread charts ("my stash") | — | Matches colours to the threads the user owns. | ❌ | Import CSV / `.kasthreads`; "my stash" chart used for matching | S | H | ui, formats |
-| CO-06 | Nearest threads across charts | — | Converts a design from one brand to another. | 🟡 nearest matches in the chosen chart | Conversion table between two charts | S | M | ui |
+| CO-04 | Brand thread charts | — | Real thread numbers to buy. | ✅ wave K3 | Charts from public colour cards and community data; favourite chart per user | M | H | formats |
+| CO-05 | User thread charts ("my stash") | — | Matches colours to the threads the user owns. | ✅ wave K3 | Import CSV / `.kasthreads`; "my stash" chart used for matching | S | H | ui, formats |
+| CO-06 | Nearest threads across charts | — | Converts a design from one brand to another. | ✅ wave K3 | Conversion table between two charts | S | M | ui |
 | CO-07 | Match all colours to a chart | — | Recolours a whole design to one brand. | ✅ "match all" | — | — | H | — |
-| CO-08 | Colorways | colorway | Several colour versions of one design for customers. | ❌ (PLAN §4.1b) | Colorway strip under the palette; fabric colour per colorway; export and worksheet per colorway | M | H | ui, engine |
+| CO-08 | Colorways | colorway | Several colour versions of one design for customers. | ✅ wave K3 | Colorway strip under the palette; fabric colour per colorway; export and worksheet per colorway | M | H | ui, engine |
 | CO-09 | Remove / hide unused threads | — | Keeps the palette tidy. | ✅ wave K1 | Palette menu actions | S | M | ui |
-| CO-10 | Split a palette slot | — | Gives objects that share a colour different colours in another colorway. | ❌ | Palette slot menu | S | L | ui |
-| CO-11 | Try colour combinations | — | Explores colour ideas quickly. | ❌ | "Shuffle colours" (undoable) and an AI palette suggestion | S | M | ui, ai |
-| CO-12 | Colour harmony helper | — | Suggests matching colours. | ❌ | Harmonies limited to threads of the chosen chart | S | L | ui |
-| CO-13 | Thread usage per colour | thread shopping list | Estimates thread length (top + bobbin) per colour for buying and pricing. | ❌ (PLAN §4.5) | Per-thread metres and cones in the Design panel; export as list | S | H | engine, ui |
-| CO-14 | Needle assignment | — | Maps threads to the needles of a multi-needle machine. | ❌ (PLAN §4.1b) | Needle map editor; remembers what is loaded on the machine to avoid rethreading | M | M | engine, ui, formats |
+| CO-10 | Split a palette slot | — | Gives objects that share a colour different colours in another colorway. | ✅ wave K3 | Palette slot menu | S | L | ui |
+| CO-11 | Try colour combinations | — | Explores colour ideas quickly. | ✅ wave K3 | "Shuffle colours" (undoable) and an AI palette suggestion | S | M | ui, ai |
+| CO-12 | Colour harmony helper | — | Suggests matching colours. | ✅ wave K3 | Harmonies limited to threads of the chosen chart | S | L | ui |
+| CO-13 | Thread usage per colour | thread shopping list | Estimates thread length (top + bobbin) per colour for buying and pricing. | ✅ wave K3 | Per-thread metres and cones in the Design panel; export as list | S | H | engine, ui |
+| CO-14 | Needle assignment | — | Maps threads to the needles of a multi-needle machine. | ✅ wave K3 | Needle map editor; remembers what is loaded on the machine to avoid rethreading | M | M | engine, ui, formats |
 
 ### 1.16 Hoops & multi-hooping
 
@@ -342,7 +342,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | HO-03 | Custom hoops and a "my hoops" list | — | Adds hoops the user owns (magnetic, clamp frames). | ✅ wave K1 | Add hoop by size and shape; favourites-only list | S | H | ui, engine |
 | HO-04 | Rotate to fit | hoop rotation | Fits a design that only fits turned 90°. | ✅ wave K1 | Suggestion "rotate to fit" when the design fits only rotated | S | H | ui |
 | HO-05 | Centre the design in the hoop | — | Places the design at the machine's centre. | ✅ origin = hoop centre (D-20), align to hoop | — | — | H | — |
-| HO-06 | Hoop template grid | — | Matches the plastic alignment template of a hoop. | ❌ | Template grid overlay for the chosen hoop; true-size print (OU-07) | S | M | ui |
+| HO-06 | Hoop template grid | — | Matches the plastic alignment template of a hoop. | 🟡 wave K3: hoop template grid on the placement print; no on-screen template grid | Template grid overlay for the chosen hoop; true-size print (OU-07) | S | M | ui |
 | HO-07 | Multi-hooping layout | split design | Sews designs larger than the hoop in several hoopings. | ❌ (PLAN §4.1b) | Hooping mode: drag hoop outlines over the design, auto layout, preview and export per hooping | L | H | engine, ui, formats |
 | HO-08 | Split lines with overlap | — | Divides objects between hoopings so they join cleanly. | ❌ | Splits prefer colour edges; overlap slider | L | H | engine |
 | HO-09 | Registration marks | — | Helps line up the next hooping. | ❌ | Automatic crosshair marks sewn first | S | H | engine |
@@ -353,17 +353,17 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
-| LB-01 | Design library browser | — | Finds designs in folders with thumbnails and details. | ❌ (PLAN §4.1b) | Library tab over watched folders; thumbnails from `.kas` metadata (D-31) and machine files | M | H | desktop, ui, engine |
-| LB-02 | Search and filter designs | — | Finds a design by name, size, stitch count, colours, format. | ❌ | Filters such as "fits my 5×7 hoop" | S | H | ui |
-| LB-03 | Batch conversion | — | Converts a folder of designs to the machine's format. | 🟡 CLI `kasnak convert` one file at a time | "Convert folder" in the library with progress; also an MCP tool | S | H | desktop, formats |
-| LB-04 | Print a catalogue / contact sheet | — | Prints thumbnails of many designs. | ❌ | PDF contact sheet of the selected designs | S | M | io |
-| LB-05 | Export a design list (CSV) | — | Lists designs with their data for spreadsheets. | ❌ | CSV from the library | S | L | desktop |
+| LB-01 | Design library browser | — | Finds designs in folders with thumbnails and details. | ✅ wave K3 | Library tab over watched folders; thumbnails from `.kas` metadata (D-31) and machine files | M | H | desktop, ui, engine |
+| LB-02 | Search and filter designs | — | Finds a design by name, size, stitch count, colours, format. | ✅ wave K3 | Filters such as "fits my 5×7 hoop" | S | H | ui |
+| LB-03 | Batch conversion | — | Converts a folder of designs to the machine's format. | ✅ wave K3 | "Convert folder" in the library with progress; also an MCP tool | S | H | desktop, formats |
+| LB-04 | Print a catalogue / contact sheet | — | Prints thumbnails of many designs. | ✅ wave K3 | PDF contact sheet of the selected designs | S | M | io |
+| LB-05 | Export a design list (CSV) | — | Lists designs with their data for spreadsheets. | ✅ wave K3 | CSV from the library | S | L | desktop |
 | LB-06 | OS thumbnails | — | Shows designs in the file manager. | ✅ (D-35) | — | — | H | — |
 | LB-07 | Reusable design elements | clipart | Drops saved elements (frames, leaves, logos) into designs. | ❌ | Side panel; "save selection as element"; drag in | M | M | ui |
 | LB-08 | Elements on keyboard keys | — | Types to insert assigned elements (monogram letters, symbols). | ❌ | Key assignment for elements | S | L | ui |
-| LB-09 | Back up / move user assets | — | Keeps styles, fonts, motifs and charts when changing computers. | ❌ | "Export my Kasnak library" zip | S | M | desktop |
-| LB-10 | Design info and notes (title, author, customer, comments) | — | Records job details for the worksheet. | 🟡 stored in the model; only the name is editable | Info section; notes print on worksheets | S | M | ui |
-| LB-11 | Templates (new from, save as) | — | Starts from layouts used again and again. | 🟡 three starter templates | "Save as template" and a user template gallery | S | M | ui, desktop |
+| LB-09 | Back up / move user assets | — | Keeps styles, fonts, motifs and charts when changing computers. | ✅ wave K3 | "Export my Kasnak library" zip | S | M | desktop |
+| LB-10 | Design info and notes (title, author, customer, comments) | — | Records job details for the worksheet. | ✅ wave K3 | Info section; notes print on worksheets | S | M | ui |
+| LB-11 | Templates (new from, save as) | — | Starts from layouts used again and again. | ✅ wave K3 | "Save as template" and a user template gallery | S | M | ui, desktop |
 | LB-12 | Quotes, orders, approvals management | — | Business administration. | ⛔ production management (§1.4) | — | — | L | — |
 
 ### 1.18 Output & reports
@@ -371,31 +371,31 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | OU-01 | Export machine files | — | Sews the design on the user's machine. | ✅ DST, VP3, PES, JEF, EXP | — | — | H | — |
-| OU-02 | More machine formats | — | Supports older and other brands' machines. | 🟡 P2/P3 planned (HUS, VIP, XXX, PCS, SEW, SHV, KSM…) | Demand-driven; read first, write when verified on a machine | M | M | formats |
-| OU-03 | Machine format settings | — | Adjusts trims, colour changes and jumps for one machine. | 🟡 built-in machine profiles, not editable | Advanced machine-profile editor; import / export `.kasmachine` | S | M | ui, engine |
-| OU-04 | Production worksheet | run sheet | Tells the operator sizes, colours, order, stops and time. | ❌ (PLAN §4.5) | One-click PDF: picture, size, stitches, time, colour sequence with codes and needles, stops, fabric and backing, hoop, notes | M | H | io, ui |
-| OU-05 | Customer approval sheet | approval sheet | Shows a customer the design on the product with colours and size. | ❌ | Worksheet variant with the product mock-up (D-37), colorways, logo | S | H | io, ui |
-| OU-06 | Customise reports | — | Adds company name, logo and chosen fields. | ❌ | Report settings saved per user | S | M | ui |
-| OU-07 | True-size placement print | placement template | Prints the design at 1:1 with centre cross to position it on a garment. | ❌ | PDF page(s) with hoop outline and crosshair | S | H | io |
-| OU-08 | Export set in one step | — | Writes machine file, worksheet and preview together. | ❌ | Remembered export set per machine | S | M | ui, desktop |
+| OU-02 | More machine formats | — | Supports older and other brands' machines. | 🟡 wave K3: TAP read + write, SEW and U01 read; HUS / VIP / PCS / XXX recognised with a reason, not read | Demand-driven; read first, write when verified on a machine | M | M | formats |
+| OU-03 | Machine format settings | — | Adjusts trims, colour changes and jumps for one machine. | ✅ wave K3 | Advanced machine-profile editor; import / export `.kasmachine` | S | M | ui, engine |
+| OU-04 | Production worksheet | run sheet | Tells the operator sizes, colours, order, stops and time. | ✅ wave K3 | One-click PDF: picture, size, stitches, time, colour sequence with codes and needles, stops, fabric and backing, hoop, notes | M | H | io, ui |
+| OU-05 | Customer approval sheet | approval sheet | Shows a customer the design on the product with colours and size. | ✅ wave K3 | Worksheet variant with the product mock-up (D-37), colorways, logo | S | H | io, ui |
+| OU-06 | Customise reports | — | Adds company name, logo and chosen fields. | ✅ wave K3 | Report settings saved per user | S | M | ui |
+| OU-07 | True-size placement print | placement template | Prints the design at 1:1 with centre cross to position it on a garment. | ✅ wave K3 | PDF page(s) with hoop outline and crosshair | S | H | io |
+| OU-08 | Export set in one step | — | Writes machine file, worksheet and preview together. | ✅ wave K3 | Remembered export set per machine | S | M | ui, desktop |
 | OU-09 | Export a picture | — | Shares a realistic image. | ✅ Export PNG (realistic, transparent) | — | — | H | — |
 | OU-10 | Product mock-ups | mock-up | Shows the design on garments or the user's photo. | ✅ Preview on product (D-37) | — | — | H | — |
-| OU-11 | Export vector outlines | — | Hands outlines to print or cutting software. | ❌ | SVG export of outlines (and stitches as lines) | S | M | io |
-| OU-12 | Share / e-mail a design | — | Sends a design and preview quickly. | ❌ | OS share sheet (desktop), Web Share (web) | S | L | desktop, web |
+| OU-11 | Export vector outlines | — | Hands outlines to print or cutting software. | ✅ wave K3 | SVG export of outlines (and stitches as lines) | S | M | io |
+| OU-12 | Share / e-mail a design | — | Sends a design and preview quickly. | ✅ wave K3 | OS share sheet (desktop), Web Share (web) | S | L | desktop, web |
 | OU-13 | Sewing time estimate | — | Plans production and prices jobs. | ✅ time model from the machine profile | — | — | H | — |
-| OU-14 | Export history | — | Shows what was exported where. | ❌ (exports already run off the UI thread) | Recent exports list with "show in folder" | S | L | ui |
+| OU-14 | Export history | — | Shows what was exported where. | ✅ wave K3 | Recent exports list with "show in folder" | S | L | ui |
 
 ### 1.19 Artwork import & export
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | IO-01 | SVG import (size, centre, stitch-type guess) | — | Brings vector artwork in. | ✅ | — | — | H | — |
-| IO-02 | PDF / AI vector import | — | Opens artwork from designers and print shops. | ❌ (PLAN §4.5, 1.0) | Pure-Rust PDF path import with the same options as SVG | M | M | io |
-| IO-03 | DXF import | — | Opens CAD artwork. | ❌ [Post] | Same pipeline as SVG | M | L | io |
+| IO-02 | PDF / AI vector import | — | Opens artwork from designers and print shops. | ✅ wave K3 | Pure-Rust PDF path import with the same options as SVG | M | M | io |
+| IO-03 | DXF import | — | Opens CAD artwork. | ✅ wave K3 (shipped early) | Same pipeline as SVG | M | L | io |
 | IO-04 | EMF / WMF import | — | Opens older Windows clip-art. | ❌ | Low priority; proprietary drawing formats stay excluded | M | L | io |
 | IO-05 | Raster images for tracing and auto-digitize | — | Uses PNG, JPEG, WebP, BMP, GIF artwork. | ✅ | — | — | H | — |
 | IO-06 | Insert another design | merge designs | Combines designs; palettes merge. | ✅ Import adds to the current tab | — | — | H | — |
-| IO-07 | Machine-file import options | — | Cleans bought files: drops tiny stitches, merges colour blocks, maps colours to a chart. | ❌ (PLAN §4.1b) | Options shown once on open, remembered | S | H | formats, ui |
+| IO-07 | Machine-file import options | — | Cleans bought files: drops tiny stitches, merges colour blocks, maps colours to a chart. | ✅ wave K3 | Options shown once on open, remembered | S | H | formats, ui |
 | IO-08 | Preview files of commercial suites | — | Sees what an EMB file contains. | ✅ EMB preview + metadata (D-34) | — | — | M | — |
 | IO-09 | Proprietary native / outline formats | — | Opens other vendors' editable files. | ⛔ D-30 / D-34 | — | — | M | — |
 | IO-10 | Paste an image from the clipboard | — | Grabs artwork from a browser or screenshot. | ✅ wave K1 | Ctrl+V of an image → "Use as tracing image / Image to embroidery" | S | M | ui |
@@ -409,7 +409,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | MC-02 | Machine connection manager and job queue | — | Manages designs queued on machines. | ⛔ §1.4 | — | — | L | — |
 | MC-03 | Legacy disks and serial links | — | Supports very old machines. | ⛔ §1.4 | — | — | L | — |
 | MC-04 | Multi-head production monitoring | — | Watches production machines. | ⛔ §1.4 | — | — | L | — |
-| MC-05 | Quick save to a USB stick | — | Puts the file on the stick in the machine's folder layout. | ❌ (not a machine link, only a file save) | Removable-drive target remembered per machine profile | S | M | desktop |
+| MC-05 | Quick save to a USB stick | — | Puts the file on the stick in the machine's folder layout. | ✅ wave K3 | Removable-drive target remembered per machine profile | S | M | desktop |
 
 ### 1.21 Customisation & productivity
 
@@ -422,7 +422,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CU-05 | Toolbar customisation | — | Keeps favourite tools at hand. | ✅ wave K1 | Pinned "quick" strip instead of a full toolbar editor | S | L | ui |
 | CU-06 | Panel layout | — | Shows the panels a user needs. | 🟡 sequence / AI / properties toggles | Remember the layout; floating panels on desktop | M | L | ui |
 | CU-07 | Stitch styles (named presets, favourites) | styles | Reuses tuned settings ("small lettering satin", "towel fill"). | ❌ (PLAN §4.1b) | Save an object's settings as a style, apply with one click, starter styles shipped | M | H | ui, engine |
-| CU-08 | Defaults for new objects | — | New shapes come out with the user's preferred settings. | 🟡 New fills / New lines choose the stitch type only | Full parameter sets per stitch type (via styles) | S | M | ui |
+| CU-08 | Defaults for new objects | — | New shapes come out with the user's preferred settings. | ✅ wave K3 (K1/K2 leftover) | Full parameter sets per stitch type (via styles) | S | M | ui |
 | CU-09 | UI scaling / large touch mode | — | Comfortable on high-DPI screens and tablets. | ✅ wave K1 | Scale setting and a touch layout | S | M | ui |
 | CU-10 | Language and theme | — | Works in the user's language, light or dark. | ✅ EN / TR, light / dark | — | — | M | — |
 
@@ -442,10 +442,10 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | Status | Count |
 |---|---|
-| ✅ available | 175 |
-| 🟡 partial | 20 |
+| ✅ available | 210 |
+| 🟡 partial | 12 |
 | 🟡 WIP (being built now, not missing) | 0 |
-| ❌ missing | 84 |
+| ❌ missing | 57 |
 | ⛔ non-goal | 14 |
 | **Total entries** | **293** |
 
@@ -462,6 +462,8 @@ overlaps (EF-20), production worksheet (OU-04), colorways (CO-08), multi-hooping
 ## 3. Recommended waves
 
 **Progress (2026-10-18):** waves K1 and K2 have shipped (see the ✅ wave K1 / K2 marks). Leftovers: SQ-13 (reverse direction), CU-08 (full defaults for new objects) and AD-10 (AI suggestions in the UI) move to K3; EF-10 (even density on curves) waits for the Phase 9 sew-outs; SP-02 (free-standing lace) moves to K5.
+
+**Progress (2026-10-19):** wave K3 has shipped, including the K1/K2 leftovers SQ-13, CU-08 and AD-10, and DXF import (IO-03) ahead of plan. OU-02 (more formats) and HO-06 (on-screen template grid) are partial. Next: K4 (lettering and personalisation) and K5 (large layouts, repeats and decorative patterns).
 
 All 🟡 (except WIP) and ❌ entries are assigned below, each to exactly one wave. Improvements to
 ✅ entries are marked (+). Waves are ordered by value for effort; each can run its teams in
