@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 pub type ObjectId = uuid::Uuid;
 
 /// Geometry of an object.
+// Text carries its whole lettering spec inline (wave K4 grew it); boxing it would change every
+// `Shape::Text(spec)` match across the crates for a size that does not matter here.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Shape {

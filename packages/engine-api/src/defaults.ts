@@ -115,7 +115,7 @@ export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pa
 export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7, sides: 'both' });
 
 /** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
-export const DEFAULTS_VERSION = 2;
+export const DEFAULTS_VERSION = 3;
 
 /** Defaults v2 (D-48): run-back tie-in 2 × 1.0 mm, tie-off one 0.5 mm stitch out and back. */
 export const defaultLocks = (): LockSettings => ({

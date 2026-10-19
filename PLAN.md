@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.5 |
+| Plan version | 0.6 |
 | Last updated | 2026-10-19 |
 | Project folder | `D:\KasnakDev` |
 
@@ -120,6 +120,7 @@ A free embroidery design tool that is:
 | D-59 | Linked copies | Symmetry, wreaths / kaleidoscopes and arrays are links between a source object and copy objects. Copies are ordinary objects with their own sewing order; the engine rewrites them from the source after every change, so edits mirror instantly; unlinking keeps them as independent objects. | 2026-10-19, wave K5 (AR-18…AR-20). |
 | D-60 | Motifs, patterned fills and lace | Motif runs and motif fills, radial, guided (curved), patterned (textured) and stamped fills, split lines, a lattice for free-standing lace and an appliqu�-fabric preview are stitch parameters with "no effect" defaults. The built-in motif and pattern library is original Kasnak work; users make motifs from any run object, embedded in the design. | 2026-10-19, wave K5 (OS-09, OS-11, FS-05…FS-11, FS-18, SP-02, AP-07). |
 | D-61 | Branching, function pins and styles | Objects can be grouped into routed units (branching; redwork = a route that ends where it started) while staying editable; trims, stops and tie-offs can be pinned to points of an object's stitching and survive regeneration; named stitch styles live in the user's library and can be shared inside a design. | 2026-10-19, wave K5 (SQ-09, SQ-10, SM-03, SM-04, CU-07). |
+| D-62 | Defaults version 3 | New designs use generation defaults version 3: TrueType / OpenType lettering sews as satin columns split along each letter's skeleton (LT-24) instead of fills. Designs made earlier keep their lettering until "Update to current defaults" (D-53). Wave K4/K5 phase A (lettering, fonts, envelopes, guides, team names, multi-hooping, links, branching, pins, motifs and patterned fills) is complete in the engine and the UI; connecting it to the desktop and web adapters and the AI tools, the decorative UI (phase B) and a benchmark are deferred at the owner's request. | 2026-10-19. |
 
 ---
 
@@ -901,3 +902,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | 2026-10-17 | 0.3 | First working build. Owner requests added during the build: angle control for all area stitches (D-28), reverse-engineering material handled clean-room (D-29, D-34), MCP (D-32), density convention from a professional reference (D-33), OS thumbnails (D-35), tracing image (D-36), product preview (D-37), UX team (D-38), tabs (D-39); requirements from the industry-workflow review (§4.1b); tool-parity plan (docs/tools-parity.md). |
 | 2026-10-18 | 0.4 | Hidden travel (D-40), sewing simulation (D-41). Full tool catalogue adopted (D-42, `docs/tools-catalogue.md`) with the K1/K2 contracts: groups and guides (D-43), user hoops and fabrics (D-44), new stitch parameters and kinds with stable old designs (D-45), geometry / image / density calls (D-46). Non-goals extended (beads, cording, print + embroidery). |
 | 2026-10-19 | 0.5 | Waves K1, K2 and K3 of the tool catalogue shipped (210 of 293 tools available). Quality bar (D-47) with measured reference metrics; defaults v2 tuned to them (D-48) and verified by a benchmark (`docs/quality/reference-metrics.md` §11–12: new designs equal or better than the reference on production and sew-out measures); colorways (D-49), Rust PDF reports (D-50), user thread charts (D-51), desktop design library (D-52), full "update to current defaults" (D-53). |
+| 2026-10-19 | 0.6 | Waves K4/K5 phase A: lettering effects, 10 built-in fonts and a font converter, envelopes, guides, team names, multi-hooping with basting and registration marks, linked copies, branching / redwork, pins, motifs and patterned fills, lace lattice (D-54…D-62). Adapters, AI tools and phase B deferred. |

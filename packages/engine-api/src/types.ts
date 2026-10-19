@@ -557,7 +557,7 @@ export interface Motif {
   id: string;
   name: string;
   kind: 'motif' | 'pattern';
-  /** Motif: run lines in a unit box (x 0..1 along, y −0.5..0.5 across). Pattern: needle points of one tile (0..1). */
+  /** Motif: run lines in a unit box (x 0..1 along, y −0.5..0.5 across). Pattern: lines of one tile (0..1) along which needle points align. */
   path: Path;
 }
 
@@ -577,6 +577,7 @@ export type LinkKind =
 export interface Link {
   id: string;
   source: ObjectId;
+  /** Copy objects; a deleted copy leaves the nil UUID in its slot so the others keep their places. */
   copies: ObjectId[];
   kind: LinkKind;
   /** Copies follow the source's thread. Missing = true. */

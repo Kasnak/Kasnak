@@ -9,13 +9,17 @@ use crate::thread::{Rgb, Thread};
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 2;
+pub const DEFAULTS_VERSION: u32 = 3;
 
 // Version history:
 // 1 — first defaults (D-31).
 // 2 — wave K2 (D-45): new satin objects use automatic spacing and automatic push
 //     compensation. Older designs keep their saved values (fields missing in old files load
-//     with the old behaviour), so they sew exactly as before.
+//     with the old behaviour), so they sew exactly as before. Generators also tune split satin,
+//     short stitches, underlay, travel and locks for version 2 (D-48).
+// 3 — wave K4 (D-62): TrueType / OpenType lettering sews as satin columns split along the
+//     letter skeleton instead of fills (LT-24). Older designs keep their lettering until the
+//     user updates them (D-53).
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

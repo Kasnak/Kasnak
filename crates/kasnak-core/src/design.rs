@@ -99,7 +99,8 @@ pub enum Basting {
     Off,
     /// First, in its own colour block.
     First,
-    /// After the first colour change's stop (so the fabric can be hooped and checked first).
+    /// Sewn first in the first thread, followed by a machine stop (no colour change), so the
+    /// operator can check the fabric before the design starts.
     BeforeFirstStop,
 }
 
@@ -161,7 +162,7 @@ pub struct Motif {
     #[serde(default)]
     pub kind: MotifKind,
     /// The motif drawing in a unit box (x 0..1 = one motif length, y −0.5..0.5 across), as run
-    /// lines; for patterns, the needle points of one tile (x, y in 0..1).
+    /// lines; for patterns, the lines of one tile (x, y in 0..1) along which needle points align.
     pub path: crate::path::Path,
 }
 
