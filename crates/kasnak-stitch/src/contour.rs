@@ -366,6 +366,7 @@ pub(crate) fn generate(
                 exit,
                 env,
                 &crate::common::ObjFx::default(),
+                &crate::fill_k5::FillK5::default(),
             );
         };
         let top = if top.is_empty() { outline_run(&polys, length, entry, exit) } else { top };

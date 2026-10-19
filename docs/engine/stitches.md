@@ -7,7 +7,11 @@ pub struct GenContext<'a> { pub fabric: &'a FabricProfile, pub machine: &'a Mach
 pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches>;
 // Wave K2 (D-48), additive:
 pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -> Result<ObjectStitches>;
+// Wave K5 (D-60), additive: design motifs for motif kinds and textures
+pub fn generate_full(object: &Object, ctx: &GenContext, defaults_version: u32, extras: &GenExtras) -> Result<ObjectStitches>;
 ```
+
+See "Motifs and patterned fills" at the end for the rest of the wave-K5 API.
 
 `generate(o, ctx)` is `generate_with(o, ctx, 1)`. The engine passes the design's
 `settings.defaults_version`: **1** (and 0) = exactly the generation of designs made before
@@ -708,3 +712,218 @@ sweep); every other new kind ≤ 18 ms (coil: 73 000 stitches).
   ones) the travel steps along the field's outer edge (visible, short). An exit pin is used
   only as the start.
 - Stipple, cross-stitch and open fills ignore the fabric spacing factor and pull compensation.
+
+## Motifs and patterned fills (wave K5, D-60; stitch-k5)
+
+Files: `motif.rs` (library, user motifs, lookup), `motif_run.rs` (OS-09 and the stitch tracer),
+`motif_fill.rs` (FS-10, FS-11), `fill_k5.rs` (FS-05…FS-09), `open_fill.rs` (SP-02 lattice),
+`lace.rs` (lace check). Every K5 field defaults to "no effect": objects without them sew
+bit-identically to before (pre-K2 legacy tables, plus `tests_k5::k2_output_is_unchanged_by_k5`,
+248 wave-K2 objects recorded before K5, and `k5_defaults_sew_like_before`).
+
+### API (additive)
+
+```rust
+pub struct GenExtras<'a> { pub motifs: &'a [Motif] }            // Default = no design motifs
+pub fn generate_full(object: &Object, ctx: &GenContext, defaults_version: u32,
+                     extras: &GenExtras) -> Result<ObjectStitches>;   // generate_with delegates
+pub type MotifInfo = kasnak_core::Motif;                         // JSON = TS MotifInfo
+pub fn builtin_motifs() -> Vec<MotifInfo>;                       // EngineApi.builtinMotifs
+pub fn motif_from_object(o: &Object, kind: MotifKind, id: &str, name: &str) -> Result<Motif>;
+pub fn motif_from_paths(paths: &[Path], kind: MotifKind, id: &str, name: &str) -> Result<Motif>;
+pub fn motif_refs(o: &Object) -> Vec<&str>;                      // ids an object uses (cache keys)
+pub fn lace_unsupported_areas(objects: &[&ObjectStitches], cell: f64) -> Vec<LaceIssue>;
+pub struct LaceIssue { kind: LaceIssueKind /* Island | OneDirection */, bounds: Rect, at: Point, area: f64 }
+pub const BUILTIN_PREFIX: &str = "builtin:";
+```
+
+Motif ids: `"builtin:<name>"` resolve from the library; anything else is looked up in
+`extras.motifs` (`Design::motifs`). An unknown id is `Error::Invalid("unknown motif '…'")`
+(also for a design motif id through `generate` / `generate_with`, which pass no extras).
+
+### Built-in library (original Kasnak artwork, drawn in `motif.rs`)
+
+Run motifs are one continuous sewing line from `(0, 0)` to `(1, 0)` in a unit box (`x` along
+the line, `y` across, negative = left of the sewing direction, `|y| ≤ 0.7`), so motifs chain
+without jumps; closed shapes touch the line at one point or the line passes through them.
+
+| Motifs (20) | | | | |
+|---|---|---|---|---|
+| leaf (with midrib) | heart (tip on the line) | star (five points, standing on the line) | wave | scallop |
+| vine (leaf on each wave) | flower (six petals round a small ring) | arrow | diamond (on a string) | meander (square key) |
+| zigzag | crenel | circle | loop | tulip |
+| fern | cross (X) | snowflake (diamond-tipped arms) | teardrop | clover |
+
+Fill patterns (12) are lines in one square tile that repeat seamlessly: diamond lattice, brick,
+waves, basket weave, scales, chevron, circles, cross-hatch, honeycomb (15 % taller than
+regular), stripes, herringbone, rings. `builtin:diamond`, `wave` and `circle` exist as motif
+and pattern; lookups pick the kind the parameter needs (motif for runs / motif fills, pattern for
+textures) and fall back to the other.
+
+**User motifs** (`motif_from_object` / `motif_from_paths`): the lines are flattened (transform
+applied; columns give both rails, imported stitches split at jumps), ordered left to right
+(each line starts at the end nearest where the previous one stopped) and scaled uniformly —
+motifs: `x` 0..1 (very tall drawings: height = 4 × length), `y` centred on 0; patterns: the
+larger extent 0..1 from `(0, 0)`. Simplified within 1e-4 units; at most 20 000 points.
+
+### Motif stitching (shared)
+
+Drawings are flattened to 0.01 mm at the motif size and traced into needle points
+(`motif_run::trace`): corners sharper than 30° are kept (sharpest first, never closer than the
+minimum stitch); each stretch gets equal stitches when they stay within **0.1 mm** of the
+drawing and ≤ **2.0 mm** (`MOTIF_STITCH`; reference detail runs 1.5–1.6 mm); otherwise the
+stretch is split where it strays farthest from its chord (straight parts keep long stitches,
+curves get short ones); no stitch is shorter than **max(0.5 mm, machine minimum)**.
+`repeats` 3 = bean along everything.
+
+### Motif run (OS-09, `StitchKind::MotifRun`)
+
+`size` (1–500 mm, length along the line; height scales with it), `spacing` (smallest gap),
+`flip` (mirror across the line), `alternate` (mirror every other motif), `repeats`. Any shape:
+lines as drawn, closed paths around (closed rings start at their corner nearest the needle),
+columns around the outline. Per line:
+1. split at corners > 40° (`MOTIF_CORNER_DEG`); each span keeps a margin `h · cot(α/2)` next to a
+   corner (`h` = motif reach across the line, `α` = inner angle) so motifs of neighbouring spans
+   never cross the corner bisector (tested: circles on the inside of a right angle never
+   overlap);
+2. `n = ⌊(U + gap) / (size + gap)⌋` motifs per span, each centred in a slot `U / n` (closed lines
+   without corners get perfectly even motifs); the rest of the slot is a plain run on the line;
+3. motifs bend along the line (smoothed normal); where the line turns tighter than twice the
+   motif's reach they are placed rigidly on the chord instead (no folding).
+Open lines are reversed when the entry is nearer their end (the drawing never depends on the
+sewing direction). Underlay: none.
+
+### Motif fill (FS-10) and motif column (FS-11), `StitchKind::MotifFill`
+
+`motif`, `size`, `spacing_x` (motif centres along a row, ≥ size / 2), `spacing_y` (rows),
+`row_offset` (shift of every other row × spacing_x), `angle_deg`, `repeats`.
+- **Closed shapes** (holes allowed): rows on a global lattice; each row is a motif run along a
+  straight line (motifs joined by the base line). Rows are clipped to the shape inset by
+  0.2 mm — parts outside are cut exactly at the outline, pieces shorter than
+  `max(1.5 mm, size / 4)` are dropped — and the pieces are sewn greedily: direct stitch
+  (≤ 1 mm), walk along the inset outline (≤ max(3 × spacing_y, 10 mm)), else a jump (cost
+  60 + 3 × distance). Measured: circle 1 jump at most, 100 × 60 mm with a hole ≤ 3, star ≤ 6
+  (`motif_fill_is_clipped_and_routed`). Open subpaths: motif runs. `Underlay::Auto` = none;
+  manual layers first (shared light-area frame).
+- **Columns** (`Shape::Column`): motifs follow the column one after another, each scaled
+  uniformly so its drawing fills 88 % of the local width and bent with the rails (the motif's
+  "above" goes to the column's left rail); gaps `max(0, spacing_x − size)` spread evenly; the
+  base line runs along the column. Motifs where the column is narrower than ~1 mm are skipped.
+
+### Radial fill (FS-05, `FillParams::radial_centre`)
+
+Rows are rays from the centre (shape coordinates), sewn as a tatami in polar coordinates
+(`x` = distance, `y` = angle × outer radius `R`) with the usual cells, pull compensation at the
+outline, routing and hidden travel. `N ≈ 2πR / s` rays (`s` = adjacent row spacing, D-33; `N`
+a multiple of `2^L`) give the nominal spacing at the outer edge. Inwards rays are dropped in
+bands: band `l` starts at `0.8 R / 2^l` (seams staggered ±12 % along the rays so they are not
+circles) and holds the rays whose index has ≥ `l` trailing zero bits — the spacing stays
+within 0.8–1.6 × `s`. Bands are sewn from the centre outwards, each starting at the ray nearest
+the needle and ending on its outer side, so every connection is a short step along a seam and
+the move to the next band runs under it. The innermost band reaches `max(2 s, 0.3 mm)` from
+the centre (a ⌀ ≈ 1 mm eye stays open). `angle_deg` turns the ray pattern; gradient density is
+ignored; rough edges apply at the outline.
+
+Measured (⌀ 50 mm circle, 0.40 mm spacing, top stitches only, thread per mm² ÷ the tatami's
+5.0): r 2–4 mm 1.18, 4–8 mm 1.05, 8–16 mm 0.97, 16–24 mm 1.01; no jumps
+(`radial_fill_keeps_density`). Off-centre centres, centres outside the shape and shapes with
+holes work; holes in the rays' way split bands into cells and may cost a few jumps.
+
+### Guided fill (FS-06, `FillParams::guide_curves`)
+
+One or two guide curves (shape coordinates; more are ignored) steer the rows with the
+angle-line machinery (`common::Warp`): each curve is thinned to ≤ 64 segments, oriented along
+its drawing (the second curve turned to run like the first), and its segments become the
+direction field (`Warp::new_oriented` — unlike angle lines, a curve may turn by more than 90°).
+Rows follow the curves where they are drawn and blend between them; the straightened map's
+row spacing keeps 80 % of the shape at least as dense as wanted (fans may open the rest by up
+to ~25 %). A straight guide just sets the row angle; a field that folds falls back to the
+guides' mean direction. Guides win over angle lines; a radial centre wins over both.
+Measured (100 × 60 mm, one S-curve guide): 90 %+ of the long stitches within 1 mm of the guide
+run within 15° of it; thread 0.9–1.15 × the plain fill (`guided_fill_follows_the_curve_and_keeps_density`).
+
+### Textured fill, stamps and split lines (FS-07, FS-08, FS-09)
+
+All three align needle points along lines while the rows (and so the density) stay exactly the
+tatami's: every row crossing a line at more than 15° gets a needle point on it; grid points
+closer than the row's minimum gap (`max(min stitch, length / 4)`) are dropped; of two crossings
+closer than that gap only the first is kept. The penetrations of neighbouring rows line up and
+show as a fine groove — the drawing appears pressed into the fill. Works with straight, guided
+and radial fills (lines are mapped into the fill's frame), rough edges and random offsets.
+- **Texture** (`FillTexture { pattern, scale, angle_deg }`): the pattern tile (`scale` mm,
+  1–1000) repeated at `angle_deg`, anchored at the shape origin (moves with the object);
+  more than 250 000 tiles → no texture.
+- **Stamps**: any paths (shape coordinates; closed ones closed).
+- **Split lines**: any paths.
+Measured (60 × 40 mm): thread length within 2 % of the plain fill, same jumps; > 150 needle
+points exactly on a 78 mm split line.
+
+### Lace lattice (SP-02, `OpenPattern::Lattice`) and the lace check
+
+`OpenFillParams` with `pattern: lattice` (spacing default 2 mm): a run around every ring first
+(the anchor), then rows at `angle_deg` and at `angle_deg + 90°`, each row sewn out and back on
+the same needle points, rows joined only along the outline (trapunto routing is forced: no
+thread ever crosses the open area). Needle points along a row are `spacing / n` apart (`n` odd,
+stitches ≤ `stitch_length`), so every crossing with the other direction lies in the middle of a
+stitch: the threads lock around each other instead of being pierced. Longest stitch = the
+stitch length (also along the outline).
+
+`lace_unsupported_areas(objects, cell)` (engine validation when `settings.lace`): all stitches
+(no jumps) are rasterised on a `cell` grid (0.5 mm recommended; 0.2–5, coarser above 4 million
+cells) with 15° direction bins. **Islands** = stitched parts (8-connected) not connected to the
+largest part; **one direction** = cells with ≥ 2 stitches whose stitches within 1 mm all run
+within 30° of one direction, in areas at least 3 cells wide (a tatami or satin without a
+crossing underlay or lattice; run lines and beans are never reported). Sorted by area.
+
+### Appliqué fabric (AP-07)
+
+`AppliqueParams::fabric` is data for renderers and reports only; the stitches are identical with
+or without it (`applique_fabric_is_only_data`).
+
+### Two-colour blending (FS-18)
+
+Not a generator change: two fills with complementary `density_profile`s (FS-17) on the same
+shape; nothing to add in kasnak-stitch.
+
+### Performance (release, best of 5 runs, shared build machine)
+
+`cargo test -p kasnak-stitch --release --lib timing_k5 -- --ignored --nocapture`; defaults v2,
+automatic underlay. The machine was shared with other builds: the plain tatami of the same
+shape took 24.6 ms in this run (earlier unloaded runs: a 150 × 150 mm fill in ≈ 6 ms), so read
+the K5 rows relative to it.
+
+| 100 × 60 mm with a 36 × 24 mm elliptical hole (unless noted) | stitches | jumps | time |
+|---|---|---|---|
+| plain tatami (reference in the same run) | 8 113 | 1 | 24.6 ms |
+| motif run leaf 6 mm / flower 4 mm (outline + hole) | 712 / 2 149 | 1 | 0.5 / 1.9 ms |
+| motif run vine 6 mm, 200 mm star outline | 1 501 | 0 | 1.1 ms |
+| motif fill flower / heart | 2 403 / 1 570 | 3 / 1 | 3.7 / 2.2 ms |
+| motif column leaf (90 mm column) | 136 | 0 | 0.07 ms |
+| radial, centred | 9 809 | 12 | 70 ms |
+| radial, off-centre (20, 50) | 9 663 | 35 | 101 ms |
+| radial, ⌀ 60 mm circle (plain tatami: 1.9 ms) | 6 030 | 0 | 12.1 ms |
+| guided, one / two curves | 8 406 / 8 394 | 1 | 33 ms |
+| texture diamond / honeycomb (5 mm, 15°) | 11 162 / 14 124 | 1 | 27 / 34 ms |
+| stamp (star) / split lines | 8 234 / 8 248 | 1 | 23 ms |
+| lace lattice | 6 123 | 2 | 1.1 ms |
+| lace check over 18 objects (0.5 mm cells) | – | – | 27 ms |
+
+Everything except radial fills on shapes with holes stays within the D-47 budget (objects up to
+20 000 stitches below 50 ms) relative to the plain fill; radial costs ≈ 3–4 × a tatami when the
+rays cross holes (every band is routed separately, several cells per band).
+
+### Known gaps (wave K5)
+
+- Radial fills leave an eye of ⌀ ≈ 1 mm open at the centre; band seams are staggered but can
+  still be seen on light fabrics; holes in the rays' way may cost a few jumps (off-centre centre
+  in a 100 × 60 mm shape with a hole: a handful of trims).
+- Guided fills keep the angle-line fan behaviour (20 % of the shape may sew up to 25 % more
+  open); inserting short rows in the straightened map would keep the density exactly.
+- Motif fills join motifs with a visible base line along each row and walk along the outline
+  between rows (like open fills); there is no "connect only through hidden travel" mode.
+- Textures need lines that cross the rows steeply (lines within 15° of the row direction leave
+  no groove); single-point "dots" in user patterns are ignored.
+- OS-11 decorative open borders: covered by motif runs with `loop` (coil), `crenel` (square)
+  or `wave` (string) and `spacing` 0; no separate generator.
+- Lace check works on stitches only; it cannot tell a lattice that is too open (> 1 mm between
+  crossings) from a supported one.

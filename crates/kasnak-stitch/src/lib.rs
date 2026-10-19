@@ -9,6 +9,10 @@
 //! - [`GenContext`]
 //! - [`generate`]
 //!
+//! Additive: [`generate_with`] (D-48), [`generate_full`] / [`GenExtras`] (D-60: design motifs),
+//! the motif library ([`builtin_motifs`], [`motif_from_object`], [`motif_from_paths`],
+//! [`motif_refs`]) and the free-standing lace check ([`lace_unsupported_areas`]).
+//!
 //! ## Pipeline (per object)
 //! 1. Shape preparation: apply `object.transform`, flatten Beziers (0.02 mm),
 //!    drop non-finite points, close nearly-closed subpaths, reject empty / huge shapes.
@@ -26,6 +30,8 @@
 //! | Run | around | along | around the column outline | along | along (per jump-separated chunk) |
 //! | Satin | auto columns | centre line, `width` | rails + rungs | centre line | centre line |
 //! | Fill / Contour / Applique | area | run fallback | column outline as area | run fallback | run fallback |
+//! | Motif run | around | along | around the column outline | along | along |
+//! | Motif fill | area (motif rows) | motif run | motifs scaled to the column | motif run | motif run |
 //! | Manual | vertices (loop) | vertices | rail vertices | points | positions |
 //! | Imported | like Manual | like Manual | like Manual | like Manual | as-is |
 //!
@@ -37,6 +43,11 @@ mod common;
 mod contour;
 mod cross;
 mod fill;
+mod fill_k5;
+mod lace;
+mod motif;
+mod motif_fill;
+mod motif_run;
 mod open_fill;
 mod post;
 mod rng;
@@ -48,9 +59,11 @@ mod underlay;
 
 use common::{Env, Link, MAX_POINTS, Plan};
 use kasnak_core::{
-    CmdKind, Error, FabricProfile, MachineProfile, Object, ObjectStitches, Point, Result, StitchCmd,
-    StitchKind,
+    CmdKind, Error, FabricProfile, MachineProfile, Motif, MotifKind, Object, ObjectStitches, Point, Result,
+    StitchCmd, StitchKind,
 };
+pub use lace::{LaceIssue, LaceIssueKind, lace_unsupported_areas};
+pub use motif::{BUILTIN_PREFIX, MotifInfo, builtin_motifs, motif_from_object, motif_from_paths, motif_refs};
 use post::PostMode;
 use shape::Geo;
 
@@ -88,6 +101,26 @@ pub fn generate(object: &Object, ctx: &GenContext) -> Result<ObjectStitches> {
 ///   zig-zag underlay 1.25 mm per stitch inset 0.25 mm, fill underlay = edge run + rows
 ///   1.5 mm / 5.5 mm, no tatami underlay under light fills, travel stitches 2.5 mm.
 pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -> Result<ObjectStitches> {
+    generate_full(object, ctx, defaults_version, &GenExtras::default())
+}
+
+/// Design data some generators need besides the object (D-60).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GenExtras<'a> {
+    /// The design's embedded motifs and fill patterns (`Design::motifs`), looked up by the
+    /// motif run / fill kinds and textured fills. Built-in ids (`"builtin:…"`) need nothing.
+    pub motifs: &'a [Motif],
+}
+
+/// [`generate_with`] with design data (D-60): motif runs, motif fills and textured fills
+/// referencing the design's own motifs (`Design::motifs`) need `extras.motifs`; everything
+/// else sews exactly as [`generate_with`]. An unknown motif id is `Error::Invalid`.
+pub fn generate_full(
+    object: &Object,
+    ctx: &GenContext,
+    defaults_version: u32,
+    extras: &GenExtras,
+) -> Result<ObjectStitches> {
     let env = Env::new(ctx).with_version(defaults_version);
     let geo = shape::prepare(object)?;
     let entry = object.entry.filter(|p| p.is_finite());
@@ -103,7 +136,8 @@ pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -
         }
         StitchKind::Fill(p) => {
             let ofx = common::ObjFx::of(object);
-            (fill::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx)?, PostMode::Generated)
+            let k5 = fill_k5::FillK5::of(p, &object.transform, extras.motifs)?;
+            (fill::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx, &k5)?, PostMode::Generated)
         }
         StitchKind::Contour(p) => {
             (contour::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
@@ -122,9 +156,17 @@ pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -
             open_fill::generate(&geo, p, &object.underlay, entry, exit, &env, rng::seed_of(object.id))?,
             PostMode::Generated,
         ),
-        // Wave K5 (D-60): motif generators are being added.
-        StitchKind::MotifRun(_) | StitchKind::MotifFill(_) => {
-            return Err(kasnak_core::Error::NotImplemented(object.stitch.name()));
+        StitchKind::MotifRun(p) => {
+            let spec = motif_run::RunSpec::new(p, &env);
+            let drawing = motif::resolve(&p.motif, MotifKind::Motif, extras.motifs, spec.size)?;
+            (motif_run::generate(&geo.as_lines(), &spec, &drawing, entry, exit), PostMode::Generated)
+        }
+        StitchKind::MotifFill(p) => {
+            let drawing = motif::resolve(&p.motif, MotifKind::Motif, extras.motifs, p.size)?;
+            (
+                motif_fill::generate(&geo, p, &object.underlay, &drawing, entry, exit, &env)?,
+                PostMode::Generated,
+            )
         }
         StitchKind::Manual => (manual(&geo), PostMode::Manual),
         StitchKind::Imported => match &geo {
@@ -195,3 +237,5 @@ mod preview_k2;
 mod tests;
 #[cfg(test)]
 mod tests_k2;
+#[cfg(test)]
+mod tests_k5;

@@ -64,7 +64,9 @@ pub(crate) fn generate(
     let spacing = num(p.spacing, 0.5, 50.0, 2.0);
     let length = env.stitch_len(p.stitch_length, 3.0);
     let angle = num(p.angle_deg, -1e6, 1e6, 45.0).to_radians();
-    let spec = Spec { pattern: p.pattern, spacing, length, angle, trapunto: p.trapunto, seed };
+    // SP-02: the lace lattice never travels across the open area (no floats).
+    let trapunto = p.trapunto || p.pattern == OpenPattern::Lattice;
+    let spec = Spec { pattern: p.pattern, spacing, length, angle, trapunto, seed };
     crate::area::generate(geo, u, entry, exit, env, angle, |polys, start| open_fill(polys, &spec, start, env))
 }
 
@@ -85,6 +87,7 @@ fn open_fill(polys: &[Polygon], spec: &Spec, start: Option<Point>, env: &Env) ->
         OpenPattern::Coil => 2.0 / 0.6,
         OpenPattern::Zigzag | OpenPattern::Comb => 3.0 / spec.length,
         OpenPattern::Grid => 2.0 / spec.length,
+        OpenPattern::Lattice => 4.0 / spec.length,
         _ => 1.0 / spec.length,
     };
     if area / spec.spacing * per_mm > MAX_POINTS {
@@ -94,6 +97,18 @@ fn open_fill(polys: &[Polygon], spec: &Spec, start: Option<Point>, env: &Env) ->
     let mut sewer = Sewer { plan: Plan::new(), cur: start, router: &router };
     match spec.pattern {
         OpenPattern::Concentric => concentric(polys, spec, &mut sewer),
+        OpenPattern::Lattice => {
+            outline_anchor(polys, spec, &mut sewer);
+            rows(polys, spec, spec.angle, OpenPattern::Lattice, &mut sewer, env);
+            rows(
+                polys,
+                spec,
+                spec.angle + std::f64::consts::FRAC_PI_2,
+                OpenPattern::Lattice,
+                &mut sewer,
+                env,
+            );
+        }
         OpenPattern::Grid => {
             rows(polys, spec, spec.angle, OpenPattern::Parallel, &mut sewer, env);
             rows(
@@ -336,8 +351,30 @@ fn row_points(
                 pts.push(Point::new(x, y + a * (std::f64::consts::TAU * x / lambda + phase).sin()));
             }
         }
-        // D-60: Lattice (free-standing lace) is implemented in wave K5; until then it sews like a grid row.
-        OpenPattern::Parallel | OpenPattern::Grid | OpenPattern::Concentric | OpenPattern::Lattice => {
+        OpenPattern::Lattice => {
+            // Out and back on the same holes. Steps of s / n (n odd) along the row put the
+            // crossings with the perpendicular rows ((k + ½)·s) in the middle of a stitch, so
+            // the threads lock around each other instead of being pierced.
+            let mut n = ((s / l).ceil() as usize).clamp(1, 1_000_000);
+            if n.is_multiple_of(2) {
+                n += 1;
+            }
+            let inner = lattice(s / n as f64, 0.0);
+            let (a, b) = if l2r { (x0, x1) } else { (x1, x0) };
+            let mut out = vec![Point::new(a, y)];
+            let fwd: Vec<Point> = inner.iter().map(|&x| Point::new(x, y)).collect();
+            let (go, back): (Vec<Point>, Vec<Point>) = if l2r {
+                (fwd.clone(), fwd.iter().rev().copied().collect())
+            } else {
+                (fwd.iter().rev().copied().collect(), fwd)
+            };
+            out.extend(go);
+            out.push(Point::new(b, y));
+            out.extend(back);
+            out.push(Point::new(a, y));
+            return out;
+        }
+        OpenPattern::Parallel | OpenPattern::Grid | OpenPattern::Concentric => {
             let off = if span.k.rem_euclid(2) == 0 { 0.0 } else { l / 2.0 };
             for x in lattice(l, off) {
                 pts.push(Point::new(x, y));
@@ -428,7 +465,8 @@ fn rows(polys: &[Polygon], spec: &Spec, angle: f64, pattern: OpenPattern, sewer:
         // The route into the cell goes with its first piece; pieces after a jump have none.
         let mut route = route;
         for (r, span) in spans.iter().enumerate() {
-            let l2r = if r % 2 == 0 { left } else { !left };
+            // Lattice rows go out and back, so every row starts on the same side.
+            let l2r = if r % 2 == 0 || pattern == OpenPattern::Lattice { left } else { !left };
             let phase = phases.get(&span.k).copied().unwrap_or(0.0);
             let mut row = row_points(span, l2r, pattern, spec, phase, env);
             if wavy {
@@ -445,6 +483,10 @@ fn rows(polys: &[Polygon], spec: &Spec, angle: f64, pattern: OpenPattern, sewer:
                 // Row-to-row connection along the edge of the area.
                 match sewer.router.connect(a, b) {
                     (Some(mut path), _) => {
+                        if pattern == OpenPattern::Lattice {
+                            // Lace: no stitch longer than a travel stitch, even along the edge.
+                            path = split_long(a, &path, sewer.router.travel_len);
+                        }
                         path.pop();
                         pts.extend(path);
                     }
@@ -454,6 +496,44 @@ fn rows(polys: &[Polygon], spec: &Spec, angle: f64, pattern: OpenPattern, sewer:
             pts.extend(row);
         }
         sewer.push(route.take(), pts);
+    }
+}
+
+/// `path` (from `a`, excluding it) with segments longer than `max` split evenly.
+fn split_long(a: Point, path: &[Point], max: f64) -> Vec<Point> {
+    let mut out = Vec::with_capacity(path.len());
+    let mut prev = a;
+    for &q in path {
+        let k = (prev.dist(q) / max).ceil().clamp(1.0, 10_000.0) as usize;
+        for j in 1..k {
+            out.push(prev.lerp(q, j as f64 / k as f64));
+        }
+        out.push(q);
+        prev = q;
+    }
+    out
+}
+
+/// Lattice anchor (SP-02): a run around every ring first, so the lattice rows end on stitched
+/// outline; rings are joined along the outline (or by a jump to a separate ring).
+fn outline_anchor(polys: &[Polygon], spec: &Spec, sewer: &mut Sewer) {
+    let rings: Vec<&[Point]> = all_rings(polys).into_iter().filter(|r| r.len() >= 3).collect();
+    let order = crate::common::order_rings(&rings, sewer.cur);
+    for i in order {
+        let ring = match sewer.cur {
+            Some(p) => ring_start_near(rings[i], p),
+            None => rings[i].to_vec(),
+        };
+        let mut pts = resample(&ring, true, spec.length.min(2.0), CORNER_DEG);
+        if pts.is_empty() {
+            continue;
+        }
+        pts.push(pts[0]);
+        let route = match sewer.cur {
+            Some(a) if !sewer.plan.is_empty() => sewer.router.connect(a, pts[0]).0,
+            _ => None,
+        };
+        sewer.push(route, pts);
     }
 }
 

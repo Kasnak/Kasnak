@@ -644,22 +644,31 @@ impl Warp {
     /// `None` for degenerate input, or when the field folds the map (directions turning too
     /// sharply), or the solver does not converge.
     pub fn new(polys: &[Polygon], lines: &[[Point; 2]]) -> Option<Warp> {
+        let (aligned, d_ref) = aligned_lines(lines);
+        Warp::new_oriented(polys, aligned, d_ref)
+    }
+
+    /// [`Warp::new`] for segments whose directions are already oriented (guide curves,
+    /// FS-06: a curve's direction follows its drawing, so a field may turn by more than 90°),
+    /// with their mean direction `d_ref`.
+    pub fn new_oriented(polys: &[Polygon], aligned: Vec<([Point; 2], Point)>, d_ref: Point) -> Option<Warp> {
         // A coarse solve removes the smooth error that conjugate gradients reduce slowly on
         // the fine grid; its map starts the fine solve.
-        let coarse = Warp::build(polys, lines, WARP_COARSE_CELLS, None, 1e-8, 2000)?;
-        Warp::build(polys, lines, WARP_CELLS, Some(&coarse), 3e-5, 300)
+        let coarse = Warp::build(polys, &aligned, d_ref, WARP_COARSE_CELLS, None, 1e-8, 2000)?;
+        Warp::build(polys, &aligned, d_ref, WARP_CELLS, Some(&coarse), 3e-5, 300)
     }
 
     fn build(
         polys: &[Polygon],
-        lines: &[[Point; 2]],
+        aligned: &[([Point; 2], Point)],
+        d_ref: Point,
         cells: usize,
         init: Option<&Warp>,
         tol: f64,
         max_iter: usize,
     ) -> Option<Warp> {
         let b = kasnak_geom::polygon::bounds(polys);
-        if b.is_empty() || lines.is_empty() {
+        if b.is_empty() || aligned.is_empty() {
             return None;
         }
         let extent = b.width().max(b.height());
@@ -702,7 +711,6 @@ impl Warp {
         if nodes.is_empty() {
             return None;
         }
-        let (aligned, d_ref) = aligned_lines(lines);
         let eps = h.max(0.1);
         // Edge terms (p, q, r_u, r_v, weight): w (f_p − f_q − r)² per triangle edge (P1
         // gradients on the two right triangles of each cell). Triangles near a line weigh
@@ -729,7 +737,7 @@ impl Warp {
                         origin.x + (i as f64 + if t == 0 { 2.0 / 3.0 } else { 1.0 / 3.0 }) * h,
                         origin.y + (j as f64 + if t == 0 { 1.0 / 3.0 } else { 2.0 / 3.0 }) * h,
                     );
-                    let d = blended_dir(&aligned, cen, eps);
+                    let d = blended_dir(aligned, cen, eps);
                     let d = if d == Point::ZERO { d_ref } else { d };
                     let n = Point::new(-d.y, d.x);
                     let w = 0.5 * weight_at(cen);

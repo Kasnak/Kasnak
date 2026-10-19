@@ -22,6 +22,7 @@ use crate::common::{
     CORNER_DEG, Env, Link, Linker, MAX_POINTS, ObjFx, Plan, Profile, ROUGH_MAX_FRACTION, Rough, Warp,
     line_angle, mean_line_angle, num, unit,
 };
+use crate::fill_k5::FillK5;
 use crate::shape::{Geo, Line, open_lines, polygons_of};
 use crate::underlay;
 use kasnak_core::{Error, FillParams, Point, Result, Underlay};
@@ -99,10 +100,14 @@ pub(crate) struct FillFx {
     /// FS-17: spacing factor from the first row (0) to the last (1).
     pub profile: Option<Profile>,
     pub seed: u64,
+    /// FS-07…FS-09 (D-60): needle lines (in the coordinates of the polygons being filled);
+    /// needle points align along them. `None` = the regular grid.
+    pub needles: Option<std::rc::Rc<Vec<Vec<Point>>>>,
 }
 
 impl FillFx {
-    pub const NONE: FillFx = FillFx { random_offset: 0.0, rough: None, profile: None, seed: 0 };
+    pub const NONE: FillFx =
+        FillFx { random_offset: 0.0, rough: None, profile: None, seed: 0, needles: None };
 
     pub fn of(p: &FillParams, seed: u64) -> FillFx {
         FillFx {
@@ -110,6 +115,7 @@ impl FillFx {
             rough: Rough::new(p.rough_edge.as_ref(), seed),
             profile: Profile::new(p.density_profile.as_ref()),
             seed,
+            needles: None,
         }
     }
 }
@@ -237,8 +243,16 @@ pub(crate) fn build_cells(rows: &[ScanRow], min_len: f64, pull_comp: f64) -> Vec
 
 /// Needle points of one row (local), from one end to the other, with an optional random
 /// row offset (FS-02): the stagger offset plus `random_offset × (u − ½) × length`, `u`
-/// seeded per row.
-fn row_points_fx(span: &RowSpan, l2r: bool, spec: &FillSpec, fx: &FillFx, out: &mut Vec<Point>) {
+/// seeded per row. With `needles` (D-60, local frame) needle points are also placed where
+/// the needle lines cross the row (`fill_k5::needle_xs`).
+fn row_points_fx(
+    span: &RowSpan,
+    l2r: bool,
+    spec: &FillSpec,
+    fx: &FillFx,
+    needles: Option<&SegmentIndex>,
+    out: &mut Vec<Point>,
+) {
     let xs = span.x0 - span.c0;
     let xe = span.x1 + span.c1;
     let len = spec.length.max(0.1);
@@ -257,6 +271,12 @@ fn row_points_fx(span: &RowSpan, l2r: bool, spec: &FillSpec, fx: &FillFx, out: &
             grid.extend((m0..=m1).map(|m| off + m as f64 * len));
         }
     }
+    if let Some(idx) = needles {
+        let forced = crate::fill_k5::needle_xs(idx, span.y, xs, xe, gap);
+        if !forced.is_empty() {
+            grid = crate::fill_k5::merge_needles(&grid, &forced, gap);
+        }
+    }
     let y = span.y;
     if l2r {
         out.push(Point::new(xs, y));
@@ -270,13 +290,20 @@ fn row_points_fx(span: &RowSpan, l2r: bool, spec: &FillSpec, fx: &FillFx, out: &
 }
 
 /// All needle points of a cell for an orientation (local).
-fn cell_points(cell: &Cell, rev: bool, left: bool, spec: &FillSpec, fx: &FillFx) -> Vec<Point> {
+pub(crate) fn cell_points(
+    cell: &Cell,
+    rev: bool,
+    left: bool,
+    spec: &FillSpec,
+    fx: &FillFx,
+    needles: Option<&SegmentIndex>,
+) -> Vec<Point> {
     let mut out = Vec::new();
     let m = cell.spans.len();
     for i in 0..m {
         let span = if rev { &cell.spans[m - 1 - i] } else { &cell.spans[i] };
         let l2r = if i % 2 == 0 { left } else { !left };
-        row_points_fx(span, l2r, spec, fx, &mut out);
+        row_points_fx(span, l2r, spec, fx, needles, &mut out);
     }
     out
 }
@@ -412,6 +439,7 @@ type RouteProfiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, Option<usize>, 
 type RouteCache = std::cell::RefCell<std::collections::HashMap<[u64; 4], RouteProfiles>>;
 
 /// Travel routing inside the (local) shape.
+#[derive(Clone)]
 struct Router {
     index: SegmentIndex,
     rings: Vec<ArcPolyline>,
@@ -811,8 +839,11 @@ pub(crate) fn tatami_fx(
             span.c1 -= r.depth(1, span.k).min(cap);
         }
     }
-    let variants: Vec<Variants> =
-        cells.iter().map(|c| ORIENTS.map(|(rev, left)| cell_points(c, rev, left, spec, fx))).collect();
+    let needles = fx.needles.as_ref().map(|lines| crate::fill_k5::needle_index(lines, |p| frame.to_local(p)));
+    let variants: Vec<Variants> = cells
+        .iter()
+        .map(|c| ORIENTS.map(|(rev, left)| cell_points(c, rev, left, spec, fx, needles.as_ref())))
+        .collect();
     let rs = RouteSpec {
         spacing: spec.spacing,
         travel_inset: spec.travel_inset,
@@ -845,10 +876,32 @@ pub(crate) type Variants = [Vec<Point>; 4];
 /// Cell orientations: (rows reversed, start at the left end).
 pub(crate) const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (true, true), (true, false)];
 
+/// A travel router built once for several [`route_cells_in`] calls on the same polygons.
+pub(crate) struct TravelRouter(Router);
+
+impl TravelRouter {
+    pub fn new(local: &[Polygon], travel_inset: f64) -> TravelRouter {
+        TravelRouter(Router::new(local, travel_inset))
+    }
+}
+
 /// Sew cells (in the rotated local frame where rows are horizontal): greedy choice of the
 /// next cell and orientation with a one-step lookahead, connected by hidden travel or jumps.
 pub(crate) fn route_cells(
     local: &[Polygon],
+    cells: &[Cell],
+    variants: &[Variants],
+    rs: &RouteSpec,
+    entry: Option<Point>,
+    exit: Option<Point>,
+) -> Plan {
+    route_cells_in(local, None, cells, variants, rs, entry, exit)
+}
+
+/// [`route_cells`] with a router built beforehand for `local` (same results).
+pub(crate) fn route_cells_in(
+    local: &[Polygon],
+    prebuilt: Option<&TravelRouter>,
     cells: &[Cell],
     variants: &[Variants],
     rs: &RouteSpec,
@@ -865,7 +918,10 @@ pub(crate) fn route_cells(
         Some((*pts.first()?, *pts.last()?))
     };
     let cov = Coverage::new(&cells[..n], rs.spacing);
-    let mut router = Router::new(local, rs.travel_inset);
+    let mut router = match prebuilt {
+        Some(r) => r.0.clone(),
+        None => Router::new(local, rs.travel_inset),
+    };
     // Work budget: many cells (e.g. self-intersecting scribbles) get a cheaper search so the
     // total effort stays near-linear: fewer candidates, shallower lookahead, no bridges.
     let (route_k, look_k) = if n > 1000 {
@@ -1111,6 +1167,7 @@ pub(crate) fn outline_run(polys: &[Polygon], length: f64, entry: Option<Point>, 
 }
 
 /// Fill generator entry point.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn generate(
     geo: &Geo,
     p: &FillParams,
@@ -1119,10 +1176,11 @@ pub(crate) fn generate(
     exit: Option<Point>,
     env: &Env,
     ofx: &ObjFx,
+    k5: &FillK5,
 ) -> Result<Plan> {
     let lines = geo.as_lines();
     let polys = polygons_of(&lines)?;
-    generate_resolved(&polys, &open_lines(&lines), p, u, entry, exit, env, ofx)
+    generate_resolved(&polys, &open_lines(&lines), p, u, entry, exit, env, ofx, k5)
 }
 
 /// [`generate`] for polygons already resolved by [`polygons_of`] (contour fallback).
@@ -1136,32 +1194,69 @@ pub(crate) fn generate_resolved(
     exit: Option<Point>,
     env: &Env,
     ofx: &ObjFx,
+    k5: &FillK5,
 ) -> Result<Plan> {
     let mut spec = FillSpec::top(p, env);
     // IN-09: one angle line sets the row direction; with two or more the rows follow their
     // blended direction field (curved rows), or the mean direction if the field folds.
+    // FS-06 (D-60): guide curves win over angle lines; FS-05: a radial centre wins over both.
     let lines = &ofx.angle_lines;
-    let warp = if lines.len() >= 2 && !polys.is_empty() { Warp::new(polys, lines) } else { None };
-    match lines.len() {
-        0 => {}
-        1 => spec.angle = line_angle(&lines[0]),
-        _ => spec.angle = mean_line_angle(lines),
+    let guided = k5.radial.is_none() && !k5.guides.is_empty() && !polys.is_empty();
+    let warp = if guided {
+        match crate::fill_k5::guide_field(&k5.guides) {
+            Some((segs, mean)) => {
+                spec.angle = mean.y.atan2(mean.x);
+                // A straight field (every segment within 0.5° of the mean) needs no map.
+                let straight = segs.iter().all(|(_, d)| d.dot(mean) > 0.5f64.to_radians().cos());
+                if straight { None } else { Warp::new_oriented(polys, segs, mean) }
+            }
+            None => None,
+        }
+    } else if lines.len() >= 2 && !polys.is_empty() && k5.radial.is_none() {
+        Warp::new(polys, lines)
+    } else {
+        None
+    };
+    if !guided {
+        match lines.len() {
+            0 => {}
+            1 => spec.angle = line_angle(&lines[0]),
+            _ => spec.angle = mean_line_angle(lines),
+        }
     }
-    let fx = FillFx::of(p, ofx.seed);
+    let mut fx = FillFx::of(p, ofx.seed);
+    let needles = if k5.is_none() { None } else { k5.needles(polys) };
     let mut plan = Plan::new();
     if !polys.is_empty() {
         let area = kasnak_geom::polygon::area(polys);
         if area / (spec.spacing * spec.length) > MAX_POINTS {
             return Err(Error::Invalid("fill would need too many stitches".into()));
         }
-        let top = match &warp {
-            Some(w) => {
+        let top = match (&warp, k5.radial) {
+            (_, Some(c)) => {
+                fx.needles = needles.map(std::rc::Rc::new);
+                // Gradient density does not apply to rays.
+                fx.profile = None;
+                crate::fill_k5::radial(polys, c, &spec, &fx, entry, exit)
+            }
+            (Some(w), None) => {
                 let uv = w.map_polys(polys);
                 let spec_uv = FillSpec { angle: 0.0, spacing: spec.spacing * w.row_scale, ..spec };
                 let to_uv = |q: Point| w.to_uv(q);
+                fx.needles = needles.map(|lines| {
+                    std::rc::Rc::new(
+                        lines
+                            .iter()
+                            .map(|l| kasnak_geom::densify(l, false, 0.5).into_iter().map(to_uv).collect())
+                            .collect(),
+                    )
+                });
                 w.map_plan(tatami_fx(&uv, &spec_uv, entry.map(to_uv), exit.map(to_uv), &fx), 0.1)
             }
-            None => tatami_fx(polys, &spec, entry, exit, &fx),
+            (None, None) => {
+                fx.needles = needles.map(std::rc::Rc::new);
+                tatami_fx(polys, &spec, entry, exit, &fx)
+            }
         };
         let top = if top.is_empty() { outline_run(polys, spec.length.min(2.5), entry, exit) } else { top };
         // D-48: light fills (open rows) get at most an edge run.
@@ -1233,6 +1328,7 @@ mod tests {
             true,
             &s,
             &FillFx::NONE,
+            None,
             &mut a,
         );
         let mut b = Vec::new();
@@ -1241,6 +1337,7 @@ mod tests {
             false,
             &s,
             &FillFx::NONE,
+            None,
             &mut b,
         );
         // Interior points of both rows lie on the same grid (offset 3.5/4).
