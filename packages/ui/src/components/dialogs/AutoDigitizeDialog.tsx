@@ -109,6 +109,8 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
   const [machineChoice, setMachineChoice] = useState<string | null>(null);
   const [fabricChoice, setFabricChoice] = useState<string | null>(null);
   const [autoColors, setAutoColors] = useState(true);
+  // ui-lettering (K4, AD-06): trace the outlines only, as guide objects (never stitched)
+  const [outlinesOnly, setOutlinesOnly] = useState(false);
 
   /** Everything the engine needs, for the preview and for "Make embroidery". */
   const options = useMemo<Partial<AutoDigitizeOptions>>(
@@ -129,8 +131,9 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
       contrast: adjust.contrast,
       sharpen: adjust.sharpen,
       thread_chart: chart,
+      ...(outlinesOnly ? { outlines_only: true } : {}), // ui-lettering (K4, AD-06)
     }),
-    [width, autoColors, colors, detail, removeBg, minRegion, prefs, crop, size, adjust, chart],
+    [width, autoColors, colors, detail, removeBg, minRegion, prefs, crop, size, adjust, chart, outlinesOnly],
   );
 
   // ----- live colour preview (AD-04) -----
@@ -421,6 +424,8 @@ export function AutoDigitizeDialog({ onClose }: { onClose: () => void }) {
           <p className="k-field-hint">{t('digitize.lineArtHint')}</p>
           <SwitchRow label={t('digitize.outlines')} hint={t('digitize.outlinesHint')} checked={prefs.outlines} onChange={(v) => c.setDigitizePrefs({ outlines: v })} />
           {prefs.outlines && <OutlineControls />}
+          {/* ui-lettering (K4, AD-06) */}
+          <SwitchRow label={t('lettering.digitize.outlinesOnly')} hint={t('lettering.digitize.outlinesOnlyHint')} checked={outlinesOnly} onChange={setOutlinesOnly} />
           {settings && (
             <>
               <FieldRow label={t('machine.machine')}>

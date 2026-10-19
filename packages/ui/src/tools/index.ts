@@ -21,6 +21,9 @@ import { createKnifeTool } from './knifeTool';
 import { createEyedropperTool } from './eyedropperTool';
 import { createAngleLinesTool } from './angleLinesTool';
 import { createMirrorTool } from './mirrorTool';
+// ui-lettering (K4): per-letter handles, envelope control points
+import { createLettersTool } from './lettersTool';
+import { createEnvelopeTool } from './envelopeTool';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -71,6 +74,11 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createAngleLinesTool(ctx);
     case 'mirror':
       return createMirrorTool(ctx);
+    // ui-lettering (K4)
+    case 'letters':
+      return createLettersTool(ctx);
+    case 'envelope':
+      return createEnvelopeTool(ctx);
   }
 }
 

@@ -14,6 +14,8 @@ import { SvgImportDialog } from './SvgImportDialog';
 import { WelcomeDialog } from './WelcomeDialog';
 // ui-production (K3): reports, vector export, charts, needle map, shopping list, recent exports
 import { ProductionDialog } from '../../production/ProductionDialogs';
+// ui-lettering (K4)
+import { LetteringDialog } from '../../lettering/LetteringDialogs';
 
 export function DialogHost() {
   const c = useController();
@@ -53,5 +55,8 @@ export function DialogHost() {
       return <ImageDropDialog name={dialog.name} bytes={dialog.bytes} onClose={close} />;
     case 'production':
       return <ProductionDialog view={dialog.view} onClose={close} />;
+    // ui-lettering (K4): name list (LT-22), make embroidery font (LT-04)
+    case 'lettering':
+      return <LetteringDialog view={dialog.view} onClose={close} />;
   }
 }

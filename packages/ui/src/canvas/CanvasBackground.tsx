@@ -12,6 +12,7 @@ import { gridPositions, onStep, visibleGrid } from '../shell/grid';
 import { hoopShape } from '../shell/hoop';
 import { garmentScene } from '../shell/garment';
 import type { GarmentUnderlay } from '../shell/prefs';
+import { HoopingFabric, useHasHoopings } from '../hooping/HoopingOverlay'; // ui-hooping (K5)
 
 export const CanvasBackground = memo(function CanvasBackground() {
   const view = useApp((s) => s.view);
@@ -21,6 +22,7 @@ export const CanvasBackground = memo(function CanvasBackground() {
   const unit = useApp((s) => s.lengthUnit);
   const fabricColor = useApp((s) => s.fabricColor);
   const hoop = useApp(currentHoop);
+  const multiHoop = useHasHoopings(); // ui-hooping (K5): fabric under each hooping instead
   const garment = useApp((s) => s.garment);
   const backdrop = useApp((s) => s.backdropDrag ?? s.design?.backdrop ?? null);
   const image = useApp((s) => s.backdropImage);
@@ -70,7 +72,9 @@ export const CanvasBackground = memo(function CanvasBackground() {
         // The placement area (largest design size there), upright around the hoop centre.
         <rect className="k-garment-area" x={sx(-area.width / 2)} y={sy(-area.height / 2)} width={area.width * zoom} height={area.height * zoom} />
       )}
-      {hoop &&
+      {/* ui-hooping (K5): with hoopings, fabric under each hooping */}
+      {multiHoop && <HoopingFabric color={fabricColor} onGarment={onGarment} />}
+      {hoop && !multiHoop &&
         (oval ? (
           <ellipse
             className={`k-hoop-fabric${onGarment ? ' on-garment' : ''}`}

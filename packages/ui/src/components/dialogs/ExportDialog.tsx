@@ -21,6 +21,8 @@ import { exportSetFor, runExport, saveExportSet } from '../../production/exports
 import { reportAvailable } from '../../production/reports';
 import { WhyButton } from '../../production/WhyButton';
 import { ToggleRow } from '../../production/controls';
+// ui-hooping (K5): one machine file per hooping (D-58)
+import { useHoopingExportChoice } from '../../hooping/HoopingExportChoice';
 
 export function ExportDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -48,9 +50,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const errors = warnings.filter((w) => w.severity === 'error');
   const warns = warnings.filter((w) => w.severity === 'warning');
   const canReport = reportAvailable(c);
+  const hooping = useHoopingExportChoice(onClose, format, stem); // ui-hooping (K5)
 
   const doExport = async () => {
     saveExportSet(c, machineId, { formats: [format], worksheet, png });
+    // ui-hooping (K5): one file per hooping
+    if (hooping.perHooping) {
+      if (await hooping.run({ format, stem, colorway })) onClose();
+      return;
+    }
     const ok = await runExport(c, { format, stem, colorway, worksheet: worksheet && canReport, png });
     if (ok) onClose();
   };
@@ -72,7 +80,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <button type="button" className="k-btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="k-btn primary" disabled={over || !!busy || !stem.trim()} onClick={() => void doExport()}>
+          <button type="button" className="k-btn primary" disabled={over || !!busy || !stem.trim() || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
             <Download size={15} aria-hidden /> {t('export.exportAs', { ext: format.toUpperCase() })}
           </button>
         </>
@@ -120,12 +128,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           />
         </div>
       )}
+      {/* ui-hooping (K5): hoopings — one file each or the whole design */}
+      {hooping.node}
+      {!hooping.perHooping && (
       <div className="k-prod-export-set" role="group" aria-label={t('prod.exportSet.title')}>
         <span className="k-field-label">{t('prod.exportSet.title')}</span>
         <ToggleRow label={t('prod.exportSet.worksheet')} checked={worksheet && canReport} disabled={!canReport} hint={canReport ? undefined : t('prod.report.unavailableShort')} onChange={setWorksheet} />
         <ToggleRow label={t('prod.exportSet.png')} checked={png} onChange={setPng} />
         <p className="k-field-hint">{t(c.root.host.writeFile ? 'prod.exportSet.hintDesktop' : 'prod.exportSet.hintWeb', { machine: machine ? machineLabel(t, machine) : '' })}</p>
       </div>
+      )}
       {stats && (
         <p className="k-muted">
           {t('export.summary', {

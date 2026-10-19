@@ -83,6 +83,11 @@ import { createPanelActions } from '../components/panels/actions';
 import { createLibraryActions } from '../library/actions';
 // ui-production (K3)
 import { createProductionActions } from '../production/actions';
+// ui-hooping (K5)
+import { createHoopingActions } from '../hooping/actions';
+// ui-lettering (K4)
+import { CaseSensitive, Rainbow } from 'lucide-react';
+import { createLetteringActions, extendBreakApart } from '../lettering/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -133,6 +138,9 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   eyedropper: EyedropperIcon,
   angleLines: MoveDiagonal,
   mirror: FlipHorizontal2,
+  // ui-lettering (K4)
+  letters: CaseSensitive,
+  envelope: Rainbow,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -430,6 +438,11 @@ export function createActions(c: Controller): Action[] {
   list.push(...createLibraryActions(c));
   // ui-production (K3): colourways, threads, needles, reports, export set / history, vector export, reverse, defaults, AI improve
   list.push(...createProductionActions(c));
+  // ui-hooping (K5): hooping mode, split / auto layout / repeat, export per hooping, hoop template grid
+  list.push(...createHoopingActions(c));
+  // ui-lettering (K4): letters, envelopes, fonts, symbols, convert to objects, guides, name list; break apart takes text
+  list.push(...createLetteringActions(c));
+  extendBreakApart(list, c);
   return list.filter((a) => a.available !== false);
 }
 

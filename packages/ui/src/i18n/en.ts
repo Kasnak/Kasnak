@@ -6,6 +6,10 @@ import { shellEn } from '../shell/i18n';
 import { libraryEn } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
 import { prodEn } from '../production/i18n';
+// ui-hooping (K5): the multi-hooping strings live in hooping/i18n.ts
+import { hoopingEn } from '../hooping/i18n';
+// ui-lettering (K4): the lettering strings live in lettering/i18n.ts
+import { letteringEn } from '../lettering/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -14,6 +18,10 @@ export const en = {
   library: libraryEn,
   // ui-production (K3)
   prod: prodEn,
+  // ui-hooping (K5)
+  hooping: hoopingEn,
+  // ui-lettering (K4)
+  lettering: letteringEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -233,6 +241,9 @@ export const en = {
     eyedropper: 'Eyedropper',
     angleLines: 'Angle lines',
     mirror: 'Mirror across a line',
+    // ui-lettering (K4)
+    letters: 'Adjust letters',
+    envelope: 'Envelope',
   },
   hints: {
     closedShape: 'Click: corner · right click or Alt+click: curve · drag: pull a curve handle · Shift = 0/45/90° · Alt = no snapping · click the first point or press Enter to close · Backspace / Ctrl+Z undo a point',
@@ -487,6 +498,15 @@ export const en = {
     file_addBackdrop: 'trace tracing picture photo background image',
     view_productPreview: 'mockup mock-up shirt t-shirt garment product',
     help_welcome: 'templates start examples',
+    // ui-lettering (K4)
+    edit_adjustLetters: 'kerning letter move rotate per-letter character',
+    edit_envelope: 'warp arch bridge pennant perspective distort bend',
+    edit_chooseFont: 'font typeface lettering alphabet',
+    edit_insertSymbol: 'symbol character special accent glyph',
+    file_makeFont: 'ttf otf convert font truetype opentype',
+    edit_textToObjects: 'break apart outlines letters shapes',
+    edit_toggleGuide: 'guide non-stitching layout reference',
+    file_roster: 'team names personalise personalize roster list csv batch',
   },
   newStitch: {
     title: 'New objects',

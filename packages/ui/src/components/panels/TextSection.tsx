@@ -1,32 +1,35 @@
-// Lettering properties: text, font, size, spacing, alignment, baseline, glyph stitch, weight.
+// Lettering properties: text (+ symbols, LT-16), font (picker with previews, LT-02), size (+ the
+// font's recommended range, LT-15), alignment, baseline, spacing, layout (vertical LT-19, letter
+// order LT-14), glyph stitch, angle, weight, letters (LT-10), effects (LT-17), personalisation
+// (LT-22) and convert to objects (LT-18). ui-lettering (K4) owns this file.
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
-import type { Baseline, FontRef, KObject, TextAlign, TextSpec } from '@kasnak/engine-api';
+import type { Baseline, KObject, TextAlign, TextSpec } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { FieldRow, NumberField, Section, Segmented, Select } from '../common/controls';
 import type { Mutator } from './useObjectEdit';
 import { cmdLabel } from '../../app/labels';
 import { withAngle } from '../../lib/objects';
 import { AngleControl } from './AngleControl';
+import { FontPicker } from '../../lettering/FontPicker';
+import { CharPicker } from '../../lettering/CharPicker';
+import { remapOverrides } from '../../lettering/glyphs';
+import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
 
-export function prettyFontName(name: string): string {
-  return name
-    .split(/[-_]/)
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(' ');
-}
+export { prettyFontName } from '../../lettering/fonts';
 
-function fontKey(f: FontRef): string {
-  switch (f.source) {
-    case 'builtin':
-      return `b:${f.name}`;
-    case 'system':
-      return `s:${f.family}`;
-    case 'embedded':
-      return `e:${f.asset}`;
-  }
+/** New text, keeping per-letter adjustments on the same letters (LT-10). */
+function withText(text: string): Mutator {
+  return (o) => {
+    if (o.shape.type !== 'text') return o;
+    const shape = { ...o.shape, text } as TextSpec & { type: 'text' };
+    const g = remapOverrides(o.shape.text, text, o.shape.glyph_overrides);
+    if (g) shape.glyph_overrides = g;
+    else delete shape.glyph_overrides;
+    return { ...o, shape };
+  };
 }
 
 export function TextSection({
@@ -42,12 +45,13 @@ export function TextSection({
 }) {
   const { t } = useTranslation();
   const c = useController();
-  const fonts = useApp((s) => s.fonts);
   const focusField = useApp((s) => s.focusField);
   const spec = obj.shape.type === 'text' ? obj.shape : null;
   const [text, setText] = useState(spec?.text ?? '');
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Last cursor / selection in the text field (symbols are inserted there). */
+  const caret = useRef<{ a: number; b: number } | null>(null);
 
   useEffect(() => {
     if (document.activeElement !== areaRef.current) setText(spec?.text ?? '');
@@ -66,32 +70,39 @@ export function TextSection({
   const label = cmdLabel('cmd.text');
   const baseline = spec.baseline;
   const radius = baseline.type === 'arc' || baseline.type === 'circle' ? baseline.radius : 40;
+  const edit = { obj, preview, commit, cancel };
 
-  const fontOptions = [
-    ...fonts.builtin.map((f) => ({ value: `b:${f}`, label: prettyFontName(f), group: t('text.builtinFonts') })),
-    ...fonts.system.map((f) => ({ value: `s:${f}`, label: f, group: t('text.systemFonts') })),
-  ];
-  const cur = fontKey(spec.font);
-  if (!fontOptions.some((o) => o.value === cur)) {
-    fontOptions.unshift({
-      value: cur,
-      label: spec.font.source === 'builtin' ? prettyFontName(spec.font.name) : spec.font.source === 'system' ? spec.font.family : spec.font.asset,
-      group: t('text.currentFont'),
-    });
-  }
+  const rememberCaret = () => {
+    const el = areaRef.current;
+    if (el) caret.current = { a: el.selectionStart ?? el.value.length, b: el.selectionEnd ?? el.value.length };
+  };
 
   const commitText = () => {
     if (typingTimer.current) clearTimeout(typingTimer.current);
-    if (text !== spec.text) commit(set({ text }), label);
+    if (text !== spec.text) commit(withText(text), label);
     else cancel();
+  };
+
+  /** LT-16: put a character at the cursor (one undo step), keep typing there. */
+  const insert = (ch: string) => {
+    const at = caret.current ?? { a: text.length, b: text.length };
+    const next = text.slice(0, at.a) + ch + text.slice(at.b);
+    const pos = at.a + ch.length;
+    caret.current = { a: pos, b: pos };
+    setText(next);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    commit(withText(next), cmdLabel('lettering.cmd.insertChar', { char: ch }));
   };
 
   return (
     <Section title={t('text.title')}>
       <div className="k-field">
-        <label className="k-field-label" htmlFor={`text-${obj.id}`}>
-          {t('text.text')}
-        </label>
+        <div className="k-lt-text-label">
+          <label className="k-field-label" htmlFor={`text-${obj.id}`}>
+            {t('text.text')}
+          </label>
+          <CharPicker font={spec.font} onInsert={insert} />
+        </div>
         <textarea
           id={`text-${obj.id}`}
           ref={areaRef}
@@ -101,10 +112,16 @@ export function TextSection({
           onChange={(e) => {
             const v = e.target.value;
             setText(v);
+            rememberCaret();
             if (typingTimer.current) clearTimeout(typingTimer.current);
-            typingTimer.current = setTimeout(() => preview(set({ text: v })), 250);
+            typingTimer.current = setTimeout(() => preview(withText(v)), 250);
           }}
-          onBlur={commitText}
+          onSelect={rememberCaret}
+          onKeyUp={rememberCaret}
+          onBlur={() => {
+            rememberCaret();
+            commitText();
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
@@ -119,18 +136,8 @@ export function TextSection({
         />
         <div className="k-field-hint">{t('text.textHint')}</div>
       </div>
-      <FieldRow label={t('text.font')}>
-        <Select
-          ariaLabel={t('text.font')}
-          value={cur}
-          options={fontOptions}
-          onChange={(v) => {
-            const font: FontRef = v.startsWith('s:')
-              ? { source: 'system', family: v.slice(2), bold: false, italic: false }
-              : { source: 'builtin', name: v.slice(2) };
-            commit(set({ font }), label);
-          }}
-        />
+      <FieldRow label={t('text.font')} stacked>
+        <FontPicker obj={obj} preview={preview} cancel={cancel} />
       </FieldRow>
       {spec.font.source === 'system' && (
         <div className="k-field-row k-font-style">
@@ -170,6 +177,7 @@ export function TextSection({
         onCommit={(v) => commit(set({ height_mm: v }), label)}
         onCancel={cancel}
       />
+      <SizeRange obj={obj} commit={commit} />
       <FieldRow label={t('text.align')}>
         <Segmented<TextAlign>
           ariaLabel={t('text.align')}
@@ -237,7 +245,7 @@ export function TextSection({
         onCommit={(v) => commit(set({ letter_spacing: v }), label)}
         onCancel={cancel}
       />
-      {spec.text.includes('\n') && (
+      {(spec.text.includes('\n') || spec.vertical) && (
         <NumberField
           label={t('text.lineSpacing')}
           value={spec.line_spacing}
@@ -251,6 +259,7 @@ export function TextSection({
           onCancel={cancel}
         />
       )}
+      <LettersRow obj={obj} />
       <FieldRow label={t('text.glyphStitch')}>
         <Select
           ariaLabel={t('text.glyphStitch')}
@@ -281,6 +290,10 @@ export function TextSection({
         onCommit={(v) => commit(set({ weight: v }), label)}
         onCancel={cancel}
       />
+      <LayoutRows obj={obj} commit={commit} />
+      <EffectsDisclosure {...edit} />
+      <PersonalisationRows obj={obj} />
+      <ConvertRow obj={obj} />
     </Section>
   );
 }

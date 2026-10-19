@@ -1,0 +1,220 @@
+// ui-lettering (K4) components against the mock engine: text panel (font picker with previews and
+// live preview, symbols at the cursor, size range, effects, personalisation), object panel
+// (envelope presets, guide), the name list panel and the font wizard.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { defaultStitch, defaultTextSpec, newObject, type Design, type KObject, type TextSpec } from '@kasnak/engine-api';
+import { AppContext } from '../app/context';
+import { createI18n } from '../i18n';
+import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
+import { Controller, SETTINGS } from '../store/controller';
+import { createAppStore } from '../store/store';
+import { translation } from '../lib/geometry';
+import { makePathObject } from '../lib/objects';
+import { rectanglePath } from '../lib/shapes';
+import { displayLabel } from '../app/labels';
+import { PropertiesPanel } from '../components/panels/PropertiesPanel';
+import { DialogHost } from '../components/dialogs/DialogHost';
+import { installLettering, loadLetteringPrefs } from './install';
+import { closeScratch } from './scratch';
+import { LETTERING_SETTINGS } from './state';
+
+afterEach(cleanup);
+
+const text = (s: string, patch: Partial<TextSpec> = {}): KObject => {
+  const o = newObject({ type: 'text', ...defaultTextSpec(), text: s, ...patch }, defaultStitch('satin'), 0, 'Text');
+  o.transform = translation(0, 0);
+  return o;
+};
+
+async function setup(objects: KObject[], opts: MockEngineOptions = {}, patch: Partial<Design> = {}) {
+  const base = createMockEngine().mock.getDesign();
+  const engine = createMockEngine({ ...opts, design: { ...base, objects, ...patch }, settings: { [SETTINGS.firstRun]: true } });
+  const store = createAppStore();
+  const i18n = createI18n('en');
+  const c = new Controller(engine, store, i18n);
+  const uninstall = installLettering(c);
+  await c.init();
+  await c.settled();
+  await loadLetteringPrefs(c);
+  c.select([objects[0].id]);
+  await c.settled();
+  render(
+    <I18nextProvider i18n={i18n}>
+      <AppContext.Provider value={{ controller: c, store, engine }}>
+        <Tooltip.Provider>
+          <PropertiesPanel />
+          <DialogHost />
+        </Tooltip.Provider>
+      </AppContext.Provider>
+    </I18nextProvider>,
+  );
+  const settle = async () => {
+    await act(async () => {
+      await c.settled();
+      await c.settled();
+    });
+  };
+  const obj = () => store.getState().design!.objects.find((o) => o.id === objects[0].id)!;
+  const spec = () => obj().shape as TextSpec;
+  const label = () => displayLabel(c.t, store.getState().doc.undoLabel);
+  return {
+    engine,
+    store,
+    c,
+    settle,
+    obj,
+    spec,
+    label,
+    done: async () => {
+      uninstall();
+      await closeScratch(c);
+    },
+  };
+}
+
+describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
+  it('font picker: groups, previews of the text, live preview on hover, apply = one step, favourites', async () => {
+    const { store, spec, label, settle, engine, done } = await setup([text('Ada')]);
+    fireEvent.click(screen.getByRole('button', { name: /^Font: Kasnak Sans/ }));
+    const list = await screen.findByRole('listbox', { name: 'Font' });
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Kasnak Script')]));
+    fireEvent.click(screen.getByRole('radio', { name: 'Script' }));
+    const options = within(list).getAllByRole('option');
+    expect(options.length).toBe(1);
+    // previews of "Ada" arrive from the scratch document
+    await waitFor(() => expect(list.querySelector('svg.k-lt-preview')).not.toBeNull());
+    fireEvent.mouseEnter(options[0]);
+    await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
+    fireEvent.click(within(options[0]).getByRole('button', { name: /Add Kasnak Script to favourites/ }));
+    expect(engine.mock.settings.get(LETTERING_SETTINGS.favourites)).toEqual(['b:kasnak-script']);
+    fireEvent.click(options[0]);
+    await settle();
+    expect(spec().font).toEqual({ source: 'builtin', name: 'kasnak-script' });
+    expect(label()).toBe('Change font');
+    await done();
+  });
+
+  it('size range with a fix, symbols at the cursor, effects and layout', async () => {
+    const { spec, label, settle, done } = await setup([text('AB', { height_mm: 6, font: { source: 'builtin', name: 'kasnak-script' } })]);
+    await screen.findByText(/Smaller than this font sews well \(8–80 mm\)/);
+    fireEvent.click(screen.getByRole('button', { name: 'Use 8 mm' }));
+    await settle();
+    expect(spec().height_mm).toBe(8);
+    await screen.findByText('Good size for this font: 8–80 mm.');
+    // symbol at the cursor (between A and B)
+    const area = screen.getByLabelText('Text') as HTMLTextAreaElement;
+    area.setSelectionRange(1, 1);
+    fireEvent.select(area);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert a symbol or accented letter' }));
+    fireEvent.click(await screen.findByRole('gridcell', { name: 'Insert Ş' }));
+    await settle();
+    expect(spec().text).toBe('AŞB');
+    expect(label()).toBe('Insert Ş');
+    // effects
+    fireEvent.click(screen.getByRole('button', { name: 'Effects' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Border' }));
+    await settle();
+    expect(spec().border).toEqual({ stitch: 'satin', width: 1.5, offset: 1, thread: null });
+    expect(label()).toBe('Lettering effects');
+    fireEvent.click(screen.getByRole('radio', { name: 'Run' }));
+    await settle();
+    expect(spec().border?.stitch).toBe('run');
+    fireEvent.click(screen.getByRole('switch', { name: 'Shadow' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Alternating colours' }));
+    await settle();
+    expect(spec().shadow?.stitch).toBe('fill');
+    expect(spec().alternate_threads).toEqual([0, 1]);
+    fireEvent.click(screen.getByRole('switch', { name: 'Border' }));
+    await settle();
+    expect(spec().border).toBeUndefined();
+    // layout
+    fireEvent.click(screen.getByRole('switch', { name: 'Vertical (letters stacked)' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Centre out' }));
+    await settle();
+    expect(spec().vertical).toBe(true);
+    expect(spec().letter_order).toBe('centre_out');
+    await done();
+  });
+
+  it('personalisation: name field, the name list panel, paste, preview of a row, export', async () => {
+    const { store, spec, settle, engine, done } = await setup([text('NAME')]);
+    fireEvent.click(screen.getByRole('switch', { name: 'Name field (personalisation)' }));
+    await settle();
+    expect(spec().placeholder).toBe('Name');
+    fireEvent.click(screen.getByRole('button', { name: 'Name list (team names)…' }));
+    const panel = await screen.findByRole('dialog', { name: 'Name list' });
+    const first = within(panel).getByLabelText('Name, row 1') as HTMLInputElement;
+    fireEvent.focus(first);
+    fireEvent.paste(first, { clipboardData: { getData: () => 'Ece\nAli\nZeynep\n' } });
+    await settle();
+    expect(store.getState().design!.roster).toEqual({ columns: ['Name'], rows: [['Ece'], ['Ali'], ['Zeynep']] });
+    // focusing a row previews it on the canvas
+    fireEvent.focus(within(panel).getByLabelText('Name, row 2'));
+    await waitFor(() => expect(store.getState().lettering.rosterRow).toBe(1));
+    await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
+    // type a new name into the new-row line
+    const fresh = within(panel).getByLabelText('Name, row 4');
+    fireEvent.change(fresh, { target: { value: 'Can' } });
+    fireEvent.blur(fresh);
+    await settle();
+    expect(store.getState().design!.roster!.rows.length).toBe(4);
+    fireEvent.click(within(panel).getByRole('radio', { name: 'One file, stop between names' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Export names' }));
+    await waitFor(() => expect(engine.mock.rosterExports.length).toBe(1));
+    expect(engine.mock.rosterExports[0].options.combined).toBe(true);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    expect(store.getState().lettering.rosterRow).toBeNull();
+    await done();
+  });
+});
+
+describe('object panel: envelope (LT-11, AR-21) and guide (OS-13)', () => {
+  it('a preset previews on hover, applies on click and opens the point editor; guide switch', async () => {
+    const sq = makePathObject(rectanglePath({ x: 0, y: 0 }, { x: 20, y: 20 }), 0, 'Square');
+    const { store, obj, label, settle, done } = await setup([sq]);
+    const tiles = screen.getByRole('radiogroup', { name: 'Envelope shapes' });
+    const arch = within(tiles).getByRole('radio', { name: 'Arch up' });
+    fireEvent.mouseEnter(arch);
+    await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
+    fireEvent.click(arch);
+    await settle();
+    expect(obj().envelope?.preset).toBe('arch_up');
+    expect(label()).toBe('Envelope');
+    expect(store.getState().tool).toBe('envelope');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove envelope' }));
+    await settle();
+    expect(obj().envelope).toBeUndefined();
+    fireEvent.click(screen.getByRole('switch', { name: 'Guide (shown and printed, never stitched)' }));
+    await settle();
+    expect(obj().guide).toBe(true);
+    expect(store.getState().stats!.stitch_count).toBe(0);
+    await done();
+  });
+});
+
+describe('make embroidery font (LT-04)', () => {
+  it('licence first, convert, review notes and glyphs, save to My fonts and use it', async () => {
+    const { c, store, engine, spec, settle, done } = await setup([text('Ada')]);
+    act(() => c.openDialog({ kind: 'lettering', view: { id: 'fontWizard' } }));
+    const dlg = await screen.findByRole('dialog', { name: 'Make an embroidery font' });
+    const choose = within(dlg).getByRole('button', { name: /Choose a font file/ });
+    expect((choose as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dlg).getByRole('checkbox', { name: 'I may use this font for embroidery' }));
+    engine.mock.nextOpenFile = { name: 'Brush-Hand.ttf', bytes: new Uint8Array([0, 1, 0, 0, 1, 2]) };
+    fireEvent.click(choose);
+    await within(dlg).findByText('What was fixed');
+    expect(engine.mock.convertedFonts).toEqual(['Brush-Hand.ttf']);
+    expect((within(dlg).getByLabelText('Name') as HTMLInputElement).value).toBe('Brush Hand');
+    await waitFor(() => expect(dlg.querySelectorAll('.k-lt-glyph svg.k-lt-preview').length).toBeGreaterThan(20));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Save and use for the text' }));
+    await settle();
+    await waitFor(() => expect(spec().font.source).toBe('embedded'));
+    expect(store.getState().lettering.myFonts.map((f) => f.name)).toEqual(['Brush Hand']);
+    expect(store.getState().dialog).toBeNull();
+    await done();
+  });
+});

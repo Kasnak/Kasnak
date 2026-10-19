@@ -7,6 +7,10 @@ import { shellTr } from '../shell/i18n';
 import { libraryTr } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
 import { prodTr } from '../production/i18n';
+// ui-hooping (K5): the multi-hooping strings live in hooping/i18n.ts
+import { hoopingTr } from '../hooping/i18n';
+// ui-lettering (K4): the lettering strings live in lettering/i18n.ts
+import { letteringTr } from '../lettering/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -15,6 +19,10 @@ export const tr: Translation = {
   library: libraryTr,
   // ui-production (K3)
   prod: prodTr,
+  // ui-hooping (K5)
+  hooping: hoopingTr,
+  // ui-lettering (K4)
+  lettering: letteringTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -234,6 +242,9 @@ export const tr: Translation = {
     eyedropper: 'Damlalık',
     angleLines: 'Açı çizgileri',
     mirror: 'Çizgiye göre aynala',
+    // ui-lettering (K4)
+    letters: 'Harfleri ayarla',
+    envelope: 'Zarf',
   },
   hints: {
     closedShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · sürükleme: eğri tutamacı · Shift = 0/45/90° · Alt = yapışma yok · kapatmak için ilk noktaya tıklayın veya Enter · Backspace / Ctrl+Z noktayı geri alır',
@@ -487,6 +498,15 @@ export const tr: Translation = {
     file_addBackdrop: 'referans resim fotoğraf arka plan görsel',
     view_productPreview: 'önizleme tişört giysi ürün mockup',
     help_welcome: 'şablon başla örnek',
+    // ui-lettering (K4)
+    edit_adjustLetters: 'harf aralığı taşı döndür tek harf karakter',
+    edit_envelope: 'bük kemer köprü flama perspektif çarpıt eğ',
+    edit_chooseFont: 'yazı tipi font harf alfabe',
+    edit_insertSymbol: 'simge karakter özel aksan',
+    file_makeFont: 'ttf otf dönüştür yazı tipi truetype opentype',
+    edit_textToObjects: 'parçala dış hat harfler şekiller',
+    edit_toggleGuide: 'kılavuz dikilmeyen yerleşim referans',
+    file_roster: 'takım isimleri kişiselleştir liste csv toplu',
   },
   newStitch: {
     title: 'Yeni nesneler',

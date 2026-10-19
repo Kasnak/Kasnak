@@ -22,6 +22,8 @@ import { useLengthUnit } from '../common/useLengthUnit';
 // ui-production (K3): thread usage (CO-13), needle map summary (CO-14)
 import { ThreadUsageSection } from '../../production/ThreadUsageSection';
 import { NeedleSummary } from '../../production/NeedleSummary';
+// ui-hooping (K5): basting (HO-10), multi-hooping summary, hoop template grid (HO-06)
+import { DesignHoopingSection } from '../../hooping/DesignHoopingSection';
 
 export function DesignPanel() {
   const { t, i18n } = useTranslation();
@@ -87,6 +89,8 @@ export function DesignPanel() {
       <Section title={t('machine.title')}>
         <MachineSection />
         {machine && <HoopSection />}
+        {/* ui-hooping (K5) */}
+        {machine && <DesignHoopingSection />}
         {/* ui-production (K3, CO-14) */}
         {machine && <NeedleSummary />}
         {machine && (

@@ -18,6 +18,8 @@ import { useObjectEdit } from './useObjectEdit';
 import { ObjectIcon } from '../common/ObjectIcon';
 import { ThreadPicker } from './ThreadPicker';
 import { cmdLabel } from '../../app/labels';
+// ui-lettering (K4)
+import { LetteringObjectExtras } from '../../lettering/ObjectExtras';
 
 export function ObjectPanel({ obj }: { obj: KObject }) {
   const { t } = useTranslation();
@@ -125,6 +127,8 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
       <UnderlaySection {...edit} advancedFeature={adv} />
       {obj.shape.type !== 'stitches' && <LocksSection {...edit} />}
       <AfterObjectSection {...edit} />
+      {/* ui-lettering (K4): envelope (LT-11, AR-21), guide object (OS-13) */}
+      <LetteringObjectExtras {...edit} />
       <TransformSection objects={[obj]} />
       <EntryExitSection {...edit} />
     </div>

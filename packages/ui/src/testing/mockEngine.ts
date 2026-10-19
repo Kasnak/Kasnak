@@ -9,7 +9,6 @@ import type {
   AiProviderConfig,
   AiTurn,
   AutoDigitizeOptions,
-  Baseline,
   ColorPreview,
   Command,
   ConversionRow,
@@ -23,6 +22,7 @@ import type {
   FabricProfile,
   Features,
   FontList,
+  FontRef,
   Format,
   HostApi,
   GeometryApi,
@@ -68,7 +68,10 @@ import { buildTimeline, timeModelFor } from '../lib/sim';
 import { nearestThreads } from '../lib/color';
 import { densityGridFromBuffer } from '../shell/density';
 import { parseChartFileDetailed } from '../production/charts';
-import { CAP_HEIGHT, GLYPH_ADVANCE, SPACE_ADVANCE, glyphStrokes } from './mockFont';
+// ui-lettering (K4): lettering, envelopes, fonts, text to objects, roster export
+import { envelopeLines, mockConvertFont, mockFontInfo, mockRosterFiles, mockTextParts, mockTextStrokes, mockTextToObjects } from './mockLettering';
+// ui-hooping (K5): multi-hooping plan / export stand-ins
+import { mockHoopingFiles, mockHoopingPlan } from './mockHooping';
 import { booleanPath, breakApartPath, dividePaths, knifePath, offsetPath, pathOfRings, simplifyPath, strokeRing, unionAll, type Ring } from './mockGeometry';
 
 // ----- catalogs ---------------------------------------------------------------------------------
@@ -222,10 +225,11 @@ export function objectPolylines(o: KObject): Polyline[] {
   const m = o.transform ?? IDENTITY_AFFINE;
   const s = o.shape;
   switch (s.type) {
+    // ui-lettering (K4): envelopes warp the shape before the transform (envelopeLines)
     case 'path':
-      return flattenPath(s.path, 0.1).map((l) => transformPolyline(l, m));
+      return envelopeLines(o, flattenPath(s.path, 0.1)).map((l) => transformPolyline(l, m));
     case 'column':
-      return [...flattenPath(s.rail_a, 0.1), ...flattenPath(s.rail_b, 0.1)].map((l) => transformPolyline(l, m));
+      return envelopeLines(o, [...flattenPath(s.rail_a, 0.1), ...flattenPath(s.rail_b, 0.1)]).map((l) => transformPolyline(l, m));
     case 'points':
       return [{ points: s.points.map((p) => applyAffine(m, p)), closed: false }];
     case 'stitches':
@@ -236,49 +240,9 @@ export function objectPolylines(o: KObject): Polyline[] {
 }
 
 function textStrokes(o: KObject): Point[][] {
-  if (o.shape.type !== 'text') return [];
-  const s = o.shape;
-  const m = o.transform ?? IDENTITY_AFFINE;
-  const scale = s.height_mm / CAP_HEIGHT;
-  const lines = s.text.split('\n');
-  const out: Point[][] = [];
-  lines.forEach((line, li) => {
-    const chars = [...line];
-    const width = chars.reduce((w, ch) => w + (glyphStrokes(ch) ? GLYPH_ADVANCE : SPACE_ADVANCE), 0) * scale + chars.length * s.letter_spacing;
-    let x0 = s.align === 'left' ? 0 : s.align === 'right' ? -width : -width / 2;
-    const yBase = li * s.height_mm * s.line_spacing;
-    for (const ch of chars) {
-      const g = glyphStrokes(ch);
-      if (g) {
-        for (const stroke of g) {
-          const pts = stroke.map((p) => {
-            const lx = x0 + p.x * scale;
-            const ly = yBase + (p.y - CAP_HEIGHT) * scale;
-            return applyAffine(m, bend(lx, ly, s.baseline));
-          });
-          out.push(pts);
-        }
-      }
-      x0 += (g ? GLYPH_ADVANCE : SPACE_ADVANCE) * scale + s.letter_spacing;
-    }
-  });
-  return out;
-}
-
-function bend(x: number, y: number, b: Baseline): Point {
-  if (b.type === 'arc' || b.type === 'circle') {
-    const r = b.radius;
-    const up = b.type === 'circle' || b.clockwise;
-    if (up) {
-      const th = x / r;
-      const rr = r - y; // y is negative above the baseline
-      return { x: rr * Math.sin(th), y: r - rr * Math.cos(th) };
-    }
-    const th = -x / r;
-    const rr = r + y;
-    return { x: -rr * Math.sin(th), y: -r + rr * Math.cos(th) };
-  }
-  return { x, y };
+  // ui-lettering (K4): letters laid out like kasnak-text with per-letter adjustments, vertical
+  // text and envelopes (testing/mockLettering.ts) (replaces the K3 layout).
+  return o.shape.type === 'text' ? mockTextStrokes(o) : [];
 }
 
 // ----- geometry (D-46, GeometryApi.outline) ------------------------------------------------------
@@ -401,6 +365,16 @@ function scanFill(polys: Point[][], angleDeg: number, spacing: number, stitchLen
   return rows.map((s) => s.map(unrot));
 }
 
+// ui-lettering (K4): the stitch helpers testing/mockLettering.ts sews text parts with
+const MOCK_STITCH_HELPERS = { zigzag, resample };
+
+/** ui-lettering (K4): what an object sews, by thread: nothing for hidden and guide objects (OS-13), parts for text. */
+function sewingParts(o: KObject): { o: KObject; thread: number; runs: Point[][] }[] {
+  if (!o.visible || o.guide) return [];
+  if (o.shape.type === 'text') return mockTextParts(o, MOCK_STITCH_HELPERS).map((p) => ({ o, ...p }));
+  return [{ o, thread: o.thread, runs: generateRuns(o) }];
+}
+
 /** Stitch runs of one object (world coordinates); each run starts after a jump. */
 export function generateRuns(o: KObject): Point[][] {
   const st = o.stitch;
@@ -413,19 +387,20 @@ export function generateRuns(o: KObject): Point[][] {
     }
     return runs.filter((r) => r.length);
   }
-  if (o.shape.type === 'text') {
-    const strokes = textStrokes(o);
-    const s = o.shape;
-    const glyph = s.glyph_stitch === 'auto' ? (s.height_mm < 5 ? 'run' : 'satin') : s.glyph_stitch;
-    const width = Math.max(0.6, s.height_mm * 0.11 * s.weight);
-    return strokes.map((pts) => (glyph === 'run' ? resample(pts, 2, false) : zigzag(pts, width, 0.45, false, s.angle_deg ?? null)));
-  }
+  // ui-lettering (K4): shadow, letters (order, colours) and border (testing/mockLettering.ts)
+  if (o.shape.type === 'text') return mockTextParts(o, MOCK_STITCH_HELPERS).flatMap((p) => p.runs);
   const lines = objectPolylines(o);
   // Satin column from two rails: stitch back and forth between points at equal arc length.
   if (o.shape.type === 'column') {
     const m = o.transform ?? IDENTITY_AFFINE;
-    const a = flattenPath(o.shape.rail_a, 0.1).map((l) => transformPolyline(l, m))[0]?.points ?? [];
-    const b = flattenPath(o.shape.rail_b, 0.1).map((l) => transformPolyline(l, m))[0]?.points ?? [];
+    // ui-lettering (K4): both rails warped by the envelope (one box)
+    const [ra, rb] = (() => {
+      const la = flattenPath(o.shape.rail_a, 0.1);
+      const all = envelopeLines(o, [...la, ...flattenPath(o.shape.rail_b, 0.1)]);
+      return [all.slice(0, la.length), all.slice(la.length)];
+    })();
+    const a = ra.map((l) => transformPolyline(l, m))[0]?.points ?? [];
+    const b = rb.map((l) => transformPolyline(l, m))[0]?.points ?? [];
     if (a.length < 2 || b.length < 2) return [];
     const spacing = st.type === 'satin' ? Math.max(0.3, st.spacing) : 0.4;
     const len = Math.max(polyLen(a), polyLen(b));
@@ -544,6 +519,20 @@ export interface MockEngineOptions {
   importReport?: boolean;
   /** Host `writeFile` / `revealPath` (export sets, recent exports). Default: platform === 'desktop'. */
   hostFiles?: boolean;
+  // ----- wave K4 (ui-lettering owns these fakes, testing/mockLettering.ts) -----
+  /** Offer `fontInfo` (LT-02, LT-15, LT-16). Default: true. */
+  fontInfo?: boolean;
+  /** Offer `textToObjects` (LT-18). Default: true. */
+  textToObjects?: boolean;
+  /** Offer `convertFont` (LT-04). Default: platform === 'desktop'. */
+  convertFont?: boolean;
+  /** Offer `exportRoster` (LT-22). Default: true. */
+  exportRoster?: boolean;
+  /** Offer host `pickFolder`, answering this folder (null = cancelled). Default: not offered. */
+  pickFolder?: string | null;
+  // ----- wave K5 (ui-hooping, testing/mockHooping.ts) -----
+  /** Offer `hoopingPlan` and `exportHoopings` (D-58). Default: true. */
+  hooping?: boolean;
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -588,6 +577,14 @@ export interface MockEngine extends EngineApi {
     written: { path: string; data: Uint8Array }[];
     /** `host.revealPath` calls. */
     revealed: string[];
+    // ----- wave K4 (ui-lettering) -----
+    /** `exportRoster` calls. */
+    rosterExports: { format: Format; options: { combined: boolean; colorway?: number | null } }[];
+    /** File names given to `convertFont`. */
+    convertedFonts: string[];
+    // ----- wave K5 (ui-hooping) -----
+    /** `exportHoopings` calls. */
+    hoopingExports: { format: Format; options?: ExportOptions }[];
     /** Apply `command` as an external AI app would (one undo step) and emit the event. */
     externalChange(command: Command, label: string): void;
     /** Simulate an engine restart that reloads `design` (history lost) and emit the event. */
@@ -630,6 +627,11 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
   const machineExports: MockEngine['mock']['exports'] = [];
   const written: MockEngine['mock']['written'] = [];
   const revealed: string[] = [];
+  // ui-lettering (K4) recorders
+  const rosterExports: MockEngine['mock']['rosterExports'] = [];
+  const convertedFonts: string[] = [];
+  // ui-hooping (K5) recorder
+  const hoopingExports: MockEngine['mock']['hoopingExports'] = [];
   let userCharts: ThreadChart[] = [];
   const hostFiles = opts.hostFiles ?? platform === 'desktop';
 
@@ -713,6 +715,15 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           async revealPath(path: string) {
             calls.push('host.revealPath');
             revealed.push(path);
+          },
+        }
+      : {}),
+    // ui-lettering (K4): roster export into a folder (opt-in)
+    ...(opts.pickFolder !== undefined
+      ? {
+          async pickFolder() {
+            calls.push('host.pickFolder');
+            return opts.pickFolder ?? null;
           },
         }
       : {}),
@@ -930,15 +941,16 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       let curThread = -1;
       let last: Point | null = null;
       const trimAt = d.settings.trim_threshold ?? machineOf(d).trim_threshold;
-      for (const o of d.objects) {
-        if (!o.visible) continue;
-        const runs = generateRuns(o).filter((r) => r.length > 0);
+      // ui-lettering (K4): guides are never stitched; text sews in parts with their own threads (sewingParts)
+      for (const part of d.objects.flatMap(sewingParts)) {
+        const o = part.o;
+        const runs = part.runs.filter((r) => r.length > 0);
         if (!runs.length) continue;
-        if (o.thread !== curThread) {
+        if (part.thread !== curThread) {
           if (last && block >= 0) records.push({ x: last.x, y: last.y, kind: 2, block }, { x: last.x, y: last.y, kind: 3, block });
           block++;
-          curThread = o.thread;
-          threads.push(clone(d.palette[o.thread] ?? { color: '#000000', name: '?' }));
+          curThread = part.thread;
+          threads.push(clone(d.palette[part.thread] ?? { color: '#000000', name: '?' }));
         }
         // Appliqué: a machine stop after the placement and after the tack-down stage.
         const stage = o.stitch.type === 'applique' ? runs.length / 3 : 0;
@@ -1022,11 +1034,12 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     const blockSlots = (d: Design): number[] => {
       const out: number[] = [];
       let cur = -1;
-      for (const o of d.objects) {
-        if (!o.visible || !generateRuns(o).some((r) => r.length)) continue;
-        if (o.thread !== cur) {
-          out.push(o.thread);
-          cur = o.thread;
+      // ui-lettering (K4): like buildPattern (sewingParts)
+      for (const part of d.objects.flatMap(sewingParts)) {
+        if (!part.runs.some((r) => r.length)) continue;
+        if (part.thread !== cur) {
+          out.push(part.thread);
+          cur = part.thread;
         }
       }
       return out;
@@ -1077,7 +1090,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           out.push({ severity: 'warning', code: 'too_dense', message: 'Very dense fill: risk of puckering and thread breaks.', object: o.id, position: center });
       }
       const st = stats(d);
-      if (h && (st.width_mm > h.width || st.height_mm > h.height))
+      // ui-hooping (K5, D-58): a design with hoopings is checked per hooping (hoopingPlan), not against one hoop
+      if (h && !(d.hoopings?.length) && (st.width_mm > h.width || st.height_mm > h.height))
         out.push({ severity: 'error', code: 'hoop_too_small', message: `The design (${st.width_mm.toFixed(0)} × ${st.height_mm.toFixed(0)} mm) is larger than the hoop.`, object: null, position: null });
       return out;
     };
@@ -1268,6 +1282,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           const o = design.objects.find((x) => x.id === id);
           if (!o) throw new Error('object not found');
           const recs: StitchRecord[] = [];
+          // ui-lettering (K4, OS-13): guides have no stitches
+          if (o.guide) return encodeBuffer(recs);
           for (const run of generateRuns(o)) {
             if (!run.length) continue;
             recs.push({ x: run[0].x, y: run[0].y, kind: 1, block: 0 });
@@ -1312,7 +1328,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       machines: () => delay('machines', () => clone(MOCK_MACHINES)),
       fabrics: () => delay('fabrics', () => clone(MOCK_FABRICS)),
       threadCharts: () => delay('threadCharts', () => [clone(chart)]),
-      fonts: () => delay('fonts', (): FontList => ({ builtin: ['kasnak-sans', 'kasnak-script'], system: features.systemFonts ? ['Arial', 'Georgia', 'Segoe UI'] : [] })),
+      // ui-lettering (K4): more built-in names so the font picker's groups have members (they all draw the mock font)
+      fonts: () => delay('fonts', (): FontList => ({ builtin: ['kasnak-sans', 'kasnak-script', 'kasnak-serif', 'kasnak-block', 'kasnak-small'], system: features.systemFonts ? ['Arial', 'Georgia', 'Segoe UI'] : [] })),
       openFile: (name, bytes, options?: MachineImportOptions) =>
         delay('openFile', () => {
           openOptions.push(options === undefined ? { name } : { name, options });
@@ -1447,6 +1464,11 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           }
           void o.style;
           void o.line_art;
+          // ui-lettering (K4, AD-06): outlines only = the region outlines as guide objects
+          if (o.outlines_only) {
+            const guides = [outer, inner].map((path, i) => ({ ...newObject({ type: 'path', path }, { type: 'run', length: 2, repeats: 1 }, i, `Outline ${i + 1}`), guide: true }));
+            return addImported(guides, threads.slice(0, 2), 'Auto-digitize');
+          }
           return addImported(objs, threads, 'Auto-digitize');
         }),
       // ----- wave K1 / K2 (D-46): simplified stand-ins (testing/mockGeometry.ts) -----
@@ -1573,6 +1595,43 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
               delay('setUserCharts', () => {
                 userCharts = clone(charts);
               }),
+      // ----- wave K4 (ui-lettering, D-54…D-56): simplified stand-ins (testing/mockLettering.ts) -----
+      fontInfo: opts.fontInfo === false ? undefined : (font: FontRef) => delay('fontInfo', () => mockFontInfo(font, assets)),
+      textToObjects:
+        opts.textToObjects === false
+          ? undefined
+          : (id: ObjectId) =>
+              delay('textToObjects', () => {
+                commit(mockTextToObjects(design, id, MOCK_STITCH_HELPERS));
+                return docState();
+              }),
+      convertFont:
+        (opts.convertFont ?? platform === 'desktop')
+          ? (fileName: string, bytes: Uint8Array) =>
+              delay('convertFont', () => {
+                convertedFonts.push(fileName);
+                return mockConvertFont(fileName, bytes);
+              })
+          : undefined,
+      exportRoster:
+        opts.exportRoster === false
+          ? undefined
+          : (format: Format, options: { combined: boolean; colorway?: number | null }) =>
+              delay('exportRoster', () => {
+                rosterExports.push({ format, options: { ...options } });
+                return mockRosterFiles(withColorway(design, options.colorway), format, options.combined, (d) => stats(d).stitch_count);
+              }),
+      // ----- wave K5 (ui-hooping, D-58): split by hoop field (testing/mockHooping.ts) -----
+      hoopingPlan: opts.hooping === false ? undefined : () => delay('hoopingPlan', () => mockHoopingPlan(design, sewingParts)),
+      exportHoopings:
+        opts.hooping === false
+          ? undefined
+          : (format: Format, options?: ExportOptions) =>
+              delay('exportHoopings', () => {
+                hoopingExports.push(options === undefined ? { format } : { format, options });
+                const d = withColorway(design, options?.colorway);
+                return mockHoopingFiles(d, format, mockHoopingPlan(d, sewingParts));
+              }),
       mock: {
         get nextOpenFile() {
           return hooks.nextOpenFile;
@@ -1599,6 +1658,11 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         userCharts: () => clone(userCharts),
         written,
         revealed,
+        // ui-lettering (K4)
+        rosterExports,
+        convertedFonts,
+        // ui-hooping (K5)
+        hoopingExports,
         externalChange: (command, label) => {
           commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
           activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });

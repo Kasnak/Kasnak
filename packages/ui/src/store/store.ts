@@ -70,6 +70,8 @@ import { DEFAULT_IMAGE_PREFS, type ImagePrefs } from '../shell/imageTrack';
 import { INITIAL_PRODUCTION_DOC, INITIAL_PRODUCTION_UI, type ProductionDocState, type ProductionUiState, type ProductionView } from '../production/state';
 // ui-library (K3): dialogs of the library features (types only)
 import type { LibraryDialog } from '../library/types';
+// ui-lettering (K4): fonts, letter selection, roster preview, lettering dialogs
+import { INITIAL_LETTERING, type LetteringState, type LetteringView } from '../lettering/state';
 
 export type ToolId =
   | 'select'
@@ -97,7 +99,10 @@ export type ToolId =
   | 'knife'
   | 'eyedropper'
   | 'angleLines'
-  | 'mirror';
+  | 'mirror'
+  // ui-lettering (K4): per-letter handles (LT-10), envelope control points (LT-11, AR-21)
+  | 'letters'
+  | 'envelope';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type Language = 'en' | 'tr';
@@ -161,7 +166,9 @@ export type DialogState =
   // ui-production (K3): reports, vector export, charts, needle map, shopping list, export history
   | { kind: 'production'; view: ProductionView }
   // ui-library (K3): batch convert, import options, PDF / AI import, USB stick, template, restore (library/LibraryDialogs.tsx)
-  | { kind: 'library'; dialog: LibraryDialog };
+  | { kind: 'library'; dialog: LibraryDialog }
+  // ui-lettering (K4): roster editor (LT-22), make embroidery font (LT-04) — lettering/LetteringDialogs.tsx
+  | { kind: 'lettering'; view: LetteringView };
 
 /** An autosave to restore; `docKey` identifies it with tabs (D-39). */
 export type RecoveryItem = RecoveryInfo & { docKey?: string };
@@ -421,6 +428,9 @@ export interface AppState {
   production: ProductionUiState;
   /** Fabric colour of designs without `settings.fabric_color` (the old View ▸ Fabric colour choice, `ui.fabricColor`). */
   fabricDefault: string;
+  // ----- ui-lettering (K4) -----
+  /** Favourite fonts, my fonts, selected letters, previewed roster row (lettering/state.ts). */
+  lettering: LetteringState;
 }
 
 /** Store fields that belong to one document; the controller swaps them when the tab changes. */
@@ -585,6 +595,8 @@ export function initialState(): AppState {
     productionDoc: INITIAL_PRODUCTION_DOC,
     production: INITIAL_PRODUCTION_UI,
     fabricDefault: FABRIC_COLORS[0].color,
+    // ui-lettering (K4)
+    lettering: INITIAL_LETTERING,
   };
 }
 

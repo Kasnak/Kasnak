@@ -32,6 +32,8 @@ import { CanvasLayers } from './components/shell/CanvasLayers';
 import { installLibrary, LibraryDialogHost, LibraryPane } from './library';
 // ui-production (K3): production prefs, user charts, colourway fabric
 import { installProduction } from './production/install';
+// ui-lettering (K4): lettering prefs and scratch document
+import { installLettering } from './lettering/install';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -52,10 +54,13 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallLibrary = installLibrary(ctx.controller);
     // ui-production (K3): production prefs, user charts in pickers and engine, colourway fabric colour
     const uninstallProduction = installProduction(ctx.controller);
+    // ui-lettering (K4): favourite / my fonts, roster export choices, per-tab letter selection, scratch document
+    const uninstallLettering = installLettering(ctx.controller);
     void ctx.controller.init();
     return () => {
       uninstallLibrary();
       uninstallProduction();
+      uninstallLettering();
       uninstall();
       ctx.controller.dispose();
     };

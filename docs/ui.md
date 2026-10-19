@@ -1514,3 +1514,218 @@ with StrictMode: scroll 18.6 ms average.) Real thumbnails and scans are host wor
 - Desktop "share" is "Show in folder" (no OS share sheet in the host API).
 - Templates are stored in host settings (fine for dozens; very large designs over 6 MB are refused).
 - Library entries of the same file in two watched folders (nested folders) appear twice.
+
+## 18. Multi-hooping (K5)
+
+Spec: `docs/tools-catalogue.md` rows HO-06 (on-screen part), HO-07 … HO-11; decisions D-47, D-58;
+contract "Waves K4 / K5" (`Design.hoopings`, `DesignSettings.{basting, basting_margin, hooping}`,
+`set_hoopings`, optional `EngineApi.hoopingPlan` / `exportHoopings`). Code: `src/hooping/**` —
+`geometry.ts` (hoop frames, rotation, template grid, match marks), `layout.ts` (auto layout, add,
+repeat), `coverage.ts` (UI estimate, uncovered stitches, part masks, view filter), `state.ts` (own
+vanilla store), `commands.ts`, `plan.ts`, `view.ts`, `install.ts`, `export.ts`, `actions.ts`,
+`HoopingOverlay.tsx`, `HoopingPanel.tsx`, `DesignHoopingSection.tsx`, `HoopingExportChoice.tsx`,
+`i18n.ts` (`hooping.*`, EN + TR). Thin wiring marked `ui-hooping (K5)`: `canvas/CanvasOverlay.tsx`
+(mounts `<HoopingOverlay/>`, hides the single hoop when the design has hoopings),
+`canvas/CanvasBackground.tsx` (fabric under each hooping), `components/panels/DesignPanel.tsx`,
+`components/dialogs/ExportDialog.tsx`, `app/actions.ts`, `i18n/en.ts` + `tr.ts`, a block in
+`styles/index.css`; mock fakes in `testing/mockHooping.ts` (+ marked lines in `mockEngine.ts`).
+Tests: `hooping/hooping.test.ts` (logic + controller), `hooping/HoopingUi.test.tsx` (whole app).
+
+### Hooping mode (HO-07)
+- **Offer:** when the design stops fitting its hoop (not even turned 90°), a toast says "This design
+  is larger than the hoop" with **Split over several hoopings** (dismissed once it is split); the
+  Design panel's hoop section and the export dialog offer the same. Arrange menu / palette:
+  *Hooping mode* (**Ctrl+Alt+H**), *Split over several hoopings*, *Auto layout hoopings*, *Repeat
+  hoopings for a border…*; File: *Export one file per hooping…*. All rebindable (CU-03).
+- **Canvas:** every hooping is drawn rotated with its frame, dashed field, centre cross and a numbered
+  badge (= sewing order) whenever the design has hoopings; the single hoop, its fabric and its
+  out-of-field tint are then replaced by the hoopings' (fabric under each, red = stitches outside
+  every hooping). In the mode the hoops are interactive: drag the body or the badge (Shift = one
+  axis), turn with the knob above the selected hoop (snaps to 5° and to 90° within 3°; Shift = 90°
+  steps, Alt = free), arrow keys nudge 1 mm (Shift 10, Alt 0.1; presses within 600 ms are one step),
+  Delete removes, Esc deselects / leaves. The hoops' pointer events stop at the layer, so the canvas
+  tool never sees them; middle-button and Space drags still pan. One undo step per drop.
+- **Live preview:** while a hoop moves, the stitches outside every hooping turn red at once (UI
+  estimate from the planned stitches, `coverage.ts`); after the drop the engine's plan
+  (`hoopingPlan`) shows each hooping's parts in its colour and uncovered areas in red.
+- **Panel** (floating card at the top left; the view is fitted to the right of it): hoop for new
+  hoopings (machine hoops, my hoops, the design's; with a selected hooping it changes that one's
+  hoop), **Auto layout** (fewest hoopings: grid spread evenly over the design box with field overlap
+  = split overlap + 10 mm, empty cells dropped, hoop straight or turned 90°, inscribed rectangles for
+  oval hoops), **Add** (next to the last one), **Repeat**; the hoopings in sewing order with stitches /
+  colours (engine plan; "≈" estimate without it), *show only* (canvas and simulator), *sew-out
+  preview* (shows it alone and opens the simulator), earlier / later, remove; the selected one's
+  centre X / Y, angle, *Turn 90°*, name; plan warnings; *Export…*; *Back to one hoop*.
+- **Split settings** (HO-08 / HO-09 / HO-10, one `set_settings` step each): overlap 0–10 mm,
+  split along colour edges, registration marks, baste each hooping (defaults = Rust
+  `HoopingSettings::default`).
+- **Repeat for a border (HO-11):** count 2–30, direction → ↓ ← ↑, step (default: neighbouring fields
+  overlap by the layout overlap); dashed live preview with the match marks (crosses on the middle of
+  each overlap); *Use n hoopings* replaces the hoopings in one step.
+
+### Basting and template grid (HO-10, HO-06)
+Design panel ▸ Machine and hoop: **Basting** Off · First · At the first stop (`settings.basting`, any
+design) and *Distance outside the design* 1–30 mm (live preview through `controller.preview`, one
+step on release); the multi-hooping summary ("Sewn in 3 hoopings · Edit hoopings · Export files…")
+or the split offer; **Hoop template grid** (also View action **Shift+G**): 10 mm (½ in with inch
+units) grid and centre cross clipped to the hoop field (oval too) — the design's hoop, or the selected
+/ every hooping. Remembered in `ui.hooping` (`{ template, hoop, repeat }`, sanitised).
+
+### Export per hooping
+The export dialog (Ctrl+E) shows *Hoopings: One file per hooping (n) · Whole design in one file*
+when the design has hoopings and the engine has `exportHoopings`; per hooping it calls
+`exportHoopings(format, { colorway })` and writes `<stem>-1.<ext>` … (`-<name>` for named hoopings),
+in sewing order: desktop with `pickFolder` asks once for a folder, with only `writeFile` the first
+file goes through the save dialog and the rest next to it, the web downloads each; a plugged-in USB
+stick (MC-05) is offered as destination (folder remembered for the machine). Refused while an area is
+uncovered (with "Show"). Every file lands in Recent exports. The worksheet / picture extras apply to
+single-file exports only.
+
+### State and engine use
+`hoopingStore(c)` (per app): per tab `{ mode, selected, view }`, the live drag, the plan entry
+(`{ tab, revision, engine, local, error }`), prefs, the repeat preview. `installHooping(c)` (by the
+overlay; reference counted) loads prefs, keeps the plan current (one `hoopingPlan` call in flight,
+newest revision wins, only when the design has hoopings), derives the "show only" pattern
+(`previewPattern`, same command count; from the engine's part outlines rasterised, else hoop fields;
+excludes the colour solo), keeps indices valid after undo, offers the split, and handles the keys.
+Mock: `hoopingPlan` splits stitches by hoop field (hull outlines), `exportHoopings` makes one fake
+file per hooping and refuses uncovered designs; `validate` skips `hoop_too_small` with hoopings;
+switch `hooping: false`, recorder `mock.hoopingExports`.
+
+### Measured (D-47)
+jsdom: estimate + red path for 50k stitches × 4 hoopings 34 ms in the test run (bound 250 ms; a drag
+re-computes it through `useDeferredValue`); the auto-layout cases run in < 10 ms each (points sampled to ≤ 20k). Visual check:
+own dev server (5202), own headless Chrome, 1440 × 900, EN / TR, light / dark: mode, auto layout
+(9 hoopings for a 229 mm patch in 120 × 115), drag + turn (one step each), show only, repeat preview
+with marks, template grid, Design panel, export dialog.
+
+### Known gaps (ui-hooping)
+- The engine's real split, registration marks and basting (engine-k5) are not in yet; tested on the
+  mock only. Live preview of the *engine's* split during a drag / overlap slider needs
+  `hoopingPlan(override)` (see report); until then the drag preview is the UI estimate.
+- Sew-out preview per hooping filters the whole design's stream (the hidden part's time still runs in
+  the simulator); a per-hooping `PatternData` from the engine would make it exact.
+- Hooping order sheet in Print / PDF needs a report section (request). The View menu does not list
+  the new actions yet (TopBar ids); they are in the palette, Arrange menu and shortcuts.
+- No MCP tools for the hooping commands (MCP team).
+
+## 19. Lettering (K4) — ui-lettering
+
+Spec: `docs/tools-catalogue.md` rows LT-02, LT-04, LT-10, LT-11, LT-14 … LT-19, LT-22, AR-21, OS-13,
+AD-06 (and AR-14 for text); decisions D-54 … D-56, quality bar D-47; contract "Waves K4 / K5"
+(`TextSpec` effects, `Object::{guide, envelope}`, `Design.roster`, optional `fontInfo`,
+`textToObjects`, `convertFont`, `exportRoster`). Code: `src/lettering/**`, `components/panels/TextSection.tsx`,
+`tools/lettersTool.ts`, `tools/envelopeTool.ts`, `testing/mockLettering.ts`. Thin wiring marked
+"ui-lettering (K4)": `store/store.ts` (ToolId `letters` / `envelope`, slice `lettering`, dialog kind
+`lettering`), `tools/index.ts`, `app/actions.ts` (TOOL_ICONS, `createLetteringActions`, `extendBreakApart`),
+`canvas/CanvasOverlay.tsx` (`LetteringLayer`), `canvas/ToolOptionsBar.tsx` (chips), `canvas/CanvasContextMenu.tsx`,
+`components/panels/ObjectPanel.tsx` (`LetteringObjectExtras`), `components/dialogs/{DialogHost, AutoDigitizeDialog}.tsx`,
+`KasnakApp.tsx` (`installLettering`), `i18n/en.ts` + `tr.ts` (`lettering.*` from `lettering/i18n.ts`, tool names,
+palette keywords), `testing/mockEngine.ts`, a block in `styles/index.css`.
+Tests: `lettering/lettering.test.ts` (logic, tools and commands against the mock engine),
+`lettering/LetteringUi.test.tsx` (panels, name list, font wizard).
+
+### Where the letters are (no engine layout call)
+The engine has no "glyph layout" API, so `lettering/probe.ts` **measures** it in a scratch document
+(`lettering/scratch.ts`: `createDocument`, one job at a time, closed after 20 s idle): a probe copy of the
+text (straight baseline, no transform / envelope / effects) is laid out twice with very large letter and
+line spacing, its outlines are clustered into one ink box per letter (`readProbe`; characters the font
+lacks — `fontInfo.chars` — are skipped), and because positions are linear in the spacing the two probes
+extrapolate exactly to the object's own spacing (`combineProbes`, independent of the alignment rules).
+The straight layout is placed on the baseline like `kasnak-text` (`layout.rs`: glyph baseline centre at
+arc length *pen + advance/2*, rotated to the curve; `placeOnBaseline`), then the letter's override, the
+envelope and the transform are applied (`lettersOnCanvas`). Cached per document and layout key; overrides
+never re-measure. Without scratch documents `estimateLayout` clusters the object's own outlines (straight
+baselines only). Assumptions to confirm with the text team: override = rotate about the ink centre, size
+about the baseline centre, then shift in the letter frame; the envelope box of text = the letters' boxes
+after overrides; vertical text ignores the baseline shape; alternating colours skip spaces.
+
+### Letters (LT-10) — tool `letters`, Shift+L, "Adjust letters"
+A white handle per letter (adjusted letters tinted). Drag = move (letter frame, so arcs work); Shift+drag
+or the square = size about the baseline centre (20–500 %); the knob = turn about the centre (Shift 15°);
+click = select (Shift+click adds, box selection, Ctrl+A, Tab / Shift+Tab); arrows nudge 0.1 mm (Shift
+1 mm, one step per burst); Delete resets; the shadow diamond moves the shadow. Every drag previews live
+(`controller.preview`) and commits one step ("Move / Resize / Turn letter", "Move shadow"). The chip shows
+the selection with colour swatches ("Same as the text"), turn and size fields, Reset letter, Reset all,
+Done. Overrides are stored sparsely (`withOverrides` drops defaults) and **follow the letters when the text
+is edited** (`remapOverrides`: unchanged start / end keep their adjustments).
+
+### Envelopes (LT-11, AR-21) — tool `envelope`, Shift+E, any object but stitch-only ones
+Object panel ▸ Envelope: 12 preset tiles (arch up / down, bridge, valley, bulge, pinch, pennant ×2,
+perspective ×2, diamond, wave — `lettering/envelope.ts`); pointing at a tile previews it on the canvas,
+a click applies it (one step) and switches to the point editor. The tool shows the warped frame and the 8
+control points (corners square); drag = reshape (preset becomes `custom`), Shift = also its mirror point,
+arrows nudge 1 % (Shift 5 %), Delete removes. The un-warped box is the shape's own box (paths, columns) or
+the measured text box. Chip: presets, Remove envelope, Done.
+
+### Text panel (TextSection, owned)
+Text field with **Ω symbols** (LT-16: `fontInfo.chars` in groups, arrow-key grid, inserted at the cursor as
+one step "Insert Ş"; a generic set with a note when the engine can't list them) · **Font picker** (LT-02:
+search, groups All / ★ Favourites / Script / Serif / Sans / Block / Small / My fonts / On this computer — groups
+from the name, Small from `max_height_mm ≤ 12`; every row draws *the user's text* in that font from scratch-
+document outlines, the size range, a star (`ui.fontFavourites`); hover / ↑↓ previews live on the canvas,
+click / Enter applies, Esc goes back; "Make embroidery font…") · height + **size range** (LT-15: "Good size
+for this font: 8–80 mm", or a warning with "Use 8 mm"; on the canvas a ⚠ beside text outside its range,
+labelled when selected) · alignment, baseline, spacing · **Adjust letters** + Reset all · glyph stitch, angle,
+weight · **Vertical** (LT-19) and **Letter order** Automatic / Left to right / Centre out (LT-14) ·
+**Effects** disclosure (LT-17): border (run / triple / satin, width, distance, thread or "same as the
+letters"), shadow (fill / outline, shift X / Y, thread; drag in Adjust letters), alternating colours (2–8
+threads) · **Name field** (LT-22) + list column + "Name list…" · **Convert text to objects** (LT-18).
+
+### Convert, break apart, guides, outlines only
+- **Convert text to objects** (LT-18, Ctrl+Alt+T, palette, panel) uses `engine.textToObjects` through
+  `applyEngineChange` (one step per text) and selects the new objects. **Break apart** (AR-14, ui-arrange's
+  action, wrapped by `extendBreakApart`) does the same when the selection is text.
+- **Guides** (OS-13, Ctrl+Alt+G "Make guide / Make stitched again", object panel switch, context menu): never
+  stitched, drawn as thin blue dashed outlines (`LetteringLayer`, outlines fetched per changed guide) and
+  left out of stats by the engine. **Image → embroidery ▸ Outlines only (guides)** sends
+  `outlines_only: true` (AD-06).
+
+### Name list (LT-22) — Ctrl+Alt+N, "Name list…"
+A non-modal panel over the canvas (`RosterPanel`): one column per name field (placeholder) plus the roster's
+own columns (unused ones dimmed); type in the grid (Enter / ↓ / ↑ move, the last line adds a row), paste
+straight from a spreadsheet (tab / semicolon / comma, quotes, header row mapped by name), Import CSV,
+add / delete rows; every edit is one step ("Edit / Paste / Import names"). The focused row is **previewed on
+the canvas** (badge "Name 2 of 12: Ali"; empty cells keep the template text). Export: format (machine's
+first), *One file per name* or *One file, stop between names* → `engine.exportRoster`; the files go to a
+folder (`host.pickFolder` + `writeFile`), one file through the save dialog, or **one ZIP** (`lettering/zip.ts`,
+stored entries, CRC-32) where the host can't write folders; choices remembered (`ui.rosterExport`).
+
+### Make embroidery font (LT-04, D-55)
+File ▸ Make embroidery font… (also in the font picker): the licence note and "I may use this font for
+embroidery" come first; then `convertFont` → the converter's notes, a name field and the glyph grid (the
+converted font drawn in the scratch document) → *Save to My fonts* (`ui.myFonts`, base64, ≤ 6 MB each,
+≤ 40) or *Save and use for the text*. A my font is embedded with `putAsset` when used (`FontRef::Embedded`);
+fonts of the design are listed by their my-font name.
+
+### Mock engine (K4 fakes, `testing/mockLettering.ts`)
+Text laid out with the same model as the UI (overrides, arcs, vertical, envelope), shadow / letters / border
+sewn as separate parts with their own threads (per-letter and alternating colours, letter order), envelopes
+on paths and columns, guides skipped in patterns and `objectStitches`, `fontInfo` (built-ins with ranges,
+system fonts, converted fonts), `textToObjects`, `convertFont` (checks the TTF / OTF signature, returns a
+JSON `.kasfont`), `exportRoster`, `autoDigitize({ outlines_only })` → guides, host `pickFolder` (opt-in).
+Recorders `rosterExports`, `convertedFonts`; switches `fontInfo`, `textToObjects`, `convertFont`,
+`exportRoster`, `pickFolder`. Three more built-in names (serif, block, small) so the picker groups have members.
+
+### Store, settings, actions
+Slice `lettering` (all tabs): `favourites`, `myFonts`, `letterSel`, `rosterRow`, `rosterExport` (letter selection
+and previewed row reset on tab change). Host settings `ui.fontFavourites`, `ui.myFonts`, `ui.rosterExport`.
+Actions: `edit.adjustLetters` (Shift+L), `edit.resetLetters`, `edit.envelope` (Shift+E), `edit.chooseFont`
+(Ctrl+Shift+F), `edit.insertSymbol`, `file.makeFont`, `edit.textToObjects` (Ctrl+Alt+T), `edit.toggleGuide`
+(Ctrl+Alt+G), `file.roster` (Ctrl+Alt+N) — all rebindable and pinnable.
+
+### Measured / checked
+A layout change costs two scratch-document calls (add + outlines per probe); drags move the handles
+without engine calls (overrides applied analytically) and preview through the throttled `controller.preview`. One visual check in the dev harness (own server, port 5201,
+Turkish UI): handles on the arc text of the demo patch, a letter dragged with its frame and knob.
+
+### Known gaps (ui-lettering)
+- Real-engine behaviour of overrides, envelopes on text, vertical text, alternating colours and roster
+  export is built against the contract and the mock; the assumptions above need the text team's
+  confirmation. A `glyphLayout(id)` engine call would replace the probe (requested).
+- Probes need `createDocument`; single-document adapters get the outline estimate (straight baselines) or
+  no handles (a note on the canvas; the chip fields still work). Clusters ≠ characters (combining marks,
+  ligatures) make the probe fail → estimate.
+- Font groups come from names (no category in `FontInfo`); system fonts are previewed only when shown.
+- Worksheets do not list the names yet (ui-production / io); the web "personalise" mode (LT-23) is not part
+  of this wave. My fonts are not in the library backup yet.

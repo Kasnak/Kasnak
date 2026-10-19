@@ -74,6 +74,10 @@ function MenuContent() {
           {item('edit.addBorder')}
           {item('edit.addHole')}
           {state.tool !== 'nodes' && item('edit.reshape')}
+          {/* ui-lettering (K4): letters (text), envelope, guide */}
+          {state.selection.length === 1 && state.design?.objects.some((o) => o.id === state.selection[0] && o.shape.type === 'text') && item('edit.adjustLetters')}
+          {state.tool !== 'envelope' && item('edit.envelope')}
+          {item('edit.toggleGuide')}
           {item('edit.delete')}
           <CM.Separator className="k-menu-sep" />
           {/* ui-arrange (K1): groups, shaping, sewing order, select same, stitch settings */}

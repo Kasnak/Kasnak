@@ -16,7 +16,9 @@ import { manualSegments } from '../tools/digitizeTools';
 import { TraceOverlay } from '../tools/traceOverlay';
 import { ReshapeOverlay } from '../tools/reshapeOverlay';
 import { OvalHoop } from '../shell/OvalHoop'; // ui-shell (HO-03)
+import { HoopingOverlay, useHasHoopings } from '../hooping/HoopingOverlay'; // ui-hooping (K5)
 import { K1Layer, MarksOverlay } from '../tools/marksOverlay';
+import { LetteringLayer } from '../lettering/LetteringLayer'; // ui-lettering (K4)
 import { formatLength } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
@@ -33,6 +35,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const view = useApp((s) => s.view);
   const viewport = useApp((s) => s.viewport);
   const hoop = useApp(currentHoop);
+  const multiHoop = useHasHoopings(); // ui-hooping (K5): hoopings replace the single hoop
   const selection = useApp((s) => s.selection);
   const hover = useApp((s) => s.hover);
   const outlines = useApp((s) => s.outlines);
@@ -84,8 +87,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       )}
       <g transform={world}>
         {/* ui-shell (HO-03): oval hoops are drawn by shell/OvalHoop.tsx (frame, field, out-of-field tint) */}
-        {hoop && hoop.shape === 'oval' && <OvalHoop hw={hw} hh={hh} fm={fm} />}
-        {hoop && hoop.shape !== 'oval' && (
+        {hoop && !multiHoop && hoop.shape === 'oval' && <OvalHoop hw={hw} hh={hh} fm={fm} />}
+        {hoop && !multiHoop && hoop.shape !== 'oval' && (
           <>
             <rect
               className="k-hoop-frame"
@@ -149,6 +152,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
           />
         )}
       </g>
+      {/* ui-hooping (K5): hoopings, hooping mode and its panel, hoop template grid (hooping/HoopingOverlay.tsx) */}
+      <HoopingOverlay />
 
       {/* screen-space decorations */}
       {preview?.kind === 'path' &&
@@ -180,6 +185,8 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       {preview?.kind === 'manual' && <ManualPreview preview={preview} toScreen={toScreen} locale={i18n.language} />}
       {preview?.kind === 'trace' && <TraceOverlay preview={preview} toScreen={toScreen} locale={i18n.language} viewport={viewport} />}
       {preview?.kind === 'reshape' && !simulatorOpen && <ReshapeOverlay preview={preview} toScreen={toScreen} viewport={viewport} />}
+      {/* ui-lettering (K4): guide objects (dashed), font size warnings, previewed name-list row */}
+      <LetteringLayer toScreen={toScreen} viewport={viewport} />
       {/* ui-canvas (K1): guides, snap hints, design start / end, radius handles, tool marks */}
       <K1Layer toScreen={toScreen} viewport={viewport} />
       {preview?.kind === 'marks' && <MarksOverlay marks={preview} toScreen={toScreen} />}

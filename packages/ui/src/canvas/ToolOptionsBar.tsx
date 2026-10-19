@@ -20,6 +20,7 @@ import { Switch } from '../components/common/controls';
 import { selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
 import { RegionModeChip } from '../shell/RegionModeChip'; // ui-shell (IN-20)
+import { EnvelopeChip, LettersChip } from '../lettering/LetteringChip'; // ui-lettering (K4)
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -85,7 +86,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
   const pointTool = tool === 'closedShape' || tool === 'openShape';
   const hasOptions =
-    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool);
+    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope'; // ui-lettering (K4)
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -161,6 +162,9 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
       {tool === 'knife' && <KnifeOverlapField />}
       {SNAP_TOOLS.has(tool) && <SnapChip />}
       {tool === 'nodes' && <ReshapeOptions />}
+      {/* ui-lettering (K4): selected letters (LT-10), envelope presets (LT-11) */}
+      {tool === 'letters' && <LettersChip />}
+      {tool === 'envelope' && <EnvelopeChip />}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">
