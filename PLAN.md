@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.4 |
-| Last updated | 2026-10-18 |
+| Plan version | 0.5 |
+| Last updated | 2026-10-19 |
 | Project folder | `D:\KasnakDev` |
 
 ---
@@ -892,3 +892,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | 2026-10-17 | 0.2 | PM kickoff of the full build: D-15…D-25 added; Q-01, Q-02, Q-08 closed; contracts extended (EngineApi TS, AI API, built-in font, satin line). |
 | 2026-10-17 | 0.3 | First working build. Owner requests added during the build: angle control for all area stitches (D-28), reverse-engineering material handled clean-room (D-29, D-34), MCP (D-32), density convention from a professional reference (D-33), OS thumbnails (D-35), tracing image (D-36), product preview (D-37), UX team (D-38), tabs (D-39); requirements from the industry-workflow review (§4.1b); tool-parity plan (docs/tools-parity.md). |
 | 2026-10-18 | 0.4 | Hidden travel (D-40), sewing simulation (D-41). Full tool catalogue adopted (D-42, `docs/tools-catalogue.md`) with the K1/K2 contracts: groups and guides (D-43), user hoops and fabrics (D-44), new stitch parameters and kinds with stable old designs (D-45), geometry / image / density calls (D-46). Non-goals extended (beads, cording, print + embroidery). |
+| 2026-10-19 | 0.5 | Waves K1, K2 and K3 of the tool catalogue shipped (210 of 293 tools available). Quality bar (D-47) with measured reference metrics; defaults v2 tuned to them (D-48) and verified by a benchmark (`docs/quality/reference-metrics.md` §11–12: new designs equal or better than the reference on production and sew-out measures); colorways (D-49), Rust PDF reports (D-50), user thread charts (D-51), desktop design library (D-52), full "update to current defaults" (D-53). |
