@@ -52,7 +52,7 @@ to WebAssembly. There is no server: the build is a static site that works offlin
   costs ~3 ms of structured cloning on each thread; stringify (0.4 ms) + parse (1.2 ms) on the
   main thread are cheaper than the clone they replace.
 - **Binary results are transferred** (`ArrayBuffer` of `objectStitches`, `PatternData.buffer`,
-  `DensityGrid.layers`, the `Uint8Array`s of `saveKas` / `exportMachine` / `renderPng`).
+  `DensityGrid.layers`, the `Uint8Array`s of `saveKas` / `exportMachine` / `renderPng` / `report` / `exportVector`).
   Binary *arguments* (`openFile` bytes) are copied, so callers keep their buffers.
 - Catalogs (`machines`, `fabrics`, `threadCharts`, `fonts`) are fetched once and cached.
 - `autoDigitize` rejects immediately with `UnsupportedError` (not in the web edition).
@@ -230,6 +230,42 @@ main-thread `WasmEngine` takes 6.0 ms).
 `densityGrid` on a 51,228-stitch design (72 imported fills): 14.7 ms at 1 mm (the UI's cell),
 22 ms at 0.5 mm; the first call after planning 22 ms (planning itself, via `stats()`, 79 ms).
 
+## Wave K3: reports, vector files, thread charts, import options (D-49…D-53)
+
+| EngineApi | worker method | `WasmEngine` |
+|---|---|---|
+| `openFile(name, bytes, options?)` | `openFile` (+ `MachineImportOptions`) | `openFile(name, bytes, optionsJson)` → `import_file_with` |
+| `exportMachine(format, options?)` | `exportMachine` (+ `ExportOptions`) | `exportMachine(format, optionsJson)` → `export_with` (colorway) |
+| `renderPng({colorway})` | `renderPng` | unchanged (`RenderOptions.colorway`) |
+| `report(request)` | `report(requestJson, logo, mockup)` | `report(request, logo, mockup)` → `Engine::report` |
+| `exportVector(options)` | `exportVector` | SVG / DXF bytes |
+| `importVector(name, bytes, options)` | `importVector` | PDF / AI / DXF / SVG → `ObjectId[]` |
+| `setUserCharts(charts)` | `setUserCharts` | session-wide in the worker (see below) |
+| `lastImportReport()` / `parseThreadChart(name, bytes)` / `conversionTable(from, to)` | same | JSON |
+| `upgradeDefaults()` | `upgradeDefaults` | one undo step; `LimitError` when it would grow the design over the stitch limit |
+
+- The report's `logo` / `mockup_png` are taken out of the request on the main thread and sent as
+  `Uint8Array`s next to the request JSON; PDFs and vector files come back as transferred bytes.
+- **User charts are session-wide**: the worker keeps the last `setUserCharts` list, gives it to
+  every engine (also documents created later) and the client re-sends it to a restarted worker.
+  The UI only sends the charts to the current tab.
+- Vector imports and opened files are not limited (viewing and converting stay lite features);
+  `apply` keeps refusing growth beyond the limits.
+- **Scratch documents**: a document becomes a tab when activated (the first one always is);
+  `listDocuments()` lists tabs only and the WebMCP target falls back to a tab, never to an import
+  preview the UI has not closed yet.
+- Not on the web: `HostApi.library`, `removableDrives`, `writeFile`, `revealPath`, `pickFolder`,
+  `ai.suggestRegions` (desktop host services, D-52), `previewColors` (D-23).
+- **Measured** in the dev page (release `.wasm`, Chromium, round trips through the worker): a
+  51,313-stitch design (72 fills) — worksheet PDF 130 ms, approval sheet 142 ms, placement print
+  84 ms, SVG of the stitch lines 76 ms; a 17k-stitch design — worksheet with a logo 101 ms
+  (116 KB), SVG outlines 0.5 ms, DXF stitch lines 35 ms.
+- **Size**: the K3 engine alone (machine-file options, TAP / SEW / U01, PDF / DXF readers through
+  `openFile`, colorways) took the `.wasm` from 1,606 to 1,736 KiB gzip; the K3 exports add
+  218 KiB, of which `report` (kasnak-report: PDF writer, font subsetting, PNG decoding, two
+  ~25 KB fonts) is about 169 KiB. Total **1,955 KiB gzip** (65 % of the 3 MB budget), so every K3
+  call stays on the web.
+
 ## Features and limits
 
 `WEB_FEATURES`: `ai`, `autoDigitize`, `systemFonts`, `realisticRender`, `advancedStitches`,
@@ -292,8 +328,9 @@ All far below the 3 MB gzip budget (PLAN.md §13.2). `s` is the default: within 
 compression while keeping more speed. `auto_digitize` is not exported, so the `image` crate is
 dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `KasnakApp`.
 
-Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine), **1,606 KiB
-gzip / 6,423 KiB raw / 1,106 KiB brotli** after waves K1/K2 (2026-10-18 evening). The growth is
+Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine), 1,606 KiB
+gzip / 6,423 KiB raw / 1,106 KiB brotli after waves K1/K2 (2026-10-18 evening), **1,955 KiB gzip /
+7,654 KiB raw / 1,342 KiB brotli** after wave K3 (2026-10-19; see "Wave K3" above for the split). The growth is
 the K1/K2 engine, stitch and tool code; the shaping engine was already linked through the
 kasnak-tools shaping tools, so the `geometry*` / `densityGrid` exports add only glue. Still
 within the 3 MB budget (54 %). The full `KasnakApp` bundle is ~1.3 MB raw / 418 KiB gzip.

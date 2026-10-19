@@ -444,13 +444,23 @@ pub async fn read_file(path: String) -> CmdResult<Response> {
     .await
 }
 
-/// Write the raw request body to the path in the `x-kasnak-name` header.
+/// Write the raw request body to the path in the `x-kasnak-name` header (`host.saveFile` after
+/// its dialog, and `HostApi.writeFile` for paths the user chose earlier: files next to an
+/// export, a folder on a USB stick). Missing parent folders are created.
 #[tauri::command]
 pub async fn write_file(request: Request<'_>) -> CmdResult<()> {
     let path = name_header(&request)?;
     let bytes = raw_body(&request)?;
     blocking("write_file", move || {
         let p = absolute_path(&path)?;
+        if p.file_name().is_none() {
+            return Err(format!("not a file path: {path}"));
+        }
+        if let Some(dir) = p.parent()
+            && !dir.exists()
+        {
+            fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
         write_atomic(&p, &bytes).map_err(|e| format!("cannot save {}: {e}", base_name(&path)))
     })
     .await

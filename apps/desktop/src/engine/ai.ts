@@ -8,6 +8,7 @@ import type {
   AiTurn,
   ObjectId,
 } from '@kasnak/engine-api';
+import { NAME_HEADER, OPTIONS_HEADER, encodeHeaderValue } from './frame';
 import { call } from './ipc';
 
 export function createDesktopAi(): AiApi {
@@ -21,5 +22,11 @@ export function createDesktopAi(): AiApi {
     listModels: (id: string) => call<string[]>('ai_list_models', { id }),
     chat: (providerId: string, messages: AiChatMessage[], selection: ObjectId[]) =>
       call<AiTurn>('ai_chat', { providerId, messages, selection }),
+    // AD-10: the source image as the raw body (never JSON), provider and regions in headers.
+    suggestRegions: (providerId: string, image: Uint8Array, regions: ObjectId[]) =>
+      call<AiTurn>('ai_suggest_regions', image, {
+        [NAME_HEADER]: encodeHeaderValue(providerId),
+        [OPTIONS_HEADER]: encodeHeaderValue(JSON.stringify(regions ?? [])),
+      }),
   };
 }

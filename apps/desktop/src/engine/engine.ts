@@ -10,6 +10,7 @@ import type {
   BoolOp,
   ColorPreview,
   Command,
+  ConversionRow,
   DensityGrid,
   Design,
   DesignStats,
@@ -17,6 +18,7 @@ import type {
   DocumentChangedEvent,
   EmbInfo,
   EngineApi,
+  ExportOptions,
   FabricProfile,
   Features,
   FontList,
@@ -24,7 +26,10 @@ import type {
   GeometryApi,
   HostApi,
   ImageInfo,
+  ImportReport,
+  ImportedChart,
   JoinStyle,
+  MachineImportOptions,
   MachineProfile,
   McpApi,
   McpStatus,
@@ -35,8 +40,10 @@ import type {
   Polyline,
   Rect,
   RenderOptions,
+  ReportRequest,
   SvgImportOptions,
   ThreadChart,
+  VectorExportOptions,
   Warning,
 } from '@kasnak/engine-api';
 import { createDesktopAi } from './ai';
@@ -48,6 +55,7 @@ import {
   OPTIONS_HEADER,
   decodeColorPreview,
   decodeDensityGrid,
+  encodeFrame,
   decodeFrame,
   decodePattern,
   encodeHeaderValue,
@@ -186,8 +194,12 @@ function documentEngine(doc: string, common: Common): EngineApi {
     fonts: () => call<FontList>('fonts'),
 
     // files
-    openFile: (fileName: string, bytes: Uint8Array) =>
-      call<ObjectId[]>('open_file', bytes, { ...docHeader, [NAME_HEADER]: encodeHeaderValue(fileName) }),
+    openFile: (fileName: string, bytes: Uint8Array, options?: MachineImportOptions) =>
+      call<ObjectId[]>('open_file', bytes, {
+        ...docHeader,
+        [NAME_HEADER]: encodeHeaderValue(fileName),
+        ...(options ? { [OPTIONS_HEADER]: encodeHeaderValue(JSON.stringify(options)) } : {}),
+      }),
     saveKas: async (): Promise<Uint8Array> => {
       const buffer = await callBinary('save_kas', withDoc());
       const frame = decodeFrame<{ revision: number }>(buffer);
@@ -195,8 +207,8 @@ function documentEngine(doc: string, common: Common): EngineApi {
       shared.kasRevisions.set(bytes, { doc, revision: frame.header.revision });
       return bytes;
     },
-    exportMachine: async (format: Format) =>
-      new Uint8Array(await callBinary('export_machine', withDoc({ format }))),
+    exportMachine: async (format: Format, options?: ExportOptions) =>
+      new Uint8Array(await callBinary('export_machine', withDoc({ format, options: options ?? null }))),
     renderPng: async (options: Partial<RenderOptions>) =>
       new Uint8Array(await callBinary('render_png', withDoc({ options }))),
     importSvg: (svg: string, options: Partial<SvgImportOptions>) =>
@@ -237,7 +249,39 @@ function documentEngine(doc: string, common: Common): EngineApi {
           [OPTIONS_HEADER]: encodeHeaderValue(JSON.stringify(options ?? {})),
         }),
       ),
+
+    // wave K3 (D-49…D-53)
+    report: async (request: ReportRequest): Promise<Uint8Array> =>
+      new Uint8Array(await callBinary('report', encodeReportRequest(request), docHeader)),
+    exportVector: async (options: VectorExportOptions): Promise<Uint8Array> =>
+      new Uint8Array(await callBinary('export_vector', withDoc({ options }))),
+    importVector: (fileName: string, bytes: Uint8Array, options: Partial<SvgImportOptions>) =>
+      call<ObjectId[]>('import_vector', bytes, {
+        ...docHeader,
+        [NAME_HEADER]: encodeHeaderValue(fileName),
+        [OPTIONS_HEADER]: encodeHeaderValue(JSON.stringify(options ?? {})),
+      }),
+    // Session-wide on the desktop: every open document and every document opened later.
+    setUserCharts: (charts: ThreadChart[]) => call<void>('set_user_charts', { charts }),
+    upgradeDefaults: () => call<DocState>('upgrade_defaults', withDoc()),
+    lastImportReport: () => call<ImportReport | null>('last_import_report', withDoc()),
+    parseThreadChart: (fileName: string, bytes: Uint8Array) =>
+      call<ImportedChart>('parse_thread_chart', bytes, { [NAME_HEADER]: encodeHeaderValue(fileName) }),
+    conversionTable: (fromId: string, toId: string) => call<ConversionRow[]>('conversion_table', { fromId, toId }),
   };
+}
+
+/**
+ * The `report` request body: a frame whose header is `{ request, logo, mockup }` (byte lengths, null =
+ * none) and whose payload is the logo bytes followed by the mock-up bytes. The images never travel
+ * as JSON number arrays.
+ */
+export function encodeReportRequest(request: ReportRequest): Uint8Array {
+  const { logo, mockup_png: mockup, ...rest } = request;
+  return encodeFrame(
+    { request: rest, logo: logo ? logo.byteLength : null, mockup: mockup ? mockup.byteLength : null },
+    [logo ?? new Uint8Array(), mockup ?? new Uint8Array()],
+  );
 }
 
 /**

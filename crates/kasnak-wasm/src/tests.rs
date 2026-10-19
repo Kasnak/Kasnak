@@ -806,3 +806,153 @@ mod k1_k2 {
         time("density 1 mm 50k", &mut || drop(core.density_grid(1.0).unwrap()));
     }
 }
+
+// ----- wave K3 (D-49…D-53) -------------------------------------------------------------------
+
+mod k3 {
+    use super::*;
+    use crate::core::Limits;
+    use serde_json::{Value, json};
+
+    fn with_square() -> EngineCore {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(0.0, 0.0, 20.0))).unwrap();
+        core
+    }
+
+    fn png(core: &mut EngineCore) -> Vec<u8> {
+        core.render_png(r#"{"width_px": 64, "height_px": 64}"#).unwrap()
+    }
+
+    #[test]
+    fn open_with_import_options_and_report() {
+        let mut core = with_square();
+        let dst = core.export_machine_with("dst", "").unwrap();
+        let mut other = EngineCore::new();
+        let ids: Vec<String> = serde_json::from_str(
+            &other.open_file_with("a.dst", &dst, r#"{"min_stitch": 0.5, "merge_same_color": true}"#).unwrap(),
+        )
+        .unwrap();
+        assert!(!ids.is_empty());
+        let report: Value = serde_json::from_str(&other.last_import_report_json().unwrap()).unwrap();
+        assert!(report.get("removed_stitches").is_some() && report.get("warnings").is_some(), "{report}");
+        // Defaults: empty and null options.
+        assert!(EngineCore::new().open_file_with("a.dst", &dst, "").is_ok());
+        assert!(EngineCore::new().open_file_with("a.dst", &dst, "null").is_ok());
+        assert_eq!(EngineCore::new().open_file_with("a.dst", &dst, "{oops").unwrap_err().name, "ParseError");
+        // A .kas open clears the report.
+        let kas = core.save_kas().unwrap();
+        other.open_file_with("x.kas", &kas, "").unwrap();
+        assert_eq!(other.last_import_report_json().unwrap(), "null");
+    }
+
+    #[test]
+    fn colorway_export_and_render() {
+        let mut core = with_square();
+        let design: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        let mut palette = design["palette"].clone();
+        palette[0]["color"] = "#00ff00".into();
+        let colorways = json!([{ "name": "Green", "threads": palette, "fabric_color": null }]);
+        core.apply_json(&json!({ "type": "set_colorways", "colorways": colorways }).to_string()).unwrap();
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        assert_eq!(d["colorways"][0]["name"], "Green", "set_colorways passes through");
+        let main = core.export_machine_with("pes", "").unwrap();
+        let green = core.export_machine_with("pes", r#"{"colorway": 0}"#).unwrap();
+        assert_ne!(main, green, "PES stores colours");
+        assert_eq!(
+            core.export_machine_with("pes", r#"{"colorway": 5}"#).unwrap_err().name,
+            "InvalidInputError"
+        );
+        assert!(core.export_machine_with("tap", "").is_ok());
+        assert!(core.export_machine_with("sew", "").is_err(), "SEW is read only");
+        let r = core.render_png(r#"{"width_px": 32, "height_px": 32, "colorway": 0}"#).unwrap();
+        assert!(r.starts_with(b"\x89PNG"));
+        let stats: Value = serde_json::from_str(&core.stats_json().unwrap()).unwrap();
+        assert!(stats["thread_usage"].as_array().is_some_and(|u| !u.is_empty()), "{stats}");
+    }
+
+    #[test]
+    fn reports_with_images() {
+        let mut core = with_square();
+        let logo = png(&mut core);
+        for kind in ["worksheet", "approval", "placement"] {
+            let pdf =
+                core.report(&json!({ "kind": kind, "language": "tr" }).to_string(), &logo, &[]).unwrap();
+            assert!(pdf.starts_with(b"%PDF"), "{kind}");
+        }
+        assert!(core.report("", &[], &[]).unwrap().starts_with(b"%PDF"));
+        assert_eq!(core.report(r#"{"kind": "poster"}"#, &[], &[]).unwrap_err().name, "ParseError");
+        assert_eq!(core.report(r#"{"colorway": 4}"#, &[], &[]).unwrap_err().name, "InvalidInputError");
+        assert!(core.report("{}", b"not an image", &[]).is_err());
+    }
+
+    #[test]
+    fn vector_export_and_import() {
+        let mut core = with_square();
+        let svg = core.export_vector(r#"{"format": "svg", "content": "outlines"}"#).unwrap();
+        assert!(String::from_utf8_lossy(&svg).contains("<svg"));
+        let dxf = core.export_vector(r#"{"format": "dxf", "content": "stitches", "mirror": true}"#).unwrap();
+        assert!(String::from_utf8_lossy(&dxf).contains("SECTION"));
+        assert_eq!(core.export_vector(r#"{"format": "eps"}"#).unwrap_err().name, "ParseError");
+        let mut limited = EngineCore::new();
+        limited.set_limits(Limits { max_stitches: Some(1), max_objects: Some(0) });
+        let ids: Vec<String> =
+            serde_json::from_str(&limited.import_vector("art.svg", &svg, r#"{"center": true}"#).unwrap())
+                .unwrap();
+        assert!(!ids.is_empty(), "vector imports are not limited, like opening a file");
+        assert!(limited.import_vector("x.pdf", b"%PDF-1.4 broken", "").is_err());
+    }
+
+    #[test]
+    fn user_charts_and_conversion_tables() {
+        let mut core = EngineCore::new();
+        let chart = json!([{ "id": "user-mine", "name": "Mine", "threads": [
+            { "color": "#c81414", "name": "Red" }, { "color": "#1414c8", "name": "Blue" } ] }]);
+        core.set_user_charts(&chart.to_string()).unwrap();
+        let rows: Value =
+            serde_json::from_str(&core.conversion_table_json("user-mine", "user-mine").unwrap()).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[1]["delta_e"], 0.0);
+        let e = EngineCore::new().conversion_table_json("user-mine", "user-mine").unwrap_err();
+        assert_eq!(e.name, "InvalidInputError");
+        assert!(e.message.contains("unknown thread chart"));
+        assert_eq!(core.set_user_charts("{").unwrap_err().name, "ParseError");
+
+        let parsed: Value = serde_json::from_str(
+            &EngineCore::parse_thread_chart("my.csv", b"name,code,hex\nRed,1,#c81414\nBroken,2,zz\n")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(parsed["chart"]["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(parsed["skipped"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn upgrade_defaults_is_one_undo_step_and_respects_limits() {
+        let mut core = with_square();
+        let mut d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        d["settings"]["defaults_version"] = 1.into();
+        core.load_design_json(&d.to_string()).unwrap();
+        let s = state(&core.upgrade_defaults().unwrap());
+        assert!(s.can_undo);
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        assert!(d["settings"]["defaults_version"].as_u64().unwrap() >= 2);
+        // Already current: nothing happens.
+        let again = state(&core.upgrade_defaults().unwrap());
+        assert_eq!(again.revision, s.revision);
+
+        let mut limited = with_square();
+        let mut d: Value = serde_json::from_str(&limited.design_json().unwrap()).unwrap();
+        d["settings"]["defaults_version"] = 1.into();
+        limited.load_design_json(&d.to_string()).unwrap();
+        let before = limited.engine.stitch_pattern().unwrap().stitch_count();
+        limited.set_limits(Limits { max_stitches: Some(before.saturating_sub(1).max(1)), max_objects: None });
+        match limited.upgrade_defaults() {
+            Err(e) => assert_eq!(e.name, "LimitError"),
+            Ok(_) => assert!(
+                limited.engine.stitch_pattern().unwrap().stitch_count() <= before,
+                "only when it does not grow"
+            ),
+        }
+    }
+}

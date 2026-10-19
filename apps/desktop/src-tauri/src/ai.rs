@@ -210,9 +210,95 @@ pub async fn ai_chat(
     .await
 }
 
+/// The assistant answer of a region suggestion (AD-10): one line per suggestion with its reason,
+/// the proposal built by `kasnak_ai::suggestions_to_command` (one batch, nothing applied).
+pub fn suggestions_turn(design: &kasnak_core::Design, s: kasnak_ai::RegionSuggestions) -> AssistantTurn {
+    let (proposal, changes) = kasnak_ai::suggestions_to_command(design, &s.suggestions);
+    let mut lines: Vec<String> = Vec::new();
+    for x in &s.suggestions {
+        let name = design.object(x.id).map(|o| o.name.trim().to_string()).filter(|n| !n.is_empty());
+        let reason = x.reason.trim();
+        if !reason.is_empty() {
+            lines.push(format!("- {}: {reason}", name.unwrap_or_else(|| "Region".into())));
+        }
+    }
+    let reply = match (&proposal, lines.is_empty()) {
+        (None, true) => "The regions look fine as they are.".to_string(),
+        (None, false) => format!("The regions look fine as they are.\n{}", lines.join("\n")),
+        (Some(_), true) => format!("I suggest {} change(s) to the regions.", changes.len()),
+        (Some(_), false) => {
+            format!("I suggest {} change(s) to the regions:\n{}", changes.len(), lines.join("\n"))
+        }
+    };
+    AssistantTurn { reply, proposal, changes, usage: s.usage }
+}
+
+/// Ask a vision model to improve auto-digitized regions (`AiApi.suggestRegions`, AD-10): the
+/// source image as the raw body, the provider id in `x-kasnak-name`, the region ids (JSON array)
+/// in `x-kasnak-options`. Works on a copy of the active document's design; same consent and key
+/// rules as chat. Nothing is applied.
+#[tauri::command]
+pub async fn ai_suggest_regions(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<AssistantTurn> {
+    let provider_id = crate::host::name_header(&request)?;
+    let regions: Vec<ObjectId> = serde_json::from_value(crate::host::options_header(&request)?)
+        .map_err(|e| format!("bad region list: {e}"))?;
+    let image = crate::host::raw_body(&request)?;
+    let config = find(&app, &provider_id)?;
+    if !config.local && !config.consented {
+        return Err(format!(
+            "'{}' is a cloud provider: accept the one-time consent before sending your design to it.",
+            config.name
+        ));
+    }
+    let doc = app.state::<Documents>().active();
+    run_ai("ai_suggest_regions", move || async move {
+        let design = doc.session.lock().unwrap_or_else(PoisonError::into_inner).engine.design_arc();
+        let key = key_of(&config.id);
+        let s = kasnak_ai::suggest_regions(&config, key.as_deref(), &image, &design, &regions)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(suggestions_turn(&design, s))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_become_one_proposal() {
+        let mut design = kasnak_core::Design::default();
+        let mut o = kasnak_core::Object::new(
+            kasnak_core::Shape::Path { path: kasnak_core::Path::rect(0.0, 0.0, 10.0, 10.0) },
+            kasnak_core::StitchKind::Fill(kasnak_core::FillParams::default()),
+            0,
+        );
+        o.name = "Leaf".into();
+        let id = o.id;
+        design.objects.push(o);
+        let s = kasnak_ai::RegionSuggestions {
+            suggestions: vec![kasnak_ai::RegionSuggestion {
+                id,
+                stitch: None,
+                angle_deg: Some(30.0),
+                order: None,
+                reason: "follow the leaf".into(),
+            }],
+            usage: None,
+        };
+        let turn = suggestions_turn(&design, s);
+        assert!(turn.proposal.is_some(), "{turn:?}");
+        assert!(turn.reply.contains("Leaf: follow the leaf"), "{}", turn.reply);
+        let empty =
+            suggestions_turn(&design, kasnak_ai::RegionSuggestions { suggestions: vec![], usage: None });
+        assert!(empty.proposal.is_none() && empty.reply.starts_with("The regions look fine"));
+        let v = serde_json::to_value(&turn).unwrap();
+        assert!(v.get("reply").is_some() && v.get("changes").is_some() && v.get("usage").is_some());
+    }
 
     #[test]
     fn provider_view_flattens_config() {

@@ -46,6 +46,25 @@ export function decodeFrame<H>(buffer: ArrayBuffer): Frame<H> {
   return { header, payloadOffset, payloadLength: buffer.byteLength - payloadOffset };
 }
 
+/** Build a frame (the layout of `framing::frame` in Rust) for raw-body requests. */
+export function encodeFrame(header: unknown, payloads: Uint8Array[] = []): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(header));
+  const headerLength = Math.ceil(json.length / 4) * 4;
+  const payloadLength = payloads.reduce((n, p) => n + p.byteLength, 0);
+  const out = new Uint8Array(8 + headerLength + payloadLength);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, FRAME_MAGIC, true);
+  view.setUint32(4, headerLength, true);
+  out.fill(0x20, 8, 8 + headerLength);
+  out.set(json, 8);
+  let offset = 8 + headerLength;
+  for (const p of payloads) {
+    out.set(p, offset);
+    offset += p.byteLength;
+  }
+  return out;
+}
+
 /** Copy of a frame's payload as a standalone Uint8Array (no header bytes reachable via .buffer). */
 export function framePayload(buffer: ArrayBuffer, frame: Frame<unknown>): Uint8Array {
   return new Uint8Array(buffer.slice(frame.payloadOffset));

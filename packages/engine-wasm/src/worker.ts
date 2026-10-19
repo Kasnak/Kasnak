@@ -47,9 +47,9 @@ interface WasmEngineHandle {
   fabrics(): string;
   threadCharts(): string;
   fonts(): string;
-  openFile(fileName: string, bytes: Uint8Array): string;
+  openFile(fileName: string, bytes: Uint8Array, options: string): string;
   saveKas(): Uint8Array;
-  exportMachine(format: string): Uint8Array;
+  exportMachine(format: string, options: string): Uint8Array;
   renderPng(options: string): Uint8Array;
   importSvg(svg: string, options: string): string;
   geometryOutline(ids: string): string;
@@ -60,6 +60,14 @@ interface WasmEngineHandle {
   geometryDivide(paths: string, overlap: number): string;
   geometryKnife(path: string, line: string, overlap: number): string;
   densityGrid(cell: number): Uint8Array;
+  report(request: string, logo: Uint8Array, mockup: Uint8Array): Uint8Array;
+  exportVector(options: string): Uint8Array;
+  importVector(fileName: string, bytes: Uint8Array, options: string): string;
+  setUserCharts(charts: string): void;
+  lastImportReport(): string;
+  parseThreadChart(fileName: string, bytes: Uint8Array): string;
+  conversionTable(fromId: string, toId: string): string;
+  upgradeDefaults(): string;
 }
 
 interface WasmGlue {
@@ -116,9 +124,9 @@ const handlers: Handlers = {
   fabrics: (e) => json(e.fabrics()),
   threadCharts: (e) => json(e.threadCharts()),
   fonts: (e) => json(e.fonts()),
-  openFile: (e, fileName, bytes) => json(e.openFile(fileName, bytes)),
+  openFile: (e, fileName, bytes, options) => json(e.openFile(fileName, bytes, JSON.stringify(options ?? null))),
   saveKas: (e) => e.saveKas(),
-  exportMachine: (e, format) => e.exportMachine(format),
+  exportMachine: (e, format, options) => e.exportMachine(format, JSON.stringify(options ?? null)),
   renderPng: (e, options) => e.renderPng(JSON.stringify(options ?? {})),
   importSvg: (e, svg, options) => json(e.importSvg(svg, JSON.stringify(options ?? {}))),
   debugPanic: () => bindings.debugPanic(),
@@ -136,6 +144,19 @@ const handlers: Handlers = {
   geometryDivide: (e, paths, overlap) => e.geometryDivide(paths, overlap),
   geometryKnife: (e, path, line, overlap) => e.geometryKnife(path, line, overlap),
   densityGrid: (e, cell) => decodeDensityFrame(e.densityGrid(cell)),
+  // wave K3
+  report: (e, request, logo, mockup) => e.report(request, logo ?? EMPTY, mockup ?? EMPTY),
+  exportVector: (e, options) => e.exportVector(JSON.stringify(options ?? {})),
+  importVector: (e, fileName, bytes, options) => json(e.importVector(fileName, bytes, JSON.stringify(options ?? {}))),
+  setUserCharts: (_e, charts) => {
+    // Session-wide (like the desktop): every engine now, and every engine created later.
+    userCharts = JSON.stringify(charts ?? []);
+    for (const engine of engines.values()) engine.setUserCharts(userCharts);
+  },
+  lastImportReport: (e) => json(e.lastImportReport()),
+  parseThreadChart: (e, fileName, bytes) => json(e.parseThreadChart(fileName, bytes)),
+  conversionTable: (e, fromId, toId) => json(e.conversionTable(fromId, toId)),
+  upgradeDefaults: (e) => json(e.upgradeDefaults()),
   toolDefinitions: (e, options) => json(e.toolDefinitions(JSON.stringify(options))),
   toolInstructions: (e) => e.toolInstructions(),
   callTool: (e, name, args, selection, options) =>
@@ -165,6 +186,9 @@ function toWireError(e: unknown, fatal: boolean): WireError {
 
 /** One engine per open document (tab), by document id. */
 const engines = new Map<string, WasmEngineHandle>();
+/** The user's thread charts (`ThreadChart[]` JSON), given to every engine; null = none yet. */
+let userCharts: string | null = null;
+const EMPTY = new Uint8Array(0);
 let limits: EngineLimits = { maxStitches: null, maxObjects: null };
 let ready = false;
 let dead: WireError | null = null;
@@ -176,6 +200,7 @@ function run(msg: CallMessage): unknown {
     const handle = new bindings.WasmEngine();
     // Web lite limits apply per document.
     handle.setLimits(limits.maxStitches ?? undefined, limits.maxObjects ?? undefined);
+    if (userCharts) handle.setUserCharts(userCharts);
     engines.set(doc, handle);
     return undefined;
   }

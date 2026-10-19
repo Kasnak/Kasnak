@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { HostApi, PickedFile, RecoveryInfo, SavedFile } from '@kasnak/engine-api';
 import { call, callBinary } from './ipc';
+import { createDesktopLibrary, desktopHostK3 } from './library';
 import {
   DOC_HEADER,
   NAME_HEADER,
@@ -137,5 +138,9 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
       const frame = decodeFrame<{ name: string; path: string }>(buffer);
       return { name: frame.header.name, path: frame.header.path, bytes: framePayload(buffer, frame) };
     },
+
+    // wave K3 (D-52, MC-05, OU-14)
+    library: createDesktopLibrary(),
+    ...desktopHostK3,
   };
 }

@@ -10,6 +10,10 @@
 //!   recovery, files opened while the app runs, external links.
 //! - [`ai`]: `AiApi`: provider configs (JSON, no keys), OS keychain, assistant turns on the
 //!   active document.
+//! - [`engine_k3`]: wave K3 engine calls (reports, vector files, user thread charts, import
+//!   report, "Update to current defaults").
+//! - [`library`]: the design library, removable drives, revealing files and picking folders
+//!   (`HostApi.library`, `removableDrives`, `revealPath`, `pickFolder`; D-52).
 //! - [`framing`]: the binary frame used for stitch buffers and other bytes-plus-metadata
 //!   results (documented in `docs/desktop.md`).
 //! - [`window`]: main window creation, title mirroring (`document.title`), close confirmation.
@@ -25,8 +29,10 @@
 
 pub mod ai;
 pub mod engine_cmds;
+pub mod engine_k3;
 pub mod framing;
 pub mod host;
+pub mod library;
 pub mod mcp;
 pub mod session;
 pub mod window;
@@ -126,6 +132,25 @@ pub fn run() {
             engine_cmds::geometry_knife,
             engine_cmds::density_grid,
             engine_cmds::preview_colors,
+            engine_k3::report,
+            engine_k3::export_vector,
+            engine_k3::import_vector,
+            engine_k3::set_user_charts,
+            engine_k3::parse_thread_chart,
+            engine_k3::conversion_table,
+            engine_k3::last_import_report,
+            engine_k3::upgrade_defaults,
+            library::library_folders,
+            library::library_add_folder,
+            library::library_remove_folder,
+            library::library_scan,
+            library::library_thumbnail,
+            library::library_open,
+            library::library_convert,
+            library::library_contact_sheet,
+            library::reveal_path,
+            library::pick_folder,
+            library::removable_drives,
             host::read_file,
             host::write_file,
             host::load_setting,
@@ -144,6 +169,7 @@ pub fn run() {
             ai::ai_test_provider,
             ai::ai_list_models,
             ai::ai_chat,
+            ai::ai_suggest_regions,
             window::close_probe_reply,
             mcp::mcp_status,
             mcp::mcp_set_enabled,

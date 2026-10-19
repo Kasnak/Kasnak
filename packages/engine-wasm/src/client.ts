@@ -7,6 +7,7 @@
 import type {
   BoolOp,
   Command,
+  ExportOptions,
   Design,
   DocumentChangedEvent,
   EngineApi,
@@ -17,6 +18,7 @@ import type {
   GeometryApi,
   HostApi,
   JoinStyle,
+  MachineImportOptions,
   McpApi,
   MachineProfile,
   ObjectId,
@@ -24,8 +26,10 @@ import type {
   Point,
   Rect,
   RenderOptions,
+  ReportRequest,
   SvgImportOptions,
   ThreadChart,
+  VectorExportOptions,
 } from '@kasnak/engine-api';
 import { WEB_FEATURES } from './features';
 import { createWebHost, type WebHost } from './host';
@@ -300,6 +304,12 @@ interface DocRecord {
   listeners: Set<(event: DocumentChangedEvent) => void>;
   /** The UI's selection (setSelection): WebMCP tools get it as "this". */
   selection: ObjectId[];
+  /**
+   * Shown as a tab (activated at least once; the first document always). Documents that never
+   * were are the UI's scratch documents (import previews, library insert): never listed, never
+   * the WebMCP target by fallback.
+   */
+  tab: boolean;
   api: WasmEngineApi;
 }
 
@@ -328,6 +338,8 @@ class WebSession {
    * a live restore loads only the Design JSON, so backdrop images are put back from here.
    */
   private readonly assetCache = new Map<string, Uint8Array>();
+  /** The user's thread charts (session-wide; re-sent to a restarted worker). */
+  userCharts: ThreadChart[] | null = null;
   private readonly machines: (doc: string) => Promise<MachineProfile[]>;
   private readonly fabrics: (doc: string) => Promise<FabricProfile[]>;
   private readonly threadCharts: (doc: string) => Promise<ThreadChart[]>;
@@ -364,16 +376,17 @@ class WebSession {
 
   /** Open documents of this page's worker session, active first, then in opening order. */
   listDocuments(): WasmEngineApi[] {
-    const all = [...this.docs.values()];
+    const all = [...this.docs.values()].filter((d) => d.tab || d.id === this.active);
     const active = this.docs.has(this.active ?? '') ? this.active : null;
     return [...all.filter((d) => d.id === active), ...all.filter((d) => d.id !== active)].map((d) => d.api);
   }
 
   activeId(): string {
     if (this.active && this.docs.has(this.active)) return this.active;
-    const first = this.docs.keys().next();
-    if (first.done) throw namedError('EngineClosedError', 'No document is open.');
-    return first.value;
+    const docs = [...this.docs.values()];
+    const first = docs.find((d) => d.tab) ?? docs[0];
+    if (!first) throw namedError('EngineClosedError', 'No document is open.');
+    return first.id;
   }
 
   emit(doc: string, event: DocumentChangedEvent): void {
@@ -400,10 +413,10 @@ class WebSession {
   }
 
   /** A new document with its own engine in the worker. */
-  async openDocument(): Promise<WasmEngineApi> {
+  async openDocument(tab = false): Promise<WasmEngineApi> {
     const id = newDocumentId();
     await this.rpc.call(id, 'createDoc');
-    const rec: DocRecord = { id, live: null, selection: [], listeners: new Set(), api: null as unknown as WasmEngineApi };
+    const rec: DocRecord = { id, live: null, selection: [], tab, listeners: new Set(), api: null as unknown as WasmEngineApi };
     rec.api = this.makeApi(rec);
     this.docs.set(id, rec);
     return rec.api;
@@ -457,6 +470,8 @@ class WebSession {
       let restored: Restored = { source: null, savedAt: null };
       try {
         await post(rec.id, 'createDoc', []);
+        // The new worker has no user charts yet (they are session-wide in the worker).
+        if (first && this.userCharts) await post(rec.id, 'setUserCharts', [this.userCharts]).catch(() => undefined);
         restored = await this.restoreDoc(post, rec, ctx.level, first);
       } catch {
         restored = { source: null, savedAt: null };
@@ -528,7 +543,10 @@ class WebSession {
       },
       createDocument: () => this.openDocument(),
       activate: async () => {
-        if (this.docs.has(doc)) this.active = doc;
+        if (this.docs.has(doc)) {
+          this.active = doc;
+          rec.tab = true;
+        }
       },
       closeDocument: () => this.closeDocument(doc),
       listDocuments: async () => this.listDocuments(),
@@ -566,9 +584,10 @@ class WebSession {
       threadCharts: () => this.threadCharts(doc),
       fonts: () => this.fonts(doc),
 
-      openFile: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'openFile', fileName, bytes),
+      openFile: (fileName: string, bytes: Uint8Array, options?: MachineImportOptions) =>
+        rpc.call(doc, 'openFile', fileName, bytes, options ?? null),
       saveKas: () => rpc.call(doc, 'saveKas'),
-      exportMachine: (format: Format) => rpc.call(doc, 'exportMachine', format),
+      exportMachine: (format: Format, options?: ExportOptions) => rpc.call(doc, 'exportMachine', format, options ?? null),
       renderPng: (options: Partial<RenderOptions>) => rpc.call(doc, 'renderPng', options ?? {}),
       importSvg: (svg: string, options: Partial<SvgImportOptions>) =>
         rpc.call(doc, 'importSvg', svg, options ?? {}),
@@ -592,6 +611,24 @@ class WebSession {
       },
       geometry,
       densityGrid: (cell: number) => rpc.call(doc, 'densityGrid', cell),
+
+      // wave K3 (D-49…D-53)
+      report: (request: ReportRequest) => {
+        // Images travel as bytes next to the request, never inside its JSON.
+        const { logo, mockup_png: mockup, ...rest } = request;
+        return rpc.call(doc, 'report', JSON.stringify(rest), logo ?? null, mockup ?? null);
+      },
+      exportVector: (options: VectorExportOptions) => rpc.call(doc, 'exportVector', options),
+      importVector: (fileName: string, bytes: Uint8Array, options: Partial<SvgImportOptions>) =>
+        rpc.call(doc, 'importVector', fileName, bytes, options ?? {}),
+      setUserCharts: async (charts: ThreadChart[]) => {
+        this.userCharts = [...charts];
+        await rpc.call(doc, 'setUserCharts', this.userCharts);
+      },
+      lastImportReport: () => rpc.call(doc, 'lastImportReport'),
+      parseThreadChart: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'parseThreadChart', fileName, bytes),
+      conversionTable: (fromId: string, toId: string) => rpc.call(doc, 'conversionTable', fromId, toId),
+      upgradeDefaults: () => rpc.call(doc, 'upgradeDefaults'),
       autoDigitize: () =>
         Promise.reject(
           namedError(
@@ -611,7 +648,7 @@ class WebSession {
 export async function createWasmEngine(options: WasmEngineOptions = {}): Promise<WasmEngineApi> {
   const session = new WebSession(options);
   await session.rpc.start();
-  const first = await session.openDocument();
+  const first = await session.openDocument(true);
   // Re-register the agent tools if the user turned WebMCP on in an earlier session.
   void session.mcp.restore().catch(() => undefined);
   return first;

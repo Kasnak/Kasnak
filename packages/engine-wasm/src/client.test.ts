@@ -61,6 +61,8 @@ class FakeWorker {
       else if (method === 'loadDesign') this.docs.set(doc, args[0] as Design);
       else if (method === 'openFile') this.docs.set(doc, design(`from ${String(args[0])}`));
       else if (method === 'saveKas') result = new Uint8Array([7]);
+      else if (method === 'report' || method === 'exportVector' || method === 'exportMachine') result = new Uint8Array([1, 2]);
+      else if (method === 'lastImportReport') result = null;
       else if (method.startsWith('geometry')) result = JSON.stringify({ method, args });
       else if (method === 'densityGrid') result = { origin: { x: 0, y: 0 }, cell: args[0], cols: 1, rows: 1, layers: new Uint8Array([2]) };
       this.emit({ id, ok: true, result });
@@ -107,9 +109,11 @@ describe('documents (tabs)', () => {
     expect((await b.design()).meta.name).toBe('B');
     expect(w.calls.filter((c) => c.method === 'createDoc').map((c) => c.doc)).toEqual([a.documentId, b.documentId]);
 
-    // listDocuments: active first, then opening order
+    // listDocuments: active first, then opening order; a document becomes a tab when activated
+    await b.activate();
+    await a.activate();
     const c = await a.createDocument();
-    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([a.documentId, b.documentId, c.documentId]);
+    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([a.documentId, b.documentId]);
     await c.activate();
     expect((await b.listDocuments()).map((d) => d.documentId)).toEqual([c.documentId, a.documentId, b.documentId]);
     await c.closeDocument();
@@ -252,6 +256,75 @@ describe('waves K1 / K2 (D-46)', () => {
     FakeWorker.all = [];
     const a = await start();
     expect(a.features).toMatchObject({ maxStitches: 30_000, maxObjects: 50, advancedStitches: false, autoDigitize: false });
+    await a.dispose();
+  });
+});
+
+describe('wave K3 (D-49…D-53)', () => {
+  it('routes the K3 calls; report images travel as bytes next to the request', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set();
+    FakeWorker.errors = new Map();
+    const a = await start();
+    const w = FakeWorker.all[0];
+    const last = () => w.calls[w.calls.length - 1];
+    const logo = new Uint8Array([0x89, 0x50]);
+    const mockup = new Uint8Array([0xff, 0xd8]);
+    expect(Array.from(await a.report!({ kind: 'approval', colorway: 1, logo, mockup_png: mockup }))).toEqual([1, 2]);
+    const [request, l, m] = last().args as [string, Uint8Array, Uint8Array];
+    expect(last().method).toBe('report');
+    expect(JSON.parse(request)).toEqual({ kind: 'approval', colorway: 1 });
+    expect(Array.from(l)).toEqual([0x89, 0x50]);
+    expect(Array.from(m)).toEqual([0xff, 0xd8]);
+    await a.report!({ kind: 'worksheet' });
+    expect(last().args.slice(1)).toEqual([null, null]);
+
+    await a.openFile('a.dst', new Uint8Array([1]), { min_stitch: 0.4 });
+    expect(last()).toMatchObject({ method: 'openFile', args: ['a.dst', new Uint8Array([1]), { min_stitch: 0.4 }] });
+    await a.openFile('b.dst', new Uint8Array([1]));
+    expect(last().args[2]).toBeNull();
+    await a.exportMachine('tap', { colorway: 0 });
+    expect(last()).toMatchObject({ method: 'exportMachine', args: ['tap', { colorway: 0 }] });
+    await a.exportVector!({ format: 'dxf', content: 'applique_pieces', mirror: true });
+    expect(last()).toMatchObject({ method: 'exportVector', args: [{ format: 'dxf', content: 'applique_pieces', mirror: true }] });
+    await a.importVector!('art.pdf', new Uint8Array([0x25]), { center: true });
+    expect(last()).toMatchObject({ method: 'importVector', args: ['art.pdf', new Uint8Array([0x25]), { center: true }] });
+    expect(await a.lastImportReport!()).toBeNull();
+    await a.parseThreadChart!('x.csv', new Uint8Array([1]));
+    expect(last()).toMatchObject({ method: 'parseThreadChart', args: ['x.csv', new Uint8Array([1])] });
+    await a.conversionTable!('a', 'b');
+    expect(last()).toMatchObject({ method: 'conversionTable', args: ['a', 'b'] });
+    await a.upgradeDefaults!();
+    expect(last().method).toBe('upgradeDefaults');
+    await a.dispose();
+  });
+
+  it('user charts are session-wide and come back after an engine restart', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set(['debugPanic']);
+    const a = await start();
+    const charts = [{ id: 'user-1', name: 'Mine', threads: [{ color: '#ff0000', name: 'Red' }] }];
+    await a.setUserCharts!(charts);
+    expect(FakeWorker.all[0].calls.at(-1)).toMatchObject({ method: 'setUserCharts', args: [charts] });
+    await expect(a.debugCrash()).rejects.toMatchObject({ name: 'EngineCrashedError' });
+    await a.state();
+    const calls = FakeWorker.all[1].calls.map((c) => c.method);
+    expect(calls.slice(0, 2)).toEqual(['createDoc', 'setUserCharts']);
+    await a.dispose();
+  });
+
+  it('scratch documents (never activated) are not listed and never the WebMCP target by fallback', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set();
+    const a = await start();
+    const scratch = await a.createDocument();
+    const tab = await a.createDocument();
+    await tab.activate();
+    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([tab.documentId, a.documentId]);
+    await tab.closeDocument();
+    // The active tab is gone: the first tab (not the earlier scratch document) is the target.
+    expect((await a.listDocuments()).map((d) => d.documentId)).toEqual([a.documentId]);
+    await scratch.closeDocument();
     await a.dispose();
   });
 });

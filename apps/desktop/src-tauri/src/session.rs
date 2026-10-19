@@ -7,7 +7,7 @@
 //! marker) and the dirty flag used by the close-confirmation are refreshed.
 
 use kasnak_core::Design;
-use kasnak_engine::Engine;
+use kasnak_engine::{Engine, ThreadChart};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -143,15 +143,30 @@ pub struct DocEntry {
     pub session: Mutex<Session>,
     /// Mirrors `Session::is_dirty` so the close handler never waits for an engine lock.
     pub dirty: AtomicBool,
+    /// The document has been shown as a tab (activated at least once; the first document always).
+    /// Documents that never were are the UI's scratch documents (import previews, insert from the
+    /// library, error explanations): they are not listed for re-attaching after a webview reload,
+    /// never become the active document by fallback and never ask to be saved on close.
+    pub tab: AtomicBool,
 }
 
 impl DocEntry {
-    fn new(id: String) -> Arc<Self> {
+    fn new(id: String, tab: bool, user_charts: &[ThreadChart]) -> Arc<Self> {
+        let mut engine = Engine::new();
+        if !user_charts.is_empty() {
+            engine.set_user_charts(user_charts.to_vec());
+        }
         Arc::new(DocEntry {
             id,
-            session: Mutex::new(Session::new(Engine::new())),
+            session: Mutex::new(Session::new(engine)),
             dirty: AtomicBool::new(false),
+            tab: AtomicBool::new(tab),
         })
+    }
+
+    /// Shown as a tab at least once (see [`DocEntry::tab`]).
+    pub fn is_tab(&self) -> bool {
+        self.tab.load(Ordering::Relaxed)
     }
 }
 
@@ -166,6 +181,10 @@ pub struct Documents {
     /// Rust-side title is no longer applied.
     pub ui_owns_title: AtomicBool,
     last_title: Mutex<String>,
+    /// The user's own thread charts (CO-05, D-51): session-wide, given to every document's
+    /// engine (also documents opened later) and to document-free calls (colour preview,
+    /// conversion tables, batch conversion).
+    user_charts: RwLock<Arc<Vec<ThreadChart>>>,
 }
 
 /// A new document id.
@@ -182,12 +201,13 @@ impl Default for Documents {
 impl Documents {
     /// One empty document, active.
     pub fn new() -> Self {
-        let first = DocEntry::new(new_document_id());
+        let first = DocEntry::new(new_document_id(), true, &[]);
         Documents {
             active: Mutex::new(first.id.clone()),
             docs: RwLock::new(vec![first]),
             ui_owns_title: AtomicBool::new(false),
             last_title: Mutex::new(String::new()),
+            user_charts: RwLock::new(Arc::new(Vec::new())),
         }
     }
 
@@ -200,42 +220,55 @@ impl Documents {
         self.list().iter().find(|d| d.id == id).cloned().ok_or_else(|| format!("unknown document {id}"))
     }
 
-    /// Ids in opening order.
+    /// Ids in opening order (scratch documents included).
     pub fn ids(&self) -> Vec<String> {
         self.list().iter().map(|d| d.id.clone()).collect()
+    }
+
+    /// Ids of the documents shown as tabs, in opening order (no scratch documents).
+    pub fn tab_ids(&self) -> Vec<String> {
+        self.list().iter().filter(|d| d.is_tab()).map(|d| d.id.clone()).collect()
+    }
+
+    /// Every open document (scratch documents included).
+    pub fn all(&self) -> Vec<Arc<DocEntry>> {
+        self.list().clone()
     }
 
     pub fn active_id(&self) -> String {
         self.active.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// The active document (falls back to the first one).
+    /// The active document (falls back to the first tab, then the first document).
     pub fn active(&self) -> Arc<DocEntry> {
         let id = self.active_id();
         let docs = self.list();
         docs.iter()
             .find(|d| d.id == id)
+            .or_else(|| docs.iter().find(|d| d.is_tab()))
             .or_else(|| docs.first())
             .cloned()
             .expect("at least one document is open")
     }
 
-    /// Open a new empty document (not activated).
+    /// Open a new empty document (not activated; a scratch document until it is), with the
+    /// session's user charts.
     pub fn create(&self) -> Arc<DocEntry> {
-        let doc = DocEntry::new(new_document_id());
+        let doc = DocEntry::new(new_document_id(), false, &self.user_charts());
         self.docs.write().unwrap_or_else(PoisonError::into_inner).push(doc.clone());
         doc
     }
 
-    /// Make `id` the active document.
+    /// Make `id` the active document (it is a tab from now on).
     pub fn activate(&self, id: &str) -> CmdResult<Arc<DocEntry>> {
         let doc = self.get(id)?;
+        doc.tab.store(true, Ordering::Relaxed);
         *self.active.lock().unwrap_or_else(PoisonError::into_inner) = doc.id.clone();
         Ok(doc)
     }
 
     /// Close `id`. The last open document cannot be closed. Closing the active document
-    /// activates the first remaining one.
+    /// activates the first remaining tab (else the first remaining document).
     pub fn close(&self, id: &str) -> CmdResult<()> {
         let mut docs = self.docs.write().unwrap_or_else(PoisonError::into_inner);
         let index = docs.iter().position(|d| d.id == id).ok_or_else(|| format!("unknown document {id}"))?;
@@ -245,14 +278,27 @@ impl Documents {
         docs.remove(index);
         let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
         if *active == id {
-            *active = docs[0].id.clone();
+            *active = docs.iter().find(|d| d.is_tab()).unwrap_or(&docs[0]).id.clone();
         }
         Ok(())
     }
 
-    /// Any open document has unsaved changes (engine-side view).
+    /// Any tab has unsaved changes (engine-side view; scratch documents never count).
     pub fn any_dirty(&self) -> bool {
-        self.list().iter().any(|d| d.dirty.load(Ordering::Relaxed))
+        self.list().iter().any(|d| d.is_tab() && d.dirty.load(Ordering::Relaxed))
+    }
+
+    /// The session's user thread charts (CO-05).
+    pub fn user_charts(&self) -> Arc<Vec<ThreadChart>> {
+        self.user_charts.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Replace the session's user thread charts. Open documents are updated by the caller
+    /// ([`crate::engine_k3::set_user_charts`]); documents opened later get them at creation.
+    pub fn set_user_charts(&self, charts: Vec<ThreadChart>) -> Arc<Vec<ThreadChart>> {
+        let charts = Arc::new(charts);
+        *self.user_charts.write().unwrap_or_else(PoisonError::into_inner) = charts.clone();
+        charts
     }
 
     /// Apply a title set by the page; from now on the page owns the title. Serialised with
@@ -449,6 +495,50 @@ mod registry_tests {
         docs.close(&second.id).unwrap();
         assert_eq!(docs.active().id, first, "closing the active document activates another");
         assert!(docs.get(&second.id).is_err());
+    }
+
+    /// The UI's scratch documents (import previews, library insert, error explanations) are never
+    /// activated: they are not re-attached as tabs, never become active by fallback and never
+    /// ask to be saved.
+    #[test]
+    fn scratch_documents_stay_out_of_the_tabs() {
+        let docs = Documents::new();
+        let first = docs.active_id();
+        let scratch = docs.create();
+        let tab = docs.create();
+        docs.activate(&tab.id).unwrap();
+        assert_eq!(docs.tab_ids(), vec![first.clone(), tab.id.clone()]);
+        assert_eq!(docs.ids().len(), 3);
+        let list = crate::engine_cmds::document_list_of(&docs);
+        assert_eq!(list.documents, vec![first.clone(), tab.id.clone()]);
+        assert_eq!(list.active, tab.id);
+        // A dirty scratch document never blocks closing the window.
+        scratch.dirty.store(true, Ordering::Relaxed);
+        assert!(!docs.any_dirty());
+        tab.dirty.store(true, Ordering::Relaxed);
+        assert!(docs.any_dirty());
+        // Closing the active tab falls back to a tab, not to the (earlier) scratch document.
+        docs.close(&first).unwrap();
+        let third = docs.create();
+        docs.activate(&third.id).unwrap();
+        docs.close(&third.id).unwrap();
+        assert_eq!(docs.active().id, tab.id);
+        assert_eq!(crate::engine_cmds::document_list_of(&docs).documents, vec![tab.id.clone()]);
+    }
+
+    #[test]
+    fn user_charts_reach_new_documents() {
+        let docs = Documents::new();
+        let chart = ThreadChart {
+            id: "user-a".into(),
+            name: "A".into(),
+            threads: vec![kasnak_core::Thread::default()],
+        };
+        docs.set_user_charts(vec![chart]);
+        let d = docs.create();
+        let s = d.session.lock().unwrap();
+        assert_eq!(s.engine.user_charts().len(), 1);
+        assert_eq!(docs.user_charts()[0].id, "user-a");
     }
 
     #[test]

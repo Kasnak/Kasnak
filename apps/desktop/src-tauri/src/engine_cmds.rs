@@ -11,8 +11,8 @@ use crate::session::{CmdResult, DocState, Documents, blocking, with_doc};
 use kasnak_core::{Command, MachineProfile, ObjectId, Path, Point, Polyline, Rect, StitchPattern};
 use kasnak_engine::shaping::{self, BoolOp, JoinStyle};
 use kasnak_engine::{
-    AutoDigitizeOptions, ColorPreview, DensityGrid, DesignStats, Engine, FontList, Format, RenderOptions,
-    SvgImportOptions, ThreadChart, Warning, encode_commands,
+    AutoDigitizeOptions, ColorPreview, DensityGrid, DesignStats, Engine, ExportOptions, FontList, Format,
+    MachineImportOptions, RenderOptions, SvgImportOptions, ThreadChart, Warning, encode_commands,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -225,20 +225,41 @@ pub async fn fonts() -> CmdResult<FontList> {
 
 // ----- files -----------------------------------------------------------------------------
 
-/// Open or import a file: raw bytes in the body, file name in `x-kasnak-name`.
-/// `.kas` replaces the document; `.svg` and machine files are added.
+/// Open or import a file: raw bytes in the body, file name in `x-kasnak-name`, optional
+/// machine-file import options (`MachineImportOptions` JSON, IO-07) in `x-kasnak-options`.
+/// `.kas` replaces the document; `.svg`, vector files and machine files are added.
 #[tauri::command]
 pub async fn open_file(app: AppHandle, request: Request<'_>) -> CmdResult<Vec<ObjectId>> {
     let doc = doc_header(&request)?;
     let name = name_header(&request)?;
+    let options = parse_options::<MachineImportOptions>(options_header(&request)?, "import options")?;
     let bytes = raw_body(&request)?;
-    with_doc(&app, &doc, "open_file", move |s| open_bytes(s, &name, &bytes)).await
+    with_doc(&app, &doc, "open_file", move |s| open_bytes_with(s, &name, &bytes, &options)).await
+}
+
+/// Partial options JSON (`null` / missing = defaults) of a `#[serde(default)]` options type.
+pub fn parse_options<T: DeserializeOwned>(options: Value, what: &str) -> CmdResult<T> {
+    let options = match options {
+        Value::Null => Value::Object(Map::new()),
+        v => v,
+    };
+    serde_json::from_value(options).map_err(|e| format!("bad {what}: {e}"))
 }
 
 /// Open or import `bytes` named `name` (`.kas` replaces the document and resets the saved state).
 pub fn open_bytes(s: &mut crate::session::Session, name: &str, bytes: &[u8]) -> CmdResult<Vec<ObjectId>> {
+    open_bytes_with(s, name, bytes, &MachineImportOptions::default())
+}
+
+/// [`open_bytes`] with machine-file import options (IO-07).
+pub fn open_bytes_with(
+    s: &mut crate::session::Session,
+    name: &str,
+    bytes: &[u8],
+    options: &MachineImportOptions,
+) -> CmdResult<Vec<ObjectId>> {
     let file_name = base_name(name).to_string();
-    let ids = s.engine.import_file(&file_name, bytes).map_err(err)?;
+    let ids = s.engine.import_file_with(&file_name, bytes, options).map_err(err)?;
     if file_name.to_ascii_lowercase().ends_with(".kas") {
         s.document_replaced(Some(file_name));
     }
@@ -256,10 +277,19 @@ pub async fn save_kas(app: AppHandle, doc: String) -> CmdResult<Response> {
     .await
 }
 
+/// Machine file of the design; `options.colorway` (K3, D-49) writes a colorway.
 #[tauri::command]
-pub async fn export_machine(app: AppHandle, doc: String, format: Format) -> CmdResult<Response> {
-    with_doc(&app, &doc, "export_machine", move |s| s.engine.export(format).map(Response::new).map_err(err))
-        .await
+pub async fn export_machine(
+    app: AppHandle,
+    doc: String,
+    format: Format,
+    options: Option<ExportOptions>,
+) -> CmdResult<Response> {
+    let options = options.unwrap_or_default();
+    with_doc(&app, &doc, "export_machine", move |s| {
+        s.engine.export_with(format, &options).map(Response::new).map_err(err)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -305,8 +335,15 @@ pub struct DocumentList {
     pub active: String,
 }
 
-fn document_list_of(docs: &Documents) -> DocumentList {
-    DocumentList { documents: docs.ids(), active: docs.active_id() }
+/// The documents to show as tabs: never the UI's scratch documents (never activated), so a
+/// webview reload does not re-attach an import preview as a tab.
+pub fn document_list_of(docs: &Documents) -> DocumentList {
+    let active = docs.active().id.clone();
+    let mut documents = docs.tab_ids();
+    if !documents.contains(&active) {
+        documents.insert(0, active.clone());
+    }
+    DocumentList { documents, active }
 }
 
 #[tauri::command]
@@ -626,14 +663,16 @@ pub fn digitize_options(options: Value) -> CmdResult<AutoDigitizeOptions> {
 }
 
 /// `previewColors(image, options)`: raw image bytes in the body, partial `AutoDigitizeOptions`
-/// JSON in `x-kasnak-options`; returns a frame (see [`color_preview_frame`]). Needs no
-/// document, so it never waits for an engine lock.
+/// JSON in `x-kasnak-options`; returns a frame (see [`color_preview_frame`]). Uses the
+/// session's user charts (`preview_colors_with_user_charts`, D-51) but no document, so it never
+/// waits for an engine lock.
 #[tauri::command]
-pub async fn preview_colors(request: Request<'_>) -> CmdResult<Response> {
+pub async fn preview_colors(app: AppHandle, request: Request<'_>) -> CmdResult<Response> {
     let bytes = raw_body(&request)?;
     let options = digitize_options(options_header(&request)?)?;
+    let charts = app.state::<Documents>().user_charts();
     blocking("preview_colors", move || {
-        let preview = Engine::preview_colors(&bytes, &options).map_err(err)?;
+        let preview = crate::engine_k3::preview_with_charts(&charts, &bytes, &options)?;
         color_preview_frame(&preview).map(Response::new)
     })
     .await

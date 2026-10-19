@@ -89,6 +89,62 @@ Commands return `Result<T, String>`; `kasnak_core::Error` is turned into its `Di
   nothing the UI sends that they know (tested in `engine_cmds::tests::k1_k2_*`).
 - Measured round trips (D-47): see "Performance" below.
 
+### Wave K3 (D-49…D-53)
+- **Engine calls** (`engine_k3.rs`): `report` takes one framed raw body (`encodeReportRequest` in
+  `engine.ts`): header `{request, logo, mockup}` with the byte lengths of the two images, payload =
+  logo bytes then mock-up bytes; the `logo` / `mockup_png` members never travel as JSON. PDFs,
+  SVG / DXF and machine files come back as raw responses. `open_file` takes the IO-07 import
+  options in `x-kasnak-options` (`Engine::import_file_with`); `export_machine` takes
+  `ExportOptions` (`export_with`, colorway); `render_png` passes `colorway` through;
+  `DesignStats.thread_usage` and `set_colorways` pass through unchanged (tested).
+- **User thread charts are session-wide.** `set_user_charts` keeps the list in `Documents` and
+  gives it to every open document's engine (one lock at a time) and to every document created
+  later; the document-free calls — `preview_colors` (now `preview_colors_with_user_charts`),
+  `conversion_table`, library conversion — use a document-less engine holding the same charts,
+  so they never wait for a document lock. The UI only sends the charts to the current tab.
+- **Scratch documents.** The UI creates documents it never activates (import previews, insert
+  from the library, error explanations) and closes them at once. A document becomes a *tab* when
+  it is activated (the first document always is). `document_list` (re-attaching after a webview
+  reload) lists tabs only, the active-document fallback (MCP, AI) picks a tab, and a dirty scratch
+  document never triggers the close confirmation.
+- **AI region suggestions** (`ai_suggest_regions`, AD-10): the image as raw body, provider id and
+  region ids in headers; `kasnak_ai::suggest_regions` on a copy of the active document's design,
+  then `suggestions_to_command` → `AiTurn` (reply = one line per suggestion with its reason,
+  proposal = one batch, nothing applied). Same consent and keychain rules as chat.
+
+### Design library and other host services (`library.rs`, D-52, MC-05, OU-14)
+- **Watched folders** are chosen only in the native folder dialog shown by Rust
+  (`library_add_folder`, `tauri-plugin-dialog`), kept in `settings.json` under
+  `host.libraryFolders`; removing one only forgets it.
+- **Only inside watched folders**: `library_scan`, `library_thumbnail`, `library_open`,
+  `library_convert` (sources) and `library_contact_sheet` read files that canonicalise to a path
+  inside a watched folder; anything else is an error ("… is not in a library folder"). Nothing in a
+  watched folder is changed.
+- **Scan**: recursive, skips hidden folders (`.x`, `$x`) and symbolic links, depth ≤ 32, ≤ 200,000
+  files, ≤ 64 MB per file; lists `.kas` and every machine format Kasnak reads (incl. `.u00`–`.u99`).
+  `.kas` numbers come from the stored metadata (the design is not parsed); machine files are read
+  with `kasnak_formats::read_any` (needle-drop size, stitches, colour blocks, threads). Unreadable
+  files are entries with `error`. Up to 4 threads read in parallel.
+- **Progress**: `scan` / `convert` with an `onProgress` callback get a task id; Rust emits
+  `kasnak://progress` `{task, done, total}` (≤ every 100 ms + the final count); the adapter
+  listens only for its own task and unsubscribes afterwards.
+- **Thumbnails**: the `.kas` `thumbnail.jpg`, else its `preview.png`, else a render of the stitches
+  (machine files imported into a document-less engine, transparent PNG of `sizePx`, 32–1024); empty
+  response = none.
+- **Batch conversion**: `kasnak_engine::convert_file_with` (session user charts, IO-07 options);
+  machine = built-in by id, else the active document's own machine when it has that id (user
+  machines), none = the active document's machine. Output next to the original or into `outDir`
+  (created when missing); **an existing file is never overwritten** — `rose.dst` exists →
+  `rose (2).dst`. Per-file errors are results, not failures.
+- **Contact sheet**: `kasnak_report::contact_sheet` with the library numbers and a 256 px
+  thumbnail per file; Letter paper prints sizes in inches unless `units` is given.
+- **USB sticks** (`removable_drives`): Windows `GetDriveTypeW == DRIVE_REMOVABLE` with media (no
+  "insert a disk" dialogs: `SEM_FAILCRITICALERRORS`), label "STICK (E:)"; macOS `/Volumes/*` except
+  the start-up disk; Linux `/media/<user>/*`, `/run/media/<user>/*`, `/media/*`.
+- `write_file` (also `HostApi.writeFile`) creates missing parent folders (a folder on a stick);
+  `reveal_path` uses `tauri-plugin-opener`'s `reveal_item_in_dir`; `pick_folder` is the native
+  folder dialog.
+
 ### Command reference
 JSON argument names are camelCase on the JS side (Tauri convention). Every document command
 also takes `doc` (or the `x-kasnak-doc` header).
@@ -108,10 +164,18 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `objectsInRect(rect)` | `objects_in_rect` | → `ObjectId[]` |
 | `stats()` / `validate()` | `stats` / `validate` | → `DesignStats` / `Warning[]` |
 | `machines()` / `fabrics()` / `threadCharts()` / `fonts()` | same names | catalogs (no document); fonts enumerated once per run |
-| `openFile(name, bytes)` | `open_file` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → `ObjectId[]` |
+| `openFile(name, bytes, options?)` | `open_file` | **raw body** + `x-kasnak-name`, `x-kasnak-doc`, optional `x-kasnak-options` (`MachineImportOptions`, IO-07) → `ObjectId[]` (`Engine::import_file_with`) |
 | `saveKas()` | `save_kas` | → **frame** `{revision}` + `.kas` bytes |
-| `exportMachine(format)` | `export_machine` | `{format}` → raw bytes |
-| `renderPng(options)` | `render_png` | `{options}` (partial) → raw PNG |
+| `exportMachine(format, options?)` | `export_machine` | `{format, options}` (`ExportOptions` `{colorway}`, null = main) → raw bytes (`export_with`) |
+| `renderPng(options)` | `render_png` | `{options}` (partial, `colorway` included) → raw PNG |
+| `report(request)` | `report` | **raw body** = frame `{request, logo, mockup}` (byte lengths) + logo bytes + mock-up bytes, `x-kasnak-doc` → raw PDF |
+| `exportVector(options)` | `export_vector` | `{doc, options}` → raw SVG / DXF |
+| `importVector(name, bytes, options)` | `import_vector` | **raw body** + `x-kasnak-name`, `x-kasnak-options` (`SvgImportOptions`), `x-kasnak-doc` → `ObjectId[]` |
+| `setUserCharts(charts)` | `set_user_charts` | `{charts}`: session-wide (every document, also later ones, and the document-free calls) |
+| `parseThreadChart(name, bytes)` | `parse_thread_chart` | **raw body** + `x-kasnak-name` → `ImportedChart` (no document) |
+| `conversionTable(fromId, toId)` | `conversion_table` | `{fromId, toId}` → `ConversionRow[]` (no document; user charts included) |
+| `lastImportReport()` | `last_import_report` | `{doc}` → `ImportReport` or `null` |
+| `upgradeDefaults()` | `upgrade_defaults` | `{doc}` → `DocState` (one undo step; none when current) |
 | `importSvg(svg, options)` | `import_svg` | `{svg, options}` → `ObjectId[]` |
 | `autoDigitize(image, options)` | `auto_digitize` | **raw body** + `x-kasnak-options` (JSON), `x-kasnak-doc` → `ObjectId[]` |
 | `analyzeImage(image)` | `analyze_image` | **raw body** → `ImageInfo` (no document) |
@@ -147,8 +211,11 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `ai.saveProvider(config, apiKey)` | `ai_save_provider` | `apiKey`: string = store, `''` = delete, `null` = keep |
 | `ai.removeProvider(id)` / `testProvider` / `listModels` | `ai_remove_provider` / `ai_test_provider` / `ai_list_models` | `{id}` |
 | `ai.chat(providerId, messages, selection)` | `ai_chat` | → `AiTurn` (active document) |
+| `ai.suggestRegions(providerId, image, regions)` | `ai_suggest_regions` | **raw body** = image, `x-kasnak-name` = provider id, `x-kasnak-options` = region ids → `AiTurn` (active document; same consent / key rules as chat) |
+| `host.library.*` | `library_folders` / `library_add_folder` / `library_remove_folder` / `library_scan` / `library_thumbnail` / `library_open` / `library_convert` / `library_contact_sheet` / `reveal_path` | see "Design library" |
+| `host.removableDrives()` / `writeFile(path, data)` / `revealPath(path)` / `pickFolder()` | `removable_drives` / `write_file` / `reveal_path` / `pick_folder` | drives with media; write creates missing folders; reveal via `tauri-plugin-opener`; native folder dialog |
 | `mcp.status()` / `setEnabled(on)` / `regenerateToken()` | `mcp_status` / `mcp_set_enabled` / `mcp_regenerate_token` | → `McpStatus` |
-| `listDocuments()` | `document_list` | → one EngineApi per live document, active first |
+| `listDocuments()` | `document_list` | → one EngineApi per tab (never the UI's scratch documents), active first |
 | `setSelection(ids)` | `mcp_set_selection` | `{doc, ids}` |
 
 ## IPC framing (binary)
@@ -159,7 +226,7 @@ parameters in headers.
 
 **Frame** — used when bytes need metadata (`pattern`, `preview_pattern`, `save_kas`,
 `take_recovery`, `take_recoveries`, `startup_file`, `read_emb`, `density_grid`,
-`preview_colors`):
+`preview_colors`, `library_open`; and the `report` request body, built by `encodeFrame`):
 
 ```
 offset 0    4 bytes  magic "KSF1"
@@ -298,6 +365,12 @@ cost 7–9 ms per call for these paths, hence the raw JSON bodies.
 
 `density_grid` on a 50,536-stitch design (71 fills): 8.5 ms at 1 mm (the UI's cell size), 14 ms at
 0.5 mm, including the frame; the layer bytes are copied once into the response.
+
+Library (K3, `cargo test -p kasnak-desktop --release --lib -- --ignored --nocapture library_timing`):
+scan of 302 files (150 `.kas` + 152 DST, 4 threads) 94 ms (≈ 0.3 ms per file, so ~1 s per 3,000
+designs); `.kas` thumbnail (stored JPEG) 0.01 ms; rendered 256 px machine-file thumbnail 5.4 ms;
+contact sheet of 24 designs 13 ms (44 KB). Reports are the io team's numbers (`docs/reports.md`:
+worksheet of 50k stitches 240–265 ms); the adapter only splits the request frame.
 
 ## Building
 

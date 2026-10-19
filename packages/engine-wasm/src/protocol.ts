@@ -17,15 +17,20 @@
 import type {
   BoolOp,
   Command,
+  ConversionRow,
   DensityGrid,
   Design,
   DesignStats,
   DocState,
   EmbInfo,
+  ExportOptions,
   FabricProfile,
   FontList,
   Format,
+  ImportReport,
+  ImportedChart,
   JoinStyle,
+  MachineImportOptions,
   MachineProfile,
   ObjectId,
   Path,
@@ -34,8 +39,10 @@ import type {
   Polyline,
   Rect,
   RenderOptions,
+  ReportRequest,
   SvgImportOptions,
   ThreadChart,
+  VectorExportOptions,
   Warning,
 } from '@kasnak/engine-api';
 
@@ -74,9 +81,10 @@ export interface WorkerMethods {
   fabrics: { args: []; result: FabricProfile[] };
   threadCharts: { args: []; result: ThreadChart[] };
   fonts: { args: []; result: FontList };
-  openFile: { args: [fileName: string, bytes: Uint8Array]; result: ObjectId[] };
+  /** `options`: machine-file import options (IO-07); missing = keep the file as it is. */
+  openFile: { args: [fileName: string, bytes: Uint8Array, options?: MachineImportOptions | null]; result: ObjectId[] };
   saveKas: { args: []; result: Uint8Array };
-  exportMachine: { args: [format: Format]; result: Uint8Array };
+  exportMachine: { args: [format: Format, options?: ExportOptions | null]; result: Uint8Array };
   renderPng: { args: [options: Partial<RenderOptions>]; result: Uint8Array };
   importSvg: { args: [svg: string, options: Partial<SvgImportOptions>]; result: ObjectId[] };
   /** Testing only: make the engine panic (exercises crash recovery). */
@@ -103,6 +111,17 @@ export interface WorkerMethods {
   geometryKnife: { args: [path: Json<Path>, line: Json<Point[]>, overlap: number]; result: Json<Path[]> };
   /** Density map (CV-23): layers decoded from a binary frame and transferred. */
   densityGrid: { args: [cell: number]; result: DensityGrid };
+  // ----- wave K3 (D-49…D-53) -----
+  /** A PDF report: the request without its images, then the logo / mock-up bytes (null = none). */
+  report: { args: [request: Json<ReportRequest>, logo: Uint8Array | null, mockup: Uint8Array | null]; result: Uint8Array };
+  exportVector: { args: [options: VectorExportOptions]; result: Uint8Array };
+  importVector: { args: [fileName: string, bytes: Uint8Array, options: Partial<SvgImportOptions>]; result: ObjectId[] };
+  /** Session-wide: the worker gives the charts to every engine, also to documents created later. */
+  setUserCharts: { args: [charts: ThreadChart[]]; result: void };
+  lastImportReport: { args: []; result: ImportReport | null };
+  parseThreadChart: { args: [fileName: string, bytes: Uint8Array]; result: ImportedChart };
+  conversionTable: { args: [fromId: string, toId: string]; result: ConversionRow[] };
+  upgradeDefaults: { args: []; result: DocState };
   /** Agent tools (kasnak-tools, D-32); never file tools on the web. */
   toolDefinitions: { args: [options: ToolOptions]; result: ToolDef[] };
   toolInstructions: { args: []; result: string };

@@ -25,12 +25,16 @@
 //!
 //! - Waves K1 / K2 (D-46): `geometry*` methods (pure shaping, JSON paths) and `densityGrid`
 //!   (binary frame, see [`frame_density`]).
+//! - Wave K3 (D-49…D-53): `openFile` / `exportMachine` take import / export options; `report`
+//!   (request JSON + logo and mock-up bytes), `exportVector`, `importVector`, `setUserCharts`,
+//!   `lastImportReport`, `parseThreadChart`, `conversionTable`, `upgradeDefaults` (see `k3.rs`).
 //!
 //! ## Limits / known gaps
 //! - Auto-digitize, click-to-digitize and the colour preview (`previewColors`) are not exported
 //!   (desktop only, PLAN.md D-23; keeps the image pipeline out of the `.wasm`).
 
 mod core;
+mod k3;
 mod shaping;
 #[cfg(test)]
 mod tests;
@@ -250,10 +254,11 @@ impl WasmEngine {
 
     // ----- files -----------------------------------------------------------------------
 
-    /// Open/import a file by name; `ObjectId[]` JSON of the new objects.
+    /// Open/import a file by name with machine-file import options (`MachineImportOptions`
+    /// JSON, empty = defaults); `ObjectId[]` JSON of the new objects.
     #[wasm_bindgen(js_name = openFile)]
-    pub fn open_file(&mut self, file_name: &str, bytes: &[u8]) -> JsResult<String> {
-        js(self.core.open_file(file_name, bytes))
+    pub fn open_file(&mut self, file_name: &str, bytes: &[u8], options: &str) -> JsResult<String> {
+        js(self.core.open_file_with(file_name, bytes, options))
     }
 
     /// The design as `.kas` bytes.
@@ -262,10 +267,11 @@ impl WasmEngine {
         js(self.core.save_kas())
     }
 
-    /// Machine file bytes; `format` is an extension such as `"dst"`.
+    /// Machine file bytes; `format` is an extension such as `"dst"`, `options` `ExportOptions` JSON
+    /// (`{ colorway }`; empty = main palette).
     #[wasm_bindgen(js_name = exportMachine)]
-    pub fn export_machine(&mut self, format: &str) -> JsResult<Vec<u8>> {
-        js(self.core.export_machine(format))
+    pub fn export_machine(&mut self, format: &str, options: &str) -> JsResult<Vec<u8>> {
+        js(self.core.export_machine_with(format, options))
     }
 
     /// PNG bytes; `options` is (partial) `RenderOptions` JSON.
@@ -349,6 +355,56 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = densityGrid)]
     pub fn density_grid(&mut self, cell: f64) -> JsResult<Vec<u8>> {
         js(self.core.density_grid(cell))
+    }
+
+    // ----- wave K3 (D-49…D-53) -------------------------------------------------------------
+
+    /// PDF bytes of a report: `request` = `ReportRequest` JSON, `logo` / `mockup` = PNG / JPEG
+    /// bytes (empty = none).
+    pub fn report(&mut self, request: &str, logo: &[u8], mockup: &[u8]) -> JsResult<Vec<u8>> {
+        js(self.core.report(request, logo, mockup))
+    }
+
+    /// SVG / DXF bytes; `options` = `VectorExportOptions` JSON.
+    #[wasm_bindgen(js_name = exportVector)]
+    pub fn export_vector(&mut self, options: &str) -> JsResult<Vec<u8>> {
+        js(self.core.export_vector(options))
+    }
+
+    /// Import PDF / AI / DXF / SVG artwork; `ObjectId[]` JSON.
+    #[wasm_bindgen(js_name = importVector)]
+    pub fn import_vector(&mut self, file_name: &str, bytes: &[u8], options: &str) -> JsResult<String> {
+        js(self.core.import_vector(file_name, bytes, options))
+    }
+
+    /// The user's thread charts (`ThreadChart[]` JSON).
+    #[wasm_bindgen(js_name = setUserCharts)]
+    pub fn set_user_charts(&mut self, charts: &str) -> JsResult<()> {
+        js(self.core.set_user_charts(charts))
+    }
+
+    /// `ImportReport | null` JSON.
+    #[wasm_bindgen(js_name = lastImportReport)]
+    pub fn last_import_report(&self) -> JsResult<String> {
+        js(self.core.last_import_report_json())
+    }
+
+    /// `ImportedChart` JSON of a CSV / `.kasthreads` file.
+    #[wasm_bindgen(js_name = parseThreadChart)]
+    pub fn parse_thread_chart(&self, file_name: &str, bytes: &[u8]) -> JsResult<String> {
+        js(EngineCore::parse_thread_chart(file_name, bytes))
+    }
+
+    /// `ConversionRow[]` JSON.
+    #[wasm_bindgen(js_name = conversionTable)]
+    pub fn conversion_table(&self, from_id: &str, to_id: &str) -> JsResult<String> {
+        js(self.core.conversion_table_json(from_id, to_id))
+    }
+
+    /// "Update to current defaults" (one undo step); `DocState` JSON.
+    #[wasm_bindgen(js_name = upgradeDefaults)]
+    pub fn upgrade_defaults(&mut self) -> JsResult<String> {
+        js(self.core.upgrade_defaults())
     }
 
     // ----- agent tools (WebMCP, PLAN.md D-32) -----------------------------------------------
