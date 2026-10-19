@@ -83,16 +83,34 @@ pub(crate) struct LineArt {
     pub area_px: usize,
     /// Region pixels covered by two or more columns (big where strokes meet in a wide core).
     pub multi_px: usize,
-    /// When wide tight turns were cut out: the column pieces to sew and their leftover fill
-    /// (`columns` / `leftovers` describe the whole columns the region is judged on).
-    pub cut: Option<(Vec<ColumnGeom>, Vec<LocalMask>)>,
+    /// When wide tight turns were cut out: what is sewn (`columns` / `leftovers` describe the
+    /// whole columns the region is judged on).
+    pub cut: Option<Sewn>,
 }
 
-impl LineArt {
-    /// The columns and leftover fill to sew.
-    pub fn sewn(self) -> (Vec<ColumnGeom>, Vec<LocalMask>) {
-        self.cut.unwrap_or((self.columns, self.leftovers))
-    }
+/// A part of a stroke whose wide tight turns were cut out.
+#[derive(Debug, Clone)]
+pub(crate) enum Part {
+    Column(ColumnGeom),
+    /// Outline polygons of a cut stretch (working pixels).
+    Turn(Vec<Vec<(f64, f64)>>),
+}
+
+/// One item of a sewing chain.
+#[derive(Debug, Clone)]
+pub(crate) enum SewItem {
+    Column(ColumnGeom),
+    /// The fill covering a cut turn, sewn between the pieces before and after it.
+    Patch(Vec<LocalMask>),
+}
+
+/// What is sewn for line art with cut turns: chains of items sewn one after the other (per
+/// stroke: piece, turn patch, piece, ... so the outline is sewn without jumps), and the other
+/// uncovered parts (junction blobs), filled first.
+#[derive(Debug, Clone)]
+pub(crate) struct Sewn {
+    pub chains: Vec<Vec<SewItem>>,
+    pub leftovers: Vec<LocalMask>,
 }
 
 /// Parameters in working pixels.
@@ -132,32 +150,91 @@ pub(crate) fn decompose(seg: &Segmentation, rid: u32, p: &ColumnParams) -> Optio
         (1.2 * half_at_local(q.0, q.1)).round().max(6.0) as usize
     })?;
     let geo = Geo { mask: &mask, dt: &dt };
-    let built: Vec<(ColumnGeom, Option<Vec<ColumnGeom>>)> =
+    let built: Vec<(ColumnGeom, Option<Vec<Part>>)> =
         strokes.iter().filter_map(|s| build_column(s, &geo, p)).collect();
-    let any_cut = built.iter().any(|(_, pieces)| pieces.is_some());
-    let mut columns: Vec<ColumnGeom> = Vec::with_capacity(built.len());
-    let mut sewn: Vec<ColumnGeom> = Vec::new();
-    for (whole, pieces) in built {
-        if any_cut {
-            match pieces {
-                Some(pc) => sewn.extend(pc),
-                None => sewn.push(whole.clone()),
-            }
-        }
-        columns.push(whole);
-    }
+    let any_cut = built.iter().any(|(_, parts)| parts.is_some());
+    let columns: Vec<ColumnGeom> = built.iter().map(|(whole, _)| whole.clone()).collect();
     if columns.is_empty() {
         return None;
     }
     let (leftovers, uncovered_px, multi_px) = leftovers(&mask, &columns, p);
     let area_px = mask.data.iter().filter(|&&b| b).count();
     // The region is judged on the whole columns; the pieces cut at wide tight turns are what is
-    // sewn, the cut parts join the leftover fill.
-    let cut = any_cut.then(|| {
-        let (left, _, _) = self::leftovers(&mask, &sewn, p);
-        (sewn, left)
-    });
+    // sewn, each turn covered by a fill patch sewn between its pieces.
+    let cut = any_cut.then(|| sew_chains(&mask, built, p));
     Some(LineArt { columns, leftovers, uncovered_px, area_px, multi_px, cut })
+}
+
+/// Sewing chains for strokes with cut turns: the uncovered parts left by the sewn pieces are
+/// found as usual; each one overlapping a cut turn becomes that turn's patch, the others stay
+/// leftovers.
+fn sew_chains(mask: &LocalMask, built: Vec<(ColumnGeom, Option<Vec<Part>>)>, p: &ColumnParams) -> Sewn {
+    let sewn_cols: Vec<ColumnGeom> = built
+        .iter()
+        .flat_map(|(whole, parts)| match parts {
+            None => vec![whole.clone()],
+            Some(parts) => parts
+                .iter()
+                .filter_map(|q| if let Part::Column(c) = q { Some(c.clone()) } else { None })
+                .collect(),
+        })
+        .collect();
+    let (comps, _, _) = leftovers(mask, &sewn_cols, p);
+    // Turns, numbered in stroke order, and the component each overlaps most.
+    let turns: Vec<&Vec<Vec<(f64, f64)>>> = built
+        .iter()
+        .filter_map(|(_, parts)| parts.as_ref())
+        .flat_map(|parts| parts.iter().filter_map(|q| if let Part::Turn(t) = q { Some(t) } else { None }))
+        .collect();
+    let mut owner: Vec<Option<usize>> = vec![None; comps.len()];
+    let mut best = vec![0usize; comps.len()];
+    let mut cover = vec![0u8; mask.w * mask.h];
+    for (ti, polys) in turns.iter().enumerate() {
+        cover.iter_mut().for_each(|v| *v = 0);
+        rasterize(polys, mask, &mut cover);
+        for (ci, comp) in comps.iter().enumerate() {
+            let n = comp.data.iter().zip(&cover).filter(|(d, c)| **d && **c > 0).count();
+            if n > best[ci] {
+                best[ci] = n;
+                owner[ci] = Some(ti);
+            }
+        }
+    }
+    let mut patches: Vec<Vec<LocalMask>> = vec![Vec::new(); turns.len()];
+    let mut rest = Vec::new();
+    for (ci, comp) in comps.into_iter().enumerate() {
+        match owner[ci] {
+            Some(ti) => patches[ti].push(comp),
+            None => rest.push(comp),
+        }
+    }
+    let mut ti = 0;
+    let mut chains: Vec<Vec<SewItem>> = Vec::new();
+    for (whole, parts) in built {
+        let chain: Vec<SewItem> = match parts {
+            None => vec![SewItem::Column(whole)],
+            Some(parts) => {
+                let mut chain = Vec::new();
+                for q in parts {
+                    match q {
+                        Part::Column(c) => chain.push(SewItem::Column(c)),
+                        Part::Turn(_) => {
+                            let patch = std::mem::take(&mut patches[ti]);
+                            ti += 1;
+                            if !patch.is_empty() {
+                                chain.push(SewItem::Patch(patch));
+                            }
+                        }
+                    }
+                }
+                chain
+            }
+        };
+        if !chain.is_empty() {
+            chains.push(chain);
+        }
+    }
+    Sewn { chains, leftovers: rest }
 }
 
 /// Region geometry helpers in working coordinates.
@@ -309,13 +386,14 @@ pub(crate) fn resample(pts: &[(f64, f64)], closed: bool, step: f64) -> Vec<(f64,
     out
 }
 
-/// The column of one stroke, and the pieces actually sewn when wide tight turns are cut out
-/// of it (`None` = the whole column). `None` when the stroke gives no column.
+/// The column of one stroke, and what is actually sewn when wide tight turns are cut out of it:
+/// column pieces and the turns between them in stroke order (`None` = the whole column).
+/// `None` when the stroke gives no column.
 fn build_column(
     s: &skeleton::Stroke,
     geo: &Geo,
     p: &ColumnParams,
-) -> Option<(ColumnGeom, Option<Vec<ColumnGeom>>)> {
+) -> Option<(ColumnGeom, Option<Vec<Part>>)> {
     if s.pts.len() < 2 {
         return None;
     }
@@ -478,26 +556,27 @@ fn build_column(
             }
         }
     }
-    // Runs of kept samples (a closed column starts after a cut sample).
+    // Runs of kept and of cut samples in stroke order (a closed column starts at a cut).
     let start = if s.closed { cut.iter().position(|&x| x).unwrap_or(0) } else { 0 };
     let order: Vec<usize> = (0..m).map(|i| (start + i) % m).collect();
-    let mut runs: Vec<Vec<usize>> = Vec::new();
-    let mut cur: Vec<usize> = Vec::new();
+    let mut runs: Vec<(bool, Vec<usize>)> = Vec::new();
     for &j in &order {
-        if cut[j] {
-            if !cur.is_empty() {
-                runs.push(std::mem::take(&mut cur));
-            }
-        } else {
-            cur.push(j);
+        match runs.last_mut() {
+            Some((is_cut, run)) if *is_cut == cut[j] => run.push(j),
+            _ => runs.push((cut[j], vec![j])),
         }
     }
-    if !cur.is_empty() {
-        runs.push(cur);
-    }
-    let pieces = runs
-        .into_iter()
-        .filter_map(|run| {
+    // The outline of a stretch of samples (one more sample on each side, so a turn overlaps
+    // the pieces next to it).
+    let stretch = |run: &[usize]| -> Vec<(f64, f64)> {
+        let (first, last) = (run[0], run[run.len() - 1]);
+        let before = if s.closed { Some((first + m - 1) % m) } else { first.checked_sub(1) };
+        let after = if s.closed { Some((last + 1) % m) } else { (last + 1 < m).then_some(last + 1) };
+        let idx: Vec<usize> = before.into_iter().chain(run.iter().copied()).chain(after).collect();
+        idx.iter().map(|&j| a[j]).chain(idx.iter().rev().map(|&j| b[j])).collect()
+    };
+    let piece = |run: &[usize]| -> Option<ColumnGeom> {
+        {
             let n = run.len();
             if n < 3 {
                 return None;
@@ -523,9 +602,27 @@ fn build_column(
                 max_width_px: widths[n - 1],
                 fan_fraction: frac(&fans),
             })
-        })
-        .collect();
-    Some((whole, Some(pieces)))
+        }
+    };
+    // Pieces and turns in stroke order; a kept stretch too short for a column joins the turn.
+    let mut parts: Vec<Part> = Vec::new();
+    for (is_cut, run) in &runs {
+        let part = match (*is_cut, piece(run)) {
+            (false, Some(col)) => Part::Column(col),
+            _ => Part::Turn(vec![stretch(run)]),
+        };
+        match (parts.last_mut(), part) {
+            (Some(Part::Turn(polys)), Part::Turn(more)) => polys.extend(more),
+            (_, part) => parts.push(part),
+        }
+    }
+    // A closed stroke is sewn from its first piece round to the turn before it.
+    if s.closed
+        && let Some(i) = parts.iter().position(|q| matches!(q, Part::Column(_)))
+    {
+        parts.rotate_left(i);
+    }
+    Some((whole, Some(parts)))
 }
 
 /// Even-odd scanline fill of polygons (working coordinates) into a local coverage grid.

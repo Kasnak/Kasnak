@@ -1421,17 +1421,15 @@ fn build_objects(
                     && let Some(la) = line_art[r as usize].take()
                 {
                     // Line art: fills for what the columns leave uncovered, then the columns.
-                    // All uncovered pieces (junction blobs, gaps) as one fill under the columns.
-                    let (cols, leftovers) = la.sewn();
-                    let rings: Vec<Vec<(f64, f64)>> = leftovers.iter().flat_map(trace::trace_rings).collect();
-                    if let Some(path) = rings_to_path(&rings, &vec, to_mm) {
-                        objects.push(fill_object(path));
-                    }
-                    for col in chain_columns(cols) {
-                        if let Some(o) = column_object(&col, &vec, to_mm, px_mm, color, &name) {
-                            objects.push(o);
-                        }
-                    }
+                    objects.extend(line_art_region_objects(
+                        la,
+                        &vec,
+                        to_mm,
+                        px_mm,
+                        color,
+                        &name,
+                        fill_angle(c),
+                    ));
                     continue;
                 }
                 match c.class {
@@ -1724,6 +1722,132 @@ fn chain_columns(mut cols: Vec<columns::ColumnGeom>) -> Vec<columns::ColumnGeom>
             cur = cur.reversed();
         }
         at = cur.end();
+        out.push(cur);
+    }
+    out
+}
+
+/// Objects of a region sewn as satin columns: all uncovered pieces (junction blobs, gaps) as one
+/// fill under the columns, then the columns chained to minimise jumps. When wide tight turns were
+/// cut out of the columns, each stroke is sewn as one chain — piece, the fill patch covering the
+/// turn (entered where the piece ends, left where the next piece starts), piece — so the
+/// outline is sewn without jumps or trims.
+#[allow(clippy::too_many_arguments)]
+fn line_art_region_objects(
+    la: columns::LineArt,
+    vec: &Vectorize,
+    to_mm: &dyn Fn(&(f64, f64)) -> Point,
+    px_mm: f64,
+    color: u16,
+    name: &str,
+    fill_angle: f64,
+) -> Vec<Object> {
+    let fill = |masks: &[LocalMask]| -> Option<Object> {
+        let rings: Vec<Vec<(f64, f64)>> = masks.iter().flat_map(trace::trace_rings).collect();
+        let path = rings_to_path(&rings, vec, to_mm)?;
+        let params = FillParams { angle_deg: fill_angle, ..FillParams::default() };
+        Some(
+            Object::new(Shape::Path { path }, StitchKind::Fill(params), color as usize)
+                .with_name(format!("{name} fill")),
+        )
+    };
+    let mut objects = Vec::new();
+    let Some(sewn) = la.cut else {
+        objects.extend(fill(&la.leftovers));
+        for col in chain_columns(la.columns) {
+            objects.extend(column_object(&col, vec, to_mm, px_mm, color, name));
+        }
+        return objects;
+    };
+    objects.extend(fill(&sewn.leftovers));
+    for chain in chain_sew_chains(sewn.chains) {
+        for (i, item) in chain.iter().enumerate() {
+            match item {
+                columns::SewItem::Column(col) => {
+                    objects.extend(column_object(col, vec, to_mm, px_mm, color, name))
+                }
+                columns::SewItem::Patch(masks) => {
+                    let Some(mut o) = fill(masks) else { continue };
+                    if let Some(columns::SewItem::Column(prev)) = i.checked_sub(1).map(|k| &chain[k]) {
+                        o.entry = Some(to_mm(&prev.end()));
+                    }
+                    if let Some(columns::SewItem::Column(next)) = chain.get(i + 1) {
+                        o.exit = Some(to_mm(&next.start()));
+                    }
+                    objects.push(o);
+                }
+            }
+        }
+    }
+    objects
+}
+
+/// Order sewing chains like [`chain_columns`]: the longest first, then always the chain with
+/// the nearest end, reversed when its far end is nearer.
+fn chain_sew_chains(mut chains: Vec<Vec<columns::SewItem>>) -> Vec<Vec<columns::SewItem>> {
+    use columns::SewItem;
+    let point = |item: &SewItem, first: bool| -> (f64, f64) {
+        match item {
+            SewItem::Column(c) => {
+                if first {
+                    c.start()
+                } else {
+                    c.end()
+                }
+            }
+            SewItem::Patch(masks) => {
+                let (mut sx, mut sy, mut n) = (0.0, 0.0, 0.0);
+                for m in masks {
+                    for (i, _) in m.data.iter().enumerate().filter(|(_, d)| **d) {
+                        sx += (m.x0 + i % m.w) as f64 + 0.5;
+                        sy += (m.y0 + i / m.w) as f64 + 0.5;
+                        n += 1.0;
+                    }
+                }
+                if n > 0.0 { (sx / n, sy / n) } else { (0.0, 0.0) }
+            }
+        }
+    };
+    let ends = |c: &[SewItem]| (point(&c[0], true), point(&c[c.len() - 1], false));
+    let length = |c: &[SewItem]| -> f64 {
+        c.iter().map(|it| if let SewItem::Column(col) = it { col.length_px } else { 0.0 }).sum()
+    };
+    let reverse = |c: Vec<SewItem>| -> Vec<SewItem> {
+        c.into_iter()
+            .rev()
+            .map(|it| match it {
+                SewItem::Column(col) => SewItem::Column(col.reversed()),
+                patch => patch,
+            })
+            .collect()
+    };
+    let d = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1);
+    let mut out = Vec::with_capacity(chains.len());
+    if chains.is_empty() {
+        return out;
+    }
+    let first = (0..chains.len())
+        .max_by(|&i, &j| length(&chains[i]).total_cmp(&length(&chains[j])).then(j.cmp(&i)))
+        .unwrap_or(0);
+    let mut cur = chains.remove(first);
+    let mut at = ends(&cur).1;
+    out.push(cur);
+    while !chains.is_empty() {
+        let mut best = (f64::INFINITY, 0, false);
+        for (i, c) in chains.iter().enumerate() {
+            let (s, e) = ends(c);
+            if d(at, s) < best.0 {
+                best = (d(at, s), i, false);
+            }
+            if d(at, e) < best.0 {
+                best = (d(at, e), i, true);
+            }
+        }
+        cur = chains.remove(best.1);
+        if best.2 {
+            cur = reverse(cur);
+        }
+        at = ends(&cur).1;
         out.push(cur);
     }
     out

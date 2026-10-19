@@ -21,11 +21,10 @@
 use crate::classify::{Class, Classification};
 use crate::color::{self, Lab};
 use crate::{
-    LINE_BRIDGE_MM, MIN_RUN_LEN_MM, RegionMode, SATIN_LINE_MIN_MM, Settings, Vectorize, chain_columns,
-    chain_line_objects, column_object, curve_run_length, line_run_length, lines, piece_object, rings_to_path,
-    segment,
+    LINE_BRIDGE_MM, MIN_RUN_LEN_MM, RegionMode, SATIN_LINE_MIN_MM, Settings, Vectorize, chain_line_objects,
+    curve_run_length, line_run_length, lines, piece_object, rings_to_path, segment,
 };
-use kasnak_core::{Error, FillParams, Object, Point, Result, RunParams, SatinParams, Shape, StitchKind};
+use kasnak_core::{Error, Object, Point, Result, RunParams, SatinParams, Shape, StitchKind};
 
 /// Widest stroke (typical width, mm) the satin mode turns into satin.
 pub(crate) const SATIN_MODE_MAX_MM: f64 = 8.0;
@@ -119,23 +118,10 @@ fn satin_objects(
             && (la.uncovered_px as f64) <= SATIN_MAX_UNCOVERED * la.area_px as f64
             && (la.multi_px as f64) <= SATIN_MAX_MULTI * la.area_px as f64
         {
-            let (cols, leftovers) = la.sewn();
-            let rings: Vec<Vec<(f64, f64)>> = leftovers.iter().flat_map(crate::trace::trace_rings).collect();
-            if let Some(path) = rings_to_path(&rings, vec, to_mm) {
-                objects.push(
-                    Object::new(
-                        Shape::Path { path },
-                        StitchKind::Fill(FillParams { angle_deg: c.fill_angle_deg, ..FillParams::default() }),
-                        color as usize,
-                    )
-                    .with_name(format!("{name} fill")),
-                );
-            }
-            let n0 = objects.len();
-            for col in chain_columns(cols) {
-                objects.extend(column_object(&col, vec, to_mm, px_mm, color, &name));
-            }
-            if objects.len() > n0 {
+            let sewn = crate::line_art_region_objects(la, vec, to_mm, px_mm, color, &name, c.fill_angle_deg);
+            let has_column = sewn.iter().any(|o| matches!(o.shape, Shape::Column { .. }));
+            objects.extend(sewn);
+            if has_column {
                 continue;
             }
         }

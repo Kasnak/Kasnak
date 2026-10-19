@@ -168,9 +168,13 @@ line art:
    cut (widened by half the local width on both sides) and that part is left to the fill
    underneath: a professional digitizer sews wide turning areas as tatami and only gentle turns
    as satin. The region is judged (columns or fill) on the whole columns as before; only what is
-   sewn changes. Goat at 92.5 mm: column rail length 810 → 688 mm, rail length ≥ 6 mm wide
-   10.8 % → 1.2 %, ≥ 7 mm 6.3 % → 0 %; 30 → 33 objects (the horn bases are fills, the horns
-   satin).
+   sewn changes. Each stroke is sewn as one chain — piece, the fill patch covering the turn
+   (its entry pinned where the piece ends, its exit where the next piece starts), piece — so the
+   outline is sewn without jumps; the other uncovered parts (junction blobs) are one fill sewn
+   first. Goat at 92.5 mm: column rail length 810 → 688 mm, rail length ≥ 6 mm wide
+   10.8 % → 1.2 %, ≥ 7 mm 6.3 % → 0 % (the horn bases are fills, the horns satin); with the
+   same planner, no cut / cut with separate patches / chained: 15 093 / 14 951 / 14 886
+   stitches, 23 / 36 / 22 trims, 27:14 / 28:29 / 26:49 min.
 5. Coverage: the columns are rasterised; uncovered parts of the region (wide junction blobs,
    a nose blob, gaps between columns) more than 1 px from any column are grown 1.5 px +
    overlap under the columns and emitted as **one fill object** (several outer rings) sewn

@@ -867,6 +867,11 @@ fn wide_tight_turns_of_line_art_are_filled_not_satin() {
     let cols: Vec<&Object> = objects.iter().filter(|o| is_column(o)).collect();
     assert!(cols.len() >= 2, "the narrow sides stay satin columns: {objects:#?}");
     assert!(objects.iter().any(is_fill), "the wide turn is a fill");
+    // Sewn continuously: piece, the turn patch (entered where the piece ends, left where the
+    // next piece starts), piece — no jump between them.
+    let k =
+        objects.iter().position(|o| is_fill(o) && o.entry.is_some() && o.exit.is_some()).expect("turn patch");
+    assert!(k > 0 && is_column(&objects[k - 1]) && objects.get(k + 1).is_some_and(is_column), "{objects:#?}");
     // No satin column part is 7 mm or wider any more.
     for o in &cols {
         let Shape::Column { rail_a, rail_b, .. } = &o.shape else { unreachable!() };
