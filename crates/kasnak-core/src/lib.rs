@@ -26,19 +26,22 @@ pub mod thread;
 
 pub use command::Command;
 pub use design::{
-    Anchor, Backdrop, Colorway, DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings, Group, GroupId,
-    Guide, GuideOrientation,
+    Anchor, Backdrop, Basting, BranchUnit, Colorway, DESIGN_FORMAT_VERSION, Design, DesignMeta,
+    DesignSettings, Group, GroupId, Guide, GuideOrientation, Hooping, HoopingSettings, Link, LinkKind,
+    MirrorAxis, Motif, MotifKind, NamedStyle, Roster,
 };
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
 pub use object::{
-    Baseline, Connector, DEFAULT_BUILTIN_FONT, FontRef, GlyphStitch, Object, ObjectId, Shape, TextAlign,
-    TextSpec,
+    Baseline, BorderStitch, Connector, DEFAULT_BUILTIN_FONT, Envelope, FontRef, FunctionPin, GlyphOverride,
+    GlyphStitch, LetterOrder, Object, ObjectId, PinKind, ShadowStitch, Shape, TextAlign, TextBorder,
+    TextShadow, TextSpec,
 };
 pub use params::{
-    AppliqueCover, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile, DensityStop,
-    EdgeSides, FillParams, LockSettings, LockStyle, OpenFillParams, OpenPattern, RoughEdge, RunParams,
-    RunStyle, SatinParams, StippleParams, StitchKind, Underlay, UnderlayKind, UnderlayLayer,
+    AppliqueCover, AppliqueFabric, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile,
+    DensityStop, EdgeSides, FillParams, FillTexture, LockSettings, LockStyle, MotifFillParams,
+    MotifRunParams, OpenFillParams, OpenPattern, RoughEdge, RunParams, RunStyle, SatinParams, StippleParams,
+    StitchKind, Underlay, UnderlayKind, UnderlayLayer,
 };
 pub use path::{NodeKind, Path, PathNode, Polyline, SubPath};
 pub use profile::{

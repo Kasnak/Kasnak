@@ -8,6 +8,8 @@ import type {
   FillParams,
   KObject,
   LockSettings,
+  MotifFillParams,
+  MotifRunParams,
   OpenFillParams,
   RoughEdge,
   RunParams,
@@ -85,6 +87,27 @@ export const defaultOpenFill = (): OpenFillParams => ({
   trapunto: false,
 });
 
+/** Motif run (OS-09), like Rust MotifRunParams::default. */
+export const defaultMotifRun = (): MotifRunParams => ({
+  motif: 'builtin:leaf',
+  size: 6,
+  spacing: 1,
+  flip: false,
+  alternate: false,
+  repeats: 1,
+});
+
+/** Motif fill (FS-10), like Rust MotifFillParams::default. */
+export const defaultMotifFill = (): MotifFillParams => ({
+  motif: 'builtin:flower',
+  size: 6,
+  spacing_x: 8,
+  spacing_y: 8,
+  row_offset: 0.5,
+  angle_deg: 0,
+  repeats: 1,
+});
+
 /** Knockdown base for towels / fleece (FS-16), like Rust `defaults::knockdown_params`. */
 export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pattern: 'grid' });
 
@@ -146,6 +169,10 @@ export function defaultStitch(kind: StitchKindName): StitchKind {
       return { type: 'cross', ...defaultCross() };
     case 'open_fill':
       return { type: 'open_fill', ...defaultOpenFill() };
+    case 'motif_run':
+      return { type: 'motif_run', ...defaultMotifRun() };
+    case 'motif_fill':
+      return { type: 'motif_fill', ...defaultMotifFill() };
     case 'manual':
       return { type: 'manual' };
     case 'imported':

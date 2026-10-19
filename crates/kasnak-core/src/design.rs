@@ -72,6 +72,187 @@ pub struct DesignSettings {
     /// built-in machines when `machine == custom_machine.id`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_machine: Option<MachineProfile>,
+    /// Basting run around the design (HO-10, D-58): tacks fabric to stabiliser. Default off.
+    #[serde(skip_serializing_if = "Basting::is_off")]
+    pub basting: Basting,
+    /// Distance of the basting run outside the design (mm). Default 5.
+    #[serde(default = "default_basting_margin")]
+    pub basting_margin: f64,
+    /// Multi-hooping settings (HO-07…HO-09, D-58); used when `Design::hoopings` is not empty.
+    #[serde(skip_serializing_if = "HoopingSettings::is_default")]
+    pub hooping: HoopingSettings,
+    /// Free-standing lace design (SP-02, D-60): validation checks every area is held by a
+    /// lattice or neighbouring stitching; new fills default to a lace-friendly base.
+    #[serde(skip_serializing_if = "is_false")]
+    pub lace: bool,
+}
+
+fn default_basting_margin() -> f64 {
+    5.0
+}
+
+/// When the basting run is sewn (HO-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basting {
+    #[default]
+    Off,
+    /// First, in its own colour block.
+    First,
+    /// After the first colour change's stop (so the fabric can be hooped and checked first).
+    BeforeFirstStop,
+}
+
+impl Basting {
+    pub fn is_off(&self) -> bool {
+        matches!(self, Basting::Off)
+    }
+}
+
+/// How a design larger than the hoop is split over several hoopings (HO-07…HO-09, D-58).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HoopingSettings {
+    /// Overlap of objects split between hoopings (mm), so the parts interlock after pull.
+    pub overlap: f64,
+    /// Prefer split lines along colour edges / gaps instead of cutting through areas.
+    pub prefer_edges: bool,
+    /// Sew crosshair registration marks for aligning the next hooping.
+    pub registration_marks: bool,
+    /// Baste every hooping (in addition to `DesignSettings::basting`).
+    pub baste_each: bool,
+}
+
+impl Default for HoopingSettings {
+    fn default() -> Self {
+        HoopingSettings { overlap: 2.0, prefer_edges: true, registration_marks: true, baste_each: true }
+    }
+}
+
+impl HoopingSettings {
+    pub fn is_default(&self) -> bool {
+        *self == HoopingSettings::default()
+    }
+}
+
+/// One hooping of a multi-hoop design (HO-07, D-58): where the hoop sits on the design.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hooping {
+    pub id: GroupId,
+    #[serde(default)]
+    pub name: String,
+    /// The hoop (a copy, so the design stays portable).
+    pub hoop: Hoop,
+    /// Hoop centre in design coordinates (mm).
+    pub center: crate::geom::Point,
+    /// Hoop rotation (degrees, clockwise).
+    #[serde(default)]
+    pub rotation_deg: f64,
+}
+
+/// A reusable motif or fill pattern (OS-09, FS-07, FS-10, D-60), embedded in the design.
+/// Built-in motifs ("builtin:…") come from the stitch library and are not stored here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Motif {
+    /// Id referenced by stitch parameters (not starting with "builtin:").
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: MotifKind,
+    /// The motif drawing in a unit box (x 0..1 = one motif length, y −0.5..0.5 across), as run
+    /// lines; for patterns, the needle points of one tile (x, y in 0..1).
+    pub path: crate::path::Path,
+}
+
+/// What a [`Motif`] is used for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotifKind {
+    /// A small line drawing repeated by motif runs and fills.
+    #[default]
+    Motif,
+    /// A needle-point pattern tile for patterned fills.
+    Pattern,
+}
+
+/// Personalisation list (LT-22, D-56): one row per variant; columns are placeholder names.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Roster {
+    pub columns: Vec<String>,
+    /// `rows[r][c]` = value of column `c` in variant `r` (missing cells = the preview text).
+    pub rows: Vec<Vec<String>>,
+}
+
+/// Copies kept in sync with a source object (AR-18…AR-20, D-59). Copies are ordinary objects
+/// (own sewing order); the engine rewrites their shape, stitch settings and thread from the
+/// source after every change. Unlinking keeps them as independent objects.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Link {
+    pub id: GroupId,
+    pub source: ObjectId,
+    /// Copy objects, in the order the kind defines (e.g. wreath positions 1…count-1).
+    pub copies: Vec<ObjectId>,
+    pub kind: LinkKind,
+    /// Copies follow the source's thread (else each keeps its own).
+    #[serde(default = "default_true_design")]
+    pub sync_thread: bool,
+}
+
+fn default_true_design() -> bool {
+    true
+}
+
+/// How linked copies are placed (D-59).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LinkKind {
+    /// Mirror symmetry around `centre` (AR-18): horizontal = mirrored left/right, vertical =
+    /// mirrored top/bottom, both = three copies.
+    Mirror { axis: MirrorAxis, centre: crate::geom::Point },
+    /// Wreath / kaleidoscope (AR-19): `count` positions around `centre`, every other one
+    /// mirrored when `kaleidoscope`.
+    Wreath {
+        count: u32,
+        centre: crate::geom::Point,
+        #[serde(default)]
+        kaleidoscope: bool,
+    },
+    /// Grid array (AR-20).
+    Array { rows: u32, cols: u32, dx: f64, dy: f64 },
+}
+
+/// Mirror axis of a [`LinkKind::Mirror`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MirrorAxis {
+    Horizontal,
+    Vertical,
+    Both,
+}
+
+/// Objects sewn as one routed unit (SQ-09 branching, SQ-10 redwork, D-61). They stay
+/// editable; the planner routes them together with hidden travel and no trims.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BranchUnit {
+    pub id: GroupId,
+    pub members: Vec<ObjectId>,
+    /// Redwork: one route over run lines that ends where it started (doubled segments hidden).
+    #[serde(default)]
+    pub redwork: bool,
+}
+
+/// A named set of stitch settings (CU-07, D-61), shared with the design.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamedStyle {
+    pub id: String,
+    pub name: String,
+    pub stitch: crate::params::StitchKind,
+    #[serde(default)]
+    pub underlay: crate::params::Underlay,
+    #[serde(default)]
+    pub locks: crate::params::LockSettings,
 }
 
 fn first_defaults_version() -> u32 {
@@ -100,6 +281,10 @@ impl Default for DesignSettings {
             fabric_color: None,
             needles: Vec::new(),
             custom_machine: None,
+            basting: Basting::Off,
+            basting_margin: default_basting_margin(),
+            hooping: HoopingSettings::default(),
+            lace: false,
         }
     }
 }
@@ -196,6 +381,24 @@ pub struct Design {
     /// colorway; each entry here overrides palette slots. Objects keep their palette indices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colorways: Vec<Colorway>,
+    /// Hoopings of a design larger than one hoop (HO-07, D-58). Empty = one hooping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hoopings: Vec<Hooping>,
+    /// Motifs and fill patterns embedded in the design (D-60).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub motifs: Vec<Motif>,
+    /// Personalisation list (LT-22, D-56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<Roster>,
+    /// Linked copies: symmetry, wreaths, arrays (D-59).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
+    /// Branching / redwork units (D-61).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<BranchUnit>,
+    /// Named stitch styles shared with the design (CU-07, D-61).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<NamedStyle>,
 }
 
 /// An alternative colour version of a design (CO-08, D-49).
@@ -264,6 +467,12 @@ impl Design {
             groups: Vec::new(),
             guides: Vec::new(),
             colorways: Vec::new(),
+            hoopings: Vec::new(),
+            motifs: Vec::new(),
+            roster: None,
+            links: Vec::new(),
+            branches: Vec::new(),
+            styles: Vec::new(),
         }
     }
 
@@ -592,6 +801,48 @@ mod tests {
         assert_eq!(settings.defaults_version, crate::defaults::DEFAULTS_VERSION);
         d.settings.defaults_version = crate::defaults::DEFAULTS_VERSION;
         assert!(d.defaults_upgrade_commands().is_empty(), "already current");
+    }
+
+    #[test]
+    fn k4_k5_parts_roundtrip_and_stay_out_of_old_files() {
+        use crate::object::{Envelope, FunctionPin, GlyphOverride, PinKind, TextBorder};
+        use crate::params::MotifRunParams;
+        let mut d = Design::new();
+        let mut t = crate::object::TextSpec { text: "Ada".into(), ..Default::default() };
+        t.glyph_overrides.push(GlyphOverride { index: 1, rotation_deg: 10.0, ..Default::default() });
+        t.border = Some(TextBorder::default());
+        t.placeholder = Some("name".into());
+        let mut o = Object::new(Shape::Text(t), StitchKind::Satin(Default::default()), 0);
+        o.envelope = Some(Envelope { preset: "arch_up".into(), ..Default::default() });
+        o.pins.push(FunctionPin { at: crate::geom::Point::new(1.0, 2.0), kind: PinKind::Trim });
+        let id = o.id;
+        d.objects.push(o);
+        let mut copy = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 5.0, 5.0) },
+            StitchKind::MotifRun(MotifRunParams::default()),
+            0,
+        );
+        copy.guide = true;
+        let copy_id = copy.id;
+        d.objects.push(copy);
+        d.links.push(Link {
+            id: uuid::Uuid::new_v4(),
+            source: id,
+            copies: vec![copy_id],
+            kind: LinkKind::Mirror { axis: MirrorAxis::Horizontal, centre: crate::geom::Point::ZERO },
+            sync_thread: true,
+        });
+        d.roster = Some(Roster { columns: vec!["name".into()], rows: vec![vec!["Ece".into()]] });
+        d.settings.basting = Basting::First;
+        let json = serde_json::to_string(&d).unwrap();
+        let back: Design = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, d);
+        let plain = serde_json::to_string(&Design::new()).unwrap();
+        for key in
+            ["hoopings", "motifs", "roster", "links", "branches", "styles", "basting", "hooping", "lace"]
+        {
+            assert!(!plain.contains(&format!("\"{key}\"")), "{key} must not be written when unused");
+        }
     }
 
     #[test]

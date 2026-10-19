@@ -332,3 +332,37 @@ as JSON number arrays.
 - **engine** (`kasnak-engine`): thread usage in stats; colorway in render / export / report;
   `custom_machine` lookup; `set_user_charts`; forwarding `report`, `export_vector`, `import_vector`,
   machine import with options; a pure `convert_file` helper for batch conversion.
+
+---
+
+## Waves K4 / K5 (2026-10-19, D-54…D-61): lettering, personalisation, large layouts, decorative patterns
+
+### kasnak-core (done, PM)
+- `TextSpec::{glyph_overrides, border, shadow, alternate_threads, vertical, letter_order, placeholder}`
+  with `GlyphOverride`, `TextBorder` / `BorderStitch`, `TextShadow` / `ShadowStitch`, `LetterOrder`.
+- `Object::{guide, envelope, pins}` with `Envelope { top, bottom, preset }` (normalised cubic Bezier
+  edges) and `FunctionPin { at, kind: PinKind }`.
+- `FillParams::{radial_centre, guide_curves, texture, stamps, split_lines}`, `FillTexture`;
+  `StitchKind::{MotifRun(MotifRunParams), MotifFill(MotifFillParams)}` ("motif_run", "motif_fill");
+  `AppliqueParams::fabric` (`AppliqueFabric`); `OpenPattern::Lattice`.
+- `DesignSettings::{basting, basting_margin, hooping, lace}` with `Basting`, `HoopingSettings`.
+- `Design::{hoopings, motifs, roster, links, branches, styles}` with `Hooping`, `Motif` / `MotifKind`,
+  `Roster`, `Link` / `LinkKind` / `MirrorAxis`, `BranchUnit`, `NamedStyle`; commands `SetHoopings`,
+  `SetMotifs`, `SetRoster`, `SetLinks`, `SetBranches`, `SetStyles`.
+All defaults mean "no effect"; older files load and sew unchanged.
+
+### @kasnak/engine-api (done, PM)
+Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`. Optional EngineApi:
+`fontInfo`, `textToObjects`, `convertFont`, `exportRoster`, `hoopingPlan`, `exportHoopings`,
+`splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`.
+
+### Rust owners (to implement)
+- **text** (`kasnak-text`): glyph overrides, borders / shadows / alternating threads, vertical layout,
+  letter order, envelopes for text, font info (size ranges), more built-in fonts (D-55), `.kasfont`
+  conversion and embedded fonts, satin columns for outline fonts (LT-24), text to objects.
+- **engine** (`kasnak-engine`, `kasnak-plan`): guides never stitched, envelopes for any object (warp in
+  kasnak-geom), pins, roster export, hooping split / plan / export with registration marks and basting,
+  link syncing, branch units / redwork routing, split at point, appliqué batching.
+- **stitch** (`kasnak-stitch`): motif run / fill / column with a built-in original library, radial,
+  guided, textured and stamped fills, split lines, lattice, appliqué fabric data for renderers.
+- **image** (`kasnak-image`): "outlines only" option producing guide objects (AD-06).

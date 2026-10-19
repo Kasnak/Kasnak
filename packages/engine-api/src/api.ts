@@ -13,6 +13,9 @@ import type {
   Design,
   DesignStats,
   ExportOptions,
+  FontInfo,
+  FontRef,
+  HoopingPlan,
   ImportReport,
   ImportedChart,
   FabricProfile,
@@ -22,6 +25,9 @@ import type {
   JoinStyle,
   MachineProfile,
   MachineImportOptions,
+  Motif,
+  MotifInfo,
+  NamedFile,
   ObjectId,
   Path,
   Point,
@@ -381,6 +387,33 @@ export interface EngineApi {
    * user never changed (old fixed satin density, old lock stitches) to the new defaults. One undo step.
    */
   upgradeDefaults?(): Promise<DocState>;
+  // ----- waves K4 / K5 (D-54…D-61) -----
+  /** Optional: size range, characters and kind of a font (LT-02, LT-15, LT-16). */
+  fontInfo?(font: FontRef): Promise<FontInfo>;
+  /** Optional (LT-18): replace a text object by its letters as ordinary objects; one undo step. */
+  textToObjects?(id: ObjectId): Promise<DocState>;
+  /**
+   * Optional (LT-04, D-55): convert a TrueType / OpenType font into a Kasnak embroidery font
+   * (.kasfont bytes) with automatic fixes; the user is responsible for the font's licence.
+   */
+  convertFont?(fileName: string, bytes: Uint8Array): Promise<{ kasfont: Uint8Array; name: string; notes: string[] }>;
+  /**
+   * Optional (LT-22, D-56): one machine file per roster row (`combined` false) or one file with a
+   * stop between the rows (`combined` true).
+   */
+  exportRoster?(format: Format, options: { combined: boolean; colorway?: number | null }): Promise<NamedFile[]>;
+  /** Optional (D-58): how the design splits over its hoopings. */
+  hoopingPlan?(): Promise<HoopingPlan>;
+  /** Optional (D-58): one machine file per hooping, in sewing order. */
+  exportHoopings?(format: Format, options?: ExportOptions): Promise<NamedFile[]>;
+  /** Optional (SM-04): split an object at the stitch nearest `point`; one undo step. */
+  splitObjectAt?(id: ObjectId, point: Point): Promise<DocState>;
+  /** Optional (AP-06): resolve overlapping appliqués and batch their stages; one undo step. */
+  batchApplique?(ids: ObjectId[]): Promise<DocState>;
+  /** Optional (D-60): built-in motifs and fill patterns for pickers. */
+  builtinMotifs?(): Promise<MotifInfo[]>;
+  /** Optional (D-60): make a motif from a run object's lines (normalised); not applied. */
+  motifFromObject?(id: ObjectId): Promise<Motif>;
   /** Optional: what the import options changed when the last machine file was opened (IO-07); null otherwise. */
   lastImportReport?(): Promise<ImportReport | null>;
   /** Optional: read a user thread chart from CSV or .kasthreads (CO-05). Pure. */

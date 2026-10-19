@@ -64,6 +64,30 @@ pub struct TextSpec {
     /// `None` = automatic (fill glyphs at the default angle, satin glyphs turn with the
     /// strokes). `Some(a)` = fill glyphs use rows at `a`; satin glyphs use fixed-angle satin.
     pub angle_deg: Option<f64>,
+    // ----- wave K4 (D-54). All default to "no effect", so older text sews as before. -----
+    /// Per-letter adjustments (LT-10); the text stays editable. Missing = none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub glyph_overrides: Vec<GlyphOverride>,
+    /// Border around the lettering (LT-17). `None` = no border.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<TextBorder>,
+    /// Drop shadow behind the lettering (LT-17). `None` = no shadow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<TextShadow>,
+    /// Palette indices cycled letter by letter (LT-17 alternating colours); empty = every letter
+    /// uses the object's thread.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alternate_threads: Vec<usize>,
+    /// Stack the letters top to bottom (LT-19).
+    #[serde(skip_serializing_if = "is_false")]
+    pub vertical: bool,
+    /// Order in which letters are sewn (LT-14). `Auto` = today's routing.
+    #[serde(skip_serializing_if = "LetterOrder::is_auto")]
+    pub letter_order: LetterOrder,
+    /// Marks this text as a personalisation field (LT-22, D-56): the name of a roster column.
+    /// The text itself is the preview value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
 }
 
 impl Default for TextSpec {
@@ -79,7 +103,116 @@ impl Default for TextSpec {
             glyph_stitch: GlyphStitch::Auto,
             weight: 1.0,
             angle_deg: None,
+            glyph_overrides: Vec::new(),
+            border: None,
+            shadow: None,
+            alternate_threads: Vec::new(),
+            vertical: false,
+            letter_order: LetterOrder::Auto,
+            placeholder: None,
         }
+    }
+}
+
+/// A per-letter adjustment of a text object (LT-10).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlyphOverride {
+    /// Letter index: position in `text` counting characters, `\n` excluded.
+    pub index: usize,
+    /// Move in the letter's own frame (mm; x along the baseline, y down).
+    pub offset: Point,
+    /// Extra rotation around the letter's centre (degrees, clockwise positive).
+    pub rotation_deg: f64,
+    /// Size factor around the letter's baseline centre (1 = unchanged).
+    pub scale: f64,
+    /// Palette index for this letter; `None` = the object's (or alternating) thread.
+    pub thread: Option<usize>,
+}
+
+impl Default for GlyphOverride {
+    fn default() -> Self {
+        GlyphOverride { index: 0, offset: Point::ZERO, rotation_deg: 0.0, scale: 1.0, thread: None }
+    }
+}
+
+/// Stitch of a lettering border or shadow outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorderStitch {
+    /// Running stitch.
+    #[default]
+    Run,
+    /// Triple run.
+    Bean,
+    /// Satin border of `width`.
+    Satin,
+}
+
+/// Border around lettering (LT-17): the union of the letters grown by `offset`, sewn after
+/// them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextBorder {
+    pub stitch: BorderStitch,
+    /// Satin width (mm); ignored for runs.
+    pub width: f64,
+    /// Distance from the letters (mm).
+    pub offset: f64,
+    /// Palette index; `None` = the object's thread.
+    pub thread: Option<usize>,
+}
+
+impl Default for TextBorder {
+    fn default() -> Self {
+        TextBorder { stitch: BorderStitch::Satin, width: 1.5, offset: 1.0, thread: None }
+    }
+}
+
+/// How a shadow is sewn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShadowStitch {
+    /// Tatami fill of the shifted letters (minus the letters themselves).
+    #[default]
+    Fill,
+    /// Running outline of the shifted letters.
+    Run,
+}
+
+/// Drop shadow behind lettering (LT-17), sewn before the letters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextShadow {
+    /// Shift of the shadow (mm, y down).
+    pub offset: Point,
+    pub stitch: ShadowStitch,
+    /// Palette index; `None` = the object's thread.
+    pub thread: Option<usize>,
+}
+
+impl Default for TextShadow {
+    fn default() -> Self {
+        TextShadow { offset: Point::new(0.8, 0.8), stitch: ShadowStitch::Fill, thread: None }
+    }
+}
+
+/// Order in which letters of a text object are sewn (LT-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetterOrder {
+    /// Kasnak's routing (fewest jumps).
+    #[default]
+    Auto,
+    /// Strictly left to right (or top to bottom when vertical).
+    LeftToRight,
+    /// From the middle letter outwards, alternating sides (caps and stretchy fabric).
+    CentreOut,
+}
+
+impl LetterOrder {
+    pub fn is_auto(&self) -> bool {
+        matches!(self, LetterOrder::Auto)
     }
 }
 
@@ -196,6 +329,64 @@ pub struct Object {
     /// decides from the design thresholds (D-40).
     #[serde(default, skip_serializing_if = "Connector::is_auto")]
     pub connector: Connector,
+    /// A guide (OS-13, D-54): shown, printed on worksheets and exported as vector outlines, but
+    /// never stitched (planning, export and stats skip it).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub guide: bool,
+    /// Warp of the object's shape (LT-11, AR-21, D-54), applied in shape coordinates before
+    /// `transform`. `None` = no warp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
+    /// Machine functions pinned to points of this object's stitching (SM-03, D-61); they survive
+    /// regeneration.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<FunctionPin>,
+}
+
+/// An envelope (LT-11, AR-21, D-54): the shape's bounding box (shape coordinates, before
+/// `transform`) is mapped onto the area between two cubic Bézier curves. Control points are in
+/// normalised box coordinates: x 0 = left … 1 = right, y 0 = top … 1 = bottom. A point at
+/// (u, v) of the box goes to `lerp(top(u), bottom(u), v)`. The identity envelope is a straight
+/// top edge at y 0 and bottom edge at y 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Envelope {
+    /// Top curve, left to right.
+    pub top: [Point; 4],
+    /// Bottom curve, left to right.
+    pub bottom: [Point; 4],
+    /// Preset the curves came from (UI label such as "arch_up"; informational).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub preset: String,
+}
+
+impl Default for Envelope {
+    fn default() -> Self {
+        let edge = |y: f64| {
+            [Point::new(0.0, y), Point::new(1.0 / 3.0, y), Point::new(2.0 / 3.0, y), Point::new(1.0, y)]
+        };
+        Envelope { top: edge(0.0), bottom: edge(1.0), preset: String::new() }
+    }
+}
+
+/// A machine function pinned to a point of an object's stitching (SM-03).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FunctionPin {
+    /// Design coordinates (mm); the function goes after the object's stitch nearest to it.
+    pub at: Point,
+    pub kind: PinKind,
+}
+
+/// Machine function of a [`FunctionPin`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinKind {
+    /// Tie off and trim, then continue (jump) from the next stitch.
+    Trim,
+    /// Tie off and stop the machine, then continue.
+    Stop,
+    /// Add lock stitches only.
+    TieOff,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -242,6 +433,9 @@ impl Object {
             angle_lines: Vec::new(),
             remove_overlaps: false,
             connector: Connector::Auto,
+            guide: false,
+            envelope: None,
+            pins: Vec::new(),
         }
     }
 

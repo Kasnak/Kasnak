@@ -69,7 +69,13 @@
           "items": { "$ref": "#/$defs/Colorway" },
           "default": [],
           "description": "Alternative colour versions (CO-08, D-49); the palette is the main colorway. Omitted when empty."
-        }
+        },
+        "hoopings": { "type": "array", "items": { "$ref": "#/$defs/Hooping" }, "default": [], "description": "Multi-hoop layout (D-58); omitted when empty." },
+        "motifs": { "type": "array", "items": { "$ref": "#/$defs/Motif" }, "default": [], "description": "Embedded motifs and fill patterns (D-60)." },
+        "roster": { "oneOf": [{ "$ref": "#/$defs/Roster" }, { "type": "null" }] },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/Link" }, "default": [], "description": "Linked copies kept in sync (D-59)." },
+        "branches": { "type": "array", "items": { "$ref": "#/$defs/BranchUnit" }, "default": [], "description": "Branching / redwork units (D-61)." },
+        "styles": { "type": "array", "items": { "$ref": "#/$defs/NamedStyle" }, "default": [], "description": "Named stitch styles (D-61)." }
       }
     },
     "DesignMeta": {
@@ -117,7 +123,11 @@
         "custom_machine": {
           "oneOf": [{ "$ref": "#/$defs/MachineProfile" }, { "type": "null" }],
           "description": "User machine profile (OU-03, D-44); used when machine = custom_machine.id. Omitted when none."
-        }
+        },
+        "basting": { "enum": ["off", "first", "before_first_stop"], "default": "off" },
+        "basting_margin": { "type": "number", "default": 5 },
+        "hooping": { "$ref": "#/$defs/HoopingSettings" },
+        "lace": { "type": "boolean", "default": false }
       }
     },
     "Color": {
@@ -237,7 +247,14 @@
             "align": { "enum": ["left", "center", "right"], "default": "center" },
             "glyph_stitch": { "enum": ["auto", "satin", "fill", "run"], "default": "auto" },
             "weight": { "type": "number", "default": 1, "description": "1.0 = normal, > 1 bolder." },
-            "angle_deg": { "type": ["number", "null"], "default": null, "description": "Glyph stitch angle in each glyph's frame; null = automatic." }
+            "angle_deg": { "type": ["number", "null"], "default": null, "description": "Glyph stitch angle in each glyph's frame; null = automatic." },
+            "glyph_overrides": { "type": "array", "items": { "$ref": "#/$defs/GlyphOverride" }, "default": [] },
+            "border": { "oneOf": [{ "$ref": "#/$defs/TextBorder" }, { "type": "null" }] },
+            "shadow": { "oneOf": [{ "$ref": "#/$defs/TextShadow" }, { "type": "null" }] },
+            "alternate_threads": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "default": [] },
+            "vertical": { "type": "boolean", "default": false },
+            "letter_order": { "enum": ["auto", "left_to_right", "centre_out"], "default": "auto" },
+            "placeholder": { "type": ["string", "null"], "default": null, "description": "Roster column name (D-56)." }
           }
         },
         {
@@ -314,7 +331,12 @@
             "travel_inset": { "type": "number", "default": 0.4 },
             "random_offset": { "type": "number", "default": 0 },
             "rough_edge": { "oneOf": [{ "$ref": "#/$defs/RoughEdge" }, { "type": "null" }], "default": null },
-            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null }
+            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null },
+            "radial_centre": { "oneOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] },
+            "guide_curves": { "type": "array", "items": { "$ref": "#/$defs/Path" }, "default": [] },
+            "texture": { "oneOf": [{ "$ref": "#/$defs/FillTexture" }, { "type": "null" }] },
+            "stamps": { "type": "array", "items": { "$ref": "#/$defs/Path" }, "default": [] },
+            "split_lines": { "type": "array", "items": { "$ref": "#/$defs/Path" }, "default": [] }
           }
         },
         {
@@ -338,7 +360,8 @@
             "cover_spacing": { "type": "number", "default": 0.4 },
             "stops": { "type": "boolean", "default": true },
             "cover": { "enum": ["satin", "blanket", "triple_run", "none"], "default": "satin" },
-            "cut_line": { "type": "boolean", "default": false }
+            "cut_line": { "type": "boolean", "default": false },
+            "fabric": { "oneOf": [{ "$ref": "#/$defs/AppliqueFabric" }, { "type": "null" }] }
           }
         },
         {
@@ -368,11 +391,38 @@
           "required": ["type"],
           "properties": {
             "type": { "const": "open_fill" },
-            "pattern": { "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string"], "default": "zigzag" },
+            "pattern": { "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string", "lattice"], "default": "zigzag" },
             "angle_deg": { "type": "number", "default": 45 },
             "spacing": { "type": "number", "default": 2 },
             "stitch_length": { "type": "number", "default": 3 },
             "trapunto": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "motif_run" },
+            "motif": { "type": "string", "default": "builtin:leaf" },
+            "size": { "type": "number", "default": 6 },
+            "spacing": { "type": "number", "default": 1 },
+            "flip": { "type": "boolean", "default": false },
+            "alternate": { "type": "boolean", "default": false },
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "motif_fill" },
+            "motif": { "type": "string", "default": "builtin:flower" },
+            "size": { "type": "number", "default": 6 },
+            "spacing_x": { "type": "number", "default": 8 },
+            "spacing_y": { "type": "number", "default": 8 },
+            "row_offset": { "type": "number", "default": 0.5 },
+            "angle_deg": { "type": "number", "default": 0 },
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
           }
         },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "manual" } } },
@@ -452,7 +502,10 @@
           "enum": ["auto", "trim", "travel", "stop"],
           "default": "auto",
           "description": "Connection to the next object (SQ-06); omitted when auto."
-        }
+        },
+        "guide": { "type": "boolean", "default": false, "description": "Never stitched (OS-13); omitted when false." },
+        "envelope": { "oneOf": [{ "$ref": "#/$defs/Envelope" }, { "type": "null" }] },
+        "pins": { "type": "array", "items": { "$ref": "#/$defs/FunctionPin" }, "default": [] }
       }
     },
     "Backdrop": {
@@ -625,6 +678,160 @@
         "trim_threshold": { "type": "number" },
         "hoops": { "type": "array", "items": { "$ref": "#/$defs/Hoop" } },
         "notes": { "type": "string", "default": "" }
+      }
+    },
+    "GlyphOverride": {
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer", "minimum": 0, "default": 0 },
+        "offset": { "$ref": "#/$defs/Point" },
+        "rotation_deg": { "type": "number", "default": 0 },
+        "scale": { "type": "number", "default": 1 },
+        "thread": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "default": null }
+      }
+    },
+    "TextBorder": {
+      "type": "object",
+      "properties": {
+        "stitch": { "enum": ["run", "bean", "satin"], "default": "satin" },
+        "width": { "type": "number", "default": 1.5 },
+        "offset": { "type": "number", "default": 1 },
+        "thread": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "default": null }
+      }
+    },
+    "TextShadow": {
+      "type": "object",
+      "properties": {
+        "offset": { "$ref": "#/$defs/Point" },
+        "stitch": { "enum": ["fill", "run"], "default": "fill" },
+        "thread": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "default": null }
+      }
+    },
+    "Envelope": {
+      "description": "Shape bounding box mapped between two cubic Bezier curves in normalised box coordinates (D-54).",
+      "type": "object",
+      "properties": {
+        "top": { "type": "array", "items": { "$ref": "#/$defs/Point" }, "minItems": 4, "maxItems": 4 },
+        "bottom": { "type": "array", "items": { "$ref": "#/$defs/Point" }, "minItems": 4, "maxItems": 4 },
+        "preset": { "type": "string", "default": "" }
+      }
+    },
+    "FunctionPin": {
+      "type": "object",
+      "required": ["at", "kind"],
+      "properties": { "at": { "$ref": "#/$defs/Point" }, "kind": { "enum": ["trim", "stop", "tie_off"] } }
+    },
+    "FillTexture": {
+      "type": "object",
+      "properties": {
+        "pattern": { "type": "string", "default": "builtin:diamond" },
+        "scale": { "type": "number", "default": 6 },
+        "angle_deg": { "type": "number", "default": 0 }
+      }
+    },
+    "AppliqueFabric": {
+      "type": "object",
+      "properties": {
+        "color": { "oneOf": [{ "$ref": "#/$defs/Color" }, { "type": "null" }], "default": null },
+        "image": { "type": ["string", "null"], "default": null },
+        "name": { "type": "string", "default": "" }
+      }
+    },
+    "HoopingSettings": {
+      "type": "object",
+      "properties": {
+        "overlap": { "type": "number", "default": 2 },
+        "prefer_edges": { "type": "boolean", "default": true },
+        "registration_marks": { "type": "boolean", "default": true },
+        "baste_each": { "type": "boolean", "default": true }
+      }
+    },
+    "Hooping": {
+      "type": "object",
+      "required": ["id", "hoop", "center"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Uuid" },
+        "name": { "type": "string", "default": "" },
+        "hoop": { "$ref": "#/$defs/Hoop" },
+        "center": { "$ref": "#/$defs/Point" },
+        "rotation_deg": { "type": "number", "default": 0 }
+      }
+    },
+    "Motif": {
+      "type": "object",
+      "required": ["id", "path"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "default": "" },
+        "kind": { "enum": ["motif", "pattern"], "default": "motif" },
+        "path": { "$ref": "#/$defs/Path" }
+      }
+    },
+    "Roster": {
+      "type": "object",
+      "properties": {
+        "columns": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "default": [] }
+      }
+    },
+    "Link": {
+      "type": "object",
+      "required": ["id", "source", "copies", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Uuid" },
+        "source": { "$ref": "#/$defs/Uuid" },
+        "copies": { "type": "array", "items": { "$ref": "#/$defs/Uuid" } },
+        "kind": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "axis", "centre"],
+              "properties": { "type": { "const": "mirror" }, "axis": { "enum": ["horizontal", "vertical", "both"] }, "centre": { "$ref": "#/$defs/Point" } }
+            },
+            {
+              "type": "object",
+              "required": ["type", "count", "centre"],
+              "properties": {
+                "type": { "const": "wreath" },
+                "count": { "type": "integer", "minimum": 0 },
+                "centre": { "$ref": "#/$defs/Point" },
+                "kaleidoscope": { "type": "boolean", "default": false }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["type", "rows", "cols", "dx", "dy"],
+              "properties": {
+                "type": { "const": "array" },
+                "rows": { "type": "integer", "minimum": 0 },
+                "cols": { "type": "integer", "minimum": 0 },
+                "dx": { "type": "number" },
+                "dy": { "type": "number" }
+              }
+            }
+          ]
+        },
+        "sync_thread": { "type": "boolean", "default": true }
+      }
+    },
+    "BranchUnit": {
+      "type": "object",
+      "required": ["id", "members"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Uuid" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/Uuid" } },
+        "redwork": { "type": "boolean", "default": false }
+      }
+    },
+    "NamedStyle": {
+      "type": "object",
+      "required": ["id", "name", "stitch"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "stitch": { "$ref": "#/$defs/StitchKind" },
+        "underlay": { "$ref": "#/$defs/Underlay" },
+        "locks": { "$ref": "#/$defs/LockSettings" }
       }
     }
   }

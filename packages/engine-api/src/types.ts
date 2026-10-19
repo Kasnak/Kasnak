@@ -108,6 +108,72 @@ export interface TextSpec {
   weight: number;
   /** null = automatic; number = stitch angle (degrees) for fill and satin glyphs, in the glyph frame. */
   angle_deg: number | null;
+  // ----- wave K4 (D-54, D-56). Optional; missing = no effect. -----
+  /** Per-letter adjustments (LT-10). */
+  glyph_overrides?: GlyphOverride[];
+  /** Border around the letters (LT-17). */
+  border?: TextBorder | null;
+  /** Drop shadow (LT-17). */
+  shadow?: TextShadow | null;
+  /** Palette indices cycled letter by letter (LT-17). */
+  alternate_threads?: number[];
+  /** Letters stacked top to bottom (LT-19). */
+  vertical?: boolean;
+  /** Sewing order of the letters (LT-14). Missing = 'auto'. */
+  letter_order?: LetterOrder;
+  /** Personalisation field: roster column name (LT-22, D-56). */
+  placeholder?: string | null;
+}
+
+/** Per-letter adjustment (LT-10). `index` counts characters of `text`, '\n' excluded. */
+export interface GlyphOverride {
+  index: number;
+  /** Shift in the letter's frame (mm; x along the baseline, y down). */
+  offset: Point;
+  rotation_deg: number;
+  /** 1 = unchanged. */
+  scale: number;
+  /** Palette index; null = object / alternating thread. */
+  thread: number | null;
+}
+
+export type BorderStitch = 'run' | 'bean' | 'satin';
+
+export interface TextBorder {
+  stitch: BorderStitch;
+  /** Satin width (mm). */
+  width: number;
+  /** Distance from the letters (mm). */
+  offset: number;
+  thread: number | null;
+}
+
+export interface TextShadow {
+  /** Shift (mm, y down). */
+  offset: Point;
+  stitch: 'fill' | 'run';
+  thread: number | null;
+}
+
+export type LetterOrder = 'auto' | 'left_to_right' | 'centre_out';
+
+/**
+ * Envelope (LT-11, AR-21, D-54): the shape's bounding box (shape coordinates, before transform)
+ * mapped between two cubic Bézier curves; control points in normalised box coordinates
+ * (x 0 = left … 1 = right, y 0 = top … 1 = bottom).
+ */
+export interface Envelope {
+  top: [Point, Point, Point, Point];
+  bottom: [Point, Point, Point, Point];
+  /** UI preset label, e.g. 'arch_up'. */
+  preset?: string;
+}
+
+/** Machine function pinned to a point of an object's stitching (SM-03, D-61). */
+export interface FunctionPin {
+  /** Design mm; applied after the object's stitch nearest to it. */
+  at: Point;
+  kind: 'trim' | 'stop' | 'tie_off';
 }
 
 // ----- shapes ----------------------------------------------------------------------------
@@ -204,6 +270,51 @@ export interface FillParams {
   random_offset?: number;
   rough_edge?: RoughEdge | null;
   density_profile?: DensityProfile | null;
+  // ----- wave K5 (D-60). Shape coordinates; missing = no effect. -----
+  /** Radial fill centre (FS-05). */
+  radial_centre?: Point | null;
+  /** 1–2 guide curves the rows follow (FS-06). */
+  guide_curves?: Path[];
+  /** Patterned fill (FS-07). */
+  texture?: FillTexture | null;
+  /** Embossed stamp outlines (FS-08). */
+  stamps?: Path[];
+  /** User split lines (FS-09). */
+  split_lines?: Path[];
+}
+
+/** Patterned fill (FS-07): a "builtin:…" pattern or a Design.motifs pattern id, tiled. */
+export interface FillTexture {
+  pattern: string;
+  /** Tile size (mm). */
+  scale: number;
+  angle_deg: number;
+}
+
+/** Motif run (OS-09, D-60). */
+export interface MotifRunParams {
+  /** "builtin:…" or a Design.motifs id. */
+  motif: string;
+  /** Length of one motif (mm). */
+  size: number;
+  /** Gap between motifs (mm). */
+  spacing: number;
+  flip: boolean;
+  /** Mirror every other motif. */
+  alternate: boolean;
+  repeats: number;
+}
+
+/** Motif fill (FS-10, FS-11, D-60). */
+export interface MotifFillParams {
+  motif: string;
+  size: number;
+  spacing_x: number;
+  spacing_y: number;
+  /** 0..1 of spacing_x. */
+  row_offset: number;
+  angle_deg: number;
+  repeats: number;
 }
 
 export interface ContourParams {
@@ -222,6 +333,16 @@ export interface AppliqueParams {
   cover?: AppliqueCover;
   /** Start with a cutting line + stop (AP-04). */
   cut_line?: boolean;
+  /** Fabric shown in previews and reports (AP-07). */
+  fabric?: AppliqueFabric | null;
+}
+
+export interface AppliqueFabric {
+  /** '#rrggbb' */
+  color: string | null;
+  /** Asset name of a fabric photo / print, tiled; wins over color. */
+  image: string | null;
+  name: string;
 }
 
 export type AppliqueCover = 'satin' | 'blanket' | 'triple_run' | 'none';
@@ -247,7 +368,7 @@ export interface CrossParams {
   design_grid: boolean;
 }
 
-export type OpenPattern = 'zigzag' | 'comb' | 'parallel' | 'grid' | 'coil' | 'concentric' | 'string';
+export type OpenPattern = 'zigzag' | 'comb' | 'parallel' | 'grid' | 'coil' | 'concentric' | 'string' | 'lattice';
 
 /** Open (light) fill (FS-14); also the knockdown base (FS-16, pattern 'grid'). */
 export interface OpenFillParams {
@@ -268,6 +389,8 @@ export type StitchKind =
   | ({ type: 'stipple' } & StippleParams)
   | ({ type: 'cross' } & CrossParams)
   | ({ type: 'open_fill' } & OpenFillParams)
+  | ({ type: 'motif_run' } & MotifRunParams)
+  | ({ type: 'motif_fill' } & MotifFillParams)
   | { type: 'manual' }
   | { type: 'imported' };
 
@@ -324,6 +447,12 @@ export interface KObject {
   remove_overlaps?: boolean;
   /** Connection to the next object (SQ-06). Missing = 'auto'. */
   connector?: Connector;
+  /** Guide object: shown and printed, never stitched (OS-13, D-54). */
+  guide?: boolean;
+  /** Warp of the shape (LT-11, AR-21, D-54). */
+  envelope?: Envelope | null;
+  /** Machine functions pinned to the stitching (SM-03, D-61). */
+  pins?: FunctionPin[];
 }
 
 /** How the machine gets from an object to the next (SQ-06). */
@@ -382,6 +511,14 @@ export interface DesignSettings {
   needles?: number[];
   /** User machine profile copied into the design (OU-03, D-44); used when `machine === custom_machine.id`. */
   custom_machine?: MachineProfile | null;
+  /** Basting run around the design (HO-10, D-58). Missing = 'off'. */
+  basting?: 'off' | 'first' | 'before_first_stop';
+  /** Basting distance outside the design (mm). Missing = 5. */
+  basting_margin?: number;
+  /** Multi-hooping settings (D-58). */
+  hooping?: HoopingSettings;
+  /** Free-standing lace design (SP-02, D-60). */
+  lace?: boolean;
 }
 
 /** Alternative colour version of a design (CO-08, D-49). The palette is the main colorway. */
@@ -391,6 +528,118 @@ export interface Colorway {
   threads: (Thread | null)[];
   /** Fabric colour of this version; null = settings.fabric_color. */
   fabric_color?: string | null;
+}
+
+/** Multi-hooping settings (HO-07…HO-09, D-58). */
+export interface HoopingSettings {
+  /** Overlap of split objects (mm). */
+  overlap: number;
+  /** Split along colour edges / gaps where possible. */
+  prefer_edges: boolean;
+  registration_marks: boolean;
+  /** Baste every hooping. */
+  baste_each: boolean;
+}
+
+/** One hooping of a multi-hoop design (D-58). */
+export interface Hooping {
+  id: string;
+  name: string;
+  /** A copy of the hoop (portable). */
+  hoop: Hoop;
+  /** Hoop centre in design mm. */
+  center: Point;
+  rotation_deg: number;
+}
+
+/** Embedded motif or fill-pattern tile (D-60). Built-ins ('builtin:…') are not stored here. */
+export interface Motif {
+  id: string;
+  name: string;
+  kind: 'motif' | 'pattern';
+  /** Motif: run lines in a unit box (x 0..1 along, y −0.5..0.5 across). Pattern: needle points of one tile (0..1). */
+  path: Path;
+}
+
+/** Personalisation list (LT-22, D-56). */
+export interface Roster {
+  columns: string[];
+  /** rows[r][c]; missing cells = the preview text. */
+  rows: string[][];
+}
+
+export type LinkKind =
+  | { type: 'mirror'; axis: 'horizontal' | 'vertical' | 'both'; centre: Point }
+  | { type: 'wreath'; count: number; centre: Point; kaleidoscope?: boolean }
+  | { type: 'array'; rows: number; cols: number; dx: number; dy: number };
+
+/** Copies kept in sync with a source object by the engine (AR-18…AR-20, D-59). */
+export interface Link {
+  id: string;
+  source: ObjectId;
+  copies: ObjectId[];
+  kind: LinkKind;
+  /** Copies follow the source's thread. Missing = true. */
+  sync_thread?: boolean;
+}
+
+/** Objects sewn as one routed unit (SQ-09 branching, SQ-10 redwork, D-61). */
+export interface BranchUnit {
+  id: string;
+  members: ObjectId[];
+  redwork?: boolean;
+}
+
+/** Named stitch settings shared with the design (CU-07, D-61). */
+export interface NamedStyle {
+  id: string;
+  name: string;
+  stitch: StitchKind;
+  underlay?: Underlay;
+  locks?: LockSettings;
+}
+
+/** Facts about a font for the lettering UI (LT-02, LT-15, LT-16). */
+export interface FontInfo {
+  name: string;
+  /** Recommended capital height range (mm) for good sew-outs. */
+  min_height_mm: number;
+  max_height_mm: number;
+  /** Characters the font has. */
+  chars: string[];
+  /** 'stroke' fonts sew as satin columns / runs; 'outline' fonts as fills and auto satin. */
+  kind: 'stroke' | 'outline';
+  /** Licence of a bundled font (e.g. 'SIL OFL 1.1'), or null. */
+  license: string | null;
+}
+
+/** One machine file of a roster or multi-hoop export. */
+export interface NamedFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** Built-in motif / pattern for pickers (D-60). */
+export interface MotifInfo {
+  id: string;
+  name: string;
+  kind: 'motif' | 'pattern';
+  /** Drawing for a preview (same convention as Motif.path). */
+  path: Path;
+}
+
+/** Engine's plan for a multi-hoop design (D-58). */
+export interface HoopingPlan {
+  hoopings: {
+    id: string;
+    stitch_count: number;
+    color_count: number;
+    /** Outlines of the object parts in this hooping (design mm), for the canvas preview. */
+    outlines: Polyline[];
+  }[];
+  /** Design areas no hooping covers (design mm); must be empty to export. */
+  uncovered: Polyline[];
+  warnings: Warning[];
 }
 
 /** Design origin (0,0) is the hoop centre. */
@@ -408,6 +657,18 @@ export interface Design {
   guides?: Guide[];
   /** Alternative colorways (CO-08, D-49). Missing = none. */
   colorways?: Colorway[];
+  /** Hoopings of a multi-hoop design (HO-07, D-58). */
+  hoopings?: Hooping[];
+  /** Embedded motifs and fill patterns (D-60). */
+  motifs?: Motif[];
+  /** Personalisation list (LT-22, D-56). */
+  roster?: Roster | null;
+  /** Linked copies: symmetry, wreaths, arrays (D-59). */
+  links?: Link[];
+  /** Branching / redwork units (D-61). */
+  branches?: BranchUnit[];
+  /** Named stitch styles shared with the design (CU-07, D-61). */
+  styles?: NamedStyle[];
 }
 
 /** Tracing image placed under the design; bytes are an engine asset (D-36). */
@@ -439,6 +700,12 @@ export type Command =
   | { type: 'set_groups'; groups: Group[] }
   | { type: 'set_guides'; guides: Guide[] }
   | { type: 'set_colorways'; colorways: Colorway[] }
+  | { type: 'set_hoopings'; hoopings: Hooping[] }
+  | { type: 'set_motifs'; motifs: Motif[] }
+  | { type: 'set_roster'; roster: Roster | null }
+  | { type: 'set_links'; links: Link[] }
+  | { type: 'set_branches'; branches: BranchUnit[] }
+  | { type: 'set_styles'; styles: NamedStyle[] }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------

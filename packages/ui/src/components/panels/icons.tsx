@@ -121,6 +121,7 @@ export const OPEN_PATTERN_ICONS: Record<OpenPattern, ReactNode> = {
     </Svg>
   ),
   string: clip(<path d="M5 8c2-2 3 2 5 0s3 2 5 0 3 2 4 0M5 13c2-2 3 2 5 0s3 2 5 0 3 2 4 0M5 18c2-2 3 2 5 0s3 2 5 0 3 2 4 0" />),
+  lattice: clip(<path d="M5 6l14 14M5 13l7 7M12 6l7 7M19 6L5 20M12 6L5 13M19 13l-7 7" />),
 };
 
 export const CORNER_ICONS: Record<CornerStyle, ReactNode> = {

@@ -4,6 +4,8 @@
 //! (forward and backward compatibility). Defaults are starting values from `PLAN.md` §6
 //! and will be tuned with real sew-outs.
 
+use crate::geom::Point;
+use crate::path::Path;
 use serde::{Deserialize, Serialize};
 
 /// The stitch type of an object, with its parameters.
@@ -28,6 +30,10 @@ pub enum StitchKind {
     /// Open (light, decorative) fill of a closed path: zigzag, comb, grid, … (D-45, wave K2).
     /// Also used for knockdown bases on high-pile fabric (`defaults::knockdown_params`).
     OpenFill(OpenFillParams),
+    /// Motifs repeated along a line (OS-09, D-60).
+    MotifRun(MotifRunParams),
+    /// Motifs tiled over a closed shape or along a column (FS-10, FS-11, D-60).
+    MotifFill(MotifFillParams),
     /// Stitch exactly at the points of `Shape::Points`.
     Manual,
     /// Stitches imported from a machine file (`Shape::Stitches`); sewn as-is.
@@ -52,6 +58,8 @@ impl StitchKind {
             StitchKind::Stipple(_) => "stipple",
             StitchKind::Cross(_) => "cross",
             StitchKind::OpenFill(_) => "open_fill",
+            StitchKind::MotifRun(_) => "motif_run",
+            StitchKind::MotifFill(_) => "motif_fill",
             StitchKind::Manual => "manual",
             StitchKind::Imported => "imported",
         }
@@ -330,6 +338,22 @@ pub struct FillParams {
     pub rough_edge: Option<RoughEdge>,
     /// Gradient density across the rows (FS-17). `None` = even density.
     pub density_profile: Option<DensityProfile>,
+    // ----- wave K5 (D-60). All default to "no effect". Coordinates are shape coordinates. -----
+    /// Radial fill (FS-05): rows radiate from this point instead of running at `angle_deg`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radial_centre: Option<Point>,
+    /// Curved / guided fill (FS-06): one or two guide curves the rows follow (more are ignored).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guide_curves: Vec<Path>,
+    /// Patterned (textured) fill (FS-07): needle points arranged to form a repeating pattern.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<FillTexture>,
+    /// Embossed stamps (FS-08): outlines pressed into the fill as a texture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stamps: Vec<Path>,
+    /// User split lines (FS-09): needle points align along these lines.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub split_lines: Vec<Path>,
 }
 
 impl Default for FillParams {
@@ -345,6 +369,94 @@ impl Default for FillParams {
             random_offset: 0.0,
             rough_edge: None,
             density_profile: None,
+            radial_centre: None,
+            guide_curves: Vec::new(),
+            texture: None,
+            stamps: Vec::new(),
+            split_lines: Vec::new(),
+        }
+    }
+}
+
+/// A patterned fill (FS-07): a pattern from the built-in library (original Kasnak work) or a
+/// pattern embedded in the design, tiled at `scale` and `angle_deg`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FillTexture {
+    /// Pattern id ("builtin:…" or an id of `Design::motifs` with `kind` pattern).
+    pub pattern: String,
+    /// Tile size (mm).
+    pub scale: f64,
+    /// Tile rotation (degrees).
+    pub angle_deg: f64,
+}
+
+impl Default for FillTexture {
+    fn default() -> Self {
+        FillTexture { pattern: "builtin:diamond".into(), scale: 6.0, angle_deg: 0.0 }
+    }
+}
+
+/// Motif run (OS-09, D-60): small motifs repeated along the line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MotifRunParams {
+    /// Motif id ("builtin:…" or an id of `Design::motifs`).
+    pub motif: String,
+    /// Length of one motif along the line (mm); its height scales with it.
+    pub size: f64,
+    /// Gap between motifs (mm).
+    pub spacing: f64,
+    /// Mirror the motif across the line.
+    pub flip: bool,
+    /// Mirror every other motif (zigzag look).
+    pub alternate: bool,
+    /// 1 = single run, 3 = bean.
+    pub repeats: u8,
+}
+
+impl Default for MotifRunParams {
+    fn default() -> Self {
+        MotifRunParams {
+            motif: "builtin:leaf".into(),
+            size: 6.0,
+            spacing: 1.0,
+            flip: false,
+            alternate: false,
+            repeats: 1,
+        }
+    }
+}
+
+/// Motif fill (FS-10, FS-11, D-60): motifs tiled over a closed shape (or scaled to a column's
+/// width when the shape is a satin column).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MotifFillParams {
+    pub motif: String,
+    /// Motif size (mm).
+    pub size: f64,
+    /// Distance between motif centres across and along rows (mm).
+    pub spacing_x: f64,
+    pub spacing_y: f64,
+    /// Shift of every other row (fraction of spacing_x, 0..1).
+    pub row_offset: f64,
+    /// Row direction (degrees).
+    pub angle_deg: f64,
+    /// 1 = single run, 3 = bean.
+    pub repeats: u8,
+}
+
+impl Default for MotifFillParams {
+    fn default() -> Self {
+        MotifFillParams {
+            motif: "builtin:flower".into(),
+            size: 6.0,
+            spacing_x: 8.0,
+            spacing_y: 8.0,
+            row_offset: 0.5,
+            angle_deg: 0.0,
+            repeats: 1,
         }
     }
 }
@@ -385,6 +497,21 @@ pub struct AppliqueParams {
     pub cover: AppliqueCover,
     /// Start with a cutting line on the appliqué fabric (hooped alone), then a stop (AP-04).
     pub cut_line: bool,
+    /// The appliqué fabric for previews and worksheets (AP-07). `None` = not shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fabric: Option<AppliqueFabric>,
+}
+
+/// Appliqué fabric shown in realistic view, product preview and reports (AP-07).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppliqueFabric {
+    /// Plain fabric colour.
+    pub color: Option<crate::thread::Rgb>,
+    /// Fabric photo or print (asset name), tiled; wins over `color`.
+    pub image: Option<String>,
+    /// Name for worksheets ("red felt").
+    pub name: String,
 }
 
 impl Default for AppliqueParams {
@@ -396,6 +523,7 @@ impl Default for AppliqueParams {
             stops: true,
             cover: AppliqueCover::Satin,
             cut_line: false,
+            fabric: None,
         }
     }
 }
@@ -475,6 +603,8 @@ pub enum OpenPattern {
     Concentric,
     /// Wavy "string" lines.
     String,
+    /// Open lattice that holds free-standing lace together (SP-02, D-60).
+    Lattice,
 }
 
 /// Open (light, decorative) fill (FS-14, FS-16).

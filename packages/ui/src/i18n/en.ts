@@ -1306,6 +1306,7 @@ export const en = {
     coil: 'Coil',
     concentric: 'Rings',
     string: 'String',
+    lattice: 'Lace lattice',
   },
   openPatternHint: {
     zigzag: 'Zigzag rows — light and quick.',
@@ -1315,6 +1316,7 @@ export const en = {
     coil: 'Small loops along each row.',
     concentric: 'Rings that follow the outline inward.',
     string: 'Gently wavy lines.',
+    lattice: 'Open lattice that holds free-standing lace together.',
   },
   angleLines: {
     title: 'Angle lines',

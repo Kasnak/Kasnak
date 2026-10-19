@@ -183,6 +183,8 @@ fn stitch_spec(k: &StitchKind) -> &'static [PSpec] {
         StitchKind::Stipple(_) => STIPPLE_SPEC,
         StitchKind::Cross(_) => CROSS_SPEC,
         StitchKind::OpenFill(_) => OPEN_FILL_SPEC,
+        // Wave K5 motif kinds: specs are added by the ai-tools developer.
+        StitchKind::MotifRun(_) | StitchKind::MotifFill(_) => &[],
         StitchKind::Manual | StitchKind::Imported => &[],
     }
 }

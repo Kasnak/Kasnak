@@ -807,6 +807,18 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           return 'Change guides';
         case 'set_colorways':
           return 'Change colorways';
+        case 'set_hoopings':
+          return 'Change hoopings';
+        case 'set_motifs':
+          return 'Change motifs';
+        case 'set_roster':
+          return 'Change name list';
+        case 'set_links':
+          return 'Change linked copies';
+        case 'set_branches':
+          return 'Change branching';
+        case 'set_styles':
+          return 'Change styles';
       }
     };
 
@@ -874,6 +886,24 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           break;
         case 'set_colorways':
           d.colorways = clone(c.colorways);
+          break;
+        case 'set_hoopings':
+          d.hoopings = clone(c.hoopings);
+          break;
+        case 'set_motifs':
+          d.motifs = clone(c.motifs);
+          break;
+        case 'set_roster':
+          d.roster = c.roster ? clone(c.roster) : null;
+          break;
+        case 'set_links':
+          d.links = clone(c.links);
+          break;
+        case 'set_branches':
+          d.branches = clone(c.branches);
+          break;
+        case 'set_styles':
+          d.styles = clone(c.styles);
           break;
         case 'batch':
           for (const sub of c.commands) applyTo(d, sub);

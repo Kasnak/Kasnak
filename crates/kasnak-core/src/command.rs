@@ -42,6 +42,21 @@ pub enum Command {
     SetGuides { guides: Vec<crate::design::Guide> },
     /// Replace the alternative colorways (CO-08, D-49).
     SetColorways { colorways: Vec<crate::design::Colorway> },
+    /// Replace the hoopings of a multi-hoop design (D-58).
+    SetHoopings { hoopings: Vec<crate::design::Hooping> },
+    /// Replace the embedded motifs / fill patterns (D-60).
+    SetMotifs { motifs: Vec<crate::design::Motif> },
+    /// Set or clear the personalisation roster (D-56).
+    SetRoster {
+        #[serde(default)]
+        roster: Option<crate::design::Roster>,
+    },
+    /// Replace the linked-copy definitions (D-59); the engine then re-syncs the copies.
+    SetLinks { links: Vec<crate::design::Link> },
+    /// Replace the branching / redwork units (D-61).
+    SetBranches { branches: Vec<crate::design::BranchUnit> },
+    /// Replace the named styles shared with the design (D-61).
+    SetStyles { styles: Vec<crate::design::NamedStyle> },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -71,6 +86,12 @@ impl Command {
             Command::SetGroups { .. } => "Change groups".into(),
             Command::SetGuides { .. } => "Change guides".into(),
             Command::SetColorways { .. } => "Change colorways".into(),
+            Command::SetHoopings { .. } => "Change hoopings".into(),
+            Command::SetMotifs { .. } => "Change motifs".into(),
+            Command::SetRoster { .. } => "Change name list".into(),
+            Command::SetLinks { .. } => "Change linked copies".into(),
+            Command::SetBranches { .. } => "Change branching".into(),
+            Command::SetStyles { .. } => "Change styles".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

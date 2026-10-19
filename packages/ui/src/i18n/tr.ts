@@ -1305,6 +1305,7 @@ export const tr: Translation = {
     coil: 'Halka',
     concentric: 'İç içe',
     string: 'Dalga',
+    lattice: 'Dantel ızgarası',
   },
   openPatternHint: {
     zigzag: 'Zikzak sıralar — hafif ve hızlı.',
@@ -1314,6 +1315,7 @@ export const tr: Translation = {
     coil: 'Her sıra boyunca küçük halkalar.',
     concentric: 'Kenarı içe doğru izleyen halkalar.',
     string: 'Hafif dalgalı çizgiler.',
+    lattice: 'Bağımsız danteli bir arada tutan açık ızgara.',
   },
   angleLines: {
     title: 'Açı çizgileri',

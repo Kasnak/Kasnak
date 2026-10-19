@@ -1289,6 +1289,13 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
         }
         Command::SetGuides { guides } => design.guides = guides,
         Command::SetColorways { colorways } => design.colorways = colorways,
+        Command::SetHoopings { hoopings } => design.hoopings = hoopings,
+        Command::SetMotifs { motifs } => design.motifs = motifs,
+        Command::SetRoster { roster } => design.roster = roster,
+        // D-59: copy syncing is added in wave K5 (engine).
+        Command::SetLinks { links } => design.links = links,
+        Command::SetBranches { branches } => design.branches = branches,
+        Command::SetStyles { styles } => design.styles = styles,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_command(design, c)?;

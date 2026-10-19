@@ -336,7 +336,8 @@ fn row_points(
                 pts.push(Point::new(x, y + a * (std::f64::consts::TAU * x / lambda + phase).sin()));
             }
         }
-        OpenPattern::Parallel | OpenPattern::Grid | OpenPattern::Concentric => {
+        // D-60: Lattice (free-standing lace) is implemented in wave K5; until then it sews like a grid row.
+        OpenPattern::Parallel | OpenPattern::Grid | OpenPattern::Concentric | OpenPattern::Lattice => {
             let off = if span.k.rem_euclid(2) == 0 { 0.0 } else { l / 2.0 };
             for x in lattice(l, off) {
                 pts.push(Point::new(x, y));

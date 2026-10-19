@@ -122,6 +122,10 @@ pub fn generate_with(object: &Object, ctx: &GenContext, defaults_version: u32) -
             open_fill::generate(&geo, p, &object.underlay, entry, exit, &env, rng::seed_of(object.id))?,
             PostMode::Generated,
         ),
+        // Wave K5 (D-60): motif generators are being added.
+        StitchKind::MotifRun(_) | StitchKind::MotifFill(_) => {
+            return Err(kasnak_core::Error::NotImplemented(object.stitch.name()));
+        }
         StitchKind::Manual => (manual(&geo), PostMode::Manual),
         StitchKind::Imported => match &geo {
             Geo::Stitches(cmds) => {

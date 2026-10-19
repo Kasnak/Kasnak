@@ -264,6 +264,8 @@ pub fn key_params(o: &Object) -> Value {
             }
             v
         }
+        StitchKind::MotifRun(p) => json!({"motif": p.motif, "size": round2(p.size)}),
+        StitchKind::MotifFill(p) => json!({"motif": p.motif, "size": round2(p.size)}),
         StitchKind::Manual | StitchKind::Imported => json!({}),
     }
 }
