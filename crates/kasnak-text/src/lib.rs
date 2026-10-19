@@ -15,7 +15,11 @@
 //!   with `rustybuzz` (kerning, ligatures, marks), outlines converted to **closed**
 //!   `Shape::Path` objects (holes as subpaths) sewn as satin, fill or run. Fonts are read
 //!   locally at runtime and never bundled or redistributed.
-//! - `FontRef::Embedded` is not supported yet (`Error::Unsupported`).
+//! - **Converted embroidery fonts** (`FontRef::Builtin`, D-55): open fonts (SIL OFL) converted
+//!   by [`convert_font`] into `.kasfont` (centre-line strokes with width profiles sewn as
+//!   `Shape::Column` satin, see `fonts/`), shipped in `assets/fonts/` with their licences.
+//! - **Embedded fonts** (`FontRef::Embedded { asset }`): a `.kasfont` or TrueType / OpenType
+//!   file from the design assets, via [`expand_text_with_assets`]; every target.
 //!
 //! ## Layout
 //! Lines split at `\n`, `line_spacing × height_mm` apart; `letter_spacing` (mm) between
@@ -42,6 +46,11 @@
 //! - [`expand_text`], [`system_font_families`], [`builtin_font_names`]
 
 mod builtin;
+mod columns;
+mod convert;
+mod effects;
+mod fonts;
+mod info;
 mod layout;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod outline;
@@ -49,8 +58,14 @@ mod stroke;
 #[cfg(not(target_arch = "wasm32"))]
 mod system;
 
-use kasnak_core::{Error, FontRef, Object, Result, Shape, StitchKind, TextSpec};
+use kasnak_core::{Error, Object, Result, Shape, StitchKind, TextSpec};
 
+pub use convert::{
+    ConvertedFont, KASFONT_EXTENSION, LICENCE_NOTE, MAX_FONT_BYTES, convert_font, font_asset_name,
+};
+pub use effects::{BORDER_SUFFIX, MAX_LETTER_SCALE, OUTLINE_COLUMNS_VERSION, SHADOW_SUFFIX};
+pub use info::{FontInfo, FontKind, MIN_COLUMN_MM, font_info, font_info_with_assets};
+pub use layout::VERTICAL_LETTER_STEP;
 pub use outline::{AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, TINY_OUTLINE_TEXT_MM};
 pub use stroke::{
     MAX_SATIN_WIDTH_MM, MAX_SATIN_WIDTH_RATIO, MIN_SATIN_WIDTH_MM, SATIN_WIDTH_RATIO, TINY_STROKE_TEXT_MM,
@@ -84,7 +99,19 @@ pub fn expand_text(object: &Object) -> Result<Vec<Object>> {
 /// compensation (exactly as before wave K2), version ≥ 2 = automatic spacing and push
 /// compensation (`SatinParams::default()`). Everything else is identical across versions.
 pub fn expand_text_with(object: &Object, defaults_version: u32) -> Result<Vec<Object>> {
-    let mut glyphs = expand_text_v2(object)?;
+    expand_text_with_assets(object, defaults_version, &|_| None)
+}
+
+/// [`expand_text_with`] for a design whose assets are available: `assets` maps an asset name
+/// to its bytes. Needed for `FontRef::Embedded { asset }` (a `.kasfont` from
+/// [`convert_font`] or a plain TrueType / OpenType file); every other font expands exactly
+/// as with [`expand_text_with`]. A missing font asset is an `Error::Invalid`.
+pub fn expand_text_with_assets(
+    object: &Object,
+    defaults_version: u32,
+    assets: &dyn Fn(&str) -> Option<std::sync::Arc<Vec<u8>>>,
+) -> Result<Vec<Object>> {
+    let mut glyphs = expand_text_v2(object, assets, defaults_version)?;
     if defaults_version < 2 {
         for g in &mut glyphs {
             if let kasnak_core::StitchKind::Satin(p) = &mut g.stitch {
@@ -96,8 +123,9 @@ pub fn expand_text_with(object: &Object, defaults_version: u32) -> Result<Vec<Ob
     Ok(glyphs)
 }
 
-/// Expansion with the current satin defaults (callers pick the version above).
-fn expand_text_v2(object: &Object) -> Result<Vec<Object>> {
+/// Expansion with the current satin defaults (callers pick the version above; the version
+/// only gates generator changes such as outline satin columns, LT-24).
+fn expand_text_v2(object: &Object, assets: fonts::AssetLookup, defaults_version: u32) -> Result<Vec<Object>> {
     let Shape::Text(spec) = &object.shape else {
         return Err(Error::Invalid("expand_text: the object is not a text object".into()));
     };
@@ -106,51 +134,58 @@ fn expand_text_v2(object: &Object) -> Result<Vec<Object>> {
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let lines = match &spec.font {
-        FontRef::Builtin { name } => {
-            let font = builtin::font(name)
-                .ok_or_else(|| Error::Invalid(format!("unknown built-in font \"{name}\"")))?;
-            stroke::shape_lines(font, &text, spec, &object.underlay)
-        }
-        FontRef::System { family, bold, italic } => shape_system(family, *bold, *italic, &text, spec)?,
-        FontRef::Embedded { asset } => {
-            return Err(Error::Unsupported(format!(
-                "embedded fonts are not supported yet (font asset \"{asset}\")"
-            )));
-        }
-    };
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets)?;
+    if !effects::is_plain(spec, &lines, defaults_version) {
+        // Wave K4 features (overrides, effects, vertical text, letter order, outline columns).
+        let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets);
+        return effects::expand(object, spec, lines, &shaper, defaults_version);
+    }
     let placements = layout::place_lines(&lines, spec)?;
 
+    // Plain text: exactly the pre-K4 output (D-45).
     let mut out = Vec::new();
     for (line, placed) in lines.iter().zip(&placements) {
         for (glyph, pl) in line.iter().zip(placed) {
             for part in &glyph.parts {
-                let mut stitch = part.stitch.clone();
-                apply_angle(&mut stitch, spec.angle_deg, pl.rotation.to_degrees());
-                let name = if part.travel {
-                    format!("Text \"{}\" {TRAVEL_SUFFIX}", glyph.label)
-                } else {
-                    format!("Text \"{}\"", glyph.label)
-                };
-                let mut o = Object::new(
-                    Shape::Path { path: part.path.transform(&pl.transform) },
-                    stitch,
-                    object.thread,
-                )
-                .with_name(name);
-                o.transform = object.transform;
-                o.underlay = part.underlay.clone().unwrap_or_else(|| object.underlay.clone());
-                o.locks = object.locks.clone();
-                if part.travel {
-                    o.locks.tie_in = false;
-                    o.locks.tie_off = false;
-                }
-                o.visible = object.visible;
-                out.push(o);
+                out.push(glyph_object(
+                    object,
+                    spec,
+                    &glyph.label,
+                    part,
+                    &pl.transform,
+                    pl.rotation.to_degrees(),
+                ));
             }
         }
     }
     Ok(out)
+}
+
+/// One glyph object: `part` placed by `transform`, stitch angle measured in a frame rotated
+/// by `frame_rotation_deg`, settings copied from the text object (thread included; callers
+/// change it for multi-colour lettering).
+fn glyph_object(
+    object: &Object,
+    spec: &TextSpec,
+    label: &str,
+    part: &layout::Part,
+    transform: &kasnak_core::Affine,
+    frame_rotation_deg: f64,
+) -> Object {
+    let mut stitch = part.stitch.clone();
+    apply_angle(&mut stitch, spec.angle_deg, frame_rotation_deg);
+    let name =
+        if part.travel { format!("Text \"{label}\" {TRAVEL_SUFFIX}") } else { format!("Text \"{label}\"") };
+    let mut o = Object::new(part.shape(transform), stitch, object.thread).with_name(name);
+    o.transform = object.transform;
+    o.underlay = part.underlay.clone().unwrap_or_else(|| object.underlay.clone());
+    o.locks = object.locks.clone();
+    if part.travel {
+        o.locks.tie_in = false;
+        o.locks.tie_off = false;
+    }
+    o.visible = object.visible;
+    o
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -198,7 +233,7 @@ fn validate(spec: &TextSpec) -> Result<()> {
     if spec.angle_deg.is_some_and(|a| !a.is_finite()) {
         return Err(Error::Invalid("text stitch angle must be a finite number".into()));
     }
-    Ok(())
+    effects::validate(spec)
 }
 
 /// Stitch angles of one glyph object. `glyph_rotation_deg` is the glyph's rotation on its
@@ -249,18 +284,28 @@ pub fn system_font_families() -> Vec<String> {
 }
 
 /// Names of the built-in Kasnak fonts (`FontRef::Builtin { name }`), default first
-/// (`kasnak_core::DEFAULT_BUILTIN_FONT`).
+/// (`kasnak_core::DEFAULT_BUILTIN_FONT`): the original stroke fonts, then the embroidery fonts
+/// converted from open fonts (D-55, `assets/fonts/README.md`).
 pub fn builtin_font_names() -> Vec<String> {
-    builtin::FONT_NAMES.iter().map(|s| s.to_string()).collect()
+    builtin::FONT_NAMES.iter().copied().chain(fonts::registry::names()).map(|s| s.to_string()).collect()
 }
 
 /// Characters covered by a built-in font (sorted), or `None` for an unknown font name.
 /// Other characters are drawn as a box; combining accents (U+0300 block) are attached to
 /// the preceding letter.
 pub fn builtin_font_chars(name: &str) -> Option<Vec<char>> {
-    builtin::font(name).map(|f| f.chars())
+    match builtin::font(name) {
+        Some(f) => Some(f.chars()),
+        None => fonts::registry::font(name).map(|f| f.chars()),
+    }
 }
 
+#[cfg(test)]
+mod k4_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod regression_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod review_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod sew_tests;
 #[cfg(test)]

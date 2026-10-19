@@ -87,8 +87,21 @@ impl Collector {
     }
 }
 
+/// Outline of the glyph of `c` scaled so the face's cap height is `cap_mm` (glyph-local mm,
+/// Y down), or `None` if the face has no (non-empty) glyph for it.
+pub(crate) fn char_outline(face: &rustybuzz::Face, c: char, cap_mm: f64) -> Option<Path> {
+    let gid = face.glyph_index(c)?;
+    let scale = cap_mm / cap_height(face);
+    let map = move |x: f32, y: f32| Point::new(f64::from(x) * scale, -f64::from(y) * scale);
+    let mut collector = Collector { map: Box::new(map), subpaths: Vec::new(), cur: Vec::new() };
+    face.outline_glyph(gid, &mut collector);
+    collector.flush();
+    let path = Path { subpaths: collector.subpaths };
+    (!path.is_empty()).then_some(path)
+}
+
 /// Cap height of a face in font units (OS/2 value, else the height of 'H', else 70 % em).
-fn cap_height(face: &rustybuzz::Face) -> f64 {
+pub(crate) fn cap_height(face: &rustybuzz::Face) -> f64 {
     if let Some(h) = face.capital_height().filter(|&h| h > 0) {
         return f64::from(h);
     }
@@ -189,8 +202,15 @@ pub(crate) fn shape_lines(
     let scale = spec.height_mm / cap_height(&face);
     let shear = if synthetic_italic { SYNTHETIC_ITALIC_SHEAR } else { 0.0 };
     let mut lines = Vec::new();
-    for line in text.split('\n') {
-        let line = line.replace('\t', "    ");
+    for original in text.split('\n') {
+        let line = original.replace('\t', "    ");
+        // Byte offset in `line` -> character index in the original line (tabs expanded).
+        let mut char_at: Vec<usize> = Vec::with_capacity(line.len() + 1);
+        for (j, c) in original.chars().enumerate() {
+            let n = if c == '\t' { 4 } else { c.len_utf8() };
+            char_at.extend(std::iter::repeat_n(j, n));
+        }
+        char_at.push(original.chars().count());
         if line.is_empty() {
             lines.push(Vec::new());
             continue;
@@ -205,9 +225,13 @@ pub(crate) fn shape_lines(
         let mut starts: Vec<usize> = infos.iter().map(|i| i.cluster as usize).collect();
         starts.sort_unstable();
         starts.dedup();
-        let label_of = |cluster: usize| -> String {
-            let end = starts.iter().copied().find(|&s| s > cluster).unwrap_or(line.len());
-            line.get(cluster..end).unwrap_or("").to_string()
+        let end_of = |cluster: usize| starts.iter().copied().find(|&s| s > cluster).unwrap_or(line.len());
+        let label_of =
+            |cluster: usize| -> String { line.get(cluster..end_of(cluster)).unwrap_or("").to_string() };
+        let chars_of = |cluster: usize| -> std::ops::Range<usize> {
+            let last = char_at[char_at.len() - 1];
+            let at = |b: usize| char_at.get(b).copied().unwrap_or(last);
+            at(cluster)..at(end_of(cluster)).max(at(cluster) + 1)
         };
 
         let mut out = Vec::with_capacity(infos.len());
@@ -224,13 +248,15 @@ pub(crate) fn shape_lines(
             }
             collector.flush();
             let path = Path { subpaths: collector.subpaths };
-            let parts = if path.is_empty() { Vec::new() } else { outline_parts(path, spec) };
+            let parts = if path.is_empty() { Vec::new() } else { outline_parts(path.clone(), spec) };
             let cluster_end = infos.get(k + 1).is_none_or(|n| n.cluster != info.cluster);
             out.push(ShapedGlyph {
                 label: label_of(info.cluster as usize),
                 advance: f64::from(pos.x_advance) * scale,
                 cluster_end,
                 parts,
+                chars: chars_of(info.cluster as usize),
+                outline: (!path.is_empty()).then_some(path),
             });
         }
         lines.push(out);

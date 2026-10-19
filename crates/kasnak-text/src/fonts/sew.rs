@@ -1,0 +1,522 @@
+//! Lettering with a converted embroidery font (`.kasfont`): characters → glyph strokes →
+//! satin columns (`Shape::Column` rails built from the centre line and its width profile),
+//! running stitches for tiny text, tatami fill for areas.
+//!
+//! Strokes are routed with the built-in fonts' router (`builtin::route`), so the sewing
+//! order, the hidden travel under later columns and the joint end extensions work exactly
+//! as for `kasnak-sans`.
+
+use kasnak_core::{
+    FillParams, GlyphStitch, Path, Point, RunParams, SatinParams, StitchKind, SubPath, TextSpec, Underlay,
+};
+
+use super::latin;
+use super::model::{FLATTEN_TOL, KGlyph, KasFont, SAMPLE_STEP};
+use crate::builtin::{Parity, Stroke};
+use crate::layout::{ColumnRails, Part, ShapedGlyph, ShapedLine};
+use crate::stroke::{lettering_underlay, run_length};
+
+/// Distance (font units) within which stroke ends are joined (as in the built-in fonts).
+const JOIN_TOL: f64 = 4.0;
+/// Shortest travel run worth emitting (mm).
+const MIN_TRAVEL_MM: f64 = 0.1;
+/// Stitch length of hidden travel runs (mm).
+const TRAVEL_STITCH_MM: f64 = 1.5;
+/// Shortest stroke in running-stitch mode (mm); dots are lengthened to this.
+const MIN_RUN_STROKE_MM: f64 = 0.6;
+/// Spacing of rail points (mm) and of rungs along a column (mm).
+const RAIL_STEP_MM: f64 = 0.4;
+const RUNG_STEP_MM: f64 = 1.0;
+/// Heaviest extra width from `weight` as a fraction of the cap height.
+const MAX_GROWTH_RATIO: f64 = 0.08;
+
+/// How the glyphs of one text object are sewn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Mode {
+    Satin,
+    Run { repeats: u8, length: f64 },
+}
+
+/// Size-dependent conversion of font units to millimetres.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Scale {
+    /// mm per font unit.
+    pub scale: f64,
+    pub height: f64,
+    pub weight: f64,
+    pub min_width: f64,
+    /// Accent lift (font units) so heavier strokes never close the gap to the letter.
+    pub lift: f64,
+}
+
+impl Scale {
+    pub(crate) fn new(font: &KasFont, spec: &TextSpec) -> Scale {
+        let scale = spec.height_mm / f64::from(super::kasfont::CAP);
+        let mut s = Scale {
+            scale,
+            height: spec.height_mm,
+            weight: spec.weight,
+            min_width: font.style.min_width_mm,
+            lift: 0.0,
+        };
+        let m = font.median_width;
+        s.lift = (s.width(m) / scale - m).max(0.0);
+        s
+    }
+
+    /// Satin width (mm) of a stroke `w` font units wide.
+    pub(crate) fn width(&self, w: f64) -> f64 {
+        let base = w * self.scale;
+        let growth = ((self.weight - 1.0) * base).clamp(-0.5 * base, MAX_GROWTH_RATIO * self.height);
+        (base + growth).max(self.min_width)
+    }
+
+    /// Font units (Y up) → glyph-local millimetres (Y down).
+    fn map(&self, p: Point, lift: bool) -> Point {
+        let dy = if lift { self.lift } else { 0.0 };
+        Point::new(p.x * self.scale, -(p.y + dy) * self.scale)
+    }
+}
+
+pub(crate) fn mode(font: &KasFont, spec: &TextSpec) -> Mode {
+    let run =
+        |heavy: bool| Mode::Run { repeats: if heavy { 3 } else { 1 }, length: run_length(spec.height_mm) };
+    match spec.glyph_stitch {
+        GlyphStitch::Auto if spec.height_mm < font.style.run_below_mm => run(spec.weight >= 0.9),
+        GlyphStitch::Run => run(spec.weight > 1.2),
+        _ => Mode::Satin,
+    }
+}
+
+/// One sewing element of a glyph in glyph-local millimetres.
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    /// A satin column: centre line, width at every point, closed loop or not.
+    Column { centre: Vec<Point>, widths: Vec<f64>, closed: bool },
+    /// A running stitch along a centre line.
+    Run { pts: Vec<Point>, closed: bool },
+    /// Hidden travel under later strokes.
+    Travel { pts: Vec<Point> },
+}
+
+/// Unit tangent of a polyline at its start (pointing into it) and end (pointing out).
+fn end_tangents(pts: &[Point]) -> (Point, Point) {
+    let n = pts.len();
+    let t0 = pts.iter().skip(1).map(|&q| q - pts[0]).find(|d| d.length() > 1e-9).map(Point::normalized);
+    let t1 =
+        pts.iter().rev().skip(1).map(|&q| pts[n - 1] - q).find(|d| d.length() > 1e-9).map(Point::normalized);
+    (t0.unwrap_or(Point::new(1.0, 0.0)), t1.unwrap_or(Point::new(1.0, 0.0)))
+}
+
+/// The pieces of one glyph in sewing order (route for `parity`).
+fn sequence(kg: &KGlyph, sc: &Scale, mode: Mode, parity: Parity) -> Vec<Piece> {
+    let glyph = &kg.glyph;
+    let route = glyph.route(parity);
+    let whole_origin: Vec<usize> = (0..glyph.strokes.len()).collect();
+    let (strokes, exts, origin): (&[Stroke], &[[f64; 2]], &[usize]) = match &route.split {
+        Some(split) => (&split.strokes, &split.ext, &split.origin),
+        None => (&glyph.strokes, &glyph.ext, &whole_origin),
+    };
+    let mut out = Vec::with_capacity(strokes.len() * 2);
+    let mut pen: Option<Point> = None;
+    let mut pen_node: Option<Point> = None;
+    for step in &route.steps {
+        let Some(stroke) = strokes.get(step.stroke) else { continue };
+        if stroke.segs.is_empty() {
+            continue;
+        }
+        let parent = origin.get(step.stroke).copied().unwrap_or(0);
+        let Some(profile) = kg.profiles.get(parent) else { continue };
+        let ext = exts.get(step.stroke).copied().unwrap_or([0.0, 0.0]);
+        let (s, ext) =
+            if step.reversed { (stroke.reversed(), [ext[1], ext[0]]) } else { (stroke.clone(), ext) };
+        let closed = s.is_loop(JOIN_TOL);
+        let mut font_pts = kasnak_geom::densify(&s.flatten(FLATTEN_TOL), false, SAMPLE_STEP);
+        if closed && font_pts.len() > 2 && font_pts[0].dist(font_pts[font_pts.len() - 1]) < JOIN_TOL {
+            font_pts.pop();
+        }
+        let widths_units: Vec<f64> = font_pts.iter().map(|&p| profile.at(p)).collect();
+        let mut centre: Vec<Point> = font_pts.iter().map(|&p| sc.map(p, s.lift)).collect();
+        let mut widths: Vec<f64> = widths_units.iter().map(|&w| sc.width(w)).collect();
+        if !closed && centre.len() >= 2 {
+            let (t0, t1) = end_tangents(&centre);
+            let (mut e0, mut e1) = match mode {
+                Mode::Satin => (ext[0] * widths[0], ext[1] * widths[widths.len() - 1]),
+                Mode::Run { .. } => (0.0, 0.0),
+            };
+            if let Mode::Run { .. } = mode {
+                let len: f64 = centre.windows(2).map(|w| w[0].dist(w[1])).sum();
+                if len < MIN_RUN_STROKE_MM {
+                    e0 = (MIN_RUN_STROKE_MM - len) / 2.0;
+                    e1 = e0;
+                }
+            }
+            if e0 > 1e-9 {
+                centre.insert(0, centre[0] - t0 * e0);
+                widths.insert(0, widths[0]);
+            }
+            if e1 > 1e-9 {
+                let last = centre[centre.len() - 1];
+                centre.push(last + t1 * e1);
+                widths.push(widths[widths.len() - 1]);
+            }
+        }
+        let (first, last) = (centre[0], centre[centre.len() - 1]);
+        let to_mm = |p: Point| sc.map(p, s.lift);
+        let via: Vec<Point> = if !step.travel.is_empty() {
+            step.travel.clone()
+        } else {
+            match pen_node {
+                Some(node) if node.dist(s.start) <= JOIN_TOL => vec![s.start],
+                _ => Vec::new(),
+            }
+        };
+        if let Some(from) = pen
+            && !via.is_empty()
+        {
+            let mut pts: Vec<Point> = Vec::with_capacity(via.len() + 2);
+            pts.push(from);
+            pts.extend(via.iter().map(|&p| to_mm(p)));
+            pts.push(first);
+            pts.dedup_by(|a, b| a.dist(*b) < 1e-6);
+            let len: f64 = pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+            if pts.len() >= 2 && len >= MIN_TRAVEL_MM {
+                out.push(Piece::Travel { pts });
+            }
+        }
+        let returns = closed || parity == Parity::Return;
+        pen = Some(if returns { first } else { last });
+        pen_node = Some(if returns { s.start } else { s.end() });
+        out.push(match mode {
+            Mode::Satin => Piece::Column { centre, widths, closed },
+            Mode::Run { .. } => Piece::Run { pts: centre, closed },
+        });
+    }
+    out
+}
+
+/// Rails of a column around a centre polyline with per-point widths. Rail points that would
+/// run backwards (inside tight curves) stay put, so the rails never fold.
+fn rails(centre: &[Point], widths: &[f64], closed: bool) -> (Vec<Point>, Vec<Point>, Vec<Point>) {
+    // Resample so the width profile and curves are followed closely.
+    let mut c: Vec<Point> = Vec::new();
+    let mut w: Vec<f64> = Vec::new();
+    let n = centre.len();
+    let segs = if closed { n } else { n.saturating_sub(1) };
+    for i in 0..segs {
+        let (a, b) = (centre[i], centre[(i + 1) % n]);
+        let (wa, wb) = (widths[i], widths[(i + 1) % n]);
+        let k = ((a.dist(b) / RAIL_STEP_MM).ceil() as usize).max(1);
+        for j in 0..k {
+            let t = j as f64 / k as f64;
+            c.push(a.lerp(b, t));
+            w.push(wa + (wb - wa) * t);
+        }
+    }
+    if !closed && n > 0 {
+        c.push(centre[n - 1]);
+        w.push(widths[n - 1]);
+    }
+    let m = c.len();
+    let mut ra = Vec::with_capacity(m);
+    let mut rb = Vec::with_capacity(m);
+    for i in 0..m {
+        let prev = if i > 0 {
+            c[i - 1]
+        } else if closed {
+            c[m - 1]
+        } else {
+            c[i]
+        };
+        let next = if i + 1 < m {
+            c[i + 1]
+        } else if closed {
+            c[0]
+        } else {
+            c[i]
+        };
+        let mut t = (next - prev).normalized();
+        if t.length() < 0.5 {
+            t = Point::new(1.0, 0.0);
+        }
+        let nrm = Point::new(-t.y, t.x);
+        ra.push(c[i] + nrm * (w[i] / 2.0));
+        rb.push(c[i] - nrm * (w[i] / 2.0));
+    }
+    for rail in [&mut ra, &mut rb] {
+        for i in 1..m {
+            let dir = c[i] - c[i - 1];
+            if (rail[i] - rail[i - 1]).dot(dir) < 0.0 {
+                rail[i] = rail[i - 1];
+            }
+        }
+    }
+    (ra, rb, c)
+}
+
+fn polyline(pts: &[Point], closed: bool) -> Path {
+    Path::polyline(pts, closed)
+}
+
+fn ring_subpath(pts: &[Point]) -> SubPath {
+    SubPath { nodes: pts.iter().map(|&p| kasnak_core::PathNode::corner(p)).collect(), closed: true }
+}
+
+/// Satin column part from a centre line with widths.
+fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underlay, pull_comp: f64) -> Part {
+    let (ra, rb, _) = rails(centre, widths, closed);
+    // Rungs every RUNG_STEP_MM along the centre.
+    let mut rungs = Vec::new();
+    let mut acc = f64::INFINITY;
+    for i in 0..ra.len() {
+        if i > 0 {
+            acc += ((ra[i] + rb[i]) * 0.5).dist((ra[i - 1] + rb[i - 1]) * 0.5);
+        }
+        let last = i + 1 == ra.len();
+        if acc >= RUNG_STEP_MM || (last && !closed) {
+            rungs.push([ra[i], rb[i]]);
+            acc = 0.0;
+        }
+    }
+    let max_w = widths.iter().copied().fold(0.0, f64::max);
+    let (layers, _) = lettering_underlay(underlay, max_w);
+    let outline = if closed {
+        let mut inner = rb.clone();
+        inner.reverse();
+        Path { subpaths: vec![ring_subpath(&ra), ring_subpath(&inner)] }
+    } else {
+        let mut ring = ra.clone();
+        ring.extend(rb.iter().rev());
+        polyline(&ring, true)
+    };
+    Part {
+        path: outline,
+        stitch: StitchKind::Satin(SatinParams { pull_comp, ..SatinParams::default() }),
+        underlay: layers,
+        travel: false,
+        column: Some(ColumnRails { rail_a: polyline(&ra, closed), rail_b: polyline(&rb, closed), rungs }),
+    }
+}
+
+/// Join a running-stitch polyline to the previous part when it starts where that one ends.
+fn merge_run(prev: &mut Part, pts: &[Point]) -> bool {
+    if prev.travel || prev.column.is_some() || !matches!(prev.stitch, StitchKind::Run(_)) {
+        return false;
+    }
+    let Some(sp) = prev.path.subpaths.last_mut() else { return false };
+    if sp.closed {
+        return false;
+    }
+    match (sp.nodes.last(), pts.first()) {
+        (Some(end), Some(&start)) if end.p.dist(start) < 1e-6 => {
+            sp.nodes.extend(pts.iter().skip(1).map(|&p| kasnak_core::PathNode::corner(p)));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Objects of one glyph.
+fn glyph_parts(kg: &KGlyph, sc: &Scale, mode: Mode, underlay: &Underlay, font: &KasFont) -> Vec<Part> {
+    let parity = match mode {
+        Mode::Satin => lettering_underlay(underlay, 1.0).1,
+        Mode::Run { .. } => Parity::Far,
+    };
+    let mut parts: Vec<Part> = Vec::new();
+    for piece in sequence(kg, sc, mode, parity) {
+        match piece {
+            Piece::Travel { pts } => parts.push(Part {
+                path: polyline(&pts, false),
+                stitch: StitchKind::Run(RunParams {
+                    length: TRAVEL_STITCH_MM,
+                    repeats: 1,
+                    ..Default::default()
+                }),
+                underlay: Some(Underlay::None),
+                travel: true,
+                column: None,
+            }),
+            Piece::Column { centre, widths, closed } => {
+                parts.push(column_part(&centre, &widths, closed, underlay, font.style.pull_comp_mm));
+            }
+            Piece::Run { pts, closed } => {
+                let Mode::Run { repeats, length } = mode else { continue };
+                if !closed
+                    && let Some(prev) = parts.last_mut()
+                    && merge_run(prev, &pts)
+                {
+                    continue;
+                }
+                parts.push(Part::new(
+                    polyline(&pts, closed),
+                    StitchKind::Run(RunParams { length, repeats, ..Default::default() }),
+                ));
+            }
+        }
+    }
+    for rings in &kg.areas {
+        let subpaths: Vec<SubPath> = rings
+            .iter()
+            .filter(|r| r.len() >= 3)
+            .map(|r| ring_subpath(&r.iter().map(|&p| sc.map(p, false)).collect::<Vec<_>>()))
+            .collect();
+        if subpaths.is_empty() {
+            continue;
+        }
+        let path = Path { subpaths };
+        let stitch = match mode {
+            Mode::Satin => StitchKind::Fill(FillParams {
+                angle_deg: crate::GLYPH_FILL_ANGLE_DEG,
+                pull_comp: font.style.pull_comp_mm,
+                ..FillParams::default()
+            }),
+            Mode::Run { repeats, length } => {
+                StitchKind::Run(RunParams { length, repeats, ..Default::default() })
+            }
+        };
+        parts.push(Part::new(path, stitch));
+    }
+    parts
+}
+
+/// Characters that produce nothing (format controls, zero-width spaces).
+fn is_ignorable(c: char) -> bool {
+    (c.is_control() && c != '\t')
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
+}
+
+fn is_space_like(c: char) -> bool {
+    c.is_whitespace() || c == '\u{00A0}'
+}
+
+fn is_combining(c: char) -> bool {
+    ('\u{0300}'..='\u{036F}').contains(&c)
+}
+
+struct Cluster {
+    base: char,
+    marks: Vec<char>,
+    text: String,
+    chars: std::ops::Range<usize>,
+}
+
+fn clusters(line: &str) -> Vec<Cluster> {
+    let mut out: Vec<Cluster> = Vec::new();
+    for (j, c) in line.chars().enumerate() {
+        if is_ignorable(c) {
+            continue;
+        }
+        if is_combining(c) {
+            match out.last_mut() {
+                Some(cl) if !is_space_like(cl.base) => {
+                    cl.marks.push(c);
+                    cl.text.push(c);
+                    cl.chars.end = j + 1;
+                }
+                _ => out.push(Cluster { base: ' ', marks: vec![c], text: c.to_string(), chars: j..j + 1 }),
+            }
+            continue;
+        }
+        out.push(Cluster { base: c, marks: Vec::new(), text: c.to_string(), chars: j..j + 1 });
+    }
+    out
+}
+
+/// The glyph(s) of a cluster: the precomposed letter when the font has it, else the base
+/// followed by the font's combining mark glyphs (zero advance), else just the base.
+fn cluster_glyphs<'f>(font: &'f KasFont, cl: &Cluster) -> (char, Vec<&'f KGlyph>) {
+    let mut base = cl.base;
+    let mut rest: Vec<char> = Vec::new();
+    for &m in &cl.marks {
+        match latin::compose(base, m) {
+            Some(c) if rest.is_empty() && font.glyph(c).is_some() => base = c,
+            _ => rest.push(m),
+        }
+    }
+    let mut out = vec![font.glyph(base).unwrap_or_else(|| font.notdef())];
+    out.extend(rest.iter().filter_map(|&m| font.glyph(m)));
+    (base, out)
+}
+
+/// Shape all lines of `text` with a converted font.
+pub(crate) fn shape_lines(
+    font: &KasFont,
+    text: &str,
+    spec: &TextSpec,
+    underlay: &Underlay,
+) -> Vec<ShapedLine> {
+    let mode = mode(font, spec);
+    let sc = Scale::new(font, spec);
+    let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
+    text.split('\n')
+        .map(|line| {
+            let cls = clusters(line);
+            let bases: Vec<char> = cls.iter().map(|cl| cluster_glyphs(font, cl).0).collect();
+            cls.iter()
+                .enumerate()
+                .map(|(k, cl)| {
+                    let label = cl.text.clone();
+                    let chars = cl.chars.clone();
+                    if cl.marks.is_empty() && (cl.base == '\t' || is_space_like(cl.base)) {
+                        let units = if cl.base == '\t' { space * 4.0 } else { space };
+                        let units = if cl.base == ' ' || cl.base == '\t' {
+                            units
+                        } else {
+                            font.glyph(cl.base).map(|g| g.glyph.advance).unwrap_or(space)
+                        };
+                        return ShapedGlyph {
+                            label,
+                            advance: units * sc.scale,
+                            cluster_end: true,
+                            parts: Vec::new(),
+                            chars,
+                            outline: None,
+                        };
+                    }
+                    let (base, glyphs) = cluster_glyphs(font, cl);
+                    let mut advance = glyphs[0].glyph.advance * sc.scale;
+                    if let Some(&next) = bases.get(k + 1) {
+                        advance += font.kern(base, next) * sc.scale;
+                    }
+                    let mut parts = glyph_parts(glyphs[0], &sc, mode, underlay, font);
+                    // Combining marks without a precomposed glyph: drawn at the base's advance
+                    // (their outlines overhang to the left, as in the source font).
+                    let shift = kasnak_core::Affine::translate(glyphs[0].glyph.advance * sc.scale, 0.0);
+                    for g in &glyphs[1..] {
+                        for mut p in glyph_parts(g, &sc, mode, underlay, font) {
+                            p.path = p.path.transform(&shift);
+                            if let Some(c) = &p.column {
+                                p.column = Some(c.transform(&shift));
+                            }
+                            parts.push(p);
+                        }
+                    }
+                    ShapedGlyph { label, advance, cluster_end: true, parts, chars, outline: None }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rails_follow_width_and_never_fold() {
+        let centre = vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)];
+        let (a, b, _) = rails(&centre, &[1.0, 3.0], false);
+        assert!((a[0].dist(b[0]) - 1.0).abs() < 1e-9);
+        assert!((a[a.len() - 1].dist(b[b.len() - 1]) - 3.0).abs() < 1e-9);
+        // A tight turn: the inner rail never runs backwards.
+        let centre =
+            vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(5.2, 0.4), Point::new(0.0, 0.8)];
+        let (a, b, c) = rails(&centre, &[2.0; 4], false);
+        assert_eq!(a.len(), b.len());
+        for rail in [&a, &b] {
+            for i in 1..rail.len().min(c.len()) {
+                assert!((rail[i] - rail[i - 1]).dot(c[i] - c[i - 1]) >= -1e-9);
+            }
+        }
+    }
+}

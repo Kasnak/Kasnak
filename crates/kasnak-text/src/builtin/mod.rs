@@ -56,7 +56,7 @@ pub(crate) struct Glyph {
 }
 
 impl Glyph {
-    fn new(advance: f64, strokes: Vec<Stroke>) -> Glyph {
+    pub(crate) fn new(advance: f64, strokes: Vec<Stroke>) -> Glyph {
         let ext = analyse_ends(&strokes);
         let (min_x, max_x) = strokes
             .iter()

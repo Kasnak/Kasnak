@@ -65,6 +65,8 @@ pub(crate) struct Route {
 pub(crate) struct Split {
     pub strokes: Vec<Stroke>,
     pub ext: Vec<[f64; 2]>,
+    /// Index of the original stroke every piece was cut from.
+    pub origin: Vec<usize>,
 }
 
 impl Route {
@@ -609,7 +611,13 @@ pub(crate) fn route(strokes: &[Stroke], parity: Parity, advance: f64) -> Route {
     }
 
     // Split at junctions and crossings.
-    let pieces: Vec<Stroke> = strokes.iter().zip(&net.cuts).flat_map(|(s, cuts)| s.split_at(cuts)).collect();
+    let mut origin: Vec<usize> = Vec::new();
+    let mut pieces: Vec<Stroke> = Vec::new();
+    for (i, (s, cuts)) in strokes.iter().zip(&net.cuts).enumerate() {
+        let p = s.split_at(cuts);
+        origin.extend(std::iter::repeat_n(i, p.len()));
+        pieces.extend(p);
+    }
     let piece_net = Network::build(&pieces);
     let piece_ends = ends_for(&piece_net, &pieces, parity);
     let mut candidates: Vec<Vec<Step>> = vec![dfs_steps(&piece_ends, &pieces)];
@@ -629,7 +637,7 @@ pub(crate) fn route(strokes: &[Stroke], parity: Parity, advance: f64) -> Route {
         (None, _) if best.is_empty() => Route::authored(strokes.len()),
         _ => {
             let ext = super::analyse_ends(&pieces);
-            Route { steps: best, split: Some(Split { strokes: pieces, ext }) }
+            Route { steps: best, split: Some(Split { strokes: pieces, ext, origin }) }
         }
     }
 }

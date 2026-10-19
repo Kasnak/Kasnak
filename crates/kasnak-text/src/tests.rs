@@ -43,12 +43,13 @@ fn sans() -> &'static builtin::StrokeFont {
     builtin::font("kasnak-sans").expect("default font")
 }
 
-/// Every built-in font, with its name.
+/// Every original built-in stroke font, with its name (the converted embroidery fonts of
+/// wave K4 are tested in `fonts/`).
 fn all_fonts() -> Vec<(String, &'static builtin::StrokeFont)> {
-    builtin_font_names()
-        .into_iter()
-        .map(|n| (n.clone(), builtin::font(&n).expect("listed font exists")))
-        .collect()
+    let fonts: Vec<_> =
+        builtin_font_names().into_iter().filter_map(|n| builtin::font(&n).map(|f| (n, f))).collect();
+    assert!(fonts.len() >= 2, "kasnak-sans and kasnak-block are listed");
+    fonts
 }
 
 // ---- built-in font sanity ---------------------------------------------------------------
@@ -196,8 +197,9 @@ fn errors_are_reported_not_panics() {
     assert!(expand_text(&o).is_err());
     let o = text_object(TextSpec { font: FontRef::Builtin { name: "kasnak-nope".into() }, ..spec("A") });
     assert!(matches!(expand_text(&o), Err(Error::Invalid(_))));
+    // Embedded fonts need the design assets (`expand_text_with_assets`).
     let o = text_object(TextSpec { font: FontRef::Embedded { asset: "x.ttf".into() }, ..spec("A") });
-    assert!(matches!(expand_text(&o), Err(Error::Unsupported(_))));
+    assert!(matches!(expand_text(&o), Err(Error::Invalid(_) | Error::Unsupported(_))));
     let o = text_object(TextSpec {
         font: FontRef::System { family: "No Such Font 123".into(), bold: false, italic: false },
         ..spec("A")

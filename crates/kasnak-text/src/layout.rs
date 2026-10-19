@@ -16,9 +16,31 @@ use std::f64::consts::PI;
 
 use kasnak_core::{Affine, Baseline, Error, Path, Point, Result, StitchKind, TextAlign, TextSpec, Underlay};
 
+/// Explicit satin column rails of a part (`Shape::Column`): outline-font satin columns
+/// (LT-24) and variable-width strokes of converted fonts.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ColumnRails {
+    pub rail_a: Path,
+    pub rail_b: Path,
+    pub rungs: Vec<[Point; 2]>,
+}
+
+impl ColumnRails {
+    /// The same rails mapped by `t`.
+    pub(crate) fn transform(&self, t: &Affine) -> ColumnRails {
+        ColumnRails {
+            rail_a: self.rail_a.transform(t),
+            rail_b: self.rail_b.transform(t),
+            rungs: self.rungs.iter().map(|[a, b]| [t.apply(*a), t.apply(*b)]).collect(),
+        }
+    }
+}
+
 /// One object-to-be of a glyph: a path in glyph-local millimetres and its stitch type.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Part {
+    /// The object's path. For a [`ColumnRails`] part: the closed outline of the column (used
+    /// for border and shadow areas; the object itself gets `Shape::Column`).
     pub path: Path,
     pub stitch: StitchKind,
     /// Underlay to use instead of the text object's (lettering underlay of built-in fonts,
@@ -26,12 +48,25 @@ pub(crate) struct Part {
     pub underlay: Option<Underlay>,
     /// Hidden travel run between strokes: no lock stitches.
     pub travel: bool,
+    /// `Some`: the object is a satin column with these rails (`Shape::Column`).
+    pub column: Option<ColumnRails>,
 }
 
 impl Part {
     /// A part that uses the text object's underlay and locks.
     pub(crate) fn new(path: Path, stitch: StitchKind) -> Part {
-        Part { path, stitch, underlay: None, travel: false }
+        Part { path, stitch, underlay: None, travel: false, column: None }
+    }
+
+    /// The object shape of this part after the placement `t`.
+    pub(crate) fn shape(&self, t: &Affine) -> kasnak_core::Shape {
+        match &self.column {
+            Some(c) => {
+                let c = c.transform(t);
+                kasnak_core::Shape::Column { rail_a: c.rail_a, rail_b: c.rail_b, rungs: c.rungs }
+            }
+            None => kasnak_core::Shape::Path { path: self.path.transform(t) },
+        }
     }
 }
 
@@ -45,6 +80,13 @@ pub(crate) struct ShapedGlyph {
     /// True if letter spacing is added after this glyph (last glyph of a cluster).
     pub cluster_end: bool,
     pub parts: Vec<Part>,
+    /// Characters of the line this glyph shows: indices into the line's characters (after
+    /// `\r` removal, before tab expansion). Glyphs of one cluster share the range. Used for
+    /// per-letter overrides (LT-10); may be empty for synthetic glyphs.
+    pub chars: std::ops::Range<usize>,
+    /// Glyph outline in glyph-local mm (outline fonts only): satin columns (LT-24) are built
+    /// from it.
+    pub outline: Option<Path>,
 }
 
 pub(crate) type ShapedLine = Vec<ShapedGlyph>;
@@ -151,8 +193,68 @@ impl Track {
     }
 }
 
+/// Distance between the letters of vertical text (LT-19) as a factor of the cap height
+/// (`TextSpec::letter_spacing` is added).
+pub const VERTICAL_LETTER_STEP: f64 = 1.3;
+
+/// Vertical text (LT-19): every line is a column of upright letters stacked top to bottom,
+/// each letter (cluster) centred on the column axis by its ink. Letter `k` of a column sits
+/// with its baseline at `start + k · step + height` (`step = VERTICAL_LETTER_STEP · height +
+/// letter_spacing`, spaces take a step too); `align` puts the column top (`start`) at 0
+/// (left = top), centres the column on the origin, or ends it there (right = bottom). Line
+/// `i` is the column at `x = i · line_spacing · height`. The baseline setting is ignored.
+fn place_vertical(lines: &[ShapedLine], spec: &TextSpec) -> Vec<Vec<Placement>> {
+    let h = spec.height_mm;
+    let step = VERTICAL_LETTER_STEP * h + spec.letter_spacing;
+    let mut out = Vec::with_capacity(lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        let x = i as f64 * spec.line_spacing * h;
+        // Clusters: runs of glyphs up to `cluster_end`.
+        let mut clusters: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut start = 0;
+        for (k, g) in line.iter().enumerate() {
+            if g.cluster_end || k + 1 == line.len() {
+                clusters.push(start..k + 1);
+                start = k + 1;
+            }
+        }
+        let n = clusters.len();
+        let length = if n == 0 { 0.0 } else { (n - 1) as f64 * step + h };
+        let top = match spec.align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => -length / 2.0,
+            TextAlign::Right => -length,
+        };
+        let mut placed = vec![Placement { transform: Affine::IDENTITY, rotation: 0.0 }; line.len()];
+        for (k, c) in clusters.iter().enumerate() {
+            let baseline = top + k as f64 * step + h;
+            // Pens inside the cluster and its ink box.
+            let mut pen = 0.0;
+            let mut ink = kasnak_core::Rect::EMPTY;
+            let mut pens = Vec::with_capacity(c.len());
+            for g in &line[c.clone()] {
+                pens.push(pen);
+                for p in &g.parts {
+                    ink = ink.union(&p.path.transform(&Affine::translate(pen, 0.0)).bounds());
+                }
+                pen += g.advance;
+            }
+            let cx = if ink.is_empty() { pen / 2.0 } else { ink.center().x };
+            for (j, k) in c.clone().enumerate() {
+                placed[k] =
+                    Placement { transform: Affine::translate(pens[j] - cx + x, baseline), rotation: 0.0 };
+            }
+        }
+        out.push(placed);
+    }
+    out
+}
+
 /// Position every glyph of every line.
 pub(crate) fn place_lines(lines: &[ShapedLine], spec: &TextSpec) -> Result<Vec<Vec<Placement>>> {
+    if spec.vertical {
+        return Ok(place_vertical(lines, spec));
+    }
     let track = match &spec.baseline {
         Baseline::Path { path } => Some(Track::new(path)?),
         _ => None,
@@ -250,6 +352,8 @@ mod tests {
                 Path::polyline(&[Point::ZERO, Point::new(advance, 0.0)], false),
                 StitchKind::Run(RunParams::default()),
             )],
+            chars: 0..1,
+            outline: None,
         }
     }
 

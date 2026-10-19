@@ -1,0 +1,577 @@
+//! The `.kasfont` file format: a compact, versioned embroidery font.
+//!
+//! All coordinates are integer font units with the **cap height = 700**, Y up, baseline 0
+//! (the grid of the built-in stroke fonts). A glyph is a list of
+//! - **strokes**: centre lines (lines and cubic Béziers) with a **width profile** — each
+//!   stroke is sewn as one satin column (variable width = `Shape::Column`) or, for tiny
+//!   text, as a running stitch along the centre line;
+//! - **areas**: closed outlines (outer ring + holes) sewn as tatami fill, for shapes that
+//!   are not strokes (rare: blobs, ornaments);
+//! - **components**: other glyphs placed with an offset (accented letters = base + mark).
+//!
+//! ## Layout (version 1)
+//! ```text
+//! magic   "KASFONT" (7 bytes), version u8 = 1
+//! strings name, licence ("" = user font), source (provenance)       [varint len + UTF-8]
+//! metrics x_height, ascender, descender (zigzag varints; cap height is 700)
+//! style   min_height, max_height (varint, 0.1 mm), pull_comp (varint, 0.01 mm),
+//!         min_width (varint, 0.01 mm), run_below (varint, 0.1 mm), flags u8
+//! glyphs  count, then per glyph (sorted by code point):
+//!         code point (varint delta from the previous glyph), advance (varint),
+//!         n_components, n_strokes, n_areas (varints),
+//!         components: code point (varint), dx, dy (zigzag)
+//!         strokes:    flags u8 (bit 0 lift: accent raised at heavy weights),
+//!                     ext start, ext end (u8 percent of the end width, 255 = automatic),
+//!                     n_segs, segment kinds (bit per segment, 1 = cubic, LSB first),
+//!                     start point, then per segment its points as deltas (zigzag) from
+//!                     the previous point, n_knots, knots (u8 position along the stroke
+//!                     0..=255, varint width)
+//!         areas:      n_rings, per ring n_points and points as deltas
+//! kerning count, pairs sorted by (left, right): left (varint delta), right (zigzag delta
+//!         from the previous right of the same left, else absolute), value (zigzag)
+//! kernbase count, pairs (char, base char) as varints
+//! ```
+//! Point deltas run through the whole glyph (one cursor), so most numbers fit in one byte.
+//! Unencoded helper glyphs (marks used by components) use code points from U+F0000
+//! (plane 15 private use); they are never listed as characters of the font.
+
+use kasnak_core::{Error, Result};
+
+/// File signature.
+pub(crate) const MAGIC: &[u8; 7] = b"KASFONT";
+/// Current format version.
+pub(crate) const VERSION: u8 = 1;
+/// Cap height of the font grid.
+pub(crate) const CAP: i32 = 700;
+/// First code point of unencoded helper glyphs.
+pub(crate) const PRIVATE_BASE: u32 = 0xF0000;
+
+/// Limits that keep hostile files from exhausting memory.
+const MAX_GLYPHS: usize = 20_000;
+const MAX_ITEMS: usize = 4_096;
+const MAX_STRING: usize = 4_096;
+const MAX_KERN: usize = 200_000;
+const MAX_COORD: i64 = 30_000;
+
+/// Is `c` an unencoded helper glyph?
+pub(crate) fn is_private(c: char) -> bool {
+    (c as u32) >= PRIVATE_BASE
+}
+
+/// Font-wide sewing settings tuned per font.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Style {
+    /// Recommended capital height range (mm).
+    pub min_height_mm: f64,
+    pub max_height_mm: f64,
+    /// Pull compensation of the satin columns (mm per side).
+    pub pull_comp_mm: f64,
+    /// Narrowest satin column (mm); thinner strokes are widened to this.
+    pub min_width_mm: f64,
+    /// `GlyphStitch::Auto` sews running stitches below this capital height (mm).
+    pub run_below_mm: f64,
+    /// Bit flags (reserved, 0).
+    pub flags: u8,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style {
+            min_height_mm: 8.0,
+            max_height_mm: 60.0,
+            pull_comp_mm: 0.2,
+            min_width_mm: 0.9,
+            run_below_mm: 4.0,
+            flags: 0,
+        }
+    }
+}
+
+/// Vertical metrics (font units, cap height 700).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct VMetrics {
+    pub x_height: i32,
+    pub ascender: i32,
+    pub descender: i32,
+}
+
+/// One segment of a stroke centre line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegData {
+    Line([i32; 2]),
+    Cubic([i32; 2], [i32; 2], [i32; 2]),
+}
+
+/// A stroke: centre line plus width profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrokeData {
+    pub start: [i32; 2],
+    pub segs: Vec<SegData>,
+    /// Width knots `(position 0..=255 along the stroke, width)`, sorted by position.
+    pub widths: Vec<(u8, u32)>,
+    /// End extensions in percent of the end width; `None` = automatic (joints).
+    pub ext: [Option<u8>; 2],
+    /// Accent above a letter.
+    pub lift: bool,
+}
+
+/// A filled area: outer ring first, then holes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AreaData {
+    pub rings: Vec<Vec<[i32; 2]>>,
+}
+
+/// One glyph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GlyphData {
+    pub ch: char,
+    pub advance: i32,
+    /// Other glyphs drawn as part of this one: `(glyph, dx, dy)`.
+    pub components: Vec<(char, i32, i32)>,
+    pub strokes: Vec<StrokeData>,
+    pub areas: Vec<AreaData>,
+}
+
+/// A whole `.kasfont`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FontData {
+    pub name: String,
+    /// Licence of a bundled font (`SIL OFL 1.1 …`); empty for user fonts.
+    pub license: String,
+    /// Provenance: source font, version, authors, package.
+    pub source: String,
+    pub metrics: VMetrics,
+    pub style: Style,
+    pub glyphs: Vec<GlyphData>,
+    pub kerning: Vec<(char, char, i32)>,
+    pub kern_base: Vec<(char, char)>,
+}
+
+// ---------------------------------------------------------------------------------------
+// Writer
+// ---------------------------------------------------------------------------------------
+
+struct W(Vec<u8>);
+
+impl W {
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+    fn var(&mut self, mut v: u64) {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                self.0.push(b);
+                return;
+            }
+            self.0.push(b | 0x80);
+        }
+    }
+    fn zig(&mut self, v: i64) {
+        self.var(((v << 1) ^ (v >> 63)) as u64);
+    }
+    fn string(&mut self, s: &str) {
+        self.var(s.len() as u64);
+        self.0.extend_from_slice(s.as_bytes());
+    }
+    fn mm(&mut self, v: f64, unit: f64) {
+        self.var((v / unit).round().max(0.0) as u64);
+    }
+    fn point(&mut self, p: [i32; 2], cursor: &mut [i32; 2]) {
+        self.zig(i64::from(p[0]) - i64::from(cursor[0]));
+        self.zig(i64::from(p[1]) - i64::from(cursor[1]));
+        *cursor = p;
+    }
+}
+
+/// Encode a font.
+pub(crate) fn encode(f: &FontData) -> Vec<u8> {
+    let mut w = W(Vec::with_capacity(16 * 1024));
+    w.0.extend_from_slice(MAGIC);
+    w.u8(VERSION);
+    w.string(&f.name);
+    w.string(&f.license);
+    w.string(&f.source);
+    w.zig(i64::from(f.metrics.x_height));
+    w.zig(i64::from(f.metrics.ascender));
+    w.zig(i64::from(f.metrics.descender));
+    w.mm(f.style.min_height_mm, 0.1);
+    w.mm(f.style.max_height_mm, 0.1);
+    w.mm(f.style.pull_comp_mm, 0.01);
+    w.mm(f.style.min_width_mm, 0.01);
+    w.mm(f.style.run_below_mm, 0.1);
+    w.u8(f.style.flags);
+
+    let mut glyphs: Vec<&GlyphData> = f.glyphs.iter().collect();
+    glyphs.sort_by_key(|g| g.ch);
+    w.var(glyphs.len() as u64);
+    let mut prev = 0u32;
+    for g in glyphs {
+        w.var(u64::from(g.ch as u32 - prev));
+        prev = g.ch as u32;
+        w.var(g.advance.max(0) as u64);
+        w.var(g.components.len() as u64);
+        w.var(g.strokes.len() as u64);
+        w.var(g.areas.len() as u64);
+        for &(c, dx, dy) in &g.components {
+            w.var(u64::from(c as u32));
+            w.zig(i64::from(dx));
+            w.zig(i64::from(dy));
+        }
+        let mut cursor = [0i32; 2];
+        for s in &g.strokes {
+            w.u8(u8::from(s.lift));
+            w.u8(s.ext[0].unwrap_or(255));
+            w.u8(s.ext[1].unwrap_or(255));
+            w.var(s.segs.len() as u64);
+            for chunk in s.segs.chunks(8) {
+                let mut bits = 0u8;
+                for (k, seg) in chunk.iter().enumerate() {
+                    if matches!(seg, SegData::Cubic(..)) {
+                        bits |= 1 << k;
+                    }
+                }
+                w.u8(bits);
+            }
+            w.point(s.start, &mut cursor);
+            for seg in &s.segs {
+                match *seg {
+                    SegData::Line(p) => w.point(p, &mut cursor),
+                    SegData::Cubic(a, b, p) => {
+                        w.point(a, &mut cursor);
+                        w.point(b, &mut cursor);
+                        w.point(p, &mut cursor);
+                    }
+                }
+            }
+            w.var(s.widths.len() as u64);
+            for &(pos, width) in &s.widths {
+                w.u8(pos);
+                w.var(u64::from(width));
+            }
+        }
+        for a in &g.areas {
+            w.var(a.rings.len() as u64);
+            for ring in &a.rings {
+                w.var(ring.len() as u64);
+                for &p in ring {
+                    w.point(p, &mut cursor);
+                }
+            }
+        }
+    }
+
+    let mut kern = f.kerning.clone();
+    kern.sort_by_key(|&(a, b, _)| (a, b));
+    w.var(kern.len() as u64);
+    let (mut pl, mut pr) = (0u32, 0u32);
+    for (a, b, v) in kern {
+        let (a, b) = (a as u32, b as u32);
+        if a != pl {
+            pr = 0;
+        }
+        w.var(u64::from(a - pl));
+        w.zig(i64::from(b) - i64::from(pr));
+        w.zig(i64::from(v));
+        pl = a;
+        pr = b;
+    }
+    w.var(f.kern_base.len() as u64);
+    for &(c, b) in &f.kern_base {
+        w.var(u64::from(c as u32));
+        w.var(u64::from(b as u32));
+    }
+    w.0
+}
+
+// ---------------------------------------------------------------------------------------
+// Reader
+// ---------------------------------------------------------------------------------------
+
+struct R<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+fn bad(what: &str) -> Error {
+    Error::Parse(format!("invalid .kasfont file: {what}"))
+}
+
+impl R<'_> {
+    fn u8(&mut self) -> Result<u8> {
+        let v = *self.b.get(self.i).ok_or_else(|| bad("unexpected end"))?;
+        self.i += 1;
+        Ok(v)
+    }
+    fn var(&mut self) -> Result<u64> {
+        let mut v = 0u64;
+        for shift in (0..64).step_by(7) {
+            let b = self.u8()?;
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err(bad("number too long"))
+    }
+    fn count(&mut self, max: usize) -> Result<usize> {
+        let n = self.var()?;
+        if n > max as u64 {
+            return Err(bad("count too large"));
+        }
+        Ok(n as usize)
+    }
+    fn zig(&mut self) -> Result<i64> {
+        let v = self.var()?;
+        Ok(((v >> 1) as i64) ^ -((v & 1) as i64))
+    }
+    fn coord(&mut self, base: i32) -> Result<i32> {
+        let v = i64::from(base) + self.zig()?;
+        if v.abs() > MAX_COORD {
+            return Err(bad("coordinate out of range"));
+        }
+        Ok(v as i32)
+    }
+    fn small(&mut self) -> Result<i32> {
+        let v = self.zig()?;
+        if v.abs() > MAX_COORD {
+            return Err(bad("value out of range"));
+        }
+        Ok(v as i32)
+    }
+    fn string(&mut self) -> Result<String> {
+        let n = self.count(MAX_STRING)?;
+        let end = self.i.checked_add(n).filter(|&e| e <= self.b.len()).ok_or_else(|| bad("string"))?;
+        let s = std::str::from_utf8(&self.b[self.i..end]).map_err(|_| bad("text is not UTF-8"))?;
+        self.i = end;
+        Ok(s.to_string())
+    }
+    fn mm(&mut self, unit: f64) -> Result<f64> {
+        let v = self.var()?;
+        if v > 1_000_000 {
+            return Err(bad("setting out of range"));
+        }
+        Ok(v as f64 * unit)
+    }
+    fn point(&mut self, cursor: &mut [i32; 2]) -> Result<[i32; 2]> {
+        let p = [self.coord(cursor[0])?, self.coord(cursor[1])?];
+        *cursor = p;
+        Ok(p)
+    }
+    fn ch(&mut self, v: u64) -> Result<char> {
+        u32::try_from(v).ok().and_then(char::from_u32).ok_or_else(|| bad("invalid character"))
+    }
+}
+
+/// True if the bytes start with the `.kasfont` signature.
+pub(crate) fn is_kasfont(bytes: &[u8]) -> bool {
+    bytes.len() >= 8 && &bytes[..7] == MAGIC
+}
+
+/// Decode a font. Never panics on bad input.
+pub(crate) fn decode(bytes: &[u8]) -> Result<FontData> {
+    if !is_kasfont(bytes) {
+        return Err(bad("missing KASFONT signature"));
+    }
+    if bytes[7] != VERSION {
+        return Err(Error::Unsupported(format!(
+            ".kasfont version {} is newer than this Kasnak (reads version {VERSION})",
+            bytes[7]
+        )));
+    }
+    let mut r = R { b: bytes, i: 8 };
+    let name = r.string()?;
+    let license = r.string()?;
+    let source = r.string()?;
+    let metrics = VMetrics { x_height: r.small()?, ascender: r.small()?, descender: r.small()? };
+    let style = Style {
+        min_height_mm: r.mm(0.1)?,
+        max_height_mm: r.mm(0.1)?,
+        pull_comp_mm: r.mm(0.01)?,
+        min_width_mm: r.mm(0.01)?,
+        run_below_mm: r.mm(0.1)?,
+        flags: r.u8()?,
+    };
+    let n = r.count(MAX_GLYPHS)?;
+    let mut glyphs = Vec::with_capacity(n);
+    let mut prev = 0u64;
+    for _ in 0..n {
+        let cp = prev + r.var()?;
+        prev = cp;
+        let ch = r.ch(cp)?;
+        let advance = i32::try_from(r.var()?)
+            .ok()
+            .filter(|&a| i64::from(a) <= MAX_COORD)
+            .ok_or_else(|| bad("advance"))?;
+        let (nc, ns, na) = (r.count(MAX_ITEMS)?, r.count(MAX_ITEMS)?, r.count(MAX_ITEMS)?);
+        let mut components = Vec::with_capacity(nc);
+        for _ in 0..nc {
+            let c = r.var()?;
+            components.push((r.ch(c)?, r.small()?, r.small()?));
+        }
+        let mut cursor = [0i32; 2];
+        let mut strokes = Vec::with_capacity(ns);
+        for _ in 0..ns {
+            let flags = r.u8()?;
+            let e0 = r.u8()?;
+            let e1 = r.u8()?;
+            let nseg = r.count(MAX_ITEMS)?;
+            let mut kinds = Vec::with_capacity(nseg);
+            for k in 0..nseg.div_ceil(8) {
+                let bits = r.u8()?;
+                for j in 0..8 {
+                    if k * 8 + j < nseg {
+                        kinds.push(bits & (1 << j) != 0);
+                    }
+                }
+            }
+            let start = r.point(&mut cursor)?;
+            let mut segs = Vec::with_capacity(nseg);
+            for cubic in kinds {
+                segs.push(if cubic {
+                    let a = r.point(&mut cursor)?;
+                    let b = r.point(&mut cursor)?;
+                    SegData::Cubic(a, b, r.point(&mut cursor)?)
+                } else {
+                    SegData::Line(r.point(&mut cursor)?)
+                });
+            }
+            let nk = r.count(256)?;
+            let mut widths = Vec::with_capacity(nk);
+            for _ in 0..nk {
+                let pos = r.u8()?;
+                let w = u32::try_from(r.var()?)
+                    .ok()
+                    .filter(|&w| i64::from(w) <= MAX_COORD)
+                    .ok_or_else(|| bad("width"))?;
+                widths.push((pos, w));
+            }
+            let pick = |v: u8| if v == 255 { None } else { Some(v) };
+            strokes.push(StrokeData { start, segs, widths, ext: [pick(e0), pick(e1)], lift: flags & 1 != 0 });
+        }
+        let mut areas = Vec::with_capacity(na);
+        for _ in 0..na {
+            let nr = r.count(MAX_ITEMS)?;
+            let mut rings = Vec::with_capacity(nr);
+            for _ in 0..nr {
+                let np = r.count(MAX_ITEMS * 4)?;
+                let mut ring = Vec::with_capacity(np);
+                for _ in 0..np {
+                    ring.push(r.point(&mut cursor)?);
+                }
+                rings.push(ring);
+            }
+            areas.push(AreaData { rings });
+        }
+        glyphs.push(GlyphData { ch, advance, components, strokes, areas });
+    }
+    let nk = r.count(MAX_KERN)?;
+    let mut kerning = Vec::with_capacity(nk);
+    let (mut pl, mut pr) = (0u64, 0i64);
+    for _ in 0..nk {
+        let a = pl + r.var()?;
+        if a != pl {
+            pr = 0;
+        }
+        let b = pr + r.zig()?;
+        let v = r.small()?;
+        kerning.push((r.ch(a)?, r.ch(u64::try_from(b).map_err(|_| bad("kerning"))?)?, v));
+        pl = a;
+        pr = b;
+    }
+    let nb = r.count(MAX_GLYPHS)?;
+    let mut kern_base = Vec::with_capacity(nb);
+    for _ in 0..nb {
+        let (c, b) = (r.var()?, r.var()?);
+        kern_base.push((r.ch(c)?, r.ch(b)?));
+    }
+    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> FontData {
+        FontData {
+            name: "Test Font".into(),
+            license: "SIL OFL 1.1".into(),
+            source: "unit test".into(),
+            metrics: VMetrics { x_height: 500, ascender: 760, descender: -220 },
+            style: Style::default(),
+            glyphs: vec![
+                GlyphData {
+                    ch: 'I',
+                    advance: 240,
+                    components: vec![],
+                    strokes: vec![StrokeData {
+                        start: [120, 0],
+                        segs: vec![SegData::Line([120, 700])],
+                        widths: vec![(0, 100)],
+                        ext: [Some(50), Some(50)],
+                        lift: false,
+                    }],
+                    areas: vec![],
+                },
+                GlyphData {
+                    ch: 'O',
+                    advance: 700,
+                    components: vec![],
+                    strokes: vec![StrokeData {
+                        start: [350, 0],
+                        segs: vec![
+                            SegData::Cubic([600, 0], [650, 700], [350, 700]),
+                            SegData::Cubic([50, 700], [100, 0], [350, 0]),
+                            SegData::Line([351, 1]),
+                        ],
+                        widths: vec![(0, 60), (128, 110), (255, 60)],
+                        ext: [None, None],
+                        lift: false,
+                    }],
+                    areas: vec![AreaData {
+                        rings: vec![vec![[0, 0], [10, 0], [10, -10]], vec![[2, -2], [3, -3], [2, -3]]],
+                    }],
+                },
+                GlyphData {
+                    ch: 'Í',
+                    advance: 240,
+                    components: vec![('I', 0, 0), ('\u{F0000}', 120, 760)],
+                    strokes: vec![],
+                    areas: vec![],
+                },
+            ],
+            kerning: vec![('A', 'V', -40), ('A', 'W', -30), ('V', 'A', -40)],
+            kern_base: vec![('Í', 'I')],
+        }
+    }
+
+    #[test]
+    fn round_trip() {
+        let f = sample();
+        let bytes = encode(&f);
+        assert!(is_kasfont(&bytes));
+        let back = decode(&bytes).unwrap();
+        let mut sorted = f.clone();
+        sorted.glyphs.sort_by_key(|g| g.ch);
+        assert_eq!(back, sorted);
+    }
+
+    #[test]
+    fn truncated_and_garbage_input_is_an_error() {
+        let bytes = encode(&sample());
+        for n in 0..bytes.len() {
+            assert!(decode(&bytes[..n]).is_err(), "prefix {n} decoded");
+        }
+        assert!(decode(b"not a font at all").is_err());
+        let mut newer = bytes.clone();
+        newer[7] = 99;
+        assert!(matches!(decode(&newer), Err(Error::Unsupported(_))));
+        // Flipping bytes never panics.
+        for i in 8..bytes.len() {
+            let mut b = bytes.clone();
+            b[i] ^= 0xA5;
+            let _ = decode(&b);
+        }
+    }
+}

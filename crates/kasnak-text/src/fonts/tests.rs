@@ -1,0 +1,269 @@
+//! Tests of the converted built-in fonts, embedded fonts and `convert_font`.
+
+use std::sync::Arc;
+
+use kasnak_core::{Error, FontRef, GlyphStitch, Object, Shape, StitchKind, TextAlign, TextSpec};
+
+use super::{latin, registry};
+use crate::{builtin_font_chars, builtin_font_names, convert_font, expand_text_with_assets, font_asset_name};
+
+fn text_object(text: &str, font: FontRef, h: f64, stitch: GlyphStitch) -> Object {
+    let spec = TextSpec {
+        text: text.into(),
+        font,
+        height_mm: h,
+        glyph_stitch: stitch,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    Object::new(Shape::Text(spec), StitchKind::default(), 0)
+}
+
+fn no_assets(_: &str) -> Option<Arc<Vec<u8>>> {
+    None
+}
+
+/// Characters a converted built-in font may lack (rare letters not in its source font).
+fn allowed_missing(name: &str) -> &'static str {
+    match name {
+        "kasnak-small" => "ŊŋŦŧ",
+        _ => "",
+    }
+}
+
+#[test]
+fn font_list_keeps_the_original_fonts_first() {
+    let names = builtin_font_names();
+    assert_eq!(names[0], kasnak_core::DEFAULT_BUILTIN_FONT);
+    assert_eq!(names[1], "kasnak-block");
+    assert_eq!(names.len(), 2 + registry::FONTS.len());
+    assert!(registry::FONTS.len() >= 6);
+    let mut sorted = names.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), names.len(), "unique names");
+    // The original stroke fonts are never shadowed by a converted font.
+    for f in registry::FONTS {
+        assert!(crate::builtin::font(f.name).is_none(), "{}", f.name);
+    }
+}
+
+#[test]
+fn converted_fonts_load_and_cover_latin_and_turkish() {
+    for f in registry::FONTS {
+        let font = registry::font(f.name).unwrap_or_else(|| panic!("{} does not load", f.name));
+        assert!(!font.license.is_empty() && font.license.starts_with("SIL OFL 1.1"), "{}", f.name);
+        assert!(!font.source.is_empty());
+        let chars = builtin_font_chars(f.name).expect("chars");
+        assert_eq!(chars, font.chars());
+        for c in latin::required_chars() {
+            if !allowed_missing(f.name).contains(c) {
+                assert!(chars.contains(&c), "{} lacks {c:?}", f.name);
+            }
+        }
+        for c in "çÇğĞıİöÖşŞüÜâÂîÎûÛ".chars() {
+            assert!(font.glyph(c).is_some(), "{} lacks {c}", f.name);
+        }
+        let s = font.style;
+        assert!(s.min_height_mm > 0.0 && s.max_height_mm > s.min_height_mm, "{}: {s:?}", f.name);
+        // Name lookup is case-insensitive.
+        assert!(registry::font(&f.name.to_uppercase()).is_some());
+    }
+}
+
+/// Every glyph expands, in satin and in running-stitch mode, with finite geometry, and the
+/// satin columns are real columns (two rails).
+#[test]
+fn every_glyph_expands() {
+    for f in registry::FONTS {
+        let font = registry::font(f.name).unwrap();
+        let all: String = font.chars().into_iter().filter(|c| !c.is_whitespace()).collect();
+        for (h, stitch) in [(15.0, GlyphStitch::Auto), (3.0, GlyphStitch::Auto), (15.0, GlyphStitch::Run)] {
+            let o = text_object(&all, FontRef::Builtin { name: f.name.into() }, h, stitch);
+            let glyphs = expand_text_with_assets(&o, 2, &no_assets).unwrap();
+            assert!(glyphs.len() >= all.chars().count(), "{} at {h} mm", f.name);
+            for g in &glyphs {
+                match &g.shape {
+                    Shape::Column { rail_a, rail_b, rungs } => {
+                        assert!(h >= font.style.run_below_mm && stitch != GlyphStitch::Run);
+                        assert!(matches!(g.stitch, StitchKind::Satin(_)));
+                        let (a, b) = (rail_a.flatten(0.1), rail_b.flatten(0.1));
+                        assert!(!a.is_empty() && !b.is_empty());
+                        assert!(
+                            a.iter().chain(&b).flat_map(|p| &p.points).all(|p| p.is_finite()),
+                            "{}",
+                            g.name
+                        );
+                        assert!(rungs.iter().flatten().all(|p| p.is_finite()));
+                    }
+                    Shape::Path { path } => {
+                        assert!(
+                            path.flatten(0.1).iter().flat_map(|p| &p.points).all(|p| p.is_finite()),
+                            "{}",
+                            g.name
+                        );
+                    }
+                    other => panic!("unexpected shape {other:?}"),
+                }
+            }
+            if stitch == GlyphStitch::Run || h < font.style.run_below_mm {
+                assert!(
+                    glyphs.iter().all(|g| !matches!(g.shape, Shape::Column { .. })),
+                    "{} run mode",
+                    f.name
+                );
+            }
+        }
+    }
+}
+
+/// Satin lettering of every converted font sews (stitch generation succeeds) and connected
+/// letters need few jumps.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn sample_text_sews() {
+    use kasnak_core::{
+        Design,
+        defaults::{fabric_by_id, machine_by_id},
+    };
+    let design = Design::new();
+    let machine = machine_by_id(&design.settings.machine).unwrap();
+    let fabric = fabric_by_id(&design.settings.fabric).unwrap();
+    let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
+    for f in registry::FONTS {
+        let o =
+            text_object("Kasnak Ağaç İş", FontRef::Builtin { name: f.name.into() }, 20.0, GlyphStitch::Auto);
+        let glyphs = expand_text_with_assets(&o, 2, &no_assets).unwrap();
+        let mut stitches = 0;
+        for g in &glyphs {
+            let s = kasnak_stitch::generate_with(g, &ctx, 2)
+                .unwrap_or_else(|e| panic!("{} {}: {e}", f.name, g.name));
+            stitches += s.stitches.len();
+        }
+        assert!(stitches > 500, "{}: {stitches} stitches", f.name);
+    }
+}
+
+#[test]
+fn cluster_char_ranges_follow_the_line() {
+    let o =
+        text_object("a\u{301}b c", FontRef::Builtin { name: "kasnak-serif".into() }, 10.0, GlyphStitch::Auto);
+    let Shape::Text(spec) = &o.shape else { unreachable!() };
+    let font = registry::font("kasnak-serif").unwrap();
+    let lines = super::sew::shape_lines(font, &spec.text, spec, &o.underlay);
+    let ranges: Vec<_> = lines[0].iter().map(|g| g.chars.clone()).collect();
+    assert_eq!(ranges, vec![0..2, 2..3, 3..4, 4..5]);
+    // a + combining acute = the precomposed á.
+    assert_eq!(lines[0][0].label, "a\u{301}");
+    assert!(!lines[0][0].parts.is_empty());
+}
+
+#[test]
+fn embedded_kasfont_sews_like_the_builtin() {
+    let f = &registry::FONTS[0];
+    let bytes = Arc::new(f.bytes.to_vec());
+    let assets = move |name: &str| (name == "font-1.kasfont").then(|| bytes.clone());
+    let a = text_object("Ağaç", FontRef::Builtin { name: f.name.into() }, 20.0, GlyphStitch::Auto);
+    let b =
+        text_object("Ağaç", FontRef::Embedded { asset: "font-1.kasfont".into() }, 20.0, GlyphStitch::Auto);
+    let ga = expand_text_with_assets(&a, 2, &assets).unwrap();
+    let gb = expand_text_with_assets(&b, 2, &assets).unwrap();
+    assert_eq!(ga.len(), gb.len());
+    for (x, y) in ga.iter().zip(&gb) {
+        assert_eq!(x.shape, y.shape);
+        assert_eq!(x.stitch, y.stitch);
+        assert_eq!(x.name, y.name);
+    }
+    let info =
+        crate::info::font_info_with_assets(&FontRef::Embedded { asset: "font-1.kasfont".into() }, &assets)
+            .unwrap();
+    assert_eq!(info.name, f.name);
+    assert_eq!(info.kind, crate::info::FontKind::Stroke);
+}
+
+#[test]
+fn embedded_font_errors() {
+    let o = text_object("A", FontRef::Embedded { asset: "missing.kasfont".into() }, 10.0, GlyphStitch::Auto);
+    assert!(matches!(expand_text_with_assets(&o, 2, &no_assets), Err(Error::Invalid(_))));
+    // Older entry points never see assets.
+    assert!(crate::expand_text(&o).is_err());
+    let junk = Arc::new(b"definitely not a font".to_vec());
+    let assets = move |_: &str| Some(junk.clone());
+    assert!(matches!(expand_text_with_assets(&o, 2, &assets), Err(Error::Parse(_))));
+    // Broken .kasfont bytes are an error too, never a panic.
+    let mut broken = registry::FONTS[0].bytes[..200].to_vec();
+    broken.extend_from_slice(&[0xff; 16]);
+    let broken = Arc::new(broken);
+    let assets = move |_: &str| Some(broken.clone());
+    assert!(expand_text_with_assets(&o, 2, &assets).is_err());
+}
+
+#[test]
+fn builtin_facts_report_licence_and_sizes() {
+    for f in registry::FONTS {
+        let info = crate::info::font_info(&FontRef::Builtin { name: f.name.into() }).unwrap();
+        assert_eq!(info.name, f.name);
+        assert_eq!(info.kind, crate::info::FontKind::Stroke);
+        assert!(info.license.as_deref().is_some_and(|l| l.starts_with("SIL OFL 1.1")));
+        assert!(info.min_height_mm < info.max_height_mm);
+    }
+    assert_eq!(registry::font("kasnak-small").unwrap().style.min_height_mm, 4.0);
+}
+
+/// An open font that ships with Kasnak (Noto Sans subset of the report crate, SIL OFL).
+fn noto() -> Option<Vec<u8>> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kasnak-report/assets/fonts/NotoSans-Regular.ttf");
+    std::fs::read(p).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn convert_font_makes_an_embroidery_font() {
+    let Some(ttf) = noto() else {
+        eprintln!("Noto Sans not found, skipped");
+        return;
+    };
+    let conv = convert_font("NotoSans-Regular.ttf", &ttf).unwrap();
+    assert_eq!(conv.notes[0], crate::convert::LICENCE_NOTE);
+    assert!(conv.name.starts_with("Noto Sans"), "{}", conv.name);
+    assert!(conv.notes.iter().any(|n| n.contains("Recommended capital height")));
+    assert_eq!(font_asset_name(&conv.kasfont).as_deref(), Some(conv.name.as_str()));
+    assert_eq!(font_asset_name(&ttf).as_deref(), Some(conv.name.as_str()));
+    assert!(font_asset_name(b"nope").is_none());
+    // The .kasfont sews as an embedded font, Turkish included, with satin columns.
+    let bytes = Arc::new(conv.kasfont.clone());
+    let assets = move |_: &str| Some(bytes.clone());
+    let font = super::load_kasfont(&conv.kasfont).unwrap();
+    for c in "AaÇçĞğİıÖöŞşÜü0123456789".chars() {
+        assert!(font.glyph(c).is_some(), "{c}");
+    }
+    let o = text_object(
+        "Nakış Ağacı",
+        FontRef::Embedded { asset: "noto.kasfont".into() },
+        20.0,
+        GlyphStitch::Auto,
+    );
+    let glyphs = expand_text_with_assets(&o, 2, &assets).unwrap();
+    let columns = glyphs.iter().filter(|g| matches!(g.shape, Shape::Column { .. })).count();
+    let fills = glyphs.iter().filter(|g| matches!(g.stitch, StitchKind::Fill(_))).count();
+    assert!(columns >= 10 && fills == 0, "{columns} columns, {fills} fills");
+    // The same font file embedded as TrueType sews as an outline font.
+    let raw = Arc::new(ttf.clone());
+    let assets = move |_: &str| Some(raw.clone());
+    let o = text_object("Ağ", FontRef::Embedded { asset: "noto.ttf".into() }, 20.0, GlyphStitch::Auto);
+    let glyphs = expand_text_with_assets(&o, 2, &assets).unwrap();
+    assert!(!glyphs.is_empty());
+    let info =
+        crate::info::font_info_with_assets(&FontRef::Embedded { asset: "noto.ttf".into() }, &assets).unwrap();
+    assert_eq!(info.kind, crate::info::FontKind::Outline);
+    assert!(info.license.is_none());
+}
+
+#[test]
+fn convert_font_rejects_bad_input() {
+    assert!(matches!(convert_font("x.ttf", b"garbage"), Err(Error::Parse(_))));
+    assert!(convert_font("x.ttf", &[]).is_err());
+    // A .kasfont is not a TrueType font.
+    assert!(convert_font("x.kasfont", registry::FONTS[0].bytes).is_err());
+}

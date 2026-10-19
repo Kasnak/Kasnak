@@ -81,11 +81,13 @@ struct Cluster {
     base: char,
     marks: Vec<char>,
     text: String,
+    /// Character indices in the line (base and marks).
+    chars: std::ops::Range<usize>,
 }
 
 fn clusters(line: &str) -> Vec<Cluster> {
     let mut out: Vec<Cluster> = Vec::new();
-    for c in line.chars() {
+    for (j, c) in line.chars().enumerate() {
         if is_ignorable(c) {
             continue;
         }
@@ -94,13 +96,14 @@ fn clusters(line: &str) -> Vec<Cluster> {
                 Some(cl) if !is_space_like(cl.base) => {
                     cl.marks.push(c);
                     cl.text.push(c);
+                    cl.chars.end = j + 1;
                 }
                 // A mark without a base letter: show it over a space-width box.
-                _ => out.push(Cluster { base: ' ', marks: vec![c], text: c.to_string() }),
+                _ => out.push(Cluster { base: ' ', marks: vec![c], text: c.to_string(), chars: j..j + 1 }),
             }
             continue;
         }
-        out.push(Cluster { base: c, marks: Vec::new(), text: c.to_string() });
+        out.push(Cluster { base: c, marks: Vec::new(), text: c.to_string(), chars: j..j + 1 });
     }
     out
 }
@@ -189,6 +192,7 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                 }),
                 underlay: Some(Underlay::None),
                 travel: true,
+                column: None,
             }),
             Piece::Stroke { path, closed_loop } => {
                 let stitch = match mode {
@@ -208,7 +212,13 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                 {
                     continue;
                 }
-                parts.push(Part { path, stitch, underlay: stroke_underlay.clone(), travel: false });
+                parts.push(Part {
+                    path,
+                    stitch,
+                    underlay: stroke_underlay.clone(),
+                    travel: false,
+                    column: None,
+                });
             }
         }
     }
@@ -246,7 +256,14 @@ pub(crate) fn shape_lines(
                     } else {
                         glyph_parts(&cluster_glyph(font, cl), &sc, mode, underlay)
                     };
-                    ShapedGlyph { label: cl.text.clone(), advance, cluster_end: true, parts }
+                    ShapedGlyph {
+                        label: cl.text.clone(),
+                        advance,
+                        cluster_end: true,
+                        parts,
+                        chars: cl.chars.clone(),
+                        outline: None,
+                    }
                 })
                 .collect()
         })
