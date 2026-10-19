@@ -858,6 +858,8 @@ export interface AutoDigitizeOptions {
   thread_chart?: string | null;
   /** Click-to-digitize only (IN-20): what the clicked region becomes. Missing = 'fill'. */
   region_mode?: RegionMode;
+  /** Trace only (AD-06): the region outlines as guide objects (never stitched). Missing = false. */
+  outlines_only?: boolean;
 }
 
 /** Click-to-digitize mode (IN-20). */

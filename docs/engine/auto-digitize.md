@@ -14,6 +14,7 @@ pub struct AutoDigitizeOptions {
     // wave K1 (D-46): defaults leave the output unchanged
     crop: Option<CropRect>, brightness, contrast, sharpen, thread_chart: Option<String>,
     region_mode: RegionMode,
+    outlines_only: bool,          // wave K4 (AD-06): guide objects only
 }
 pub struct CropRect { x, y, width, height }            // image pixels, f64
 pub enum RegionMode { Fill, Satin, CentreRun, OutlineRun } // "fill" | "satin" | "centre_run" | "outline_run"
@@ -64,6 +65,7 @@ Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums
 | `sharpen` | 0..1 | `0` | Unsharp mask on the denoised working image (coring: noise is left alone). |
 | `thread_chart` | chart id or `null` | `null` | Match the colors to that chart while digitizing (AD-05); the threads are the chart's (brand, code, name). Unknown id = error; `""` = none. |
 | `region_mode` | `"fill"` | `"satin"` | `"centre_run"` | `"outline_run"` | `"fill"` | `digitize_region` only (IN-20). See *Click-to-digitize modes*. |
+| `outlines_only` | bool | `false` | Trace only (AD-06): the region shapes as guide objects, never stitched. See *Outlines only*. |
 
 `auto_digitize` output:
 - objects are **centred on the origin** (design origin = hoop centre) and the content is exactly
@@ -290,6 +292,25 @@ median of 20 slider steps):
 CPU time per slider step (process CPU, so other builds do not count): 55–85 ms. The first call
 decodes (30–40 ms for these files) and builds the cached rasters. Not measured in WebAssembly
 (expect roughly 1.5–2× native).
+
+## Outlines only (`outlines_only`, AD-06)
+
+The same analysis as auto-digitize (crop, adjustments, background, colors, chart, segmentation,
+line art) but, instead of stitch objects, **guide objects** (`Object::guide`, D-54: shown,
+printed and exported as vector outlines, never stitched) — clean editable shapes to digitize by
+hand or to export as SVG:
+
+- every region as one closed path along its **exact edge** (no growth under neighbours; holes
+  kept; touching regions share their edge within the tolerance), named "<color> outline", with a
+  default fill as its stitch type (so un-guiding it sews it);
+- line art (illustrations) as open centre lines, named and typed as auto-digitize names them;
+- smoothed like every Kasnak path (no pixel staircase) and simplified within **0.1 mm**
+  (Douglas–Peucker); larger regions first, so smaller ones lie on top;
+- threads: the region colors (or the chart threads); size and place as auto-digitize
+  (`width_mm`, centred on the origin). Contours (`outlines`) are not traced.
+
+A 30 mm circle traces within 0.1 mm of the true edge with 60 Bezier nodes and exactly 360° of
+turning (`tests/outlines_only.rs`).
 
 ## Click-to-digitize modes (`region_mode`, IN-20)
 

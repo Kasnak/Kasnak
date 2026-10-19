@@ -142,6 +142,10 @@ pub struct AutoDigitizeOptions {
     pub thread_chart: Option<String>,
     /// [`digitize_region`] only (IN-20): what the clicked region becomes.
     pub region_mode: RegionMode,
+    /// Trace only (AD-06): the same region shapes (and line-art centre lines) as smooth vector
+    /// outlines, as guide objects (`Object::guide`, never stitched) in the region colors, to
+    /// digitize by hand or export as SVG. `auto_digitize` only.
+    pub outlines_only: bool,
 }
 
 impl Default for AutoDigitizeOptions {
@@ -164,6 +168,7 @@ impl Default for AutoDigitizeOptions {
             sharpen: 0.0,
             thread_chart: None,
             region_mode: RegionMode::Fill,
+            outlines_only: false,
         }
     }
 }
@@ -540,6 +545,22 @@ pub fn auto_digitize_with_chart(
 
     let classes = classify::classify(&seg, px_mm, &ClassParams::default());
     let mut centers = a.centers;
+    if options.outlines_only {
+        let objects = guide_objects(
+            &s,
+            &seg,
+            &classes,
+            line_layer.as_ref(),
+            &mut centers,
+            chart.as_ref(),
+            px_mm,
+            &to_mm,
+        );
+        if objects.is_empty() {
+            return Err(no_content());
+        }
+        return Ok(assign_threads(objects, &centers, chart.as_ref()));
+    }
     // Thread indices of the line art (per line color) and of the contour, decided before the
     // regions are ordered: regions of those colors go last and join the line block.
     let line_color_idx = line_color_indices(line_layer.as_ref(), &seg, &mut centers, s.k, chart.as_ref());
@@ -783,6 +804,59 @@ fn color_index_in(centers: &mut Vec<color::Lab>, c: color::Lab, chart: Option<&C
         }
     }
     color_index(centers, c)
+}
+
+/// Largest deviation (mm) of a traced guide outline from the region edge (AD-06).
+const GUIDE_TOLERANCE_MM: f64 = 0.1;
+
+/// Outlines only (AD-06): every region as a closed guide path along its exact edge (no growth
+/// under neighbours, holes kept; regions sharing an edge share it within the tolerance), the
+/// line art as open centre lines, all smoothed (no pixel staircase) and simplified within
+/// [`GUIDE_TOLERANCE_MM`]. Larger regions come first, so smaller ones lie on top. Each
+/// object keeps the stitch type auto-digitize would give it (fill for regions, run / satin
+/// line for line art), so turning a guide into a stitched object sews sensibly.
+#[allow(clippy::too_many_arguments)]
+fn guide_objects(
+    s: &Settings,
+    seg: &segment::Segmentation,
+    cls: &Classification,
+    line_layer: Option<&lineart::LineArtLayer>,
+    centers: &mut Vec<color::Lab>,
+    chart: Option<&ChartMatcher>,
+    px_mm: f64,
+    to_mm: &dyn Fn(&(f64, f64)) -> Point,
+) -> Vec<Object> {
+    let vec = Vectorize {
+        tol_px: (GUIDE_TOLERANCE_MM.min(s.tolerance_mm()) / px_mm).max(0.5),
+        corner_deg: s.corner_deg(),
+        smooth_iterations: s.smooth_iterations(),
+        frame: (seg.w as f64, seg.h as f64),
+    };
+    let mut regions: Vec<u32> =
+        (0..seg.regions.len() as u32).filter(|&r| cls.classes[r as usize].is_some()).collect();
+    regions.sort_by_key(|&r| (std::cmp::Reverse(seg.regions[r as usize].area), r));
+    let mut objects = Vec::new();
+    for r in regions {
+        let Some(c) = cls.classes[r as usize].as_ref() else { continue };
+        let Some(path) = rings_to_path(&c.rings, &vec, to_mm) else { continue };
+        let color = seg.regions[r as usize].color as usize;
+        let name = color::color_name(centers[color]);
+        let mut o = Object::new(Shape::Path { path }, StitchKind::Fill(FillParams::default()), color)
+            .with_name(format!("{name} outline"));
+        o.guide = true;
+        objects.push(o);
+    }
+    if let Some(layer) = line_layer {
+        let line_idx = line_color_indices(Some(layer), seg, centers, s.k, chart);
+        for (k, &ci) in line_idx.iter().enumerate() {
+            let sub: Vec<bool> = layer.labels.iter().map(|&l| l as usize == k).collect();
+            for mut o in line_art_objects(s, &sub, seg.w, seg.h, px_mm, &vec, to_mm, ci, centers) {
+                o.guide = true;
+                objects.push(o);
+            }
+        }
+    }
+    objects
 }
 
 /// Widest stroke handled as line art (mm); wider dark strokes go through the region pipeline
