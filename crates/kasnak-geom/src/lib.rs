@@ -28,6 +28,7 @@ pub mod scan;
 pub mod simplify;
 pub mod skeleton;
 pub mod stroke;
+pub mod warp;
 
 #[cfg(test)]
 mod proptests;

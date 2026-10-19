@@ -119,7 +119,8 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
             Ok(s) => object_checks(o, s, machine, &mut out),
         }
     }
-    for o in &design.objects {
+    // Guides are never stitched (OS-13): no warnings about them.
+    for o in design.objects.iter().filter(|o| !o.guide) {
         if o.thread >= design.palette.len() {
             out.push(warn(
                 Severity::Warning,

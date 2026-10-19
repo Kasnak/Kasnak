@@ -23,7 +23,8 @@ impl Engine {
     ///   width (× the transform's scale) along the line, round ends;
     /// - open run lines and other open paths, manual points and imported stitches: a
     ///   0.5 mm band (stem stitches: their band width if wider);
-    /// - text: the areas of its glyphs (expanded with `kasnak_text::expand_text`).
+    /// - text: the areas of its glyphs (expanded with `kasnak_text::expand_text`);
+    /// - guides (OS-13) like any object; envelopes (D-54) on the warped shape.
     ///
     /// Everything is merged into one union. Unknown ids are an error; no ids give an empty
     /// path.
@@ -33,7 +34,7 @@ impl Engine {
         let mut polys: Vec<Polygon> = Vec::new();
         for id in ids {
             let o = design.object(*id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
-            polys.extend(object_area(o, 0, &mut budget)?);
+            polys.extend(object_area(o, 0, &mut budget, Some(&self.assets))?);
         }
         let merged = if polys.is_empty() { polys } else { kasnak_geom::simplify_polygons(&polys) };
         Ok(shaping::polygons_to_path(&merged))
@@ -41,7 +42,15 @@ impl Engine {
 }
 
 /// Area covered by one object in design coordinates.
-pub(crate) fn object_area(o: &Object, depth: u32, budget: &mut usize) -> Result<Vec<Polygon>> {
+pub(crate) fn object_area(
+    o: &Object,
+    depth: u32,
+    budget: &mut usize,
+    assets: Option<&crate::text_ops::Assets>,
+) -> Result<Vec<Polygon>> {
+    // Envelopes (D-54): the warped shape.
+    let sewn = crate::envelope::effective(o)?;
+    let o: &Object = &sewn;
     let t = &o.transform;
     Ok(match &o.shape {
         Shape::Path { path } => {
@@ -88,8 +97,8 @@ pub(crate) fn object_area(o: &Object, depth: u32, budget: &mut usize) -> Result<
                 return Ok(Vec::new());
             }
             let mut v = Vec::new();
-            for g in &kasnak_text::expand_text(o)? {
-                v.extend(object_area(g, depth + 1, budget)?);
+            for g in &crate::text_ops::expand(o, 1, assets)? {
+                v.extend(object_area(g, depth + 1, budget, assets)?);
             }
             v
         }

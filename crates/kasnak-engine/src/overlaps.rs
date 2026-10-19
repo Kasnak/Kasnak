@@ -25,9 +25,10 @@
 //! columns, and satin on closed paths (auto columns). Runs, column satins, appliqués, text and
 //! stitch-only objects keep all their stitches.
 
+use crate::generation::{Gen, GenEnv};
+use crate::text_ops::Assets;
 use kasnak_core::{
-    Affine, FabricProfile, MachineProfile, Object, ObjectStitches, Path, PathNode, Point, Rect, Result,
-    Shape, StitchKind, SubPath,
+    Affine, Object, ObjectStitches, Path, PathNode, Point, Rect, Result, Shape, StitchKind, SubPath,
 };
 use kasnak_geom::{JoinStyle, Polygon};
 use std::collections::HashMap;
@@ -47,7 +48,7 @@ const FLATTEN_MM: f64 = 0.02;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CoverSource {
     /// A closed path or a column, filled.
-    Area { shape: Shape, transform: Affine },
+    Area { shape: Box<Shape>, transform: Affine },
     /// A satin centre line: a band `width` wide (shape units) around the path.
     Band { path: Path, transform: Affine, width: f64 },
     /// A text object (its glyphs are expanded when the cut is made).
@@ -71,6 +72,10 @@ pub(crate) fn cuttable(o: &Object) -> bool {
             | StitchKind::Stipple(_)
             | StitchKind::Cross(_)
     );
+    if o.guide {
+        // Guides never sew (OS-13).
+        return false;
+    }
     match (&o.shape, &o.stitch) {
         (Shape::Path { path }, StitchKind::Satin(p)) => path.is_closed() && !p.centre_line,
         (Shape::Path { path }, _) => path.is_closed() && fill_like,
@@ -79,16 +84,20 @@ pub(crate) fn cuttable(o: &Object) -> bool {
     }
 }
 
-/// What `o` contributes to the cover of objects sewn before it, if anything.
+/// What `o` contributes to the cover of objects sewn before it, if anything. Guides cover
+/// nothing (OS-13); envelopes (D-54) cover with their warped shape.
 fn cover_source(o: &Object) -> Option<CoverSource> {
-    if !o.visible {
+    if !o.visible || o.guide {
         return None;
+    }
+    if crate::envelope::warps(o) && !matches!(o.shape, Shape::Text(_)) {
+        return crate::envelope::warped(o).ok().flatten().and_then(|w| cover_source(&w));
     }
     let solid = matches!(
         o.stitch,
         StitchKind::Fill(_) | StitchKind::Contour(_) | StitchKind::Applique(_) | StitchKind::Satin(_)
     );
-    let area = || CoverSource::Area { shape: o.shape.clone(), transform: o.transform };
+    let area = || CoverSource::Area { shape: Box::new(o.shape.clone()), transform: o.transform };
     match (&o.shape, &o.stitch) {
         (Shape::Text(spec), _) => (spec.glyph_stitch != kasnak_core::GlyphStitch::Run).then(|| {
             // Only what shapes the glyphs; colour, locks, names and connectors do not.
@@ -138,12 +147,14 @@ fn path_bounds(path: &Path, t: &Affine, r: &mut Rect) {
 fn source_bounds(s: &CoverSource) -> Option<Rect> {
     let mut r = Rect::EMPTY;
     match s {
-        CoverSource::Area { shape: Shape::Path { path }, transform } => path_bounds(path, transform, &mut r),
-        CoverSource::Area { shape: Shape::Column { rail_a, rail_b, .. }, transform } => {
-            path_bounds(rail_a, transform, &mut r);
-            path_bounds(rail_b, transform, &mut r);
-        }
-        CoverSource::Area { .. } => {}
+        CoverSource::Area { shape, transform } => match shape.as_ref() {
+            Shape::Path { path } => path_bounds(path, transform, &mut r),
+            Shape::Column { rail_a, rail_b, .. } => {
+                path_bounds(rail_a, transform, &mut r);
+                path_bounds(rail_b, transform, &mut r);
+            }
+            _ => {}
+        },
         CoverSource::Band { path, transform, width } => {
             path_bounds(path, transform, &mut r);
             if !r.is_empty() {
@@ -184,7 +195,11 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
             continue;
         }
         let Some(&at) = index.get(&o.id) else { continue };
-        let own = match source_bounds(&CoverSource::Area { shape: o.shape.clone(), transform: o.transform }) {
+        let Ok(sewn) = crate::envelope::effective(o) else { continue };
+        let own = match source_bounds(&CoverSource::Area {
+            shape: Box::new(sewn.shape.clone()),
+            transform: o.transform,
+        }) {
             Some(b) if !b.is_empty() => b.inflate(OVERLAP_MM),
             _ => continue,
         };
@@ -287,17 +302,18 @@ fn band_polygons(path: &Path, t: &Affine, width: f64) -> Vec<Polygon> {
     kasnak_geom::boolean::simplify_rings(&rings, kasnak_geom::FillRule::NonZero)
 }
 
-/// Polygons of one cover in design coordinates.
-fn source_polygons(s: &CoverSource, out: &mut Vec<Polygon>) -> Result<()> {
+/// Polygons of one cover in design coordinates (text expanded with `assets`, envelope
+/// applied).
+fn source_polygons(s: &CoverSource, assets: Option<&Assets>, out: &mut Vec<Polygon>) -> Result<()> {
     match s {
         CoverSource::Area { shape, transform } => {
             out.extend(kasnak_geom::polygons_from_rings(&area_rings(shape, transform)))
         }
         CoverSource::Band { path, transform, width } => out.extend(band_polygons(path, transform, *width)),
         CoverSource::Text(object) => {
-            for glyph in kasnak_text::expand_text(object)? {
+            for glyph in crate::text_ops::expand(object, 1, assets)? {
                 if let Some(g) = cover_source(&glyph).filter(|g| !matches!(g, CoverSource::Text(_))) {
-                    source_polygons(&g, out)?;
+                    source_polygons(&g, assets, out)?;
                 }
             }
         }
@@ -306,8 +322,12 @@ fn source_polygons(s: &CoverSource, out: &mut Vec<Polygon>) -> Result<()> {
 }
 
 /// The object's area minus the later covers (shrunk by [`OVERLAP_MM`]), in design
-/// coordinates. `None` when nothing is removed.
-pub(crate) fn cut_area(object: &Object, key: &CoverKey) -> Result<Option<Vec<Polygon>>> {
+/// coordinates. `None` when nothing is removed. `object` is the sewn (warped) object.
+pub(crate) fn cut_area(
+    object: &Object,
+    key: &CoverKey,
+    assets: Option<&Assets>,
+) -> Result<Option<Vec<Polygon>>> {
     let own = kasnak_geom::polygons_from_rings(&area_rings(&object.shape, &object.transform));
     if own.is_empty() {
         return Ok(None);
@@ -316,7 +336,7 @@ pub(crate) fn cut_area(object: &Object, key: &CoverKey) -> Result<Option<Vec<Pol
     let mut cover: Vec<Polygon> = Vec::new();
     for s in &key.sources {
         let mut polys = Vec::new();
-        source_polygons(s, &mut polys)?;
+        source_polygons(s, assets, &mut polys)?;
         cover.extend(polys.into_iter().filter(|p| touches(&p.bounds(), &own_bounds)));
     }
     if cover.is_empty() {
@@ -342,22 +362,19 @@ pub(crate) fn cut_area(object: &Object, key: &CoverKey) -> Result<Option<Vec<Pol
 }
 
 /// Generate an object, cut by its later covers when it has a cover key (see the module docs).
-pub(crate) fn generate_cut(
-    object: &Object,
-    key: Option<&CoverKey>,
-    machine: &MachineProfile,
-    fabric: &FabricProfile,
-    version: u32,
-) -> Result<ObjectStitches> {
-    let generate = |o: &Object| crate::generate_object_with(o, machine, fabric, version);
+pub(crate) fn generate_cut(object: &Object, key: Option<&CoverKey>, env: &GenEnv) -> Result<Gen> {
+    let generate = |o: &Object| crate::generation::generate(o, env);
     let Some(key) = key else { return generate(object) };
     let Some(inverse) = object.transform.inverse().filter(|t| t.0.iter().all(|v| v.is_finite())) else {
         return generate(object);
     };
-    let Some(left) = cut_area(object, key)? else { return generate(object) };
+    // The cut works on the sewn shape (envelope applied, D-54).
+    let sewn = crate::envelope::effective(object)?;
+    let object: &Object = &sewn;
+    let Some(left) = cut_area(object, key, env.assets)? else { return generate(object) };
     if left.is_empty() {
         // Completely hidden: nothing to sew.
-        return Ok(ObjectStitches::new(object.id, Vec::new()));
+        return Ok(Gen { stitches: ObjectStitches::new(object.id, Vec::new()), runs: None });
     }
     let local = |ring: &[Point]| SubPath {
         nodes: ring.iter().map(|p| PathNode::corner(inverse.apply(*p))).collect(),
@@ -370,5 +387,5 @@ pub(crate) fn generate_cut(
     // Keep the cut only when it saves stitches (many small holes can split fill rows into more
     // pieces than the hidden area saves).
     let whole = generate(object)?;
-    Ok(if cut.stitch_count() < whole.stitch_count() { cut } else { whole })
+    Ok(if cut.stitches.stitch_count() < whole.stitches.stitch_count() { cut } else { whole })
 }

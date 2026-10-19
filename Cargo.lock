@@ -2490,6 +2490,8 @@ name = "kasnak-plan"
 version = "0.1.0"
 dependencies = [
  "kasnak-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2545,8 +2547,11 @@ dependencies = [
  "kasnak-core",
  "kasnak-geom",
  "kasnak-plan",
+ "kasnak-render",
  "kasnak-stitch",
  "rustybuzz",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,14 +1,25 @@
 //! The design planner: connects objects, adds locks, trims, color changes and stops.
 
 use crate::PlanContext;
+use crate::extras::{BASTING_STITCH, BastingRun, PlanExtras, basting_ring};
+use crate::field::{Field, design_hoop};
 use crate::locks::lock_points;
+use crate::pins::apply_pins;
 use crate::prepare::{EPS, Op, Prepared};
 use crate::route::{CoverGrid, travel_stitches};
 use crate::sequence::{Node, order_block, overlap_pairs};
+use crate::units::{LineGraph, RUN_ROUTE_DETOUR, RUN_ROUTE_MAX_MM, Redwork, unit_map};
 use kasnak_core::{
-    Anchor, CmdKind, Connector, Design, LockSettings, MachineProfile, Object, ObjectStitches, Point, Rect,
-    Result, StitchCmd, StitchKind, StitchPattern, Thread,
+    Anchor, Basting, CmdKind, Connector, Design, FunctionPin, LockSettings, MachineProfile, Object, ObjectId,
+    ObjectStitches, PinKind, Point, Rect, Result, RunStyle, StitchCmd, StitchKind, StitchPattern, Thread,
 };
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+/// Longest hidden travel with a detour between members of a branch unit (mm; D-40 allows 25).
+pub const UNIT_ROUTE_MM: f64 = 60.0;
+/// Longest detour of hidden travel inside a branch unit relative to the straight distance.
+pub const UNIT_DETOUR: f64 = 4.0;
 
 /// Same-color gaps up to this length are connected with one direct stitch (mm).
 pub const DIRECT_STITCH_MAX: f64 = 1.0;
@@ -211,7 +222,7 @@ impl Emitter {
 /// One object ready for planning.
 struct Item<'a> {
     /// The generator output (for overlap tests).
-    cmds: &'a [StitchCmd],
+    cmds: Cow<'a, [StitchCmd]>,
     /// An area object (fill, satin, contour, applique, text) whose stitches hide travel runs.
     area: bool,
     stitches: Prepared,
@@ -223,6 +234,47 @@ struct Item<'a> {
     reversible: bool,
     /// How to get to the next object (SQ-06).
     connector: Connector,
+    // ----- wave K5 (D-58, D-61); all "no effect" for designs without these features -----
+    /// The object (`None` for planner-made runs and unknown ids).
+    id: Option<ObjectId>,
+    /// Function pins (SM-03), applied when the item is sewn.
+    pins: Cow<'a, [FunctionPin]>,
+    /// Branch sub-unit (SQ-09 / SQ-10): members of one sub-unit sew one after another.
+    unit: Option<usize>,
+    /// A plain single-pass running stitch (redwork routes; unit travel along its line).
+    plain_run: bool,
+    /// Appliqué (AP-06): how far outside its outline its cover hides what lies under it (mm).
+    cover_hide: Option<f64>,
+    /// Redwork route replacing the plain runs of a redwork sub-unit (rooted when sewn).
+    redwork: Option<Redwork>,
+    /// A planner-made run (basting `First`) after which the thread changes block.
+    break_after: bool,
+}
+
+impl<'a> Item<'a> {
+    /// A planner-made run (basting, registration mark) in `thread`.
+    fn synthetic(points: Vec<Point>, thread: Thread, connector: Connector) -> Option<Item<'a>> {
+        let stitches = Prepared::from_points(points)?;
+        let cmds: Vec<StitchCmd> = stitches.chunks[0].iter().map(|p| StitchCmd::stitch(*p)).collect();
+        Some(Item {
+            cmds: Cow::Owned(cmds),
+            area: false,
+            stitches,
+            thread,
+            locks: LockSettings::default(),
+            imported: false,
+            text: false,
+            reversible: false,
+            connector,
+            id: None,
+            pins: Cow::Borrowed(&[]),
+            unit: None,
+            plain_run: false,
+            cover_hide: None,
+            redwork: None,
+            break_after: false,
+        })
+    }
 }
 
 /// Sew a straight travel run from the current position towards `to` (stitches of at most
@@ -272,6 +324,9 @@ pub(crate) fn thread_for(design: &Design, object: Option<&Object>) -> Thread {
 /// in input order. Objects without a needle drop are in no block. Uses the planner's own rules
 /// (consecutive objects with equal threads share a block; reordering within blocks never moves
 /// an object to another block), so `color_blocks(..).len() == plan(..).threads.len()`.
+///
+/// With a basting run sewn `First` (HO-10) the plan starts with a block of its own in the first
+/// block's thread; it is listed with the members of the first block (whose thread it uses).
 pub fn color_blocks(design: &Design, objects: &[&ObjectStitches]) -> Vec<Vec<usize>> {
     let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
         design.objects.iter().map(|o| (o.id, o)).collect();
@@ -290,7 +345,44 @@ pub fn color_blocks(design: &Design, objects: &[&ObjectStitches]) -> Vec<Vec<usi
             }
         }
     }
+    if design_basting(design) == Basting::First && !blocks.is_empty() {
+        blocks.insert(0, blocks[0].clone());
+    }
     blocks
+}
+
+/// The basting the planner adds on its own (HO-10): the design's setting for single-hoop
+/// designs; multi-hoop designs are basted per hooping by the engine.
+fn design_basting(design: &Design) -> Basting {
+    if design.hoopings.is_empty() { design.settings.basting } else { Basting::Off }
+}
+
+/// The extras a design asks for by itself (basting around the design, inside its hoop), or
+/// `None`.
+fn design_extras(
+    design: &Design,
+    objects: &[&ObjectStitches],
+    machine: &MachineProfile,
+) -> Option<PlanExtras> {
+    let when = design_basting(design);
+    if when == Basting::Off {
+        return None;
+    }
+    let bounds = Rect::from_points(
+        objects
+            .iter()
+            .flat_map(|o| o.stitches.iter())
+            .filter(|c| c.kind == CmdKind::Stitch && c.x.is_finite() && c.y.is_finite())
+            .map(|c| c.pos()),
+    );
+    let field = design_hoop(design, machine).and_then(|h| Field::new(&h, Point::ZERO, 0.0));
+    let stitch = if machine.max_stitch.is_finite() && machine.max_stitch > 1.0 {
+        BASTING_STITCH.min(machine.max_stitch)
+    } else {
+        BASTING_STITCH
+    };
+    let ring = basting_ring(bounds, design.settings.basting_margin, stitch, field.as_ref());
+    (!ring.is_empty()).then(|| PlanExtras { basting: Some(BastingRun { when, ring }), ..Default::default() })
 }
 
 pub(crate) fn plan_impl(
@@ -298,6 +390,44 @@ pub(crate) fn plan_impl(
     objects: &[&ObjectStitches],
     ctx: &PlanContext,
     options: &PlanOptions,
+    extras: Option<&PlanExtras>,
+) -> Result<StitchPattern> {
+    let own;
+    let extras = match extras {
+        Some(e) => Some(e).filter(|e| !e.is_empty()),
+        None => {
+            own = design_extras(design, objects, ctx.machine);
+            own.as_ref()
+        }
+    };
+    let units = !design.branches.is_empty();
+    let with_units = plan_core(design, objects, ctx, options, extras, units)?;
+    if units {
+        // Units never cost production time (D-47): keep the plan of separate objects when it
+        // has fewer trims — or, for appliqué batches, when the stops they save do not outweigh
+        // the trims they add (a stop costs the operator about five trims, see the time model).
+        let separate = plan_core(design, objects, ctx, options, extras, false)?;
+        let cost = |p: &StitchPattern| p.trim_count() + 5 * p.stop_count();
+        if cost(&separate) < cost(&with_units) {
+            return Ok(separate);
+        }
+    }
+    Ok(with_units)
+}
+
+/// Is `o` a plain single-pass running stitch (usable in redwork routes)?
+fn is_plain_run(o: &Object) -> bool {
+    matches!(&o.stitch, StitchKind::Run(r) if r.style == RunStyle::Plain && r.repeats <= 1 && r.passes <= 1)
+        && matches!(o.shape, kasnak_core::Shape::Path { .. } | kasnak_core::Shape::Points { .. })
+}
+
+fn plan_core(
+    design: &Design,
+    objects: &[&ObjectStitches],
+    ctx: &PlanContext,
+    options: &PlanOptions,
+    extras: Option<&PlanExtras>,
+    use_units: bool,
 ) -> Result<StitchPattern> {
     let machine = ctx.machine;
     let trimmer = machine.trimmer;
@@ -314,8 +444,9 @@ pub(crate) fn plan_impl(
         let object = by_id.get(&os.object).copied();
         let Some(stitches) = Prepared::from_cmds(&os.stitches) else { continue };
         total += os.stitches.len();
+        let pins: &[FunctionPin] = object.map(|o| o.pins.as_slice()).unwrap_or(&[]);
         items.push(Item {
-            cmds: &os.stitches,
+            cmds: Cow::Borrowed(&os.stitches),
             area: object.is_some_and(|o| {
                 matches!(
                     o.stitch,
@@ -332,11 +463,26 @@ pub(crate) fn plan_impl(
             imported: object.is_some_and(|o| matches!(o.stitch, StitchKind::Imported)),
             text: object.is_some_and(|o| matches!(o.shape, kasnak_core::Shape::Text(_))),
             connector: object.map(|o| o.connector).unwrap_or_default(),
+            id: Some(os.object),
+            pins: Cow::Borrowed(pins),
+            unit: None,
+            plain_run: object.is_some_and(is_plain_run),
+            cover_hide: object.and_then(cover_hide),
+            redwork: None,
+            break_after: false,
         });
     }
 
+    if use_units {
+        assign_units(&mut items, design, min_stitch);
+        gather_units(&mut items);
+        batch_appliques(&mut items);
+    }
     if options.reorder_within_blocks {
         reorder_blocks(&mut items);
+    }
+    if let Some(extras) = extras {
+        add_extras(&mut items, extras);
     }
     // Coverage of area objects for hidden travel runs (indices = final sewing order); built on
     // the first route attempt only.
@@ -350,6 +496,12 @@ pub(crate) fn plan_impl(
     let mut prev: Option<(usize, LockSettings, Connector)> = None;
     // Index of the first item of the current color block.
     let mut block_start = 0usize;
+    // K5: the previous item forces a colour change (basting `First`), the previous item's
+    // branch sub-unit, and the run-line graphs of sub-units (built on first use).
+    let mut force_change = false;
+    let mut prev_unit: Option<usize> = None;
+    let mut unit_graphs: HashMap<usize, Option<LineGraph>> = HashMap::new();
+    let snap = min_stitch.max(0.3);
 
     for i in 0..items.len() {
         // ---- orientation (entry / exit) -------------------------------------------------
@@ -368,6 +520,24 @@ pub(crate) fn plan_impl(
             if rev + 1e-9 < fwd {
                 items[i].stitches = items[i].stitches.reversed();
             }
+        }
+        // SQ-10: a redwork route starts (and ends) where it is nearest to the machine.
+        if let Some(r) = &items[i].redwork {
+            let circuits = r.rooted(em.pos);
+            let n = circuits.len();
+            items[i].stitches = Prepared {
+                chunks: circuits,
+                connectors: vec![Vec::new(); n - 1],
+                leading_stops: 0,
+                trailing_stops: 0,
+            };
+        }
+        // SM-03: pinned functions split the stitches as they are sewn.
+        let mut end_pin: Option<PinKind> = None;
+        if !items[i].pins.is_empty() {
+            let (pinned, end) = apply_pins(&items[i].stitches, &items[i].pins);
+            items[i].stitches = pinned;
+            end_pin = end;
         }
         let item = &items[i];
         let s = &item.stitches;
@@ -390,7 +560,7 @@ pub(crate) fn plan_impl(
                 true
             }
             Some((prev_start, prev_locks, connector)) => {
-                if threads.last() != Some(&item.thread) {
+                if threads.last() != Some(&item.thread) || force_change {
                     // Thread change: tie-off, trim, color change (whatever the connector: the
                     // thread is cut and the colour change pauses the machine anyway).
                     em.cut(prev_locks, *prev_start, trimmer);
@@ -431,6 +601,18 @@ pub(crate) fn plan_impl(
                         .flatten()
                     {
                         // Hidden travel run through areas sewn later (or just sewn).
+                        for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
+                            em.stitch(p);
+                        }
+                        false
+                    } else if let Some(path) = item.unit.filter(|u| prev_unit == Some(*u)).and_then(|u| {
+                        let grid = (options.route_travel && gap <= crate::route::MAX_STRAIGHT_MM)
+                            .then(|| grid.get_or_init(|| build_grid(&items)).as_ref())
+                            .flatten();
+                        unit_route(grid, &mut unit_graphs, &items, u, em.pos, entry, block_start, snap)
+                    }) {
+                        // SQ-09: inside a branch unit, a longer hidden detour or travel along
+                        // the unit's run lines (over their own needle holes).
                         for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
                             em.stitch(p);
                         }
@@ -502,12 +684,19 @@ pub(crate) fn plan_impl(
                         pending_tie_in = true;
                     }
                     em.jump(chunk[0]);
+                } else if ops.iter().all(|o| *o == Op::PinTieOff) {
+                    // SM-03: pinned tie-off; the thread is not cut, sewing goes straight on.
+                    em.tie_off(&item.locks, start);
                 } else {
                     let mut trimmed = false;
                     for op in ops {
+                        if *op == Op::PinTieOff {
+                            // A trim or stop at the same stitch ties off anyway.
+                            continue;
+                        }
                         em.tie_off(&item.locks, start);
                         match op {
-                            Op::Trim => {
+                            Op::Trim | Op::PinTrim => {
                                 em.trim();
                                 trimmed = true;
                             }
@@ -517,6 +706,7 @@ pub(crate) fn plan_impl(
                                 }
                                 em.op(CmdKind::Stop);
                             }
+                            Op::PinTieOff => {}
                         }
                     }
                     pending_tie_in = true;
@@ -540,7 +730,19 @@ pub(crate) fn plan_impl(
             em.cut(&item.locks, start, trimmer);
             em.op(CmdKind::Stop);
         }
-        prev = Some((start, item.locks.clone(), item.connector));
+        // SM-03: a pin at the last needle drop acts as the connection to the next object.
+        let (locks, connector) = match end_pin {
+            None => (item.locks.clone(), item.connector),
+            Some(PinKind::Trim) => (item.locks.clone(), Connector::Trim),
+            Some(PinKind::Stop) => (item.locks.clone(), Connector::Stop),
+            Some(PinKind::TieOff) => {
+                em.tie_off(&item.locks, start);
+                (LockSettings { tie_off: false, ..item.locks.clone() }, item.connector)
+            }
+        };
+        prev = Some((start, locks, connector));
+        force_change = item.break_after;
+        prev_unit = item.unit;
     }
 
     // The last object's connector is ignored: tie-off, trim, then (SQ-11) the move to the end
@@ -586,10 +788,16 @@ fn reorder_blocks(items: &mut Vec<Item>) {
         let m = block.len();
         // Units: an object with an explicit connector (SQ-06) keeps its successor, so chains of
         // them move as one unit. Without explicit connectors every object is its own unit.
+        // Gathered members of a branch unit (SQ-09) move as one unit too.
         let mut units: Vec<Vec<usize>> = Vec::with_capacity(m);
         for k in 0..m {
             match units.last_mut() {
-                Some(u) if block[k - 1].connector != Connector::Auto => u.push(k),
+                Some(u)
+                    if block[k - 1].connector != Connector::Auto
+                        || (block[k].unit.is_some() && block[k].unit == block[k - 1].unit) =>
+                {
+                    u.push(k)
+                }
                 _ => units.push(vec![k]),
             }
         }
@@ -628,7 +836,7 @@ fn reorder_blocks(items: &mut Vec<Item>) {
             };
             let cand: Vec<usize> =
                 (0..m).filter(|&k| (0..m).any(|l| l != k && touches(&bounds[k], &bounds[l]))).collect();
-            let cmds: Vec<&[StitchCmd]> = cand.iter().map(|&k| block[k].cmds).collect();
+            let cmds: Vec<&[StitchCmd]> = cand.iter().map(|&k| block[k].cmds.as_ref()).collect();
             // Overlapping objects keep their order; units are consecutive in the current order,
             // so the unit precedence stays acyclic.
             let mut preds: Vec<Vec<usize>> = vec![Vec::new(); nu];
@@ -679,4 +887,443 @@ fn build_grid(items: &[Item]) -> Option<CoverGrid> {
         b,
         items.iter().enumerate().filter(|(_, it)| it.area).map(|(k, it)| (k, it.stitches.chunks.as_slice())),
     )
+}
+
+// ----- wave K5: branch units, redwork, extras ------------------------------------------------
+
+/// Give every member of a branch unit (D-61) its sub-unit: one per unit and colour block. The
+/// plain runs of a redwork sub-unit are replaced by one route item at the first one's place.
+fn assign_units(items: &mut Vec<Item>, design: &Design, min_stitch: f64) {
+    let map = unit_map(design);
+    if map.is_empty() {
+        return;
+    }
+    let mut ids: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut redwork: Vec<usize> = Vec::new();
+    let mut block = 0usize;
+    for k in 0..items.len() {
+        if k > 0 && items[k].thread != items[k - 1].thread {
+            block += 1;
+        }
+        let Some(&u) = items[k].id.as_ref().and_then(|id| map.get(id)) else { continue };
+        let n = ids.len();
+        let sub = *ids.entry((u, block)).or_insert(n);
+        if sub == n && design.branches[u].redwork {
+            redwork.push(sub);
+        }
+        items[k].unit = Some(sub);
+    }
+    let snap = min_stitch.max(0.3);
+    for sub in redwork {
+        let members: Vec<usize> = (0..items.len())
+            .filter(|&k| items[k].unit == Some(sub) && items[k].plain_run && !items[k].stitches.has_stop())
+            .collect();
+        let Some(&first) = members.first() else { continue };
+        let lines: Vec<Vec<Point>> =
+            members.iter().flat_map(|&k| items[k].stitches.chunks.iter().cloned()).collect();
+        let Some(route) = Redwork::new(&lines, snap) else { continue };
+        let rooted = route.rooted(items[first].stitches.entry());
+        let n = rooted.len();
+        let composite = Item {
+            cmds: Cow::Owned(members.iter().flat_map(|&k| items[k].cmds.iter().copied()).collect()),
+            area: false,
+            stitches: Prepared {
+                chunks: rooted,
+                connectors: vec![Vec::new(); n - 1],
+                leading_stops: 0,
+                trailing_stops: 0,
+            },
+            thread: items[first].thread.clone(),
+            locks: items[first].locks.clone(),
+            imported: false,
+            text: false,
+            reversible: false,
+            connector: Connector::Auto,
+            id: items[first].id,
+            pins: Cow::Owned(members.iter().flat_map(|&k| items[k].pins.iter().cloned()).collect()),
+            unit: Some(sub),
+            plain_run: true,
+            cover_hide: None,
+            redwork: Some(route),
+            break_after: false,
+        };
+        let mut composite = Some(composite);
+        let old = std::mem::take(items);
+        for (k, it) in old.into_iter().enumerate() {
+            if k == first {
+                items.extend(composite.take());
+            } else if !members.contains(&k) {
+                items.push(it);
+            }
+        }
+    }
+}
+
+/// Overlapping pairs `(a, b)`, `a < b`, of `block` (indices into it), with a bounding-box
+/// prefilter (the same test as reordering).
+fn block_overlaps(block: &[Item]) -> std::collections::HashSet<(usize, usize)> {
+    let m = block.len();
+    let bounds: Vec<Rect> = block
+        .iter()
+        .map(|it| Rect::from_points(it.stitches.chunks.iter().flatten().copied()).inflate(0.5))
+        .collect();
+    let touches = |x: &Rect, y: &Rect| {
+        x.min.x <= y.max.x && y.min.x <= x.max.x && x.min.y <= y.max.y && y.min.y <= x.max.y
+    };
+    let cand: Vec<usize> =
+        (0..m).filter(|&k| (0..m).any(|l| l != k && touches(&bounds[k], &bounds[l]))).collect();
+    let cmds: Vec<&[StitchCmd]> = cand.iter().map(|&k| block[k].cmds.as_ref()).collect();
+    overlap_pairs(&cmds).into_iter().map(|(a, b)| (cand[a as usize], cand[b as usize])).collect()
+}
+
+/// Sew the members of each sub-unit one after another (SQ-09): every sub-unit of a colour
+/// block moves to its first member's place, in the order that chains them best, unless a
+/// non-member between two members overlaps the later one (the layering would change); the
+/// sub-unit is split there.
+fn gather_units(items: &mut Vec<Item>) {
+    if !items.iter().any(|it| it.unit.is_some()) {
+        return;
+    }
+    let mut next_id = items.iter().filter_map(|it| it.unit).max().unwrap_or(0) + 1;
+    let mut slots: Vec<Option<Item>> = std::mem::take(items).into_iter().map(Some).collect();
+    let n = slots.len();
+    let mut i = 0;
+    while i < n {
+        let thread = slots[i].as_ref().map(|it| it.thread.clone());
+        let mut j = i + 1;
+        while j < n && slots[j].as_ref().map(|it| &it.thread) == thread.as_ref() {
+            j += 1;
+        }
+        let mut block: Vec<Item> = slots[i..j].iter_mut().filter_map(Option::take).collect();
+        gather_block(&mut block, &mut next_id);
+        items.extend(block);
+        i = j;
+    }
+}
+
+fn gather_block(block: &mut Vec<Item>, next_id: &mut usize) {
+    let m = block.len();
+    let mut subs: Vec<usize> = Vec::new();
+    for it in block.iter() {
+        if let Some(u) = it.unit
+            && !subs.contains(&u)
+        {
+            subs.push(u);
+        }
+    }
+    if !subs.iter().any(|&u| block.iter().filter(|it| it.unit == Some(u)).count() > 1) {
+        return;
+    }
+    let ov = block_overlaps(block);
+    // Groups of members (indices into `block`) that may sew together.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for u in subs {
+        let members: Vec<usize> = (0..m).filter(|&k| block[k].unit == Some(u)).collect();
+        let mut sub_groups: Vec<Vec<usize>> = Vec::new();
+        let mut cur = vec![members[0]];
+        for &b in &members[1..] {
+            let conflict = (cur[0] + 1..b).any(|x| block[x].unit != Some(u) && ov.contains(&(x, b)));
+            if conflict {
+                sub_groups.push(std::mem::replace(&mut cur, vec![b]));
+            } else {
+                cur.push(b);
+            }
+        }
+        sub_groups.push(cur);
+        // Every group after the first is a sub-unit of its own.
+        for g in sub_groups.iter().skip(1) {
+            let id = *next_id;
+            *next_id += 1;
+            for &k in g {
+                block[k].unit = Some(id);
+            }
+        }
+        groups.extend(sub_groups);
+    }
+    // Internal order of each group: nearest neighbour + 2-opt from its first member, members
+    // that overlap keep their order, open runs may turn round.
+    let mut order_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    for g in groups.iter().filter(|g| g.len() > 1) {
+        let nodes: Vec<Node> = g
+            .iter()
+            .map(|&k| Node {
+                color: 0,
+                entry: Some(block[k].stitches.entry()),
+                exit: Some(block[k].stitches.exit()),
+                reversible: block[k].reversible,
+            })
+            .collect();
+        let local: Vec<usize> = (0..g.len()).collect();
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); g.len()];
+        for (a, &ka) in g.iter().enumerate() {
+            for (b, &kb) in g.iter().enumerate().skip(a + 1) {
+                if ov.contains(&(ka, kb)) {
+                    preds[b].push(a);
+                }
+            }
+        }
+        let (seq, flips, _) = order_block(&nodes, &local, &preds, Some(block[g[0]].stitches.entry()));
+        let ordered: Vec<usize> = seq.iter().map(|&s| g[s]).collect();
+        for (pos, &s) in seq.iter().enumerate() {
+            if flips[pos] && block[g[s]].reversible {
+                let k = g[s];
+                block[k].stitches = block[k].stitches.reversed();
+            }
+        }
+        order_of.insert(g[0], ordered);
+    }
+    let skip: std::collections::HashSet<usize> =
+        order_of.iter().flat_map(|(first, o)| o.iter().copied().filter(move |k| k != first)).collect();
+    let mut slots: Vec<Option<Item>> = std::mem::take(block).into_iter().map(Some).collect();
+    for k in 0..m {
+        if let Some(order) = order_of.get(&k) {
+            for &x in order {
+                block.extend(slots[x].take());
+            }
+        } else if !skip.contains(&k) {
+            block.extend(slots[k].take());
+        }
+    }
+}
+
+/// Put the planner-made runs around the objects: `lead` and the basting run first (in the
+/// first object's thread), `tail` last (in the last object's thread).
+fn add_extras(items: &mut Vec<Item>, extras: &PlanExtras) {
+    let (Some(first), Some(last)) = (items.first(), items.last()) else { return };
+    let (first_thread, last_thread, first_entry) =
+        (first.thread.clone(), last.thread.clone(), first.stitches.entry());
+    let mut head: Vec<Item> = extras
+        .lead
+        .iter()
+        .filter_map(|mark| Item::synthetic(mark.clone(), first_thread.clone(), Connector::Auto))
+        .collect();
+    if let Some(b) = &extras.basting
+        && b.when != Basting::Off
+        && b.ring.len() >= 3
+    {
+        // Start (and end) where the design begins, so the move to the first object is short.
+        let k = (0..b.ring.len())
+            .min_by(|&x, &y| b.ring[x].dist(first_entry).total_cmp(&b.ring[y].dist(first_entry)))
+            .unwrap_or(0);
+        let mut pts: Vec<Point> = b.ring[k..].iter().chain(b.ring[..k].iter()).copied().collect();
+        pts.push(b.ring[k]);
+        let connector = if b.when == Basting::BeforeFirstStop { Connector::Stop } else { Connector::Auto };
+        if let Some(mut it) = Item::synthetic(pts, first_thread.clone(), connector) {
+            it.break_after = b.when == Basting::First;
+            head.push(it);
+        }
+    }
+    let tail: Vec<Item> = extras
+        .tail
+        .iter()
+        .filter_map(|mark| Item::synthetic(mark.clone(), last_thread.clone(), Connector::Auto))
+        .collect();
+    items.splice(0..0, head);
+    items.extend(tail);
+}
+
+/// How far outside an appliqué's outline its cover hides what lies under it (AP-06): half the
+/// satin cover width less 0.3 mm; other covers hide nothing outside the fabric.
+fn cover_hide(o: &Object) -> Option<f64> {
+    match &o.stitch {
+        StitchKind::Applique(a) => Some(match a.cover {
+            kasnak_core::AppliqueCover::Satin if a.cover_width.is_finite() => {
+                (a.cover_width / 2.0 - 0.3).max(0.0)
+            }
+            _ => 0.0,
+        }),
+        _ => None,
+    }
+}
+
+/// An item's stitches split into stages at its stops: `(chunks, connectors)` per stage and the
+/// connector that ends each stage but the last.
+type Stages = (Vec<(Vec<Vec<Point>>, Vec<Vec<Op>>)>, Vec<Vec<Op>>);
+
+fn stages(p: &Prepared) -> Stages {
+    let mut out = vec![(vec![p.chunks[0].clone()], Vec::new())];
+    let mut ends = Vec::new();
+    for (ci, ops) in p.connectors.iter().enumerate() {
+        if ops.contains(&Op::Stop) {
+            ends.push(ops.clone());
+            out.push((vec![p.chunks[ci + 1].clone()], Vec::new()));
+        } else if let Some(last) = out.last_mut() {
+            last.1.push(ops.clone());
+            last.0.push(p.chunks[ci + 1].clone());
+        }
+    }
+    (out, ends)
+}
+
+/// Even-odd point in rings.
+fn in_rings(rings: &[Vec<Point>], q: Point) -> bool {
+    let mut inside = false;
+    for r in rings {
+        let n = r.len();
+        for i in 0..n {
+            let (a, b) = (r[i], r[(i + 1) % n]);
+            if (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn near_rings(rings: &[Vec<Point>], q: Point, d: f64) -> bool {
+    rings.iter().any(|r| {
+        (0..r.len()).any(|i| {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let ab = b - a;
+            let l2 = ab.dot(ab);
+            let t = if l2 > 0.0 { ((q - a).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            a.lerp(b, t).dist(q) <= d
+        })
+    })
+}
+
+/// Appliqué batching (AP-06): a sub-unit of appliqués with the same stages sews as one item —
+/// every member's placement line, one stop, every tack-down, one stop, every cover. A lower
+/// member's cover is dropped where a later (upper) member hides it: inside the upper piece's
+/// placement line or within its satin cover's reach outside it.
+fn batch_appliques(items: &mut Vec<Item>) {
+    let mut k = 0;
+    while k < items.len() {
+        let Some(u) = items[k].unit else {
+            k += 1;
+            continue;
+        };
+        let mut end = k + 1;
+        while end < items.len() && items[end].unit == Some(u) {
+            end += 1;
+        }
+        let run = k..end;
+        let all_applique = items[run.clone()].iter().all(|it| it.cover_hide.is_some() && it.pins.is_empty());
+        let staged: Vec<Stages> = items[run.clone()].iter().map(|it| stages(&it.stitches)).collect();
+        let count = staged[0].0.len();
+        if end - k < 2 || !all_applique || count < 2 || staged.iter().any(|s| s.0.len() != count) {
+            k = end;
+            continue;
+        }
+        // Placement rings of every member (stage count − 3 with a cover, else the first).
+        let placement = count.saturating_sub(3);
+        let rings: Vec<Vec<Vec<Point>>> = staged.iter().map(|s| s.0[placement].0.clone()).collect();
+        let hide: Vec<f64> = items[run.clone()].iter().map(|it| it.cover_hide.unwrap_or(0.0)).collect();
+        let mut chunks: Vec<Vec<Point>> = Vec::new();
+        let mut connectors: Vec<Vec<Op>> = Vec::new();
+        for s in 0..count {
+            let mut stage_started = false;
+            for (m, st) in staged.iter().enumerate() {
+                let (stage_chunks, stage_ops) = &st.0[s];
+                // Covers (the last stage, when there is one) of lower members under upper ones.
+                let hidden = |q: Point| {
+                    count >= 3
+                        && s == count - 1
+                        && (m + 1..staged.len())
+                            .any(|j| in_rings(&rings[j], q) || near_rings(&rings[j], q, hide[j]))
+                };
+                let mut pieces: Vec<Vec<Point>> = Vec::new();
+                let mut ops_out: Vec<Vec<Op>> = Vec::new();
+                for (ci, chunk) in stage_chunks.iter().enumerate() {
+                    let mut cur: Vec<Point> = Vec::new();
+                    let mut first_piece = true;
+                    let mut flush = |cur: &mut Vec<Point>, first_piece: &mut bool| {
+                        if cur.is_empty() {
+                            return;
+                        }
+                        if !pieces.is_empty() {
+                            ops_out.push(if *first_piece && ci > 0 {
+                                stage_ops[ci - 1].clone()
+                            } else {
+                                Vec::new()
+                            });
+                        }
+                        pieces.push(std::mem::take(cur));
+                        *first_piece = false;
+                    };
+                    for &q in chunk {
+                        if hidden(q) {
+                            flush(&mut cur, &mut first_piece);
+                        } else {
+                            cur.push(q);
+                        }
+                    }
+                    flush(&mut cur, &mut first_piece);
+                }
+                if pieces.is_empty() {
+                    continue;
+                }
+                if !chunks.is_empty() {
+                    // Between stages: the first member's stop; between members: a plain move.
+                    connectors.push(if !stage_started && s > 0 {
+                        staged[0].1[s - 1].clone()
+                    } else {
+                        Vec::new()
+                    });
+                }
+                stage_started = true;
+                chunks.extend(pieces);
+                connectors.extend(ops_out);
+            }
+        }
+        if chunks.is_empty() {
+            k = end;
+            continue;
+        }
+        let first = &items[k];
+        let composite = Item {
+            cmds: Cow::Owned(items[run.clone()].iter().flat_map(|it| it.cmds.iter().copied()).collect()),
+            area: true,
+            stitches: Prepared {
+                chunks,
+                connectors,
+                leading_stops: first.stitches.leading_stops,
+                trailing_stops: 0,
+            },
+            thread: first.thread.clone(),
+            locks: first.locks.clone(),
+            imported: false,
+            text: false,
+            reversible: false,
+            connector: items[end - 1].connector,
+            id: first.id,
+            pins: Cow::Borrowed(&[]),
+            unit: Some(u),
+            plain_run: false,
+            cover_hide: None,
+            redwork: None,
+            break_after: false,
+        };
+        items.splice(run, std::iter::once(composite));
+        k += 1;
+    }
+}
+
+/// Hidden travel between two members of sub-unit `unit` (SQ-09): through areas with the unit's
+/// longer detour, else along the unit's run lines.
+#[allow(clippy::too_many_arguments)]
+fn unit_route(
+    grid: Option<&CoverGrid>,
+    graphs: &mut HashMap<usize, Option<LineGraph>>,
+    items: &[Item],
+    unit: usize,
+    from: Point,
+    to: Point,
+    block_start: usize,
+    snap: f64,
+) -> Option<Vec<Point>> {
+    if let Some(path) = grid.and_then(|g| g.route_within(from, to, block_start, UNIT_ROUTE_MM, UNIT_DETOUR)) {
+        return Some(path);
+    }
+    let graph = graphs.entry(unit).or_insert_with(|| {
+        let lines: Vec<Vec<Point>> = items
+            .iter()
+            .filter(|it| it.unit == Some(unit) && it.plain_run)
+            .flat_map(|it| it.stitches.chunks.iter().cloned())
+            .collect();
+        let g = LineGraph::new(&lines, snap);
+        (!g.is_empty()).then_some(g)
+    });
+    let limit = RUN_ROUTE_MAX_MM.min((RUN_ROUTE_DETOUR * from.dist(to)).max(25.0));
+    graph.as_ref()?.route(from, to, limit)
 }

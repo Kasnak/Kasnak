@@ -27,17 +27,26 @@
 //!   main cache if the command is later applied) and never touches history or the pattern
 //!   cache.
 
+mod applique_batch;
 mod assets;
 mod colorway;
 mod density;
+mod envelope;
 mod forward;
+mod generation;
 mod geometry;
+mod hooping;
 mod imaging;
+pub mod links;
 mod outline;
 mod overlaps;
 mod profiles;
+mod roster;
+mod sewing;
 pub mod shaping;
+mod split;
 mod stats;
+mod text_ops;
 mod usage;
 mod validate;
 
@@ -52,10 +61,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub use applique_batch::APPLIQUE_OVERLAP_MM;
 pub use assets::MAX_ASSET_BYTES;
 pub use colorway::ExportOptions;
 pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH};
+pub use envelope::{FRAME_TOLERANCE, shape_frame};
 pub use forward::{ImportReport, MachineImportOptions, VectorExportOptions, convert_file, convert_file_with};
+pub use hooping::{FIELD_MARGIN, HoopingPlan, HoopingSummary, MARK_CLEARANCE, MIN_PART_MM};
 pub use imaging::{ColorPreview, CropRect, RegionMode};
 pub use kasnak_core as core;
 pub use kasnak_file::EmbInfo;
@@ -65,10 +77,13 @@ pub use kasnak_render::RenderOptions;
 pub use kasnak_report::{Language, PageSize, ReportKind, ReportRequest, Sections, Units};
 pub use kasnak_svg::SvgImportOptions;
 pub use kasnak_svg::{VectorContent, VectorFormat};
+pub use kasnak_text::{ConvertedFont, FontInfo, FontKind};
 pub use kasnak_threads::{ConversionRow, ImportedChart, ThreadChart};
 pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
 pub use profiles::{find_chart, sanitize_machine};
+pub use roster::{NamedFile, sanitize_file_stem};
 pub use stats::TimeModel;
+pub use text_ops::{FONT_ASSET_PREFIX, TEXT_TO_OBJECTS_LABEL};
 pub use usage::{BlockUsage, ThreadUsage, UsageModel};
 pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
 
@@ -176,6 +191,10 @@ struct CacheEntry {
     /// so unrelated designs never compare more than the object itself.
     cover: Option<overlaps::CoverKey>,
     result: Generated,
+    /// Thread runs of text sewn in several threads (see `generation`); `None` otherwise.
+    runs: Option<Arc<Vec<generation::ThreadRun>>>,
+    /// The design motifs the object refers to (D-60); `None` for objects that use none.
+    motifs: Option<Vec<kasnak_core::Motif>>,
 }
 
 impl CacheEntry {
@@ -436,6 +455,18 @@ impl Engine {
         fabric: &FabricProfile,
         preview: bool,
     ) -> Vec<Generated> {
+        self.resolve_full(design, objects, machine, fabric, preview).into_iter().map(|r| r.0).collect()
+    }
+
+    /// [`Engine::resolve_in`] with the thread runs of multi-thread text (see `sewing`).
+    fn resolve_full(
+        &mut self,
+        design: &Design,
+        objects: &[&Object],
+        machine: &MachineProfile,
+        fabric: &FabricProfile,
+        preview: bool,
+    ) -> Vec<sewing::Resolved> {
         let covers = overlaps::cover_keys(design, objects);
         // Generation defaults of the design (D-31, D-48): version 1 = the behaviour before D-48.
         let version = design.settings.defaults_version;
@@ -443,24 +474,29 @@ impl Engine {
         // the values too.
         let fabric_key = fabric_cache_key(fabric);
         let machine_key = machine_cache_key(machine);
-        let mut results: Vec<Option<Generated>> = Vec::with_capacity(objects.len());
-        for (o, cover) in objects.iter().zip(&covers) {
+        let mut results: Vec<Option<sewing::Resolved>> = Vec::with_capacity(objects.len());
+        // Design motifs each object refers to (D-60): part of the cache key.
+        let motifs: Vec<Option<Vec<kasnak_core::Motif>>> =
+            objects.iter().map(|o| generation::referenced_motifs(o, design)).collect();
+        for ((o, cover), m) in objects.iter().zip(&covers).zip(&motifs) {
             let cover = cover.as_ref();
-            if let Some(e) =
-                self.cache.get(&o.id).filter(|e| e.matches(o, &machine_key, &fabric_key, version, cover))
+            if let Some(e) = self
+                .cache
+                .get(&o.id)
+                .filter(|e| e.matches(o, &machine_key, &fabric_key, version, cover) && e.motifs == *m)
             {
-                results.push(Some(e.result.clone()));
+                results.push(Some((e.result.clone(), e.runs.clone())));
                 continue;
             }
             let hit = self
                 .preview_cache
                 .get(&o.id)
-                .is_some_and(|e| e.matches(o, &machine_key, &fabric_key, version, cover));
+                .is_some_and(|e| e.matches(o, &machine_key, &fabric_key, version, cover) && e.motifs == *m);
             if hit {
                 if preview {
-                    results.push(self.preview_cache.get(&o.id).map(|e| e.result.clone()));
+                    results.push(self.preview_cache.get(&o.id).map(|e| (e.result.clone(), e.runs.clone())));
                 } else if let Some(e) = self.preview_cache.remove(&o.id) {
-                    results.push(Some(e.result.clone()));
+                    results.push(Some((e.result.clone(), e.runs.clone())));
                     self.cache.insert(o.id, e);
                 }
                 continue;
@@ -471,12 +507,22 @@ impl Engine {
         if !misses.is_empty() {
             let todo: Vec<(&Object, Option<&overlaps::CoverKey>)> =
                 misses.iter().map(|&i| (objects[i], covers[i].as_ref())).collect();
-            let generated = generate_batch(&todo, machine, fabric, version);
+            let env = generation::GenEnv {
+                machine,
+                fabric,
+                version,
+                assets: Some(&self.assets),
+                motifs: &design.motifs,
+            };
+            let generated = generate_batch(&todo, &env);
             if preview && self.preview_cache.len() + misses.len() > MAX_PREVIEW_CACHE {
                 self.preview_cache.clear();
             }
             for (&i, r) in misses.iter().zip(generated) {
-                let result: Generated = r.map(Arc::new).map_err(|e| CachedError::from_error(&e));
+                let (result, runs): sewing::Resolved = match r {
+                    Ok(g) => (Ok(Arc::new(g.stitches)), g.runs.map(Arc::new)),
+                    Err(e) => (Err(CachedError::from_error(&e)), None),
+                };
                 let entry = CacheEntry {
                     object: objects[i].clone(),
                     machine: machine_key.clone(),
@@ -484,18 +530,20 @@ impl Engine {
                     version,
                     cover: covers[i].clone(),
                     result: result.clone(),
+                    runs: runs.clone(),
+                    motifs: motifs[i].clone(),
                 };
                 if preview {
                     self.preview_cache.insert(objects[i].id, entry);
                 } else {
                     self.cache.insert(objects[i].id, entry);
                 }
-                results[i] = Some(result);
+                results[i] = Some((result, runs));
             }
         }
         results
             .into_iter()
-            .map(|r| r.unwrap_or_else(|| Err(CachedError::Other("not generated".into()))))
+            .map(|r| r.unwrap_or_else(|| (Err(CachedError::Other("not generated".into())), None)))
             .collect()
     }
 
@@ -527,13 +575,13 @@ impl Engine {
         {
             return Ok(p.clone());
         }
-        let (design, results) = self.visible_results();
+        // Guides left out, multi-thread text in parts (`sewing`).
+        let view = self.sewing_view();
         // Drop cache entries of deleted objects.
-        let live: HashSet<ObjectId> = design.objects.iter().map(|o| o.id).collect();
+        let live: HashSet<ObjectId> = self.design.objects.iter().map(|o| o.id).collect();
         self.cache.retain(|id, _| live.contains(id));
         self.outline_cache.retain(|id, _| live.contains(id));
-        let ok: Vec<Arc<ObjectStitches>> = results.into_iter().filter_map(|r| r.ok()).collect();
-        let pattern = Arc::new(plan_design(&design, &ok)?);
+        let pattern = Arc::new(plan_design(&view.design, &view.stitches)?);
         self.pattern = Some((self.revision, pattern.clone()));
         Ok(pattern)
     }
@@ -584,26 +632,43 @@ impl Engine {
     /// `docs/engine/engine.md`.
     pub fn validate(&mut self) -> Result<Vec<Warning>> {
         let pattern = self.stitch_pattern()?;
-        let (design, results) = self.visible_results();
+        let design = self.design.clone();
         let machine = self.machine();
+        let fabric = self.fabric();
         let visible: Vec<&Object> = design.objects.iter().filter(|o| o.visible).collect();
+        let full = self.resolve_full(&design, &visible, &machine, &fabric, false);
 
-        // What would auto-sequence achieve?
-        let ok: Vec<&ObjectStitches> =
-            results.iter().filter_map(|r| r.as_ref().ok().map(|a| a.as_ref())).collect();
+        // What would auto-sequence achieve? (Guides never sew: they keep their place.)
+        let ok: Vec<&ObjectStitches> = visible
+            .iter()
+            .zip(&full)
+            .filter(|(o, _)| !o.guide)
+            .filter_map(|(_, r)| r.0.as_ref().ok().map(|a| a.as_ref()))
+            .collect();
         let order = kasnak_plan::auto_sequence(&design, &ok);
         let current: Vec<ObjectId> = design.objects.iter().map(|o| o.id).collect();
         let resequenced = if order != current {
-            let by_id: HashMap<ObjectId, &ObjectStitches> = ok.iter().map(|s| (s.object, *s)).collect();
-            let reordered: Vec<&ObjectStitches> =
-                order.iter().filter_map(|id| by_id.get(id).copied()).collect();
-            let fabric = self.fabric();
+            // The planner finds objects by id: the stitches in the new order are enough.
+            let index: HashMap<ObjectId, usize> =
+                visible.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+            let picked: Vec<usize> = order.iter().filter_map(|id| index.get(id).copied()).collect();
+            let objects: Vec<&Object> = picked.iter().map(|&i| visible[i]).collect();
+            let results: Vec<sewing::Resolved> = picked.iter().map(|&i| full[i].clone()).collect();
+            let view = sewing::view(&design, &objects, results);
             let ctx = kasnak_plan::PlanContext { machine: &machine, fabric: &fabric };
-            kasnak_plan::plan(&design, &reordered, &ctx).ok()
+            kasnak_plan::plan(&view.design, &view.refs(), &ctx).ok()
         } else {
             None
         };
 
+        // Guides are never stitched and never checked (OS-13); envelopes are checked on the
+        // warped shapes.
+        let checked: Vec<(&Object, std::borrow::Cow<'_, Object>, &sewing::Resolved)> = visible
+            .iter()
+            .zip(&full)
+            .filter(|(o, _)| !o.guide)
+            .map(|(o, r)| (*o, envelope::effective(o).unwrap_or(std::borrow::Cow::Borrowed(*o)), r))
+            .collect();
         let input = validate::ValidateInput {
             design: &design,
             machine: &machine,
@@ -611,10 +676,12 @@ impl Engine {
             machine_adjusted: profiles::machine_adjustments(&design),
             fabric_known: fabric_known(&design),
             pattern: &pattern,
-            objects: visible
+            objects: checked
                 .iter()
-                .zip(results)
-                .map(|(o, r)| validate::ObjectResult { object: o, stitches: r.map_err(|e| e.message()) })
+                .map(|(_, sewn, r)| validate::ObjectResult {
+                    object: sewn.as_ref(),
+                    stitches: r.0.clone().map_err(|e| e.message()),
+                })
                 .collect(),
             resequenced,
             backdrop_missing: design
@@ -814,8 +881,15 @@ impl Engine {
     /// "Auto-sequence"; nothing happens when the order is already optimal).
     pub fn auto_sequence(&mut self) -> Result<()> {
         let (design, results) = self.visible_results();
-        let ok: Vec<&ObjectStitches> =
-            results.iter().filter_map(|r| r.as_ref().ok().map(|a| a.as_ref())).collect();
+        // Guides never sew (OS-13): they keep their place.
+        let ok: Vec<&ObjectStitches> = design
+            .objects
+            .iter()
+            .filter(|o| o.visible)
+            .zip(&results)
+            .filter(|(o, _)| !o.guide)
+            .filter_map(|(_, r)| r.as_ref().ok().map(|a| a.as_ref()))
+            .collect();
         let order = kasnak_plan::auto_sequence(&design, &ok);
         let current: Vec<ObjectId> = design.objects.iter().map(|o| o.id).collect();
         if order != current {
@@ -847,7 +921,7 @@ impl Engine {
         {
             return r.clone();
         }
-        let r = guard(|| geometry::object_outlines(object))
+        let r = guard(|| geometry::object_outlines_with(object, Some(&self.assets)))
             .map(Arc::new)
             .map_err(|e| CachedError::from_error(&e));
         self.outline_cache.insert(object.id, (object.clone(), r.clone()));
@@ -917,9 +991,12 @@ impl Engine {
                 continue;
             }
             if let Some(polys) = &outlines {
-                if geometry::is_area(o) {
+                // Guides are thin lines (OS-13): hit near their outline only. Envelopes: the
+                // warped shape.
+                if !o.guide && geometry::is_area(o) {
                     let inside = if matches!(o.shape, Shape::Column { .. }) {
-                        geometry::point_in_rings(p, &geometry::column_rings(o))
+                        let sewn = envelope::effective(o).unwrap_or(std::borrow::Cow::Borrowed(*o));
+                        geometry::point_in_rings(p, &geometry::column_rings(&sewn))
                     } else {
                         geometry::point_in_rings(p, polys)
                     };
@@ -927,7 +1004,10 @@ impl Engine {
                         return Ok(Some(o.id));
                     }
                 }
-                if matches!(o.shape, Shape::Text(_)) && geometry::point_in_rings(p, &closed_only(polys)) {
+                if !o.guide
+                    && matches!(o.shape, Shape::Text(_))
+                    && geometry::point_in_rings(p, &closed_only(polys))
+                {
                     return Ok(Some(o.id));
                 }
                 if geometry::dist_to_polylines(p, polys) <= tol + half_width {
@@ -967,12 +1047,8 @@ impl Engine {
     pub fn preview_pattern(&mut self, cmd: Command) -> Result<Arc<StitchPattern>> {
         let mut scratch = (*self.design).clone();
         apply_command(&mut scratch, cmd)?;
-        let machine = machine_of(&scratch);
-        let fabric = fabric_of(&scratch);
-        let visible: Vec<&Object> = scratch.objects.iter().filter(|o| o.visible).collect();
-        let results = self.resolve_in(&scratch, &visible, &machine, &fabric, true);
-        let ok: Vec<Arc<ObjectStitches>> = results.into_iter().filter_map(|r| r.ok()).collect();
-        Ok(Arc::new(plan_design(&scratch, &ok)?))
+        let view = self.sewing_view_of(&Arc::new(scratch), true);
+        Ok(Arc::new(plan_design(&view.design, &view.stitches)?))
     }
 
     /// Document properties and the embedded preview (JPEG) of an EMB file, for showing what it
@@ -1092,7 +1168,15 @@ fn only_colorways(cmd: &Command) -> bool {
 
 /// Asset names a design refers to.
 fn referenced_assets(design: &Design) -> Vec<String> {
-    design.backdrop.iter().map(|b| b.asset.clone()).filter(|a| !a.is_empty()).collect()
+    let mut v: Vec<String> =
+        design.backdrop.iter().map(|b| b.asset.clone()).filter(|a| !a.is_empty()).collect();
+    // Embedded fonts of text objects (D-55).
+    for name in text_ops::font_assets(design) {
+        if !v.iter().any(|a| a == name) {
+            v.push(name.to_string());
+        }
+    }
+    v
 }
 
 fn closed_only(polys: &[Polyline]) -> Vec<Polyline> {
@@ -1183,12 +1267,10 @@ fn guard<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
 /// Objects with a cover key are cut by the later objects first (EF-20, see `overlaps`).
 fn generate_batch(
     objects: &[(&Object, Option<&overlaps::CoverKey>)],
-    machine: &MachineProfile,
-    fabric: &FabricProfile,
-    version: u32,
-) -> Vec<Result<ObjectStitches>> {
+    env: &generation::GenEnv,
+) -> Vec<Result<generation::Gen>> {
     let one = |(o, cover): &(&Object, Option<&overlaps::CoverKey>)| {
-        guard(|| overlaps::generate_cut(o, *cover, machine, fabric, version))
+        guard(|| overlaps::generate_cut(o, *cover, env))
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1239,6 +1321,13 @@ pub fn encode_commands(cmds: &[StitchCmd]) -> Vec<u8> {
 /// Apply a command to a design in place. On error the design may be partially modified;
 /// [`Engine::apply`] works on a copy so the document stays unchanged.
 pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
+    apply_inner(design, cmd)?;
+    // D-59: linked copies follow their source after every command (same undo step).
+    links::sync_links(design);
+    Ok(())
+}
+
+fn apply_inner(design: &mut Design, cmd: Command) -> Result<()> {
     match cmd {
         Command::AddObject { object, index } => {
             if design.object(object.id).is_some() {
@@ -1292,13 +1381,13 @@ pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
         Command::SetHoopings { hoopings } => design.hoopings = hoopings,
         Command::SetMotifs { motifs } => design.motifs = motifs,
         Command::SetRoster { roster } => design.roster = roster,
-        // D-59: copy syncing is added in wave K5 (engine).
+        // D-59: copies are synced by `apply_command` after the whole command (`links.rs`).
         Command::SetLinks { links } => design.links = links,
         Command::SetBranches { branches } => design.branches = branches,
         Command::SetStyles { styles } => design.styles = styles,
         Command::Batch { commands, .. } => {
             for c in commands {
-                apply_command(design, c)?;
+                apply_inner(design, c)?;
             }
         }
     }
@@ -1320,36 +1409,18 @@ pub fn generate_object(
 
 /// [`generate_object`] with the generation defaults of `defaults_version` (the design's
 /// `settings.defaults_version`, D-31 / D-48; see `kasnak_stitch::generate_with`).
+///
+/// Guides (OS-13) give no stitches; envelopes (D-54) warp the shape first; text in several
+/// threads comes back as one stream (the engine plans its colour changes, see `sewing`).
+/// Embedded fonts need the engine's assets: use the engine for them.
 pub fn generate_object_with(
     object: &Object,
     machine: &MachineProfile,
     fabric: &FabricProfile,
     defaults_version: u32,
 ) -> Result<ObjectStitches> {
-    #[cfg(test)]
-    tests::fault_injection(object)?;
-    let ctx = kasnak_stitch::GenContext { fabric, machine };
-    if let Shape::Text(_) = &object.shape {
-        // Glyph parameters follow the design's defaults version too (old lettering stays as is).
-        let glyphs = kasnak_text::expand_text_with(object, defaults_version)?;
-        let mut all: Vec<StitchCmd> = Vec::new();
-        for g in &glyphs {
-            if matches!(g.shape, Shape::Text(_)) {
-                return Err(Error::Invalid("text glyph expanded to another text object".into()));
-            }
-            let s = kasnak_stitch::generate_with(g, &ctx, defaults_version)?;
-            if let Some(entry) = s.entry()
-                && !all.is_empty()
-            {
-                all.push(StitchCmd::jump(entry));
-            }
-            all.extend(s.stitches);
-        }
-        return Ok(ObjectStitches::new(object.id, all));
-    }
-    let mut s = kasnak_stitch::generate_with(object, &ctx, defaults_version)?;
-    s.object = object.id;
-    Ok(s)
+    let env = generation::GenEnv { machine, fabric, version: defaults_version, assets: None, motifs: &[] };
+    generation::generate(object, &env).map(|g| g.stitches)
 }
 
 /// Convert a machine pattern into stitch-only objects: one per color block, and blocks are
@@ -1418,6 +1489,10 @@ pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, 
 mod tests;
 #[cfg(test)]
 mod tests_k3;
+#[cfg(test)]
+mod tests_k4;
+#[cfg(test)]
+mod tests_k5;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

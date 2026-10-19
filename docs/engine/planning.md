@@ -339,6 +339,94 @@ half of that at 1 mm. On a machine busy with other builds the same runs took up 
 The satin borders of the benchmark are too thin to cut the fills (opening + stitch guard), so
 only 215–223 stitches are saved there; the cost of checking is ≈ 10–20 ms.
 
+## 11b. Wave K5: basting, extras, pins, branch units, redwork, appliqué batches (D-58, D-61)
+
+```rust
+pub fn plan_with_extras(design, objects, ctx, options, extras: &PlanExtras) -> Result<StitchPattern>;
+pub struct PlanExtras { pub lead: Vec<Vec<Point>>, pub tail: Vec<Vec<Point>>, pub basting: Option<BastingRun> }
+pub struct BastingRun { pub when: Basting, pub ring: Vec<Point> }
+pub fn basting_ring(bounds: Rect, margin: f64, stitch: f64, field: Option<&Field>) -> Vec<Point>;
+pub fn crosshair(at: Point) -> Vec<Point>;
+pub struct Field { center, rotation, half_w, half_h, oval, .. }   // hoop sewing field on the design
+//   Field::new(&Hoop, center, rotation_deg), inset, local / design, contains, clip_segment, outline, at_origin
+pub const BASTING_STITCH: f64 = 4.0, BASTING_MAX_RADIUS = 10.0, BASTING_FIELD_CLEARANCE = 1.0,
+          MARK_ARM = 3.0, MARK_STITCH = 1.5, UNIT_ROUTE_MM = 60.0, UNIT_DETOUR = 4.0,
+          JOIN_MM = 0.8, RUN_ROUTE_MAX_MM = 100.0, RUN_ROUTE_DETOUR = 4.0;
+```
+
+**D-45.** None of this runs for designs without basting, pins or branch units: the code paths
+are guarded, and the replay of 291 cases captured with the planner of commit `d319a40`
+(`tests_k5::replay_capture_k5`, 1.49 M stitches, every `.kas` under `tests/qa`, the samples,
+synthetic designs, three machine variants each) and of the 279 pre-K2 cases is bit-identical,
+also through `plan_with_extras` with empty extras.
+
+### 11b.1 Basting (HO-10)
+`settings.basting` on a single-hoop design: a rounded rectangle `basting_margin` mm (default 5)
+outside the needle-drop bounds of all objects, corner radius = margin (≤ 10 mm), stitches ≤ 4 mm
+(≤ the machine maximum), 2 mm chords on the arcs. It stays 1 mm inside the design's hoop (the
+planner resolves the hoop like validation: custom hoop, machine hoop, first hoop): a rectangular
+hoop pulls in only the sides without room, an oval shrinks the margin uniformly. The loop starts
+and ends at its point nearest the first object's entry and uses default locks.
+- `first`: sewn first in the first block's thread as a colour block of its own (tie-off, trim,
+  colour change after it) — on a single-needle machine the operator can baste with another
+  thread. `color_blocks` lists the members of the first block for it (same palette slot, so
+  needles, colorways and thread usage map it).
+- `before_first_stop`: sewn first in the first block's thread, then tie-off, trim and a **stop**
+  (no colour change), so the fabric can be checked or smoothed before the design.
+- Multi-hoop designs are basted per hooping by the engine (`engine.md` §8e), not here.
+
+### 11b.2 Extras (multi-hoop export)
+`plan_with_extras` adds `lead` runs (registration marks) before everything in the first block's
+thread, then the basting run, the objects, and `tail` runs after the last object in its thread;
+they are planner-made items (not objects): never reordered, default locks, connected by the
+normal rules (marks far apart get trims). Empty extras plan exactly as `plan_with`; the design's
+own `settings.basting` is not used when extras are given.
+
+### 11b.3 Function pins (SM-03)
+`Object::pins` are applied when the item is sewn (after a run was reversed or a redwork route
+rooted): at the needle drop nearest each pin the chunk is split and a pin connector inserted —
+`trim`: tie-off, trim (trimmer only), jump, tie-in, **never replaced by hidden travel**; `stop`:
+tie-off, trim, `Stop`, tie-in; `tie_off`: tie-off stitches only, sewing continues with the next
+needle drop (no trim, no jump). A pin at the object's last needle drop becomes its connection
+(`trim` / `stop` like the connectors of §2c; `tie_off` ties off there and the next connection does
+not tie off again). Pins survive regeneration because only the point is stored.
+
+### 11b.4 Branch units and redwork (SQ-09, SQ-10)
+1. Sub-units: members of one `BranchUnit` in the same colour block (planner blocks); other blocks
+   get their own sub-unit — a unit never adds a colour change.
+2. Gathering: each sub-unit moves to its first member's place unless a non-member between two
+   members overlaps the later one (the layering would change): the sub-unit is split there.
+   Members are ordered by nearest neighbour + 2-opt from the first member (overlapping members keep
+   their order, open runs may turn round). With reordering on, the gathered run moves as one unit
+   in §2b's block reordering (like connector chains); members' explicit connectors do not chain
+   them to non-members.
+3. Connections between consecutive members: the usual rules, then hidden travel through areas
+   with the unit's limits (`UNIT_ROUTE_MM` 60 mm, `UNIT_DETOUR` 4×), then travel **along the
+   unit's plain run lines** over their own needle holes (a graph of the runs' needle points with
+   shared / touching ends, T-junctions within `JOIN_MM` and crossings; Dijkstra; at most
+   `min(100, max(25, 4 × straight))` mm), else jump / trim as usual.
+4. Redwork: the plain single-pass runs of a redwork sub-unit are replaced by one route item: the
+   same line graph, odd junctions paired greedily by graph distance (their shortest paths are sewn
+   twice over the same holes), and an Euler circuit (Hierholzer) per connected piece, so the route
+   **ends where it started**. When sewn, pieces are taken nearest-first from the machine position,
+   each rooted at its point nearest to it. One tie-in, one tie-off, no trims inside a piece.
+5. Guard (D-47): a plan with units is kept only when `trims + 5 × stops` is not larger than
+   planning the same objects separately (so branch units never add trims; appliqué batches may
+   trade a trim for the stops they save).
+
+Measured (tests): a comb of a spine and five teeth listed far end first: separate ≥ 3 trims →
+unit: only the final trim; a "Y" plus a crossing bar as redwork: one closed route, one trim, every
+needle drop on the lines; four corner-gapped run segments: never more trims than separately.
+
+### 11b.5 Appliqué batches (AP-06)
+A sub-unit whose members are all appliqués without pins and with the same number of stages
+(stitches split at their stops) becomes one item: every member's stage 1 (placement lines), the
+first member's stop, every stage 2 (tack-downs), the stop, every cover. In the cover stage, a
+lower member's needle drops are dropped where a later member hides them — inside its placement
+ring (even-odd) or within `cover_width / 2 − 0.3 mm` of it for satin covers — so only visible
+edges get a cover; the gaps become jumps (or hidden travel / trims by the usual rules). The
+engine command `batch_applique` makes such units and cuts the lower pieces (`engine.md` §8e).
+
 ## 12. Known gaps
 
 - Hidden travel uses areas of later objects and of the current color block only; a connection
@@ -355,3 +443,8 @@ only 215–223 stitches are saved there; the cost of checking is ≈ 10–20 ms.
   the cut leaves a hole where that object should be).
 - Detail runs are not yet sewn out-and-back over their own holes to avoid cuts (reference §9
   item 10, optional).
+- K5: odd-junction pairing in redwork routes is greedy, not a minimum-weight matching (optimal for
+  trees and simple line art, up to ~2× the doubled length in pathological graphs); unit travel along
+  run lines uses plain runs only (not bean / styled runs); appliqué batches need members with the
+  same stages (e.g. all with or all without cut lines and covers); members of one unit that lie
+  in different colour blocks are routed per block.

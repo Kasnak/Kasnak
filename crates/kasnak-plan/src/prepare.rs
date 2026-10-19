@@ -15,6 +15,10 @@ pub(crate) const EPS: f64 = 0.01;
 pub(crate) enum Op {
     Trim,
     Stop,
+    /// A trim pinned by the user (SM-03): like `Trim`, but never replaced by hidden travel.
+    PinTrim,
+    /// Tie-off stitches pinned by the user (SM-03); sewing goes on without a trim.
+    PinTieOff,
 }
 
 /// One object's stitches, normalised.
@@ -116,6 +120,22 @@ impl Prepared {
         self.leading_stops > 0
             || self.trailing_stops > 0
             || self.connectors.iter().any(|c| c.contains(&Op::Stop))
+    }
+
+    /// A single chunk of needle points (planner-made runs: basting, marks).
+    pub fn from_points(points: Vec<kasnak_core::Point>) -> Option<Prepared> {
+        let mut pts: Vec<Point> = Vec::with_capacity(points.len());
+        for p in points.into_iter().filter(|p| p.is_finite()) {
+            if pts.last().is_none_or(|q: &Point| q.dist(p) >= EPS) {
+                pts.push(p);
+            }
+        }
+        (!pts.is_empty()).then(|| Prepared {
+            chunks: vec![pts],
+            connectors: Vec::new(),
+            leading_stops: 0,
+            trailing_stops: 0,
+        })
     }
 
     /// Number of needle drops.

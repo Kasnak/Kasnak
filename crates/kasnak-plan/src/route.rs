@@ -135,6 +135,19 @@ impl CoverGrid {
     /// A hidden travel path from `p` to `q` through areas of objects with sewing index `from` or
     /// later (a polyline starting at `p` and ending at `q`), or `None`.
     pub fn route(&self, p: Point, q: Point, from: usize) -> Option<Vec<Point>> {
+        self.route_within(p, q, from, MAX_ROUTE_MM, MAX_DETOUR)
+    }
+
+    /// [`CoverGrid::route`] with other detour limits: a path with a detour may be at most
+    /// `min(detour × straight distance, max_route)` long (branch units allow longer ones).
+    pub fn route_within(
+        &self,
+        p: Point,
+        q: Point,
+        from: usize,
+        max_route: f64,
+        detour: f64,
+    ) -> Option<Vec<Point>> {
         let straight = p.dist(q);
         if !(straight.is_finite() && straight > 0.0) {
             return None;
@@ -151,10 +164,10 @@ impl CoverGrid {
             return Some(vec![p, q]);
         }
         // Detours only for short connections.
-        if straight > MAX_ROUTE_MM {
+        if straight > max_route {
             return None;
         }
-        let limit = (MAX_DETOUR * straight).min(MAX_ROUTE_MM);
+        let limit = (detour * straight).min(max_route);
         let cells = self.astar(a, b, from, limit)?;
         // Line-of-sight simplification over the cell centres, keeping p and q exact.
         let mut pts: Vec<Point> = Vec::with_capacity(cells.len() + 2);

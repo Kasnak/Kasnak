@@ -12,10 +12,25 @@ pub(crate) const OUTLINE_TOLERANCE: f64 = 0.05;
 /// - stitches → open polylines split at jumps / trims;
 /// - text → glyph shapes from `kasnak_text::expand_text`, flattened with the transform.
 pub(crate) fn object_outlines(object: &Object) -> Result<Vec<Polyline>> {
-    outlines_inner(object, 0)
+    object_outlines_with(object, None)
 }
 
-fn outlines_inner(object: &Object, depth: u32) -> Result<Vec<Polyline>> {
+/// [`object_outlines`] with the engine's assets (embedded fonts). Envelopes (D-54) are applied:
+/// the outlines show the warped shape.
+pub(crate) fn object_outlines_with(
+    object: &Object,
+    assets: Option<&crate::text_ops::Assets>,
+) -> Result<Vec<Polyline>> {
+    outlines_inner(object, 0, assets)
+}
+
+fn outlines_inner(
+    object: &Object,
+    depth: u32,
+    assets: Option<&crate::text_ops::Assets>,
+) -> Result<Vec<Polyline>> {
+    let sewn = crate::envelope::effective(object)?;
+    let object: &Object = &sewn;
     let t = &object.transform;
     Ok(match &object.shape {
         Shape::Path { path } => path.transform(t).flatten(OUTLINE_TOLERANCE),
@@ -36,10 +51,10 @@ fn outlines_inner(object: &Object, depth: u32) -> Result<Vec<Polyline>> {
             if depth > 0 {
                 return Ok(Vec::new());
             }
-            let glyphs = kasnak_text::expand_text(object)?;
+            let glyphs = crate::text_ops::expand(object, 1, assets)?;
             let mut v = Vec::new();
             for g in &glyphs {
-                v.extend(outlines_inner(g, depth + 1)?);
+                v.extend(outlines_inner(g, depth + 1, assets)?);
             }
             v
         }

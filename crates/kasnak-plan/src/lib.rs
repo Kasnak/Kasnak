@@ -38,20 +38,44 @@
 //! through areas sewn later or in the current colour block (`route.rs`). The auto-sequencer's
 //! overlap test is conservative (shared 0.5 mm grid cells), so adjacent objects whose stitches
 //! touch keep their relative order.
+//!
+//! ## Wave K5 (D-58, D-61)
+//! - **Basting** (HO-10, `settings.basting`, single-hoop designs): a rounded rectangle
+//!   `basting_margin` mm around the needle drops, inside the hoop, sewn first in its own colour
+//!   block (`first`) or followed by a stop (`before_first_stop`); see `extras.rs`.
+//! - **Extras** for multi-hoop export ([`plan_with_extras`]): registration marks before / after
+//!   the objects and a per-hooping basting run.
+//! - **Function pins** (SM-03, `Object::pins`): trims, stops and tie-offs after the needle drop
+//!   nearest each pin (`pins.rs`).
+//! - **Branch units** (SQ-09, SQ-10, `Design::branches`): members sew as one routed unit;
+//!   redwork units become one closed route (`units.rs`). A unit plan is kept only when it has
+//!   no more trims than planning the members separately.
+//! - Designs without these features plan bit for bit as before (D-45).
 
+mod extras;
+mod field;
 mod locks;
+mod pins;
 mod planner;
 mod prepare;
 mod route;
 mod sequence;
+mod units;
 
 use kasnak_core::{Design, FabricProfile, MachineProfile, ObjectId, ObjectStitches, Result, StitchPattern};
 
+pub use extras::{
+    BASTING_FIELD_CLEARANCE, BASTING_MAX_RADIUS, BASTING_STITCH, BastingRun, MARK_ARM, MARK_STITCH,
+    PlanExtras, basting_ring, crosshair,
+};
+pub use field::Field;
 pub use planner::{
     DIRECT_STITCH_MAX, PlanOptions, TRAVEL_STITCH_MAX, color_blocks, travel_length, travel_threshold,
     trim_threshold,
 };
+pub use planner::{UNIT_DETOUR, UNIT_ROUTE_MM};
 pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM};
+pub use units::{JOIN_MM, RUN_ROUTE_DETOUR, RUN_ROUTE_MAX_MM};
 
 /// Inputs for planning besides the design.
 #[derive(Debug, Clone, Copy)]
@@ -67,7 +91,7 @@ pub struct PlanContext<'a> {
 /// one thread per color block (consecutive objects with the same thread share a block), and
 /// the stream ends with `End` (empty input gives an empty pattern).
 pub fn plan(design: &Design, objects: &[&ObjectStitches], ctx: &PlanContext) -> Result<StitchPattern> {
-    planner::plan_impl(design, objects, ctx, &PlanOptions::for_design(design))
+    planner::plan_impl(design, objects, ctx, &PlanOptions::for_design(design), None)
 }
 
 /// [`plan`] with explicit options (hidden travel routing, reordering within color blocks).
@@ -77,7 +101,20 @@ pub fn plan_with(
     ctx: &PlanContext,
     options: &PlanOptions,
 ) -> Result<StitchPattern> {
-    planner::plan_impl(design, objects, ctx, options)
+    planner::plan_impl(design, objects, ctx, options, None)
+}
+
+/// [`plan_with`] with planner-made runs (multi-hoop export, D-58): registration marks before
+/// and after the objects and a basting run. The design's own `settings.basting` is not used
+/// (the extras decide); empty extras plan exactly as [`plan_with`] without basting.
+pub fn plan_with_extras(
+    design: &Design,
+    objects: &[&ObjectStitches],
+    ctx: &PlanContext,
+    options: &PlanOptions,
+    extras: &PlanExtras,
+) -> Result<StitchPattern> {
+    planner::plan_impl(design, objects, ctx, options, Some(extras))
 }
 
 /// Propose a sewing order that minimises color changes and travel while respecting layering.
@@ -91,3 +128,5 @@ pub fn auto_sequence(design: &Design, objects: &[&ObjectStitches]) -> Vec<Object
 mod tests;
 #[cfg(test)]
 mod tests_k2;
+#[cfg(test)]
+mod tests_k5;

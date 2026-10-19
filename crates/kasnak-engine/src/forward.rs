@@ -140,14 +140,25 @@ impl Engine {
     /// SVG / DXF of object outlines, stitch lines or appliqué cut pieces (OU-11, AP-05), in the
     /// threads of `options.colorway`. Text objects are passed as their glyph outlines
     /// ([`Engine::outline_of`], flattened at 0.02 mm); text whose outline cannot be built is
-    /// left out.
+    /// left out. Objects with an envelope (D-54) are exported warped; guide objects (OS-13)
+    /// appear in the outlines like any object but have no stitch lines.
     pub fn export_vector(&mut self, options: &VectorExportOptions) -> Result<Vec<u8>> {
         self.check_colorway(options.colorway)?;
         let pattern = match options.content {
             crate::VectorContent::Stitches => Some(self.colorway_pattern(options.colorway)?),
             _ => None,
         };
-        let design = self.design.clone();
+        let mut design = self.design.clone();
+        // Envelopes (D-54): export the warped shapes (text: through its prepared outlines).
+        if design.objects.iter().any(|o| crate::envelope::warps(o) && !matches!(o.shape, Shape::Text(_))) {
+            let mut warped = (*design).clone();
+            for o in &mut warped.objects {
+                if let Ok(Some(w)) = crate::envelope::warped(o) {
+                    *o = w;
+                }
+            }
+            design = std::sync::Arc::new(warped);
+        }
         let mut prepared: Vec<(ObjectId, Vec<Polyline>)> = Vec::new();
         for o in design.objects.iter().filter(|o| o.visible && matches!(o.shape, Shape::Text(_))) {
             if let Ok(path) = self.outline_of(&[o.id]) {

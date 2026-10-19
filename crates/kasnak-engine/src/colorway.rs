@@ -44,7 +44,7 @@ fn slot_thread(palette: &[Thread], slot: usize) -> Thread {
 
 /// Colour blocks of `design` planned from the generated `objects` (visible objects in sewing
 /// order, failed ones left out) as palette slots.
-fn slots_of_blocks(design: &Design, objects: &[(&Object, &ObjectStitches)]) -> BlockSlots {
+pub(crate) fn slots_of_blocks(design: &Design, objects: &[(&Object, &ObjectStitches)]) -> BlockSlots {
     let stitches: Vec<&ObjectStitches> = objects.iter().map(|(_, s)| *s).collect();
     kasnak_plan::color_blocks(design, &stitches)
         .into_iter()
@@ -83,15 +83,9 @@ impl Engine {
         {
             return Ok(b.clone());
         }
-        let (design, results) = self.visible_results();
-        let ok: Vec<(&Object, &ObjectStitches)> = design
-            .objects
-            .iter()
-            .filter(|o| o.visible)
-            .zip(&results)
-            .filter_map(|(o, r)| r.as_ref().ok().map(|s| (o, s.as_ref())))
-            .collect();
-        let blocks = Arc::new(slots_of_blocks(&design, &ok));
+        // The sewing view: guides left out, multi-thread text in parts (sewing module).
+        let view = self.sewing_view();
+        let blocks = Arc::new(slots_of_blocks(&view.design, &view.objects()));
         self.blocks = Some((self.revision, blocks.clone()));
         Ok(blocks)
     }
@@ -131,21 +125,12 @@ impl Engine {
             } else {
                 // Two identical palette threads share a block but differ in this colorway:
                 // re-plan with the colorway palette (object stitches come from the cache).
-                let mut design = (*self.design).clone();
+                let view = self.sewing_view();
+                let mut design = (*view.design).clone();
                 design.palette = palette;
-                let (_, results) = self.visible_results();
-                let ok: Vec<(&Object, Arc<ObjectStitches>)> = design
-                    .objects
-                    .iter()
-                    .filter(|o| o.visible)
-                    .zip(results)
-                    .filter_map(|(o, r)| r.ok().map(|s| (o, s)))
-                    .collect();
-                let stitches: Vec<Arc<ObjectStitches>> = ok.iter().map(|(_, s)| s.clone()).collect();
-                let pattern = crate::plan_design(&design, &stitches)?;
-                let refs: Vec<(&Object, &ObjectStitches)> =
-                    ok.iter().map(|(o, s)| (*o, s.as_ref())).collect();
-                let blocks = slots_of_blocks(&design, &refs);
+                let view = crate::sewing::SewingView { design: Arc::new(design), stitches: view.stitches };
+                let pattern = crate::plan_design(&view.design, &view.stitches)?;
+                let blocks = slots_of_blocks(&view.design, &view.objects());
                 (Arc::new(pattern), Arc::new(blocks))
             }
         };
