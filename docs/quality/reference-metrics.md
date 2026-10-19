@@ -569,3 +569,33 @@ with ratio < 0.8 among windows ≥ 6 mm wide; the share below 0.6 was 52 %.
 
 Confidence: production numbers H; wide-satin shares M (the stitch-window definition above);
 other quality numbers as in §11.
+
+### 12.6 Update 2026-10-19 (later): cut wide turns sewn as one chain
+
+The image fix for §12.5 item 1 (each cut column is sewn piece → turn patch → piece, with pinned
+entry and exit) was re-measured on K-dig with the release CLI rebuilt from that state. The v1
+output of the K-now design is still byte-identical. Earlier rows are kept above for the record.
+
+| | A | K-dig §12 | **K-dig now** |
+|---|---|---|---|
+| Needle drops | 15 603 | 14 951 | **14 886** (−4.6 %) |
+| Connectors inside blocks (all locked) | 18 | 33 | **19** |
+| — per colour block | 6 / 0 / 12 | 2 / 4 / 27 | 2 / 4 / 13 |
+| Cut codes in total | 8 (+ 9 locked long moves, 1 plain) | 36 | 22 (19 + 3 at colour changes and the end) |
+| Longest hidden travel (straight) | 80 mm | 21 mm | 26.5 mm |
+| Sewing time (min) | 26.4 / 27.3 | 28.2 | **26.5** |
+| Underlay + travel share | 19 % | 16.9 % | 16.9 % |
+| Fill rows under a later satin border | 0.92 mm | 0.91 | 0.91 [0.85–0.97] |
+
+No travel lies on bare fabric: at most 4 % of any run, at object edges. The share of wide satin
+is unchanged (1.9 % of satin windows ≥ 6 mm).
+
+Updated K-dig rows of the §12.4 verdict:
+
+| Axis | Item | K-dig (new designs) |
+|---|---|---|
+| Production | needle drops | ✓ −4.6 % |
+| Production | connectors / cuts | ✓ 19 vs 18 locked connectors (+1; −14 against §12); +3 cuts at colour changes and the end (deliberate, D-48) |
+| Production | sewing time | ✓ 26.5 vs 26.4–27.3 min |
+
+The quality rows of §12.4 are unchanged. §12.5 item 1 is resolved; items 2–4 remain.
