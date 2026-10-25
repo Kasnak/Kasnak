@@ -1328,12 +1328,13 @@ fn k5_output_matches_snapshot() {
 }
 
 /// Recorded at the end of wave K5 with `print_k5_snapshot`: (object, commands, digest). Radial
-/// entries re-recorded deliberately three times: after the radial follow-up (outer-first bands,
+/// entries re-recorded deliberately four times: after the radial follow-up (outer-first bands,
 /// centre dot, seeded seams), after the uniformity rework (paired spokes with staggered starts
-/// that make room for each other, centre tatami disc, hidden travel around holes) and after
-/// the §13.8 re-benchmark (pairs kept whole, starts by rank, room taken over 3 mm centred on
-/// the start, stitches following the spokes within 0.1 mm, disc and spokes meeting, routing
-/// that sees the spokes converge); every other entry is unchanged.
+/// that make room for each other, centre tatami disc, hidden travel around holes), after the
+/// §13.8 re-benchmark (pairs kept whole, starts by rank, room taken over 3 mm centred on the
+/// start, stitches following the spokes within 0.1 mm, disc and spokes meeting, routing that
+/// sees the spokes converge) and after the cuts follow-up (cells aligned to whole pairs, cell
+/// order and travel routed in the design); every other entry is unchanged.
 #[rustfmt::skip]
 const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("run_leaf", 93, 0xdfea620afc89996b),
@@ -1378,9 +1379,9 @@ const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("fill_star_star", 521, 0xb06191dc04846c4b),
     ("column_leaf", 136, 0x9c1a0e675ba7895b),
     ("column_heart", 198, 0x9324793c5d40a44b),
-    ("radial_circle", 3767, 0x58c15f375dfab6ea),
-    ("radial_star", 2878, 0x2f0115ffdb1b0be3),
-    ("radial_offcentre", 10468, 0x4ef096ddfd5c2ff4),
+    ("radial_circle", 3767, 0xe4efbcb4ea552606),
+    ("radial_star", 2878, 0x984f9295fff1143e),
+    ("radial_offcentre", 10425, 0x5de332ba0424feeb),
     ("radial_ring", 1110, 0x78f79f21dc20d65a),
     ("radial_outside", 1210, 0x44608c1a24746905),
     ("guided_one", 9389, 0xf5eed38540e36694),
@@ -1702,13 +1703,15 @@ fn radial_layout_report() {
 /// Reference-metrics §13.8: on the analyst's layout and a random one, for several object ids
 /// (the starts are seeded) and cell-grid phases, radial fills stay as even as required (CV of
 /// thread per 2 mm cell ≤ 0.05, here with margin), every ring within 7 % of the nominal
-/// density, and the holes cost at most one cut more than there are holes.
+/// density, and no more cuts than a tatami fill of the same shape (none here).
 #[test]
 fn radial_fill_is_even_for_any_seed() {
     let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
     for (name, path) in radial_layouts().into_iter().filter(|(n, _)| *n == "analyst" || *n == "layout D") {
         let polys = kasnak_geom::polygons_from_path(&path, 0.02);
-        let holes = path.subpaths.len() - 1;
+        let mut tatami = obj_k5(Shape::Path { path: path.clone() }, StitchKind::Fill(FillParams::default()));
+        tatami.underlay = kasnak_core::Underlay::None;
+        let tatami_cuts = trims(&gen_k5(&tatami, &[]).unwrap());
         for seed in 0..3u128 {
             let mut o = obj_k5(Shape::Path { path: path.clone() }, radial.clone());
             o.id = kasnak_core::ObjectId::from_u128(0x5eed_0000_0000_0000_0000_0000_0000_0000 + seed * 7919);
@@ -1724,7 +1727,7 @@ fn radial_fill_is_even_for_any_seed() {
                 let d = ring_density(&s, &polys, a, b);
                 assert!((0.93..=1.07).contains(&d), "{name} seed {seed}: ring {a}-{b} mm at {d:.3}");
             }
-            assert!(trims(&s) <= holes + 1, "{name} seed {seed}: {} cuts", trims(&s));
+            assert!(trims(&s) <= tatami_cuts, "{name} seed {seed}: {} cuts, tatami {tatami_cuts}", trims(&s));
             check_lengths(name, &s);
         }
     }
@@ -1741,6 +1744,10 @@ fn radial_seed_report() {
     layouts.push(("default", disc_two_holes()));
     for (name, path) in layouts {
         let polys = kasnak_geom::polygons_from_path(&path, 0.02);
+        let mut tatami = obj_k5(Shape::Path { path: path.clone() }, StitchKind::Fill(FillParams::default()));
+        let tatami_ul = trims(&gen_k5(&tatami, &[]).unwrap());
+        tatami.underlay = kasnak_core::Underlay::None;
+        let tatami_top = trims(&gen_k5(&tatami, &[]).unwrap());
         let (mut tt, mut tu, mut hist_t, mut hist_u) = (0, 0, [0usize; 5], [0usize; 5]);
         let mut cvmax: f64 = 0.0;
         let mut ring_lo: f64 = 9.0;
@@ -1778,8 +1785,42 @@ fn radial_seed_report() {
             }
         }
         println!(
-            "{name:>9}: trims top total {tt} hist {hist_t:?}; with ul total {tu} hist {hist_u:?}; CV max {cvmax:.3}; rings {ring_lo:.3}..{ring_hi:.3} max per ring {rmax:.3?}; mean cmds {}",
+            "{name:>9}: cuts (tatami: top {tatami_top}, with ul {tatami_ul}) top total {tt} hist {hist_t:?}; with ul total {tu} hist {hist_u:?}; CV max {cvmax:.3}; rings {ring_lo:.3}..{ring_hi:.3} max per ring {rmax:.3?}; mean cmds {}",
             cmds / 30
         );
+    }
+}
+
+/// Plain tatami timing on the §13.8 shapes (the analyst's Ø 60 mm disc with two holes and the
+/// 100 × 60 mm shape with a hole), with and without the automatic underlay:
+/// `cargo test -p kasnak-stitch --release --lib timing_tatami -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn timing_tatami() {
+    let (_, analyst) = radial_layouts().remove(0);
+    for (name, path) in [("disc with two holes", analyst), ("100 x 60 with hole", rect_with_hole())] {
+        for ul in [true, false] {
+            let mut o = obj_k5(Shape::Path { path: path.clone() }, StitchKind::Fill(FillParams::default()));
+            if !ul {
+                o.underlay = kasnak_core::Underlay::None;
+            }
+            let mut times = Vec::new();
+            let mut s = gen_k5(&o, &[]).unwrap();
+            for _ in 0..7 {
+                let t0 = std::time::Instant::now();
+                s = gen_k5(&o, &[]).unwrap();
+                times.push(t0.elapsed().as_secs_f64() * 1e3);
+            }
+            times.sort_by(|a, b| a.total_cmp(b));
+            println!(
+                "{name:>20} {}: {} stitches (digest {:016x}), {} trims, best {:.1} ms, median {:.1} ms",
+                if ul { "with underlay" } else { "top only     " },
+                s.stitches.len(),
+                digest(&Ok(s.clone())).1,
+                trims(&s),
+                times[0],
+                times[3]
+            );
+        }
     }
 }

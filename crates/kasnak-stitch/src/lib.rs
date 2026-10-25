@@ -48,6 +48,7 @@ mod lace;
 mod motif;
 mod motif_fill;
 mod motif_run;
+mod nearest;
 mod open_fill;
 mod post;
 mod rng;

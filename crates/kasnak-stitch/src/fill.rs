@@ -34,9 +34,9 @@ use kasnak_geom::{
 
 /// Travel on top of sewn stitches longer than this (mm) is replaced by a jump (PLAN §6.4:
 /// no visible travel on top; about the length of the row ends a travel has to pass).
-const MAX_VISIBLE: f64 = 1.0;
+pub(crate) const MAX_VISIBLE: f64 = 1.0;
 /// Weight of visible travel in route scores.
-const VISIBLE_WEIGHT: f64 = 4.0;
+pub(crate) const VISIBLE_WEIGHT: f64 = 4.0;
 /// Number of nearest candidate entries evaluated with full routing.
 const ROUTE_CANDIDATES: usize = 8;
 /// Next-cell entries evaluated by the one-step lookahead.
@@ -44,13 +44,13 @@ const LOOKAHEAD: usize = 3;
 /// Weight of the lookahead cost.
 const LOOKAHEAD_WEIGHT: f64 = 0.7;
 /// Cell counts up to this are ordered by a beam search instead of greedily.
-const BEAM_MAX_CELLS: usize = 24;
+pub(crate) const BEAM_MAX_CELLS: usize = 24;
 /// Beam width and candidates per state of that search.
-const BEAM_WIDTH: usize = 32;
+pub(crate) const BEAM_WIDTH: usize = 32;
 const BEAM_CANDIDATES: usize = 8;
 /// Base cost of a jump in route scores (mm-equivalent): a jump usually means a trim with
 /// tie-off / tie-in locks, worth several seconds of sewing (≈ 60 mm of travel).
-const JUMP_COST: f64 = 60.0;
+pub(crate) const JUMP_COST: f64 = 60.0;
 
 /// Fill parameters resolved for one fill pass (top or underlay).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -459,16 +459,16 @@ type RouteProfiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, Option<usize>, 
 type RouteCache = std::cell::RefCell<std::collections::HashMap<[u64; 4], RouteProfiles>>;
 
 /// Travel routing inside the (local) shape.
-struct Router {
+pub(crate) struct Router {
     index: SegmentIndex,
     rings: Vec<ArcPolyline>,
-    ring_indices: Vec<SegmentIndex>,
+    ring_indices: Vec<crate::nearest::NearestTree>,
     /// Allow routes that bridge between different rings (costly; disabled for huge inputs).
-    bridges: bool,
+    pub(crate) bridges: bool,
     /// Crossings this close to a route's ends are ignored by the straight-route test (row ends
     /// lie up to the pull compensation outside the outline).
-    end_tol: f64,
-    ring_index: SegmentIndex,
+    pub(crate) end_tol: f64,
+    ring_index: crate::nearest::NearestTree,
     seg_owner: Vec<(usize, usize)>,
     /// The outline rings themselves (fallback when the travel inset splits the shape).
     raw_rings: Vec<ArcPolyline>,
@@ -477,7 +477,7 @@ struct Router {
 }
 
 impl Router {
-    fn new(polys: &[Polygon], travel_inset: f64) -> Router {
+    pub(crate) fn new(polys: &[Polygon], travel_inset: f64) -> Router {
         let mut travel = if travel_inset > 1e-6 {
             // Input polygons are valid (resolved by the overlay), so the fast path applies.
             offset_valid(polys, -travel_inset, JoinStyle::Bevel)
@@ -504,7 +504,7 @@ impl Router {
                 owner.push((ri, i));
             }
             rings.push(ArcPolyline::new(r, true));
-            ring_indices.push(SegmentIndex::new(own));
+            ring_indices.push(crate::nearest::NearestTree::new(own));
         }
         Router {
             index: SegmentIndex::from_polygons(polys),
@@ -512,7 +512,7 @@ impl Router {
             end_tol: 1e-6,
             rings,
             ring_indices,
-            ring_index: SegmentIndex::new(segs),
+            ring_index: crate::nearest::NearestTree::new(segs),
             seg_owner: owner,
             raw_rings: all_rings(polys)
                 .into_iter()
@@ -528,7 +528,7 @@ impl Router {
         }
     }
 
-    fn inside(&self, a: Point, b: Point) -> bool {
+    pub(crate) fn inside(&self, a: Point, b: Point) -> bool {
         !self.index.crosses(a, b, self.end_tol) && self.index.point_inside(a.lerp(b, 0.5))
     }
 
@@ -603,7 +603,12 @@ impl Router {
 
     /// Candidate travel paths from `a` to `b` (each excludes `a` and ends at `b`); routes
     /// longer than `max_len` are skipped (they could never beat a jump).
-    fn candidates(&self, a: Point, b: Point, max_len: f64) -> Vec<Vec<Point>> {
+    pub(crate) fn candidates(&self, a: Point, b: Point, max_len: f64) -> Vec<Vec<Point>> {
+        self.candidates_with(a, b, max_len, self.bridges)
+    }
+
+    /// [`Self::candidates`] with or without bridges between rings.
+    pub(crate) fn candidates_with(&self, a: Point, b: Point, max_len: f64, bridges: bool) -> Vec<Vec<Point>> {
         let mut out = Vec::new();
         if a.dist(b) < 1e-9 {
             out.push(vec![b]);
@@ -642,7 +647,7 @@ impl Router {
                 out.push(path);
             }
         } else if !straight
-            && self.bridges
+            && bridges
             && let Some(mut path) = self.bridge(b, (ra, sa), (rb, sb, qb), max_len - ends)
         {
             if path.first().is_some_and(|f| f.dist(qa) > 1e-6) {
@@ -788,7 +793,7 @@ fn outside_depth(a: Point, b: Point, router: &Router) -> f64 {
 /// Row-to-row connections inside a cell are straight stitches between row ends; on a concave
 /// boundary with wide row spacing (underlay) they cut outside the shape. Those are replaced
 /// by a walk along the inset outline.
-fn repair_connections(pts: &[Point], router: &Router, rs: &RouteSpec) -> Vec<Point> {
+pub(crate) fn repair_connections(pts: &[Point], router: &Router, rs: &RouteSpec) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::with_capacity(pts.len());
     for &p in pts {
         if let Some(&prev) = out.last()
@@ -812,7 +817,7 @@ fn repair_connections(pts: &[Point], router: &Router, rs: &RouteSpec) -> Vec<Poi
 }
 
 /// Resample a travel path (from `a`) into stitches; excludes `a`.
-fn travel_stitches(a: Point, path: &[Point], len: f64) -> Vec<Point> {
+pub(crate) fn travel_stitches(a: Point, path: &[Point], len: f64) -> Vec<Point> {
     let mut pts = Vec::with_capacity(path.len() + 1);
     pts.push(a);
     pts.extend_from_slice(path);

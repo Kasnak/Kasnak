@@ -849,16 +849,23 @@ compensation at the outline, routing and hidden travel (`fill_k5::radial`).
   - Cells are built along tracks: a spoke that exists only behind a hole does not split the
     spokes in front of it (up to 32 spokes are skipped).
   - A cell sews its first spoke inwards when it is the first of a pair, so every turn at the
-    starts stays within a pair. Small cells whose spokes all begin on an outline, typically
-    behind holes, may start on either side.
+    starts stays within a pair. A cell that would begin or end in the middle of a pair (its
+    partner in the next cell, typically where a hole splits the spokes) takes the partner over,
+    so every cell enters and leaves on the outer side of its spokes. Small cells whose spokes all
+    begin on an outline, typically behind holes, may start on either side.
   - The round starts after the widest range of directions that miss the shape, else at a
     hole-free pair next to the disc.
-  - Routing uses the spoke frame with simplified polygons. Coverage looks 8 rows to each side,
-    because spokes of different lengths lie side by side, and towards the centre (from
-    `r_c + 0.3` mm on) as many rows as make 0.75 of a spacing there (`0.75 R / x` rows: the
-    spokes converge in the frame), so the routing can reach the parts in front of holes under
-    unsewn spokes instead of leaving them for a jump. Straight travel may end up to the pull
-    compensation + 0.05 mm beyond the outline, where row ends lie.
+  - The cells (up to 24) are ordered and joined in the design (`fill_k5::route_spokes`): a beam
+    search over the cells' variants (128 states, the 8 nearest entries per state), each join
+    routed inside the shape (straight, along an outline, bridged between outlines, or round the
+    centre disc `r_c + 1` mm out — never across it) and judged by where the spokes really lie: a
+    raster marks which cells' spokes lie within ≈ 0.4 mm of each point, and a join counts as
+    hidden where a cell still to be sewn covers it (at most 1 mm may show, weighted 4×). Travel
+    within `r_c + 1.5` mm of the centre counts 6× (every spoke passes there), and near the disc
+    it is sewn in 0.6 mm stitches. In the spoke frame the way round the centre looks long and the
+    spokes in front of holes look sparse, so the order searched there (still used for more than
+    24 cells) left pieces behind holes to be reached by a jump. Straight travel may end up to the
+    pull compensation + 0.05 mm beyond the outline, where row ends lie.
   - Afterwards, gaps of at most 1 mm inside the shape become stitches, and every remaining jump
     is replaced by travel that later spokes cover (within 0.35 mm) when such a route exists
     (`fill::hide_jumps`).
@@ -877,15 +884,17 @@ read up to ±15 % in thin rings near the centre).
 
 | | CV | cuts | thread ÷ tatami, ring 0–1 / 1–2 / 2–4 / 4–8 / 8–16 / 16–24 / 24–29 mm | time |
 |---|---|---|---|---|
-| tatami, disc with holes (reference) | 0.014 | 1 | 1.01 / 1.00 / 1.00 / 0.98 / 0.83* / 0.96 / 1.00 | 26–28 ms |
+| tatami, disc with holes (reference) | 0.014 | 1 | 1.01 / 1.00 / 1.00 / 0.98 / 0.83* / 0.96 / 1.00 | 26–28 → 12 ms |
 | radial (bands, first K5), disc | 0.191 | 0 | 1.56 / 1.03 / 0.98 / 0.96 / 0.94 / 0.82 / 1.04 | 13 ms |
 | radial (bands), disc with holes | 0.207 | 1 | 1.56 / 1.03 / 0.98 / 0.93 / 0.78* / 0.87 / 1.05 | 18 ms |
 | radial (paired spokes, 348a6df), disc | 0.036 | 0 | – | 8–10 ms |
 | radial (348a6df), disc with holes | 0.038 | 0 | – | 14–16 ms |
 | radial (348a6df), holes + auto underlay | 0.044 | 0 | – | 40–44 ms |
-| **radial now, disc** | **0.029** | 0 | 1.02 / 1.02 / 1.00 / 1.00 / 1.00 / 1.00 / 1.00 | 8 ms |
-| **radial now, disc with holes** | **0.035** | 1 | 1.02 / 1.05 / 1.01 / 0.99 / 0.84* / 0.96 / 1.01 | 13–14 ms |
-| **radial now, holes + auto underlay** | **0.042** | 1 | – | 20–23 ms |
+| radial (`44fe1d5`), disc with holes | 0.035 | 1 | 1.02 / 1.05 / 1.01 / 0.99 / 0.84* / 0.96 / 1.01 | 13–14 ms |
+| radial (`44fe1d5`), holes + auto underlay | 0.042 | 1 | – | 20–23 ms |
+| **radial now, disc** | **0.029** | 0 | 1.02 / 1.02 / 1.00 / 1.00 / 1.00 / 1.00 / 1.00 | 5 ms |
+| **radial now, disc with holes** | **0.033** | **0** | – | 12 ms |
+| **radial now, holes + auto underlay** | **0.042** | **0** | – | 17 ms |
 
 \* The 8–16 mm ring contains the holes.
 
@@ -906,18 +915,32 @@ underlay, `radial_layout_report`; release, shared machine):
 
 Rings beyond 2 mm stay within 1.04; the 1–2 mm ring is the fullest (hidden travel to the
 parts in front of holes passes there). `radial_fill_is_even_for_any_seed` checks the analyst's
-layout and D for three ids each: CV ≤ 0.045, every ring 0.93–1.07, at most one cut more than
-there are holes.
+layout and D for three ids each: CV ≤ 0.045, every ring 0.93–1.07, no more cuts than a tatami
+of the same shape.
+
+Cuts follow-up (reference-metrics §13.8 final round: without underlay 3 of 21 ids needed 1–2
+cuts where the tatami needs none), same 30 ids per layout, cells ordered in the design:
+
+| layout | tatami cuts, top / with underlay | radial cuts over 30 ids, top only (with underlay) `44fe1d5` → now | CV worst | worst ring | time with underlay (worst of 6 ids) |
+|---|---|---|---|---|---|
+| analyst | 0 / 1 | 35 (35) → **0 (0)** | 0.040 | 1.054 | 27 → 21–29 ms |
+| holes above | 1 / 2 | 24 (24) → **0 (0)** | 0.039 | 1.056 | 22 → 17–18 ms |
+| C | 0 / 1 | 25 (25) → **0 (0)** | 0.040 | 1.040 | 21 → 16–18 ms |
+| D | 1 / 3 | 53 (53) → **0 (0)** | 0.041 | 1.057 | 31 → 27 ms |
+| plain disc | 0 / 0 | 0 (0) → 0 (0) | 0.035 | 1.023 | 6 ms |
+
+(The ranges are runs at different machine loads; the underlay part also profits from the faster
+routing below.)
 
 Timings and trims with automatic underlay (`timing_radial`, release, best of 5, loaded machine;
 plain tatami of the 100 × 60 mm shape with a hole: 26–30 ms in the same runs):
 
 | shape | bands (first K5) | outer-first bands | paired spokes (348a6df) | now |
 |---|---|---|---|---|
-| 100 × 60 mm with hole, centred | 12 trims, 81 ms | 1, 28–34 ms | 0, 39–41 ms | 0, 17 ms |
-| same, centre off to one side (20, 50) | 35, 115 ms | 4, 38–47 ms | 1, 41–46 ms | 0, 25 ms |
-| ⌀ 60 mm circle | 0, 14 ms | 0, 15–19 ms | 0, 9–11 ms | 0, 8 ms |
-| star | 8, 23 ms | 0, 11–13 ms | 0, 10–12 ms | 0, 6 ms |
+| 100 × 60 mm with hole, centred | 12 trims, 81 ms | 1, 28–34 ms | 0, 39–41 ms | 0, 14 ms |
+| same, centre off to one side (20, 50) | 35, 115 ms | 4, 38–47 ms | 1, 41–46 ms | 0, 23 ms |
+| ⌀ 60 mm circle | 0, 14 ms | 0, 15–19 ms | 0, 9–11 ms | 0, 6 ms |
+| star | 8, 23 ms | 0, 11–13 ms | 0, 10–12 ms | 0, 6.5 ms |
 | ring, centre in the hole | 20, 62 ms | 2, 15–18 ms | 0, 12–13 ms | 0, 6 ms |
 | 30 × 20 mm rectangle, centre outside | 7, 84 ms | 1, 2.5 ms | 0, 3.6 ms | 0, 2.7 ms |
 
@@ -999,9 +1022,9 @@ the K5 rows relative to it.
 | motif run vine 6 mm, 200 mm star outline | 1 501 | 0 | 1.1 ms |
 | motif fill flower / heart | 2 403 / 1 570 | 3 / 1 | 3.7 / 2.2 ms |
 | motif column leaf (90 mm column) | 136 | 0 | 0.07 ms |
-| radial, centred (after the §13.8 rework) | 10 059 | 0 | 17–19 ms |
-| radial, off-centre (20, 50) | 10 468 | 0 | 25–28 ms |
-| radial, ⌀ 60 mm circle (plain tatami: 1.8 ms) | 5 465 | 0 | 8 ms |
+| radial, centred (after the cuts follow-up) | 10 059 | 0 | 14 ms |
+| radial, off-centre (20, 50) | 10 425 | 0 | 23 ms |
+| radial, ⌀ 60 mm circle (plain tatami: 1.8 ms) | 5 465 | 0 | 6 ms |
 | guided, one / two curves | 8 406 / 8 394 | 1 | 33 ms |
 | texture diamond / honeycomb (5 mm, 15°) | 11 162 / 14 124 | 1 | 27 / 34 ms |
 | stamp (star) / split lines | 8 234 / 8 248 | 1 | 23 ms |
@@ -1011,13 +1034,34 @@ the K5 rows relative to it.
 Everything stays within the D-47 budget (objects up to 20 000 stitches below 50 ms) on this
 loaded machine; radial fills cost ≈ 1–1.5 × a tatami of the same shape.
 
+**Fill routing speed-up (§13.8 final round).** A plain tatami of the ⌀ 60 mm disc with two holes
+took 84 ms with the automatic underlay (48 ms without) in the analyst's run. Profiled: ≈ 90 % in
+the travel candidates of the cell-order search, nearly all of it in the nearest-point queries of
+the bridges between outline rings (24 per bridge, each scanning the ring's grid from far away).
+Those queries now use `nearest::NearestTree`: a tree of boxes over runs of consecutive ring
+segments that returns exactly what `SegmentIndex::nearest` returns — the same distance from
+the same arithmetic, and equally near segments ordered as the grid walk would meet them
+(`nearest::tests::answers_exactly_as_the_segment_index`: 60 000 queries, bit for bit, ties
+included). No stitch changes: the legacy tables, the K2 snapshot, the K5 snapshot (all but the
+radial entries), the engine, image and lettering goldens are unchanged, and `timing_tatami`
+prints the same digests before and after.
+
+| plain tatami (`timing_tatami`, release, best of 7, same machine and run) | before | after |
+|---|---|---|
+| ⌀ 60 mm disc with two holes, automatic underlay | 72.5 ms | 24.9–28.0 ms |
+| same, top only | 42.8 ms | 15.3–17.8 ms |
+| 100 × 60 mm with a hole, automatic underlay | 24.1 ms | 8.8–10.7 ms |
+| same, top only | 12.5 ms | 5.4–6.6 ms |
+
+Other fills routed the same way gain alike (`timing_k5`: guided 33 → 21 ms, textures 27 / 34 →
+14 / 21 ms, stamps and split lines 23 → 9–10 ms), with unchanged output.
+
 ### Known gaps (wave K5)
 
-- Radial fills: about 1.27 × the tatami's needle points on the same shape. Pieces in front of
-  or behind a hole may still need a cut when no unsewn spokes cover a route to them (≈ 1 per
-  object with two holes, ≈ 2 with three; the cell order is searched in the spoke frame, where
-  the way round the centre looks longer than it is). The centre disc needs the centre
-  ≥ `r_c + 0.3` mm inside the shape (else a ⌀ ≈ 2.4 mm eye stays open).
+- Radial fills: about 1.27 × the tatami's needle points on the same shape. Shapes splitting the
+  spokes into more than 24 cells are ordered in the spoke frame as before (pieces behind holes
+  may then need a cut). The centre disc needs the centre ≥ `r_c + 0.3` mm inside the shape
+  (else a ⌀ ≈ 2.4 mm eye stays open).
 - Guided fills keep the angle-line fan behaviour (20 % of the shape may sew up to 25 % more
   open); inserting short rows in the straightened map would keep the density exactly.
 - Motif fills join motifs with a visible base line along each row and walk along the outline

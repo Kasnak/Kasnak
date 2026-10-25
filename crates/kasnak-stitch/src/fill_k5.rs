@@ -18,9 +18,10 @@
 //! nominal spacing at the outer edge; inwards, neighbouring pairs end together at staggered radii
 //! (a radical-inverse sequence, seeded from the object id) so `2πr / s` spokes cross every circle
 //! — exactly the tatami's thread per area (D-33) — and the remaining spokes make room for each
-//! other (each new pair opens over 1 mm), so the spacing stays even everywhere (CV of thread per
-//! 2 mm cell ≈ 0.04, `tests_k5::radial_fill_is_even_and_uncut`). A small tatami disc closes the
-//! centre; jumps around holes become travel under spokes sewn later. `angle_deg` turns the
+//! other (each new pair takes its room over 3 mm), so the spacing stays even everywhere (CV of
+//! thread per 2 mm cell ≈ 0.03, `tests_k5::radial_fill_is_even_for_any_seed`). A small tatami
+//! disc closes the centre; the cells are ordered and joined in the design, by travel under
+//! spokes sewn later (no more cuts than a tatami of the same shape). `angle_deg` turns the
 //! spoke pattern.
 
 use crate::common::{FLATTEN_TOL, Plan, num};
@@ -54,6 +55,18 @@ const RADIAL_FREE_CELL: usize = 64;
 const RADIAL_ROUTE_TOL: f64 = 0.05;
 /// Radial fill: travel counts as hidden within this distance of a later stitch (mm).
 const RADIAL_COVER: f64 = 0.35;
+/// Radial fill: weight of travel near the centre in route scores (it would thicken the
+/// centre, where every spoke passes)...
+const RADIAL_CENTRE_TRAVEL: f64 = 6.0;
+/// ... within this distance beyond the centre disc (mm).
+const RADIAL_CENTRE_ZONE: f64 = 1.5;
+/// Radial fill: travel round the centre disc runs this far beyond it (mm).
+const RADIAL_DETOUR: f64 = 1.0;
+/// Radial fill: cell entries routed per state of the order search (nearest first).
+const RADIAL_ROUTE_CANDIDATES: usize = 8;
+/// Radial fill: states kept per step of the order search (holes leave pieces that only an
+/// early detour reaches without a cut).
+const RADIAL_BEAM_WIDTH: usize = 128;
 /// Radial fill: travel counts as hidden under spokes within this many spacings (seen at the
 /// travel's distance from the centre) on either side.
 const RADIAL_AROUND: f64 = 0.75;
@@ -650,6 +663,52 @@ fn pair_spans(own: &[(f64, f64)], other: &[(f64, f64)], st: f64, min_len: f64) -
         .collect()
 }
 
+/// Cells that begin or end in the middle of a pair (its partner in another cell, typically
+/// where a hole splits the spokes) take the partner over, so every cell enters and leaves on
+/// the outer side of its spokes: a cell beginning with the second spoke of a pair would have
+/// to start at the spokes' starts, inside the fill, where travel rarely stays hidden.
+fn align_pairs(mut cells: Vec<Cell>, ray_of: &dyn Fn(i64) -> usize, raw: &[Vec<(f64, f64)>]) -> Vec<Cell> {
+    let interior = |sp: &RowSpan| !raw[ray_of(sp.k)].iter().any(|p| (p.0 - sp.x0).abs() < 1e-9);
+    for c in 0..cells.len() {
+        for at_end in [false, true] {
+            let Some(sp) = (if at_end { cells[c].spans.last() } else { cells[c].spans.first() }).copied()
+            else {
+                continue;
+            };
+            let ray = ray_of(sp.k);
+            // The first spoke should be the first of its pair, the last the second.
+            if !interior(&sp) || (ray % 2 == 1) == at_end {
+                continue;
+            }
+            let partner = ray ^ 1;
+            let found = cells.iter().enumerate().find_map(|(d, cell)| {
+                (d != c)
+                    .then(|| {
+                        cell.spans.iter().position(|q| {
+                            ray_of(q.k) == partner
+                                && interior(q)
+                                && (q.x0 - sp.x0).abs() < 1e-9
+                                // Neighbouring rows on the right side (not across the round's seam).
+                                && if at_end { q.k > sp.k } else { q.k < sp.k }
+                        })
+                    })
+                    .flatten()
+                    .map(|i| (d, i))
+            });
+            if let Some((d, i)) = found {
+                let q = cells[d].spans.remove(i);
+                if at_end {
+                    cells[c].spans.push(q);
+                } else {
+                    cells[c].spans.insert(0, q);
+                }
+            }
+        }
+    }
+    cells.retain(|cl| !cl.spans.is_empty());
+    cells
+}
+
 /// Cells split where their spokes stop alternating between the two of a pair (a spoke left out
 /// between them): sewn on, every later turn at the starts would join two pairs. Cells whose
 /// spokes all begin on an outline turn there whatever the pairing and stay whole.
@@ -678,6 +737,360 @@ fn split_at_breaks(
         out.push(cur);
     }
     out
+}
+
+/// Which cells' stitches lie within `cover` mm of a point, on a raster over the shape (bit
+/// `c` for cell `c`, at most 64 cells).
+struct CoverRaster {
+    origin: Point,
+    px: f64,
+    nx: usize,
+    ny: usize,
+    masks: Vec<u64>,
+}
+
+impl CoverRaster {
+    /// Raster of the cells' spokes (each span sampled every 0.5 mm along its spoke), widened by
+    /// two pixels of at least 0.2 mm on every side.
+    fn new(polys: &[Polygon], frame: &SpokeFrame, cells: &[Cell]) -> CoverRaster {
+        let b = kasnak_geom::polygon::bounds(polys).inflate(1.0);
+        let px = (b.width().max(b.height()) / 800.0).max(0.2);
+        let nx = (b.width() / px).ceil() as usize + 1;
+        let ny = (b.height() / px).ceil() as usize + 1;
+        let mut masks = vec![0u64; nx * ny];
+        for (c, cell) in cells.iter().enumerate().take(64) {
+            let bit = 1u64 << c;
+            for sp in &cell.spans {
+                let (x0, x1) = (sp.x0 - sp.c0.max(0.0), sp.x1 + sp.c1.max(0.0));
+                // Points on the spoke every 4 mm at most, straight lines between them (the spoke
+                // strays from them by far less than the widening).
+                let pieces = ((x1 - x0) / 4.0).ceil().max(1.0) as usize;
+                let mut prev = frame.to_world(Point::new(x0, sp.y));
+                for j in 1..=pieces {
+                    let next = frame.to_world(Point::new(x0 + (x1 - x0) * j as f64 / pieces as f64, sp.y));
+                    let steps = (prev.dist(next) / 0.8).ceil().max(1.0) as usize;
+                    for k in 0..steps + usize::from(j == pieces) {
+                        let q = prev.lerp(next, k as f64 / steps as f64);
+                        let (x, y) = ((q.x - b.min.x) / px, (q.y - b.min.y) / px);
+                        if x >= 0.0 && y >= 0.0 && x < nx as f64 && y < ny as f64 {
+                            masks[y as usize * nx + x as usize] |= bit;
+                        }
+                    }
+                    prev = next;
+                }
+            }
+        }
+        // Widen by two pixels: along rows, then across them.
+        let mut tmp = vec![0u64; nx * ny];
+        for y in 0..ny {
+            let row = &masks[y * nx..(y + 1) * nx];
+            let out = &mut tmp[y * nx..(y + 1) * nx];
+            for (x, o) in out.iter_mut().enumerate() {
+                let (lo, hi) = (x.saturating_sub(2), (x + 3).min(nx));
+                *o = row[lo..hi].iter().fold(0, |m, v| m | v);
+            }
+        }
+        for y in 0..ny {
+            let (lo, hi) = (y.saturating_sub(2), (y + 3).min(ny));
+            let out = &mut masks[y * nx..(y + 1) * nx];
+            out.fill(0);
+            for yy in lo..hi {
+                for (o, v) in out.iter_mut().zip(&tmp[yy * nx..(yy + 1) * nx]) {
+                    *o |= v;
+                }
+            }
+        }
+        CoverRaster { origin: b.min, px, nx, ny, masks }
+    }
+
+    fn at(&self, q: Point) -> u64 {
+        let (x, y) = ((q.x - self.origin.x) / self.px, (q.y - self.origin.y) / self.px);
+        if x < 0.0 || y < 0.0 || x >= self.nx as f64 || y >= self.ny as f64 {
+            return 0;
+        }
+        self.masks[y as usize * self.nx + x as usize]
+    }
+
+    /// Samples of a route from `a` as runs `(length, mask)`.
+    fn profile(&self, a: Point, path: &[Point]) -> Vec<(f64, u64)> {
+        let mut runs: Vec<(f64, u64)> = Vec::new();
+        let mut s = a;
+        for &e in path {
+            let d = s.dist(e);
+            let n = (d / 0.4).ceil().max(1.0) as usize;
+            for k in 0..n {
+                let m = self.at(s.lerp(e, (k as f64 + 0.5) / n as f64));
+                match runs.last_mut() {
+                    Some(r) if r.1 == m => r.0 += d / n as f64,
+                    _ => runs.push((d / n as f64, m)),
+                }
+            }
+            s = e;
+        }
+        runs
+    }
+}
+
+/// Orders and joins the cells of a radial fill in the design (beam search as
+/// `fill::route_cells_in`, but travel is routed and its cover judged where the stitches really
+/// lie: in the spoke frame, spokes near the centre and in front of holes look far apart and
+/// the way round the centre looks long). `None` for more cells than the search takes.
+#[allow(clippy::too_many_arguments)]
+fn route_spokes(
+    frame: &SpokeFrame,
+    local: &[Polygon],
+    polys: &[Polygon],
+    cells: &[Cell],
+    variants: &[Variants],
+    rs: &RouteSpec,
+    end_tol: f64,
+    disc: bool,
+    entry: Option<Point>,
+    exit: Option<Point>,
+) -> Option<Plan> {
+    use crate::common::Link;
+    use crate::fill::{BEAM_MAX_CELLS, JUMP_COST, MAX_VISIBLE, VISIBLE_WEIGHT};
+    let n = cells.len().min(variants.len());
+    if n == 0 || n > BEAM_MAX_CELLS {
+        return None;
+    }
+    // Each cell's distinct variants: (variant, start, end) in the design, numbered.
+    let mut opts: Vec<(usize, usize, Point, Point)> = Vec::new(); // (cell, variant, start, end)
+    for (c, vs) in variants[..n].iter().enumerate() {
+        let before = opts.len();
+        for (v, pts) in vs.iter().enumerate() {
+            if pts.is_empty() || vs[..v].iter().any(|q| q == pts) {
+                continue;
+            }
+            opts.push((c, v, frame.to_world(pts[0]), frame.to_world(pts[pts.len() - 1])));
+        }
+        if opts.len() == before {
+            return None;
+        }
+    }
+    let m = opts.len();
+    if n == 1 {
+        // One cell: the variant starting nearest the entry (ending nearest the exit).
+        let k = (0..m)
+            .min_by(|&i, &j| {
+                let d = |k: usize| {
+                    entry.map_or(0.0, |e| e.dist(opts[k].2)) + exit.map_or(0.0, |x| x.dist(opts[k].3))
+                };
+                d(i).total_cmp(&d(j))
+            })
+            .unwrap_or(0);
+        let mut frame_router = crate::fill::Router::new(local, rs.travel_inset);
+        frame_router.end_tol = end_tol.max(1e-6);
+        let fixed = crate::fill::repair_connections(&variants[0][opts[k].1], &frame_router, rs);
+        let mut out = Plan::new();
+        if let Some(e) = entry {
+            out.push(Link::Jump, vec![e]);
+        }
+        out.append(frame.map_plan(Plan::single(fixed)), Link::Jump);
+        return Some(out);
+    }
+    let raster = CoverRaster::new(polys, frame, &cells[..n]);
+    // Straight routes and walks along one outline first; bridges between outlines (costly)
+    // only when those would show.
+    let mut router = crate::fill::Router::new(polys, rs.travel_inset);
+    // Row ends lie up to the pull compensation beyond the outline.
+    router.end_tol = end_tol.max(1e-6);
+    let (centre, centre_r) = (frame.spokes.c, frame.spokes.r_c + RADIAL_CENTRE_ZONE);
+    // Candidate routes from a start (0 = the entry, 1 + j = the end of option j) to the start
+    // of option k, with and without bridges: (path, length, cover runs), built when needed.
+    type Profiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, u64)>)>>;
+    let from_pt = |f: usize| if f == 0 { entry.unwrap_or(Point::ZERO) } else { opts[f - 1].3 };
+    let table: std::cell::RefCell<Vec<[Option<Profiles>; 2]>> =
+        std::cell::RefCell::new(vec![[None, None]; (m + 1) * m]);
+    let profiles = |f: usize, k: usize, bridges: bool| -> Profiles {
+        let slot = f * m + k;
+        if let Some(p) = &table.borrow()[slot][usize::from(bridges)] {
+            return p.clone();
+        }
+        let (a, b) = (from_pt(f), opts[k].2);
+        let mut cands = router.candidates_with(a, b, JUMP_COST + 3.0 * a.dist(b), bridges);
+        // Round the centre disc (sewn first) instead of across it.
+        let (qc, _) = kasnak_geom::polyline::closest_point_on_segment(centre, a, b);
+        if disc && !bridges && qc.dist(centre) < frame.spokes.r_c {
+            let ra = frame.spokes.r_c + RADIAL_DETOUR;
+            let (da, db) = (a - centre, b - centre);
+            let aa = da.y.atan2(da.x);
+            let turn = (db.y.atan2(db.x) - aa + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            let steps = (turn.abs() * ra / 0.5).ceil().max(1.0) as usize;
+            let mut path: Vec<Point> = (0..=steps)
+                .map(|i| {
+                    let t = aa + turn * i as f64 / steps as f64;
+                    centre + Point::new(t.cos(), t.sin()) * ra
+                })
+                .collect();
+            path.push(b);
+            let mut s0 = a;
+            if path.iter().all(|&e| {
+                let ok = s0.dist(e) < 1e-9 || router.inside(s0, e);
+                s0 = e;
+                ok
+            }) {
+                cands.push(path);
+            }
+        }
+        let list: Vec<_> = cands
+            .into_iter()
+            .filter(|path| {
+                // Never across the centre disc (sewn first).
+                if !disc {
+                    return true;
+                }
+                let mut s0 = a;
+                path.iter().all(|&e| {
+                    let (q, _) = kasnak_geom::polyline::closest_point_on_segment(centre, s0, e);
+                    s0 = e;
+                    q.dist(centre) >= frame.spokes.r_c - 0.1
+                })
+            })
+            .map(|path| {
+                // Travel through the centre would thicken it (every spoke passes there):
+                // its length there counts several times.
+                let mut len = 0.0;
+                let mut s0 = a;
+                for &e in &path {
+                    let d = s0.dist(e);
+                    let k = (d / 0.5).ceil().max(1.0) as usize;
+                    for j in 0..k {
+                        let q = s0.lerp(e, (j as f64 + 0.5) / k as f64);
+                        let w = if q.dist(centre) < centre_r { RADIAL_CENTRE_TRAVEL } else { 1.0 };
+                        len += w * d / k as f64;
+                    }
+                    s0 = e;
+                }
+                let runs = raster.profile(a, &path);
+                (path, len, runs)
+            })
+            .collect();
+        let p = std::rc::Rc::new(list);
+        table.borrow_mut()[slot][usize::from(bridges)] = Some(p.clone());
+        p
+    };
+    // Cost of reaching option `k` from `f` while the cells in `unsewn` are still to be sewn,
+    // and the route found (candidate list and index).
+    let route = |f: usize, k: usize, unsewn: u64| -> (f64, Option<(Profiles, usize)>) {
+        let pick = |list: &Profiles| -> Option<(usize, f64)> {
+            let mut best: Option<(usize, f64)> = None;
+            for (i, (_, len, runs)) in list.iter().enumerate() {
+                if best.is_some_and(|b| *len >= b.1) {
+                    continue;
+                }
+                let vis: f64 = runs.iter().filter(|r| r.1 & unsewn == 0).map(|r| r.0).sum();
+                if vis > MAX_VISIBLE {
+                    continue;
+                }
+                let cost = len + VISIBLE_WEIGHT * vis;
+                if best.is_none_or(|b| cost < b.1) {
+                    best = Some((i, cost));
+                }
+            }
+            best
+        };
+        let list = profiles(f, k, false);
+        if let Some((i, cost)) = pick(&list) {
+            return (cost, Some((list, i)));
+        }
+        let list = profiles(f, k, true);
+        match pick(&list) {
+            Some((i, cost)) => (cost, Some((list, i))),
+            None => (JUMP_COST + 3.0 * from_pt(f).dist(opts[k].2), None),
+        }
+    };
+    let all: u64 = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
+    #[derive(Clone)]
+    struct State {
+        cost: f64,
+        unsewn: u64,
+        /// 0 = at the entry (or nowhere), else 1 + the option sewn last.
+        at: usize,
+        seq: Vec<usize>,
+    }
+    let mut beam = vec![State { cost: 0.0, unsewn: all, at: 0, seq: Vec::new() }];
+    for step in 0..n {
+        let last = step + 1 == n;
+        let mut next: Vec<State> = Vec::new();
+        for st in &beam {
+            // The nearest option starts (in the design) are routed.
+            let here = (st.at > 0 || entry.is_some()).then(|| from_pt(st.at));
+            let mut cands: Vec<(f64, usize)> = (0..m)
+                .filter(|&k| st.unsewn & (1u64 << opts[k].0) != 0)
+                .map(|k| (here.map_or(0.0, |p| p.dist(opts[k].2)), k))
+                .collect();
+            cands.sort_by(|a, b| a.0.total_cmp(&b.0));
+            cands.truncate(RADIAL_ROUTE_CANDIDATES);
+            for (_, k) in cands {
+                let mut cost = st.cost + if here.is_some() { route(st.at, k, st.unsewn).0 } else { 0.0 };
+                if last {
+                    cost += exit.map_or(0.0, |x| opts[k].3.dist(x));
+                }
+                let mut seq = st.seq.clone();
+                seq.push(k);
+                next.push(State { cost, unsewn: st.unsewn & !(1u64 << opts[k].0), at: k + 1, seq });
+            }
+        }
+        next.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+        let mut seen = std::collections::HashSet::new();
+        next.retain(|s| seen.insert((s.unsewn, s.at)));
+        if step > 0 {
+            next.truncate(RADIAL_BEAM_WIDTH);
+        }
+        beam = next;
+    }
+    let order = beam.into_iter().next()?.seq;
+    let mut frame_router = crate::fill::Router::new(local, rs.travel_inset);
+    frame_router.end_tol = end_tol.max(1e-6);
+    let mut out = Plan::new();
+    if let Some(e) = entry {
+        out.push(Link::Jump, vec![e]);
+    }
+    let mut unsewn = all;
+    let mut at = 0;
+    for k in order {
+        let (c, v) = (opts[k].0, opts[k].1);
+        let fixed = crate::fill::repair_connections(&variants[c][v], &frame_router, rs);
+        let pts: Vec<Point> = frame
+            .map_plan(Plan::single(fixed))
+            .pieces
+            .into_iter()
+            .flat_map(|p| match p {
+                crate::common::Piece::Path { points, .. } => points,
+                crate::common::Piece::Stop => Vec::new(),
+            })
+            .collect();
+        if pts.is_empty() {
+            continue;
+        }
+        let here = (at > 0 || entry.is_some()).then(|| out.end()).flatten();
+        match here.map(|p| (p, route(at, k, unsewn).1)) {
+            Some((p, Some((list, i)))) => {
+                // Short stitches round the centre disc (long ones would cut across it).
+                let path = &list[i].0;
+                let mut s0 = p;
+                let near_disc = disc
+                    && path.iter().any(|&e| {
+                        let (q, _) = kasnak_geom::polyline::closest_point_on_segment(centre, s0, e);
+                        s0 = e;
+                        q.dist(centre) < frame.spokes.r_c + RADIAL_DETOUR + 0.5
+                    });
+                let len = if near_disc { rs.travel_len.min(0.6) } else { rs.travel_len };
+                let mut walk = crate::fill::travel_stitches(p, path, len);
+                if walk.last().is_some_and(|l| l.dist(pts[0]) < 1e-9) {
+                    walk.pop();
+                }
+                walk.extend(pts);
+                out.push(Link::Stitch, walk);
+            }
+            _ => out.push(Link::Jump, pts),
+        }
+        unsewn &= !(1u64 << c);
+        at = k + 1;
+    }
+    Some(out)
 }
 
 /// Radial tatami of `polys` around `centre` (design coordinates). Empty when no spoke fits.
@@ -855,7 +1268,8 @@ pub(crate) fn radial(
     let ray_of =
         |row: i64| -> usize { row_ray[rows.partition_point(|r| r.index < row).min(row_ray.len() - 1)] };
     // Rows are filtered already (pair_spans).
-    let mut cells = split_at_breaks(spoke_cells(&rows, 0.0, spec.pull_comp), n, &ray_of, &raw);
+    let cells = align_pairs(spoke_cells(&rows, 0.0, spec.pull_comp), &ray_of, &raw);
+    let mut cells = split_at_breaks(cells, n, &ray_of, &raw);
     if cells.is_empty() {
         return plan;
     }
@@ -932,17 +1346,22 @@ pub(crate) fn radial(
         rows_around_x: (RADIAL_AROUND * r_out, spokes.r_c + RADIAL_AROUND_FROM),
     };
     let to_local = |p: Point| frame.to_local(p);
-    let routed = crate::fill::route_cells_in(
-        &local,
-        &cells,
-        &variants,
-        &rs,
-        cur.map(to_local),
-        exit.map(to_local),
-        &ex,
-    );
+    // In the design (small cell counts), else in the spoke frame.
+    let world = route_spokes(&frame, &local, polys, &cells, &variants, &rs, ex.end_tol, disc_sewn, cur, exit);
+    let routed = match world {
+        Some(p) => p,
+        None => frame.map_plan(crate::fill::route_cells_in(
+            &local,
+            &cells,
+            &variants,
+            &rs,
+            cur.map(to_local),
+            exit.map(to_local),
+            &ex,
+        )),
+    };
     let link = if plan.is_empty() { crate::common::Link::Jump } else { crate::common::Link::Stitch };
-    plan.append(frame.map_plan(routed), link);
+    plan.append(routed, link);
     // Routing measures in the spoke frame, where steps near the centre look long: gaps of at
     // most 1 mm that stay inside the shape are sewn as a stitch.
     let mut prev: Option<Point> = None;
