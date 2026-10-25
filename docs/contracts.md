@@ -366,3 +366,18 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
 - **stitch** (`kasnak-stitch`): motif run / fill / column with a built-in original library, radial,
   guided, textured and stamped fills, split lines, lattice, appliqué fabric data for renderers.
 - **image** (`kasnak-image`): "outlines only" option producing guide objects (AD-06).
+
+## K4 / K5 completion (2026-10-25, D-63, D-64)
+
+- **kasnak-core:** `DEFAULTS_VERSION = 4` (D-64: run-lettering joins, one-piece outline-font Run);
+  `GlyphStitch::Outline` (hollow letters: both stroke edges, two passes in the same holes).
+- **@kasnak/engine-api:**
+  - `GlyphStitch` gains `'outline'`; `DEFAULTS_VERSION = 4`.
+  - `putAsset` also takes fonts (`.kasfont`, TrueType / OpenType) and returns `font-<16 hex>.<ext>` for
+    `{ source: 'embedded', asset }`.
+  - `HoopingPlan.hoopings[i].marks_in? / marks_out?`: registration-mark centres (design mm), sewn first /
+    sewn last.
+  - `HostApi.openPersonalise?(kas, name)` (web): open the personalisation mode with the given design.
+- **kasnak-text:** feature `external-fonts` (on for wasm32 only, via kasnak-wasm): built-in fonts are
+  registered at run time (`register_builtin_font`, `builtin_font_files`, `missing_builtin_fonts`);
+  native builds keep them compiled in (D-63).
