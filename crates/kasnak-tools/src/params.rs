@@ -149,7 +149,7 @@ const TEXT_SPEC: &[PSpec] = &[
     ("line_spacing", PKind::F(0.5, 3.0)),
     ("weight", PKind::F(0.5, 3.0)),
     ("align", PKind::Enum(&["left", "center", "right"])),
-    ("glyph_stitch", PKind::Enum(&["auto", "satin", "fill", "run"])),
+    ("glyph_stitch", PKind::Enum(&["auto", "satin", "fill", "run", "outline"])),
     ("angle_deg", PKind::OptAngle180),
 ];
 const UNDERLAY_VALUES: &[&str] = &["auto", "none"];
@@ -891,7 +891,7 @@ pub(crate) fn apply_params(
             GlyphStitch::Fill if !matches!(o.stitch, StitchKind::Fill(_)) => {
                 o.stitch = StitchKind::Fill(FillParams::default())
             }
-            GlyphStitch::Run if !matches!(o.stitch, StitchKind::Run(_)) => {
+            GlyphStitch::Run | GlyphStitch::Outline if !matches!(o.stitch, StitchKind::Run(_)) => {
                 o.stitch = StitchKind::Run(RunParams::default())
             }
             _ => {}

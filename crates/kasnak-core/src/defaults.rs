@@ -9,7 +9,7 @@ use crate::thread::{Rgb, Thread};
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 3;
+pub const DEFAULTS_VERSION: u32 = 4;
 
 // Version history:
 // 1 — first defaults (D-31).
@@ -19,6 +19,10 @@ pub const DEFAULTS_VERSION: u32 = 3;
 //     short stitches, underlay, travel and locks for version 2 (D-48).
 // 3 — wave K4 (D-62): TrueType / OpenType lettering sews as satin columns split along the
 //     letter skeleton instead of fills (LT-24). Older designs keep their lettering until the
+//     user updates them (D-53).
+// 4 — K4/K5 benchmark (D-64): lettering quality to the reference — run lettering returns along
+//     its strokes instead of jumping between letters, hollow-outline (double-pass) lettering for
+//     every font, fewer cuts inside script letters. Older designs keep their lettering until the
 //     user updates them (D-53).
 
 /// A small neutral starter palette for new designs.

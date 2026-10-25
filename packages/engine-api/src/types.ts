@@ -90,7 +90,8 @@ export type Baseline =
   | { type: 'path'; path: Path };
 
 export type TextAlign = 'left' | 'center' | 'right';
-export type GlyphStitch = 'auto' | 'satin' | 'fill' | 'run';
+/** 'outline' (D-64): hollow letters, both stroke edges as running stitches sewn twice. */
+export type GlyphStitch = 'auto' | 'satin' | 'fill' | 'run' | 'outline';
 
 export interface TextSpec {
   /** '\n' starts a new line. */

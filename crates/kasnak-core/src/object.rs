@@ -289,6 +289,9 @@ pub enum GlyphStitch {
     Satin,
     Fill,
     Run,
+    /// Hollow letters (D-64): both edges of every stroke as closed running stitches, sewn twice
+    /// (out and back), for every font kind. Wave K4 benchmark; never in older files.
+    Outline,
 }
 
 /// An embroidery object.

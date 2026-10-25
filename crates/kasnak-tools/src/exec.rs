@@ -1410,12 +1410,13 @@ impl<'a> Ctx<'a> {
         let glyph = match args.get("glyph_stitch").or_else(|| args.get("stitch")).filter(|v| !v.is_null()) {
             None => GlyphStitch::Auto,
             Some(v) => {
-                match coerce("glyph_stitch", PKind::Enum(&["auto", "satin", "fill", "run"]), v, &mut notes)?
+                match coerce("glyph_stitch", PKind::Enum(&["auto", "satin", "fill", "run", "outline"]), v, &mut notes)?
                     .as_str()
                 {
                     Some("satin") => GlyphStitch::Satin,
                     Some("fill") => GlyphStitch::Fill,
                     Some("run") => GlyphStitch::Run,
+                    Some("outline") => GlyphStitch::Outline,
                     _ => GlyphStitch::Auto,
                 }
             }

@@ -51,7 +51,8 @@ pub(crate) fn stroke_mode(spec: &TextSpec) -> StrokeMode {
             StrokeMode::Run { repeats: if weight >= 0.9 { 3 } else { 1 }, length: run_length(h) }
         }
         GlyphStitch::Auto | GlyphStitch::Satin | GlyphStitch::Fill => satin,
-        GlyphStitch::Run => {
+        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
+        GlyphStitch::Run | GlyphStitch::Outline => {
             StrokeMode::Run { repeats: if weight > 1.2 { 3 } else { 1 }, length: run_length(h) }
         }
     }

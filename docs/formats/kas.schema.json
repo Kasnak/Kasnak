@@ -245,7 +245,7 @@
             "line_spacing": { "type": "number", "default": 1.3, "description": "Factor of height_mm." },
             "baseline": { "$ref": "#/$defs/Baseline", "default": { "type": "straight" } },
             "align": { "enum": ["left", "center", "right"], "default": "center" },
-            "glyph_stitch": { "enum": ["auto", "satin", "fill", "run"], "default": "auto" },
+            "glyph_stitch": { "enum": ["auto", "satin", "fill", "run", "outline"], "default": "auto" },
             "weight": { "type": "number", "default": 1, "description": "1.0 = normal, > 1 bolder." },
             "angle_deg": { "type": ["number", "null"], "default": null, "description": "Glyph stitch angle in each glyph's frame; null = automatic." },
             "glyph_overrides": { "type": "array", "items": { "$ref": "#/$defs/GlyphOverride" }, "default": [] },

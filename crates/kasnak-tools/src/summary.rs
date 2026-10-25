@@ -462,6 +462,7 @@ fn glyph_name(t: &TextSpec) -> &'static str {
         kasnak_core::GlyphStitch::Satin => "satin",
         kasnak_core::GlyphStitch::Fill => "fill",
         kasnak_core::GlyphStitch::Run => "run",
+        kasnak_core::GlyphStitch::Outline => "outline",
     }
 }
 

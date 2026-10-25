@@ -83,7 +83,8 @@ pub(crate) fn mode(font: &KasFont, spec: &TextSpec) -> Mode {
         |heavy: bool| Mode::Run { repeats: if heavy { 3 } else { 1 }, length: run_length(spec.height_mm) };
     match spec.glyph_stitch {
         GlyphStitch::Auto if spec.height_mm < font.style.run_below_mm => run(spec.weight >= 0.9),
-        GlyphStitch::Run => run(spec.weight > 1.2),
+        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
+        GlyphStitch::Run | GlyphStitch::Outline => run(spec.weight > 1.2),
         _ => Mode::Satin,
     }
 }

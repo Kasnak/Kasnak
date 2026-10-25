@@ -599,3 +599,221 @@ Updated K-dig rows of the §12.4 verdict:
 | Production | sewing time | ✓ 26.5 vs 26.4–27.3 min |
 
 The quality rows of §12.4 are unchanged. §12.5 item 1 is resolved; items 2–4 remain.
+
+## 13. Waves K4 / K5 (2026-10-25)
+
+This section measures HEAD `61a3670` (K4 / K5 phases A and B committed) with the same method.
+The tree was exported with `git archive` and built separately. The release profile was built
+without LTO to save memory on the shared build machine. Its stitch output is byte-identical to
+the earlier LTO builds (§13.1), but timings may run a little slower than a full release build.
+Other builds were running at the same time, so treat timings as upper bounds.
+
+**What the references contain:**
+- **Lettering:** only design B has any, 14 serif capitals in two words on an arc, ~14 mm cap
+  height. They are sewn as hollow outline lettering: each outline is a double-pass run with
+  1.5 mm stitches, and 50 % of the needle holes are reused.
+- **K5 features:** none of the three designs has a motif run or fill, a radial fill, a lattice,
+  or more than one hooping.
+
+Where there is no reference, the norm used is stated in the row: a value derived from §2–§7,
+or the D-47 timing budgets of PLAN §13.2 and §13.2b.
+
+### 13.1 Regression (K1–K3)
+
+| Design | HEAD | Earlier measurement | Result |
+|---|---|---|---|
+| K-now (v1 legacy goat design) | byte-identical | §8 / §11 | unchanged ✓ |
+| K-v2u (D-53 upgrade of the old design) | byte-identical | §12 | unchanged ✓ |
+| K-dig (auto-digitized at 92.5 mm) | byte-identical: 14 886 drops, 19 connectors, 26.5 min, fill under border 0.91 mm | §12.6; A: 15 603, 18, 26.4–27.3, 0.92 | unchanged, still equal to A ✓ |
+| K-dig80 (default options, 80 mm) | 12 065 drops, 17 connectors, 22.0 min, fill under border 0.91 mm | §12: 12 166, 24, 22.9 (measured before the §12.6 chain fix) | **moved, better** (the chain fix; not re-measured in §12.6) |
+
+New designs still equal or beat the reference on every K1–K3 production and sew-out measure,
+and legacy designs sew exactly as before.
+
+### 13.2 Lettering (K4)
+
+Test texts: a 29-letter pangram (7 words) at 10 and 25 mm; the same two words as B at 14 mm, in
+satin and in running stitch; an "H" at 20 mm. Each was sewn in the 8 converted fonts,
+`kasnak-sans`, `kasnak-block` and Arial (a system TrueType font, so the D-62 outline-column
+path, defaults v3). Small text: the pangram in `kasnak-small` at 5, 6 and 8 mm, with
+`kasnak-sans` and Arial at 5 and 6 mm for comparison. The time is the model of §1.
+
+| Font | 10 mm: stitches / 10 letters | min / 10 letters | connectors / letter | satin width p5–p95 (mm) | 25 mm: min / 10 letters | satin width p5–p95 | "H" at 20 mm |
+|---|---|---|---|---|---|---|---|
+| kasnak-sans | 1161 | 2.8 | 0.97 | 1.6–1.8 | 6.7 | 2.8–3.7 | 19.7 |
+| kasnak-block | 1257 | 3.0 | 0.97 | 1.6–1.7 | 7.1 | 3.6–3.7 | 19.7 |
+| kasnak-script | 1526 | 3.0 | 0.59 | 1.2–1.4 | 7.6 | 1.2–2.9 | 23.3 |
+| kasnak-brush | 1721 | 2.9 | 0.28 | 1.2–1.8 | 8.5 | 2.2–3.9 | 21.5 |
+| kasnak-serif | 1784 | 3.8 | 1.00 | 1.2–1.7 | 9.1 | 1.8–3.8 | 20.4 |
+| kasnak-slab | 1891 | 3.9 | 0.97 | 1.3–1.9 | 9.3 | 2.4–4.2 | 20.3 |
+| kasnak-geometric | 1289 | 3.0 | 0.97 | 1.3–1.7 | 7.2 | 2.6–3.6 | 19.7 |
+| kasnak-condensed | 1235 | 2.9 | 0.97 | 1.2–1.9 | 6.2 | 2.2–4.2 | 19.6 |
+| kasnak-rounded | 1190 | 2.8 | 0.93 | 1.2–1.8 | 6.7 | 2.2–3.8 | 20.1 |
+| kasnak-small | 1257 | 3.0 | 0.97 | 1.3–1.5 | 7.1 | 2.9–3.4 | 19.7 |
+| Arial (system, outline columns v3) | 1080 | 2.6 | 0.93 | 1.4–1.7 | 6.3 | 2.6–3.6 | 19.8 |
+
+- **Density:** the median deviation of lettering satin from the §2.1 width → spacing curve is
+  −3.6 % to +1.6 % across all 55 lettering files. Pull compensation is the satin default
+  (0.2 mm per side, D-48); with no satin lettering in the references, it is not compared.
+- **Cap height:** an "H" at 20 mm sews 19.6–20.4 mm. Script (23.3) and brush (21.5) are taller
+  because of their swashes.
+- **Column joins:** print fonts need 0–2 cuts inside letters per 29 letters (25 mm); script at
+  25 mm needs 5. Between letters there is one cut per letter gap, except in connected script
+  (0.28–0.59 connectors per letter at 10 mm).
+- **Travel:** 3–20 % of the lettering stitches are hidden travel under later columns. At most 3
+  short travel runs per 29 letters lie on satin of the same letter that is already sewn; none
+  lie on bare fabric.
+- **Against reference B (same two words, 14 mm):**
+
+  | | Stitches / 10 letters | min / 10 letters | Connectors / letter |
+  |---|---|---|---|
+  | B (hollow outline, double-pass run) | 2 630 | 4.1–4.6 | 0.50 |
+  | Kasnak satin, 11 fonts | 2 270–4 014 | 4.5–7.2 | 0.57–0.93 |
+  | Kasnak running stitch | 257–449 | 1.4–2.0 | 0.93–1.21 |
+
+  B gets between letters by running along the ring lines that frame the text, so only half
+  of its letter gaps need a connector. Kasnak's running-stitch lettering follows the centre
+  lines of the strokes (converted fonts) or sews a single-pass outline (TrueType fonts). It
+  has no double-pass hollow-outline style like B's.
+- **Small text (`kasnak-small`):**
+
+  | Size | Columns (mm) | Stitches / 10 letters | min / 10 letters | Connectors / letter | Spacing vs §2.1 |
+  |---|---|---|---|---|---|
+  | 5 mm | 0.73–0.85 | 681 | 2.0 | 0.93 | −3 % |
+  | 6 mm | 0.82–0.95 | 796 | 2.2 | 0.97 | −2 % |
+  | 8 mm | 1.10–1.22 | 1 020 | 2.6 | 0.97 | 0 % |
+
+  All of it is satin (3 % running stitch at 5 mm). For comparison at 5 mm: `kasnak-sans` sews
+  1.35–1.48 mm columns (its 1.0 mm minimum width plus pull compensation) and Arial 0.94–1.27 mm.
+  Norm: columns ≥ 0.65–0.8 mm, as in A's narrowest satin (0.5–1 mm at 0.44–0.45 mm spacing).
+
+**Interactive timings** (20-letter line "KASNAK EMBROIDERY 2026"; 10 mm, `kasnak-small` at 6 mm;
+budget 50 ms):
+
+| Font | font_info cold / warm (ms) | First generation (ms) | glyph_layout (ms) | Regeneration after an edit, median / max (ms) |
+|---|---|---|---|---|
+| kasnak-sans | 3.2 / < 0.01 | 6 | 0.1 | 5 / 5 |
+| kasnak-block | 3.4 / < 0.01 | 4 | 0.1 | 5 / 5 |
+| kasnak-script | 16.0 / < 0.01 | 54 | 28.5 | **54 / 59** |
+| kasnak-brush | 16.2 / < 0.01 | 61 | 23.0 | 49 / **56** |
+| kasnak-serif | 15.0 / < 0.01 | 76 | 20.4 | 43 / 47 |
+| kasnak-slab | 15.6 / < 0.01 | **111** | 20.5 | 45 / 46 |
+| kasnak-geometric | 10.8 / < 0.01 | 47 | 22.8 | 41 / 45 |
+| kasnak-condensed | 10.1 / < 0.01 | 39 | 15.4 | 32 / 34 |
+| kasnak-rounded | 9.3 / < 0.01 | 39 | 18.8 | 37 / 41 |
+| kasnak-small (6 mm) | 9.0 / < 0.01 | 38 | 20.1 | 33 / 35 |
+| Arial (system) | 19.1 / **18.5** | 31 | 7.0 | 30 / 30 |
+
+Regeneration means applying the edited text and planning the pattern again. For converted
+fonts, `glyph_layout` and regeneration cost 15–55 ms, against ≤ 5 ms for the stroke fonts.
+System fonts are not cached, so every `font_info` call costs 18.5 ms.
+
+### 13.3 Decorative fills (K5)
+
+Each object is a single design. Generation time is the median of 5 cold runs; sewing time uses
+the model of §1. Uniformity is the coefficient of variation (CV) of thread length per cell over
+interior cells (cells whose 8 neighbours are also stitched). The tatami norm is measured the
+same way on the top fills of A and C.
+
+| Object | Generation (ms) | Needle drops | Cuts inside the object | Sewing time | Uniformity (CV, cell size) | Norm |
+|---|---|---|---|---|---|---|
+| Motif run, 120 mm wave, built-in leaf 6 mm | 0.26 | 232 | 0 | 28 s | – | 0 cuts, < 50 ms |
+| Motif fill 60 × 40 mm, built-in flower | 2.0 | 1 087 | 0 | 107 s | 0.000 (8 mm, one tile) | tile-periodic |
+| Radial fill, Ø 60 mm, 2 holes, auto underlay | 47 | 5 066 | **1** | 481 s | 0.187 (2 mm) | CV ≤ 0.03, 0 cuts |
+| the same without underlay | 15 | 4 531 | 0 | 425 s | **0.211** (2 mm); p05–p95 0.68–1.34 × mean | CV ≤ 0.03 |
+| Tatami, same disc with holes, no underlay | 46 | 3 652 | 0 | 344 s | 0.020 (2 mm) | A 0.025, C 0.021 |
+| Tatami 60 × 40 mm, no underlay | 1.0 | 3 209 | 0 | 303 s | 0.015 (2 mm) | A 0.025, C 0.021 |
+| Lace lattice 60 × 40 mm (design set to lace) | 0.65 | 2 760 | 0 | 261 s | 0.049 (4 mm), 0.005 (8 mm); lace check: 0 warnings | uniform, held together |
+
+The radial fill's density changes with the radius in steps where spokes start: 4.0–5.5 mm of
+thread per mm² against 5.0 nominal, and 8.1 inside the central 1 mm. Plain tatami in the same
+disc is as uniform as the reference.
+
+### 13.4 Multi-hooping (K5)
+
+Test design: 238 × 122 mm in two hoopings of 130 × 180 mm (centres ±55 mm), default hooping
+settings (2 mm overlap, prefer edges, registration marks, basting). It has two fill blocks
+that each fit one hoop, plus three objects that cross the split: a 4 mm satin bar, a motif-run
+frame and a 22 mm serif text.
+
+| Measure | Result | Norm |
+|---|---|---|
+| Generated needle drops sewn in no hooping | **0** (31 506 object drops; the 39 text drops the planner merges are missing from the single-hoop file too) | 0 |
+| Drops sewn twice | 45, all inside the 2 mm overlap band; 0 outside it | only in the overlap |
+| Overlap actually sewn | 1.8 mm (each side reaches 0.9 mm past the split) | 2.0 mm setting |
+| Registration marks | 2 per later hooping, 170 mm apart, ±3 mm crosses inside the field, in the overlap band on bare fabric (≥ 4 mm from needle drops); sewn last in hooping 1 and first in hooping 2 at the same positions | ≥ 2, ≥ 4 mm clearance, far apart |
+| Stitches per hooping | 15 872 / 16 095 (single-hoop file 31 510; +1.45 %: 214–235 extra drops per hooping for locks, marks, basting and cut points) | – |
+| Cuts / colour changes / time | 12 + 9 / 4 + 4 / 28.8 + 28.9 min (single-hoop file: 10 / 4 / 52.7 min) | overhead of re-hooping |
+| `hooping_plan` | 27.6 ms warm, 52 ms cold (first call); `export_hoopings` 27.6 ms | 50 ms |
+
+### 13.5 Reports
+
+| Report | Goat (K-dig) | Hooping test design | Norm |
+|---|---|---|---|
+| Worksheet | 49 ms | 53 ms | < 2 s (roster budget, §8d) |
+| Approval sheet | 58 ms | 59 ms | < 2 s |
+| Placement print | 20 ms | 31 ms | < 2 s |
+| Hooping order sheet | – | 138 ms | < 2 s |
+
+### 13.6 Verdict
+
+| Measure | Kasnak (HEAD) | Reference or norm | Verdict |
+|---|---|---|---|
+| Legacy, upgraded and auto-digitized goat | byte-identical to §11–12.6 | unchanged | equal |
+| Auto-digitize at default size | 12 065 drops, 17 connectors (§12: 24) | §12 | better |
+| Lettering satin density | −3.6 % to +1.6 % from the §2.1 curve | ±5 % | equal |
+| Lettering satin widths | 1.2–1.9 mm at 10 mm, ≤ 4.2 at 25 mm, 0.73–0.85 at 5 mm (`kasnak-small`) | ≥ 0.65–0.8 mm, ≤ 7 mm | equal |
+| Cap height | 19.6–20.4 mm at 20 mm | ±0.5 mm | equal |
+| Connectors between letters, satin | one per letter gap (0.93–1.0 / letter); script 0.28–0.59 | one per letter gap | equal |
+| Connectors between letters, running stitch, B's text and size | 0.93–1.21 / letter | B 0.50 | **worse** |
+| Hollow-outline lettering (B's style) | single-pass outline for TrueType fonts only | double-pass outline, 1.5 mm stitches | **worse** |
+| Cuts inside letters | 0–2 per 29 letters (print fonts); script at 25 mm: 5 | 0 | equal / **worse (script, large)** |
+| Travel in lettering | hidden; none on bare fabric | none visible | equal |
+| Small text 5–8 mm | `kasnak-small` satin 0.73–1.22 mm, on the spacing curve | §2.1, ≥ 0.65 mm | equal |
+| Time per 10 letters, 14 mm | satin 4.5–7.2 min; running stitch 1.4–2.0 | B 4.1–4.6 (hollow outline) | n/a (different style) |
+| font_info | ≤ 19 ms (system fonts 18.5 ms on every call) | 50 ms | equal |
+| glyph_layout | ≤ 28.5 ms | 50 ms | equal |
+| Regeneration of a 20-letter line | 5 ms (stroke fonts), 30–47 ms (most converted), **54 / 59 ms script**, brush max 56 | 50 ms | **worse (script, brush)** |
+| First generation with a converted font | 38–111 ms | 50 ms | **worse (first use)** |
+| Motif run, motif fill, lattice | 0.3–2 ms, 0 cuts, uniform (CV ≤ 0.05) | < 50 ms, 0 cuts | equal |
+| Radial fill uniformity | CV 0.19–0.21 (2 mm cells), centre 1.6 × | CV ≤ 0.03 (tatami in A and C) | **worse** |
+| Radial fill with auto underlay and holes | 1 cut inside the object | 0 | **worse (minor)** |
+| Generation of fills with holes | 46–47 ms | 50 ms | equal (tight) |
+| Multi-hoop coverage | 0 lost, duplicates only in the overlap | 0 / overlap only | equal |
+| Multi-hoop overlap and marks | 1.8 mm; 2 marks 170 mm apart on bare fabric | 2.0 mm; ≥ 2, ≥ 4 mm clearance | equal |
+| `hooping_plan` / export | 27.6 ms warm, 52 ms cold / 27.6 ms | 50 ms | equal (cold at the limit) |
+| Reports | 20–138 ms | < 2 s | equal |
+
+### 13.7 Gaps and proposed fixes
+
+1. **Connectors between running-stitch letters** (0.93–1.21 per letter vs 0.50). In run mode,
+   connect neighbouring letters by running back along the last stroke to the baseline and on to
+   the next letter's entry (or along a frame or baseline guide when there is one) instead of
+   cutting; keep the cut only when the gap is > ~10 mm. Owner: text team.
+2. **No hollow-outline lettering for converted fonts.** Add an outline glyph stitch: both edges
+   of every stroke as one closed run, two passes (out and back over the same holes), stitch
+   length `clamp(0.11·h, 1.2, 2.0)` mm (B: 1.5 mm at 14 mm). Owner: text team.
+3. **Regeneration of converted-font text** (script 54 / 59 ms, brush 56 ms max; first use up to
+   111 ms):
+   - cache sewn glyphs by (font, glyph, size, weight, effects, defaults version), so an edit
+     re-sews only the changed letters;
+   - parse each `.kasfont` once per session;
+   - reuse the last expansion for `glyph_layout`;
+   - cache `font_info` for system fonts by family.
+
+   Owner: text and engine teams.
+4. **Radial fill uniformity** (CV 0.2 against 0.02–0.03 for tatami). Keep the arc spacing within
+   0.85–1.15 × the target by starting and ending spokes in smaller staggered steps, and stop
+   all rows at a 1–1.5 mm disc around the centre (now 1.6 × density there). Target CV ≤ 0.05
+   on the Ø 60 mm test disc. Owner: stitch team.
+5. **Radial fill + auto underlay with holes adds a cut.** Route the underlay around the holes
+   the way the top rows are routed (hidden walk along the hole outline), or leave the edge run
+   off around holes. Owner: stitch team.
+6. **Script at 25 mm: 5 cuts inside letters.** Check the column joins of connected script at
+   large sizes; target ≤ 1 per 29 letters as in the print fonts. Owner: text team.
+7. **First `hooping_plan` call at 52 ms** (warm 28 ms). Generate the object stitches when the
+   hoopings panel opens, so the first plan is warm. Minor. Owner: engine team.
+
+The reference lettering (B) is one design in one style; the lettering norms rely on §2–§7 and
+are therefore of medium confidence. The timings are from a non-LTO release build on a shared
+machine.

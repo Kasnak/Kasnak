@@ -174,7 +174,8 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
         other => other,
     };
     match choice {
-        GlyphStitch::Run => vec![Part::new(path, run())],
+        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
+        GlyphStitch::Run | GlyphStitch::Outline => vec![Part::new(path, run())],
         GlyphStitch::Satin | GlyphStitch::Auto => vec![Part::new(path, satin())],
         GlyphStitch::Fill => {
             let mut parts = vec![Part::new(path.clone(), fill())];

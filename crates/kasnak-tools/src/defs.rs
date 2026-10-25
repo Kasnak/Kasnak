@@ -97,7 +97,7 @@ pub(crate) fn params_schema() -> Value {
             "line_spacing": num("text: line distance as a factor of the height (0.5–3)"),
             "weight": num("text: stroke weight, 1.0 = normal, >1 bolder (0.5–3.0)"),
             "align": {"type": "string", "enum": ["left", "center", "right"]},
-            "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run"], "description": "text: how letters are stitched"},
+            "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run", "outline"], "description": "text: how letters are stitched"},
             "underlay": {"type": "string", "enum": ["auto", "none"], "description": "underlay: auto (recommended) or none"}
         }),
         json!({
@@ -358,7 +358,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "font": {"type": "string", "description": "built-in font name (default kasnak-sans) or an installed font family (see list_catalog fonts)"},
                     "weight": {"type": "number", "description": "1.0 = normal, >1 bolder (0.5–3.0)"},
                     "letter_spacing": {"type": "number", "description": "extra letter spacing mm"},
-                    "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run"]},
+                    "glyph_stitch": {"type": "string", "enum": ["auto", "satin", "fill", "run", "outline"]},
                     "angle_deg": {"type": "number", "nullable": true, "description": "stitch angle of the letters in degrees (0–180, 0 = horizontal, in each letter's frame); omit or null = automatic"},
                     "align": {"type": "string", "enum": ["left", "center", "right"]},
                     "baseline": {"type": "string", "enum": ["straight", "arc", "circle"]},
