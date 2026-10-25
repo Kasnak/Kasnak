@@ -812,46 +812,81 @@ sewing direction). Underlay: none.
 
 ### Radial fill (FS-05, `FillParams::radial_centre`)
 
-Rows are rays from the centre (shape coordinates), sewn as a tatami in polar coordinates
-(`x` = distance, `y` = angle × outer radius `R`) with the usual cells, pull compensation at the
-outline and routing. `N ≈ 2πR / s` rays (`s` = adjacent row spacing, D-33; `N` a multiple of
-`2^L`) give the nominal spacing at the outer edge. Inwards rays are dropped in bands: band `l`
-starts at `0.8 R / 2^l` and holds the rays whose index has ≥ `l` trailing zero bits — the
-spacing stays within 0.8–1.6 × `s`.
+Rows are spokes from the centre (shape coordinates), sewn as one tatami in a spoke frame
+(`x` = distance from the centre, `y` = spoke index × spacing) with the usual cells, pull
+compensation at the outline, routing and hidden travel (`fill_k5::radial`).
 
-- **Seams** wave smoothly by up to ±18 % of their radius (three waves of 12, 19 and 31 mm
-  around the centre, phases seeded from the object id), so they are neither circles nor a
-  regular sawtooth and differ between objects. A band piece thinner than 1.5 mm (≤ 35 % of the
-  inner band) along the outline joins the inner band; an inner piece thinner than 60 % of its
-  band (typically along a hole) joins the outer band — no slivers split cells.
-- **Order: from the outline inwards.** Every band piece starts on its outer side (with an even
-  row count the needle first travels in under its first row) and ends on its inner side.
-  Travel between pieces may run anywhere inside the seam: those bands are sewn later, so
-  `route_cells_in` counts it as hidden (`RouteExtras::later`) — separate arms, holes and
-  centres outside the shape cost (almost) no trims. Bands start their round after the widest
-  range of directions that miss the shape (else at the ray nearest the needle). All bands share
-  one polar polygon set and one travel router.
-- **Centre dot:** when the centre is inside the shape (≥ `r_min + 0.3` mm from the outline) an
-  eight-pointed star {8/3} of stitches on a circle of `r_min + 0.1` (`r_min = max(2 s, 0.3)`)
-  closes the eye last; its chords pass 0.38 r from the centre (no needle point there).
-- A pinned exit is reached by a last travel (on top, like the tatami's); `angle_deg` turns the
-  ray pattern; gradient density is ignored; rough edges apply at the outline.
+- **Spokes.** `N ≈ 2πR / s` spokes (`s` = adjacent row spacing, D-33; `R` = farthest outline
+  point) give the nominal spacing at the outer edge. They come in neighbouring pairs that start
+  at the same distance and are joined there by the pair's turn, so ending spokes adds no thread.
+  Pair `p` starts where `π r / s` pairs are needed, at `(u_p · N/2 + ½) · s / π` with `u_p` the
+  base-2 radical inverse of `p`, digitally shifted by the object's seed. So `2π r / s` spokes
+  cross every circle (exactly the tatami's thread per area) and the starts are spread evenly
+  over the area.
+- **Spokes make room for each other.** At radius `r` a spoke lies at the angle of its share of
+  the spokes present, each weighted by how far it has emerged (0 at its start, 1 after 1 mm,
+  smoothstep). A new pair opens like a narrow V and its neighbours shift by a fraction of a
+  spacing, so there is never a gap waiting for the next pair. Sideways shifts stay below about
+  1 mm. The angles are tabulated every 0.25 mm of radius (at most 400 radii and 4 million
+  entries). Stitches along a spoke get extra needle points where the bend leaves the straight
+  stitch by more than 0.2 mm, so the thread follows it.
+- **Centre disc.** Spokes stop at `r_c = max(1.2 mm, 3 s)` (at most R/4). When the centre is at
+  least `r_c + 0.35` mm inside the shape, a small tatami disc of radius `r_c + 0.05` (the fill's
+  spacing and angle, no pull compensation) is sewn first. The spokes then start right where it
+  ended.
+- **Cells and routing.**
+  - Spans come from scanning the shape mapped into the spoke frame (outline densified to
+    0.5 mm / 1°).
+  - Cells are built along tracks: a spoke that exists only behind a hole does not split the
+    spokes in front of it (up to 32 spokes are skipped).
+  - A cell sews its first spoke inwards when it is the first of a pair, so every turn at the
+    starts stays within a pair. Small cells whose spokes all begin on an outline, typically
+    behind holes, may start on either side.
+  - The round starts after the widest range of directions that miss the shape, else at a
+    hole-free pair next to the disc.
+  - Routing uses the spoke frame with simplified polygons. Coverage looks 8 rows to each side,
+    because spokes of different lengths lie side by side. Straight travel may end up to the pull
+    compensation + 0.05 mm beyond the outline, where row ends lie.
+  - Afterwards, gaps of at most 1 mm inside the shape become stitches, and every remaining jump
+    is replaced by travel that later spokes cover (within 0.35 mm) when such a route exists
+    (`fill::hide_jumps`).
+- **Underlay.** The automatic underlay of a radial fill is joined by hidden travel instead of
+  jumps (`fill::rejoin_hidden`: edge runs around holes, separate row cells); the top covers it.
+- A pinned entry is reached under the spokes. A pinned exit is honoured by the routing.
+  `angle_deg` turns the spoke pattern. Gradient density is ignored; rough edges apply at the
+  outline.
 
-Measured (⌀ 50 mm circle, 0.40 mm spacing, top stitches only, thread per mm² ÷ the tatami's
-5.0): r 0–1 mm 1.42 (eye closed), 1–2 mm 1.02, 2–4 mm 0.98, 4–8 mm 0.95, 8–16 mm 0.94,
-16–24 mm 0.97; no jumps (`radial_fill_keeps_density`).
+Measured: ⌀ 60 mm disc, and the same disc with two holes (holes at (−12, 4), 6 × 5 mm, and
+(13, −9), ⌀ 9 mm). Uniformity is the coefficient of variation (CV) of thread per 2 mm cell over
+interior cells, as in `docs/quality/reference-metrics.md` §13.3 (`radial_uniformity_report`,
+release; `radial_fill_is_even_and_uncut` asserts CV ≤ 0.05 and 0 cuts).
 
-Before / after the radial follow-up (release, best of 5, same loaded machine; plain tatami of
-the 100 × 60 mm shape with a hole 27–32 ms in the same runs; `timing_radial`):
+| | CV | cuts | thread ÷ tatami, ring 0–1 / 1–2 / 2–4 / 4–8 / 8–16 / 16–24 / 24–29 mm | time |
+|---|---|---|---|---|
+| tatami, disc with holes (reference) | 0.014 | 1 | 1.01 / 1.00 / 1.00 / 0.98 / 0.83* / 0.96 / 1.00 | 29 ms |
+| radial before (bands), disc | 0.191 | 0 | 1.56 / 1.03 / 0.98 / 0.96 / 0.94 / 0.82 / 1.04 | 13 ms |
+| radial before, disc with holes | 0.207 | 1 | 1.56 / 1.03 / 0.98 / 0.93 / 0.78* / 0.87 / 1.05 | 18 ms |
+| radial before, holes + auto underlay | 0.185 | 2 | – | 43 ms |
+| **radial now, disc** | **0.036** | 0 | 1.01 / 1.03 / 0.99 / 0.99 / 1.00 / 1.00 / 1.00 | 8–10 ms |
+| **radial now, disc with holes** | **0.038** | **0** | 1.01 / 1.04 / 0.99 / 0.98 / 0.83* / 0.96 / 1.00 | 14–16 ms |
+| **radial now, holes + auto underlay** | **0.044** | **0** | – | 40–44 ms |
 
-| shape | before: jumps, time | after: jumps, time |
-|---|---|---|
-| 100 × 60 mm with hole, centred | 12, 81 ms | 1, 28–34 ms |
-| same, off-centre (20, 50) | 35, 115 ms | 4, 38–47 ms |
-| ⌀ 60 mm circle | 0, 14 ms | 0, 15–19 ms (+ centre dot) |
-| star, centre inside | 8, 23 ms | 0, 11–13 ms |
-| ring (centre in the hole) | 20, 62 ms | 2, 15–18 ms |
-| 30 × 20 mm rectangle, centre outside | 7, 84 ms | 1, 2.3–2.5 ms |
+\* The 8–16 mm ring contains the holes.
+
+Timings and trims with automatic underlay (`timing_radial`, release, best of 5, loaded machine;
+plain tatami of the 100 × 60 mm shape with a hole: 26–30 ms in the same runs):
+
+| shape | bands (first K5) | outer-first bands | now |
+|---|---|---|---|
+| 100 × 60 mm with hole, centred | 12 trims, 81 ms | 1, 28–34 ms | 0, 39–41 ms |
+| same, centre off to one side (20, 50) | 35, 115 ms | 4, 38–47 ms | 1, 41–46 ms |
+| ⌀ 60 mm circle | 0, 14 ms | 0, 15–19 ms | 0, 9–11 ms |
+| star | 8, 23 ms | 0, 11–13 ms | 0, 10–12 ms |
+| ring, centre in the hole | 20, 62 ms | 2, 15–18 ms | 0, 12–13 ms |
+| 30 × 20 mm rectangle, centre outside | 7, 84 ms | 1, 2.5 ms | 0, 3.6 ms |
+
+Needle points: a radial fill has ≈ 1.25 × the tatami's on the same disc (spokes end inside
+the shape, extra points on bends); thread length matches the tatami.
 
 ### Guided fill (FS-06, `FillParams::guide_curves`)
 
@@ -923,9 +958,9 @@ the K5 rows relative to it.
 | motif run vine 6 mm, 200 mm star outline | 1 501 | 0 | 1.1 ms |
 | motif fill flower / heart | 2 403 / 1 570 | 3 / 1 | 3.7 / 2.2 ms |
 | motif column leaf (90 mm column) | 136 | 0 | 0.07 ms |
-| radial, centred (after the radial follow-up) | 9 164 | 1 | 28–34 ms |
-| radial, off-centre (20, 50) | 9 249 | 4 | 38–47 ms |
-| radial, ⌀ 60 mm circle (plain tatami: 1.9 ms) | 5 250 | 0 | 15–19 ms |
+| radial, centred (after the uniformity rework) | 11 072 | 0 | 39–41 ms |
+| radial, off-centre (20, 50) | 9 890 | 1 | 41–46 ms |
+| radial, ⌀ 60 mm circle (plain tatami: 1.9 ms) | 5 267 | 0 | 9–11 ms |
 | guided, one / two curves | 8 406 / 8 394 | 1 | 33 ms |
 | texture diamond / honeycomb (5 mm, 15°) | 11 162 / 14 124 | 1 | 27 / 34 ms |
 | stamp (star) / split lines | 8 234 / 8 248 | 1 | 23 ms |
@@ -937,10 +972,11 @@ loaded machine; radial fills cost ≈ 1–1.5 × a tatami of the same shape.
 
 ### Known gaps (wave K5)
 
-- Radial fills: band seams wave irregularly but the row turnarounds along them can still be seen
-  on light fabrics; band pieces cut off behind a hole may still need a trim (off-centre centre in
-  a 100 × 60 mm shape with a hole: 4; ring around the centre: 2). The centre dot needs the
-  centre ≥ ≈ 0.7 mm inside the shape (else the ⌀ ≈ 1 mm eye stays open).
+- Radial fills: about 1.25 × the tatami's needle points on the same shape. Spokes bend by
+  up to ≈ 1 mm where new pairs open. Pieces cut off behind a hole may still need a trim when no
+  later spokes cover a route to them (off-centre centre in a 100 × 60 mm shape with a hole: 1).
+  The centre disc needs the centre ≥ `r_c + 0.35` mm inside the shape (else a ⌀ ≈ 2.4 mm eye
+  stays open).
 - Guided fills keep the angle-line fan behaviour (20 % of the shape may sew up to 25 % more
   open); inserting short rows in the straightened map would keep the density exactly.
 - Motif fills join motifs with a visible base line along each row and walk along the outline

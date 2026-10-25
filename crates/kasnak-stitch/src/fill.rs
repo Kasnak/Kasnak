@@ -308,23 +308,21 @@ pub(crate) fn cell_points(
     out
 }
 
-/// Cell id of points covered by stitches sewn after the routed cells ([`RouteExtras::later`]).
-const LATER: usize = usize::MAX;
-
 /// Which cell covers a local point (rows indexed by k).
-struct Coverage<'a> {
+struct Coverage {
     k0: i64,
     spacing: f64,
     rows: Vec<Vec<(f64, f64, usize)>>,
     /// Row positions when the rows are not on the uniform grid (gradient density): sorted
     /// `(y, k)`.
     ys: Option<Vec<(f64, i64)>>,
-    /// Points that later stitches will cover (outside the routed cells).
-    later: Option<&'a dyn Fn(Point) -> bool>,
+    /// Rows searched on each side when the nearest row does not cover a point
+    /// ([`RouteExtras::rows_around`]).
+    around: i64,
 }
 
-impl<'a> Coverage<'a> {
-    fn new(cells: &[Cell], spacing: f64) -> Coverage<'a> {
+impl Coverage {
+    fn new(cells: &[Cell], spacing: f64) -> Coverage {
         let k0 = cells.iter().flat_map(|c| c.spans.iter().map(|s| s.k)).min().unwrap_or(0);
         let k1 = cells.iter().flat_map(|c| c.spans.iter().map(|s| s.k)).max().unwrap_or(0);
         let mut rows = vec![Vec::new(); (k1 - k0 + 1).max(0) as usize];
@@ -347,15 +345,7 @@ impl<'a> Coverage<'a> {
             v.dedup_by(|a, b| a.1 == b.1);
             v
         });
-        Coverage { k0, spacing, rows, ys, later: None }
-    }
-
-    /// The covering cell, else [`LATER`] where later stitches cover the point.
-    fn cover_at(&self, p: Point) -> Option<usize> {
-        match self.later {
-            None => self.cell_at(p),
-            Some(f) => self.cell_at(p).or_else(|| f(p).then_some(LATER)),
-        }
+        Coverage { k0, spacing, rows, ys, around: 0 }
     }
 
     /// Row index nearest to `y`.
@@ -383,6 +373,14 @@ impl<'a> Coverage<'a> {
 
     fn cell_at(&self, p: Point) -> Option<usize> {
         let k = self.row_of(p.y);
+        let found = self.cell_in_row(k, p);
+        if found.is_some() || self.around == 0 {
+            return found;
+        }
+        (1..=self.around).find_map(|d| self.cell_in_row(k - d, p).or_else(|| self.cell_in_row(k + d, p)))
+    }
+
+    fn cell_in_row(&self, k: i64, p: Point) -> Option<usize> {
         let row = self.rows.get(usize::try_from(k - self.k0).ok()?)?;
         // Spans are sorted and disjoint: binary search for the last span starting before p.
         let i = row.partition_point(|(a, _, _)| *a - 0.05 <= p.x);
@@ -399,7 +397,7 @@ impl<'a> Coverage<'a> {
             let step = d / n as f64;
             for k in 0..n {
                 let q = a.lerp(b, (k as f64 + 0.5) / n as f64);
-                let covered = self.cover_at(q).is_some_and(|c| c == LATER || !sewn[c]);
+                let covered = self.cell_at(q).is_some_and(|c| !sewn[c]);
                 if !covered {
                     vis += step;
                 }
@@ -421,7 +419,7 @@ impl<'a> Coverage<'a> {
             let step = d / n as f64;
             for k in 0..n {
                 let q = a.lerp(b, (k as f64 + 0.5) / n as f64);
-                let cell = self.cover_at(q);
+                let cell = self.cell_at(q);
                 match runs.last_mut() {
                     Some(r) if r.0.to_bits() == step.to_bits() && r.1 == cell => r.2 += 1,
                     _ => runs.push((step, cell, 1)),
@@ -436,7 +434,7 @@ impl<'a> Coverage<'a> {
     fn visible_from(runs: &[(f64, Option<usize>, u32)], sewn: &[bool]) -> f64 {
         let mut vis = 0.0;
         for &(step, cell, count) in runs {
-            if !cell.is_some_and(|c| c == LATER || !sewn[c]) {
+            if !cell.is_some_and(|c| !sewn[c]) {
                 for _ in 0..count {
                     vis += step;
                 }
@@ -452,13 +450,15 @@ type RouteProfiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, Option<usize>, 
 type RouteCache = std::cell::RefCell<std::collections::HashMap<[u64; 4], RouteProfiles>>;
 
 /// Travel routing inside the (local) shape.
-#[derive(Clone)]
 struct Router {
     index: SegmentIndex,
     rings: Vec<ArcPolyline>,
     ring_indices: Vec<SegmentIndex>,
     /// Allow routes that bridge between different rings (costly; disabled for huge inputs).
     bridges: bool,
+    /// Crossings this close to a route's ends are ignored by the straight-route test (row ends
+    /// lie up to the pull compensation outside the outline).
+    end_tol: f64,
     ring_index: SegmentIndex,
     seg_owner: Vec<(usize, usize)>,
     /// The outline rings themselves (fallback when the travel inset splits the shape).
@@ -500,6 +500,7 @@ impl Router {
         Router {
             index: SegmentIndex::from_polygons(polys),
             bridges: true,
+            end_tol: 1e-6,
             rings,
             ring_indices,
             ring_index: SegmentIndex::new(segs),
@@ -519,7 +520,7 @@ impl Router {
     }
 
     fn inside(&self, a: Point, b: Point) -> bool {
-        !self.index.crosses(a, b, 1e-6) && self.index.point_inside(a.lerp(b, 0.5))
+        !self.index.crosses(a, b, self.end_tol) && self.index.point_inside(a.lerp(b, 0.5))
     }
 
     fn ring_proj(&self, p: Point) -> Option<(usize, f64, Point)> {
@@ -889,23 +890,15 @@ pub(crate) type Variants = [Vec<Point>; 4];
 /// Cell orientations: (rows reversed, start at the left end).
 pub(crate) const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (true, true), (true, false)];
 
-/// A travel router built once for several [`route_cells_in`] calls on the same polygons.
-pub(crate) struct TravelRouter(Router);
-
 /// Options of [`route_cells_in`] (the defaults are [`route_cells`]).
 #[derive(Clone, Copy, Default)]
-pub(crate) struct RouteExtras<'a> {
-    /// A router built beforehand for the same polygons.
-    pub router: Option<&'a TravelRouter>,
-    /// Points outside the cells that stitches sewn afterwards will cover: travel there counts
-    /// as hidden.
-    pub later: Option<&'a dyn Fn(Point) -> bool>,
-}
-
-impl TravelRouter {
-    pub fn new(local: &[Polygon], travel_inset: f64) -> TravelRouter {
-        TravelRouter(Router::new(local, travel_inset))
-    }
+pub(crate) struct RouteExtras {
+    /// Rows searched on each side of the nearest one when deciding whether a travel point
+    /// lies on unsewn rows (rows of different lengths side by side, e.g. radial spokes).
+    pub rows_around: i64,
+    /// Straight travel may end up to this far beyond the outline (row ends extended by the
+    /// pull compensation); 0 = the strict test of [`route_cells`].
+    pub end_tol: f64,
 }
 
 /// Sew cells (in the rotated local frame where rows are horizontal): greedy choice of the
@@ -942,11 +935,8 @@ pub(crate) fn route_cells_in(
         Some((*pts.first()?, *pts.last()?))
     };
     let mut cov = Coverage::new(&cells[..n], rs.spacing);
-    cov.later = ex.later;
-    let mut router = match ex.router {
-        Some(r) => r.0.clone(),
-        None => Router::new(local, rs.travel_inset),
-    };
+    cov.around = ex.rows_around.clamp(0, 64);
+    let mut router = Router::new(local, rs.travel_inset);
     // Work budget: many cells (e.g. self-intersecting scribbles) get a cheaper search so the
     // total effort stays near-linear: fewer candidates, shallower lookahead, no bridges.
     let (route_k, look_k) = if n > 1000 {
@@ -957,6 +947,9 @@ pub(crate) fn route_cells_in(
         (ROUTE_CANDIDATES, LOOKAHEAD)
     };
     router.bridges = n <= 200 && router.rings.len() <= 100;
+    if ex.end_tol > 1e-6 {
+        router.end_tol = ex.end_tol;
+    }
     let clamp_inside = |p: Point| -> Point {
         if router.index.point_inside(p) {
             p
@@ -1163,6 +1156,108 @@ pub(crate) fn append_hidden(plan: &mut Plan, next: Plan, polys: &[Polygon], trav
     }
 }
 
+/// Replace jumps of a finished plan by travel that the stitches sewn after it cover: candidate
+/// routes inside `polys` (straight, along the outline inset by `travel_inset`, bridges between
+/// rings) are kept when at most `MAX_VISIBLE` mm of them lies farther than `cover` mm from
+/// every later stitch. Jumps up to `max_jump` mm long are tried.
+pub(crate) fn hide_jumps(
+    plan: Plan,
+    polys: &[Polygon],
+    travel_inset: f64,
+    travel_len: f64,
+    cover: f64,
+    max_jump: f64,
+) -> Plan {
+    let pieces = plan.pieces;
+    let jumps: Vec<usize> = (1..pieces.len())
+        .filter(|&i| matches!(&pieces[i], crate::common::Piece::Path { link: Link::Jump, .. }))
+        .collect();
+    if jumps.is_empty() {
+        return Plan { pieces };
+    }
+    let router = Router::new(polys, travel_inset);
+    let mut out = Plan::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let crate::common::Piece::Path { link, points } = piece else {
+            out.push_stop();
+            continue;
+        };
+        if *link == Link::Jump
+            && jumps.contains(&i)
+            && let (Some(a), Some(&b)) = (out.end(), points.first())
+            && a.dist(b) <= max_jump
+        {
+            // Stitches sewn after this point.
+            let mut later: Vec<(Point, Point)> = Vec::new();
+            let mut prev: Option<Point> = None;
+            for p in &pieces[i..] {
+                if let crate::common::Piece::Path { link: l, points: pts } = p {
+                    for (j, &q) in pts.iter().enumerate() {
+                        if let Some(r) = prev
+                            && (j > 0 || *l == Link::Stitch)
+                        {
+                            later.push((r, q));
+                        }
+                        prev = Some(q);
+                    }
+                }
+            }
+            let index = SegmentIndex::new(later);
+            let hidden = |route: &[Point]| -> bool {
+                let mut vis = 0.0;
+                let mut s = a;
+                for &e in route {
+                    let d = s.dist(e);
+                    let n = (d / 0.4).ceil().max(1.0) as usize;
+                    for k in 0..n {
+                        let q = s.lerp(e, (k as f64 + 0.5) / n as f64);
+                        if index.nearest(q, cover).is_none() {
+                            vis += d / n as f64;
+                            if vis > MAX_VISIBLE {
+                                return false;
+                            }
+                        }
+                    }
+                    s = e;
+                }
+                true
+            };
+            let mut cands = router.candidates(a, b, 2.0 * a.dist(b) + 30.0);
+            cands.sort_by(|x, y| {
+                kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y))
+            });
+            let best = cands.into_iter().find(|r| hidden(r));
+            if let Some(route) = best {
+                let mut walk = travel_stitches(a, &route, travel_len);
+                if walk.last().is_some_and(|l| l.dist(b) < 1e-9) {
+                    walk.pop();
+                }
+                out.push(Link::Stitch, walk);
+                out.push(Link::Stitch, points.clone());
+                continue;
+            }
+        }
+        out.push(*link, points.clone());
+    }
+    out
+}
+
+/// The same plan with every jump between its pieces replaced by hidden travel where a route
+/// inside `polys` exists ([`append_hidden`]); for layers that later stitches cover completely.
+pub(crate) fn rejoin_hidden(plan: Plan, polys: &[Polygon], travel_len: f64) -> Plan {
+    let mut out = Plan::new();
+    for piece in plan.pieces {
+        match piece {
+            crate::common::Piece::Stop => out.push_stop(),
+            crate::common::Piece::Path { link: Link::Jump, points } if !out.is_empty() => {
+                append_hidden(&mut out, Plan::single(points), polys, travel_len);
+            }
+            crate::common::Piece::Path { link, points } => out.push(link, points),
+        }
+    }
+    out
+}
+
 /// Run around every ring of the polygons (fallback for shapes too thin to fill, and the
 /// edge-run underlay). Rings start near the current position; the last ring starts near
 /// `exit` when given.
@@ -1287,7 +1382,12 @@ pub(crate) fn generate_resolved(
         // D-48: light fills (open rows) get at most an edge run.
         let light = num(p.spacing, 0.1, 20.0, 0.4) >= crate::common::LIGHT_FILL_SPACING;
         let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), light));
-        let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
+        let mut ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
+        if k5.radial.is_some() {
+            // Radial fills (D-60): the top covers all of the underlay, so its pieces (edge runs
+            // around holes, separate row cells) are joined by hidden travel instead of trims.
+            ul = rejoin_hidden(ul, polys, env.travel_len());
+        }
         if ul.is_empty() {
             plan = top;
         } else {

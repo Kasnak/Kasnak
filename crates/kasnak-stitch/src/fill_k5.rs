@@ -12,21 +12,19 @@
 //! pattern (`FillTexture`: `scale` mm tiles at `angle_deg`, anchored at the shape origin, so
 //! the texture moves with the object); stamps and split lines are given in shape coordinates.
 //!
-//! **Radial fill**: rows are rays from `radial_centre` (shape coordinates), sewn as a tatami in
-//! polar coordinates (`x` = distance from the centre, `y` = angle × outer radius `R`) with the
-//! usual cells, routing and hidden travel (`fill::route_cells`). `N ≈ 2πR / s` rays (`s` =
-//! adjacent row spacing, `N` a multiple of `2^L`) keep the spacing at the outer edge; nearer the
-//! centre rays are dropped in bands: band `l` (from `0.8·R / 2^l` outwards, seams waving by up to
-//! ±18 % with phases seeded from the object id, slivers merged into a neighbour band) holds the
-//! rays whose index has at least `l` trailing zero bits, so the spacing stays between 0.8 and
-//! 1.6 × `s` and the fill sews close to the tatami's thread per area (D-33; measured in
-//! `tests_k5::radial_fill_keeps_density`). Bands are sewn from the outline inwards: each piece
-//! starts on its outer side and ends on its inner side, and travel inside the seam counts as
-//! hidden (the inner bands are sewn later), so holes and arms cost (almost) no trims. A small
-//! star {8/3} of stitches closes the eye at the centre last. `angle_deg` turns the ray pattern.
+//! **Radial fill**: rows are spokes from `radial_centre` (shape coordinates), sewn as one tatami
+//! in a spoke frame (`x` = distance from the centre, `y` = spoke index × spacing) with the usual
+//! cells, routing and hidden travel. `N ≈ 2πR / s` spokes (`s` = adjacent row spacing) give the
+//! nominal spacing at the outer edge; inwards, neighbouring pairs end together at staggered radii
+//! (a radical-inverse sequence, seeded from the object id) so `2πr / s` spokes cross every circle
+//! — exactly the tatami's thread per area (D-33) — and the remaining spokes make room for each
+//! other (each new pair opens over 1 mm), so the spacing stays even everywhere (CV of thread per
+//! 2 mm cell ≈ 0.04, `tests_k5::radial_fill_is_even_and_uncut`). A small tatami disc closes the
+//! centre; jumps around holes become travel under spokes sewn later. `angle_deg` turns the
+//! spoke pattern.
 
 use crate::common::{FLATTEN_TOL, Plan, num};
-use crate::fill::{FillFx, FillSpec, RouteSpec, Variants, build_cells};
+use crate::fill::{Cell, FillFx, FillSpec, RouteSpec, RowSpan, Variants};
 use crate::motif::Drawing;
 use kasnak_core::{Affine, FillParams, Motif, MotifKind, Path, Point, Result};
 use kasnak_geom::polygon::all_rings;
@@ -36,14 +34,24 @@ use kasnak_geom::{Polygon, ScanRow, SegmentIndex};
 pub(crate) const NEEDLE_MIN_DEG: f64 = 15.0;
 /// At most this many texture tiles per object (huge shapes with tiny tiles skip the texture).
 const MAX_TILES: f64 = 250_000.0;
-/// Radial fill: the outermost band (all rays) reaches in to this share of the outer radius.
-const RADIAL_FIRST_BAND: f64 = 0.8;
-/// Radial fill: band seams vary by up to this share of their radius around the centre.
-const RADIAL_STAGGER: f64 = 0.18;
-/// Radial fill: band pieces thinner than this (mm) next to the outline join the neighbouring band.
-const RADIAL_SLIVER: f64 = 1.5;
-/// Radial fill: inner band pieces thinner than this share of the band width join the outer band.
-const RADIAL_INNER_MERGE: f64 = 0.6;
+/// Radial fill: radius of the centre disc (mm, at least three row spacings); spokes stop there
+/// and a small tatami disc closes it.
+const RADIAL_CENTRE_DISC: f64 = 1.2;
+/// Radial fill: a new pair of spokes opens to full spacing over this distance (mm).
+const RADIAL_EMERGE: f64 = 1.0;
+/// Radial fill: the centre disc reaches this far over the spokes' starts (mm).
+const RADIAL_DISC_OVERLAP: f64 = 0.05;
+/// Radial fill: stitches along a spoke get extra needle points where the spoke bends away from
+/// the straight stitch by more than this (mm).
+const RADIAL_FOLLOW: f64 = 0.2;
+/// Radial fill: a spoke cell may continue across at most this many spokes that lie elsewhere.
+const RADIAL_SKIP: i64 = 32;
+/// Radial fill: cells of at most this many spokes may start on either side.
+const RADIAL_FREE_CELL: usize = 64;
+/// Radial fill: outline simplification of the travel-routing polygons (mm).
+const RADIAL_ROUTE_TOL: f64 = 0.05;
+/// Radial fill: travel counts as hidden within this distance of a later stitch (mm).
+const RADIAL_COVER: f64 = 0.35;
 
 /// A patterned fill's tiles.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,213 +281,341 @@ pub(crate) fn guide_field(guides: &[Vec<Point>]) -> Option<GuideField> {
 // Radial fill (FS-05)
 // ---------------------------------------------------------------------------------------
 
-/// Polar frame of a radial fill.
-#[derive(Debug, Clone, Copy)]
-struct Polar {
+/// The spokes of a radial fill around `c`.
+///
+/// `n` spokes (even) in neighbouring pairs `(2p, 2p + 1)` that start at the same distance from
+/// the centre and are joined there by the pair's turn. Pair `p` starts where `π r / s` pairs
+/// are needed — at `(u_p · n/2 + ½) · s / π` with `u_p` the base-2 radical inverse of `p`
+/// (digitally shifted by the object's seed) — so `2π r / s` spokes cross every circle (the
+/// tatami's density, D-33) and the starts are spread evenly over the area. No spoke starts
+/// inside the centre disc `r_c`.
+///
+/// Spokes make room for each other: at radius `r` spoke `k` lies at the angle of its share
+/// of the spokes present, each weighted by how far it has emerged (0 at its start, 1 after
+/// [`RADIAL_EMERGE`] mm, smoothly). A new pair thus opens like a narrow V and its neighbours
+/// shift by a fraction of a spacing, so the spacing stays even everywhere instead of leaving
+/// a gap until the next pair starts (sideways shifts stay below ≈ 1 mm). The angles are
+/// tabulated every `h` mm of radius as deviations from the spoke's own direction.
+#[derive(Debug, Clone)]
+pub(crate) struct Spokes {
     c: Point,
     theta0: f64,
-    /// Outer radius (scale of the angular coordinate).
-    r: f64,
+    pub n: usize,
+    pub r_c: f64,
+    starts: Vec<f64>,
+    h: f64,
+    samples: usize,
+    /// `dev[i * n + k]`: deviation of spoke `k` at radius `r_c + i·h` in spacings.
+    dev: Vec<f32>,
 }
 
-impl Polar {
-    fn to_local(self, p: Point) -> Point {
+impl Spokes {
+    /// Spokes around `c` for an outer radius `r_out`, adjacent row spacing `s` and fill angle
+    /// `theta0`; `seed` (from the object id) varies the starts.
+    pub fn new(c: Point, r_out: f64, s: f64, theta0: f64, seed: u64) -> Spokes {
+        let tau = std::f64::consts::TAU;
+        let n = (((tau * r_out / s) / 2.0).round() as usize).clamp(4, 4_000_000) * 2;
+        let r_c = RADIAL_CENTRE_DISC.max(3.0 * s).min(0.25 * r_out);
+        let shift = crate::common::mix(seed ^ 0x7261_6469_616c);
+        let pairs = (n / 2) as f64;
+        let starts: Vec<f64> = (0..n)
+            .map(|k| {
+                let u = (((k / 2) as u64).reverse_bits() ^ shift) as f64 / 18_446_744_073_709_551_616.0;
+                ((u * pairs + 0.5) * s / std::f64::consts::PI).max(r_c)
+            })
+            .collect();
+        // At most 400 radii and 4 million table entries (centres far outside the shape give
+        // very many spokes).
+        let max_samples = (4_000_000 / n).clamp(2, 400) as f64;
+        let h = (0.25f64).max((r_out + 1.0 - r_c) / max_samples);
+        let samples = (((r_out + 1.0 - r_c) / h).ceil() as usize + 2).max(2);
+        let mut dev = vec![0f32; samples * n];
+        let mut w = vec![0f64; n];
+        for i in 0..samples {
+            let r = r_c + i as f64 * h;
+            let mut total = 0.0;
+            for k in 0..n {
+                let t = (r - starts[k]) / RADIAL_EMERGE;
+                w[k] = if r < starts[k] {
+                    0.0
+                } else if t >= 1.0 {
+                    1.0
+                } else {
+                    (t * t * (3.0 - 2.0 * t)).max(1e-6)
+                };
+                total += w[k];
+            }
+            if total <= 1e-12 {
+                continue;
+            }
+            let mut cum = 0.0;
+            for k in 0..n {
+                dev[i * n + k] = ((cum + 0.5 * w[k]) * n as f64 / total - (k as f64 + 0.5)) as f32;
+                cum += w[k];
+            }
+        }
+        Spokes { c, theta0, n, r_c, starts, h, samples, dev }
+    }
+
+    /// Where spoke `k` starts (both spokes of a pair alike).
+    pub fn start(&self, k: usize) -> f64 {
+        self.starts[k % self.n]
+    }
+
+    /// Deviation of spoke `k` at radius `r` (spacings).
+    fn dev_at(&self, r: f64, k: usize) -> f64 {
+        let f = ((r - self.r_c) / self.h).clamp(0.0, (self.samples - 1) as f64);
+        let i = (f.floor() as usize).min(self.samples - 2);
+        let t = f - i as f64;
+        let k = k % self.n;
+        let a = self.dev[i * self.n + k] as f64;
+        let b = self.dev[(i + 1) * self.n + k] as f64;
+        a + (b - a) * t
+    }
+
+    /// Spoke position `g + dev(r, g)` of a fractional spoke index `g` (any real; periodic).
+    fn slot(&self, r: f64, g: f64) -> f64 {
+        let n = self.n as f64;
+        let k0 = g.floor();
+        let t = g - k0;
+        let base = k0.rem_euclid(n) as usize;
+        let d0 = self.dev_at(r, base);
+        let d1 = self.dev_at(r, base + 1);
+        g + d0 + (d1 - d0) * t
+    }
+
+    /// Design point at radius `r` on fractional spoke `g`.
+    pub fn to_world(&self, r: f64, g: f64) -> Point {
+        let th = self.theta0 + std::f64::consts::TAU * (self.slot(r, g) + 0.5) / self.n as f64;
+        self.c + Point::new(th.cos(), th.sin()) * r
+    }
+
+    /// Radius and fractional spoke index (in `[0, n)`) of a design point.
+    pub fn coords(&self, p: Point) -> (f64, f64) {
         let d = p - self.c;
-        let th = (d.y.atan2(d.x) - self.theta0).rem_euclid(std::f64::consts::TAU);
-        Point::new(d.length(), th * self.r)
+        let r = d.length();
+        let n = self.n as f64;
+        let target =
+            ((d.y.atan2(d.x) - self.theta0).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * n
+                - 0.5)
+                .rem_euclid(n);
+        // slot() is non-decreasing in g and less than half a turn from g: bisect around it.
+        let half = 0.5 * n;
+        let (mut lo, mut hi) = (target - half, target + half);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if self.slot(r, mid) < target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (r, (0.5 * (lo + hi)).rem_euclid(n))
+    }
+}
+
+/// Local frame of the spoke tatami: `x` = distance from the centre, `y` = (spoke index −
+/// `first` + ½) × `sv` (rows are the spokes).
+#[derive(Debug, Clone, Copy)]
+struct SpokeFrame<'a> {
+    spokes: &'a Spokes,
+    first: usize,
+    sv: f64,
+}
+
+impl SpokeFrame<'_> {
+    fn to_local(self, p: Point) -> Point {
+        let (r, g) = self.spokes.coords(p);
+        let n = self.spokes.n as f64;
+        Point::new(r, ((g - self.first as f64).rem_euclid(n) + 0.5) * self.sv)
     }
 
     fn to_world(self, q: Point) -> Point {
-        let th = self.theta0 + q.y / self.r;
-        self.c + Point::new(th.cos(), th.sin()) * q.x
+        self.spokes.to_world(q.x, q.y / self.sv - 0.5 + self.first as f64)
     }
 
-    /// Angle of `p` seen from the centre.
-    fn angle(&self, p: Point) -> f64 {
-        let d = p - self.c;
-        d.y.atan2(d.x)
-    }
-
-    /// The polygons in polar coordinates, repeated over four turns (−2πR … +4πR) so routes may
-    /// wrap around the seam and the frame may be turned by up to one turn. Rings winding around
-    /// the centre are closed along `x = 0`.
-    fn polys(&self, polys: &[Polygon]) -> Vec<Polygon> {
-        let tau = std::f64::consts::TAU;
-        let period = tau * self.r;
-        let wrap = |a: f64| (a + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI;
-        let mut rings: Vec<Vec<Point>> = Vec::new();
-        for ring in all_rings(polys) {
-            if ring.len() < 3 {
-                continue;
-            }
-            // Densify: steps of at most 2 mm and 2° as seen from the centre.
-            let mut dense: Vec<Point> = Vec::with_capacity(ring.len() * 2);
-            let n = ring.len();
-            for i in 0..n {
-                let (a, b) = (ring[i], ring[(i + 1) % n]);
-                let dth = wrap(self.angle(b) - self.angle(a)).abs();
-                let k = ((a.dist(b) / 2.0).max(dth.to_degrees() / 2.0).ceil() as usize).clamp(1, 4096);
-                for j in 0..k {
-                    dense.push(a.lerp(b, j as f64 / k as f64));
+    /// A plan in the frame mapped to the design. Stitches along a spoke get extra needle
+    /// points where the spoke bends (making room for a new pair) by more than
+    /// [`RADIAL_FOLLOW`] mm, so the thread follows it and the spacing stays even.
+    fn map_plan(&self, plan: Plan) -> Plan {
+        let mut out = Plan::new();
+        for piece in plan.pieces {
+            match piece {
+                crate::common::Piece::Stop => out.push_stop(),
+                crate::common::Piece::Path { link, points } => {
+                    let mut pts: Vec<Point> = Vec::with_capacity(points.len());
+                    let mut prev: Option<(Point, Point)> = None;
+                    for q in points {
+                        let w = self.to_world(q);
+                        if let Some(a) = prev
+                            && (a.0.y - q.y).abs() < 1e-9
+                        {
+                            self.follow(a, (q, w), 0, &mut pts);
+                        } else {
+                            pts.push(w);
+                        }
+                        prev = Some((q, w));
+                    }
+                    out.push(link, pts);
                 }
             }
-            let first = self.to_local(dense[0]);
-            let mut local = vec![first];
-            let mut th = first.y / self.r;
-            let mut prev = self.angle(dense[0]);
-            for &p in &dense[1..] {
-                let a = self.angle(p);
-                th += wrap(a - prev);
-                prev = a;
-                local.push(Point::new((p - self.c).length(), th * self.r));
-            }
-            let close = th + wrap(self.angle(dense[0]) - prev);
-            let winding = ((close * self.r - first.y) / period).round();
-            if winding != 0.0 {
-                let end_y = first.y + winding * period;
-                local.push(Point::new(first.x, end_y));
-                local.push(Point::new(0.0, end_y));
-                local.push(Point::new(0.0, first.y));
-            }
-            let shift = if winding != 0.0 { winding.abs() * period } else { period };
-            for k in [-1.0, 0.0, 1.0, 2.0] {
-                rings.push(local.iter().map(|q| Point::new(q.x, q.y + k * shift)).collect());
-            }
         }
-        kasnak_geom::polygons_from_rings(&rings)
-    }
-}
-
-/// The rays of a radial fill: `n` rays (a multiple of `2^levels`, so the level pattern wraps
-/// around seamlessly), their levels and the band seams.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Rays {
-    pub n: usize,
-    levels: u32,
-    r0: f64,
-    r_min: f64,
-    /// Angle of ray 0's left edge (the fill angle).
-    theta0: f64,
-    seed: u64,
-}
-
-impl Rays {
-    /// Rays for an outer radius `r_out` and adjacent row spacing `s`; `seed` (from the object
-    /// id) varies the seams.
-    pub fn new(r_out: f64, s: f64, theta0: f64, seed: u64) -> Rays {
-        let tau = std::f64::consts::TAU;
-        let r_min = (2.0 * s).max(0.3);
-        let r0 = RADIAL_FIRST_BAND * r_out;
-        // Band l begins at r0 / 2^l; the innermost one reaches r_min.
-        let levels = ((r0 / r_min).log2().floor()).clamp(0.0, 24.0) as u32;
-        let unit = 1usize << levels;
-        let n0 = tau * r_out / s;
-        let n = (((n0 / unit as f64).round() as usize).max(1) * unit).clamp(8, 8_000_000);
-        Rays { n, levels, r0, r_min, theta0, seed }
+        out
     }
 
-    /// Level of ray `k` (trailing zero bits, capped).
-    pub fn level(&self, k: usize) -> u32 {
-        if k == 0 { self.levels } else { k.trailing_zeros().min(self.levels) }
-    }
-
-    /// Angle of ray `k`.
-    pub fn angle(&self, k: usize) -> f64 {
-        self.theta0 + (k as f64 + 0.5) * std::f64::consts::TAU / self.n as f64
-    }
-
-    /// Radius of seam `l` (where band `l` begins; `l` = 0 is the outermost band) on ray `k`:
-    /// `r0 / 2^l` varied by up to ±[`RADIAL_STAGGER`] with a smooth wave around the centre
-    /// (three waves of 12–31 mm with phases seeded from the object id), so seams are neither
-    /// circles nor regular. The innermost band begins at the smallest radius.
-    pub fn boundary(&self, l: u32, k: usize) -> f64 {
-        if l >= self.levels {
-            return self.r_min;
-        }
-        let r = self.r0 / 2f64.powi(l as i32);
-        let th = self.angle(k);
-        let mut wave = 0.0;
-        for (i, (len, amp)) in [(12.0, 0.5), (19.0, 0.3), (31.0, 0.2)].into_iter().enumerate() {
-            let waves = (std::f64::consts::TAU * r / len).round().max(2.0);
-            let phase =
-                crate::common::unit(self.seed, 0x7261_6469 + i as u64, l as u64) * std::f64::consts::TAU;
-            wave += amp * (waves * th + phase).sin();
-        }
-        (r * (1.0 + RADIAL_STAGGER * wave)).max(self.r_min)
-    }
-
-    /// Seam `l` on ray `k` adjusted for the ray part `(a, b)`: an outer piece thinner than
-    /// [`RADIAL_SLIVER`] (at most 35 % of the inner band's width) joins the inner band, an inner
-    /// piece thinner than [`RADIAL_INNER_MERGE`] × that width joins the outer band, so no
-    /// slivers cut cells along outlines and holes.
-    fn seam(&self, l: u32, k: usize, a: f64, b: f64) -> f64 {
-        let bnd = self.boundary(l, k);
-        if l >= self.levels || bnd <= a || bnd >= b {
-            return bnd;
-        }
-        // Nominal width of the inner band (l + 1).
-        let w = 0.5 * self.r0 / 2f64.powi(l as i32);
-        if b - bnd < RADIAL_SLIVER.min(0.35 * w) {
-            // A thin outer piece joins the inner band (a little more open there).
-            b
-        } else if bnd - a < RADIAL_INNER_MERGE * w {
-            // A thin inner piece (e.g. along a hole) joins the outer band (a little denser).
-            a
+    /// Needle points of the stitch `a`–`b` along one spoke (each as `(frame, design)`), split
+    /// while the spoke strays from the straight stitch; pushes `b`.
+    fn follow(&self, a: (Point, Point), b: (Point, Point), depth: u32, out: &mut Vec<Point>) {
+        let m = a.0.lerp(b.0, 0.5);
+        let wm = self.to_world(m);
+        if depth < 5 && a.1.dist(b.1) > 0.6 && wm.dist(a.1.lerp(b.1, 0.5)) > RADIAL_FOLLOW {
+            self.follow(a, (m, wm), depth + 1, out);
+            self.follow((m, wm), b, depth + 1, out);
         } else {
-            bnd
+            out.push(b.1);
         }
-    }
-
-    /// Where ray `k` starts.
-    #[cfg(test)]
-    pub fn start(&self, k: usize) -> f64 {
-        self.boundary(self.level(k), k)
     }
 }
 
-/// The parts of ray `k` inside the shape: `(from, to)` distances from the centre.
-fn ray_spans(index: &SegmentIndex, c: Point, th: f64, far: f64) -> Vec<(f64, f64)> {
-    let dir = Point::new(th.cos(), th.sin());
-    let mut ts: Vec<f64> = vec![0.0];
-    ts.extend(index.crossings(c, c + dir * far).into_iter().map(|x| x.t * far));
-    ts.push(far);
-    ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    for w in ts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        if !index.point_inside(c + dir * (0.5 * (a + b))) {
+/// The polygons in the spoke frame with `first` = 0, repeated over four turns so routes may
+/// wrap around and the frame may be turned by up to one turn. Rings winding around the centre
+/// are closed along `x = 0`.
+fn spoke_polys(spokes: &Spokes, polys: &[Polygon], sv: f64) -> Vec<Polygon> {
+    let n = spokes.n as f64;
+    let period = n * sv;
+    let mut rings: Vec<Vec<Point>> = Vec::new();
+    for ring in all_rings(polys) {
+        if ring.len() < 3 {
             continue;
         }
-        match spans.last_mut() {
-            Some(l) if (l.1 - a).abs() < 1e-9 => l.1 = b,
-            _ => spans.push((a, b)),
+        // Densify: steps of at most 0.5 mm and 1° as seen from the centre.
+        let m = ring.len();
+        let mut dense: Vec<Point> = Vec::with_capacity(m * 2);
+        for i in 0..m {
+            let (a, b) = (ring[i], ring[(i + 1) % m]);
+            let (da, db) = (a - spokes.c, b - spokes.c);
+            let dth = (db.y.atan2(db.x) - da.y.atan2(da.x) + std::f64::consts::PI)
+                .rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            let k = ((a.dist(b) / 0.5).max(dth.abs().to_degrees()).ceil() as usize).clamp(1, 20_000);
+            for j in 0..k {
+                dense.push(a.lerp(b, j as f64 / k as f64));
+            }
+        }
+        let mut local: Vec<Point> = Vec::with_capacity(dense.len() + 3);
+        let mut prev_g: Option<f64> = None;
+        for &p in &dense {
+            let (r, g) = spokes.coords(p);
+            let g = match prev_g {
+                Some(pg) => g + ((pg - g) / n).round() * n,
+                None => g,
+            };
+            prev_g = Some(g);
+            local.push(Point::new(r, (g + 0.5) * sv));
+        }
+        let (first, last) = (local[0], local[local.len() - 1]);
+        // Closing step back to the first point decides the winding around the centre.
+        let close = {
+            let (_, g) = spokes.coords(dense[0]);
+            let pg = last.y / sv - 0.5;
+            g + ((pg - g) / n).round() * n
+        };
+        let winding = (((close + 0.5) * sv - first.y) / period).round();
+        if winding != 0.0 {
+            let end_y = first.y + winding * period;
+            local.push(Point::new(first.x, end_y));
+            local.push(Point::new(0.0, end_y));
+            local.push(Point::new(0.0, first.y));
+        }
+        let shift = if winding != 0.0 { winding.abs() * period } else { period };
+        for k in [-1.0, 0.0, 1.0, 2.0] {
+            rings.push(local.iter().map(|q| Point::new(q.x, q.y + k * shift)).collect());
         }
     }
-    spans
+    kasnak_geom::polygons_from_rings(&rings)
 }
 
-/// Needle points of the centre dot: an eight-pointed star polygon {8/3} on a circle of radius
-/// `r` around `c` (chords pass 0.38 r from the centre, no needle point at the centre), from
-/// the point nearest `near` back to it.
-fn centre_dot(c: Point, r: f64, near: Option<Point>) -> Vec<Point> {
-    let pts: Vec<Point> = (0..8)
-        .map(|i| {
-            let a = i as f64 * std::f64::consts::FRAC_PI_4;
-            c + Point::new(a.cos(), a.sin()) * r
-        })
-        .collect();
-    let start =
-        near.map_or(0, |p| (0..8).min_by(|&i, &j| pts[i].dist(p).total_cmp(&pts[j].dist(p))).unwrap_or(0));
-    (0..=8).map(|i| pts[(start + 3 * i) % 8]).collect()
+/// Spoke rows can skip each other: a spoke whose part in front of a hole has not started yet
+/// only exists behind the hole. Monotone cells are therefore built along tracks: a span
+/// continues the open cell whose last span it overlaps when that pairing is one-to-one, even
+/// when rows without an overlapping span lie between them (at most [`RADIAL_SKIP`] rows); a
+/// row that overlaps a cell's last span without continuing it closes the cell. Pull
+/// compensation as in `fill::build_cells`.
+fn spoke_cells(rows: &[ScanRow], min_len: f64, pull_comp: f64) -> Vec<Cell> {
+    struct Open {
+        cell: usize,
+        last: (f64, f64),
+        row: i64,
+    }
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut open: Vec<Open> = Vec::new();
+    let overlaps = |a: (f64, f64), b: (f64, f64)| a.0.max(b.0) < a.1.min(b.1);
+    for row in rows {
+        open.retain(|o| row.index - o.row <= RADIAL_SKIP);
+        let spans: Vec<(f64, f64)> = row.spans.iter().copied().filter(|s| s.1 - s.0 >= min_len).collect();
+        let m = spans.len();
+        // Open cells overlapped by each span, and spans overlapping each open cell.
+        let up: Vec<Vec<usize>> =
+            spans.iter().map(|&s| (0..open.len()).filter(|&o| overlaps(open[o].last, s)).collect()).collect();
+        let mut down = vec![0usize; open.len()];
+        for u in &up {
+            for &o in u {
+                down[o] += 1;
+            }
+        }
+        let mut extended = vec![false; open.len()];
+        let mut fresh: Vec<Open> = Vec::new();
+        for (j, &(x0, x1)) in spans.iter().enumerate() {
+            let (c0, c1) = if pull_comp >= 0.0 {
+                let c0 = if j == 0 {
+                    pull_comp
+                } else {
+                    pull_comp.min(((x0 - spans[j - 1].1) / 2.0 - 0.05).max(0.0))
+                };
+                let c1 = if j + 1 == m {
+                    pull_comp
+                } else {
+                    pull_comp.min(((spans[j + 1].0 - x1) / 2.0 - 0.05).max(0.0))
+                };
+                (c0, c1)
+            } else {
+                let c = pull_comp.max(-(x1 - x0) * 0.25);
+                (c, c)
+            };
+            let span = RowSpan { k: row.index, y: row.y, x0, x1, c0, c1 };
+            let id = match up[j].as_slice() {
+                [o] if down[*o] == 1 => {
+                    extended[*o] = true;
+                    open[*o].cell
+                }
+                _ => {
+                    cells.push(Cell::default());
+                    cells.len() - 1
+                }
+            };
+            cells[id].spans.push(span);
+            fresh.push(Open { cell: id, last: (x0, x1), row: row.index });
+        }
+        // Cells this row touched are continued by `fresh` (or closed); the others stay open.
+        let mut keep: Vec<Open> = Vec::new();
+        for (o, cell) in open.into_iter().enumerate() {
+            if down[o] == 0 && !extended[o] {
+                keep.push(cell);
+            }
+        }
+        keep.extend(fresh);
+        open = keep;
+    }
+    cells
 }
 
-/// Radial tatami of `polys` around `centre` (design coordinates). Empty when no ray fits.
+/// Radial tatami of `polys` around `centre` (design coordinates). Empty when no spoke fits.
 ///
-/// Sewn in bands from the outline inwards: band `l` holds the rays of level ≥ `l` between
-/// their seams. Every band ends on its inner side, and travel between the pieces of a band
-/// runs through the bands still to come (counted as hidden), so holes and separate arms cost
-/// no trims; all row-to-row connections are short steps along a seam. A small star of
-/// stitches closes the centre last.
+/// The spokes ([`Spokes`]) are the rows of one tatami in their own polar frame: neighbouring
+/// spokes are sewn in and out, each pair turning at its common start (no thread added) and
+/// the pairs joined at the outline, with the usual cells, routing and hidden travel. A small
+/// tatami disc (radius `r_c` + 0.15 mm, rows at the fill's spacing and angle) closes the
+/// centre first, so the spokes never converge there.
 pub(crate) fn radial(
     polys: &[Polygon],
     centre: Point,
@@ -497,52 +633,61 @@ pub(crate) fn radial(
         c += Point::new(1e-3, 7e-4);
     }
     let r_out = all_rings(polys).iter().flat_map(|r| r.iter()).map(|p| p.dist(c)).fold(0.0, f64::max);
-    if !r_out.is_finite() || r_out < 2.0 * s {
+    if !r_out.is_finite() || r_out < 4.0 * s {
         return Plan::new();
     }
-    let rays = Rays::new(r_out, s, spec.angle, fx.seed);
-    let n = rays.n;
+    let spokes = Spokes::new(c, r_out, s, spec.angle, fx.seed);
+    let n = spokes.n;
     let sv = r_out * tau / n as f64;
-    let far = r_out + 1.0;
-    let raw: Vec<Vec<(f64, f64)>> = (0..n).map(|k| ray_spans(&index, c, rays.angle(k), far)).collect();
-    let rs = RouteSpec {
-        spacing: sv,
-        travel_inset: spec.travel_inset,
-        travel_len: spec.travel_len,
-        hidden: spec.hidden,
-        outside_tol: spec.pull_comp.max(0.0) + 0.15,
-    };
-    // One polar frame for all bands: its polygons span several turns, so a band whose round
-    // starts at ray `shift` keeps its rows at y = (shift + j + ½)·sv without wrapping, and the
-    // travel router is built once.
-    let polar = Polar { c, theta0: spec.angle, r: r_out };
-    let period = tau * r_out;
-    let local = polar.polys(polys);
-    let router = crate::fill::TravelRouter::new(&local, spec.travel_inset);
-    let needles = fx.needles.as_ref().map(|lines| {
-        // Needle lines in polar coordinates over two turns (segments across the seam are left
-        // out).
-        let mut segs = Vec::new();
-        for line in lines.iter() {
-            let dense = kasnak_geom::densify(line, false, 0.5);
-            let m: Vec<Point> = dense.iter().map(|p| polar.to_local(*p)).collect();
-            for w in m.windows(2) {
-                if (w[1].y - w[0].y).abs() < 0.5 * period && w[0].dist(w[1]) > 1e-9 {
-                    for turn in [0.0, period] {
-                        segs.push((Point::new(w[0].x, w[0].y + turn), Point::new(w[1].x, w[1].y + turn)));
-                    }
+    let base = spoke_polys(&spokes, polys, sv);
+    // The parts of every spoke inside the shape (rows of the frame with `first` = 0).
+    let ys: Vec<f64> = (0..n).map(|k| (k as f64 + 0.5) * sv).collect();
+    let mut raw: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
+    for row in kasnak_geom::scan::scan_rows_at(&base, &ys) {
+        if let Some(r) = raw.get_mut(row.index as usize) {
+            *r = row.spans;
+        }
+    }
+    let mut plan = Plan::new();
+    // The centre disc (when the centre is well inside the shape), sewn first.
+    let r_disc = spokes.r_c + RADIAL_DISC_OVERLAP;
+    let mut cur = entry;
+    if index.point_inside(c) && index.nearest(c, r_disc + 0.3).is_none() {
+        let ring: Vec<Point> = (0..48)
+            .map(|i| {
+                let a = i as f64 / 48.0 * tau;
+                c + Point::new(a.cos(), a.sin()) * r_disc
+            })
+            .collect();
+        let disc = kasnak_geom::polygons_from_rings(&[ring]);
+        let dspec =
+            FillSpec { pull_comp: 0.0, min_segment: spec.min_segment.min(0.3), travel_inset: 0.1, ..*spec };
+        let start =
+            cur.map(|p| if p.dist(c) <= r_disc { p } else { c + (p - c).normalized() * (0.9 * r_disc) });
+        let dot = crate::fill::tatami(&disc, &dspec, start, None);
+        if !dot.is_empty() {
+            if let (Some(p), Some(q)) = (cur, dot.start())
+                && p.dist(q) > 1e-9
+            {
+                // From a pinned entry: straight under the spokes when it stays inside.
+                let inside = !index.crosses(p, q, 1e-6) && index.point_inside(p.lerp(q, 0.5));
+                plan.push(crate::common::Link::Jump, vec![p]);
+                if inside {
+                    let walk: Vec<Point> = kasnak_geom::resample(&[p, q], false, spec.travel_len, 180.0)
+                        .into_iter()
+                        .skip(1)
+                        .collect();
+                    plan.push(crate::common::Link::Stitch, walk);
                 }
             }
+            plan.append(dot, crate::common::Link::Jump);
+            cur = plan.end();
         }
-        SegmentIndex::new(segs)
-    });
-    // The centre dot (when the centre is well inside the shape) covers the innermost eye.
-    let r_dot = rays.r_min + 0.1;
-    let dot = index.point_inside(c) && index.nearest(c, r_dot + 0.2).is_none();
-    // Directions that miss the shape: when there are some, every band's round starts after
-    // the widest such gap, so a band's rows run without a break (its first or last row is then
-    // next to where the previous band ended).
-    let gap_end = {
+    }
+    // Where the row numbering starts: after the widest range of directions that miss the
+    // shape, else at the second spoke of a pair starting at the centre disc (nearest where the
+    // disc ended), so the spokes begin and end right at the disc.
+    let first = {
         let (mut best, mut best_len, mut run) = (None, 0usize, 0usize);
         for j in 0..2 * n {
             if raw[j % n].is_empty() {
@@ -555,139 +700,164 @@ pub(crate) fn radial(
                 run = 0;
             }
         }
-        best
-    };
-    let mut plan = Plan::new();
-    let mut cur = entry;
-    for l in 0..=rays.levels {
-        // The band's round starts after the widest gap, else at the ray nearest the needle.
-        let shift = match (gap_end, cur) {
-            (Some(g), _) => g,
-            (None, Some(p)) => ((polar.to_local(p).y / sv).floor() as usize) % n,
-            (None, None) => 0,
-        };
-        let base_y = shift as f64 * sv;
-        // Local position of a design point within this band's turn.
-        let to_local = |p: Point| {
-            let q = polar.to_local(p);
-            if q.y < base_y { Point::new(q.x, q.y + period) } else { q }
-        };
-        // Rows are numbered over the band's rays that cross the shape: a ray whose band part
-        // lies beyond the outline does not separate its neighbours, a direction that misses
-        // the shape does.
-        let mut rows: Vec<ScanRow> = Vec::new();
-        let mut row_ray: Vec<usize> = Vec::new();
-        let mut row_index: i64 = 0;
-        for j in 0..n {
-            let k = (j + shift) % n;
-            if rays.level(k) < l {
-                continue;
-            }
-            if raw[k].is_empty() {
-                row_index += 1;
-                continue;
-            }
-            let spans: Vec<(f64, f64)> = raw[k]
-                .iter()
-                .map(|&(a, b)| {
-                    let lo = rays.seam(l, k, a, b);
-                    let hi = if l == 0 { f64::INFINITY } else { rays.seam(l - 1, k, a, b) };
-                    (a.max(lo), b.min(hi))
+        best.unwrap_or_else(|| {
+            let target = cur.map_or(0.0, |p| spokes.coords(p).1);
+            let off = |k: usize| {
+                let d = (k as f64 - target).rem_euclid(n as f64);
+                d.min(n as f64 - d)
+            };
+            // Prefer spokes (and their neighbours) that cross no hole: the round's seam then
+            // splits no cell.
+            let clear = |k: usize| (k.saturating_sub(2)..=(k + 2).min(n - 1)).all(|j| raw[j].len() == 1);
+            (0..n / 2)
+                .map(|p| 2 * p + 1)
+                .min_by(|&a, &b| {
+                    clear(b)
+                        .cmp(&clear(a))
+                        .then(spokes.start(a).total_cmp(&spokes.start(b)))
+                        .then(off(a).total_cmp(&off(b)))
                 })
-                .filter(|(a, b)| b > a)
-                .collect();
-            if !spans.is_empty() {
-                rows.push(ScanRow { index: row_index, y: base_y + (j as f64 + 0.5) * sv, spans });
-                row_ray.push(k);
-                row_index += 1;
-            }
-        }
-        let mut cells = build_cells(&rows, spec.min_segment, spec.pull_comp);
-        if cells.is_empty() {
+                .unwrap_or(1)
+        })
+    };
+    let frame = SpokeFrame { spokes: &spokes, first, sv };
+    let dy = first as f64 * sv;
+    // Routing polygons: turned to the round's start and simplified (travel keeps an inset
+    // from the outline anyway; the spans above come from the exact outline).
+    let local: Vec<Polygon> = base
+        .iter()
+        .map(|p| {
+            let mv = |r: &Vec<Point>| {
+                let moved: Vec<Point> = r.iter().map(|q| Point::new(q.x, q.y - dy)).collect();
+                kasnak_geom::simplify_ring(&moved, RADIAL_ROUTE_TOL)
+            };
+            Polygon::new(mv(&p.outer), p.holes.iter().map(mv).collect())
+        })
+        .filter(|p| p.outer.len() >= 3)
+        .collect();
+    // Rows are numbered over the spokes that cross the shape: a spoke that starts beyond the
+    // outline does not separate its neighbours, a direction that misses the shape does.
+    let mut rows: Vec<ScanRow> = Vec::with_capacity(n);
+    let mut row_ray: Vec<usize> = Vec::with_capacity(n);
+    let mut row_index: i64 = 0;
+    for j in 0..n {
+        let k = (j + first) % n;
+        if raw[k].is_empty() {
+            row_index += 1;
             continue;
         }
-        for span in cells.iter_mut().flat_map(|cl| cl.spans.iter_mut()) {
-            let i = rows.partition_point(|r| r.index < span.k);
-            let Some(&k) = row_ray.get(i) else { continue };
-            // Band seams are not on the outline: no pull compensation there.
-            let part = raw[k].iter().find(|p| p.0 <= span.x0 + 1e-9 && span.x1 <= p.1 + 1e-9).copied();
-            let (a, b) = part.unwrap_or((span.x0, span.x1));
-            if span.x0 > a + 1e-9 {
-                span.c0 = 0.0;
-            }
-            if span.x1 < b - 1e-9 {
-                span.c1 = 0.0;
-            } else if let Some(r) = &fx.rough {
-                let cap = crate::common::ROUGH_MAX_FRACTION * (span.x1 - span.x0);
-                span.c1 -= r.depth(1, k as i64).min(cap);
-            }
+        let st = spokes.start(k);
+        let spans: Vec<(f64, f64)> =
+            raw[k].iter().map(|&(a, b)| (a.max(st), b)).filter(|(a, b)| b - a >= spec.min_segment).collect();
+        if !spans.is_empty() {
+            rows.push(ScanRow { index: row_index, y: (j as f64 + 0.5) * sv, spans });
+            row_ray.push(k);
+            row_index += 1;
         }
-        // Every cell ends on its inner side (towards the bands still to come) and starts on its
-        // outer side (where the previous band ended): with an even row count the needle first
-        // travels in under the first row.
-        let variants: Vec<Variants> = cells
-            .iter()
-            .map(|cl| {
-                let left = cl.spans.len() % 2 == 0;
-                let mut fwd = crate::fill::cell_points(cl, false, left, spec, fx, needles.as_ref());
-                let mut rev = crate::fill::cell_points(cl, true, left, spec, fx, needles.as_ref());
-                if left {
-                    let lead_in = |span: &crate::fill::RowSpan, pts: &mut Vec<Point>| {
-                        let Some(&inn) = pts.first() else { return };
-                        let out = Point::new(span.x1 + span.c1.max(0.0), span.y);
-                        let mut pre = kasnak_geom::resample(&[out, inn], false, spec.travel_len, 180.0);
-                        pre.pop();
-                        pre.append(pts);
-                        *pts = pre;
-                    };
-                    lead_in(&cl.spans[0], &mut fwd);
-                    lead_in(&cl.spans[cl.spans.len() - 1], &mut rev);
+    }
+    if rows.is_empty() {
+        return plan;
+    }
+    let ray_of =
+        |row: i64| -> usize { row_ray[rows.partition_point(|r| r.index < row).min(row_ray.len() - 1)] };
+    let mut cells = spoke_cells(&rows, spec.min_segment, spec.pull_comp);
+    if cells.is_empty() {
+        return plan;
+    }
+    for span in cells.iter_mut().flat_map(|cl| cl.spans.iter_mut()) {
+        let k = ray_of(span.k);
+        // Spoke starts inside the shape are not on the outline: no pull compensation there.
+        let part = raw[k].iter().find(|p| p.0 <= span.x0 + 1e-9 && span.x1 <= p.1 + 1e-9).copied();
+        let (a, b) = part.unwrap_or((span.x0, span.x1));
+        if span.x0 > a + 1e-9 {
+            span.c0 = 0.0;
+        }
+        if span.x1 >= b - 1e-9
+            && let Some(r) = &fx.rough
+        {
+            let cap = crate::common::ROUGH_MAX_FRACTION * (span.x1 - span.x0);
+            span.c1 -= r.depth(1, k as i64).min(cap);
+        }
+    }
+    let needles = fx.needles.as_ref().map(|lines| {
+        // Needle lines in the spoke frame (segments across its seam are left out).
+        let mut segs = Vec::new();
+        for line in lines.iter() {
+            let dense = kasnak_geom::densify(line, false, 0.5);
+            let m: Vec<Point> = dense.iter().map(|p| frame.to_local(*p)).collect();
+            for w in m.windows(2) {
+                if (w[1].y - w[0].y).abs() < 0.5 * n as f64 * sv && w[0].dist(w[1]) > 1e-9 {
+                    segs.push((w[0], w[1]));
                 }
-                [fwd.clone(), fwd, rev.clone(), rev]
-            })
-            .collect();
-        // Travel inside the seam (bands still to come, and the dot) is hidden.
-        let inner = |q: Point| -> bool {
-            if l >= rays.levels {
-                return dot && q.x < r_dot;
             }
-            let k = ((q.y.rem_euclid(period) / sv).floor() as usize).min(n - 1);
-            q.x < rays.boundary(l, k) - 0.05 && (dot || q.x > rays.r_min)
-        };
-        let ex = crate::fill::RouteExtras { router: Some(&router), later: Some(&inner) };
-        let band = crate::fill::route_cells_in(&local, &cells, &variants, &rs, cur.map(to_local), None, &ex);
-        if band.is_empty() {
-            continue;
         }
-        let link = if plan.is_empty() { crate::common::Link::Jump } else { crate::common::Link::Stitch };
-        plan.append(band.map(|q| polar.to_world(q)), link);
-        cur = plan.end();
+        SegmentIndex::new(segs)
+    });
+    // Pairs turn at their common start: a cell sews its first spoke inwards when it is the
+    // first of a pair, else outwards (so every turn at the starts is within a pair). Small
+    // cells whose spokes all begin on an outline (pieces behind holes) may also start on the
+    // other side, so they can end where the next one is reached under unsewn spokes.
+    let variants: Vec<Variants> = cells
+        .iter()
+        .map(|cl| {
+            let first_ray = ray_of(cl.spans[0].k);
+            let last_ray = ray_of(cl.spans[cl.spans.len() - 1].k);
+            let (fl, rl) = (first_ray % 2 == 1, last_ray % 2 == 0);
+            let fwd = crate::fill::cell_points(cl, false, fl, spec, fx, needles.as_ref());
+            let rev = crate::fill::cell_points(cl, true, rl, spec, fx, needles.as_ref());
+            // Free only where the cell's spokes all begin on an outline (behind a hole): their
+            // turns there are short whatever the pairing.
+            let on_outline = cl.spans.iter().all(|sp| {
+                let k = ray_of(sp.k);
+                raw[k].iter().any(|p| (p.0 - sp.x0).abs() < 1e-9)
+            });
+            if on_outline && cl.spans.len() <= RADIAL_FREE_CELL {
+                let fwd2 = crate::fill::cell_points(cl, false, !fl, spec, fx, needles.as_ref());
+                let rev2 = crate::fill::cell_points(cl, true, !rl, spec, fx, needles.as_ref());
+                [fwd, fwd2, rev, rev2]
+            } else {
+                [fwd.clone(), fwd, rev.clone(), rev]
+            }
+        })
+        .collect();
+    let rs = RouteSpec {
+        spacing: sv,
+        travel_inset: spec.travel_inset,
+        travel_len: spec.travel_len,
+        hidden: spec.hidden,
+        outside_tol: spec.pull_comp.max(0.0) + 0.15,
+    };
+    // Spokes of different lengths lie side by side: travel counts as hidden where any of the
+    // eight rows on either side covers it.
+    let ex = crate::fill::RouteExtras { rows_around: 8, end_tol: spec.pull_comp.max(0.0) + 0.05 };
+    let to_local = |p: Point| frame.to_local(p);
+    let routed = crate::fill::route_cells_in(
+        &local,
+        &cells,
+        &variants,
+        &rs,
+        cur.map(to_local),
+        exit.map(to_local),
+        &ex,
+    );
+    let link = if plan.is_empty() { crate::common::Link::Jump } else { crate::common::Link::Stitch };
+    plan.append(frame.map_plan(routed), link);
+    // Routing measures in the spoke frame, where steps near the centre look long: gaps of at
+    // most 1 mm that stay inside the shape are sewn as a stitch.
+    let mut prev: Option<Point> = None;
+    for piece in plan.pieces.iter_mut() {
+        if let crate::common::Piece::Path { link, points } = piece {
+            if let (crate::common::Link::Jump, Some(a), Some(&b)) = (*link, prev, points.first())
+                && a.dist(b) <= crate::common::DIRECT_GAP
+                && (a.dist(b) < 1e-9 || (!index.crosses(a, b, 1e-6) && index.point_inside(a.lerp(b, 0.5))))
+            {
+                *link = crate::common::Link::Stitch;
+            }
+            prev = points.last().copied().or(prev);
+        }
     }
-    if dot && !plan.is_empty() {
-        let star = centre_dot(c, r_dot, cur);
-        let link = if cur.is_some_and(|p| p.dist(star[0]) <= 2.0 * r_dot + 1.0) {
-            crate::common::Link::Stitch
-        } else {
-            crate::common::Link::Jump
-        };
-        plan.push(link, star);
-        cur = plan.end();
-    }
-    if let (Some(x), Some(p)) = (exit, cur)
-        && p.dist(x) > 1.0
-    {
-        // A pinned exit: travel there (on top, like the tatami's last travel).
-        let x = if index.point_inside(x) { x } else { index.nearest(x, f64::INFINITY).map_or(x, |q| q.0) };
-        let inside = !index.crosses(p, x, 1e-6) && index.point_inside(p.lerp(x, 0.5));
-        let link = if inside { crate::common::Link::Stitch } else { crate::common::Link::Jump };
-        let pts = if inside {
-            kasnak_geom::resample(&[p, x], false, spec.travel_len, 180.0).into_iter().skip(1).collect()
-        } else {
-            vec![x]
-        };
-        plan.push(link, pts);
-    }
-    plan
+    // Remaining jumps (around holes): travel under spokes sewn later when such a route exists.
+    crate::fill::hide_jumps(plan, polys, spec.travel_inset, spec.travel_len, RADIAL_COVER, 100.0)
 }
 
 #[cfg(test)]
@@ -703,16 +873,19 @@ mod tests {
     }
 
     #[test]
-    fn radial_levels_keep_mean_density() {
-        // Rays crossing a circle of radius r: mean count ≈ 2πr / s between the level radii.
-        let rays = Rays::new(30.0, 0.2, 0.0, 7);
+    fn radial_spokes_keep_density() {
+        // Spokes crossing a circle of radius r: ≈ 2πr / s everywhere outside the centre disc.
+        let rays = Spokes::new(Point::ZERO, 30.0, 0.2, 0.0, 7);
         let n = rays.n;
         let starts: Vec<f64> = (0..n).map(|k| rays.start(k)).collect();
+        for p in 0..n / 2 {
+            assert_eq!(starts[2 * p], starts[2 * p + 1], "pairs start together");
+        }
         let count = |r: f64| starts.iter().filter(|&&r0| r0 <= r).count() as f64;
-        assert!((std::f64::consts::TAU * 30.0 / n as f64 - 0.2).abs() < 0.2 * 0.03, "outer spacing");
-        for r in [2.0, 5.0, 11.0, 19.0, 29.0] {
+        assert!((std::f64::consts::TAU * 30.0 / n as f64 - 0.2).abs() < 0.2 * 0.01, "outer spacing");
+        for r in [1.5, 2.0, 5.0, 11.0, 19.0, 29.0] {
             let spacing = std::f64::consts::TAU * r / count(r);
-            assert!(spacing > 0.2 * 0.7 && spacing < 0.2 * 1.7, "r {r}: spacing {spacing} ({n} rays)");
+            assert!((spacing / 0.2 - 1.0).abs() < 0.05, "r {r}: spacing {spacing} ({n} rays)");
         }
     }
 }

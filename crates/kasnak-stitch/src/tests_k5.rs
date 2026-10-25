@@ -849,11 +849,10 @@ fn radial_fill_keeps_density() {
     let nominal = 1.0 / 0.2;
     // The centre eye is closed (a small star of stitches), not over-dense.
     let eye = annulus_density(&s, p(0., 0.), 0.0, 1.0) / nominal;
-    assert!((0.8..=1.8).contains(&eye), "centre: density {eye:.2} x nominal");
+    assert!((0.85..=1.2).contains(&eye), "centre: density {eye:.2} x nominal");
     for (r0, r1) in [(1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (2.0, 24.0)] {
         let d = annulus_density(&s, p(0., 0.), r0, r1) / nominal;
-        eprintln!("radial annulus {r0}-{r1}: {d:.3}");
-        assert!((0.8..=1.3).contains(&d), "annulus {r0}-{r1}: density {d:.2} x nominal");
+        assert!((0.93..=1.07).contains(&d), "annulus {r0}-{r1}: density {d:.2} x nominal");
     }
     let polys = shape_polys(&o.shape);
     for c in &s.stitches {
@@ -873,7 +872,8 @@ fn radial_fill_keeps_density() {
         check_lengths("radial shapes", &s);
         let polys = shape_polys(&shape);
         for q in s.stitches.iter().filter(|q| q.kind == CmdKind::Stitch) {
-            assert!(outside(&polys, q.pos()) < 0.3, "{:?}", q.pos());
+            // Row ends reach the pull compensation (0.2 mm) beyond the outline.
+            assert!(outside(&polys, q.pos()) < 0.35, "{:?}", q.pos());
         }
     }
 }
@@ -1328,8 +1328,10 @@ fn k5_output_matches_snapshot() {
 }
 
 /// Recorded at the end of wave K5 with `print_k5_snapshot`: (object, commands, digest). Radial
-/// entries re-recorded deliberately after the radial follow-up (outer-first bands, centre dot,
-/// seeded seams); every other entry is unchanged.
+/// entries re-recorded deliberately twice: after the radial follow-up (outer-first bands, centre
+/// dot, seeded seams) and after the uniformity rework (paired spokes with staggered starts that
+/// make room for each other, centre tatami disc, hidden travel around holes); every other
+/// entry is unchanged.
 #[rustfmt::skip]
 const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("run_leaf", 93, 0xdfea620afc89996b),
@@ -1374,11 +1376,11 @@ const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("fill_star_star", 521, 0xb06191dc04846c4b),
     ("column_leaf", 136, 0x9c1a0e675ba7895b),
     ("column_heart", 198, 0x9324793c5d40a44b),
-    ("radial_circle", 3952, 0xc5ba573437769950),
-    ("radial_star", 2713, 0x50eab63e05f2a339),
-    ("radial_offcentre", 9257, 0xce2a1a47f4e99803),
-    ("radial_ring", 1055, 0x28ae04b9d23642b6),
-    ("radial_outside", 1173, 0xdc9c4bcac07e8469),
+    ("radial_circle", 3588, 0x98cf90c89b94c87d),
+    ("radial_star", 2785, 0xe81dbd65a3f20cee),
+    ("radial_offcentre", 9892, 0xfe8c0d5d69794178),
+    ("radial_ring", 1195, 0x1c5bb0b646042580),
+    ("radial_outside", 1218, 0xd350eeb9e4cb2af3),
     ("guided_one", 9389, 0xf5eed38540e36694),
     ("guided_two", 9187, 0xf87fd3285dfb4e82),
     ("stamp_star", 8930, 0xa2a1d0a224fd4720),
@@ -1431,5 +1433,115 @@ fn timing_radial() {
             }
             Err(e) => println!("{name:>24}: ERROR {e}"),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Radial uniformity (D-47 benchmark §13.3): coefficient of variation of thread length per
+// 2 mm cell over interior cells, as in docs/quality/reference-metrics.md.
+// ---------------------------------------------------------------------------------------
+
+/// Ø 60 mm disc with two holes (the benchmark's radial test object, holes chosen here).
+fn disc_two_holes() -> Path {
+    let mut d = Path::ellipse(0.0, 0.0, 30.0, 30.0);
+    d.subpaths.extend(Path::ellipse(-12.0, 4.0, 6.0, 5.0).subpaths);
+    d.subpaths.extend(Path::ellipse(13.0, -9.0, 4.5, 4.5).subpaths);
+    d
+}
+
+/// Thread length per `cell` mm cell: (CV over interior cells — cells whose 8 neighbours are
+/// stitched too —, number of interior cells).
+fn cell_cv(s: &ObjectStitches, cell: f64) -> (f64, usize) {
+    let mut grid: std::collections::HashMap<(i64, i64), f64> = std::collections::HashMap::new();
+    for (a, b) in stitch_segments(s) {
+        let n = (a.dist(b) / 0.05).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let m = a.lerp(b, (k as f64 + 0.5) / n as f64);
+            *grid.entry(((m.x / cell).floor() as i64, (m.y / cell).floor() as i64)).or_default() +=
+                a.dist(b) / n as f64;
+        }
+    }
+    let interior: Vec<f64> = grid
+        .iter()
+        .filter(|((x, y), _)| (-1..=1).all(|dy| (-1..=1).all(|dx| grid.contains_key(&(x + dx, y + dy)))))
+        .map(|(_, v)| *v)
+        .collect();
+    if interior.is_empty() {
+        return (0.0, 0);
+    }
+    let mean = interior.iter().sum::<f64>() / interior.len() as f64;
+    let var = interior.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / interior.len() as f64;
+    (var.sqrt() / mean, interior.len())
+}
+
+fn trims(s: &ObjectStitches) -> usize {
+    s.stitches.iter().filter(|c| c.kind == CmdKind::Trim).count()
+}
+
+/// Prints the radial benchmark: CV, density per ring, cuts and time.
+/// `cargo test -p kasnak-stitch --release --lib radial_uniformity_report -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn radial_uniformity_report() {
+    let radial = |c: Point| StitchKind::Fill(FillParams { radial_centre: Some(c), ..Default::default() });
+    let disc = || Shape::Path { path: Path::ellipse(0.0, 0.0, 30.0, 30.0) };
+    let holes = || Shape::Path { path: disc_two_holes() };
+    let cases: Vec<(&str, Object, bool)> = vec![
+        ("tatami disc+holes", obj_k5(holes(), StitchKind::Fill(FillParams::default())), false),
+        ("radial disc", obj_k5(disc(), radial(p(0., 0.))), false),
+        ("radial disc+holes", obj_k5(holes(), radial(p(0., 0.))), false),
+        ("radial disc+holes ul", obj_k5(holes(), radial(p(0., 0.))), true),
+        ("tatami disc+holes ul", obj_k5(holes(), StitchKind::Fill(FillParams::default())), true),
+    ];
+    for (name, mut o, ul) in cases {
+        if !ul {
+            o.underlay = kasnak_core::Underlay::None;
+        }
+        let mut dt = std::time::Duration::MAX;
+        let mut r = gen_k5(&o, &[]);
+        for _ in 0..5 {
+            let t0 = std::time::Instant::now();
+            r = gen_k5(&o, &[]);
+            dt = dt.min(t0.elapsed());
+        }
+        let s = r.unwrap();
+        let (cv, cells) = cell_cv(&s, 2.0);
+        let rings: Vec<String> =
+            [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (24.0, 29.0)]
+                .iter()
+                .map(|&(a, b)| format!("{a}-{b}: {:.2}", annulus_density(&s, p(0., 0.), a, b) / 5.0))
+                .collect();
+        println!(
+            "{name:>22}: CV {cv:.3} ({cells} cells), {} trims, {} jumps, {} stitches, {:.1} ms\n{:>24}{}",
+            trims(&s),
+            jumps(&s),
+            s.stitches.iter().filter(|c| c.kind == CmdKind::Stitch).count(),
+            dt.as_secs_f64() * 1e3,
+            "",
+            rings.join(", ")
+        );
+    }
+}
+
+/// D-47 benchmark (reference-metrics §13.3): radial fills as even as a tatami (CV of thread
+/// per 2 mm cell ≤ 0.05) and no cuts inside the object, also with holes and auto underlay.
+#[test]
+fn radial_fill_is_even_and_uncut() {
+    let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
+    for (name, shape, ul) in [
+        ("disc", Shape::Path { path: Path::ellipse(0.0, 0.0, 30.0, 30.0) }, false),
+        ("disc with holes", Shape::Path { path: disc_two_holes() }, false),
+        ("disc with holes, auto underlay", Shape::Path { path: disc_two_holes() }, true),
+    ] {
+        let mut o = obj_k5(shape, radial.clone());
+        if !ul {
+            o.underlay = kasnak_core::Underlay::None;
+        }
+        let s = gen_k5(&o, &[]).unwrap();
+        let (cv, cells) = cell_cv(&s, 2.0);
+        assert!(cells > 500, "{name}: {cells} cells");
+        assert!(cv <= 0.05, "{name}: CV {cv:.3}");
+        assert_eq!(trims(&s), 0, "{name}: cuts inside the object");
+        check_lengths(name, &s);
     }
 }
