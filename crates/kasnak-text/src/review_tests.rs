@@ -350,6 +350,143 @@ fn review_d64() {
             let (objects, p) = plan_like_engine(&spec, 4);
             stats(&format!("d64_{tag}_{g}"), &objects, &p);
             write_png(&format!("d64_{tag}_{g}"), &p, 1800, 300);
+            if gs == GlyphStitch::Outline {
+                let zoom = TextSpec { text: "HAP".into(), ..spec.clone() };
+                let (_, zp) = plan_like_engine(&zoom, 4);
+                write_png(&format!("d64_{tag}_{g}_zoom"), &zp, 1600, 700);
+            }
         }
+    }
+}
+
+/// Stitch lengths (mm) between consecutive needle drops (moves after a jump or trim excluded):
+/// (median, p10, p90).
+pub(crate) fn stitch_length_stats(p: &StitchPattern) -> (f64, f64, f64) {
+    let mut lens = Vec::new();
+    let mut prev: Option<Point> = None;
+    for c in &p.commands {
+        match c.kind {
+            CmdKind::Stitch => {
+                if let Some(q) = prev {
+                    let d = q.dist(c.pos());
+                    if d > 1e-6 {
+                        lens.push(d);
+                    }
+                }
+                prev = Some(c.pos());
+            }
+            CmdKind::Jump | CmdKind::Trim | CmdKind::ColorChange => prev = None,
+            _ => {}
+        }
+    }
+    lens.sort_by(f64::total_cmp);
+    let q = |f: f64| lens.get(((lens.len() as f64 - 1.0) * f).round() as usize).copied().unwrap_or(0.0);
+    (q(0.5), q(0.1), q(0.9))
+}
+
+/// Outline lettering stitch lengths on the benchmark text
+/// (`cargo test -p kasnak-text --release report_outline_lengths -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn report_outline_lengths() {
+    let mut fonts = builtin_font_names();
+    fonts.push("system:Arial".into());
+    for f in fonts {
+        let font = match f.strip_prefix("system:") {
+            Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+            None => FontRef::Builtin { name: f.clone() },
+        };
+        let spec = TextSpec {
+            text: "HAPPY HALLOWEEN".into(),
+            font,
+            height_mm: 14.0,
+            glyph_stitch: GlyphStitch::Outline,
+            ..TextSpec::default()
+        };
+        let o = Object::new(Shape::Text(spec.clone()), StitchKind::default(), 0);
+        let t = std::time::Instant::now();
+        let _ = expand_text_with(&o, 4);
+        let cold = t.elapsed().as_secs_f64() * 1e3;
+        let t = std::time::Instant::now();
+        let _ = expand_text_with(&o, 4);
+        let warm = t.elapsed().as_secs_f64() * 1e3;
+        let (_, p) = plan_like_engine(&spec, 4);
+        let (med, p10, p90) = stitch_length_stats(&p);
+        let (c, s, min, reuse) = lettering_metrics(&p);
+        println!(
+            "{f:18} expand {cold:5.1}/{warm:4.1} ms  median {med:.2}  p10 {p10:.2}  p90 {p90:.2}  | conn {c}  stitches {s}  {:.1} min/10  reuse {:.0}%",
+            min * 10.0 / 14.0,
+            reuse * 100.0
+        );
+    }
+}
+
+/// Design aid: short outline stitches of one letter (`KASNAK_FONT`, `KASNAK_GLYPH`).
+#[test]
+#[ignore]
+fn report_short_outline_stitches() {
+    let font = std::env::var("KASNAK_FONT").unwrap_or_else(|_| "kasnak-small".into());
+    let text = std::env::var("KASNAK_GLYPH").unwrap_or_else(|_| "H".into());
+    let spec = TextSpec {
+        text,
+        font: FontRef::Builtin { name: font },
+        height_mm: 14.0,
+        glyph_stitch: GlyphStitch::Outline,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    let o = Object::new(Shape::Text(spec), StitchKind::default(), 0);
+    for g in expand_text_with(&o, 4).unwrap() {
+        let Shape::Path { path } = &g.shape else { continue };
+        let pts: Vec<Point> = path.subpaths.iter().flat_map(|s| s.nodes.iter().map(|n| n.p)).collect();
+        let short: Vec<String> = pts
+            .windows(2)
+            .filter(|w| w[0].dist(w[1]) < 0.9)
+            .map(|w| format!("({:.2},{:.2})-{:.2}", w[0].x, w[0].y, w[0].dist(w[1])))
+            .collect();
+        println!("{}: {} points, {} short: {}", g.name, pts.len(), short.len(), short.join(" "));
+    }
+}
+
+/// Design aid: the satin parts of a converted-font glyph and the outline of their union.
+#[test]
+#[ignore]
+fn report_glyph_union() {
+    let font = std::env::var("KASNAK_FONT").unwrap_or_else(|_| "kasnak-small".into());
+    let text = std::env::var("KASNAK_GLYPH").unwrap_or_else(|_| "A".into());
+    let f = fonts::registry::font(&font).expect("font");
+    let spec = TextSpec {
+        text: text.clone(),
+        height_mm: 14.0,
+        glyph_stitch: GlyphStitch::Satin,
+        ..TextSpec::default()
+    };
+    let lines = fonts::sew::shape_lines(f, &text, &spec, &kasnak_core::Underlay::Auto);
+    let parts = &lines[0][0].parts;
+    for p in parts {
+        let kind = if p.travel {
+            "travel"
+        } else if p.column.is_some() {
+            "column"
+        } else {
+            "other"
+        };
+        println!("part {kind}: {} subpaths", p.path.subpaths.len());
+    }
+    let areas: Vec<kasnak_geom::Polygon> = parts
+        .iter()
+        .filter(|p| !p.travel)
+        .flat_map(|p| {
+            hollow::part_area(&p.path, &p.stitch, p.column.as_ref().map(|c| (&c.rail_a, &c.rail_b)), 0.03)
+        })
+        .collect();
+    let union = kasnak_geom::simplify_polygons(&areas);
+    for poly in &union {
+        let r = &poly.outer;
+        let segs: Vec<String> = r.iter().take(80).map(|p| format!("({:.2},{:.2})", p.x, p.y)).collect();
+        println!("outer {} pts: {}", r.len(), segs.join(" "));
+        let (before, after, spans) = hollow::ring_debug(r, 1.54);
+        let sp: Vec<String> = spans.iter().map(|l| format!("{l:.2}")).collect();
+        println!("corners {before} -> {after}; spans {}", sp.join(" "));
     }
 }

@@ -14,6 +14,16 @@
 //! connections (`join.rs`) so the needle arrives from the previous letter with the shortest
 //! crossing.
 //!
+//! ## Needle points of a ring
+//! The ring is measured on a dense copy (every 0.1 mm, original vertices kept). Corners turning more than
+//! [`HARD_CORNER_DEG`] within ±0.25 mm get a needle point exactly (two such corners closer than
+//! 0.3 mm become one point half-way); between them a dynamic programme picks the points that
+//! keep every stitch within [`OUTLINE_FIDELITY_MM`] (0.15 mm) of the outline and at most
+//! [`MAX_STITCH_FACTOR`] × the nominal length, minimising `Σ ((length − nominal) / nominal)²`:
+//! stitches are as long and as even as the outline allows, gentle curves are spread evenly and
+//! gentler corners (above [`CORNER_DEG`]) attract a point. Spans between hard corners shorter
+//! than 0.65 × the nominal length are merged when the outline allows it.
+//!
 //! Pieces stay *unmaterialised* (`Part::hollow = Some(passes)`, rings of needle points as
 //! closed subpaths, outer ring first) until the expansion knows the sewing order; then
 //! [`materialise`] turns them into one `StitchKind::Manual` path (needle points exactly as
@@ -27,10 +37,28 @@ use crate::layout::Part;
 
 /// Passes of `GlyphStitch::Outline` (out and back in the same holes).
 pub const OUTLINE_PASSES: u8 = 2;
-/// Corners sharper than this (degrees of turn) keep a needle point (`kasnak_geom::resample`).
-const CORNER_DEG: f64 = 30.0;
+/// A point of an outline is a corner when the outline turns by more
+/// than this within ±[`CORNER_WINDOW_MM`] of it.
+pub const CORNER_DEG: f64 = 28.0;
+/// Corners turning more than this (degrees: serif tips, the apex of A) always get a needle
+/// point exactly on them; gentler corners (above [`CORNER_DEG`]) attract one
+/// ([`SOFT_CORNER_BONUS`]) and the fidelity bound keeps them within 0.15 mm.
+pub const HARD_CORNER_DEG: f64 = 100.0;
+/// Cost bonus for a stitch ending on a gentler corner (it then lands on it when that costs
+/// little in stitch length).
+const SOFT_CORNER_BONUS: f64 = 0.01;
+/// Half-window over which the turn of a corner is measured (mm): gentle curves turn far less
+/// over it, so their points are spread evenly instead.
+const CORNER_WINDOW_MM: f64 = 0.25;
+/// Spacing of the dense copy of a ring that corners and spans are measured on (mm).
+const DENSE_MM: f64 = 0.1;
+/// Largest distance (mm) between a stitch and the true outline (chords on curves, skipped
+/// tiny details).
+pub const OUTLINE_FIDELITY_MM: f64 = 0.145;
+/// Stitches may run up to this factor over the nominal length to keep spans even.
+pub const MAX_STITCH_FACTOR: f64 = 1.25;
 /// Flattening tolerance of letter areas (mm).
-const AREA_TOL: f64 = 0.03;
+const AREA_TOL: f64 = 0.005;
 /// Width of the line a running stitch covers (mm), for areas of run parts.
 const RUN_AREA_WIDTH: f64 = 0.5;
 const BEAN_AREA_WIDTH: f64 = 0.8;
@@ -97,18 +125,261 @@ pub(crate) fn part_area(
     }
 }
 
-/// Needle points of a ring at about `step` mm (corners kept), as a closed subpath.
+/// A closed ring resampled every ~[`DENSE_MM`] along its length (original vertices kept).
+fn dense_ring(ring: &[Point]) -> Vec<Point> {
+    let n = ring.len();
+    let mut out = Vec::with_capacity(n * 4);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let k = ((a.dist(b) / DENSE_MM).ceil() as usize).max(1);
+        for t in 0..k {
+            out.push(a.lerp(b, t as f64 / k as f64));
+        }
+    }
+    out.dedup_by(|a, b| a.dist(*b) < 1e-9);
+    out
+}
+
+/// Corner indices of a dense ring: the outline turns by more than [`CORNER_DEG`] within
+/// ±[`CORNER_WINDOW_MM`], keeping the sharpest point of each turn.
+fn corners(d: &[Point]) -> Vec<(usize, f64)> {
+    let n = d.len();
+    let k = ((CORNER_WINDOW_MM / DENSE_MM).round() as usize).clamp(1, n / 4 + 1);
+    let turn = |i: usize| -> f64 {
+        let (a, b, c) = (d[(i + n - k) % n], d[i], d[(i + k) % n]);
+        let (u, v) = ((b - a).normalized(), (c - b).normalized());
+        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).acos().to_degrees() }
+    };
+    let turns: Vec<f64> = (0..n).map(turn).collect();
+    let mut out = Vec::new();
+    for i in 0..n {
+        if turns[i] <= CORNER_DEG {
+            continue;
+        }
+        // Local maximum within the window (ties: the first).
+        let is_max = (1..=k).all(|j| turns[i] >= turns[(i + j) % n] && turns[i] > turns[(i + n - j) % n]);
+        if is_max {
+            out.push((i, turns[i]));
+        }
+    }
+    out
+}
+
+/// Corners closer together than 2 × [`OUTLINE_FIDELITY_MM`] along the outline (the two ends
+/// of a serif step, a notch where strokes meet) become one needle point half-way between
+/// them: every point of the short stretch stays within the fidelity bound of it.
+fn collapse_close_corners(cum: &[f64], cs: &mut Vec<usize>) {
+    let mut i = 0;
+    while i + 1 < cs.len() {
+        if cum[cs[i + 1]] - cum[cs[i]] < 2.0 * OUTLINE_FIDELITY_MM {
+            let target = (cum[cs[i]] + cum[cs[i + 1]]) / 2.0;
+            let mid = (cs[i]..=cs[i + 1])
+                .min_by(|&x, &y| (cum[x] - target).abs().total_cmp(&(cum[y] - target).abs()));
+            cs[i] = mid.unwrap_or(cs[i]);
+            cs.remove(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Largest distance of the dense points `d[a..=b]` (cyclic) from the chords between the
+/// needle points `pts` placed at the given dense indices.
+fn chord_error(d: &[Point], idx: &[usize]) -> (f64, usize) {
+    let n = d.len();
+    let mut worst = (0.0, idx.first().copied().unwrap_or(0));
+    for w in idx.windows(2) {
+        let (i0, i1) = (w[0], w[1]);
+        let (a, b) = (d[i0 % n], d[i1 % n]);
+        for j in i0..i1 {
+            let e = kasnak_geom::polyline::dist_point_segment(d[j % n], a, b);
+            if e > worst.0 {
+                worst = (e, j);
+            }
+        }
+    }
+    worst
+}
+
+/// Evenly spaced dense indices of span `d[a..=b]` (both ends included): stitches of about
+/// `step`, at most [`MAX_STITCH_FACTOR`] × `step`.
+fn even_indices(cum: &[f64], n: usize, a: usize, b: usize, step: f64) -> Vec<usize> {
+    let at = |i: usize| cum[i % n] + if i >= n { cum[n] } else { 0.0 };
+    let len = at(b) - at(a);
+    let mut count = ((len / step).round() as usize).max(1);
+    while len / count as f64 > MAX_STITCH_FACTOR * step {
+        count += 1;
+    }
+    let mut idx = vec![a];
+    let mut j = a;
+    for t in 1..count {
+        let target = at(a) + len * t as f64 / count as f64;
+        while j + 1 < b && at(j + 1) <= target {
+            j += 1;
+        }
+        let pick = if j < b && (at(j + 1) - target) < (target - at(j)) { j + 1 } else { j };
+        if pick > *idx.last().unwrap_or(&a) && pick < b {
+            idx.push(pick);
+        }
+    }
+    idx.push(b);
+    idx
+}
+
+/// Needle points of one span `d[a..=b]` (cyclic indices, `b > a`), chosen by dynamic
+/// programming over the dense points: every stitch at most [`MAX_STITCH_FACTOR`] × `step`
+/// long and within [`OUTLINE_FIDELITY_MM`] of the outline, minimising
+/// `Σ ((length − step) / step)²` — stitches as close to the nominal length and as even as the
+/// outline allows (short ones only where the outline needs them). Returns dense indices
+/// without the span's end.
+fn span_points(d: &[Point], a: usize, b: usize, step: f64, soft: &[usize]) -> Vec<usize> {
+    let n = d.len();
+    let q: Vec<Point> = (a..=b).map(|i| d[i % n]).collect();
+    let m = q.len() - 1;
+    if m == 0 {
+        return vec![a];
+    }
+    let max_len = MAX_STITCH_FACTOR * step;
+    let mut best = vec![f64::INFINITY; m + 1];
+    let mut from = vec![0usize; m + 1];
+    best[0] = 0.0;
+    for i in 1..=m {
+        // Walk back from i while the stitch stays short enough and on the outline.
+        let mut j = i - 1;
+        loop {
+            let len = q[j].dist(q[i]);
+            if len > max_len && j + 1 < i {
+                break;
+            }
+            let dev = (j + 1..i)
+                .map(|k| kasnak_geom::polyline::dist_point_segment(q[k], q[j], q[i]))
+                .fold(0.0, f64::max);
+            if dev > 2.0 * OUTLINE_FIDELITY_MM {
+                break; // reaching further back only cuts the outline more
+            }
+            let on_outline = dev <= OUTLINE_FIDELITY_MM;
+            if on_outline && best[j].is_finite() {
+                let bonus = if i < m && soft.contains(&((a + i) % n)) { SOFT_CORNER_BONUS } else { 0.0 };
+                let c = best[j] + ((len - step) / step).powi(2) - bonus;
+                if c < best[i] {
+                    best[i] = c;
+                    from[i] = j;
+                }
+            }
+            if j == 0 {
+                break;
+            }
+            j -= 1;
+        }
+    }
+    let mut idx = Vec::new();
+    let mut k = from[m];
+    while k > 0 {
+        idx.push(a + k);
+        k = from[k];
+    }
+    idx.push(a);
+    idx.reverse();
+    idx
+}
+
+/// Spans between corners shorter than this fraction of the stitch length are merged when the
+/// outline allows it (tiny serif steps, flattening facets).
+const SHORT_SPAN: f64 = 0.65;
+
+/// Even sampling of span `d[a..=b]` at about `step` stays within [`OUTLINE_FIDELITY_MM`].
+fn even_ok(d: &[Point], cum: &[f64], a: usize, b: usize, step: f64) -> bool {
+    chord_error(d, &even_indices(cum, d.len(), a, b, step)).0 <= OUTLINE_FIDELITY_MM
+}
+
+/// Drop corners that only make short stitches: for the shortest span below [`SHORT_SPAN`] ×
+/// `step`, remove its gentler end corner if the merged span still sews within
+/// [`OUTLINE_FIDELITY_MM`] of the outline at the full stitch length.
+fn merge_short_spans(d: &[Point], cum: &[f64], cs: &mut Vec<usize>, step: f64) {
+    let n = d.len();
+    let turn_at = |i: usize| -> f64 {
+        let k = ((CORNER_WINDOW_MM / DENSE_MM).round() as usize).clamp(1, n / 4 + 1);
+        let (a, b, c) = (d[(i + n - k) % n], d[i], d[(i + k) % n]);
+        let (u, v) = ((b - a).normalized(), (c - b).normalized());
+        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).acos() }
+    };
+    let span_len = |cs: &[usize], j: usize| -> f64 {
+        let (a, b) = (cs[j], if j + 1 < cs.len() { cs[j + 1] } else { cs[0] + n });
+        cum[b % n] + if b >= n { cum[n] } else { 0.0 } - cum[a]
+    };
+    let mut fixed: Vec<usize> = Vec::new(); // corners that must stay
+    for _ in 0..cs.len() * 2 {
+        if cs.len() < 3 {
+            return;
+        }
+        let m = cs.len();
+        let Some(j) = (0..m)
+            .filter(|&j| span_len(cs, j) < SHORT_SPAN * step)
+            .filter(|&j| !(fixed.contains(&cs[j]) && fixed.contains(&cs[(j + 1) % m])))
+            .min_by(|&x, &y| span_len(cs, x).total_cmp(&span_len(cs, y)))
+        else {
+            return;
+        };
+        let (ca, cb) = (j, (j + 1) % m);
+        let mut order = [ca, cb];
+        if turn_at(cs[cb]) < turn_at(cs[ca]) {
+            order.swap(0, 1);
+        }
+        let mut merged = false;
+        for &k in &order {
+            if fixed.contains(&cs[k]) {
+                continue;
+            }
+            // The span from the corner before `k` to the corner after it.
+            let prev = cs[(k + m - 1) % m];
+            let next = cs[(k + 1) % m];
+            let (a, b) = if next > prev { (prev, next) } else { (prev, next + n) };
+            if even_ok(d, cum, a, b, step) {
+                cs.remove(k);
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            fixed.push(cs[ca]);
+            fixed.push(cs[cb]);
+        }
+    }
+}
+
+/// Needle points of a ring (stitches about `step` long, corners kept, gentle curves evenly
+/// spread, within [`OUTLINE_FIDELITY_MM`] of the outline), as a closed subpath.
 fn ring_subpath(ring: &[Point], step: f64) -> Option<SubPath> {
-    let pts = kasnak_geom::resample(ring, true, step, CORNER_DEG);
-    let pts: Vec<Point> = pts.into_iter().filter(|p| p.is_finite()).collect();
-    // No stitch longer than `step` (resampling may round the count down).
-    let mut pts: Vec<Point> = (0..pts.len())
-        .flat_map(|i| {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            let k = ((a.dist(b) / step).ceil() as usize).max(1);
-            (0..k).map(move |t| a.lerp(b, t as f64 / k as f64))
-        })
-        .collect();
+    let ring: Vec<Point> = ring.iter().copied().filter(|p| p.is_finite()).collect();
+    if ring.len() < 3 {
+        return None;
+    }
+    let d = dense_ring(&ring);
+    let n = d.len();
+    if n < 3 {
+        return None;
+    }
+    let mut cum = Vec::with_capacity(n + 1);
+    cum.push(0.0);
+    for i in 0..n {
+        cum.push(cum[i] + d[i].dist(d[(i + 1) % n]));
+    }
+    // Sharp corners get a needle point exactly; gentler ones only attract one (the fidelity
+    // bound keeps every stitch on the outline anyway).
+    let all = corners(&d);
+    let mut cs: Vec<usize> = all.iter().filter(|c| c.1 >= HARD_CORNER_DEG).map(|c| c.0).collect();
+    let soft: Vec<usize> = all.iter().filter(|c| c.1 < HARD_CORNER_DEG).map(|c| c.0).collect();
+    collapse_close_corners(&cum, &mut cs);
+    merge_short_spans(&d, &cum, &mut cs, step);
+    if cs.is_empty() {
+        cs.push(all.iter().max_by(|x, y| x.1.total_cmp(&y.1)).map_or(0, |c| c.0));
+    }
+    let mut idx: Vec<usize> = Vec::new();
+    for (j, &a) in cs.iter().enumerate() {
+        let b = if j + 1 < cs.len() { cs[j + 1] } else { cs[0] + n };
+        idx.extend(span_points(&d, a, b, step, &soft));
+    }
+    let mut pts: Vec<Point> = idx.into_iter().map(|i| d[i % n]).collect();
     pts.dedup_by(|a, b| a.dist(*b) < 1e-6);
     while pts.len() > 1 && pts[0].dist(pts[pts.len() - 1]) < 1e-6 {
         pts.pop();
@@ -186,7 +457,7 @@ pub(crate) fn materialise(rings: &[Vec<Point>], passes: u8, start: usize, step: 
     let passes = passes.max(1) as usize;
     let mut pts: Vec<Point> = Vec::with_capacity(n * passes + 16);
     let bridge = |a: Point, b: Point| -> Vec<Point> {
-        let k = ((a.dist(b) / step).ceil() as usize).max(1);
+        let k = ((a.dist(b) / (MAX_STITCH_FACTOR * step)).ceil() as usize).max(1);
         (1..k).map(|t| a.lerp(b, t as f64 / k as f64)).collect()
     };
     for t in 0..=n {
@@ -244,6 +515,29 @@ pub(crate) fn rings_of(path: &Path) -> Vec<Vec<Point>> {
     path.subpaths.iter().map(|s| s.nodes.iter().map(|n| n.p).collect()).collect()
 }
 
+/// Design aid for tests: corners before / after merging and span lengths of a ring.
+#[cfg(test)]
+pub(crate) fn ring_debug(ring: &[Point], step: f64) -> (usize, usize, Vec<f64>) {
+    let d = dense_ring(ring);
+    let n = d.len();
+    let mut cum = vec![0.0];
+    for i in 0..n {
+        cum.push(cum[i] + d[i].dist(d[(i + 1) % n]));
+    }
+    let mut cs: Vec<usize> =
+        corners(&d).into_iter().filter(|c| c.1 >= HARD_CORNER_DEG).map(|c| c.0).collect();
+    let before = cs.len();
+    collapse_close_corners(&cum, &mut cs);
+    merge_short_spans(&d, &cum, &mut cs, step);
+    let spans = (0..cs.len())
+        .map(|j| {
+            let (a, b) = (cs[j], if j + 1 < cs.len() { cs[j + 1] } else { cs[0] + n });
+            cum[b % n] + if b >= n { cum[n] } else { 0.0 } - cum[a]
+        })
+        .collect();
+    (before, cs.len(), spans)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +549,46 @@ mod tests {
             v.reverse();
         }
         v
+    }
+
+    /// Needle points on the outline, every outline point within the fidelity bound of the
+    /// stitches, stitches near the nominal length.
+    #[test]
+    fn rings_keep_long_even_stitches_on_the_outline() {
+        let circle: Vec<Point> = (0..400)
+            .map(|k| {
+                let a = k as f64 / 400.0 * std::f64::consts::TAU;
+                Point::new(5.0 * a.cos(), 5.0 * a.sin())
+            })
+            .collect();
+        let notched = vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 4.0),
+            Point::new(9.9, 4.05),
+            Point::new(10.0, 4.1),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        for ring in [circle, square(0.0, 0.0, 10.0, true), notched] {
+            let step = 1.54;
+            let sp = ring_subpath(&ring, step).expect("ring");
+            let pts: Vec<Point> = sp.nodes.iter().map(|n| n.p).collect();
+            let m = pts.len();
+            let mut lens: Vec<f64> = (0..m).map(|i| pts[i].dist(pts[(i + 1) % m])).collect();
+            assert!(lens.iter().all(|&l| l <= MAX_STITCH_FACTOR * step + 1e-9), "{lens:?}");
+            let dense = dense_ring(&ring);
+            let to_stitches = |p: Point| {
+                (0..m)
+                    .map(|i| kasnak_geom::polyline::dist_point_segment(p, pts[i], pts[(i + 1) % m]))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            assert!(dense.iter().all(|&p| to_stitches(p) <= OUTLINE_FIDELITY_MM + 1e-9));
+            assert!(pts.iter().all(|&p| kasnak_geom::polyline::dist_point_polyline(p, &ring, true) < 1e-9));
+            lens.sort_by(f64::total_cmp);
+            assert!(lens[lens.len() / 2] >= 0.9 * step, "median {}", lens[lens.len() / 2]);
+            assert!(lens[lens.len() / 10] >= 0.6 * step, "p10 {}", lens[lens.len() / 10]);
+        }
     }
 
     #[test]
@@ -274,7 +608,7 @@ mod tests {
         let pts = materialise(&rings, 2, 0, 1.5);
         // Starts and ends at the same point; every stitch at most a stitch length (+ bridge).
         assert!(pts[0].dist(pts[pts.len() - 1]) < 1e-9);
-        assert!(pts.windows(2).all(|w| w[0].dist(w[1]) <= 1.5 + 1e-6), "{pts:?}");
+        assert!(pts.windows(2).all(|w| w[0].dist(w[1]) <= MAX_STITCH_FACTOR * 1.5 + 1e-6), "{pts:?}");
         // Needle holes: every point of the outer ring is used at least twice.
         let holes = |p: Point| pts.iter().filter(|q| q.dist(p) < 1e-9).count();
         assert!(rings[0].iter().all(|&p| holes(p) >= 2));

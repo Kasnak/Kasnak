@@ -314,7 +314,7 @@ fn connection(
     let back = ga.path(&pa, i);
     let mut pts: Vec<Point> = if a_outer.is_some() { back } else { stitches_along(&back, TRAVEL_STITCH_MM) };
     let p = *pts.last()?;
-    let n = ((p.dist(q) / b.step).ceil() as usize).max(1);
+    let n = ((p.dist(q) / (crate::hollow::MAX_STITCH_FACTOR * b.step)).ceil() as usize).max(1);
     for t in 1..=n {
         pts.push(p.lerp(q, t as f64 / n as f64));
     }

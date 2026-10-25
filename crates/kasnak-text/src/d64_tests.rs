@@ -3,7 +3,7 @@
 //! like the engine (`review_tests::plan_like_engine`).
 
 use super::*;
-use crate::review_tests::{lettering_metrics, plan_like_engine};
+use crate::review_tests::{lettering_metrics, plan_like_engine, stitch_length_stats};
 use kasnak_core::{FontRef, GlyphStitch, Point};
 
 const B_TEXT: &str = "HAPPY HALLOWEEN";
@@ -107,9 +107,17 @@ fn hollow_outline_lettering() {
             // Closed: a piece ends where it starts; no stitch longer than the outline step
             // (bridges and corners are split to it).
             assert!(pts[0].dist(pts[pts.len() - 1]) < 1e-9, "{font:?} {} is not closed", o.name);
-            assert!(pts.windows(2).all(|w| w[0].dist(w[1]) <= step + 1e-6), "{font:?} {}", o.name);
+            assert!(
+                pts.windows(2).all(|w| w[0].dist(w[1]) <= crate::hollow::MAX_STITCH_FACTOR * step + 1e-6),
+                "{font:?} {}",
+                o.name
+            );
         }
         let (connectors, _, _, reuse) = lettering_metrics(&pattern);
+        // Stitches near the nominal length (reference B: median 1.53, p10 0.92 mm).
+        let (median, p10, _) = stitch_length_stats(&pattern);
+        // (Serif ends 0.88 mm tall at 14 mm keep the serif font's p10 at 0.90: guard with 0.85.)
+        assert!(median >= 1.35 && p10 >= 0.85, "{font:?}: median {median:.2}, p10 {p10:.2}");
         assert!(connectors as f64 / B_LETTERS <= 0.55, "{font:?}: {connectors} connectors");
         assert!(reuse >= 0.45, "{font:?}: both passes share the holes ({reuse})");
     }

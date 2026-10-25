@@ -633,9 +633,19 @@ inside either.
 Every font kind: the letter area (stroke and converted fonts: their satin columns at the normal
 satin width; TrueType / OpenType: the contours) is outlined. Each connected piece sews outer
 edge → (bridge, counter twice, bridge back) for every counter → outer edge again, so every ring
-is sewn twice in the same needle points and the piece ends where it started. Stitch length
-`clamp(0.11 · h, 1.2, 2.0)` mm (`hollow::outline_stitch_mm`, 1.54 mm at 14 mm); bridges and
-long segments are split to it. Pieces join as above.
+is sewn twice in the same needle points and the piece ends where it started. Nominal stitch
+length `clamp(0.11 · h, 1.2, 2.0)` mm (`hollow::outline_stitch_mm`, 1.54 mm at 14 mm). Pieces
+join as above.
+
+**Needle points of a ring** (D-64 follow-up): the area is flattened at 0.005 mm and measured on
+a copy every 0.1 mm. Corners turning more than 100° within ±0.25 mm (serif tips, the apex of A)
+get a needle point exactly; two such corners closer than 0.3 mm share one point half-way. Between
+them a dynamic programme picks the needle points: every stitch at most 1.25 × nominal and within
+0.145 mm of the flattened outline (≤ 0.15 mm of the true edge), minimising
+`Σ ((length − nominal) / nominal)²`, so stitches are as long and even as the outline allows;
+gentle curves are spread evenly and gentler corners (> 28°) attract a point. Spans between hard
+corners shorter than 0.65 × nominal are merged when the outline allows. Bridges and crossings
+are split into stitches of at most 1.25 × nominal.
 
 Measured, "HAPPY HALLOWEEN" at 14 mm (`report_d64`, release; reference B: 0.50 connectors per
 letter, 2 630 stitches and 4.1–4.6 min per 10 letters, 50 % of holes reused):
@@ -644,7 +654,12 @@ letter, 2 630 stitches and 4.1–4.6 min per 10 letters, 50 % of holes reused):
 |---|---|---|---|---|
 | Run, v3 (before) | 0.93 (Arial 1.21) | 257–449 | 1.5–2.0 | 11–17 % |
 | Run, v4 | 0.07–0.36 | 300–536 | 0.7–1.2 | 8–19 % |
-| Outline (11 fonts) | 0.00–0.21 | 1 010–1 731 | 1.6–2.8 | 53–55 % |
+| Outline (11 fonts) | 0.00–0.21 | 884–1 369 | 1.4–2.3 | 53–55 % |
+
+Outline stitch length on the same text (`report_outline_lengths`): median 1.49–1.57 mm, p10
+0.90–1.43, p90 1.61–1.68 (before the follow-up: 0.79–0.87 / 0.17–0.78 / 1.46–1.52; B: 1.53 /
+0.92 / 1.75). The serif font's p10 (0.90) is set by its serif ends, 0.88 mm tall at 14 mm.
+First expansion of the 15 letters 22–56 ms (memoised afterwards: < 1 ms).
 
 ### Regeneration speed
 - **Glyph memo** (`cache.rs`): the parts of a glyph (converted fonts: routed columns / runs;
