@@ -6,8 +6,9 @@
 //   - hooping mode: the hoops can be dragged (body or badge; Shift = along one axis) and turned
 //     (knob above the selected one; snaps to 5° and to 90° within 3°; Shift = 90° steps, Alt =
 //     free) — one undo step per drag; the engine's split is shown as coloured parts per hooping and
-//     the areas no hooping covers in red; while dragging, the stitches outside every hooping turn
-//     red at once (UI estimate), the engine's parts follow after the drop;
+//     the areas no hooping covers in red; while dragging, the engine's live plan of the dragged
+//     placement (`hoopingPlan(preview)`, ui-k45) shows the parts and uncovered areas, and until it
+//     answers (or without the call) the stitches outside every hooping turn red (UI estimate);
 //   - the hoop template grid (HO-06) and the repeat preview with match marks (HO-11).
 // Pointer events on the hoops stop at this layer (the canvas tool never sees them); a middle-button
 // or Space drag still pans the canvas.
@@ -29,6 +30,7 @@ import { EMPTY_HOOPINGS, moveHoopingTo, rotateHoopingTo, selectHooping } from '.
 import { uncoveredPath } from './coverage';
 import { hoopingColor, hoopingFrame, matchMarks, snapRotation, templateGrid, toWorld } from './geometry';
 import { installHooping } from './install';
+import { gestureActive, shownEnginePlan } from './plan';
 import { HoopingPanel } from './HoopingPanel';
 import { hoopingStore, useHooping, useHoopingDoc, type HoopingDrag } from './state';
 
@@ -87,11 +89,14 @@ function HoopHit({ h, handlers, label }: { h: Hooping; handlers: Handlers; label
   );
 }
 
-/** The engine's split: each hooping's parts in its colour, the areas no hooping covers in red. */
+/**
+ * The engine's split: each hooping's parts in its colour, the areas no hooping covers in red. While
+ * a hoop is dragged or the overlap previewed, the live plan of the in-progress values (ui-k45).
+ */
 const PlanParts = memo(function PlanParts({ ids }: { ids: string[] }) {
   const tab = useApp((s) => s.activeTab);
   const revision = useApp((s) => s.doc.revision);
-  const plan = useHooping((s) => (s.plan && s.plan.tab === tab && s.plan.revision === revision ? s.plan.engine : null));
+  const plan = useHooping((s) => shownEnginePlan(s, tab, revision).plan);
   const paths = useMemo(() => {
     if (!plan) return null;
     return {
@@ -177,6 +182,8 @@ export const HoopingOverlay = memo(function HoopingOverlay() {
   const hoop = useApp(currentHoop);
   const template = useHooping((s) => s.prefs.template);
   const repeatPreview = useHooping((s) => (s.repeatOpen ? s.repeatPreview : null));
+  // ui-k45: the engine's live plan answered for the gesture → it replaces the UI estimate.
+  const liveEngine = useHooping((s) => gestureActive(s, tab) && !!s.preview && s.preview.tab === tab && !!s.preview.plan);
   const ids = useMemo(() => hoopings.map((h) => h.id), [hoopings]);
   const space = useRef(false);
   const gesture = useRef<{ index: number; kind: 'move' | 'rotate'; start: Point; base: Hooping; startAngle: number; moved: boolean } | null>(null);
@@ -295,8 +302,8 @@ export const HoopingOverlay = memo(function HoopingOverlay() {
   return (
     <g className={`k-hoopings${doc.mode ? ' mode' : ''}`} data-hooping-count={hoopings.length}>
       <g transform={world}>
-        {doc.mode && !drag && !simulatorOpen && <PlanParts ids={ids} />}
-        {hoopings.length > 0 && !simulatorOpen && <UncoveredStitches hoopings={hoopings} />}
+        {doc.mode && !simulatorOpen && <PlanParts ids={ids} />}
+        {hoopings.length > 0 && !simulatorOpen && !(doc.mode && liveEngine) && <UncoveredStitches hoopings={hoopings} />}
         {order.map((i) => {
           const h = hoopings[i];
           return (

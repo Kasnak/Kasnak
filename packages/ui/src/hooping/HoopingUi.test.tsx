@@ -115,6 +115,38 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     expect((await engine.state()).undoLabel).toBe('k:hooping.cmd.rotate');
   });
 
+  // ui-k45 (hooping preview)
+  it('shows the engine split live while a hoop is dragged; the View menu lists the hooping actions', async () => {
+    const { engine, d } = await renderApp();
+    hoopingShortcut();
+    await screen.findByRole('dialog', { name: 'Hooping' });
+    // opening the panel warmed the planner (one hoop on the design, nothing changed)
+    await waitFor(() => expect(engine.mock.hoopingPlanPreviews.some((p) => p?.hoopings?.[0]?.id === 'warm-up')).toBe(true));
+    expect(d().hoopings ?? []).toEqual([]);
+    const panel = screen.getByRole('dialog', { name: 'Hooping' });
+    fireEvent.click(within(panel).getByRole('button', { name: /Auto layout/ }));
+    await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(3));
+    await waitFor(() => expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0));
+    const before = d().hoopings![0].center;
+    const asked = engine.mock.hoopingPlanPreviews.length;
+    const hit = document.querySelector('.k-hooping[data-hooping="0"] .k-hooping-hit') as Element;
+    fireEvent.pointerDown(hit, { button: 0, clientX: 200, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(hit, { clientX: 100, clientY: 200, pointerId: 1 });
+    // live: the engine planned the dragged placement; its parts replace the red estimate
+    await waitFor(() => expect(engine.mock.hoopingPlanPreviews.length).toBeGreaterThan(asked));
+    expect(engine.mock.hoopingPlanPreviews.at(-1)!.hoopings![0].center.x).toBeLessThan(before.x);
+    await waitFor(() => expect(document.querySelector('.k-hooping-out')).toBeNull());
+    expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0);
+    expect(d().hoopings![0].center).toEqual(before);
+    fireEvent.pointerUp(hit, { button: 0, clientX: 100, clientY: 200, pointerId: 1 });
+    await waitFor(() => expect(d().hoopings![0].center.x).toBeLessThan(before.x - 1));
+    // View menu: hooping mode and the template grid
+    fireEvent.keyDown(screen.getByRole('button', { name: 'View' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: /Leave hooping mode/ })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Show the hoop template grid/ }));
+    await waitFor(() => expect(document.querySelectorAll('.k-hooping-template').length).toBeGreaterThan(0));
+  });
+
   it('shows only one hooping, reorders, repeats with match marks, and draws the template grid', async () => {
     const { d } = await renderApp();
     const panel = await openModeWithLayout();

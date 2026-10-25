@@ -219,6 +219,10 @@ fn two_hoopings_split_a_wide_design() {
     assert_eq!(plan.hoopings.len(), 2);
     assert!(plan.warnings.iter().any(|w| w.code == "hooping_split"));
     assert!(plan.hoopings.iter().all(|h| h.stitch_count > 0 && !h.outlines.is_empty()));
+    // Marks for the live preview: hooping 1 leaves them, hooping 2 aligns to the same points.
+    assert!(plan.hoopings[0].marks_in.is_empty() && !plan.hoopings[0].marks_out.is_empty());
+    assert_eq!(plan.hoopings[1].marks_in, plan.hoopings[0].marks_out);
+    assert!(plan.hoopings[1].marks_in.iter().all(|m| m.x.abs() < 5.0), "marks in the overlap");
     // Each hooping's stream is centred on its hoop and stays inside the field.
     for i in 0..2 {
         let pat = e.hooping_pattern(i).unwrap();

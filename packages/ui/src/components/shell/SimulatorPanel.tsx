@@ -49,7 +49,7 @@ export function SimulatorPanel() {
   const c = useController();
   const store = useAppStore();
   const sim = useApp((s) => s.simulator);
-  const pattern = useApp((s) => s.pattern);
+  const pattern = useApp((s) => s.simPattern ?? s.pattern); // ui-k45 (glyphLayout / hooping preview): one hooping's stream
   const threads = pattern?.threads ?? EMPTY_THREADS;
   const machine = useApp((s) => s.machines.find((m) => m.id === s.design?.settings.machine) ?? null);
   const data = useMemo(() => (pattern ? c.simData() : null), [pattern, machine, c]);
@@ -203,7 +203,7 @@ export function SimScrubber() {
   const { t } = useTranslation();
   const c = useController();
   const progress = useApp((s) => s.simulator.progress);
-  const pattern = useApp((s) => s.pattern);
+  const pattern = useApp((s) => s.simPattern ?? s.pattern); // ui-k45 (glyphLayout / hooping preview)
   const data = useMemo(() => (pattern ? c.simData() : null), [pattern, c]);
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -256,7 +256,7 @@ export function SimEventCard() {
   const { t } = useTranslation();
   const c = useController();
   const sim = useApp((s) => s.simulator);
-  const pattern = useApp((s) => s.pattern);
+  const pattern = useApp((s) => s.simPattern ?? s.pattern); // ui-k45 (glyphLayout / hooping preview)
   const design = useApp((s) => s.design);
   const starts = useApp((s) => s.simObjectStarts);
   const data = useMemo(() => (pattern ? c.simData() : null), [pattern, c]);
@@ -329,7 +329,7 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
   const abort = useRef<AbortController | null>(null);
   const start = async () => {
     const data = c.simData();
-    const pattern = c.store.getState().pattern;
+    const pattern = c.store.getState().simPattern ?? c.store.getState().pattern; // ui-k45 (glyphLayout / hooping preview)
     if (!data || !pattern) return;
     abort.current = new AbortController();
     setProgress(0);

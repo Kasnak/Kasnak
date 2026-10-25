@@ -819,7 +819,8 @@ export const tr: Translation = {
     letterSpacing: 'Harf aralığı',
     lineSpacing: 'Satır aralığı',
     glyphStitch: 'Harflerin dikişi',
-    glyph: { auto: 'Otomatik', satin: 'Saten', fill: 'Dolgu', run: 'Düz dikiş' },
+    glyph: { auto: 'Otomatik', satin: 'Saten', fill: 'Dolgu', run: 'Düz dikiş', outline: 'Kontur' /* ui-k45 (D-64) */ },
+    glyphOutlineHint: 'İçi boş harfler: her çizginin iki kenarı düz dikişle ikişer kez dikilir.', // ui-k45 (D-64)
     weight: 'Kalınlık',
     weightHint: '1’in üstü harfleri kalınlaştırır.',
   },

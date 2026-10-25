@@ -1,12 +1,12 @@
 // ui-hooping (K5) runtime glue, installed once per app by the canvas layer (HoopingOverlay) and
-// callable from tests: stored preferences, the plan sync, the "show only this hooping" view, the
-// per-tab state kept valid, the "Split over several hoopings" suggestion and the mode's keys
-// (Esc, Delete, arrow-key nudge).
+// callable from tests: stored preferences, the plan sync and the live plan of drags / setting
+// previews (ui-k45), the "show only this hooping" view, the per-tab state kept valid, the "Split
+// over several hoopings" suggestion and the mode's keys (Esc, Delete, arrow-key nudge).
 
 import type { Controller } from '../store/controller';
 import { loadHoopPrefs } from '../lib/userHoops';
 import { designFitsHoop, designHoopings, exitHoopingMode, moveHoopingTo, removeHooping, selectHooping, splitOverHoopings } from './commands';
-import { installPlanSync } from './plan';
+import { installPlanSync, installPreviewPlan } from './plan';
 import { HOOPING_SETTING, hoopingDoc, hoopingStore, patchHoopingDoc, sanitizeHoopingPrefs } from './state';
 import { installHoopingView } from './view';
 
@@ -116,7 +116,7 @@ export function installSplitSuggestion(c: Controller): () => void {
 export function installDocSync(c: Controller): () => void {
   const st = hoopingStore(c);
   return c.store.subscribe((s, prev) => {
-    if (s.activeTab !== prev.activeTab) st.setState({ drag: null, repeatOpen: false, repeatPreview: null });
+    if (s.activeTab !== prev.activeTab) st.setState({ drag: null, repeatOpen: false, repeatPreview: null, settingsDraft: null });
     if (s.design?.hoopings === prev.design?.hoopings && s.activeTab === prev.activeTab) return;
     const n = s.design?.hoopings?.length ?? 0;
     const doc = hoopingDoc(c);
@@ -139,7 +139,7 @@ export function installHooping(c: Controller): () => void {
   }
   loadHoopPrefs(c);
   if (!hoopingStore(c).getState().prefsLoaded) void loadHoopingPrefs(c);
-  const parts = [installPlanSync(c), installHoopingView(c), installDocSync(c), installSplitSuggestion(c), installHoopingKeys(c)];
+  const parts = [installPlanSync(c), installPreviewPlan(c), installHoopingView(c), installDocSync(c), installSplitSuggestion(c), installHoopingKeys(c)];
   installed.set(c, { count: 1, uninstall: () => parts.forEach((u) => u()) });
   return () => release(c);
 }

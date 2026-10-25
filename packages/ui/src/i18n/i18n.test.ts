@@ -70,7 +70,7 @@ describe('translations', () => {
       ...['back_and_forth', 'triangle', 'none'].map((x) => `locks.styles.${x}`),
       ...['light', 'standard', 'strong'].map((x) => `fabric.underlay.${x}`),
       ...['info', 'warning', 'error'].map((x) => `warnings.severity.${x}`),
-      ...['auto', 'satin', 'fill', 'run'].map((x) => `text.glyph.${x}`),
+      ...['auto', 'satin', 'fill', 'run', 'outline'].map((x) => `text.glyph.${x}`), // ui-k45 (D-64)
       ...['nameArc', 'heart', 'starPatch'].flatMap((x) => [`templates.${x}`, `templates.${x}Sub`]),
       ...['file', 'edit', 'arrange', 'view', 'tools', 'help'].map((x) => `menu.${x}`),
       'entry.entry',

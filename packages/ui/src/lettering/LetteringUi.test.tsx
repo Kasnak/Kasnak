@@ -98,6 +98,33 @@ describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
     await done();
   });
 
+  // ui-k45 (D-64)
+  it('lettering stitch "Outline": in the picker with a picture and a hint, one step, sewn like Run for now', async () => {
+    const { spec, obj, label, settle, store, engine, done } = await setup([text('ABC', { height_mm: 10 })]);
+    const pick = screen.getByRole('combobox', { name: 'Letters sewn as' }) as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.textContent)).toEqual(['Automatic', 'Satin', 'Fill', 'Running stitch', 'Outline']);
+    const kind = obj().stitch;
+    fireEvent.change(pick, { target: { value: 'run' } });
+    await settle();
+    expect(spec().glyph_stitch).toBe('run');
+    const runStitches = store.getState().stats!.stitch_count;
+    const runLabel = label();
+    expect(screen.queryByText(/Hollow letters/)).toBeNull();
+    fireEvent.change(pick, { target: { value: 'outline' } });
+    await settle();
+    expect(spec().glyph_stitch).toBe('outline');
+    expect(label()).toBe(runLabel);
+    expect(obj().stitch).toEqual(kind);
+    expect(screen.getByText(/Hollow letters/)).toBeTruthy();
+    expect(document.querySelector('.k-lt-glyph-ico svg')).not.toBeNull();
+    // the engine sews it like a running stitch until the real stitch lands
+    expect(store.getState().stats!.stitch_count).toBe(runStitches);
+    // converted to objects, the letters are Run objects like 'run' ones
+    await engine.textToObjects!(obj().id);
+    expect(engine.mock.getDesign().objects.map((o) => o.stitch.type)).toEqual(['run', 'run', 'run']);
+    await done();
+  });
+
   it('size range with a fix, symbols at the cursor, effects and layout', async () => {
     const { spec, label, settle, done } = await setup([text('AB', { height_mm: 6, font: { source: 'builtin', name: 'kasnak-script' } })]);
     await screen.findByText(/Smaller than this font sews well \(8–80 mm\)/);

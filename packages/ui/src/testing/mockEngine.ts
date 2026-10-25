@@ -72,6 +72,9 @@ import { parseChartFileDetailed } from '../production/charts';
 import { envelopeLines, mockConvertFont, mockFontInfo, mockRosterFiles, mockTextParts, mockTextStrokes, mockTextToObjects } from './mockLettering';
 // ui-hooping (K5): multi-hooping plan / export stand-ins
 import { mockHoopingFiles, mockHoopingPlan } from './mockHooping';
+import { mockHoopingPattern, withHoopingPreview } from './mockHooping'; // ui-k45 (glyphLayout / hooping preview)
+import { mockGlyphLayout } from './mockLettering'; // ui-k45 (glyphLayout / hooping preview)
+import type { Hooping, HoopingSettings } from '@kasnak/engine-api'; // ui-k45 (glyphLayout / hooping preview)
 // ui-decor (K5): built-in motifs, motif from object, split at a point, appliqué batching, pins, lace check, link syncing
 import { mockBatchCommand, mockBuiltinMotifs, mockLaceWarnings, mockMotifFromObject, mockPinnedRuns, mockSplitCommand } from './mockDecor';
 import { syncLinks } from '../decor/linkGeometry';
@@ -549,6 +552,11 @@ export interface MockEngineOptions {
   // ----- wave K5 (ui-decor, testing/mockDecor.ts) -----
   /** Offer `builtinMotifs`, `motifFromObject`, `splitObjectAt`, `batchApplique` (D-59…D-61). Default: true. */
   decor?: boolean;
+  // ----- ui-k45 (glyphLayout / hooping preview) -----
+  /** Offer `glyphLayout` (LT-10). Default: true; false = an adapter without it (probe / outline estimate). */
+  glyphLayout?: boolean;
+  /** Offer `hoopingPattern` (D-58). Default: as `hooping`; false = the per-hooping view filters the design's stream. */
+  hoopingPattern?: boolean;
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -601,6 +609,9 @@ export interface MockEngine extends EngineApi {
     // ----- wave K5 (ui-hooping) -----
     /** `exportHoopings` calls. */
     hoopingExports: { format: Format; options?: ExportOptions }[];
+    // ----- ui-k45 (glyphLayout / hooping preview) -----
+    /** The `preview` argument of every `hoopingPlan` call (null = the document's plan). */
+    hoopingPlanPreviews: ({ hoopings?: Hooping[]; settings?: HoopingSettings } | null)[];
     /** Apply `command` as an external AI app would (one undo step) and emit the event. */
     externalChange(command: Command, label: string): void;
     /** Simulate an engine restart that reloads `design` (history lost) and emit the event. */
@@ -648,6 +659,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
   const convertedFonts: string[] = [];
   // ui-hooping (K5) recorder
   const hoopingExports: MockEngine['mock']['hoopingExports'] = [];
+  const hoopingPlanPreviews: MockEngine['mock']['hoopingPlanPreviews'] = []; // ui-k45 (glyphLayout / hooping preview)
   let userCharts: ThreadChart[] = [];
   const hostFiles = opts.hostFiles ?? platform === 'desktop';
 
@@ -1648,7 +1660,33 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 return mockRosterFiles(withColorway(design, options.colorway), format, options.combined, (d) => stats(d).stitch_count);
               }),
       // ----- wave K5 (ui-hooping, D-58): split by hoop field (testing/mockHooping.ts) -----
-      hoopingPlan: opts.hooping === false ? undefined : () => delay('hoopingPlan', () => mockHoopingPlan(design, sewingParts)),
+      // ui-k45 (glyphLayout / hooping preview): `preview` plans a copy with other hoopings / settings
+      hoopingPlan:
+        opts.hooping === false
+          ? undefined
+          : (preview?: { hoopings?: Hooping[]; settings?: HoopingSettings }) =>
+              delay('hoopingPlan', () => {
+                hoopingPlanPreviews.push(preview ? clone(preview) : null);
+                return mockHoopingPlan(withHoopingPreview(design, preview), sewingParts);
+              }),
+      // ui-k45 (glyphLayout / hooping preview): one hooping's stream in hoop coordinates; letter placements
+      hoopingPattern:
+        (opts.hoopingPattern ?? opts.hooping) === false
+          ? undefined
+          : (index: number) =>
+              delay('hoopingPattern', (): PatternData => {
+                const r = mockHoopingPattern(design, sewingParts, index, design.settings.trim_threshold ?? machineOf(design).trim_threshold);
+                return { revision, buffer: encodeBuffer(r.records), threads: r.threads };
+              }),
+      glyphLayout:
+        opts.glyphLayout === false
+          ? undefined
+          : (id: ObjectId) =>
+              delay('glyphLayout', () => {
+                const o = design.objects.find((x) => x.id === id);
+                if (!o) throw new Error(`no object ${id}`);
+                return mockGlyphLayout(o);
+              }),
       exportHoopings:
         opts.hooping === false
           ? undefined
@@ -1716,6 +1754,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         convertedFonts,
         // ui-hooping (K5)
         hoopingExports,
+        hoopingPlanPreviews, // ui-k45 (glyphLayout / hooping preview)
         externalChange: (command, label) => {
           commit(command.type === 'batch' ? { ...command, label } : { type: 'batch', commands: [command], label });
           activity.unshift({ at: new Date().toISOString(), tool: 'edit_design', ok: true, change: label });

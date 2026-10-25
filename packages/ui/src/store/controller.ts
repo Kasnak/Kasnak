@@ -1323,7 +1323,7 @@ export class Controller {
 
   /** Decoded stream, machine-time timeline, events and colour blocks of the current pattern. */
   simData(): SimData | null {
-    const pattern = this.s.pattern;
+    const pattern = this.s.simPattern ?? this.s.pattern; // ui-k45 (glyphLayout / hooping preview): one hooping's stream
     if (!pattern) return null;
     const machine = currentMachine(this.s);
     const needles = machine?.needles ?? 1;
@@ -1340,7 +1340,7 @@ export class Controller {
 
   /** Where each object starts in the stream (for the sewing-order highlight and object jumps). */
   async loadSimObjects(): Promise<void> {
-    const pattern = this.s.pattern;
+    const pattern = this.s.simPattern ?? this.s.pattern; // ui-k45 (glyphLayout / hooping preview)
     const data = this.simData();
     const design = this.s.design;
     if (!pattern || !data || !design) return;
@@ -1366,7 +1366,7 @@ export class Controller {
           return { id: o.id, first: null };
         }),
     );
-    if (session !== this.current || this.s.pattern !== pattern) return;
+    if (session !== this.current || (this.s.simPattern ?? this.s.pattern) !== pattern) return; // ui-k45 (glyphLayout / hooping preview)
     this.set({ simObjectStarts: objectRanges(data.decoded, firsts) });
   }
 
@@ -1668,6 +1668,7 @@ export class Controller {
       ...snap,
       simulator: { ...snap.simulator, playing: false },
       previewPattern: null,
+      simPattern: null, // ui-k45 (glyphLayout / hooping preview)
       hover: null,
       toolPreview: null,
       dragTransform: null,

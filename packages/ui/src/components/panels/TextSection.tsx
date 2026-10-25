@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
-import type { Baseline, KObject, TextAlign, TextSpec } from '@kasnak/engine-api';
+import type { Baseline, GlyphStitch, KObject, TextAlign, TextSpec } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { FieldRow, NumberField, Section, Segmented, Select } from '../common/controls';
 import type { Mutator } from './useObjectEdit';
@@ -17,6 +17,10 @@ import { FontPicker } from '../../lettering/FontPicker';
 import { CharPicker } from '../../lettering/CharPicker';
 import { remapOverrides } from '../../lettering/glyphs';
 import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
+import { GLYPH_STITCH_ICONS } from '../../lettering/controls';
+
+/** Lettering stitches in the picker (D-64: 'outline' = hollow letters, both edges run twice). */
+const GLYPH_STITCHES: GlyphStitch[] = ['auto', 'satin', 'fill', 'run', 'outline'];
 
 export { prettyFontName } from '../../lettering/fonts';
 
@@ -261,13 +265,18 @@ export function TextSection({
       )}
       <LettersRow obj={obj} />
       <FieldRow label={t('text.glyphStitch')}>
-        <Select
-          ariaLabel={t('text.glyphStitch')}
-          value={spec.glyph_stitch}
-          options={(['auto', 'satin', 'fill', 'run'] as const).map((g) => ({ value: g, label: t(`text.glyph.${g}`) }))}
-          onChange={(v) => commit(set({ glyph_stitch: v }), label)}
-        />
+        {/* ui-k45 (D-64): "Outline" (hollow letters) and a picture of the chosen stitch */}
+        <div className="k-lt-glyph-pick">
+          <span className="k-lt-glyph-ico">{GLYPH_STITCH_ICONS[spec.glyph_stitch] ?? null}</span>
+          <Select
+            ariaLabel={t('text.glyphStitch')}
+            value={spec.glyph_stitch}
+            options={GLYPH_STITCHES.map((g) => ({ value: g, label: t(`text.glyph.${g}`) }))}
+            onChange={(v) => commit(set({ glyph_stitch: v }), label)}
+          />
+        </div>
       </FieldRow>
+      {spec.glyph_stitch === 'outline' && <p className="k-field-hint">{t('text.glyphOutlineHint')}</p>}
       <AngleControl
         angle={spec.angle_deg ?? null}
         allowAuto

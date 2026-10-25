@@ -69,6 +69,12 @@ pub struct HoopingSummary {
     pub color_count: usize,
     /// Outlines of the object parts sewn in this hooping (design mm).
     pub outlines: Vec<Polyline>,
+    /// Registration-mark centres (design mm) sewn first, to align with an earlier hooping.
+    #[serde(default)]
+    pub marks_in: Vec<Point>,
+    /// Registration-mark centres (design mm) sewn last, for the next hooping to align with.
+    #[serde(default)]
+    pub marks_out: Vec<Point>,
 }
 
 /// How the design splits over its hoopings (`HoopingPlan` in `@kasnak/engine-api`).
@@ -815,7 +821,14 @@ impl Engine {
                 .as_ref()
                 .map(|p| (p.pattern.stitch_count(), p.pattern.threads.len()))
                 .unwrap_or((0, 0));
-            hoopings.push(HoopingSummary { id: h.id, stitch_count, color_count, outlines });
+            hoopings.push(HoopingSummary {
+                id: h.id,
+                stitch_count,
+                color_count,
+                outlines,
+                marks_in: split.marks_in[i].clone(),
+                marks_out: split.marks_out[i].clone(),
+            });
         }
         let plan =
             HoopingPlan { hoopings, uncovered: split.uncovered.clone(), warnings: split.warnings.clone() };

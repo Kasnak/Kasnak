@@ -8404,6 +8404,22 @@ p.k-field-hint {
   font-family: var(--font);
 }
 /* text panel */
+/* ui-k45 (D-64): lettering stitch picker with a picture of the chosen stitch */
+.k-lt-glyph-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.k-lt-glyph-pick .k-select {
+  flex: 1;
+  min-width: 0;
+}
+.k-lt-glyph-ico {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
 .k-lt-text-label {
   display: flex;
   align-items: center;

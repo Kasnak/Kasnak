@@ -221,6 +221,32 @@ export function setHoopingSettings(c: Controller, patch: Partial<HoopingSettings
   });
 }
 
+/**
+ * ui-k45 (hooping preview): show split settings live (the overlap slider moving): the engine plans
+ * a copy with them (plan.ts, `installPreviewPlan`); nothing is committed until `setHoopingSettings`.
+ */
+export function previewHoopingSettings(c: Controller, patch: Partial<HoopingSettings>): void {
+  const st = hoopingStore(c);
+  const tab = c.store.getState().activeTab;
+  const cur = st.getState().settingsDraft;
+  st.setState({ settingsDraft: { tab, settings: { ...(cur && cur.tab === tab ? cur.settings : {}), ...patch } } });
+}
+
+/** End a settings preview (after its commit, or cancelled). */
+export function endHoopingSettingsPreview(c: Controller): void {
+  const st = hoopingStore(c);
+  if (st.getState().settingsDraft) st.setState({ settingsDraft: null });
+}
+
+/** Commit previewed split settings as one step, then end the preview. */
+export async function commitHoopingSettings(c: Controller, patch: Partial<HoopingSettings>): Promise<boolean> {
+  try {
+    return await setHoopingSettings(c, patch);
+  } finally {
+    endHoopingSettingsPreview(c);
+  }
+}
+
 export function setBasting(c: Controller, basting: NonNullable<DesignSettings['basting']>): Promise<boolean> {
   return c.exec((d) => {
     if ((d.settings.basting ?? 'off') === basting) return null;
@@ -275,7 +301,7 @@ export function enterHoopingMode(c: Controller): void {
 
 export function exitHoopingMode(c: Controller): void {
   patchHoopingDoc(c, { mode: false, selected: null, view: null });
-  hoopingStore(c).setState({ drag: null, repeatOpen: false, repeatPreview: null });
+  hoopingStore(c).setState({ drag: null, repeatOpen: false, repeatPreview: null, settingsDraft: null });
 }
 
 export function toggleHoopingMode(c: Controller): void {

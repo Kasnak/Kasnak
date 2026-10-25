@@ -640,6 +640,10 @@ export interface HoopingPlan {
     color_count: number;
     /** Outlines of the object parts in this hooping (design mm), for the canvas preview. */
     outlines: Polyline[];
+    /** Registration-mark centres (design mm) sewn first, aligning to an earlier hooping. Missing = none. */
+    marks_in?: Point[];
+    /** Registration-mark centres (design mm) sewn last, for the next hooping. Missing = none. */
+    marks_out?: Point[];
   }[];
   /** Design areas no hooping covers (design mm); must be empty to export. */
   uncovered: Polyline[];

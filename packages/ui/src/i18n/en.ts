@@ -820,7 +820,8 @@ export const en = {
     letterSpacing: 'Letter spacing',
     lineSpacing: 'Line spacing',
     glyphStitch: 'Letters sewn as',
-    glyph: { auto: 'Automatic', satin: 'Satin', fill: 'Fill', run: 'Running stitch' },
+    glyph: { auto: 'Automatic', satin: 'Satin', fill: 'Fill', run: 'Running stitch', outline: 'Outline' /* ui-k45 (D-64) */ },
+    glyphOutlineHint: 'Hollow letters: both edges of each stroke are sewn twice with a running stitch.', // ui-k45 (D-64)
     weight: 'Weight',
     weightHint: 'Above 1 makes letters bolder.',
   },

@@ -3,6 +3,8 @@
 //   docs      – per tab: hooping mode on, selected hooping, hooping shown alone (view filter)
 //   drag      – the hooping being dragged / rotated / nudged (live, not committed yet)
 //   plan      – the engine's plan (`hoopingPlan`) and the UI's estimate for the shown revision
+//   preview   – the engine's plan of the in-progress hoopings / settings (`hoopingPlan(preview)`)
+//               while a hoop is dragged or the overlap slider moves; settingsDraft = those settings
 //   prefs     – template grid on, hoop for new hoopings, repeat values (host setting `ui.hooping`)
 //   repeat    – the repeat panel's live preview (HO-11)
 
@@ -80,12 +82,35 @@ export interface HoopingDrag {
   kind: 'move' | 'rotate' | 'nudge';
 }
 
+/** The engine's plan of in-progress hoopings / settings (live preview, nothing committed). */
+export interface PreviewPlanEntry {
+  tab: string;
+  /** Document revision the request was made on. */
+  revision: number;
+  /** `previewKey` of the hoopings and settings it answers for. */
+  key: string;
+  plan: HoopingPlan | null;
+  error: string | null;
+}
+
+/** Split settings being previewed (the overlap slider moving), not committed yet. */
+export interface SettingsDraft {
+  tab: string;
+  settings: Partial<HoopingSettings>;
+}
+
 export interface HoopingState {
   docs: Record<string, HoopingDocState>;
   drag: HoopingDrag | null;
   plan: PlanEntry | null;
   /** An engine plan request is running. */
   planBusy: boolean;
+  /** Settings previewed by the panel (overlap slider) until they are committed or cancelled. */
+  settingsDraft: SettingsDraft | null;
+  /** The newest live plan of a drag / settings preview (kept until the committed plan replaces it). */
+  preview: PreviewPlanEntry | null;
+  /** A live plan request is running. */
+  previewBusy: boolean;
   prefs: HoopingPrefs;
   prefsLoaded: boolean;
   /** HO-11: the repeat panel is open; its proposed hoopings while open. */
@@ -94,7 +119,7 @@ export interface HoopingState {
 }
 
 export function initialHoopingState(): HoopingState {
-  return { docs: {}, drag: null, plan: null, planBusy: false, prefs: DEFAULT_HOOPING_PREFS, prefsLoaded: false, repeatOpen: false, repeatPreview: null };
+  return { docs: {}, drag: null, plan: null, planBusy: false, settingsDraft: null, preview: null, previewBusy: false, prefs: DEFAULT_HOOPING_PREFS, prefsLoaded: false, repeatOpen: false, repeatPreview: null };
 }
 
 export type HoopingStore = StoreApi<HoopingState>;

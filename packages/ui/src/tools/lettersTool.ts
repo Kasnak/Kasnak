@@ -7,7 +7,9 @@
 //   shadow diamond        drag the text's shadow (LT-17)
 //   arrows                nudge 0.1 mm (Shift 1 mm), Tab / Shift+Tab next / previous letter,
 //                         Delete resets the selected letters, Ctrl+A selects all, Enter / Esc leave
-// Every drag previews live and is one undo step. The letter positions come from lettering/probe.ts.
+// Every drag previews live and is one undo step. The letter positions come from the engine's
+// `glyphLayout` (lettering/glyphFeed.ts, lettering/placements.ts) when it has the call, else from
+// lettering/probe.ts (measured in a scratch document, or estimated from the outlines).
 
 import type { KObject, Point, TextSpec } from '@kasnak/engine-api';
 import { cmdLabel } from '../app/labels';
@@ -20,6 +22,8 @@ import { lettersOnCanvas, layoutKey, worldDeltaToLetter, type LetterOnCanvas, ty
 import { measureLayout } from '../lettering/probe';
 import { overrideOf, resetOverrides, rotateVec, withOverrides } from '../lettering/glyphs';
 import { singleText } from '../lettering/commands';
+import { createGlyphFeed, hasGlyphLayout } from '../lettering/glyphFeed';
+import { glyphObjectKey, placementDeltaToLetter, placementsOnCanvas, type EngineLetters } from '../lettering/placements';
 
 const HIT_PX = 9;
 const DRAG_PX = 3;
@@ -61,17 +65,46 @@ export function createLettersTool(ctx: ToolContext): Tool {
 
   // ----- layout ------------------------------------------------------------------------------------
 
+  // The engine's placements (glyphLayout); a version it could not lay out uses the probe instead.
+  let failedKey: string | null = null;
+  const feed = createGlyphFeed(ctx.controller, {
+    answer: (e) => {
+      if (e.ref.id !== objId) return;
+      status = 'ready';
+      publish();
+    },
+    error: (ref) => {
+      if (ref.id !== objId) return;
+      failedKey = glyphObjectKey(ref, ctx.state().design?.settings.defaults_version ?? 0);
+      layoutFor = '';
+      load();
+    },
+  });
+  const useEngine = (o: KObject) => hasGlyphLayout(ctx.controller) && failedKey !== glyphObjectKey(o, ctx.state().design?.settings.defaults_version ?? 0);
+  const engineLetters = (): EngineLetters | null => feed.current(objId);
+
   const load = () => {
     const o = target();
     if (!o) {
       objId = null;
       layout = null;
       status = 'none';
+      feed.follow(null);
       publish();
       return;
     }
-    if (objId !== o.id) setSelected([]);
+    if (objId !== o.id) {
+      setSelected([]);
+      failedKey = null;
+    }
     objId = o.id;
+    if (useEngine(o)) {
+      feed.follow(o);
+      status = engineLetters() ? 'ready' : 'loading';
+      publish();
+      return;
+    }
+    feed.follow(null);
     const key = layoutKey(spec(o)!);
     if (key === layoutFor && layout) {
       publish();
@@ -94,10 +127,21 @@ export function createLettersTool(ctx: ToolContext): Tool {
 
   const canvasLetters = (): LetterOnCanvas[] => {
     const o = current();
-    return o && layout ? lettersOnCanvas(o, layout.letters) : [];
+    if (!o) return [];
+    const e = engineLetters();
+    if (e) return placementsOnCanvas(e, o);
+    return layout ? lettersOnCanvas(o, layout.letters) : [];
   };
 
   const geomOf = (index: number) => layout?.letters.find((g) => g.index === index) ?? null;
+
+  /** A world drag delta as a change of letter `index`'s offset (its baseline frame). */
+  const toLetter = (base: KObject, s: TextSpec, index: number, world: Point): Point => {
+    const e = engineLetters();
+    if (e) return placementDeltaToLetter(e, base, index, world);
+    const g = geomOf(index);
+    return g ? worldDeltaToLetter(base, s, g, world) : { x: 0, y: 0 };
+  };
 
   /** Screen positions of the rotate knob and size handle of the grabbed letter. */
   const knobs = (l: LetterOnCanvas): { rotate: Point; scale: Point } => {
@@ -221,8 +265,7 @@ export function createLettersTool(ctx: ToolContext): Tool {
   const moveBy = (base: KObject, indices: number[], world: Point): KObject =>
     withSpecOf(base, (s) =>
       withOverrides(s, indices, (ov) => {
-        const g = geomOf(ov.index);
-        const d = g ? worldDeltaToLetter(base, s, g, world) : { x: 0, y: 0 };
+        const d = toLetter(base, s, ov.index, world);
         return { offset: { x: ov.offset.x + d.x, y: ov.offset.y + d.y } };
       }),
     );
@@ -550,6 +593,7 @@ export function createLettersTool(ctx: ToolContext): Tool {
     dispose() {
       flushNudge();
       gen++;
+      feed.dispose();
       unsub?.();
       unsub = null;
       ctx.store.setState({ toolPreview: null });

@@ -23,10 +23,13 @@ import {
   applyRepeat,
   autoLayoutHoopings,
   clearHoopings,
+  commitHoopingSettings,
+  endHoopingSettingsPreview,
   exitHoopingMode,
   hoopForNew,
   moveHoopingOrder,
   moveHoopingTo,
+  previewHoopingSettings,
   removeHooping,
   renameHooping,
   repeatBase,
@@ -43,8 +46,8 @@ import {
 import { hoopingExportBlocker } from './export';
 import { hoopingColor } from './geometry';
 import { defaultRepeatStep, layoutOverlap, repeatLayout, REPEAT_MAX, REPEAT_MIN, type RepeatDirection } from './layout';
-import { uncoveredCount } from './plan';
-import { OVERLAP_MAX, OVERLAP_MIN, hoopingSettingsOf, hoopingStore, useHooping, useHoopingDoc } from './state';
+import { shownEnginePlan, uncoveredCount, warmHoopingPlan } from './plan';
+import { OVERLAP_MAX, OVERLAP_MIN, hoopingSettingsOf, hoopingStore, useHooping, useHoopingDoc, useHoopingShallow } from './state';
 
 export function hoopingLabel(t: (k: string, o?: Record<string, unknown>) => string, h: Pick<Hooping, 'name'>, i: number): string {
   return h.name?.trim() || t('hooping.nth', { n: i + 1 });
@@ -70,13 +73,18 @@ export function HoopingPanel() {
   const plan = useHooping((s) => (s.plan && s.plan.tab === tab && s.plan.revision === revision ? s.plan : null));
   const planBusy = useHooping((s) => s.planBusy);
   const repeatOpen = useHooping((s) => s.repeatOpen);
+  // ui-k45: during a drag / overlap preview, the engine's live plan of the in-progress values
+  const shown = useHoopingShallow((s) => shownEnginePlan(s, tab, revision));
+  const engine = shown.plan ?? plan?.engine ?? null;
   const hs = hoopingSettingsOf(settings);
-  const uncovered = uncoveredCount(plan);
+  const uncovered = shown.plan ? shown.plan.uncovered.length : uncoveredCount(plan);
+  // ui-k45: warm the engine's planner once so the first drag is fast
+  useEffect(() => warmHoopingPlan(c), [c]);
   const blocker = useMemo(() => hoopingExportBlocker(c), [c, plan, hoopings]); // eslint-disable-line react-hooks/exhaustive-deps
   const sel = doc.selected !== null ? hoopings[doc.selected] : undefined;
 
   const counts = (i: number, h: Hooping) => {
-    const e = plan?.engine?.hoopings.find((p) => p.id === h.id) ?? null;
+    const e = engine?.hoopings.find((p) => p.id === h.id) ?? null;
     if (e) return { stitches: e.stitch_count, colors: e.color_count, exact: true };
     if (plan?.local) return { stitches: plan.local.stitches[i] ?? 0, colors: plan.local.colors[i] ?? 0, exact: false };
     return null;
@@ -124,8 +132,8 @@ export function HoopingPanel() {
 
       {hoopings.length > 0 && (
         <p className={`k-hooping-status${uncovered > 0 ? ' error' : ''}`} role="status">
-          {planBusy && !plan?.engine && c.engine.hoopingPlan ? t('hooping.panel.updating') : uncovered > 0 ? t(plan?.engine ? 'hooping.panel.uncoveredAreas' : 'hooping.panel.uncoveredStitches', { count: uncovered }) : t('hooping.panel.covered')}
-          {plan && !plan.engine && plan.local && !planBusy && <span className="k-muted"> · {t('hooping.panel.estimate')}</span>}
+          {planBusy && !engine && c.engine.hoopingPlan ? t('hooping.panel.updating') : uncovered > 0 ? t(engine ? 'hooping.panel.uncoveredAreas' : 'hooping.panel.uncoveredStitches', { count: uncovered }) : t('hooping.panel.covered')}
+          {plan && !engine && plan.local && !planBusy && <span className="k-muted"> · {t('hooping.panel.estimate')}</span>}
         </p>
       )}
 
@@ -180,9 +188,9 @@ export function HoopingPanel() {
 
       {sel && doc.selected !== null && <SelectedHooping key={sel.id} index={doc.selected} h={sel} />}
 
-      {plan?.engine && plan.engine.warnings.length > 0 && (
+      {engine && engine.warnings.length > 0 && (
         <ul className="k-hooping-warnings" aria-label={t('hooping.panel.warnings')}>
-          {plan.engine.warnings.slice(0, 6).map((w, i) => (
+          {engine.warnings.slice(0, 6).map((w, i) => (
             <li key={i} className={w.severity}>
               {warningText(t, i18n.language, w)}
             </li>
@@ -203,7 +211,9 @@ export function HoopingPanel() {
           decimals={1}
           unit={t('units.mm')}
           slider
-          onCommit={(v) => void setHoopingSettings(c, { overlap: v })}
+          onPreview={(v) => previewHoopingSettings(c, { overlap: v })}
+          onCancel={() => endHoopingSettingsPreview(c)}
+          onCommit={(v) => void commitHoopingSettings(c, { overlap: v })}
         />
         <SwitchRow label={t('hooping.settings.edges')} hint={t('hooping.settings.edgesHint')} checked={hs.prefer_edges} onChange={(v) => void setHoopingSettings(c, { prefer_edges: v })} />
         <SwitchRow label={t('hooping.settings.marks')} hint={t('hooping.settings.marksHint')} checked={hs.registration_marks} onChange={(v) => void setHoopingSettings(c, { registration_marks: v })} />

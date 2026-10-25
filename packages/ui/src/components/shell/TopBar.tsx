@@ -169,6 +169,9 @@ function ViewItems({ actions }: { actions: Action[] }) {
       <MenuItems actions={actions} ids={['view.productPreview']} />
       <Menu.Separator className="k-menu-sep" />
       <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection', 'view.zoomHoop', 'view.previous']} />
+      {/* ui-k45 (glyphLayout / hooping preview): hooping mode and the hoop template grid (HO-07, HO-06) */}
+      <Menu.Separator className="k-menu-sep" />
+      <MenuItems actions={actions} ids={['arrange.hooping', 'view.hoopTemplate']} />
       {/* ui-canvas (K1): snapping, guides, true-size calibration */}
       {find('view.snap') && (
         <>

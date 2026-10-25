@@ -271,6 +271,12 @@ export interface AppState {
   pattern: PatternData | null;
   /** Live, uncommitted pattern (slider drag, object drag, AI preview). */
   previewPattern: PatternData | null;
+  /**
+   * ui-k45 (glyphLayout / hooping preview): a stream the simulator sews instead of `pattern` (one
+   * hooping's own stream with its marks and basting, D-58); null = `pattern`. Set with
+   * `previewPattern` to the same data so the canvas shows what the simulator sews.
+   */
+  simPattern: PatternData | null;
   savedRevision: number;
   file: { name: string | null; path: string | null };
   /** Number of an untitled document ("Untitled design 2"); 1 = no number (UX F8). */
@@ -503,6 +509,7 @@ export function initialState(): AppState {
     bounds: {},
     pattern: null,
     previewPattern: null,
+    simPattern: null, // ui-k45 (glyphLayout / hooping preview)
     savedRevision: 0,
     file: { name: null, path: null },
     untitledN: 1,

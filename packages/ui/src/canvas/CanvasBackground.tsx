@@ -27,7 +27,7 @@ export const CanvasBackground = memo(function CanvasBackground() {
   const backdrop = useApp((s) => s.backdropDrag ?? s.design?.backdrop ?? null);
   const image = useApp((s) => s.backdropImage);
   const simulator = useApp((s) => s.simulator.open);
-  const pattern = useApp((s) => (s.simulator.open ? s.pattern : null));
+  const pattern = useApp((s) => (s.simulator.open ? (s.simPattern ?? s.pattern) : null)); // ui-k45 (glyphLayout / hooping preview)
   const ghost = useMemo(() => (pattern ? stitchPath(decodeBuffer(pattern.buffer)) : ''), [pattern]);
   const { zoom } = view;
   const tx = viewport.width / 2 - view.centerX * zoom;

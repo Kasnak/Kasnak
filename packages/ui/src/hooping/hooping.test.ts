@@ -410,7 +410,8 @@ describe('plan sync, view and export', () => {
   });
 
   it('shows one hooping alone and ends the colour solo', async () => {
-    const { c, settle } = await setup();
+    // ui-k45: the filter is the fallback without engine.hoopingPattern (preview.test.ts covers the stream)
+    const { c, settle } = await setup(wideDesign(), { hoopingPattern: false });
     const stopPlan = installPlanSync(c);
     const stop = installHoopingView(c);
     await autoLayoutHoopings(c);

@@ -3,8 +3,10 @@
 // it — no colour edges, no overlap), outlines are the convex hulls of each object's part, and
 // `exportHoopings` writes one fake machine file per hooping. The real split is the engine's.
 
-import type { Design, Format, HoopingPlan, KObject, NamedFile, Point, Polyline, Warning } from '@kasnak/engine-api';
-import { hoopingFrame, inFrame } from '../hooping/geometry';
+import type { Design, Format, Hooping, HoopingPlan, HoopingSettings, KObject, NamedFile, Point, Polyline, Thread, Warning } from '@kasnak/engine-api'; // ui-k45: Hooping, HoopingSettings, Thread
+import { hoopingFrame, inFrame, matchMarks, toLocal, type Frame } from '../hooping/geometry'; // ui-k45: matchMarks, toLocal, Frame
+import { hoopingSettingsOf } from '../hooping/state'; // ui-k45
+import type { StitchRecord } from '../lib/stitchBuffer'; // ui-k45
 
 /** What an object sews: stitch runs per thread (the mock engine's `sewingParts`). */
 export type PartsOf = (o: KObject) => { thread: number; runs: Point[][] }[];
@@ -95,4 +97,147 @@ export function mockHoopingFiles(d: Design, format: Format, plan: HoopingPlan): 
     name: `${stem}-${i + 1}.${format}`,
     bytes: new TextEncoder().encode(`MOCK ${format.toUpperCase()} hooping ${i + 1}/${n} ${h.stitch_count} stitches ${h.color_count} colours`),
   }));
+}
+
+// ----- ui-k45 (glyphLayout / hooping preview): live previews and one hooping's own stream -----------
+
+/**
+ * The design as `hoopingPlan(preview)` sees it: other hoopings and / or hooping settings, the
+ * objects unchanged (the document is not touched).
+ */
+export function withHoopingPreview(d: Design, preview?: { hoopings?: Hooping[]; settings?: HoopingSettings } | null): Design {
+  if (!preview || (!preview.hoopings && !preview.settings)) return d;
+  return {
+    ...d,
+    hoopings: preview.hoopings ?? d.hoopings,
+    settings: preview.settings ? { ...d.settings, hooping: { ...preview.settings } } : d.settings,
+  };
+}
+
+/** Arm of a registration crosshair and its stitch length (mm). */
+export const MOCK_MARK_ARM = 4;
+const MARK_STEP = 1;
+const BASTING_STEP = 4;
+
+function segment(a: Point, b: Point, step: number, out: Point[]): void {
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+  for (let i = 1; i <= n; i++) out.push({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
+}
+
+/** A crosshair like the engine's (`kasnak_plan::crosshair`): left → right → centre → up → down. */
+export function mockCrosshair(at: Point, arm = MOCK_MARK_ARM): Point[] {
+  const p = (dx: number, dy: number) => ({ x: at.x + dx, y: at.y + dy });
+  const pts = [p(-arm, 0)];
+  segment(p(-arm, 0), p(arm, 0), MARK_STEP, pts);
+  segment(p(arm, 0), p(0, 0), MARK_STEP, pts);
+  segment(p(0, 0), p(0, -arm), MARK_STEP, pts);
+  segment(p(0, -arm), p(0, arm), MARK_STEP, pts);
+  return pts;
+}
+
+/** The earlier hooping each hooping aligns to (its marks come from that overlap), -1 for none. */
+function markSources(frames: Frame[]): number[] {
+  return frames.map((f, k) => {
+    for (let j = k - 1; j >= 0; j--) if (matchMarks(frames[j], f).length) return j;
+    return -1;
+  });
+}
+
+/**
+ * `hoopingPattern(index)` of the mock: hooping `index` as its file sews it, in **hoop coordinates**
+ * (origin = hoop centre, hoop axes): its stitches (first hooping holding a stitch, like
+ * `mockHoopingPlan`) with jumps / trims / colour changes, the registration marks sewn first (aligning
+ * to the earlier hooping) and last (for the later ones) when `registration_marks` is on, and the
+ * basting box (needle drops + `basting_margin`, inside the field) as its own first block in the
+ * first thread when `baste_each` is on. Errors like the engine: no hoopings, or nothing to sew.
+ */
+export function mockHoopingPattern(d: Design, partsOf: PartsOf, index: number, trimAt = 3): { records: StitchRecord[]; threads: Thread[] } {
+  const hoopings = d.hoopings ?? [];
+  if (!hoopings.length) throw new Error('the design has no hoopings');
+  if (!(index >= 0 && index < hoopings.length)) throw new Error(`no hooping ${index}`);
+  const settings = hoopingSettingsOf(d.settings);
+  const frames = hoopings.map(hoopingFrame);
+  const f = frames[index];
+  const local = (p: Point) => toLocal(f, p.x, p.y);
+  // This hooping's runs, by thread, in sewing order.
+  const parts: { thread: number; runs: Point[][] }[] = [];
+  const sewnBy = new Set<number>();
+  for (const o of d.objects) {
+    for (const part of partsOf(o)) {
+      const runs: Point[][] = [];
+      for (const run of part.runs) {
+        let cur: Point[] = [];
+        for (const p of run) {
+          const owner = frames.findIndex((x) => inFrame(x, p.x, p.y));
+          if (owner >= 0) sewnBy.add(owner);
+          if (owner === index) cur.push(local(p));
+          else if (cur.length) {
+            runs.push(cur);
+            cur = [];
+          }
+        }
+        if (cur.length) runs.push(cur);
+      }
+      if (!runs.length) continue;
+      const last = parts[parts.length - 1];
+      if (last && last.thread === part.thread) last.runs.push(...runs);
+      else parts.push({ thread: part.thread, runs });
+    }
+  }
+  if (!parts.length) throw new Error(`hooping ${index} sews nothing`);
+  const sources = markSources(frames);
+  const marksIn = settings.registration_marks && sources[index] >= 0 ? matchMarks(frames[sources[index]], f).map(local) : [];
+  const marksOut = settings.registration_marks ? frames.flatMap((g, k) => (sources[k] === index ? matchMarks(f, g).map(local) : [])) : [];
+  const firstSewn = hoopings.findIndex((_, k) => sewnBy.has(k));
+  const baste = settings.baste_each || (firstSewn === index && (d.settings.basting ?? 'off') !== 'off');
+
+  const records: StitchRecord[] = [];
+  const threads: Thread[] = [];
+  let block = -1;
+  let last: Point | null = null;
+  const threadOf = (slot: number): Thread => ({ ...(d.palette[slot] ?? { color: '#000000', name: '?' }) });
+  const newBlock = (slot: number) => {
+    if (last && block >= 0) records.push({ x: last.x, y: last.y, kind: 2, block }, { x: last.x, y: last.y, kind: 3, block });
+    block++;
+    threads.push(threadOf(slot));
+  };
+  const sew = (run: Point[]) => {
+    if (!run.length) return;
+    const start = run[0];
+    if (last && Math.hypot(last.x - start.x, last.y - start.y) > 1) {
+      if (Math.hypot(last.x - start.x, last.y - start.y) >= trimAt) records.push({ x: last.x, y: last.y, kind: 2, block });
+      records.push({ x: start.x, y: start.y, kind: 1, block });
+    } else if (!last) records.push({ x: start.x, y: start.y, kind: 1, block });
+    for (const p of run) records.push({ x: p.x, y: p.y, kind: 0, block });
+    last = run[run.length - 1];
+  };
+
+  newBlock(parts[0].thread);
+  for (const m of marksIn) sew(mockCrosshair(m));
+  if (baste) {
+    const drops = parts.flatMap((p) => p.runs.flat());
+    const xs = drops.map((p) => p.x);
+    const ys = drops.map((p) => p.y);
+    const margin = d.settings.basting_margin ?? 5;
+    const x0 = Math.max(-f.hw + 1, Math.min(...xs) - margin);
+    const x1 = Math.min(f.hw - 1, Math.max(...xs) + margin);
+    const y0 = Math.max(-f.hh + 1, Math.min(...ys) - margin);
+    const y1 = Math.min(f.hh - 1, Math.max(...ys) + margin);
+    const ring = [{ x: x0, y: y0 }];
+    segment({ x: x0, y: y0 }, { x: x1, y: y0 }, BASTING_STEP, ring);
+    segment({ x: x1, y: y0 }, { x: x1, y: y1 }, BASTING_STEP, ring);
+    segment({ x: x1, y: y1 }, { x: x0, y: y1 }, BASTING_STEP, ring);
+    segment({ x: x0, y: y1 }, { x: x0, y: y0 }, BASTING_STEP, ring);
+    sew(ring);
+    // Basting is a block of its own (same thread as the first one).
+    newBlock(parts[0].thread);
+  }
+  parts.forEach((p, i) => {
+    if (i > 0) newBlock(p.thread);
+    for (const run of p.runs) sew(run);
+  });
+  for (const m of marksOut) sew(mockCrosshair(m));
+  const end = last as Point | null;
+  if (end) records.push({ x: end.x, y: end.y, kind: 5, block: Math.max(0, block) });
+  return { records, threads };
 }

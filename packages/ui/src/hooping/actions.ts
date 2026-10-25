@@ -1,5 +1,6 @@
 // ui-hooping (K5): registry actions (menus, command palette, shortcuts — all rebindable, CU-03).
 // "Hooping mode" sits in the Arrange menu (group 'arrange'); the template grid is a View action.
+// The View menu lists both (TopBar ids, ui-k45).
 
 import { Frame as FrameIcon, Grid2x2, LayoutGrid, Repeat, Scissors } from 'lucide-react';
 import type { Action } from '../app/actions';

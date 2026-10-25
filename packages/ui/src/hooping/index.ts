@@ -13,5 +13,6 @@ export { runHoopingExport, hoopingExportBlocker, hoopingFileNames, hoopingExport
 export { autoLayout, repeatLayout, nextPlacement, layoutOverlap } from './layout';
 export { localPlan, uncoveredPath, filterPattern, outlineMask, maskHas } from './coverage';
 export { hoopingFrame, inFrame, matchMarks, templateGrid, snapRotation } from './geometry';
-export { currentPlan, uncoveredCount } from './plan';
+export { currentPlan, uncoveredCount, shownEnginePlan } from './plan';
+export { placeHoopingPattern } from './view';
 export { hoopingEn, hoopingTr } from './i18n';

@@ -12,8 +12,8 @@ import { applyAffine, dist, IDENTITY_AFFINE, invert } from '../lib/geometry';
 import type { MarksPreview } from './marks';
 import type { CanvasPointer, Tool, ToolContext, ToolMenuItem } from './types';
 import { canEnvelope, controlPoints, envelopeFrame, identityEnvelope, moveControl, roundEnvelope, shapeBox, toNormalized } from '../lettering/envelope';
-import { layoutKey, textShapeBox } from '../lettering/layout';
-import { measureLayout } from '../lettering/probe';
+import { layoutKey } from '../lettering/layout';
+import { textBox } from '../lettering/glyphFeed';
 import { setEnvelope, singleObject } from '../lettering/commands';
 
 const HIT_PX = 9;
@@ -67,10 +67,10 @@ export function createEnvelopeTool(ctx: ToolContext): Tool {
     status = 'loading';
     publish();
     const my = ++gen;
-    void measureLayout(ctx.controller, o, ctx.state().outlines[o.id]).then((l) => {
+    // ui-k45 (glyphLayout): the engine's letter placements when it has them, else measured
+    void textBox(ctx.controller, o).then((b) => {
       if (my !== gen) return;
-      const cur = target();
-      box = l && cur && cur.shape.type === 'text' ? textShapeBox(cur.shape, l.letters) : null;
+      box = b;
       status = box ? 'ready' : 'unavailable';
       publish();
     });

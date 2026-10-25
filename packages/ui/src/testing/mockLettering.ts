@@ -4,11 +4,11 @@
 // for UI work only — the layout follows the same model as lettering/layout.ts (kasnak-text's
 // placement), so on-canvas handles sit on the mock's letters.
 
-import type { Command, Design, FontInfo, FontRef, Format, KObject, NamedFile, Point, Polyline, TextSpec } from '@kasnak/engine-api';
+import type { Command, Design, FontInfo, FontRef, Format, GlyphPlacement, KObject, NamedFile, Point, Polyline, TextSpec } from '@kasnak/engine-api'; // ui-k45: GlyphPlacement
 import { defaultSatin, newObject } from '@kasnak/engine-api';
 import { applyAffine, boundsOfPoints, IDENTITY_AFFINE } from '../lib/geometry';
 import { densify, shapeBox, warpPoint, warpPolylines } from '../lettering/envelope';
-import { letterPoint, textShapeBox, type LetterGeom } from '../lettering/layout';
+import { letterAngle, letterBase, letterPoint, textShapeBox, type LetterGeom } from '../lettering/layout'; // ui-k45: letterAngle, letterBase
 import { isInked, letterSewingOrder, letterThread, letters as letterRefs, overrideOf } from '../lettering/glyphs';
 import { cellText } from '../lettering/roster';
 import { FALLBACK_CHARS } from '../lettering/fonts';
@@ -109,7 +109,8 @@ export function mockTextParts(o: KObject, h: MockStitchHelpers): { thread: numbe
   const world = (st: Point[]) => st.map((p) => applyAffine(m, p));
   const glyph = s.glyph_stitch === 'auto' ? (s.height_mm < 5 ? 'run' : 'satin') : s.glyph_stitch;
   const width = Math.max(0.6, s.height_mm * 0.11 * s.weight);
-  const sew = (st: Point[]) => (glyph === 'run' ? h.resample(st, 2, false) : h.zigzag(st, width, 0.45, false, s.angle_deg ?? null));
+  // ui-k45 (D-64): 'outline' (hollow letters) sews like Run until the text team's stitch lands
+  const sew = (st: Point[]) => (glyph === 'run' || glyph === 'outline' ? h.resample(st, 2, false) : h.zigzag(st, width, 0.45, false, s.angle_deg ?? null));
   const letters = mockLetterStrokes(o);
   const byIndex = new Map(letters.map((l) => [l.index, l]));
   const parts: { thread: number; runs: Point[][] }[] = [];
@@ -215,7 +216,8 @@ export function mockTextToObjects(d: Design, id: string, h: MockStitchHelpers): 
   const objs: KObject[] = [];
   for (const l of mockLetterStrokes(o)) {
     const path = { subpaths: l.strokes.map((st) => ({ closed: false, nodes: st.map((p) => ({ p, kind: 'corner' as const })) })) };
-    const stitch: KObject['stitch'] = glyph === 'run' ? { type: 'run', length: 2, repeats: 1 } : { type: 'satin', ...defaultSatin(), width, angle_deg: s.angle_deg ?? null };
+    // ui-k45 (D-64): an 'outline' letter becomes a Run object like 'run'
+    const stitch: KObject['stitch'] = glyph === 'run' || glyph === 'outline' ? { type: 'run', length: 2, repeats: 1 } : { type: 'satin', ...defaultSatin(), width, angle_deg: s.angle_deg ?? null };
     const n = newObject({ type: 'path', path }, stitch, letterThread(s, l.index, o.thread), refs.get(l.index) ?? '?');
     if (o.transform) n.transform = [...o.transform];
     objs.push(n);
@@ -249,3 +251,44 @@ export function mockRosterFiles(d: Design, format: Format, combined: boolean, st
 
 /** Is a character drawn by the mock font? (exported for tests) */
 export const mockHasGlyph = (ch: string) => isInked(ch) && !!glyphStrokes(ch);
+
+// ----- ui-k45 (glyphLayout / hooping preview): letter placements (LT-10) -----------------------------
+
+/**
+ * `glyphLayout(id)` of the mock: one placement per letter that sews something, in reading order,
+ * in design mm — the same model the mock draws with (ink-box centre = rotation pivot, baseline
+ * centre = scale pivot), the envelope and the transform applied; angle and box measured through
+ * that mapping at the baseline centre like the engine (0.1 mm probes).
+ */
+export function mockGlyphLayout(o: KObject): GlyphPlacement[] {
+  if (o.shape.type !== 'text') throw new Error('glyph layout needs a text object');
+  const s = o.shape;
+  const glyphs = mockTextGlyphs(s);
+  const m = o.transform ?? IDENTITY_AFFINE;
+  const env = o.envelope;
+  const box = env ? textShapeBox(s, glyphs.map((g) => g.geom)) : null;
+  const place = (p: Point) => applyAffine(m, env && box ? warpPoint(env, box, p) : p);
+  const step = 0.1;
+  return glyphs.map(({ geom: g }) => {
+    const ov = overrideOf(s, g.index);
+    const c = { x: (g.box.min.x + g.box.max.x) / 2, y: (g.box.min.y + g.box.max.y) / 2 };
+    const b = letterBase(s, g);
+    const baseLocal = letterPoint(s, g, ov, b);
+    const base = place(baseLocal);
+    const a = ((letterAngle(s, g) + ov.rotation_deg) * Math.PI) / 180;
+    const along = place({ x: baseLocal.x + Math.cos(a) * step, y: baseLocal.y + Math.sin(a) * step });
+    const across = place({ x: baseLocal.x - Math.sin(a) * step, y: baseLocal.y + Math.cos(a) * step });
+    const ax = { x: along.x - base.x, y: along.y - base.y };
+    const sx = Math.hypot(ax.x, ax.y) / step || 1;
+    const sy = Math.hypot(across.x - base.x, across.y - base.y) / step || 1;
+    const k = ov.scale;
+    return {
+      index: g.index,
+      centre: place(letterPoint(s, g, ov, c)),
+      base,
+      angle_deg: (Math.atan2(ax.y, ax.x) * 180) / Math.PI,
+      // Ink box in the letter's frame (origin = base, after the size), stretched like the engine's.
+      box: { min: { x: (g.box.min.x - b.x) * k * sx, y: (g.box.min.y - b.y) * k * sy }, max: { x: (g.box.max.x - b.x) * k * sx, y: (g.box.max.y - b.y) * k * sy } },
+    };
+  });
+}
