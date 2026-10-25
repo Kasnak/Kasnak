@@ -365,6 +365,8 @@ mod k4_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod regression_k4_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod regression_outline_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod regression_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod review_tests;

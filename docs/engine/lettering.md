@@ -659,7 +659,15 @@ letter, 2 630 stitches and 4.1–4.6 min per 10 letters, 50 % of holes reused):
 Outline stitch length on the same text (`report_outline_lengths`): median 1.49–1.57 mm, p10
 0.90–1.43, p90 1.61–1.68 (before the follow-up: 0.79–0.87 / 0.17–0.78 / 1.46–1.52; B: 1.53 /
 0.92 / 1.75). The serif font's p10 (0.90) is set by its serif ends, 0.88 mm tall at 14 mm.
-First expansion of the 15 letters 22–56 ms (memoised afterwards: < 1 ms).
+First use of Outline (D-64 follow-up 2): the needle-point programme decides fidelity on squared
+distances (exact `hypot` only within 1e-9 of a bound) and skips chords lying on one straight
+edge, and the shaper builds the hollow outlines of all new letters of a text side by side
+(`cache::prefill`, up to 8 threads on the desktop, one after the other on the web) before
+placing them. Output is byte-identical to ad8ecab (`regression_outline_tests.rs`, 198 cases).
+A 20-letter line created in Outline in a fresh process (expand + sew + plan,
+`profile_outline_fresh`, release): 9–16 ms for every built-in font (benchmark before: 56–99 ms
+for converted fonts, 27–30 ms for stroke fonts); later edits 1.4–3.1 ms. On the web (no
+threads) the hollow build costs about 30 ms for a converted-font line.
 
 ### Regeneration speed
 - **Glyph memo** (`cache.rs`): the parts of a glyph (converted fonts: routed columns / runs;

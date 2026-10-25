@@ -490,3 +490,70 @@ fn report_glyph_union() {
         println!("corners {before} -> {after}; spans {}", sp.join(" "));
     }
 }
+
+/// Design aid: the first switch of a 20-letter line to Outline in a fresh process, split into
+/// phases (`KASNAK_FONT`; run alone: `cargo test -p kasnak-text --release
+/// profile_outline_first_use -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn profile_outline_first_use() {
+    use std::time::Instant;
+    let f = std::env::var("KASNAK_FONT").unwrap_or_else(|_| "kasnak-small".into());
+    let font = match f.strip_prefix("system:") {
+        Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+        None => FontRef::Builtin { name: f.clone() },
+    };
+    let h = if f == "kasnak-small" { 6.0 } else { 10.0 };
+    let auto = TextSpec { text: "KASNAK EMBROIDERY 2026".into(), font, height_mm: h, ..TextSpec::default() };
+    let o = Object::new(Shape::Text(auto.clone()), StitchKind::default(), 0);
+    let t = Instant::now();
+    expand_text_with(&o, 4).expect("auto");
+    let auto_ms = t.elapsed().as_secs_f64() * 1e3;
+    let outline = Object::new(
+        Shape::Text(TextSpec { glyph_stitch: GlyphStitch::Outline, ..auto }),
+        StitchKind::default(),
+        0,
+    );
+    let t = Instant::now();
+    let objs = expand_text_with(&outline, 4).expect("outline");
+    let total = t.elapsed().as_secs_f64() * 1e3;
+    let (union, rings) = (hollow::prof::ms(0), hollow::prof::ms(1));
+    println!(
+        "{f:18} auto {auto_ms:6.1}  outline {total:6.1} ms = union {union:5.1} + rings {rings:5.1} + other {:5.1} ({} objects)",
+        total - union - rings,
+        objs.len()
+    );
+}
+
+/// Design aid: like the benchmark's first switch to Outline — a fresh process, the 20-letter
+/// line created directly in Outline, expanded, sewn and planned like the engine
+/// (`KASNAK_FONT`; run alone in release).
+#[test]
+#[ignore]
+fn profile_outline_fresh() {
+    use std::time::Instant;
+    let f = std::env::var("KASNAK_FONT").unwrap_or_else(|_| "kasnak-small".into());
+    let font = match f.strip_prefix("system:") {
+        Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+        None => FontRef::Builtin { name: f.clone() },
+    };
+    let h = if f == "kasnak-small" { 6.0 } else { 10.0 };
+    let spec = TextSpec {
+        text: "KASNAK EMBROIDERY 2026".into(),
+        font,
+        height_mm: h,
+        glyph_stitch: GlyphStitch::Outline,
+        ..TextSpec::default()
+    };
+    let t = Instant::now();
+    let (objects, p) = plan_like_engine(&spec, 4);
+    let ms = t.elapsed().as_secs_f64() * 1e3;
+    let t = Instant::now();
+    let _ = plan_like_engine(&TextSpec { text: "KASNAK EMBROIDERY 2027".into(), ..spec }, 4);
+    let warm = t.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "{f:18} first Outline (expand + sew + plan) {ms:6.1} ms, edit {warm:5.1} ms ({} objects, {} commands)",
+        objects.len(),
+        p.commands.len()
+    );
+}

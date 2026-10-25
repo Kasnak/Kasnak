@@ -87,3 +87,69 @@ pub(crate) fn parts(key: &Key, make: impl FnOnce() -> Vec<Part>) -> Vec<Part> {
     }
     made
 }
+
+/// Compute the parts of several glyphs not memoised yet and memoise them — on desktop on up to
+/// [`MAX_THREADS`] threads (the first use of a hollow-outline text, D-64), on the web one after
+/// the other. Every job computes exactly what [`parts`] would, so results are identical.
+pub(crate) fn prefill<F>(jobs: Vec<(Key, F)>)
+where
+    F: FnOnce() -> Vec<Part> + Send,
+{
+    let mut seen = std::collections::HashSet::new();
+    let jobs: Vec<(u64, F)> =
+        jobs.into_iter().map(|(k, f)| (k.finish(), f)).filter(|(k, _)| seen.insert(*k)).collect();
+    let jobs: Vec<(u64, F)> = {
+        let guard = PARTS.lock().ok();
+        let known = |k: &u64| guard.as_ref().and_then(|g| g.as_ref()).is_some_and(|m| m.contains_key(k));
+        jobs.into_iter().filter(|(k, _)| !known(k)).collect()
+    };
+    if jobs.is_empty() {
+        return;
+    }
+    let done = run_jobs(jobs);
+    if let Ok(mut guard) = PARTS.lock() {
+        let map = guard.get_or_insert_with(HashMap::new);
+        if map.len() + done.len() >= MAX_ENTRIES {
+            map.clear();
+        }
+        for (k, parts) in done {
+            map.entry(k).or_insert_with(|| Arc::new(parts));
+        }
+    }
+}
+
+/// Largest number of threads [`prefill`] uses.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub const MAX_THREADS: usize = 8;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_jobs<F>(jobs: Vec<(u64, F)>) -> Vec<(u64, Vec<Part>)>
+where
+    F: FnOnce() -> Vec<Part> + Send,
+{
+    let threads =
+        std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS).min(jobs.len());
+    if threads <= 1 {
+        return jobs.into_iter().map(|(k, f)| (k, f())).collect();
+    }
+    // Deal the jobs round-robin so expensive and cheap glyphs spread evenly.
+    let mut buckets: Vec<Vec<(u64, F)>> = (0..threads).map(|_| Vec::new()).collect();
+    for (i, job) in jobs.into_iter().enumerate() {
+        buckets[i % threads].push(job);
+    }
+    std::thread::scope(|s| {
+        let handles: Vec<_> = buckets
+            .into_iter()
+            .map(|b| s.spawn(move || b.into_iter().map(|(k, f)| (k, f())).collect::<Vec<_>>()))
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_jobs<F>(jobs: Vec<(u64, F)>) -> Vec<(u64, Vec<Part>)>
+where
+    F: FnOnce() -> Vec<Part> + Send,
+{
+    jobs.into_iter().map(|(k, f)| (k, f())).collect()
+}

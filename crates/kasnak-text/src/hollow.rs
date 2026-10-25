@@ -126,18 +126,39 @@ pub(crate) fn part_area(
 }
 
 /// A closed ring resampled every ~[`DENSE_MM`] along its length (original vertices kept).
+#[cfg(test)]
 fn dense_ring(ring: &[Point]) -> Vec<Point> {
+    dense_ring_flagged(ring).0
+}
+
+/// [`dense_ring`] with a flag per point: `true` for the ring's own vertices. Between two
+/// flagged points the dense points lie on one straight edge.
+fn dense_ring_flagged(ring: &[Point]) -> (Vec<Point>, Vec<bool>) {
     let n = ring.len();
-    let mut out = Vec::with_capacity(n * 4);
+    let mut out: Vec<Point> = Vec::with_capacity(n * 4);
+    let mut flags: Vec<bool> = Vec::with_capacity(n * 4);
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + 1) % n]);
         let k = ((a.dist(b) / DENSE_MM).ceil() as usize).max(1);
         for t in 0..k {
-            out.push(a.lerp(b, t as f64 / k as f64));
+            let p = a.lerp(b, t as f64 / k as f64);
+            // Same as `Vec::dedup_by(|a, b| a.dist(*b) < 1e-9)`: a repeat of the point kept
+            // last is dropped (its vertex flag goes to the kept point).
+            if let Some(&last) = out.last()
+                && p.dist(last) < 1e-9
+            {
+                if t == 0
+                    && let Some(fl) = flags.last_mut()
+                {
+                    *fl = true;
+                }
+                continue;
+            }
+            out.push(p);
+            flags.push(t == 0);
         }
     }
-    out.dedup_by(|a, b| a.dist(*b) < 1e-9);
-    out
+    (out, flags)
 }
 
 /// Corner indices of a dense ring: the outline turns by more than [`CORNER_DEG`] within
@@ -232,34 +253,51 @@ fn even_indices(cum: &[f64], n: usize, a: usize, b: usize, step: f64) -> Vec<usi
 /// `Σ ((length − step) / step)²` — stitches as close to the nominal length and as even as the
 /// outline allows (short ones only where the outline needs them). Returns dense indices
 /// without the span's end.
-fn span_points(d: &[Point], a: usize, b: usize, step: f64, soft: &[usize]) -> Vec<usize> {
+fn span_points(d: &[Point], vertex: &[bool], a: usize, b: usize, step: f64, soft: &[usize]) -> Vec<usize> {
     let n = d.len();
     let q: Vec<Point> = (a..=b).map(|i| d[i % n]).collect();
     let m = q.len() - 1;
     if m == 0 {
         return vec![a];
     }
+    // Nearest ring vertex strictly before each point: a chord `j`–`i` with no vertex in
+    // between lies on one straight edge (no fidelity test needed).
+    let mut prev_vertex = vec![usize::MAX; m + 1];
+    let mut last = usize::MAX;
+    for k in 0..=m {
+        prev_vertex[k] = last;
+        if vertex[(a + k) % n] {
+            last = k;
+        }
+    }
     let max_len = MAX_STITCH_FACTOR * step;
+    let max_len2 = max_len * max_len;
     let mut best = vec![f64::INFINITY; m + 1];
     let mut from = vec![0usize; m + 1];
     best[0] = 0.0;
     for i in 1..=m {
+        let bonus = if i < m && soft.contains(&((a + i) % n)) { SOFT_CORNER_BONUS } else { 0.0 };
         // Walk back from i while the stitch stays short enough and on the outline.
         let mut j = i - 1;
         loop {
-            let len = q[j].dist(q[i]);
-            if len > max_len && j + 1 < i {
+            // `len > max_len` decided on squared lengths away from the bound (same decision).
+            let e = q[j] - q[i];
+            let len2 = e.dot(e);
+            let too_long = if (len2 - max_len2).abs() <= max_len2 * 1e-9 {
+                q[j].dist(q[i]) > max_len
+            } else {
+                len2 > max_len2
+            };
+            if too_long && j + 1 < i {
                 break;
             }
-            let dev = (j + 1..i)
-                .map(|k| kasnak_geom::polyline::dist_point_segment(q[k], q[j], q[i]))
-                .fold(0.0, f64::max);
-            if dev > 2.0 * OUTLINE_FIDELITY_MM {
+            let straight = prev_vertex[i] == usize::MAX || prev_vertex[i] <= j;
+            let (beyond, on_outline) = if straight { (false, true) } else { chord_test(&q, j, i) };
+            if beyond {
                 break; // reaching further back only cuts the outline more
             }
-            let on_outline = dev <= OUTLINE_FIDELITY_MM;
             if on_outline && best[j].is_finite() {
-                let bonus = if i < m && soft.contains(&((a + i) % n)) { SOFT_CORNER_BONUS } else { 0.0 };
+                let len = q[j].dist(q[i]);
                 let c = best[j] + ((len - step) / step).powi(2) - bonus;
                 if c < best[i] {
                     best[i] = c;
@@ -281,6 +319,58 @@ fn span_points(d: &[Point], a: usize, b: usize, step: f64, soft: &[usize]) -> Ve
     idx.push(a);
     idx.reverse();
     idx
+}
+
+/// For the chord `q[j]`–`q[i]`: (the points between leave it by more than 2 ×
+/// [`OUTLINE_FIDELITY_MM`], they all stay within [`OUTLINE_FIDELITY_MM`]). Exactly the decisions
+/// of comparing `max dist_point_segment` over `q[j + 1..i]` with the two bounds, but squared
+/// distances decide unless the largest is within 1e-9 of a bound; then the exact distances
+/// (`hypot`) decide, as before (D-64 first-use speed; output identical).
+fn chord_test(q: &[Point], j: usize, i: usize) -> (bool, bool) {
+    const EPS: f64 = 1e-9;
+    let f1 = OUTLINE_FIDELITY_MM * OUTLINE_FIDELITY_MM;
+    let f2 = 4.0 * f1;
+    let (a, b) = (q[j], q[i]);
+    let d = b - a;
+    let l2 = d.dot(d);
+    let mut max_s: f64 = 0.0;
+    let exact = |a: Point, b: Point| {
+        let dev = q[j + 1..i]
+            .iter()
+            .map(|&p| kasnak_geom::polyline::dist_point_segment(p, a, b))
+            .fold(0.0, f64::max);
+        (dev > 2.0 * OUTLINE_FIDELITY_MM, dev <= OUTLINE_FIDELITY_MM)
+    };
+    if l2 <= 1e-12 {
+        return exact(a, b);
+    }
+    let inv = 1.0 / l2;
+    for &p in &q[j + 1..i] {
+        // Squared distance to the segment (line distance where the projection falls inside);
+        // within ~1e-15 of the exact value, far inside the EPS band.
+        let w = p - a;
+        let along = w.dot(d);
+        let sq = if along <= 0.0 {
+            w.dot(w)
+        } else if along >= l2 {
+            let e = p - b;
+            e.dot(e)
+        } else {
+            let c = w.cross(d);
+            c * c * inv
+        };
+        if sq > f2 * (1.0 + EPS) {
+            return (true, false);
+        }
+        max_s = max_s.max(sq);
+    }
+    // Only the largest distance decides; near a bound, decide with the exact distances.
+    let borderline = (max_s - f2).abs() <= f2 * EPS || (max_s - f1).abs() <= f1 * EPS;
+    if !borderline {
+        return (false, max_s < f1);
+    }
+    // Close to a bound: decide with the exact distances.
+    exact(a, b)
 }
 
 /// Spans between corners shorter than this fraction of the stitch length are merged when the
@@ -354,7 +444,7 @@ fn ring_subpath(ring: &[Point], step: f64) -> Option<SubPath> {
     if ring.len() < 3 {
         return None;
     }
-    let d = dense_ring(&ring);
+    let (d, vertex) = dense_ring_flagged(&ring);
     let n = d.len();
     if n < 3 {
         return None;
@@ -377,7 +467,7 @@ fn ring_subpath(ring: &[Point], step: f64) -> Option<SubPath> {
     let mut idx: Vec<usize> = Vec::new();
     for (j, &a) in cs.iter().enumerate() {
         let b = if j + 1 < cs.len() { cs[j + 1] } else { cs[0] + n };
-        idx.extend(span_points(&d, a, b, step, &soft));
+        idx.extend(span_points(&d, &vertex, a, b, step, &soft));
     }
     let mut pts: Vec<Point> = idx.into_iter().map(|i| d[i % n]).collect();
     pts.dedup_by(|a, b| a.dist(*b) < 1e-6);
@@ -415,6 +505,8 @@ pub(crate) fn pieces_of(polys: &[Polygon], step: f64, passes: u8) -> Vec<Part> {
 /// Hollow pieces of a glyph whose parts were built as satin (stroke fonts) or areas
 /// (outline fonts): the union of their areas, outlined with `passes` passes.
 pub(crate) fn from_parts(parts: &[Part], spec: &TextSpec, passes: u8) -> Vec<Part> {
+    #[cfg(test)]
+    let t0 = std::time::Instant::now();
     let areas: Vec<Polygon> = parts
         .iter()
         .filter(|p| !p.travel)
@@ -426,7 +518,28 @@ pub(crate) fn from_parts(parts: &[Part], spec: &TextSpec, passes: u8) -> Vec<Par
         return Vec::new();
     }
     let union = kasnak_geom::simplify_polygons(&areas);
-    pieces_of(&union, outline_stitch_mm(spec.height_mm), passes)
+    #[cfg(test)]
+    prof::add(0, t0);
+    #[cfg(test)]
+    let t1 = std::time::Instant::now();
+    let out = pieces_of(&union, outline_stitch_mm(spec.height_mm), passes);
+    #[cfg(test)]
+    prof::add(1, t1);
+    out
+}
+
+/// Time spent building hollow outlines (tests only; summed over threads): 0 = area union, 1 =
+/// ring sampling.
+#[cfg(test)]
+pub(crate) mod prof {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub(crate) static NS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    pub(crate) fn add(i: usize, t: std::time::Instant) {
+        NS[i].fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    }
+    pub(crate) fn ms(i: usize) -> f64 {
+        NS[i].load(Ordering::Relaxed) as f64 / 1e6
+    }
 }
 
 /// The needle points of a hollow piece (rings as in [`pieces_of`], already placed), starting

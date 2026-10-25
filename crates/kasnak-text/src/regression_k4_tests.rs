@@ -14,7 +14,7 @@ use kasnak_core::{
 
 const GOLDEN: &str = "src/golden/expand_k4.txt";
 
-fn fnv(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
         h ^= u64::from(b);
@@ -60,7 +60,7 @@ fn rounded(s: &str) -> String {
     out
 }
 
-fn fingerprint(objects: &[Object]) -> (u64, u64) {
+pub(crate) fn fingerprint(objects: &[Object]) -> (u64, u64) {
     let mut text = String::new();
     for o in objects {
         let mut o = o.clone();

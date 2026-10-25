@@ -441,6 +441,43 @@ fn cluster_glyphs<'f>(font: &'f KasFont, cl: &Cluster) -> (char, Vec<&'f KGlyph>
     (base, out)
 }
 
+/// Memo key of a cluster's parts (`prefix`: font and settings).
+fn cluster_key(prefix: &crate::cache::Key, glyphs: &[&KGlyph]) -> crate::cache::Key {
+    let mut key = prefix.clone_with(glyphs.len() as u64);
+    for g in glyphs {
+        key = key.u(std::ptr::from_ref(*g) as usize as u64).f(g.glyph.advance);
+    }
+    key
+}
+
+/// The parts of one cluster: the base glyph and any combining marks without a precomposed
+/// glyph (drawn at the base's advance, their outlines overhanging to the left as in the source
+/// font); outlined for `GlyphStitch::Outline`.
+fn cluster_parts(
+    font: &KasFont,
+    glyphs: &[&KGlyph],
+    sc: &Scale,
+    mode: Mode,
+    underlay: &Underlay,
+    spec: &TextSpec,
+) -> Vec<Part> {
+    let mut parts = glyph_parts(glyphs[0], sc, mode, underlay, font);
+    let shift = kasnak_core::Affine::translate(glyphs[0].glyph.advance * sc.scale, 0.0);
+    for g in &glyphs[1..] {
+        for mut p in glyph_parts(g, sc, mode, underlay, font) {
+            p.path = p.path.transform(&shift);
+            if let Some(c) = &p.column {
+                p.column = Some(c.transform(&shift));
+            }
+            parts.push(p);
+        }
+    }
+    if spec.glyph_stitch == GlyphStitch::Outline {
+        parts = crate::hollow::from_parts(&parts, spec, crate::hollow::OUTLINE_PASSES);
+    }
+    parts
+}
+
 /// Shape all lines of `text` with a converted font.
 pub(crate) fn shape_lines(
     font: &KasFont,
@@ -468,6 +505,22 @@ pub(crate) fn shape_lines(
         .u(u64::from(spec.glyph_stitch == GlyphStitch::Outline))
         .s(&format!("{underlay:?}"));
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
+    if spec.glyph_stitch == GlyphStitch::Outline {
+        // Hollow outlines are costly to build: build the new letters side by side first.
+        let mut jobs = Vec::new();
+        for line in text.split('\n') {
+            for cl in clusters(line) {
+                if cl.marks.is_empty() && (cl.base == '\t' || is_space_like(cl.base)) {
+                    continue;
+                }
+                let glyphs = cluster_glyphs(font, &cl).1;
+                let key = cluster_key(&cache_key, &glyphs);
+                let sc = &sc;
+                jobs.push((key, move || cluster_parts(font, &glyphs, sc, mode, underlay, spec)));
+            }
+        }
+        crate::cache::prefill(jobs);
+    }
     text.split('\n')
         .map(|line| {
             let cls = clusters(line);
@@ -500,29 +553,9 @@ pub(crate) fn shape_lines(
                     }
                     // The parts depend only on the font, the glyphs and the settings: memoised
                     // (cache.rs), so an edit re-sews only the letters that changed.
-                    let mut key = cache_key.clone_with(glyphs.len() as u64);
-                    for g in &glyphs {
-                        key = key.u(std::ptr::from_ref(*g) as usize as u64).f(g.glyph.advance);
-                    }
-                    let parts = crate::cache::parts(&key, || {
-                        let mut parts = glyph_parts(glyphs[0], &sc, mode, underlay, font);
-                        // Combining marks without a precomposed glyph: drawn at the base's
-                        // advance (their outlines overhang to the left, as in the source font).
-                        let shift = kasnak_core::Affine::translate(glyphs[0].glyph.advance * sc.scale, 0.0);
-                        for g in &glyphs[1..] {
-                            for mut p in glyph_parts(g, &sc, mode, underlay, font) {
-                                p.path = p.path.transform(&shift);
-                                if let Some(c) = &p.column {
-                                    p.column = Some(c.transform(&shift));
-                                }
-                                parts.push(p);
-                            }
-                        }
-                        if spec.glyph_stitch == GlyphStitch::Outline {
-                            parts = crate::hollow::from_parts(&parts, spec, crate::hollow::OUTLINE_PASSES);
-                        }
-                        parts
-                    });
+                    let key = cluster_key(&cache_key, &glyphs);
+                    let parts =
+                        crate::cache::parts(&key, || cluster_parts(font, &glyphs, &sc, mode, underlay, spec));
                     ShapedGlyph { label, advance, cluster_end: true, parts, chars, outline: None }
                 })
                 .collect()
