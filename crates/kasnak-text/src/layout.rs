@@ -50,12 +50,15 @@ pub(crate) struct Part {
     pub travel: bool,
     /// `Some`: the object is a satin column with these rails (`Shape::Column`).
     pub column: Option<ColumnRails>,
+    /// `Some(passes)`: an unmaterialised hollow piece (`hollow.rs`): rings of needle points as
+    /// closed subpaths, outer ring first; sewn as one `Manual` path once its start is known.
+    pub hollow: Option<u8>,
 }
 
 impl Part {
     /// A part that uses the text object's underlay and locks.
     pub(crate) fn new(path: Path, stitch: StitchKind) -> Part {
-        Part { path, stitch, underlay: None, travel: false, column: None }
+        Part { path, stitch, underlay: None, travel: false, column: None, hollow: None }
     }
 
     /// The object shape of this part after the placement `t`.

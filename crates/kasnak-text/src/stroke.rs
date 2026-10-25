@@ -50,9 +50,9 @@ pub(crate) fn stroke_mode(spec: &TextSpec) -> StrokeMode {
         GlyphStitch::Auto if h < TINY_STROKE_TEXT_MM => {
             StrokeMode::Run { repeats: if weight >= 0.9 { 3 } else { 1 }, length: run_length(h) }
         }
-        GlyphStitch::Auto | GlyphStitch::Satin | GlyphStitch::Fill => satin,
-        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
-        GlyphStitch::Run | GlyphStitch::Outline => {
+        // Hollow outlines (D-64) are drawn around the satin columns (`hollow.rs`).
+        GlyphStitch::Auto | GlyphStitch::Satin | GlyphStitch::Fill | GlyphStitch::Outline => satin,
+        GlyphStitch::Run => {
             StrokeMode::Run { repeats: if weight > 1.2 { 3 } else { 1 }, length: run_length(h) }
         }
     }
@@ -194,6 +194,7 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                 underlay: Some(Underlay::None),
                 travel: true,
                 column: None,
+                hollow: None,
             }),
             Piece::Stroke { path, closed_loop } => {
                 let stitch = match mode {
@@ -219,6 +220,7 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                     underlay: stroke_underlay.clone(),
                     travel: false,
                     column: None,
+                    hollow: None,
                 });
             }
         }
@@ -254,6 +256,20 @@ pub(crate) fn shape_lines(
                     }
                     let parts = if is_space_like(cl.base) && cl.marks.is_empty() {
                         Vec::new()
+                    } else if spec.glyph_stitch == GlyphStitch::Outline {
+                        // Outlining costs an area union: memoised per glyph and size (cache.rs).
+                        let key = crate::cache::Key::new("stroke-outline")
+                            .u(std::ptr::from_ref(font) as usize as u64)
+                            .s(&cl.text)
+                            .f(sc.scale)
+                            .f(sc.width)
+                            .f(sc.min_len)
+                            .f(spec.height_mm)
+                            .s(&format!("{underlay:?}"));
+                        crate::cache::parts(&key, || {
+                            let satin = glyph_parts(&cluster_glyph(font, cl), &sc, mode, underlay);
+                            crate::hollow::from_parts(&satin, spec, crate::hollow::OUTLINE_PASSES)
+                        })
                     } else {
                         glyph_parts(&cluster_glyph(font, cl), &sc, mode, underlay)
                     };

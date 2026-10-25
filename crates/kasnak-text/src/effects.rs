@@ -27,7 +27,7 @@ use kasnak_core::{
     Affine, BorderStitch, Error, LetterOrder, Object, Path, Point, Rect, Result, RunParams, SatinParams,
     ShadowStitch, StitchKind, TextSpec,
 };
-use kasnak_geom::stroke::{offset_polygons, stroke};
+use kasnak_geom::stroke::offset_polygons;
 use kasnak_geom::{JoinStyle, Polygon};
 
 use crate::layout::{self, Part, ShapedGlyph, ShapedLine};
@@ -50,9 +50,6 @@ pub const MAX_LETTER_SCALE: f64 = 20.0;
 const MAX_RESHAPED_SCALES: usize = 16;
 /// Flattening tolerance for border and shadow areas (mm).
 const AREA_TOLERANCE: f64 = 0.05;
-/// Width of the area covered by a running stitch / bean stitch (mm), for borders and shadows.
-const RUN_AREA_WIDTH: f64 = 0.5;
-const BEAN_AREA_WIDTH: f64 = 0.8;
 /// Border holes (counters) are sewn only when both sides of their box exceed this many
 /// border widths (narrower counters would be filled by the border itself).
 const HOLE_MIN_WIDTHS: f64 = 2.0;
@@ -62,10 +59,23 @@ const MIN_RING_AREA: f64 = 0.3;
 /// Shapes the same text with another `TextSpec` (used to re-shape letters at a scaled size).
 pub(crate) type Shaper<'a> = &'a dyn Fn(&TextSpec) -> Result<Vec<ShapedLine>>;
 
+/// Generation defaults version from which running-stitch lettering is joined letter to letter
+/// and outline-font running stitch sews each letter in one go (D-64).
+pub const JOIN_RUNS_VERSION: u32 = 4;
+
 /// True if `spec` uses no wave K4 feature, so the plain (pre-K4) expansion applies.
 /// `placeholder` does not change the expansion.
 pub(crate) fn is_plain(spec: &TextSpec, lines: &[ShapedLine], defaults_version: u32) -> bool {
-    spec.glyph_overrides.is_empty()
+    let runs = || {
+        lines
+            .iter()
+            .flatten()
+            .flat_map(|g| &g.parts)
+            .any(|p| !p.travel && matches!(p.stitch, StitchKind::Run(_)))
+    };
+    spec.glyph_stitch != kasnak_core::GlyphStitch::Outline
+        && !(defaults_version >= JOIN_RUNS_VERSION && runs())
+        && spec.glyph_overrides.is_empty()
         && spec.border.is_none()
         && spec.shadow.is_none()
         && spec.alternate_threads.is_empty()
@@ -387,12 +397,15 @@ pub(crate) fn expand(
     if use_columns {
         crate::columns::apply(&mut lines, spec, &object.underlay, &mut column_cache);
     }
+    if defaults_version >= JOIN_RUNS_VERSION {
+        crate::hollow::apply_run(&mut lines, spec);
+    }
     let placements = layout::place_lines(&lines, spec)?;
     let letters = letters_of(&lines, &spec.text);
     let override_of = |l: &Letter| override_of(spec, l);
     let scaled = reshape_scaled(object, spec, &lines, &letters, shaper, use_columns, &mut column_cache);
-    let placed: Vec<Vec<Placed>> =
-        place_letters(spec, &lines, &placements, &letters, &scaled).into_iter().map(|(p, _)| p).collect();
+    let (placed, frames): (Vec<Vec<Placed>>, Vec<LetterFrame>) =
+        place_letters(spec, &lines, &placements, &letters, &scaled).into_iter().unzip();
 
     // Threads (alternating colours count letters that sew something, in reading order).
     let mut threads = vec![object.thread; letters.len()];
@@ -446,17 +459,56 @@ pub(crate) fn expand(
         }
     }
 
-    // Letter objects.
-    let mut letter_objects: Vec<Object> = Vec::new();
+    // Letter objects, as sewing units (running-stitch letters and hollow pieces are joined,
+    // D-64; other letters pass through unchanged).
+    let join_runs = defaults_version >= JOIN_RUNS_VERSION;
+    let band = (crate::join::BASELINE_BAND * spec.height_mm).max(0.6);
+    let mut units: Vec<crate::join::Unit> = Vec::new();
     for (thread, members) in &groups {
         for &i in members {
+            let mut current: Vec<Object> = Vec::new();
+            let flush = |current: &mut Vec<Object>, units: &mut Vec<crate::join::Unit>| {
+                if current.is_empty() {
+                    return;
+                }
+                let objects = std::mem::take(current);
+                let run_like = objects.iter().all(|o| is_travel(o) || matches!(o.stitch, StitchKind::Run(_)));
+                units.push(crate::join::Unit {
+                    objects,
+                    hollow: None,
+                    frame: frames[i].transform,
+                    step: crate::stroke::run_length(spec.height_mm),
+                    joinable: join_runs && run_like,
+                    band,
+                });
+            };
             for p in &placed[i] {
                 let mut o = crate::glyph_object(object, spec, p.label, &p.part, &p.transform, p.rotation_deg);
                 o.thread = *thread;
-                letter_objects.push(o);
+                match p.part.hollow {
+                    Some(passes) => {
+                        flush(&mut current, &mut units);
+                        let step = if passes >= 2 {
+                            crate::hollow::outline_stitch_mm(spec.height_mm)
+                        } else {
+                            crate::stroke::run_length(spec.height_mm)
+                        };
+                        units.push(crate::join::Unit {
+                            objects: vec![o],
+                            hollow: Some(passes),
+                            frame: frames[i].transform,
+                            step,
+                            joinable: true,
+                            band,
+                        });
+                    }
+                    None => current.push(o),
+                }
             }
+            flush(&mut current, &mut units);
         }
     }
+    let mut letter_objects = crate::join::connect(units, &crate::join::travel_object);
 
     // Border and shadow (LT-17).
     let mut out = Vec::new();
@@ -522,49 +574,12 @@ fn text_label(text: &str) -> String {
 
 /// The area a glyph object covers (text-local coordinates), for borders and shadows.
 pub(crate) fn object_area(o: &Object) -> Vec<Polygon> {
-    let path = match &o.shape {
-        kasnak_core::Shape::Path { path } => path,
+    match &o.shape {
+        kasnak_core::Shape::Path { path } => crate::hollow::part_area(path, &o.stitch, None, AREA_TOLERANCE),
         kasnak_core::Shape::Column { rail_a, rail_b, .. } => {
-            let a = rail_a.flatten(AREA_TOLERANCE);
-            let b = rail_b.flatten(AREA_TOLERANCE);
-            let (Some(a), Some(b)) = (a.first(), b.first()) else { return Vec::new() };
-            if a.closed && b.closed {
-                return kasnak_geom::polygons_from_rings(&[a.points.clone(), b.points.clone()]);
-            }
-            let mut ring = a.points.clone();
-            ring.extend(b.points.iter().rev().copied());
-            return kasnak_geom::boolean::simplify_rings(&[ring], kasnak_geom::FillRule::NonZero);
+            crate::hollow::part_area(rail_a, &o.stitch, Some((rail_a, rail_b)), AREA_TOLERANCE)
         }
-        _ => return Vec::new(),
-    };
-    let lines = || -> (Vec<Vec<Point>>, Vec<Vec<Point>>) {
-        let mut open = Vec::new();
-        let mut rings = Vec::new();
-        for pl in path.flatten(AREA_TOLERANCE) {
-            if pl.closed { rings.push(pl.points) } else { open.push(pl.points) }
-        }
-        (open, rings)
-    };
-    match &o.stitch {
-        StitchKind::Satin(p) if p.centre_line || !path.is_closed() => {
-            let (open, rings) = lines();
-            let w = p.width.max(0.1);
-            let mut polys = stroke(&open, false, w, JoinStyle::Bevel, AREA_TOLERANCE);
-            polys.extend(stroke(&rings, true, w, JoinStyle::Round, AREA_TOLERANCE));
-            polys
-        }
-        StitchKind::Run(r) if !path.is_closed() => {
-            let (open, _) = lines();
-            let w = if r.repeats > 1 { BEAN_AREA_WIDTH } else { RUN_AREA_WIDTH };
-            stroke(&open, false, w, JoinStyle::Round, AREA_TOLERANCE)
-        }
-        _ if path.is_closed() => kasnak_geom::polygons_from_path(path, AREA_TOLERANCE),
-        _ => {
-            let (open, rings) = lines();
-            let mut polys = stroke(&open, false, RUN_AREA_WIDTH, JoinStyle::Round, AREA_TOLERANCE);
-            polys.extend(stroke(&rings, true, RUN_AREA_WIDTH, JoinStyle::Round, AREA_TOLERANCE));
-            polys
-        }
+        _ => Vec::new(),
     }
 }
 

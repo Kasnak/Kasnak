@@ -46,11 +46,14 @@
 //! - [`expand_text`], [`system_font_families`], [`builtin_font_names`]
 
 mod builtin;
+mod cache;
 mod columns;
 mod convert;
 mod effects;
 mod fonts;
+mod hollow;
 mod info;
+mod join;
 mod layout;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod outline;
@@ -63,8 +66,13 @@ use kasnak_core::{Error, Object, Result, Shape, StitchKind, TextSpec};
 pub use convert::{
     ConvertedFont, KASFONT_EXTENSION, LICENCE_NOTE, MAX_FONT_BYTES, convert_font, font_asset_name,
 };
-pub use effects::{BORDER_SUFFIX, LetterPlacement, MAX_LETTER_SCALE, OUTLINE_COLUMNS_VERSION, SHADOW_SUFFIX};
+pub use effects::{
+    BORDER_SUFFIX, JOIN_RUNS_VERSION, LetterPlacement, MAX_LETTER_SCALE, OUTLINE_COLUMNS_VERSION,
+    SHADOW_SUFFIX,
+};
+pub use hollow::{OUTLINE_PASSES, outline_stitch_mm};
 pub use info::{FontCategory, FontInfo, FontKind, MIN_COLUMN_MM, font_info, font_info_with_assets};
+pub use join::{BASELINE_BAND, MAX_CROSSING_MM};
 pub use layout::VERTICAL_LETTER_STEP;
 pub use outline::{AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, TINY_OUTLINE_TEXT_MM};
 pub use stroke::{
@@ -317,6 +325,29 @@ pub fn builtin_font_names() -> Vec<String> {
     builtin::FONT_NAMES.iter().copied().chain(fonts::registry::names()).map(|s| s.to_string()).collect()
 }
 
+/// Whether the converted built-in fonts are compiled in (default). With the `external-fonts`
+/// feature (the web build, D-63) the host registers them with [`register_builtin_font`].
+pub const BUILTIN_FONTS_BUNDLED: bool = fonts::registry::BUNDLED;
+
+/// The converted built-in fonts as `(name, file name)`: the `.kasfont` files in
+/// `crates/kasnak-text/assets/fonts/` a host must register when they are not compiled in.
+pub fn builtin_font_files() -> Vec<(&'static str, &'static str)> {
+    fonts::registry::FONTS.iter().map(|f| (f.name, f.file)).collect()
+}
+
+/// Hand over the `.kasfont` file of the converted built-in font `name` (see
+/// [`builtin_font_files`]). Register every file before laying out text; a font already
+/// available (compiled in, or registered before) is kept. Errors: unknown name, broken file.
+pub fn register_builtin_font(name: &str, bytes: &[u8]) -> Result<()> {
+    fonts::registry::register(name, bytes)
+}
+
+/// Converted built-in fonts that are not available (not compiled in and not registered).
+/// Always empty in the default build.
+pub fn missing_builtin_fonts() -> Vec<&'static str> {
+    fonts::registry::missing()
+}
+
 /// Characters covered by a built-in font (sorted), or `None` for an unknown font name.
 /// Other characters are drawn as a box; combining accents (U+0300 block) are attached to
 /// the preceding letter.
@@ -327,8 +358,12 @@ pub fn builtin_font_chars(name: &str) -> Option<Vec<char>> {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod d64_tests;
 #[cfg(test)]
 mod k4_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod regression_k4_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod regression_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

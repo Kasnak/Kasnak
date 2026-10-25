@@ -136,12 +136,27 @@ pub fn font_info_with_assets(
     })
 }
 
+/// System font facts, measured once per (family, bold, italic) per session (D-64: the stem
+/// measurement costs ~20 ms).
 #[cfg(not(target_arch = "wasm32"))]
 fn system_info(family: &str, bold: bool, italic: bool) -> Result<FontInfo> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    type Facts = HashMap<(String, bool, bool), FontInfo>;
+    static CACHE: Mutex<Option<Facts>> = Mutex::new(None);
+    let key = (family.trim().to_lowercase(), bold, italic);
+    if let Ok(guard) = CACHE.lock()
+        && let Some(hit) = guard.as_ref().and_then(|m| m.get(&key))
+    {
+        return Ok(hit.clone());
+    }
     let face = crate::system::load(family, bold, italic)?;
     let mut info = outline_info(family.trim(), &face.bytes, face.index, None)?;
     if face.synthetic_italic && !info.name.to_lowercase().contains("italic") {
         info.name.push_str(" Italic");
+    }
+    if let Ok(mut guard) = CACHE.lock() {
+        guard.get_or_insert_with(HashMap::new).insert(key, info.clone());
     }
     Ok(info)
 }

@@ -22,6 +22,8 @@ pub enum FontCategory { Script, Serif, Sans, Block, Small, Other } // "script" |
 pub fn letter_layout(object: &Object) -> Result<Vec<LetterPlacement>>; // LT-10 handles
 pub fn letter_layout_with_assets(object, assets) -> Result<Vec<LetterPlacement>>;
 pub struct LetterPlacement { index, centre: Point, base: Point, angle_deg: f64, bounds: Rect }
+// D-64: GlyphStitch::Outline (hollow), JOIN_RUNS_VERSION, MAX_CROSSING_MM, BASELINE_BAND,
+// hollow::outline_stitch_mm (internal)
 // Tuning constants (public, documented in the crate):
 // SATIN_WIDTH_RATIO, MAX_SATIN_WIDTH_RATIO, MIN/MAX_SATIN_WIDTH_MM, TINY_STROKE_TEXT_MM,
 // TINY_OUTLINE_TEXT_MM, AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, MAX_TEXT_CHARS,
@@ -496,7 +498,10 @@ characters (16–35 KB gzip).
    the line before and after is at least 2.2× straighter (round letters keep one stroke);
    **joint ends straightened** (an L, M or V ends where the straight centre lines cross, or
    at the middle of their projections when nearly parallel; T-joint ends continue with the
-   stroke's own curvature into the other column, so arches flow into stems); where the
+   stroke's own curvature into the other column, so arches flow into stems, and are then
+   moved onto that column's centre line when within 0.6 × their width (at least 3 grid
+   cells): the router only joins strokes whose ends lie on each other, and a joint left
+   beside the other centre line costs a cut inside the letter); where the
    shape goes on well past a corner (more than 0.9 widths, the top of a splayed M) the
    stroke pointing into it is extended to the outline, stems (vertical / horizontal) first,
    keeping its centre line; **free ends extended** along their
@@ -554,9 +559,78 @@ and embedded TrueType / OpenType fonts and user `.kasfont`s report the OS/2 gues
 (`other` when the font says nothing). `FontInfo::category` is `Option<FontCategory>`
 (serialised only when set; TS `FontInfo.category`).
 
+**Cuts inside letters** (`kasfont_cuts`, the 29-letter pangram of the K4 benchmark, each
+letter planned on its own with the current defaults): every converted font now needs cuts
+only for detached dots (i, j) — script 1 / 1 / 2 at 10 / 14 / 25 mm (was 1 / 4 / 5: its u, w
+joints were 10 units beside the stem), the other fonts 0–2 as before; `kasnak-sans` /
+`kasnak-block` 0 / 0 / 2. Test: `converted_letters_sew_without_inner_cuts`.
+
 Widths are 0.92 × the measured widths (pull compensation makes satin columns sew slightly
 heavier). Size cost: 318 KB of `.kasfont` data (about 223 KB gzip) in every build, the web
 engine included (all eight fonts fit the web budget).
+
+## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
+
+Code: `join.rs`, `hollow.rs`, `cache.rs`. Every output change for existing settings needs
+generation defaults ≥ 4 (`JOIN_RUNS_VERSION`); `GlyphStitch::Outline` is new and works in every
+version. Designs below v4 expand byte-identically: `regression_tests.rs` (K3 golden, v1/v2) and
+`regression_k4_tests.rs` (936 K4 cases — overrides, borders, shadows, threads, vertical, letter
+order, converted fonts, outline columns — at v1–v3, recorded from ffb3366).
+
+### Joined running-stitch lettering (v4)
+Between consecutive running-stitch letters of one thread (stroke fonts in run mode, converted
+fonts in run mode, outline-font Run) and between the pieces of a hollow letter:
+1. back along the letter just sewn (over its own stitches) to a point `P`;
+2. across the gap to `Q` on the next letter — the only stitches on bare fabric;
+3. along the next letter's lines (sewn over later) to its start, or a hollow piece simply
+   starts at `Q`.
+
+`P`, `Q` minimise `0.25 · (retrace + forward) + 2 · crossing + 1.0 · height above the baseline`,
+and both must lie within `BASELINE_BAND` (12 %) of the cap height (≥ 0.6 mm) above the
+baseline: letters are joined along the baseline, never across their middle. Crossings longer
+than `MAX_CROSSING_MM` (10 mm) are left to the planner (cut). Travel is `StitchKind::Manual`
+(`Text "A" (travel)`): retraces of hollow pieces reuse their needle points, travel along lines
+uses 1.5 mm stitches, crossings the letter's stitch length. From v4 outline-font Run sews each
+glyph's contours as one hollow piece (single pass, counters bridged), so letters have no cut
+inside either.
+
+### Hollow-outline lettering (`GlyphStitch::Outline`)
+Every font kind: the letter area (stroke and converted fonts: their satin columns at the normal
+satin width; TrueType / OpenType: the contours) is outlined. Each connected piece sews outer
+edge → (bridge, counter twice, bridge back) for every counter → outer edge again, so every ring
+is sewn twice in the same needle points and the piece ends where it started. Stitch length
+`clamp(0.11 · h, 1.2, 2.0)` mm (`hollow::outline_stitch_mm`, 1.54 mm at 14 mm); bridges and
+long segments are split to it. Pieces join as above.
+
+Measured, "HAPPY HALLOWEEN" at 14 mm (`report_d64`, release; reference B: 0.50 connectors per
+letter, 2 630 stitches and 4.1–4.6 min per 10 letters, 50 % of holes reused):
+
+| | connectors / letter | stitches / 10 letters | min / 10 letters | holes reused |
+|---|---|---|---|---|
+| Run, v3 (before) | 0.93 (Arial 1.21) | 257–449 | 1.5–2.0 | 11–17 % |
+| Run, v4 | 0.07–0.36 | 300–536 | 0.7–1.2 | 8–19 % |
+| Outline (11 fonts) | 0.00–0.21 | 1 010–1 731 | 1.6–2.8 | 53–55 % |
+
+### Regeneration speed
+- **Glyph memo** (`cache.rs`): the parts of a glyph (converted fonts: routed columns / runs;
+  outline fonts: the stitch choice with its skeleton; hollow outlines: the area union) are kept
+  per font, glyph and every setting that affects them (size, weight, stitch, underlay), in
+  glyph-local mm, at most 8 192 glyphs. Editing a text re-sews only the letters that changed;
+  a hit is identical to a fresh result.
+- **font_info** of system fonts is measured once per (family, bold, italic).
+- Converted fonts are decoded once per session (registry); routes are cached per glyph.
+
+20-letter line "KASNAK EMBROIDERY 2026" (`report_regen_times`, release, ms):
+
+| | expand (warm) | letter_layout | font_info warm | first expand |
+|---|---|---|---|---|
+| converted fonts, before | 15.6–29.1 | 17.4–28.2 | < 0.01 | 30–106 |
+| converted fonts, after | 0.8–2.6 | 0.7–2.3 | < 0.01 | 17–73 (+ decode 10–16 once) |
+| Arial, before / after | 7.8 / 0.3 | 9.1 / 0.3 | 18.5 / < 0.01 | — |
+
+Stitch generation of the glyph objects (`kasnak-stitch`, 14–25 ms for converted fonts) and
+planning (~1 ms) are unchanged, so a regeneration is about 17–30 ms. The first use of a
+converted font still pays the route search of its glyphs (`builtin::route`).
 
 ## Specimen / visual review
 

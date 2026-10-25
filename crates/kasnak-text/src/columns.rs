@@ -1330,6 +1330,7 @@ fn route(pieces: Vec<Piece>, hubs: &[(Point, f64)], style: &Style, poly: &Polygo
                         underlay: Some(Underlay::None),
                         travel: true,
                         column: None,
+                        hollow: None,
                     });
                 }
             }

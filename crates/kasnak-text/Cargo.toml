@@ -6,6 +6,13 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+# Load the converted built-in fonts at run time (`register_builtin_font`) instead of compiling
+# them in: the web build fetches them as separate, separately cached files (D-63). A negative
+# feature on purpose: crates that depend on kasnak-text (through kasnak-engine) keep the fonts
+# bundled without changes, and only the wasm32 build of kasnak-wasm turns this on.
+external-fonts = []
+
 [dependencies]
 kasnak-core.workspace = true
 kasnak-geom.workspace = true

@@ -1269,7 +1269,7 @@ fn snap_joints(strokes: &mut [RawStroke], cell: f64) {
             }
             let k = if end == 0 { 0 } else { strokes[i].pts.len() - 1 };
             let p = strokes[i].pts[k];
-            let reach = (0.3 * strokes[i].widths[k]).max(2.0 * cell);
+            let reach = (0.6 * end_width(&strokes[i], end)).max(3.0 * cell).max(6.0);
             let mut best: Option<(f64, Point)> = None;
             for (j, s) in strokes.iter().enumerate() {
                 if j == i {

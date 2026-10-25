@@ -290,3 +290,44 @@ fn convert_font_rejects_bad_input() {
     // A .kasfont is not a TrueType font.
     assert!(convert_font("x.kasfont", registry::FONTS[0].bytes).is_err());
 }
+
+/// The registry API of the default build: fonts compiled in, the file list matches the assets.
+#[cfg(not(feature = "external-fonts"))]
+#[test]
+fn builtin_font_registry_in_the_default_build() {
+    const { assert!(crate::BUILTIN_FONTS_BUNDLED) };
+    let files = crate::builtin_font_files();
+    assert_eq!(files.len(), registry::FONTS.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    for (name, file) in &files {
+        let bytes = std::fs::read(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let f = registry::FONTS.iter().find(|f| f.name == *name).unwrap();
+        assert_eq!(bytes, f.bytes, "{file} is the compiled-in font");
+        // Registering a compiled-in font keeps it.
+        assert!(crate::register_builtin_font(name, b"broken").is_ok());
+    }
+    assert!(crate::missing_builtin_fonts().is_empty());
+    let e = crate::register_builtin_font("no-such-font", &[]).unwrap_err();
+    assert!(e.to_string().contains("unknown built-in font"), "{e}");
+}
+
+/// The web build (`--features external-fonts`): no font until the host registers it. Run alone:
+/// `cargo test -p kasnak-text --features external-fonts external_fonts`.
+#[cfg(feature = "external-fonts")]
+#[test]
+fn external_fonts_are_registered_at_run_time() {
+    const { assert!(!crate::BUILTIN_FONTS_BUNDLED) };
+    let names: Vec<&str> = crate::builtin_font_files().iter().map(|(n, _)| *n).collect();
+    assert_eq!(crate::missing_builtin_fonts(), names);
+    assert!(registry::font("kasnak-script").is_none());
+    let text = text_object("Ab", FontRef::Builtin { name: "kasnak-script".into() }, 10.0, GlyphStitch::Auto);
+    assert!(expand_text_with_assets(&text, kasnak_core::defaults::DEFAULTS_VERSION, &no_assets).is_err());
+    assert!(crate::register_builtin_font("kasnak-script", b"KASFONT broken").is_err());
+    assert!(registry::font("kasnak-script").is_none(), "a failed registration leaves no font");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    for (name, file) in crate::builtin_font_files() {
+        crate::register_builtin_font(name, &std::fs::read(dir.join(file)).unwrap()).unwrap();
+    }
+    assert!(crate::missing_builtin_fonts().is_empty());
+    assert!(expand_text_with_assets(&text, kasnak_core::defaults::DEFAULTS_VERSION, &no_assets).is_ok());
+}

@@ -395,3 +395,184 @@ fn kasfont_facts() {
         );
     }
 }
+
+/// Planned cuts (trims before the last needle drop) inside one letter: the letter alone, its
+/// glyph objects joined by jumps as `kasnak_engine::generate_object` does, planned with the
+/// current defaults.
+pub(crate) fn letter_cuts(text: &str, font: &str, h: f64) -> (usize, Vec<String>) {
+    use kasnak_core::{CmdKind, ObjectStitches};
+    let spec = TextSpec {
+        text: text.into(),
+        font: FontRef::Builtin { name: font.into() },
+        height_mm: h,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    let object = Object::new(Shape::Text(spec), StitchKind::default(), 0);
+    let mut design = Design::new();
+    design.objects.push(object.clone());
+    let version = design.settings.defaults_version;
+    let machine = machine_by_id(&design.settings.machine).expect("machine");
+    let fabric = fabric_by_id(&design.settings.fabric).expect("fabric");
+    let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
+    let mut all: Vec<StitchCmd> = Vec::new();
+    let mut gaps = Vec::new();
+    let glyphs = expand_text_with_assets(&object, version, &|_| None).expect("expand");
+    let mut prev_exit: Option<(Point, String)> = None;
+    for g in &glyphs {
+        let s = kasnak_stitch::generate_with(g, &ctx, version).expect("generate");
+        if let Some(entry) = s.entry() {
+            if let Some((exit, name)) = &prev_exit {
+                let d = exit.dist(entry);
+                if d > 1.0 {
+                    gaps.push(format!("{d:.1} mm {name} -> {}", g.name));
+                }
+            }
+            if !all.is_empty() {
+                all.push(StitchCmd::jump(entry));
+            }
+        }
+        all.extend(s.stitches.iter().copied());
+        if let Some(last) = s.stitches.iter().rev().find(|c| c.is_move()) {
+            prev_exit = Some((last.pos(), g.name.clone()));
+        }
+    }
+    let os = ObjectStitches::new(object.id, all);
+    let p =
+        kasnak_plan::plan(&design, &[&os], &kasnak_plan::PlanContext { machine: &machine, fabric: &fabric })
+            .expect("plan");
+    let last = p.commands.iter().rposition(|c| c.kind == CmdKind::Stitch).unwrap_or(0);
+    (p.commands[..last].iter().filter(|c| c.kind == CmdKind::Trim).count(), gaps)
+}
+
+/// Pangram of the K4 benchmark (29 letters, docs/quality/reference-metrics.md §13.2).
+pub(crate) const PANGRAM: &str = "Sphinx of black quartz, judge my vow";
+
+/// Cuts inside letters per font and size: `cargo test -p kasnak-text --release kasfont_cuts
+/// -- --ignored --nocapture` (`KASNAK_FONT` = one font, `KASNAK_VERBOSE` = list the cuts).
+#[test]
+#[ignore]
+fn kasfont_cuts() {
+    let only = std::env::var("KASNAK_FONT").ok();
+    let verbose = std::env::var("KASNAK_VERBOSE").is_ok();
+    let mut fonts: Vec<&str> = vec!["kasnak-sans", "kasnak-block"];
+    fonts.extend(super::registry::FONTS.iter().map(|f| f.name));
+    for font in fonts {
+        if only.as_deref().is_some_and(|o| o != font) {
+            continue;
+        }
+        let mut line = format!("{font:<18}");
+        for h in [10.0, 14.0, 25.0] {
+            let mut total = 0;
+            let mut detail = Vec::new();
+            for c in PANGRAM.chars().filter(|c| c.is_alphabetic()) {
+                let (n, gaps) = letter_cuts(&c.to_string(), font, h);
+                total += n;
+                if n > 0 {
+                    detail.push(format!("{c}:{n} [{}]", gaps.join("; ")));
+                }
+            }
+            line.push_str(&format!(" {h:>4} mm: {total:>2}"));
+            if verbose && !detail.is_empty() {
+                line.push_str(&format!("\n      {}\n   ", detail.join("\n      ")));
+            }
+        }
+        println!("{line}");
+    }
+}
+
+/// Stroke ends of built-in glyphs and how far they are from the other strokes (design aid):
+/// `KASNAK_FONT`, `KASNAK_CHARS`.
+#[test]
+#[ignore]
+fn kasfont_joints() {
+    let font = super::registry::font(&std::env::var("KASNAK_FONT").expect("KASNAK_FONT")).expect("font");
+    for c in std::env::var("KASNAK_CHARS").expect("KASNAK_CHARS").chars() {
+        let Some(g) = font.glyph(c) else { continue };
+        println!("{c:?}: {} strokes", g.glyph.strokes.len());
+        let polys: Vec<Vec<Point>> = g.glyph.strokes.iter().map(|s| s.flatten(0.5)).collect();
+        for (i, s) in g.glyph.strokes.iter().enumerate() {
+            for (e, p) in [(0, s.start), (1, s.end())] {
+                let mut best = (f64::INFINITY, usize::MAX);
+                for (j, poly) in polys.iter().enumerate() {
+                    if j == i {
+                        continue;
+                    }
+                    for w in poly.windows(2) {
+                        let (q, _) = kasnak_geom::polyline::closest_point_on_segment(p, w[0], w[1]);
+                        if q.dist(p) < best.0 {
+                            best = (q.dist(p), j);
+                        }
+                    }
+                }
+                println!(
+                    "  stroke {i} end {e} at ({:.0},{:.0}) ext {:?}: nearest stroke {} at {:.1} units, width {:.0}",
+                    p.x,
+                    p.y,
+                    s.ext[e],
+                    best.1,
+                    best.0,
+                    g.profiles[i].at(p)
+                );
+            }
+        }
+    }
+}
+
+/// Joint ends (automatic extension) that are not on another stroke: the router treats their
+/// strokes as separate parts, which costs a cut (design aid).
+#[test]
+#[ignore]
+fn kasfont_dangling() {
+    for f in super::registry::FONTS {
+        let font = super::registry::font(f.name).expect("font");
+        let mut list = String::new();
+        let mut n = 0;
+        for c in font.chars() {
+            let g = font.glyph(c).unwrap();
+            let polys: Vec<Vec<Point>> = g.glyph.strokes.iter().map(|s| s.flatten(0.5)).collect();
+            for (i, s) in g.glyph.strokes.iter().enumerate() {
+                if s.is_loop(4.0) {
+                    continue;
+                }
+                for (e, p) in [(0, s.start), (1, s.end())] {
+                    if s.ext[e].is_some() {
+                        continue;
+                    }
+                    let d = polys
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != i)
+                        .flat_map(|(_, poly)| {
+                            poly.windows(2).map(|w| {
+                                kasnak_geom::polyline::closest_point_on_segment(p, w[0], w[1]).0.dist(p)
+                            })
+                        })
+                        .fold(f64::INFINITY, f64::min);
+                    if d > 4.0 {
+                        n += 1;
+                        list.push_str(&format!("{c}({d:.0}) "));
+                    }
+                }
+            }
+        }
+        println!("{}: {n} dangling joints: {list}", f.name);
+    }
+}
+
+/// Connected letters of the converted fonts sew without cuts inside them (K4 benchmark,
+/// docs/quality/reference-metrics.md §13.7 item 6); detached dots cost at most one each.
+#[test]
+fn converted_letters_sew_without_inner_cuts() {
+    for font in ["kasnak-script", "kasnak-brush", "kasnak-serif", "kasnak-geometric"] {
+        for h in [10.0, 25.0] {
+            for c in "uwqadghkmnbBERW".chars() {
+                let (n, gaps) = letter_cuts(&c.to_string(), font, h);
+                assert_eq!(n, 0, "{font} {c:?} at {h} mm: {n} cuts {gaps:?}");
+            }
+            for c in "ij".chars() {
+                assert!(letter_cuts(&c.to_string(), font, h).0 <= 1, "{font} {c:?} at {h} mm");
+            }
+        }
+    }
+}

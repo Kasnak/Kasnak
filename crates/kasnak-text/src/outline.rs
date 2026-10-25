@@ -174,8 +174,11 @@ pub(crate) fn outline_parts(path: Path, spec: &TextSpec) -> Vec<Part> {
         other => other,
     };
     match choice {
-        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
-        GlyphStitch::Run | GlyphStitch::Outline => vec![Part::new(path, run())],
+        GlyphStitch::Run => vec![Part::new(path, run())],
+        // Hollow letters (D-64): the contours, twice in the same holes (`hollow.rs`).
+        GlyphStitch::Outline => {
+            crate::hollow::from_parts(&[Part::new(path, fill())], spec, crate::hollow::OUTLINE_PASSES)
+        }
         GlyphStitch::Satin | GlyphStitch::Auto => vec![Part::new(path, satin())],
         GlyphStitch::Fill => {
             let mut parts = vec![Part::new(path.clone(), fill())];
@@ -249,7 +252,17 @@ pub(crate) fn shape_lines(
             }
             collector.flush();
             let path = Path { subpaths: collector.subpaths };
-            let parts = if path.is_empty() { Vec::new() } else { outline_parts(path.clone(), spec) };
+            let parts = if path.is_empty() {
+                Vec::new()
+            } else {
+                // Memoised per outline and settings (cache.rs): the stitch choice runs a skeleton.
+                let key = crate::cache::Key::new("outline")
+                    .path(&path)
+                    .f(spec.height_mm)
+                    .f(spec.weight)
+                    .s(&format!("{:?}", spec.glyph_stitch));
+                crate::cache::parts(&key, || outline_parts(path.clone(), spec))
+            };
             let cluster_end = infos.get(k + 1).is_none_or(|n| n.cluster != info.cluster);
             out.push(ShapedGlyph {
                 label: label_of(info.cluster as usize),

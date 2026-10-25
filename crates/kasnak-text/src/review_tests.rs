@@ -4,8 +4,8 @@
 
 use super::*;
 use kasnak_core::{
-    BorderStitch, CmdKind, Design, FontRef, GlyphOverride, Point, ShadowStitch, StitchPattern, TextAlign,
-    TextBorder, TextShadow,
+    BorderStitch, CmdKind, Design, FontRef, GlyphOverride, GlyphStitch, Point, ShadowStitch, StitchPattern,
+    TextAlign, TextBorder, TextShadow,
     defaults::{fabric_by_id, machine_by_id},
 };
 
@@ -148,6 +148,208 @@ fn review_skeleton() {
         }
         for b in &sk.branches {
             println!("  branch {} -> {}: len {:.2}, {} pts", b.a, b.b, b.length(), b.points.len());
+        }
+    }
+}
+
+/// Design aid: where the time of a 20-letter regeneration goes, per font
+/// (`cargo test -p kasnak-text --release report_regen_times -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn report_regen_times() {
+    use std::time::Instant;
+    let mut fonts = builtin_font_names();
+    fonts.push("system:Arial".into());
+    for f in fonts {
+        let font = match f.strip_prefix("system:") {
+            Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+            None => FontRef::Builtin { name: f.clone() },
+        };
+        let h = if f == "kasnak-small" { 6.0 } else { 10.0 };
+        let spec =
+            TextSpec { text: "KASNAK EMBROIDERY 2026".into(), font, height_mm: h, ..TextSpec::default() };
+        let object = Object::new(Shape::Text(spec.clone()), StitchKind::default(), 0);
+        let t = Instant::now();
+        let _ = fonts::registry::font(&f);
+        let decode = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        let _ = font_info(&spec.font);
+        let info_cold = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        let _ = font_info(&spec.font);
+        let info_warm = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        let glyphs = expand_text_with(&object, 2).expect("expand");
+        let first_expand = t.elapsed().as_secs_f64() * 1e3;
+        let design = Design::new();
+        let machine = machine_by_id(&design.settings.machine).expect("machine");
+        let fabric = fabric_by_id(&design.settings.fabric).expect("fabric");
+        let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
+        let mut ex = Vec::new();
+        let mut gens = Vec::new();
+        let mut pl = Vec::new();
+        for k in 0..6 {
+            let mut o = object.clone();
+            if let Shape::Text(s) = &mut o.shape {
+                s.text = format!("KASNAK EMBROIDERY 20{}", 26 + (k % 2));
+            }
+            let t = Instant::now();
+            let glyphs = expand_text_with(&o, 2).expect("expand");
+            ex.push(t.elapsed().as_secs_f64() * 1e3);
+            let t = Instant::now();
+            let mut all = Vec::new();
+            for g in &glyphs {
+                let s = kasnak_stitch::generate_with(g, &ctx, 2).expect("generate");
+                if let Some(e) = s.entry()
+                    && !all.is_empty()
+                {
+                    all.push(kasnak_core::StitchCmd::jump(e));
+                }
+                all.extend(s.stitches);
+            }
+            gens.push(t.elapsed().as_secs_f64() * 1e3);
+            let t = Instant::now();
+            let mut d = Design::new();
+            d.objects.push(o.clone());
+            let os = kasnak_core::ObjectStitches::new(o.id, all);
+            kasnak_plan::plan(&d, &[&os], &kasnak_plan::PlanContext { machine: &machine, fabric: &fabric })
+                .expect("plan");
+            pl.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        let med = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let t = Instant::now();
+        let _ = letter_layout(&object);
+        let lay = t.elapsed().as_secs_f64() * 1e3;
+        println!(
+            "{f:18} objects {:3}  font_info {info_cold:5.1}/{info_warm:4.2}  decode {decode:5.1}  first expand {first_expand:6.1}  expand {:5.1}  generate {:5.1}  plan {:5.1}  layout {lay:5.1} ms",
+            glyphs.len(),
+            med(&mut ex),
+            med(&mut gens),
+            med(&mut pl)
+        );
+    }
+}
+
+/// Plan a text object the way the engine does (glyph stitches joined with jumps in one object).
+pub(crate) fn plan_like_engine(spec: &TextSpec, version: u32) -> (Vec<Object>, StitchPattern) {
+    let object = Object::new(Shape::Text(spec.clone()), StitchKind::default(), 0);
+    let glyphs = expand_text_with(&object, version).expect("expand");
+    let mut design = Design::new();
+    design.settings.defaults_version = version;
+    design.objects.push(object.clone());
+    let machine = machine_by_id(&design.settings.machine).expect("machine");
+    let fabric = fabric_by_id(&design.settings.fabric).expect("fabric");
+    let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
+    let mut all = Vec::new();
+    for g in &glyphs {
+        let s = kasnak_stitch::generate_with(g, &ctx, version).expect("generate");
+        if let Some(e) = s.entry()
+            && !all.is_empty()
+        {
+            all.push(kasnak_core::StitchCmd::jump(e));
+        }
+        all.extend(s.stitches);
+    }
+    let os = kasnak_core::ObjectStitches::new(object.id, all);
+    let p =
+        kasnak_plan::plan(&design, &[&os], &kasnak_plan::PlanContext { machine: &machine, fabric: &fabric })
+            .expect("plan");
+    (glyphs, p)
+}
+
+/// Connectors (trims before the last needle drop), stitches, minutes (single-needle model of
+/// `kasnak_engine::TimeModel`) and the share of stitches that reuse a needle hole.
+pub(crate) fn lettering_metrics(p: &StitchPattern) -> (usize, usize, f64, f64) {
+    let last = p.commands.iter().rposition(|c| c.kind == CmdKind::Stitch).unwrap_or(0);
+    let connectors = p.commands[..last].iter().filter(|c| c.kind == CmdKind::Trim).count();
+    let mut secs = 0.0;
+    let mut pos = Point::ZERO;
+    let mut stitches = 0;
+    let mut seen = std::collections::HashSet::new();
+    let mut reused = 0usize;
+    for c in &p.commands {
+        match c.kind {
+            CmdKind::Stitch => {
+                secs += 60.0 / 650.0;
+                stitches += 1;
+                if !seen.insert(((c.x * 100.0).round() as i64, (c.y * 100.0).round() as i64)) {
+                    reused += 1;
+                }
+            }
+            CmdKind::Jump => secs += 0.2 + pos.dist(c.pos()) / 80.0,
+            CmdKind::Trim => secs += 6.0,
+            CmdKind::ColorChange => secs += 45.0,
+            _ => {}
+        }
+        if c.is_move() {
+            pos = c.pos();
+        }
+    }
+    (connectors, stitches, secs / 60.0, reused as f64 / stitches.max(1) as f64)
+}
+
+/// D-64 numbers on the benchmark text (`cargo test -p kasnak-text --release report_d64 -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn report_d64() {
+    let mut fonts = builtin_font_names();
+    fonts.push("system:Arial".into());
+    let letters = 14.0;
+    for f in fonts {
+        let font = match f.strip_prefix("system:") {
+            Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+            None => FontRef::Builtin { name: f.clone() },
+        };
+        let spec = |gs: GlyphStitch| TextSpec {
+            text: "HAPPY HALLOWEEN".into(),
+            font: font.clone(),
+            height_mm: 14.0,
+            glyph_stitch: gs,
+            ..TextSpec::default()
+        };
+        let mut line = format!("{f:18}");
+        for (tag, gs, v) in [
+            ("run v3", GlyphStitch::Run, 3),
+            ("run v4", GlyphStitch::Run, 4),
+            ("outline", GlyphStitch::Outline, 4),
+        ] {
+            let (_, p) = plan_like_engine(&spec(gs), v);
+            let (c, s, min, reuse) = lettering_metrics(&p);
+            line.push_str(&format!(
+                " | {tag}: {:.2} conn/letter, {:4} st/10, {:.1} min/10, reuse {:.0}%",
+                c as f64 / letters,
+                (s as f64 * 10.0 / letters) as usize,
+                min * 10.0 / letters,
+                reuse * 100.0
+            ));
+        }
+        println!("{line}");
+    }
+}
+
+/// D-64 previews: hollow-outline and joined run lettering (PNG, see the module docs).
+#[test]
+#[ignore]
+fn review_d64() {
+    for (f, tag) in [("kasnak-serif", "serif"), ("kasnak-sans", "sans"), ("system:Arial", "arial")] {
+        let font = match f.strip_prefix("system:") {
+            Some(fam) => FontRef::System { family: fam.into(), bold: false, italic: false },
+            None => FontRef::Builtin { name: f.into() },
+        };
+        for (gs, g) in [(GlyphStitch::Outline, "outline"), (GlyphStitch::Run, "run")] {
+            let spec = TextSpec {
+                text: "HAPPY HALLOWEEN".into(),
+                font: font.clone(),
+                height_mm: 14.0,
+                glyph_stitch: gs,
+                ..TextSpec::default()
+            };
+            let (objects, p) = plan_like_engine(&spec, 4);
+            stats(&format!("d64_{tag}_{g}"), &objects, &p);
+            write_png(&format!("d64_{tag}_{g}"), &p, 1800, 300);
         }
     }
 }

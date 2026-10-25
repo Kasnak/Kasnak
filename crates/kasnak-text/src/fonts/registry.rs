@@ -1,6 +1,10 @@
 //! The built-in converted embroidery fonts (`assets/fonts/*.kasfont`, D-55): open fonts (SIL
 //! Open Font License 1.1) converted with [`crate::convert`] and tuned for sewing. Each font's
 //! licence and provenance is in `assets/fonts/<name>/` (see `assets/fonts/README.md`).
+//!
+//! By default the font files are compiled in. With the `external-fonts` feature (the web build,
+//! D-63) they are not: the host loads the files ([`FONTS`] names them) and hands them over with
+//! [`register`] before any text is laid out; a font that was not registered is missing.
 
 use std::sync::OnceLock;
 
@@ -10,36 +14,92 @@ use super::model::KasFont;
 pub(crate) struct Builtin {
     /// Name used in `FontRef::Builtin { name }` (case-insensitive).
     pub name: &'static str,
+    /// File name in `assets/fonts/`.
+    pub file: &'static str,
+    /// The compiled-in font file; empty with the `external-fonts` feature.
     pub bytes: &'static [u8],
+}
+
+/// The bytes of `assets/fonts/<file>`, or nothing when the fonts are loaded at run time.
+#[cfg(not(feature = "external-fonts"))]
+macro_rules! bundled {
+    ($file:literal) => {
+        include_bytes!(concat!("../../assets/fonts/", $file))
+    };
+}
+#[cfg(feature = "external-fonts")]
+macro_rules! bundled {
+    ($file:literal) => {
+        &[]
+    };
+}
+
+macro_rules! font {
+    ($name:literal, $file:literal) => {
+        Builtin { name: $name, file: $file, bytes: bundled!($file) }
+    };
 }
 
 /// The converted built-in fonts, in the order the font list shows them (after the original
 /// stroke fonts).
 pub(crate) const FONTS: &[Builtin] = &[
-    Builtin { name: "kasnak-script", bytes: include_bytes!("../../assets/fonts/kasnak-script.kasfont") },
-    Builtin { name: "kasnak-brush", bytes: include_bytes!("../../assets/fonts/kasnak-brush.kasfont") },
-    Builtin { name: "kasnak-serif", bytes: include_bytes!("../../assets/fonts/kasnak-serif.kasfont") },
-    Builtin { name: "kasnak-slab", bytes: include_bytes!("../../assets/fonts/kasnak-slab.kasfont") },
-    Builtin {
-        name: "kasnak-geometric",
-        bytes: include_bytes!("../../assets/fonts/kasnak-geometric.kasfont"),
-    },
-    Builtin {
-        name: "kasnak-condensed",
-        bytes: include_bytes!("../../assets/fonts/kasnak-condensed.kasfont"),
-    },
-    Builtin { name: "kasnak-rounded", bytes: include_bytes!("../../assets/fonts/kasnak-rounded.kasfont") },
-    Builtin { name: "kasnak-small", bytes: include_bytes!("../../assets/fonts/kasnak-small.kasfont") },
+    font!("kasnak-script", "kasnak-script.kasfont"),
+    font!("kasnak-brush", "kasnak-brush.kasfont"),
+    font!("kasnak-serif", "kasnak-serif.kasfont"),
+    font!("kasnak-slab", "kasnak-slab.kasfont"),
+    font!("kasnak-geometric", "kasnak-geometric.kasfont"),
+    font!("kasnak-condensed", "kasnak-condensed.kasfont"),
+    font!("kasnak-rounded", "kasnak-rounded.kasfont"),
+    font!("kasnak-small", "kasnak-small.kasfont"),
 ];
+
+/// Whether the font files are compiled in.
+pub(crate) const BUNDLED: bool = cfg!(not(feature = "external-fonts"));
 
 static LOADED: OnceLock<Vec<OnceLock<Option<KasFont>>>> = OnceLock::new();
 
-/// Look up a converted built-in font by name (case-insensitive); decoded on first use.
-pub(crate) fn font(name: &str) -> Option<&'static KasFont> {
+fn slots() -> &'static [OnceLock<Option<KasFont>>] {
+    LOADED.get_or_init(|| FONTS.iter().map(|_| OnceLock::new()).collect())
+}
+
+fn index(name: &str) -> Option<usize> {
     let name = name.trim();
-    let i = FONTS.iter().position(|f| f.name.eq_ignore_ascii_case(name))?;
-    let slots = LOADED.get_or_init(|| FONTS.iter().map(|_| OnceLock::new()).collect());
-    slots[i].get_or_init(|| KasFont::from_bytes(FONTS[i].bytes).ok()).as_ref()
+    FONTS.iter().position(|f| f.name.eq_ignore_ascii_case(name))
+}
+
+/// Look up a converted built-in font by name (case-insensitive); decoded on first use. `None`
+/// for unknown names and, with `external-fonts`, for fonts not registered yet.
+pub(crate) fn font(name: &str) -> Option<&'static KasFont> {
+    let i = index(name)?;
+    let slot = &slots()[i];
+    if let Some(f) = slot.get() {
+        return f.as_ref();
+    }
+    if FONTS[i].bytes.is_empty() {
+        return None; // not registered yet: never cache the absence
+    }
+    slot.get_or_init(|| KasFont::from_bytes(FONTS[i].bytes).ok()).as_ref()
+}
+
+/// Hand over the file of built-in font `name` (see the module docs). The file is decoded now, so
+/// a broken file is an error here and not later in a text. A font that is already available
+/// (compiled in, or registered before) keeps its first version.
+pub(crate) fn register(name: &str, bytes: &[u8]) -> kasnak_core::Result<()> {
+    let i = index(name).ok_or_else(|| {
+        let known: Vec<&str> = FONTS.iter().map(|f| f.name).collect();
+        kasnak_core::Error::Invalid(format!("unknown built-in font \"{name}\" (known: {})", known.join(", ")))
+    })?;
+    if font(FONTS[i].name).is_some() {
+        return Ok(()); // compiled in or registered before
+    }
+    let decoded = KasFont::from_bytes(bytes)?;
+    let _ = slots()[i].set(Some(decoded));
+    Ok(())
+}
+
+/// Built-in fonts that cannot be used yet (only with `external-fonts`: not registered).
+pub(crate) fn missing() -> Vec<&'static str> {
+    FONTS.iter().filter(|f| font(f.name).is_none()).map(|f| f.name).collect()
 }
 
 /// Names of the converted built-in fonts.

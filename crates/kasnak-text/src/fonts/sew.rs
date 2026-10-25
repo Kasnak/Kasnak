@@ -83,8 +83,8 @@ pub(crate) fn mode(font: &KasFont, spec: &TextSpec) -> Mode {
         |heavy: bool| Mode::Run { repeats: if heavy { 3 } else { 1 }, length: run_length(spec.height_mm) };
     match spec.glyph_stitch {
         GlyphStitch::Auto if spec.height_mm < font.style.run_below_mm => run(spec.weight >= 0.9),
-        // D-64: `Outline` sews like `Run` until the hollow-outline stitch lands (text team).
-        GlyphStitch::Run | GlyphStitch::Outline => run(spec.weight > 1.2),
+        GlyphStitch::Run => run(spec.weight > 1.2),
+        // Hollow outlines (D-64) are drawn around the satin columns (`hollow.rs`).
         _ => Mode::Satin,
     }
 }
@@ -296,6 +296,7 @@ fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underl
         underlay: layers,
         travel: false,
         column: Some(ColumnRails { rail_a: polyline(&ra, closed), rail_b: polyline(&rb, closed), rungs }),
+        hollow: None,
     }
 }
 
@@ -336,6 +337,7 @@ fn glyph_parts(kg: &KGlyph, sc: &Scale, mode: Mode, underlay: &Underlay, font: &
                 underlay: Some(Underlay::None),
                 travel: true,
                 column: None,
+                hollow: None,
             }),
             Piece::Column { centre, widths, closed } => {
                 parts.push(column_part(&centre, &widths, closed, underlay, font.style.pull_comp_mm));
@@ -448,6 +450,23 @@ pub(crate) fn shape_lines(
 ) -> Vec<ShapedLine> {
     let mode = mode(font, spec);
     let sc = Scale::new(font, spec);
+    let (mode_tag, repeats, run_len) = match mode {
+        Mode::Satin => (0, 0, 0.0),
+        Mode::Run { repeats, length } => (1, u64::from(repeats), length),
+    };
+    let cache_key = crate::cache::Key::new("kasfont")
+        .s(&font.name)
+        .u(std::ptr::from_ref(font) as usize as u64)
+        .f(sc.scale)
+        .f(sc.height)
+        .f(sc.weight)
+        .f(sc.min_width)
+        .f(sc.lift)
+        .u(mode_tag)
+        .u(repeats)
+        .f(run_len)
+        .u(u64::from(spec.glyph_stitch == GlyphStitch::Outline))
+        .s(&format!("{underlay:?}"));
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
     text.split('\n')
         .map(|line| {
@@ -479,19 +498,31 @@ pub(crate) fn shape_lines(
                     if let Some(&next) = bases.get(k + 1) {
                         advance += font.kern(base, next) * sc.scale;
                     }
-                    let mut parts = glyph_parts(glyphs[0], &sc, mode, underlay, font);
-                    // Combining marks without a precomposed glyph: drawn at the base's advance
-                    // (their outlines overhang to the left, as in the source font).
-                    let shift = kasnak_core::Affine::translate(glyphs[0].glyph.advance * sc.scale, 0.0);
-                    for g in &glyphs[1..] {
-                        for mut p in glyph_parts(g, &sc, mode, underlay, font) {
-                            p.path = p.path.transform(&shift);
-                            if let Some(c) = &p.column {
-                                p.column = Some(c.transform(&shift));
-                            }
-                            parts.push(p);
-                        }
+                    // The parts depend only on the font, the glyphs and the settings: memoised
+                    // (cache.rs), so an edit re-sews only the letters that changed.
+                    let mut key = cache_key.clone_with(glyphs.len() as u64);
+                    for g in &glyphs {
+                        key = key.u(std::ptr::from_ref(*g) as usize as u64).f(g.glyph.advance);
                     }
+                    let parts = crate::cache::parts(&key, || {
+                        let mut parts = glyph_parts(glyphs[0], &sc, mode, underlay, font);
+                        // Combining marks without a precomposed glyph: drawn at the base's
+                        // advance (their outlines overhang to the left, as in the source font).
+                        let shift = kasnak_core::Affine::translate(glyphs[0].glyph.advance * sc.scale, 0.0);
+                        for g in &glyphs[1..] {
+                            for mut p in glyph_parts(g, &sc, mode, underlay, font) {
+                                p.path = p.path.transform(&shift);
+                                if let Some(c) = &p.column {
+                                    p.column = Some(c.transform(&shift));
+                                }
+                                parts.push(p);
+                            }
+                        }
+                        if spec.glyph_stitch == GlyphStitch::Outline {
+                            parts = crate::hollow::from_parts(&parts, spec, crate::hollow::OUTLINE_PASSES);
+                        }
+                        parts
+                    });
                     ShapedGlyph { label, advance, cluster_end: true, parts, chars, outline: None }
                 })
                 .collect()
