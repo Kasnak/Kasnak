@@ -1138,3 +1138,13 @@ mod k45 {
         assert!(lace["message"].as_str().unwrap().starts_with("Free-standing lace"));
     }
 }
+
+/// Native builds keep the built-in fonts compiled in (D-63); the registry exports still answer.
+#[test]
+fn builtin_fonts_native_build() {
+    assert!(crate::fonts_bundled());
+    let files: Vec<(String, String)> = serde_json::from_str(&crate::builtin_font_files()).unwrap();
+    assert!(files.len() >= 6 && files.iter().all(|(_, f)| f.ends_with(".kasfont")));
+    assert_eq!(crate::missing_builtin_fonts(), "[]");
+    assert!(crate::register_builtin_font(&files[0].0, b"ignored: compiled in").is_ok());
+}

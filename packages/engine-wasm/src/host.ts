@@ -9,6 +9,7 @@
 // recoveries to other pages.
 
 import type { FileFilter, HostApi, PickedFile, RecoveryInfo, SavedFile } from '@kasnak/engine-api';
+import { openPersonaliseTab } from './handover';
 
 export interface WebHostOptions {
   /** Prefix of localStorage keys (default 'kasnak:'). */
@@ -513,6 +514,11 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
       }
       if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return;
       window.open(parsed.href, '_blank', 'noopener,noreferrer');
+    },
+
+    /** LT-23: the personalisation mode in a new tab with this design (the editor keeps its own). */
+    async openPersonalise(kas: Uint8Array, name: string): Promise<void> {
+      await openPersonaliseTab(kas, name);
     },
 
     async currentAutosave(docKey?: string): Promise<AutosaveSnapshot | null> {

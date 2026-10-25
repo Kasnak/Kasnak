@@ -639,7 +639,7 @@ class WebSession {
       // waves K4 / K5 (D-54…D-61)
       fontInfo: (font: FontRef) => rpc.call(doc, 'fontInfo', font),
       textToObjects: (id: ObjectId) => rpc.call(doc, 'textToObjects', id),
-      // convertFont (LT-04) is desktop only: the converter does not fit the .wasm budget (docs/web.md).
+      convertFont: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'convertFont', fileName, bytes),
       exportRoster: (format: Format, options: { combined: boolean; colorway?: number | null }) =>
         rpc.call(doc, 'exportRoster', format, options),
       hoopingPlan: (preview?: { hoopings?: Hooping[]; settings?: HoopingSettings }) => rpc.call(doc, 'hoopingPlan', preview ?? null),

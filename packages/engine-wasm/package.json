@@ -21,6 +21,7 @@
     "@kasnak/engine-api": "workspace:*"
   },
   "devDependencies": {
+    "binaryen": "^132.0.0",
     "jsdom": "^26.1.0",
     "typescript": "~5.9.2",
     "vite": "^7.1.0",

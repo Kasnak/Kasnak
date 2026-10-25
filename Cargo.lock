@@ -2592,6 +2592,7 @@ dependencies = [
  "js-sys",
  "kasnak-core",
  "kasnak-engine",
+ "kasnak-text",
  "kasnak-tools",
  "serde",
  "serde_json",

@@ -28,17 +28,17 @@
 //! - Wave K3 (D-49…D-53): `openFile` / `exportMachine` take import / export options; `report`
 //!   (request JSON + logo and mock-up bytes), `exportVector`, `importVector`, `setUserCharts`,
 //!   `lastImportReport`, `parseThreadChart`, `conversionTable`, `upgradeDefaults` (see `k3.rs`).
-//! - Waves K4 / K5 (D-54…D-61): fonts (`fontInfo`, fonts through `putAsset`),
+//! - Waves K4 / K5 (D-54…D-61): fonts (`fontInfo`, `convertFont`, fonts through `putAsset`),
 //!   `textToObjects`, `glyphLayout`, `exportRoster`, `hoopingPlan`, `hoopingPattern`,
 //!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
 //!   (see `k45.rs`; file lists as [`frame_files`]).
+//! - Built-in fonts (D-63): the wasm32 build does not compile the converted built-in fonts in
+//!   (kasnak-text `external-fonts`); the worker registers the `.kasfont` files with
+//!   `registerBuiltinFont` before it reports ready (`builtinFontFiles`, `missingBuiltinFonts`).
 //!
 //! ## Limits / known gaps
 //! - Auto-digitize, click-to-digitize and the colour preview (`previewColors`) are not exported
 //!   (desktop only, PLAN.md D-23; keeps the image pipeline out of the `.wasm`).
-//! - The font converter (`convertFont`, LT-04) is not exported: it costs ~74 KiB gzip with the
-//!   `.wasm` at 97 % of its 3 MB budget (wave K4/K5). TrueType / OpenType files can still be
-//!   embedded with `putAsset`; `EngineCore::convert_font` stays for the day it fits.
 
 mod core;
 mod k3;
@@ -90,6 +90,34 @@ pub fn debug_panic() {
 #[wasm_bindgen(js_name = engineVersion)]
 pub fn engine_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+// ----- built-in fonts (D-63) ---------------------------------------------------------------
+// The web build does not compile the converted built-in fonts in: the worker fetches the
+// `.kasfont` files next to the `.wasm` and registers them before it reports ready.
+
+/// Whether the built-in fonts are compiled into this module (native builds: yes; web: no).
+#[wasm_bindgen(js_name = fontsBundled)]
+pub fn fonts_bundled() -> bool {
+    kasnak_text::BUILTIN_FONTS_BUNDLED
+}
+
+/// `[[name, file], …]` JSON: the built-in font files the host must register.
+#[wasm_bindgen(js_name = builtinFontFiles)]
+pub fn builtin_font_files() -> String {
+    serde_json::to_string(&kasnak_text::builtin_font_files()).unwrap_or_else(|_| "[]".into())
+}
+
+/// Register the `.kasfont` file of built-in font `name` (all engines of this module use it).
+#[wasm_bindgen(js_name = registerBuiltinFont)]
+pub fn register_builtin_font(name: &str, bytes: &[u8]) -> JsResult<()> {
+    js(kasnak_text::register_builtin_font(name, bytes).map_err(WebError::from))
+}
+
+/// `string[]` JSON: built-in fonts not available yet.
+#[wasm_bindgen(js_name = missingBuiltinFonts)]
+pub fn missing_builtin_fonts() -> String {
+    serde_json::to_string(&kasnak_text::missing_builtin_fonts()).unwrap_or_else(|_| "[]".into())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -422,6 +450,12 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = fontInfo)]
     pub fn font_info(&self, font: &str) -> JsResult<String> {
         js(self.core.font_info_json(font))
+    }
+
+    /// Convert a TrueType / OpenType font: frame `{ name, notes }` + `.kasfont` bytes.
+    #[wasm_bindgen(js_name = convertFont)]
+    pub fn convert_font(&self, file_name: &str, bytes: &[u8]) -> JsResult<Vec<u8>> {
+        js(EngineCore::convert_font(file_name, bytes))
     }
 
     /// Text to objects (one undo step); `DocState` JSON.

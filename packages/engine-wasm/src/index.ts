@@ -13,6 +13,7 @@ export {
   type WasmEngineOptions,
 } from './client';
 export { WEB_FEATURES, DESKTOP_APP_URL } from './features';
+export { HANDOVER_PARAM, handoverIdOf, localQuickStore, openPersonaliseTab, takeHandover, type Handover, type HandoverStore, type QuickStore } from './handover';
 export { createWebHost, downloadBytes, type AutosaveSnapshot, type WebHost, type WebHostOptions } from './host';
 export { decodeDensityFrame, decodePatternFrame, encodeDensityFrame, encodePatternFrame } from './frame';
 export { ERROR_NAMES, isLimitError, namedError, type EngineLimits, type WireError } from './protocol';

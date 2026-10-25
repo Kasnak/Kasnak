@@ -43,6 +43,7 @@ const en = {
   emptyList: 'Type a name or paste a list to start.',
   error: 'Something went wrong: {message}',
   language: 'Türkçe',
+  handoverMissing: 'The design from the editor is no longer here (the page was reloaded?). Choose Personalise names… in the editor again, or open the design.',
 };
 
 const tr: typeof en = {
@@ -85,6 +86,7 @@ const tr: typeof en = {
   emptyList: 'Başlamak için bir isim yazın ya da liste yapıştırın.',
   error: 'Bir sorun oluştu: {message}',
   language: 'English',
+  handoverMissing: 'Düzenleyiciden gelen tasarım artık burada değil (sayfa yenilendi mi?). Düzenleyicide yeniden İsimleri kişiselleştir… seçin ya da tasarımı açın.',
 };
 
 export type Strings = typeof en;

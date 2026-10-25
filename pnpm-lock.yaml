@@ -125,6 +125,9 @@ importers:
         specifier: workspace:*
         version: link:../engine-api
     devDependencies:
+      binaryen:
+        specifier: ^132.0.0
+        version: 132.0.0
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0
@@ -1218,6 +1221,10 @@ packages:
   baseline-browser-mapping@2.11.29:
     resolution: {integrity: sha512-YeesxhUmR4h5y5V8KF8iBCqJb8YFrBJ++XBTeGcWIaQOYXGN19JM0FoiOjAhwuDoln8owMgXcWBmgHtYSkky2w==}
     engines: {node: '>=6.0.0'}
+    hasBin: true
+
+  binaryen@132.0.0:
+    resolution: {integrity: sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg==}
     hasBin: true
 
   browserslist@4.29.3:
@@ -2629,6 +2636,8 @@ snapshots:
   assertion-error@2.0.1: {}
 
   baseline-browser-mapping@2.11.29: {}
+
+  binaryen@132.0.0: {}
 
   browserslist@4.29.3:
     dependencies:

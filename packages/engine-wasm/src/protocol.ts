@@ -134,6 +134,8 @@ export interface WorkerMethods {
   // ----- waves K4 / K5 (D-54…D-61) -----
   fontInfo: { args: [font: FontRef]; result: FontInfo };
   /** Limit-guarded: refused with LimitError (and undone) when it grows the design over a limit. */
+  /** Converted font: name, notes and the .kasfont bytes (transferred). */
+  convertFont: { args: [fileName: string, bytes: Uint8Array]; result: { kasfont: Uint8Array; name: string; notes: string[] } };
   textToObjects: { args: [id: ObjectId]; result: DocState };
   glyphLayout: { args: [id: ObjectId]; result: GlyphPlacement[] };
   /** Files with their own (transferred) bytes. */

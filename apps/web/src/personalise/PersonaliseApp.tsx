@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import type { EngineApi, Format, PatternData } from '@kasnak/engine-api';
 import { FORMATS } from '@kasnak/engine-api';
+import { handoverIdOf, takeHandover } from '@kasnak/engine-wasm';
 import { createStitchRenderer, fitView, patternBounds, type KasnakStitchRenderer } from '@kasnak/renderer';
 import {
   addRow,
@@ -30,6 +31,17 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 const SAVE_DELAY_MS = 400;
 const PREVIEW_DELAY_MS = 150;
 const STATS_DELAY_MS = 600;
+
+/** A handover is read once per page, even if the effect runs twice (React strict mode). */
+const handovers = new Map<string, ReturnType<typeof takeHandover>>();
+function takeOnce(id: string): ReturnType<typeof takeHandover> {
+  let p = handovers.get(id);
+  if (!p) {
+    p = takeHandover(id);
+    handovers.set(id, p);
+  }
+  return p;
+}
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -80,6 +92,30 @@ export function PersonaliseApp({ engine }: { engine: EngineApi }) {
     void session.templates().then(setTemplates);
     return () => void session.dispose();
   }, [engine, session]);
+
+  // A design handed over by the editor (HostApi.openPersonalise): opened at once, taken once.
+  useEffect(() => {
+    const id = handoverIdOf(window.location.search);
+    if (!id) return;
+    let live = true;
+    setLoading(true);
+    void takeOnce(id)
+      .then(async (h) => {
+        // The id is used up: a reload shows the start screen instead of waiting for it again.
+        const url = new URL(window.location.href);
+        url.searchParams.delete('design');
+        window.history.replaceState(null, '', url.pathname + url.search.replace(/=(&|$)/g, '$1') + url.hash);
+        if (!live) return;
+        if (h) await open(/\.kas$/i.test(h.name) ? h.name : `${h.name}.kas`, h.bytes);
+        else setNotice({ kind: 'error', text: t('handoverMissing') });
+      })
+      .catch((e: unknown) => live && setNotice({ kind: 'error', text: t('error', { message: errorText(e) }) }))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page
+  }, []);
 
   const bump = () => setVersion((v) => v + 1);
 

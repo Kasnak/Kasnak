@@ -276,9 +276,9 @@ main-thread `WasmEngine` takes 6.0 ms).
   pattern frame.
 - `putAsset` takes fonts too (D-55): `.kasfont`, TrueType, OpenType (magic bytes or extension) →
   `Engine::put_font_asset`, so TrueType / OpenType files can be embedded on the web.
-- **Not on the web: `convertFont`** (LT-04). The converter costs ~54–74 KiB gzip (measured by building
-  without it while the engine kept changing) with the `.wasm` at its limit; desktop has it. The UI hides
-  "Make embroidery font" by presence.
+- `convertFont` (LT-04): converted in the worker (a 24 KB TrueType file in ~2.3 s); the result is a
+  frame `{name, notes}` + `.kasfont` bytes, transferred. (Left out for a day for size; back since the
+  D-63 cut, see "Size".)
 - Changes that add objects or stitches (`textToObjects`, `splitObjectAt`, `batchApplique`) keep the web
   lite limits: when the result grows the design over a limit it is undone, `LimitError` is returned and
   `redo` refuses to bring it back (`EngineCore::guarded`).
@@ -293,8 +293,15 @@ A simple screen for a shop counter or an end user, in `apps/web/src/personalise/
 `@kasnak/renderer` and the `@kasnak/ui` stylesheet; nothing in `packages/ui` changed). Open
 `./?personalise` (also a PWA shortcut, "Personalise names").
 
-1. **Open a design** (`.kas`, button or drop) or one of **My templates** — the designs saved with
-   "Save as template…" in the editor (host setting `ui.templates`, read only).
+1. **Open a design** (`.kas`, button or drop), one of **My templates** — the designs saved with
+   "Save as template…" in the editor (host setting `ui.templates`, read only) — or come from the
+   editor: File ▸ *Personalise names…* calls `HostApi.openPersonalise(kas, name)`, which opens
+   `?personalise&design=<id>` in a **new tab** (the editor keeps its document) with the design waiting
+   under that one-time random id: in localStorage when it fits (≤ 3 M base64 characters, written
+   synchronously *before* the tab opens), else in IndexedDB (`kasnak-web-handover`, written right
+   after). The page takes it once (waits up to 5 s for it, then deletes it), opens it at once and
+   drops the id from the URL; a reload shows the start screen. Leftovers are cleared after a day. A
+   blocked pop-up is reported ("Allow pop-ups for Kasnak…"). Code: `packages/engine-wasm/src/handover.ts`.
 2. **Name fields** are the text objects with a `placeholder` (column name). A design without fields
    offers *Use its texts as name fields* (one undo step: `Name`, `Name 2`, …).
 3. **Names**: a grid with one column per field (plus the roster's own columns). Type (Enter moves down
@@ -341,8 +348,10 @@ the adapter enforces only what the UI cannot know in advance:
 ## Build
 
 Prerequisites: Rust with the `wasm32-unknown-unknown` target and the wasm-bindgen CLI matching
-`Cargo.lock` exactly (`cargo install wasm-bindgen-cli --version 0.2.129`). binaryen `wasm-opt` is
-optional (used when on PATH, `-Os`).
+`Cargo.lock` exactly (`cargo install wasm-bindgen-cli --version 0.2.129`). binaryen `wasm-opt` comes
+from the npm package `binaryen` (devDependency; a `wasm-opt` on PATH or in `WASM_OPT` wins); the
+build runs it with `-Os` (`KASNAK_WASM_OPT=-Oz|off|…`) and copies the built-in fonts to `pkg/fonts/`
+(D-63).
 
 ```
 pnpm --filter @kasnak/engine-wasm build:wasm      # release wasm → packages/engine-wasm/pkg/
@@ -378,18 +387,51 @@ All far below the 3 MB gzip budget (PLAN.md §13.2). `s` is the default: within 
 compression while keeping more speed. `auto_digitize` is not exported, so the `image` crate is
 dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `KasnakApp`.
 
-Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine), 1,606 KiB
-gzip / 6,423 KiB raw / 1,106 KiB brotli after waves K1/K2 (2026-10-18 evening), **1,955 KiB gzip /
-7,654 KiB raw / 1,342 KiB brotli** after wave K3 (2026-10-19; see "Wave K3" above for the split),
-**2,945 KiB gzip / 11,136 KiB raw / 2,024 KiB brotli** after waves K4 / K5 (2026-10-25): 96 % of the
-3 MiB budget (3.02 MB in decimal megabytes). The growth is the K4 / K5 engine (lettering with eight
-bundled `.kasfont` fonts — about 220 KiB gzip of font data —, text shaping, motifs, patterned fills,
-hooping, roster); the K4 / K5 exports add ~8 KiB and `convertFont` would add ~54–74 KiB (left out, see
-above). Ways to win room back: fetch the bundled fonts on demand instead of compiling them in, binaryen
-`wasm-opt -Os` (not installed here), `opt-level = "z"` (≈ 3.5 % smaller, slower). The growth is
-the K1/K2 engine, stitch and tool code; the shaping engine was already linked through the
-kasnak-tools shaping tools, so the `geometry*` / `densityGrid` exports add only glue. Still
-within the 3 MB budget (54 %). The full `KasnakApp` bundle is ~1.3 MB raw / 418 KiB gzip.
+Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine); 1,606 KiB after
+waves K1/K2 (the shaping engine was already linked through the kasnak-tools shaping tools, so the
+`geometry*` / `densityGrid` exports add only glue); 1,955 KiB after wave K3; **2,945 KiB gzip
+(3.02 MB) after waves K4 / K5** (2026-10-25) — over the budget read as decimal megabytes.
+
+### D-63: the size cut (2026-10-25)
+
+PLAN §13.2 asks for under 3 MB (decimal) gzip on first load; D-63 aims at ~2.6 MB for the `.wasm`
+so later waves have room. Two cuts:
+
+1. **Built-in fonts out of the `.wasm`.** kasnak-text has a feature `external-fonts`: without it
+   (default: desktop, CLI, native tests) the eight converted `.kasfont` fonts are compiled in as before;
+   with it they are registered at run time (`register_builtin_font`, `builtin_font_files`,
+   `missing_builtin_fonts`). A *negative* feature on purpose: kasnak-text is reached through
+   kasnak-engine and kasnak-tools with default features, so a default-on `bundled-fonts` could not
+   be turned off for one build without editing those crates; and kasnak-wasm enables
+   `external-fonts` only as a `wasm32` target dependency, so a workspace-wide native build keeps
+   the fonts. `build-wasm.mjs` copies `crates/kasnak-text/assets/fonts/*.kasfont` to `pkg/fonts/`;
+   the worker finds them with `import.meta.glob('../pkg/fonts/*.kasfont', { query: '?url' })` (hashed,
+   separately cached assets, precached by the service worker like the rest), fetches them **in
+   parallel with compiling the module**, registers them and only then reports ready
+   (`src/fonts.ts`). A font that cannot be loaded or is broken fails the start with a readable
+   error, so text never meets a missing built-in font.
+2. **binaryen `wasm-opt`** from the npm package `binaryen` (devDependency of engine-wasm; no
+   system install). `-Os` and `-Oz` give the same size (2,414 / 2,417 KiB on the same input) and the
+   same speed; `-Os` is kept (`KASNAK_WASM_OPT` overrides, `off` skips). It takes ~3 minutes.
+
+| | `.wasm` gzip | fonts gzip |
+|---|---|---|
+| before (fonts compiled in, no wasm-opt) | 2,945 KiB | – |
+| fonts out | 2,729 KiB | 219 KiB (8 files, 310 KiB raw) |
+| fonts out + `wasm-opt -Os` | 2,414 KiB | 219 KiB |
+| **final, with `convertFont` back** (2026-10-25) | **2,473 KiB = 2.53 MB** (6,467 KiB raw, 1,774 KiB brotli) | 219 KiB |
+
+`convertFont` is back on the web (~55–75 KiB; the last rows also include other teams' engine changes made in between). First load of the editor (gzip, `apps/web` build):
+`.wasm` 2.53 MB + fonts 0.22 MB + JS 0.63 MB + CSS 0.03 MB = **3.40 MB**; the personalisation
+page adds a 16 KiB lazy chunk.
+
+**Speed** (Node 24, release builds, median ms of 7–15 runs, generation + planning of one object;
+the machine was shared with other builds, so ±3–5 % is noise): large fill 150 × 150 mm with two
+holes (28k stitches), radial fill Ø 100 mm with holes (13k), script lettering line 20 mm (6.5k),
+sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 / 23). `wasm-opt
+-Os` vs no wasm-opt on the same build, two quiet runs: +2–4 % on the fills and the script line,
+±0 on the sans line (`-Oz` the same). Later, noisier runs ranged from −5 % to +6 %. `-O2` / `-O3`
+(+15–22 KiB) were not measurably faster.
 
 ## Bundling details (Vite)
 
