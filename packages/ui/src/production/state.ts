@@ -115,11 +115,17 @@ export const REPORT_SECTIONS: Record<ReportKind, ReportSectionKey[]> = {
   worksheet: ['picture', 'colors', 'sequence', 'stops', 'fabric', 'hoop', 'needles', 'thread_usage', 'notes'],
   approval: ['picture', 'colors', 'notes'],
   placement: ['hoop', 'notes'],
+  hoopings: ['picture', 'colors', 'notes'],
 };
 
 export function defaultReportSettings(): ReportSettings {
   const all = (kind: ReportKind) => Object.fromEntries(REPORT_SECTIONS[kind].map((k) => [k, true])) as Partial<Record<ReportSectionKey, boolean>>;
-  return { company: '', logo: null, page: 'a4', units: null, sections: { worksheet: all('worksheet'), approval: all('approval'), placement: all('placement') } };
+  return { company: '', logo: null, page: 'a4', units: null, sections: {
+      worksheet: all('worksheet'),
+      approval: all('approval'),
+      placement: all('placement'),
+      hoopings: all('hoopings'),
+    }, };
 }
 
 /** Cone size, pieces to sew and waste allowance of the thread usage (CO-13). */

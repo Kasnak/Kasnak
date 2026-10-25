@@ -16,6 +16,9 @@ import type {
   FontInfo,
   FontRef,
   HoopingPlan,
+  Hooping,
+  HoopingSettings,
+  GlyphPlacement,
   ImportReport,
   ImportedChart,
   FabricProfile,
@@ -403,7 +406,11 @@ export interface EngineApi {
    */
   exportRoster?(format: Format, options: { combined: boolean; colorway?: number | null }): Promise<NamedFile[]>;
   /** Optional (D-58): how the design splits over its hoopings. */
-  hoopingPlan?(): Promise<HoopingPlan>;
+  hoopingPlan?(preview?: { hoopings?: Hooping[]; settings?: HoopingSettings }): Promise<HoopingPlan>;
+  /** Optional (D-58): the stitch stream of one hooping (with its registration marks and basting), for the simulator. */
+  hoopingPattern?(index: number): Promise<PatternData>;
+  /** Optional (LT-10): where each letter of a text object sits (design mm), for the letter handles. */
+  glyphLayout?(id: ObjectId): Promise<GlyphPlacement[]>;
   /** Optional (D-58): one machine file per hooping, in sewing order. */
   exportHoopings?(format: Format, options?: ExportOptions): Promise<NamedFile[]>;
   /** Optional (SM-04): split an object at the stitch nearest `point`; one undo step. */

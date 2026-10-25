@@ -21,7 +21,12 @@ import { REPORT_SECTIONS, type ReportSectionKey } from './state';
 
 type MockupMode = 'preview' | 'auto' | 'none';
 
-const KIND_ICONS: Record<ReportKind, typeof FileText> = { worksheet: FileText, approval: BadgeCheck, placement: Crosshair };
+const KIND_ICONS: Record<ReportKind, typeof FileText> = {
+  worksheet: FileText,
+  approval: BadgeCheck,
+  placement: Crosshair,
+  hoopings: Crosshair,
+};
 
 export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKind; onClose: () => void }) {
   const { t, i18n } = useTranslation();

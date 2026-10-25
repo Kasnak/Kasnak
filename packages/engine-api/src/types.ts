@@ -612,6 +612,8 @@ export interface FontInfo {
   kind: 'stroke' | 'outline';
   /** Licence of a bundled font (e.g. 'SIL OFL 1.1'), or null. */
   license: string | null;
+  /** Style group for pickers. Missing in older engines. */
+  category?: 'script' | 'serif' | 'sans' | 'block' | 'small' | 'other';
 }
 
 /** One machine file of a roster or multi-hoop export. */
@@ -986,7 +988,8 @@ export interface VectorExportOptions {
   colorway?: number | null;
 }
 
-export type ReportKind = 'worksheet' | 'approval' | 'placement';
+/** 'hoopings' (D-58): order sheet of a multi-hoop design (numbered hoop map, per-hooping counts, mark positions). */
+export type ReportKind = 'worksheet' | 'approval' | 'placement' | 'hoopings';
 
 /** A printable PDF report (OU-04 worksheet, OU-05 approval sheet, OU-07 true-size placement print). */
 export interface ReportRequest {
@@ -1003,5 +1006,24 @@ export interface ReportRequest {
   /** Approval sheet: product mock-up rendered by the UI (D-37), PNG bytes. */
   mockup_png?: Uint8Array | null;
   /** Sections to include; missing = the kind's defaults. */
-  sections?: Partial<Record<'picture' | 'colors' | 'sequence' | 'stops' | 'fabric' | 'hoop' | 'needles' | 'thread_usage' | 'notes', boolean>>;
+  sections?: Partial<
+    Record<
+      'picture' | 'colors' | 'sequence' | 'stops' | 'fabric' | 'hoop' | 'needles' | 'thread_usage' | 'notes' | 'roster' | 'guides',
+      boolean
+    >
+  >;
+}
+
+/** Where one letter of a text object sits (LT-10), in design mm after transform / envelope. */
+export interface GlyphPlacement {
+  /** Letter index as in GlyphOverride.index. */
+  index: number;
+  /** Ink centre (rotation pivot of overrides). */
+  centre: Point;
+  /** Baseline centre (scale pivot of overrides). */
+  base: Point;
+  /** Baseline direction (degrees). */
+  angle_deg: number;
+  /** Ink bounds in the letter's own frame (mm). */
+  box: Rect;
 }
