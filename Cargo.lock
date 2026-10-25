@@ -2579,6 +2579,7 @@ dependencies = [
  "base64 0.22.1",
  "kasnak-core",
  "kasnak-engine",
+ "kasnak-render",
  "kasnak-threads",
  "serde",
  "serde_json",

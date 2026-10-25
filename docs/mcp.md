@@ -120,20 +120,28 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   clients accept images): `list_objects` (also "select same"), `get_object`, `get_design`,
   `set_stitch_type` (also "paste stitch settings"), `set_params`, `set_thread`, `reorder`
   (also move one step / to start / end, colour blocks, click order), `add_text`, `add_shape`
-  (also rounded rectangles and satin rings), `transform` (also duplicate / step and repeat,
-  make same size, mirror across a line, rotate to fit), `delete_objects`, `auto_sequence`,
-  `set_design_settings` (also custom machine / hoop / fabric, fabric colour, start / end point,
-  travel length, update to current defaults), `list_catalog` (also the user's thread charts and
-  conversion tables), `import_svg`, `shape_objects` (weld, subtract, intersect, divide,
-  combine, break apart, outline / offset, simplify, close path, remove / fill holes, knife,
-  knockdown, reverse direction), `edit_groups`, `edit_guides`, `edit_palette` (also split
+  (also rounded rectangles and satin rings; text with effects at creation), `transform` (also
+  duplicate / step and repeat, make same size, mirror across a line, rotate to fit),
+  `delete_objects`, `auto_sequence`, `set_design_settings` (also custom machine / hoop / fabric,
+  fabric colour, start / end point, travel length, update to current defaults, basting,
+  multi-hooping settings, free-standing lace), `list_catalog` (also the user's thread charts,
+  conversion tables, font size ranges, motifs and fill patterns, styles, envelope presets),
+  `import_svg`, `shape_objects` (weld, subtract, intersect, divide, combine, break apart,
+  outline / offset, simplify, close path, remove / fill holes, knife, knockdown, reverse
+  direction, text to objects, split at a point, batch appliqués, stamp into a fill),
+  `edit_groups` (also branching / redwork units), `edit_guides`, `edit_palette` (also split
   thread, shuffle colours, convert to a chart, needle map and suggestion), `edit_colorways`,
-  `apply_command`, `new_design`, `undo`, `redo`, `run_validation`, `get_stats` (also
-  thread usage and a shopping list), `export_design` (any colorway; also SVG / DXF vectors and PDF
-  worksheet / approval / placement reports), `render_preview`, and headless/file mode
-  `open_file` (also machine-file import options and the import report), `save_design` — 28
-  tools on the live app server, 30 headless. Every wave K1/K2/K3 edit the app offers is one call
-  and one undo step (`docs/ai.md` §5a, §5b). New tools appear automatically: the server and
+  `edit_hoopings` (auto layout, add / move / turn / remove, repeat for borders, plan),
+  `edit_roster` (names list), `edit_links` (mirror / wreath / array copies that follow their
+  source), `edit_styles` (named stitch styles), `edit_motifs` (motifs and fill patterns from
+  objects), `apply_command`, `new_design`, `undo`, `redo`, `run_validation` (with positions;
+  lace warnings), `get_stats` (also thread usage and a shopping list), `export_design` (any
+  colorway; also SVG / DXF vectors, PDF worksheet / approval / placement reports, one file per
+  name of the roster or per hooping), `render_preview` (also one hooping), and headless/file mode
+  `open_file` (also machine-file import options and the import report), `save_design` — 33
+  tools on the live app server, 35 headless. Every wave K1…K5 edit the app offers is one call
+  and one undo step (`docs/ai.md` §5a, §5b, §5c); text effects, envelopes, pins, guides, motif
+  and fill options are `set_params` keys. New tools appear automatically: the server and
   WebMCP list `kasnak_tools::definitions`.
   Results are text (compact JSON plus "Changes:" lines) and, for previews, PNG image content.
   Tool failures come back as results with `isError: true` and a message for the model;

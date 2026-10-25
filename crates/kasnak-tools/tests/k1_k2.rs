@@ -121,7 +121,7 @@ fn new_tools_are_defined_for_every_client() {
         assert!(types.as_array().unwrap().contains(&json!(t)), "{t}");
     }
     // The tool list stays small: related operations share a tool.
-    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 30);
+    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 35);
 }
 
 #[test]

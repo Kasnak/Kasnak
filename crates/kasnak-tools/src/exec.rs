@@ -123,6 +123,11 @@ impl<'a> Ctx<'a> {
             "edit_guides" => self.edit_guides(args),
             "edit_palette" => self.edit_palette(args),
             "edit_colorways" => self.edit_colorways(args),
+            "edit_hoopings" => self.edit_hoopings(args),
+            "edit_roster" => self.edit_roster(args),
+            "edit_links" => self.edit_links(args),
+            "edit_styles" => self.edit_styles(args),
+            "edit_motifs" => self.edit_motifs(args),
             "apply_command" => self.apply_raw_command(args),
             "new_design" => self.new_design(args),
             "undo" => self.undo(),
@@ -157,6 +162,16 @@ impl<'a> Ctx<'a> {
     ) -> Result<(), String> {
         // D-49: colorways and the needle map follow palette structure changes (as every app command).
         let cmds = crate::followers::with_palette_followers(self.design(), cmds);
+        // D-59: copies edited on their own leave their link (the app's `withLinkFollowers`).
+        let (cmds, unlinked) = crate::decor::with_link_followers(self.design(), cmds);
+        let mut changes = changes;
+        if unlinked > 0 {
+            changes.push(format!(
+                "{unlinked} linked cop{} edited on {} own unlinked (now independent objects)",
+                if unlinked == 1 { "y" } else { "ies" },
+                if unlinked == 1 { "its" } else { "their" }
+            ));
+        }
         self.apply_batch(cmds, changes, label)
     }
 
@@ -455,6 +470,13 @@ impl<'a> Ctx<'a> {
         if !chain.is_empty() {
             v["groups"] = json!(chain.iter().map(|g| group_label(g)).collect::<Vec<_>>());
         }
+        // Waves K4 / K5: guide, envelope, pins, effects, link and sewing unit.
+        crate::summary::k45_record(d, &o, self.id_len(), &mut v);
+        if matches!(o.stitch, StitchKind::Fill(_)) && !o.transform.is_identity() {
+            v["note"] = json!(
+                "fill radial_centre, guide_curves, stamps and split_lines in stitch are shape coordinates (before transform)"
+            );
+        }
         Ok((v, None))
     }
 
@@ -482,6 +504,27 @@ impl<'a> Ctx<'a> {
                 let mut v = json!({"severity": w.severity, "code": w.code, "message": w.message});
                 if let Some(id) = w.object {
                     v["object"] = json!(short_id(id, len));
+                }
+                if let Some(p) = w.position {
+                    v["position"] = json!([round1(p.x), round1(p.y)]);
+                    if w.object.is_none() {
+                        // Objects whose box holds the spot, topmost (sewn last) first.
+                        let near: Vec<String> = self
+                            .design()
+                            .objects
+                            .iter()
+                            .rev()
+                            .filter(|o| o.visible && !o.guide && object_bounds(o).contains(p))
+                            .take(3)
+                            .map(|o| short_id(o.id, len))
+                            .collect();
+                        if !near.is_empty() {
+                            v["near_objects"] = json!(near);
+                        }
+                    }
+                }
+                if w.code.starts_with("lace_") {
+                    v["fix"] = json!("give the area the lace lattice (set_stitch_type type lattice) or overlap it with neighbouring stitching");
                 }
                 v
             })
@@ -588,6 +631,26 @@ impl<'a> Ctx<'a> {
     fn render_preview(&mut self, args: &Map<String, Value>) -> Outcome {
         let size = args.get("size_px").and_then(number).unwrap_or(768.0).clamp(256.0, 1024.0) as u32;
         let colorway = self.colorway_arg(args.get("colorway"), false)?;
+        if let Some(h) = args.get("hooping").filter(|v| !v.is_null()) {
+            // HO-07: what one hooping sews, in hoop coordinates (its file, marks and basting).
+            let n = self.design().hoopings.len();
+            let k = number(h).filter(|k| *k >= 1.0 && k.fract() == 0.0 && (*k as usize) <= n).ok_or_else(
+                || {
+                    if n == 0 {
+                        "the design has no hoopings".to_string()
+                    } else {
+                        format!("hooping must be 1–{n}")
+                    }
+                },
+            )? as usize;
+            let pattern = self.engine.hooping_pattern(k - 1).map_err(|e| error_text(&e))?;
+            let options = RenderOptions { width_px: size, height_px: size, ..Default::default() };
+            let png = kasnak_render::render_png(&pattern, &options)
+                .map_err(|e| format!("could not render hooping {k}: {e}"))?;
+            let v = json!({"image": "attached", "size_px": size, "hooping": k, "stitches": pattern.stitch_count(),
+                "note": "hoop coordinates (origin = hoop centre)"});
+            return Ok((v, Some(png)));
+        }
         let options = RenderOptions { width_px: size, height_px: size, colorway, ..Default::default() };
         let png =
             self.engine.render_png(&options).map_err(|e| format!("could not render the design: {e}"))?;
@@ -654,6 +717,7 @@ impl<'a> Ctx<'a> {
             if let Some(p) = &params {
                 diffs.extend(apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?);
             }
+            crate::params_k45::resolve_refs(&mut o, self.design()).map_err(|e| format!("{lbl}: {e}"))?;
             let new_name = stitch_name(&o);
             if same && diffs.is_empty() {
                 unchanged.push(lbl);
@@ -725,6 +789,7 @@ impl<'a> Ctx<'a> {
             if let Some(p) = params {
                 apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
             }
+            crate::params_k45::resolve_refs(&mut o, self.design()).map_err(|e| format!("{lbl}: {e}"))?;
             if o == before {
                 continue;
             }
@@ -776,6 +841,7 @@ impl<'a> Ctx<'a> {
             let mut o = if unlock { self.object(*id)? } else { self.editable(*id)? };
             let lbl = label(self.design(), &o);
             let diffs = apply_params(&mut o, &params, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;
+            crate::params_k45::resolve_refs(&mut o, self.design()).map_err(|e| format!("{lbl}: {e}"))?;
             if diffs.is_empty() {
                 continue;
             }
@@ -1415,8 +1481,25 @@ impl<'a> Ctx<'a> {
                 self.selection.first().and_then(|id| self.design().object(*id)).map(|o| o.thread).unwrap_or(0)
             }
         };
+        // LT-02: the font's recommended size range.
+        if let Some((lo, hi)) = crate::lettering::font_range(self.engine, &spec.font)
+            && (height < lo - 1e-9 || height > hi + 1e-9)
+        {
+            notes.push(format!(
+                "{} mm is outside this font's recommended range {}–{} mm; letters may sew poorly",
+                fmt_num(height),
+                fmt_num(lo),
+                fmt_num(hi)
+            ));
+        }
         let mut o = Object::new(Shape::Text(spec), stitch, thread_index);
         o.transform = Affine::translate(x, y);
+        // Text effects, envelope, placeholder … at creation (any keys of set_params).
+        if let Some(p) = args.get("params").filter(|v| !v.is_null()) {
+            let p = p.as_object().ok_or("params must be an object")?;
+            apply_params(&mut o, p, &mut notes)?;
+            crate::params_k45::resolve_refs(&mut o, self.design())?;
+        }
         o.name = args
             .get("name")
             .and_then(Value::as_str)
@@ -1563,6 +1646,7 @@ impl<'a> Ctx<'a> {
         if let Some(p) = args.get("params") {
             let p = p.as_object().ok_or("params must be an object")?;
             apply_params(&mut o, p, &mut notes)?;
+            crate::params_k45::resolve_refs(&mut o, self.design())?;
         }
         o.name = args
             .get("name")
@@ -1638,6 +1722,7 @@ impl<'a> Ctx<'a> {
         if let Some(p) = args.get("params").filter(|v| !v.is_null()) {
             let p = p.as_object().ok_or("params must be an object")?;
             apply_params(&mut o, p, &mut notes)?;
+            crate::params_k45::resolve_refs(&mut o, self.design())?;
         }
         o.name = args
             .get("name")
@@ -1867,6 +1952,18 @@ fn describe_diff(before: &Design, after: &Design) -> String {
     if before.colorways != after.colorways {
         parts.push("colorways changed".into());
     }
+    for (changed, what) in [
+        (before.hoopings != after.hoopings, "hoopings"),
+        (before.roster != after.roster, "roster"),
+        (before.links != after.links, "linked copies"),
+        (before.branches != after.branches, "branching"),
+        (before.styles != after.styles, "styles"),
+        (before.motifs != after.motifs, "motifs"),
+    ] {
+        if changed {
+            parts.push(format!("{what} changed"));
+        }
+    }
     parts.join(", ")
 }
 
@@ -1918,6 +2015,87 @@ fn write_file(path: &str, bytes: &[u8], overwrite: bool) -> Result<(), String> {
         return Err(format!("{path} is a folder"));
     }
     std::fs::write(p, bytes).map_err(|e| format!("could not write {path}: {e}"))
+}
+
+/// Most bytes of files returned as base64 in one call (several files: roster, hoopings).
+const MAX_BASE64_FILES: usize = 8 * 1024 * 1024;
+
+impl Ctx<'_> {
+    /// Several machine files: one per roster row (`roster: per_name`), the roster in one file
+    /// with a stop between names (`roster: combined`), or one file per hooping (`hoopings`).
+    /// With file access, `path` is a folder they are written into; else base64 (capped).
+    fn export_files(
+        &mut self,
+        args: &Map<String, Value>,
+        wanted: &str,
+        colorway: Option<usize>,
+        roster: Option<&str>,
+        hoopings: bool,
+    ) -> Outcome {
+        let format = Format::from_extension(wanted).filter(|f| f.can_write()).ok_or_else(|| {
+            format!("roster / hooping exports need a machine format (dst, pes, jef, exp, vp3), not {wanted}")
+        })?;
+        let files = if hoopings {
+            if roster.is_some() {
+                return Err("give roster or hoopings, not both".into());
+            }
+            if self.design().hoopings.is_empty() {
+                return Err("the design has no hoopings (edit_hoopings auto makes them)".into());
+            }
+            self.engine
+                .export_hoopings(format, &kasnak_engine::ExportOptions { colorway })
+                .map_err(|e| format!("could not export the hoopings: {}", error_text(&e)))?
+        } else {
+            let combined = match roster.unwrap_or("per_name") {
+                "per_name" | "each" | "files" | "separate" | "true" => false,
+                "combined" | "one_file" | "single" => true,
+                other => return Err(format!("roster must be per_name or combined (got {other})")),
+            };
+            self.engine
+                .export_roster(format, combined, colorway)
+                .map_err(|e| format!("could not export the roster: {}", error_text(&e)))?
+        };
+        let kind = if hoopings { "hoopings" } else { "roster" };
+        let path = args.get("path").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
+        if let (Some(dir), true) = (path, files_enabled(&self.options)) {
+            let overwrite = args.get("overwrite").and_then(boolean).unwrap_or(false);
+            let folder = std::path::Path::new(dir);
+            if folder.exists() && !folder.is_dir() {
+                return Err(format!("{dir} is a file; give a folder for the {} files", files.len()));
+            }
+            std::fs::create_dir_all(folder).map_err(|e| format!("could not create {dir}: {e}"))?;
+            let mut written = Vec::new();
+            for f in &files {
+                let p = folder.join(&f.name);
+                write_file(&p.to_string_lossy(), &f.bytes, overwrite)?;
+                written.push(json!({"name": f.name, "size_bytes": f.bytes.len()}));
+            }
+            return Ok((json!({"ok": true, "kind": kind, "folder": dir, "files": written}), None));
+        }
+        if path.is_some() {
+            return Err("writing files is not available here; omit `path` to get the files as base64".into());
+        }
+        use base64::Engine as _;
+        let mut total = 0;
+        let mut list = Vec::new();
+        let mut left_out = 0;
+        for f in &files {
+            total += f.bytes.len();
+            if total > MAX_BASE64_FILES {
+                left_out += 1;
+                list.push(json!({"name": f.name, "size_bytes": f.bytes.len()}));
+                continue;
+            }
+            let data = base64::engine::general_purpose::STANDARD.encode(&f.bytes);
+            list.push(json!({"name": f.name, "size_bytes": f.bytes.len(), "base64": data}));
+        }
+        let mut v = json!({"kind": kind, "format": format.extension(), "count": files.len(), "files": list});
+        if left_out > 0 {
+            v["note"] =
+                json!(format!("{left_out} file(s) too large to return here; export them from the app"));
+        }
+        Ok((v, None))
+    }
 }
 
 impl Ctx<'_> {
@@ -1998,12 +2176,24 @@ impl Ctx<'_> {
                 let current_name = current_custom_fabric(&settings).map(|f| f.name.clone());
                 json!({"fabrics": list, "current": settings.fabric, "current_custom": current_name})
             }
+            "fonts" | "font"
+                if args.get("font").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) =>
+            {
+                let name = args.get("font").and_then(Value::as_str).unwrap_or_default();
+                crate::lettering::font_info_json(self.engine, name)?
+            }
+            "motifs" | "motif" | "patterns" | "fill_patterns" => crate::decor::motif_catalog(self.design()),
+            "styles" | "style" => crate::decor::style_catalog(self.design()),
+            "envelopes" | "envelope" => json!({
+                "envelopes": crate::params_k45::envelope_presets().iter().map(|e| e.0).collect::<Vec<_>>(),
+                "usage": "set_params envelope: <preset> (null removes it); custom curves: {top: 4 points, bottom: 4 points} as 0–1 fractions of the box",
+            }),
             "fonts" | "font" => {
                 let fonts = Engine::fonts();
                 let total = fonts.system.len();
                 let system: Vec<&String> = fonts.system.iter().take(400).collect();
                 json!({"builtin": fonts.builtin, "system": system, "system_total": total,
-                    "note": "built-in fonts work everywhere; system fonts only on this computer"})
+                    "note": "built-in fonts work everywhere; system fonts only on this computer. Size range, characters and licence of one font: list_catalog fonts with font"})
             }
             "thread_charts" | "thread_chart" | "threads" | "charts" => {
                 // Built-in charts and the user's charts of this session (CO-05, D-51).
@@ -2051,7 +2241,7 @@ impl Ctx<'_> {
             }
             _ => {
                 return Err(
-                    "kind must be one of: machines, fabrics, fonts, thread_charts, conversion, formats"
+                    "kind must be one of: machines, fabrics, fonts, thread_charts, conversion, formats, motifs, styles, envelopes"
                         .into(),
                 );
             }
@@ -2240,6 +2430,15 @@ impl Ctx<'_> {
             .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
             .ok_or("format is required: dst, pes, jef, exp, vp3, kas, svg, dxf or pdf")?;
         let colorway = self.colorway_arg(args.get("colorway"), false)?;
+        let roster = args
+            .get("roster")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty() && s != "none");
+        let hoopings = args.get("hoopings").and_then(boolean).unwrap_or(false);
+        if roster.is_some() || hoopings {
+            return self.export_files(args, &wanted, colorway, roster.as_deref(), hoopings);
+        }
         let mut info = json!({});
         let (bytes, ext) = match wanted.as_str() {
             "kas" => {

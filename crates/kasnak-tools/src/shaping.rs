@@ -34,6 +34,10 @@ pub(crate) const SHAPE_OPS: &[&str] = &[
     "knife",
     "knockdown",
     "reverse",
+    "text_to_objects",
+    "split_at",
+    "batch_applique",
+    "stamp",
 ];
 
 /// The app's default fabric colour ("natural"), used when no `fabric_color` is given.
@@ -55,7 +59,7 @@ fn shape_object(o: &Object) -> Result<(), String> {
         Shape::Column { .. } => Ok(()),
         Shape::Path { path } if path.is_closed() => Ok(()),
         Shape::Path { .. } => Err("an open line (close it first with op close_path)".into()),
-        Shape::Text(_) => Err("text cannot be shaped yet (it needs 'convert to objects')".into()),
+        Shape::Text(_) => Err("text: convert it first (op text_to_objects)".into()),
         Shape::Points { .. } | Shape::Stitches { .. } => {
             Err("manual / imported stitches have no outline".into())
         }
@@ -65,7 +69,7 @@ fn shape_object(o: &Object) -> Result<(), String> {
 fn path_object(o: &Object) -> Result<(), String> {
     match &o.shape {
         Shape::Path { .. } => Ok(()),
-        Shape::Text(_) => Err("text cannot be shaped yet (it needs 'convert to objects')".into()),
+        Shape::Text(_) => Err("text: convert it first (op text_to_objects)".into()),
         Shape::Column { .. } => Err("a satin column (two rails), not a path".into()),
         _ => Err("manual / imported stitches have no path".into()),
     }
@@ -259,6 +263,12 @@ impl Ctx<'_> {
             "knife" | "cut" | "split" => self.shape_knife(args),
             "knockdown" => self.shape_knockdown(args),
             "reverse" | "reverse_direction" => self.shape_reverse(args),
+            "text_to_objects" | "convert_text" | "convert_to_objects" | "text_to_shapes" => {
+                self.shape_text_to_objects(args)
+            }
+            "split_at" | "split_here" | "split_object" => self.shape_split_at(args),
+            "batch_applique" | "batch_appliques" => self.shape_batch_applique(args),
+            "stamp" | "emboss" => self.shape_stamp(args),
             other => Err(format!("unknown op '{other}'. Use one of: {}", SHAPE_OPS.join(", "))),
         }
     }

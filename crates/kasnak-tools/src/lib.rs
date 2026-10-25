@@ -29,9 +29,9 @@
 //! writing files).
 //! Editing: `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`,
 //! `transform`, `delete_objects`, `auto_sequence`, `set_design_settings`, `import_svg`,
-//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `edit_colorways`, `apply_command`,
-//! `new_design`, `undo`, `redo`. Files (native + `files`): `open_file`, `save_design`, and
-//! `export_design` with `path`.
+//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `edit_colorways`, `edit_hoopings`,
+//! `edit_roster`, `edit_links`, `edit_styles`, `edit_motifs`, `apply_command`, `new_design`, `undo`,
+//! `redo`. Files (native + `files`): `open_file`, `save_design`, and `export_design` with `path`.
 //!
 //! Waves K1 / K2 (D-42…D-48) are covered so an agent can do every design edit the app offers in
 //! one call, with the same result: the new stitch parameters and kinds (`params.rs`), shaping
@@ -46,6 +46,13 @@
 //! SVG / DXF and PDF reports (`export_design`), import options, user charts and conversion tables,
 //! custom machines and reverse direction.
 //!
+//! Waves K4 / K5 (D-54…D-62): text effects, envelopes, pins, guides, fill options, appliqué
+//! fabric and motif parameters as `set_params` keys (`params_k45.rs`); the names list and roster
+//! exports, text to objects, font facts, split and appliqué batching (`lettering.rs`);
+//! multi-hooping with the app's auto layout and the engine plan (`hoopings.rs`); linked copies with
+//! the app's link followers on every commit, branching / redwork, styles and motifs (`decor.rs`);
+//! basting / hooping / lace settings and lace warnings with positions.
+//!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
 //! [`design_context`].
@@ -54,12 +61,16 @@
 //! `kasnak-ai`.
 
 mod arrange;
+mod decor;
 mod defs;
 mod diff;
 mod exec;
 mod followers;
 mod guide;
+mod hoopings;
+mod lettering;
 mod params;
+mod params_k45;
 mod production;
 mod settings;
 mod shaping;

@@ -15,8 +15,9 @@
 
 use crate::summary::{fmt_num, round1, round2, shape_kind, truncate};
 use kasnak_core::{
-    AppliqueParams, Connector, ContourParams, CrossParams, FillParams, GlyphStitch, Object, OpenFillParams,
-    Point, RoughEdge, RunParams, RunStyle, SatinParams, Shape, StippleParams, StitchKind, TextSpec, Underlay,
+    AppliqueParams, Connector, ContourParams, CrossParams, FillParams, GlyphStitch, MotifFillParams,
+    MotifRunParams, Object, OpenFillParams, OpenPattern, Point, RoughEdge, RunParams, RunStyle, SatinParams,
+    Shape, StippleParams, StitchKind, TextSpec, Underlay,
 };
 use serde_json::{Map, Value, json};
 
@@ -123,6 +124,24 @@ const OPEN_FILL_SPEC: &[PSpec] = &[
     ("stitch_length", PKind::F(1.0, 12.0)),
     ("trapunto", PKind::Bool),
 ];
+// Wave K5 motif kinds (D-60); ranges follow the motif panel (typed limits).
+const MOTIF_RUN_SPEC: &[PSpec] = &[
+    ("motif", PKind::Str(100)),
+    ("size", PKind::F(1.0, 100.0)),
+    ("spacing", PKind::F(0.0, 50.0)),
+    ("flip", PKind::Bool),
+    ("alternate", PKind::Bool),
+    ("repeats", PKind::Odd(1, 3)),
+];
+const MOTIF_FILL_SPEC: &[PSpec] = &[
+    ("motif", PKind::Str(100)),
+    ("size", PKind::F(1.0, 100.0)),
+    ("spacing_x", PKind::F(0.5, 200.0)),
+    ("spacing_y", PKind::F(0.5, 200.0)),
+    ("row_offset", PKind::Frac(0.0, 1.0)),
+    ("angle_deg", PKind::Angle),
+    ("repeats", PKind::Odd(1, 3)),
+];
 const TEXT_SPEC: &[PSpec] = &[
     ("text", PKind::Str(500)),
     ("height_mm", PKind::F(2.0, 300.0)),
@@ -139,7 +158,7 @@ const UNDERLAY_VALUES: &[&str] = &["auto", "none"];
 pub(crate) const RUN_STYLES: &[&str] = &["plain", "back", "stem", "blanket", "alternating", "handmade"];
 /// Open-fill patterns (`OpenPattern`).
 pub(crate) const OPEN_PATTERNS: &[&str] =
-    &["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string"];
+    &["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string", "lattice"];
 /// Lock-stitch shapes (`LockStyle`).
 pub(crate) const LOCK_STYLES: &[&str] = &["run_back", "back_and_forth", "triangle", "none"];
 /// Connections after an object (`Connector`).
@@ -183,8 +202,8 @@ fn stitch_spec(k: &StitchKind) -> &'static [PSpec] {
         StitchKind::Stipple(_) => STIPPLE_SPEC,
         StitchKind::Cross(_) => CROSS_SPEC,
         StitchKind::OpenFill(_) => OPEN_FILL_SPEC,
-        // Wave K5 motif kinds: specs are added by the ai-tools developer.
-        StitchKind::MotifRun(_) | StitchKind::MotifFill(_) => &[],
+        StitchKind::MotifRun(_) => MOTIF_RUN_SPEC,
+        StitchKind::MotifFill(_) => MOTIF_FILL_SPEC,
         StitchKind::Manual | StitchKind::Imported => &[],
     }
 }
@@ -225,6 +244,28 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
         "teeth_spacing" => "tooth_spacing",
         "triple_every" => "every",
         "irregularity" => "randomness",
+        // Waves K4 / K5.
+        "is_guide" | "guide_object" => "guide",
+        "warp" | "envelope_preset" => "envelope",
+        "function_pins" | "pin" | "machine_functions" => "pins",
+        "vertical_text" | "stacked" => "vertical",
+        "sewing_order_letters" | "letter_sequence" | "letters_order" => "letter_order",
+        "roster_column" | "name_placeholder" | "variable" => "placeholder",
+        "alternate_colors" | "alternate_colours" | "alternating_threads" | "alternating_colors" => {
+            "alternate_threads"
+        }
+        "text_border" | "outline_border" => "border",
+        "drop_shadow" | "text_shadow" => "shadow",
+        "letter_overrides" | "per_letter" | "glyph_override" | "letter_adjustments" => "glyph_overrides",
+        "radial_center" | "radial" | "radial_fill" | "centre" | "center" => "radial_centre",
+        "guide_curve" | "guides" | "curves" | "guided_curves" => "guide_curves",
+        "fill_texture" | "textured" | "texture_pattern" => "texture",
+        "stamp" | "emboss" | "embossed" => "stamps",
+        "split_line" | "needle_lines" => "split_lines",
+        "applique_fabric" | "appliqué_fabric" => "fabric",
+        "motif_id" => "motif",
+        "motif_size" => "size",
+        "row_shift" => "row_offset",
         other => other,
     }
     .to_string();
@@ -240,6 +281,9 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
         ("spacing", StitchKind::Run(_)) => "tooth_spacing".into(),
         ("random_offset", StitchKind::Run(_)) => "randomness".into(),
         ("spacing", StitchKind::Cross(_)) => "cell".into(),
+        ("height_mm" | "width", StitchKind::MotifRun(_) | StitchKind::MotifFill(_)) => "size".into(),
+        ("offset", StitchKind::MotifFill(_)) => "row_offset".into(),
+        ("pattern", StitchKind::Fill(_)) => "texture".into(),
         _ => k,
     }
 }
@@ -775,16 +819,36 @@ pub(crate) fn apply_params(
             }
             continue;
         }
+        // Motif fills: one spacing sets both directions.
+        if key == "spacing" && matches!(o.stitch, StitchKind::MotifFill(_)) {
+            for k in ["spacing_x", "spacing_y"] {
+                let new = coerce(k, PKind::F(0.5, 200.0), v, notes)?;
+                let old = stitch_json.get(k).cloned().unwrap_or(Value::Null);
+                if !same_value(&old, &new) {
+                    diffs.push(format!("{k} {} → {}", value_text(k, &old), value_text(k, &new)));
+                    stitch_json[k] = new;
+                }
+            }
+            continue;
+        }
         if let Some((_, kind)) = spec.iter().find(|(k, _)| *k == key) {
             let old = stitch_json.get(&key).cloned().unwrap_or(Value::Null);
             let new = match kind {
                 PKind::Rough => coerce_rough(v, &old, notes)?,
+                // Built-in motif names get their id (design motifs: `params_k45::resolve_refs`).
+                _ if key == "motif" => json!(crate::params_k45::builtin_ref(
+                    coerce(&key, *kind, v, notes)?.as_str().unwrap_or_default()
+                )),
                 _ => coerce(&key, *kind, v, notes)?,
             };
             if !same_value(&old, &new) {
                 diffs.push(format!("{key} {} → {}", value_text(&key, &old), value_text(&key, &new)));
                 stitch_json[&key] = new;
             }
+            continue;
+        }
+        if let Some(d) = crate::params_k45::apply_key(o, &key, v, &mut stitch_json, &mut text_json, notes)? {
+            diffs.extend(d);
             continue;
         }
         unknown.push(raw_key.clone());
@@ -801,14 +865,17 @@ pub(crate) fn apply_params(
                 }
             }
         }
+        allowed.extend(crate::params_k45::keys_for(o));
         allowed.push("underlay");
+        let mut object_keys = OBJECT_KEYS.to_vec();
+        object_keys.extend(crate::params_k45::OBJECT_K45_KEYS);
         return Err(format!(
             "unknown parameter(s) {} for {} {}. Allowed: {}; object keys: {}; lock stitches: {}",
             unknown.join(", "),
             o.stitch.name(),
             shape_kind(o),
             allowed.join(", "),
-            OBJECT_KEYS.join(", "),
+            object_keys.join(", "),
             LOCK_SPEC.iter().map(|l| l.0).collect::<Vec<_>>().join(", ")
         ));
     }
@@ -1022,6 +1089,18 @@ pub(crate) fn stitch_kind_for(
         "stipple" | "meander" => StitchKind::Stipple(StippleParams::default()),
         "cross" | "cross_stitch" => StitchKind::Cross(CrossParams::default()),
         "open_fill" | "open" => StitchKind::OpenFill(OpenFillParams::default()),
+        "lattice" | "lace" | "lace_lattice" => {
+            // SP-02: the lace lattice (as the app's lace mode "New fills").
+            preset.insert("pattern".into(), json!("lattice"));
+            preset.insert("spacing".into(), json!(2.0));
+            StitchKind::OpenFill(OpenFillParams {
+                pattern: OpenPattern::Lattice,
+                spacing: 2.0,
+                ..Default::default()
+            })
+        }
+        "motif_run" | "motif" | "motif_line" | "motifs" => StitchKind::MotifRun(MotifRunParams::default()),
+        "motif_fill" | "motif_pattern" | "tiled_motifs" => StitchKind::MotifFill(MotifFillParams::default()),
         "knockdown" => {
             let k = kasnak_core::defaults::knockdown_params();
             if let Ok(Value::Object(m)) = serde_json::to_value(&k) {
@@ -1032,7 +1111,8 @@ pub(crate) fn stitch_kind_for(
         _ => {
             return Err(format!(
                 "unknown stitch type '{type_name}'. Use run, bean, backstitch, stem, blanket, alternating, handmade, \
-                 satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill or knockdown"
+                 satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown, lattice, motif_run or \
+                 motif_fill"
             ));
         }
     };
@@ -1047,7 +1127,7 @@ pub(crate) fn new_stitch_kind(type_name: &str, shape: &Shape) -> Result<StitchKi
 
 /// Can `shape` be stitched with `kind`?
 pub(crate) fn check_shape(kind: &StitchKind, shape: &Shape) -> Result<(), String> {
-    let line_kind = matches!(kind, StitchKind::Run(_) | StitchKind::Satin(_));
+    let line_kind = matches!(kind, StitchKind::Run(_) | StitchKind::Satin(_) | StitchKind::MotifRun(_));
     match shape {
         Shape::Path { path } if path.is_closed() => {
             if matches!(kind, StitchKind::Manual | StitchKind::Imported) {
@@ -1062,10 +1142,11 @@ pub(crate) fn check_shape(kind: &StitchKind, shape: &Shape) -> Result<(), String
              shape_objects close_path closes it)",
             kind.name()
         )),
-        Shape::Column { .. } if matches!(kind, StitchKind::Satin(_)) => Ok(()),
-        Shape::Column { .. } => {
-            Err("this object is a satin column defined by two rails; it can only be satin".into())
-        }
+        Shape::Column { .. } if matches!(kind, StitchKind::Satin(_) | StitchKind::MotifFill(_)) => Ok(()),
+        Shape::Column { .. } => Err(
+            "this object is a satin column defined by two rails; it can only be satin (or motif_fill scaled to it)"
+                .into(),
+        ),
         Shape::Text(_) if matches!(kind, StitchKind::Run(_) | StitchKind::Satin(_) | StitchKind::Fill(_)) => {
             Ok(())
         }

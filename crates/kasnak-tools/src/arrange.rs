@@ -13,8 +13,10 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 /// Operations of `edit_groups`.
-pub(crate) const GROUP_OPS: &[&str] =
-    &["group", "ungroup", "rename", "hide", "show", "lock", "unlock", "collapse", "expand"];
+pub(crate) const GROUP_OPS: &[&str] = &[
+    "group", "ungroup", "rename", "hide", "show", "lock", "unlock", "collapse", "expand", "branch",
+    "redwork", "unbranch",
+];
 /// Operations of `edit_guides`.
 pub(crate) const GUIDE_OPS: &[&str] = &["add", "move", "remove", "clear", "centre"];
 /// Operations of `edit_palette`.
@@ -24,7 +26,7 @@ pub(crate) const PALETTE_OPS: &[&str] =
 /// Guides closer than this to the given position are "that guide" (mm).
 const GUIDE_TOLERANCE: f64 = 1.0;
 
-fn op_arg(args: &Map<String, Value>, ops: &[&str]) -> Result<String, String> {
+pub(crate) fn op_arg(args: &Map<String, Value>, ops: &[&str]) -> Result<String, String> {
     args.get("op")
         .or_else(|| args.get("operation"))
         .and_then(Value::as_str)
@@ -109,6 +111,10 @@ impl Ctx<'_> {
         match op.as_str() {
             "group" | "create" | "make" => self.group_objects_op(args),
             "ungroup" | "dissolve" => self.ungroup_op(args),
+            // SQ-09 / SQ-10 (D-61): sewing units of the objects (not groups).
+            "branch" => self.branch_units(args, "branch"),
+            "redwork" => self.branch_units(args, "redwork"),
+            "unbranch" | "remove_branching" => self.branch_units(args, "unbranch"),
             "rename" => {
                 let gid = self.group_arg(args)?;
                 let name = args

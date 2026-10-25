@@ -39,16 +39,16 @@ pub(crate) fn params_schema() -> Value {
     for part in [
         json!({
             "length": num("run stitch length mm (1.0–6.0, default 2.0)"),
-            "repeats": int("run: 1 = single, 3 = bean/triple run; stipple 1 or 3; cross: each arm 1 or 2 times"),
+            "repeats": int("run: 1 = single, 3 = bean/triple run; stipple / motif_run / motif_fill 1 or 3; cross: each arm 1 or 2 times"),
             "passes": int("run: sew the whole line this many times (1–9; open lines go back and forth)"),
             "style": {"type": "string", "enum": ["plain", "back", "stem", "blanket", "alternating", "handmade"], "description": "run line look: back = backstitch, stem = rope-like band, blanket = comb teeth (appliqué edge), alternating = single/triple, handmade = irregular"},
             "stem_width": num("stem style band width mm (0.5–4, default 1.2)"),
             "tooth_length": num("blanket style tooth length mm (0.5–12, default 2.5)"),
             "tooth_spacing": num("blanket style distance between teeth mm (0.5–12, default 2.5)"),
-            "flip": flag("blanket style: teeth on the other side"),
+            "flip": flag("blanket style: teeth on the other side; motif_run: motifs mirrored across the line"),
             "every": int("alternating style: every n-th stitch is tripled (2–6, default 2)"),
             "randomness": num("handmade style irregularity 0–1 (default 0.5)"),
-            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, above 1 = open zigzag up to 5; fill/contour 0.25–1.0; default 0.4; stipple 1–15 line distance; open_fill 0.8–15 row distance). Smaller = denser"),
+            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, above 1 = open zigzag up to 5; fill/contour 0.25–1.0; default 0.4; stipple 1–15 line distance; open_fill 0.8–15 row distance; motif_run: gap between motifs 0–50; motif_fill: sets spacing_x and spacing_y). Smaller = denser"),
             "auto_spacing": flag("satin: spacing follows the column width (wide denser, narrow more open; `spacing` = value at 2.5 mm). Default on for new satins"),
             "pull_comp": num("pull compensation mm (0–1.0, default 0.2)"),
             "pull_comp_percent": num("satin extra pull compensation as a fraction of width (0–0.5)"),
@@ -58,7 +58,7 @@ pub(crate) fn params_schema() -> Value {
             "split_width": num("satin wider than this (mm, 5–12, default 7) becomes split satin"),
             "width": num("satin column width for open lines and centre-line loops, mm (0.8–12, default 3)"),
             "centre_line": flag("satin on a closed shape: true = sew the outline as a satin border loop of `width`; false (default) = fill the shape with satin columns"),
-            "angle_deg": {"type": "number", "nullable": true, "description": "degrees, 0 = horizontal, positive = clockwise. fill / open_fill: row angle (default 45). satin: null = automatic (default; stitches turn with the shape), a number = fixed angle, all stitches parallel (0 = horizontal, 90 = vertical; 0–180). text: glyph stitch angle (null = automatic)"},
+            "angle_deg": {"type": "number", "nullable": true, "description": "degrees, 0 = horizontal, positive = clockwise. fill / open_fill / motif_fill: row angle (default 45). satin: null = automatic (default; stitches turn with the shape), a number = fixed angle, all stitches parallel (0 = horizontal, 90 = vertical; 0–180). text: glyph stitch angle (null = automatic)"},
             "corner": {"type": "string", "enum": ["fan", "mitre", "cap", "overlap"], "description": "satin border / line corners"},
             "layers": int("satin raised layers (1–5, default 1)"),
             "along": flag("satin: rows run along the column instead of across"),
@@ -89,7 +89,7 @@ pub(crate) fn params_schema() -> Value {
             "cell": num("cross-stitch cell size mm (1–15, default 2.5)"),
             "coverage": num("cross-stitch: part of a cell inside the shape needed for a cross (0.1–1, default 0.5)"),
             "design_grid": flag("cross-stitch: align the grid to the design (neighbours share one grid)"),
-            "pattern": {"type": "string", "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string"], "description": "open fill pattern (grid = knockdown base)"},
+            "pattern": {"type": "string", "enum": ["zigzag", "comb", "parallel", "grid", "coil", "concentric", "string", "lattice"], "description": "open fill pattern (grid = knockdown base, lattice = free-standing lace base)"},
             "trapunto": flag("open fill: travel along the outline so nothing shows through"),
             "text": {"type": "string", "description": "text objects: the text (\\n = new line)"},
             "height_mm": num("text: capital letter height mm (2–300; below ~5 mm sews poorly)"),
@@ -116,6 +116,7 @@ pub(crate) fn params_schema() -> Value {
             "tie_off_length": {"type": "number", "nullable": true, "description": "tie-off stitch length mm (0.3–2); null = lock_length"},
             "tie_off_count": {"type": "integer", "nullable": true, "description": "tie-off stitch count (1–8); null = lock_count"}
         }),
+        k45_params_part(),
     ] {
         if let Value::Object(m) = part {
             props.extend(m);
@@ -129,10 +130,81 @@ pub(crate) fn params_schema() -> Value {
             fill: angle_deg, spacing, stitch_length, stagger, pull_comp, min_segment, travel_inset, random_offset, rough_edge, density_profile. \
             contour: spacing, stitch_length, spiral, inward. applique: tack_down_width, cover_width, cover_spacing, stops, cover, cut_line. \
             stipple: spacing, stitch_length, repeats. cross: cell, repeats, coverage, design_grid. open_fill: pattern, angle_deg, spacing, stitch_length, trapunto. \
-            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle). \
-            Every object: underlay, name, visible, locked, connector, remove_overlaps, angle_lines, lock stitches (tie_in, tie_off, lock_style, lock_length, lock_count, tie_off_style, tie_off_length, tie_off_count).",
+            motif_run: motif, size, spacing, flip, alternate, repeats. motif_fill: motif, size, spacing_x, spacing_y, row_offset, angle_deg, repeats. \
+            fill extras: radial_centre, guide_curves, texture, stamps, split_lines. applique: fabric. \
+            text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle), vertical, letter_order, placeholder, alternate_threads, border, shadow, glyph_overrides. \
+            Every object: underlay, name, visible, locked, connector, remove_overlaps, angle_lines, guide, envelope, pins, lock stitches (tie_in, tie_off, lock_style, lock_length, lock_count, tie_off_style, tie_off_length, tie_off_count).",
         "properties": props
     })
+}
+
+/// Waves K4 / K5 keys of `set_params` (D-54…D-61).
+fn k45_params_part() -> Value {
+    let num = |d: &str| json!({"type": "number", "description": d});
+    let flag = |d: &str| json!({"type": "boolean", "description": d});
+    let point = json!({"type": "array", "items": {"type": "number"}});
+    let lines = |d: &str| json!({"type": "array", "items": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}, "description": d});
+    let envelopes: Vec<&str> = crate::params_k45::envelope_presets().iter().map(|e| e.0).collect();
+    let mut m = Map::new();
+    for part in [
+        json!({
+            "motif": {"type": "string", "description": "motif_run / motif_fill: motif id, e.g. builtin:leaf, or a design motif (list_catalog motifs)"},
+            "size": num("motif_run: motif length along the line mm; motif_fill: motif size mm (1–100, default 6)"),
+            "spacing_x": num("motif_fill: distance between motifs along a row mm (0.5–200, default 8)"),
+            "spacing_y": num("motif_fill: distance between rows mm (0.5–200, default 8)"),
+            "row_offset": num("motif_fill: shift of every other row, fraction of spacing_x 0–1 (default 0.5)"),
+            "alternate": flag("motif_run: mirror every other motif"),
+            "radial_centre": {"type": "array", "items": {"type": "number"}, "nullable": true, "description": "fill: rows radiate from [x, y] (design mm); true = the shape's centre; null = off"},
+            "guide_curves": lines("fill: 1–2 curves the rows follow, each [[x, y], …] design mm; [] clears"),
+            "texture": {"type": "object", "nullable": true, "description": "fill: needle points form a repeating pattern; {} = diamond 8 mm; null = off", "properties": {
+                "pattern": {"type": "string", "description": "pattern id, e.g. builtin:brick (list_catalog motifs: patterns)"},
+                "scale": num("tile size mm (1–100)"),
+                "angle_deg": num("tile angle")
+            }},
+            "stamps": lines("fill: closed outlines pressed into the fill, design mm; [] clears (shape_objects stamp uses objects)"),
+            "split_lines": lines("fill: lines the needle points align to, design mm; [] clears"),
+            "fabric": {"type": "object", "nullable": true, "description": "applique: fabric shown in previews and on worksheets; null = none", "properties": {
+                "color": {"type": "string", "description": "#rrggbb"},
+                "name": {"type": "string", "description": "e.g. red felt"}
+            }}
+        }),
+        json!({
+            "guide": flag("a guide: shown and printed, never stitched (false = stitched again)"),
+            "envelope": {"type": "string", "nullable": true, "enum": envelopes, "description": "warp the object (lettering arcs and shapes); null removes it; custom curves {top, bottom}: 4 points each as 0–1 fractions of the box"},
+            "pins": {"type": "array", "description": "machine functions after the stitch nearest to `at` (design mm); the full list, [] clears", "items": {"type": "object", "properties": {
+                "at": point.clone(),
+                "kind": {"type": "string", "enum": crate::params_k45::PIN_KINDS}
+            }}},
+            "vertical": flag("text: letters stacked top to bottom"),
+            "letter_order": {"type": "string", "enum": crate::params_k45::LETTER_ORDERS, "description": "text: sewing order of the letters (centre_out for caps and stretchy fabric)"},
+            "placeholder": {"type": "string", "nullable": true, "description": "text: roster column this text is a field for (e.g. name); null = plain text"},
+            "alternate_threads": {"type": "array", "items": {"type": "integer"}, "description": "text: letters cycle through these palette threads; [] = off"},
+            "border": {"type": "object", "nullable": true, "description": "text: border around the letters; {} = satin 1.5 mm, 1 mm away; null = none", "properties": {
+                "stitch": {"type": "string", "enum": ["run", "bean", "satin"]},
+                "width": num("satin width mm (0.5–10)"),
+                "offset": num("distance from the letters mm (0–20)"),
+                "thread": {"type": "integer", "nullable": true, "description": "palette index; null = the text's thread"}
+            }},
+            "shadow": {"type": "object", "nullable": true, "description": "text: drop shadow sewn first; {} = fill, 0.8 mm down right; null = none", "properties": {
+                "offset": point.clone(),
+                "stitch": {"type": "string", "enum": ["fill", "run"]},
+                "thread": {"type": "integer", "nullable": true}
+            }},
+            "glyph_overrides": {"type": "array", "description": "text: per-letter changes merged by index (letters counted without line breaks); reset: true removes one; [] resets all", "items": {"type": "object", "properties": {
+                "index": {"type": "integer"},
+                "offset": point,
+                "rotation_deg": num("extra turn, clockwise"),
+                "scale": num("size factor 0.2–5"),
+                "thread": {"type": "integer", "nullable": true},
+                "reset": {"type": "boolean"}
+            }}}
+        }),
+    ] {
+        if let Value::Object(p) = part {
+            m.extend(p);
+        }
+    }
+    Value::Object(m)
 }
 
 /// Compact params schema for tools that take the same keys as `set_params`.
@@ -224,13 +296,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_stitch_type",
             "Set stitch type",
-            "Change the stitch type of objects; parameters reset to the new type's defaults unless given in params (the same type keeps its parameters). Closed shapes: any type. Open lines: run types and satin / open_zigzag. Satin columns: satin. Text: run, satin, fill. Run styles (backstitch, stem, blanket, alternating, handmade) and open_zigzag / knockdown are presets. Or `from`: copy another object's complete stitch settings (type, parameters, underlay, lock stitches, overlap removal, connector) — \"paste stitch settings\".",
+            "Change the stitch type of objects; parameters reset to the new type's defaults unless given in params (the same type keeps its parameters). Closed shapes: any type. Open lines: run types and satin / open_zigzag. Satin columns: satin. Text: run, satin, fill. Run styles (backstitch, stem, blanket, alternating, handmade) and open_zigzag / knockdown / lattice (lace base) are presets. motif_run (lines) and motif_fill (areas, satin columns) repeat a motif (params motif). Or `from`: copy another object's complete stitch settings (type, parameters, underlay, lock stitches, overlap removal, connector) — \"paste stitch settings\".",
             obj(
                 json!({
                     "ids": ids_schema(),
                     "type": {"type": "string", "enum": [
                         "run", "bean", "satin", "fill", "contour", "applique", "stipple", "cross", "open_fill",
-                        "knockdown", "backstitch", "stem", "blanket", "alternating", "handmade", "open_zigzag"
+                        "knockdown", "backstitch", "stem", "blanket", "alternating", "handmade", "open_zigzag",
+                        "lattice", "motif_run", "motif_fill"
                     ]},
                     "from": {"type": "string", "description": "copy the stitch settings of this object instead of giving a type"},
                     "params": short_params_schema()
@@ -241,7 +314,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_params",
             "Set stitch parameters",
-            "Change some parameters of objects' current stitch type (and text properties of text objects), plus object settings every object has: name, visible, locked, connector, remove_overlaps, angle_lines, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
+            "Change some parameters of objects' current stitch type (and text properties and effects of text objects: border, shadow, vertical, letters …), plus object settings every object has: name, visible, locked, connector, remove_overlaps, angle_lines, guide, envelope, pins, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
             obj(json!({"ids": ids_schema(), "params": params_schema()}), &["params"]),
         ),
         def(
@@ -275,7 +348,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "add_text",
             "Add text",
-            "Add a text object (lettering). Position x/y is the baseline anchor in mm (0,0 = hoop centre).",
+            "Add a text object (lettering). Position x/y is the baseline anchor in mm (0,0 = hoop centre). Keep height_mm in the font's range (list_catalog fonts with font). params: effects at creation, e.g. {envelope: \"arch_up\", border: {}, placeholder: \"name\"}.",
             obj(
                 with_thread(json!({
                     "text": {"type": "string", "description": "the text; \\n starts a new line"},
@@ -290,6 +363,10 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "align": {"type": "string", "enum": ["left", "center", "right"]},
                     "baseline": {"type": "string", "enum": ["straight", "arc", "circle"]},
                     "radius": {"type": "number", "description": "arc/circle baseline radius mm"},
+                    "params": {"type": "object", "description": "any set_params keys for the new text (vertical, letter_order, border, shadow, envelope, placeholder …)", "properties": {
+                        "envelope": {"type": "string", "nullable": true},
+                        "placeholder": {"type": "string", "nullable": true}
+                    }},
                     "name": {"type": "string"}
                 })),
                 &["text"],
@@ -316,7 +393,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                         "description": "custom vertices [[x, y], ...] in mm (polygon: closed, line: open polyline)"},
                     "stitch": {"type": "string", "enum": [
                         "fill", "satin", "run", "bean", "backstitch", "stem", "blanket", "handmade", "open_zigzag",
-                        "contour", "applique", "stipple", "cross", "open_fill"
+                        "contour", "applique", "stipple", "cross", "open_fill", "lattice", "motif_run", "motif_fill"
                     ]},
                     "params": short_params_schema(),
                     "name": {"type": "string"}
@@ -364,7 +441,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_design_settings",
             "Design settings",
-            "Change design settings: name / author / notes, machine profile (or custom_machine: your own profile stored in the design), hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), fabric_color (main colours), thread chart, travel / trim thresholds, travel stitch length, start / end point, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
+            "Change design settings: name / author / notes, machine profile (or custom_machine: your own profile stored in the design), hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), fabric_color (main colours), thread chart, travel / trim thresholds, travel stitch length, start / end point, basting, multi-hooping settings, free-standing lace mode, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
             obj(
                 json!({
                     "name": {"type": "string", "description": "design title"},
@@ -417,7 +494,16 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "travel_length": {"type": "number", "description": "longest stitch of hidden travel runs mm (1–5, default 2.5)"},
                     "start": {"type": "string", "description": "where sewing starts: auto (first object), centre (hoop centre) or a point \"x,y\" in mm"},
                     "end": {"type": "string", "description": "where sewing ends: auto (last object), centre or a point \"x,y\" in mm"},
-                    "update_defaults": {"type": "boolean", "description": "true: switch an older design to the current stitch defaults; values the user never changed move to the new defaults, edited values stay (changes how it sews; one undo step)"}
+                    "update_defaults": {"type": "boolean", "description": "true: switch an older design to the current stitch defaults; values the user never changed move to the new defaults, edited values stay (changes how it sews; one undo step)"},
+                    "basting": {"type": "string", "enum": ["off", "first", "before_first_stop"], "description": "basting run around the design that tacks fabric to stabiliser: first (own colour block) or before_first_stop (then a machine stop)"},
+                    "basting_margin": {"type": "number", "description": "basting distance outside the design mm (1–30, default 5)"},
+                    "hooping": {"type": "object", "description": "multi-hooping (edit_hoopings)", "properties": {
+                        "overlap": {"type": "number", "description": "overlap of split objects mm (0–10, default 2)"},
+                        "prefer_edges": {"type": "boolean", "description": "split along colour edges and gaps (default true)"},
+                        "registration_marks": {"type": "boolean", "description": "crosshairs for aligning the next hooping (default true)"},
+                        "baste_each": {"type": "boolean", "description": "baste every hooping (default true)"}
+                    }},
+                    "lace": {"type": "boolean", "description": "free-standing lace: validation checks that every area holds together"}
                 }),
                 &[],
             ),
@@ -425,10 +511,11 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "list_catalog",
             "List catalog",
-            "List what is available: machines (with hoops and file formats; + the design's custom machine), fabrics, fonts, thread_charts (built-in and the user's charts of this session; `chart` lists one chart's threads), conversion (nearest threads `from` a chart or \"design\" `to` a chart, with ΔE00) or formats.",
+            "List what is available: machines (with hoops and file formats; + the design's custom machine), fabrics, fonts (`font`: one font's size range, characters, licence), motifs (motifs and fill patterns), styles, envelopes, thread_charts (built-in and the user's charts of this session; `chart` lists one chart's threads), conversion (nearest threads `from` a chart or \"design\" `to` a chart, with ΔE00) or formats.",
             obj(
                 json!({
-                    "kind": {"type": "string", "enum": ["machines", "fabrics", "fonts", "thread_charts", "conversion", "formats"]},
+                    "kind": {"type": "string", "enum": ["machines", "fabrics", "fonts", "thread_charts", "conversion", "formats", "motifs", "styles", "envelopes"]},
+                    "font": {"type": "string", "description": "fonts: details of this font"},
                     "chart": {"type": "string", "description": "thread_charts: list the threads of this chart id"},
                     "from": {"type": "string", "description": "conversion: a chart id, or \"design\" (default: the design's used threads)"},
                     "to": {"type": "string", "description": "conversion: the target chart id"},
@@ -453,12 +540,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         destructive(def(
             "shape_objects",
             "Shape objects",
-            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end).",
+            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end), text_to_objects (one object per letter, grouped), split_at (`point` on the stitching: two objects), batch_applique (2+ appliqués: placement lines, one stop, tack-downs, covers; overlaps resolved), stamp (the other objects are pressed into the fill — the last fill of ids or `target` — as embossed outlines; `keep` keeps them).",
             obj(
                 with_thread(json!({
                     "op": {"type": "string", "enum": [
                         "weld", "subtract", "subtract_back", "intersect", "divide", "combine", "break_apart", "outline",
-                        "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown", "reverse"
+                        "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown", "reverse",
+                        "text_to_objects", "split_at", "batch_applique", "stamp"
                     ]},
                     "ids": ids_schema(),
                     "overlap": {"type": "number", "description": "divide / knife / fill_holes overlap mm (0–3)"},
@@ -469,7 +557,10 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "smooth": {"type": "boolean", "description": "close_path: smooth joint instead of straight"},
                     "line": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "knife line [[x, y], …] mm (at least 2 points)"},
                     "fabric_color": {"type": "string", "description": "#rrggbb fabric colour for choosing outline / knockdown threads (default natural #f4f1ea)"},
-                    "name": {"type": "string", "description": "outline: name of the new object"}
+                    "name": {"type": "string", "description": "outline: name of the new object"},
+                    "point": {"type": "array", "items": {"type": "number"}, "description": "split_at: [x, y] mm on the object's stitching"},
+                    "target": {"type": "string", "description": "stamp: the fill to press the shapes into"},
+                    "keep": {"type": "boolean", "description": "stamp: keep the shapes as objects"}
                 })),
                 &["op"],
             ),
@@ -477,10 +568,10 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "edit_groups",
             "Groups",
-            "Groups keep objects together for selecting and editing; they never change the sewing order. op group (ids; nests inside the group that already holds them all, or `parent`), ungroup (`group`, or the groups of ids; members move up one level), rename (`group`, `name`), hide / show / lock / unlock (all objects of the group), collapse / expand (the sewing-order panel). Groups and their ids are listed by list_objects.",
+            "Groups keep objects together for selecting and editing; they never change the sewing order. op group (ids; nests inside the group that already holds them all, or `parent`), ungroup (`group`, or the groups of ids; members move up one level), rename (`group`, `name`), hide / show / lock / unlock (all objects of the group), collapse / expand (the sewing-order panel). Groups and their ids are listed by list_objects. Sewing units of ids: branch (sewn as one routed unit, hidden travel along their own lines instead of trims), redwork (plain run lines as one route ending where it started), unbranch.",
             obj(
                 json!({
-                    "op": {"type": "string", "enum": ["group", "ungroup", "rename", "hide", "show", "lock", "unlock", "collapse", "expand"]},
+                    "op": {"type": "string", "enum": ["group", "ungroup", "rename", "hide", "show", "lock", "unlock", "collapse", "expand", "branch", "redwork", "unbranch"]},
                     "ids": ids_schema(),
                     "group": {"type": "string", "description": "group id or name"},
                     "name": {"type": "string", "description": "group name (group / rename)"},
@@ -553,14 +644,101 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                 &["op"],
             ),
         ),
+        def(
+            "edit_hoopings",
+            "Hoopings",
+            "Designs larger than the hoop, sewn in several hoopings (one file each). op auto (fewest hoopings covering every stitch; `hoop` id or name, default the design's), add (`center`, `rotation_deg`; default next to the last), update (`hooping`: center, dx / dy, rotation_deg, hoop, name), remove, clear (one hoop again), move_order (`hooping` → `to`), repeat (border: `count` hoopings from `hooping` along `direction`, every `step` mm), plan (stitches, colours, uncovered parts, warnings per hooping). Settings: set_design_settings hooping; preview: render_preview hooping; files: export_design hoopings.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": crate::hoopings::HOOPING_OPS},
+                    "hooping": {"type": "integer", "description": "hooping number (1 = sewn first)"},
+                    "hoop": {"type": "string", "description": "hoop id or name (list_catalog machines; the design's custom hoop)"},
+                    "center": {"type": "array", "items": {"type": "number"}, "description": "hoop centre [x, y] mm"},
+                    "rotation_deg": {"type": "number", "description": "hoop turned clockwise"},
+                    "dx": {"type": "number"},
+                    "dy": {"type": "number"},
+                    "name": {"type": "string"},
+                    "to": {"type": "integer", "description": "move_order: new position"},
+                    "count": {"type": "integer", "description": "repeat: hoopings 2–30 (default 3)"},
+                    "direction": {"type": "string", "enum": ["right", "down", "left", "up"]},
+                    "step": {"type": "number", "description": "repeat: distance between hoop centres mm (default: fields overlap)"}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_roster",
+            "Names list",
+            "Personalisation (team names): texts marked as fields (set_params placeholder: \"name\") change per row. op set (`columns`, `rows`), add_rows, remove_rows (`indices`, 1 = first), clear. Rows in column order: [[\"Ada\", \"10\"], …]. Files per name or combined: export_design roster.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": crate::lettering::ROSTER_OPS},
+                    "columns": {"type": "array", "items": {"type": "string"}, "description": "column names = placeholder names (default: the roster's and the texts' fields)"},
+                    "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+                    "indices": {"type": "array", "items": {"type": "integer"}}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_links",
+            "Linked copies",
+            "Copies that follow their source (shape, stitch settings, thread), made for each object of ids: op mirror (`axis` horizontal / vertical / both, `centre` [x, y]), wreath (`count` 2–72 around `centre`; `kaleidoscope` mirrors every other), array (`rows` × `cols`, step `dx` / `dy` mm); a source with a link gets the new kind. update (`link`: new values), sync_thread (`on`), unlink (copies become independent), remove_copies. `link` = link id or a source / copy object. A copy edited on its own is unlinked.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": crate::decor::LINK_OPS},
+                    "ids": ids_schema(),
+                    "link": {"type": "string"},
+                    "axis": {"type": "string", "enum": ["horizontal", "vertical", "both"]},
+                    "centre": {"type": "array", "items": {"type": "number"}, "description": "[x, y] mm (default: hoop centre line / around the hoop centre)"},
+                    "count": {"type": "integer"},
+                    "kaleidoscope": {"type": "boolean"},
+                    "rows": {"type": "integer"},
+                    "cols": {"type": "integer"},
+                    "dx": {"type": "number"},
+                    "dy": {"type": "number"},
+                    "on": {"type": "boolean", "description": "sync_thread: copies use the source's thread"}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_styles",
+            "Styles",
+            "Named stitch styles (stitch type and parameters, underlay, lock stitches). op save (settings of object ids[0] as a style shared with the design, `name`), apply (`style` to ids; keeps satin width, fill angle and other shape-bound values), rename, delete. `style` = a design style or a starter style (list_catalog styles).",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": crate::decor::STYLE_OPS},
+                    "ids": ids_schema(),
+                    "style": {"type": "string", "description": "style id or name"},
+                    "name": {"type": "string"}
+                }),
+                &["op"],
+            ),
+        ),
+        def(
+            "edit_motifs",
+            "Motifs",
+            "Motifs and fill patterns kept in the design. op from_object (the lines of object ids[0] become a motif, or with kind pattern a fill-pattern tile), rename (`motif`, `name`), delete (only when unused). Built-in ones: list_catalog motifs.",
+            obj(
+                json!({
+                    "op": {"type": "string", "enum": crate::decor::MOTIF_OPS},
+                    "ids": ids_schema(),
+                    "motif": {"type": "string", "description": "motif id or name"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["motif", "pattern"]}
+                }),
+                &["op"],
+            ),
+        ),
         destructive(def(
             "apply_command",
             "Apply raw command",
-            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta, set_groups, set_guides, set_colorways or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
+            "Apply a raw Kasnak command (the JSON of kasnak Command: add_object, update_object, remove_objects, reorder, set_palette, set_settings, set_meta, set_groups, set_guides, set_colorways, set_hoopings, set_motifs, set_roster, set_links, set_branches, set_styles or batch; see get_design for object JSON). Validated; one undo step. Prefer the specific tools.",
             obj(
                 json!({
                     "command": {"type": "object", "description": "the command JSON, e.g. {\"type\": \"update_object\", \"object\": {...}} (a JSON string is accepted too)",
-                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "set_groups", "set_guides", "set_colorways", "batch"]}},
+                        "properties": {"type": {"type": "string", "enum": ["add_object", "update_object", "remove_objects", "reorder", "set_palette", "set_settings", "set_meta", "set_backdrop", "set_groups", "set_guides", "set_colorways", "set_hoopings", "set_motifs", "set_roster", "set_links", "set_branches", "set_styles", "batch"]}},
                         "required": ["type"]}
                 }),
                 &["command"],
@@ -588,7 +766,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "run_validation",
             "Check design",
-            "Check the design for problems (hoop size, density, too small objects, too many trims...).",
+            "Check the design for problems (hoop size, density, too small objects, too many trims, free-standing lace that would fall apart …), with positions and the objects there.",
             obj(json!({}), &[]),
         ),
         def(
@@ -619,6 +797,8 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         "page": {"type": "string", "enum": ["a4", "letter"]},
         "units": {"type": "string", "enum": ["mm", "inch"]},
         "language": {"type": "string", "enum": ["en", "tr"]},
+        "roster": {"type": "string", "enum": ["per_name", "combined"], "description": "machine files of the names list: one per name, or all in one file with stops"},
+        "hoopings": {"type": "boolean", "description": "one machine file per hooping"},
         "sections": {"type": "object", "description": "pdf sections on / off (default per report)", "properties": {
             "picture": {"type": "boolean"}, "colors": {"type": "boolean"}, "sequence": {"type": "boolean"},
             "stops": {"type": "boolean"}, "fabric": {"type": "boolean"}, "hoop": {"type": "boolean"},
@@ -626,12 +806,12 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         }}
     });
     let export_description = if files {
-        export_props["path"] = json!({"type": "string", "description": "write the file to this path instead of returning base64"});
+        export_props["path"] = json!({"type": "string", "description": "write the file to this path instead of returning base64 (roster / hoopings: a folder)"});
         export_props["overwrite"] =
             json!({"type": "boolean", "description": "allow replacing an existing file (default false)"});
-        "Export the design: a machine file (any colorway), the .kas design, SVG / DXF vectors or a PDF report (worksheet / approval / placement). Writes `path`, else returns base64 (a PDF only as a summary)."
+        "Export the design: a machine file (any colorway; `roster`: one per name or combined; `hoopings`: one per hooping), the .kas design, SVG / DXF vectors or a PDF report (worksheet / approval / placement). Writes `path`, else returns base64 (a PDF only as a summary)."
     } else {
-        "Export the design: a machine file (any colorway) or .kas as base64; svg / dxf vectors as base64; a pdf report (worksheet / approval / placement) is made and summarised (the user prints it from the app)."
+        "Export the design: a machine file (any colorway; `roster`: one per name or combined; `hoopings`: one per hooping) or .kas as base64; svg / dxf vectors as base64; a pdf report (worksheet / approval / placement) is made and summarised (the user prints it from the app)."
     };
     let export = def("export_design", "Export design", export_description, obj(export_props, &["format"]));
     defs.push(if files { destructive(export) } else { export });
@@ -643,7 +823,8 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
             obj(
                 json!({
                     "size_px": {"type": "integer", "description": "image size in pixels (256–1024, default 768)"},
-                    "colorway": {"type": "string", "description": "render this colorway (index or name)"}
+                    "colorway": {"type": "string", "description": "render this colorway (index or name)"},
+                    "hooping": {"type": "integer", "description": "only what hooping n sews (hoop coordinates)"}
                 }),
                 &[],
             ),

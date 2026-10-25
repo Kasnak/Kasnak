@@ -77,6 +77,24 @@ same = select same thread / stitch / size.
 - set_design_settings: custom_hoop {name, width, height, shape} (kept in the design, survives \
 machine changes), custom_fabric, start / end point, travel_length, update_defaults (only when asked).
 
+## Lettering, layout and decorative work
+- Lettering (set_params on text): border, shadow, vertical, letter_order, alternate_threads, \
+glyph_overrides (per letter: offset, rotation_deg, scale, thread), envelope (arch_up, bridge, wave … \
+list_catalog envelopes; any object). Keep height_mm in the font's range (list_catalog fonts with \
+font). shape_objects text_to_objects makes one object per letter.
+- Names (team names): mark a text as a field (set_params placeholder: \"name\"), fill edit_roster, \
+export_design roster per_name / combined.
+- Larger than the hoop: edit_hoopings auto (then plan; render_preview hooping n), \
+export_design hoopings. Basting, overlap and registration marks: set_design_settings.
+- guide: true makes an object a guide (shown, never sewn). pins: trim / stop / tie_off at points. \
+shape_objects split_at, batch_applique, stamp.
+- edit_links: mirror / wreath / array copies that follow their source (edit the source; a copy edited \
+on its own is unlinked). edit_groups branch / redwork: sew objects as one routed unit.
+- Decorative stitches: motif_run / motif_fill (params motif; list_catalog motifs; edit_motifs \
+from_object makes your own), fill radial_centre, guide_curves, texture, stamps, split_lines; \
+edit_styles save / apply named settings. Free-standing lace: set_design_settings lace true, areas \
+with set_stitch_type lattice; run_validation reports lace_island / lace_one_direction with positions.
+
 ## Working with the tools
 1. Look first: list_objects (or get_design for the full JSON); list_catalog for machines, hoops, \
 fabrics, fonts, thread charts and export formats.

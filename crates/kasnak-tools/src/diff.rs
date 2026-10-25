@@ -23,6 +23,13 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     if before.backdrop != after.backdrop {
         out.push(Command::SetBackdrop { backdrop: after.backdrop.clone() });
     }
+    // Motifs and styles before the objects that use them (D-60, D-61).
+    if before.motifs != after.motifs {
+        out.push(Command::SetMotifs { motifs: after.motifs.clone() });
+    }
+    if before.styles != after.styles {
+        out.push(Command::SetStyles { styles: after.styles.clone() });
+    }
     let after_ids: HashSet<ObjectId> = after.objects.iter().map(|o| o.id).collect();
     let removed: Vec<ObjectId> =
         before.objects.iter().map(|o| o.id).filter(|id| !after_ids.contains(id)).collect();
@@ -55,6 +62,19 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     }
     if before.colorways != after.colorways {
         out.push(Command::SetColorways { colorways: after.colorways.clone() });
+    }
+    // Waves K4 / K5 (D-56, D-58, D-59, D-61): references to objects, after them.
+    if before.hoopings != after.hoopings {
+        out.push(Command::SetHoopings { hoopings: after.hoopings.clone() });
+    }
+    if before.roster != after.roster {
+        out.push(Command::SetRoster { roster: after.roster.clone() });
+    }
+    if before.links != after.links {
+        out.push(Command::SetLinks { links: after.links.clone() });
+    }
+    if before.branches != after.branches {
+        out.push(Command::SetBranches { branches: after.branches.clone() });
     }
     out
 }
@@ -95,6 +115,12 @@ mod tests {
         });
         b.guides
             .push(kasnak_core::Guide { orientation: kasnak_core::GuideOrientation::Vertical, position: 4.0 });
+        b.roster = Some(kasnak_core::Roster { columns: vec!["name".into()], rows: vec![vec!["Ada".into()]] });
+        b.branches.push(kasnak_core::BranchUnit {
+            id: ObjectId::new_v4(),
+            members: vec![b.objects[0].id, b.objects[1].id],
+            redwork: false,
+        });
         let cmds = diff_commands(&a, &b);
         let mut replay = a.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands: cmds, label: String::new() })

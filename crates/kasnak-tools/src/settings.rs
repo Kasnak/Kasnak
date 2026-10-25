@@ -11,7 +11,7 @@ use crate::params::{PKind, boolean, coerce, number, point_arg};
 use crate::summary::{fmt_num, hoop_text, truncate};
 use kasnak_core::defaults::DEFAULTS_VERSION;
 use kasnak_core::{
-    Anchor, Command, DesignSettings, FabricProfile, Hoop, HoopShape, ObjectId, UnderlayStrength,
+    Anchor, Basting, Command, DesignSettings, FabricProfile, Hoop, HoopShape, ObjectId, UnderlayStrength,
 };
 use kasnak_engine::Engine;
 use serde_json::{Map, Value, json};
@@ -73,7 +73,7 @@ fn anchor_arg(key: &str, v: &Value) -> Result<Anchor, String> {
 }
 
 /// The machine hoop or the design's custom hoop matching `h` (id or name).
-fn find_hoop(settings: &DesignSettings, h: &str) -> Result<Hoop, String> {
+pub(crate) fn find_hoop(settings: &DesignSettings, h: &str) -> Result<Hoop, String> {
     let machine = crate::summary::current_machine(settings);
     let hoops = machine.map(|m| m.hoops).unwrap_or_default();
     let matches = |x: &Hoop| x.id.eq_ignore_ascii_case(h) || x.name.eq_ignore_ascii_case(h);
@@ -660,6 +660,9 @@ impl Ctx<'_> {
             }
         }
 
+        // ----- basting, multi-hooping settings, lace mode (waves K5: D-58, D-60)
+        self.k5_settings(args, &mut settings, &mut changes, &mut notes)?;
+
         // ----- update to current defaults (D-48, D-53): the version, plus every value the user
         // never changed moves to the new defaults (`Design::defaults_upgrade_commands`; edited
         // values are kept).
@@ -722,6 +725,110 @@ impl Ctx<'_> {
             json!({"ok": true, "changed": changed, "name": meta.name, "settings": settings, "notes": notes}),
             None,
         ))
+    }
+
+    /// `basting` (off / first / before_first_stop), `basting_margin` (1–30 mm, as the hooping
+    /// panel), `hooping` {overlap 0–10, prefer_edges, registration_marks, baste_each} and `lace`.
+    fn k5_settings(
+        &self,
+        args: &Map<String, Value>,
+        settings: &mut DesignSettings,
+        changes: &mut Vec<String>,
+        notes: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let basting_name = |b: Basting| match b {
+            Basting::Off => "off",
+            Basting::First => "first",
+            Basting::BeforeFirstStop => "before_first_stop",
+        };
+        if let Some(v) = args.get("basting") {
+            let b = match v {
+                Value::Null | Value::Bool(false) => Basting::Off,
+                Value::Bool(true) => Basting::First,
+                Value::String(s) => match s.trim().to_ascii_lowercase().replace([' ', '-'], "_").as_str() {
+                    "off" | "none" | "no" => Basting::Off,
+                    "first" | "on" | "own_block" => Basting::First,
+                    "before_first_stop" | "before_stop" | "stop" => Basting::BeforeFirstStop,
+                    other => {
+                        return Err(format!("basting must be off, first or before_first_stop (got {other})"));
+                    }
+                },
+                _ => return Err("basting must be off, first or before_first_stop".into()),
+            };
+            if b != settings.basting {
+                changes.push(format!("Basting {} → {}", basting_name(settings.basting), basting_name(b)));
+                settings.basting = b;
+            }
+        }
+        if let Some(v) = args.get("basting_margin").filter(|v| !v.is_null()) {
+            let m = coerce("basting_margin", PKind::F(1.0, 30.0), v, notes)?.as_f64().unwrap_or(5.0);
+            if (m - settings.basting_margin).abs() > 1e-9 {
+                changes.push(format!(
+                    "Basting distance {} → {} mm",
+                    fmt_num(settings.basting_margin),
+                    fmt_num(m)
+                ));
+                settings.basting_margin = m;
+            }
+        }
+        match args.get("hooping") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(m)) => {
+                let mut h = settings.hooping.clone();
+                for (k, v) in m {
+                    match k.as_str() {
+                        "overlap" => {
+                            h.overlap = coerce("hooping.overlap", PKind::F(0.0, 10.0), v, notes)?
+                                .as_f64()
+                                .unwrap_or(h.overlap)
+                        }
+                        "prefer_edges" => {
+                            h.prefer_edges = boolean(v).ok_or("prefer_edges must be true or false")?
+                        }
+                        "registration_marks" => {
+                            h.registration_marks =
+                                boolean(v).ok_or("registration_marks must be true or false")?
+                        }
+                        "baste_each" => {
+                            h.baste_each = boolean(v).ok_or("baste_each must be true or false")?
+                        }
+                        other => {
+                            return Err(format!(
+                                "unknown hooping setting {other}; use overlap, prefer_edges, registration_marks, baste_each"
+                            ));
+                        }
+                    }
+                }
+                if h != settings.hooping {
+                    changes.push(format!(
+                        "Hooping settings: overlap {} mm, {}, marks {}, baste each {}",
+                        fmt_num(h.overlap),
+                        if h.prefer_edges { "split at edges" } else { "split anywhere" },
+                        if h.registration_marks { "on" } else { "off" },
+                        if h.baste_each { "on" } else { "off" }
+                    ));
+                    settings.hooping = h;
+                }
+            }
+            Some(_) => {
+                return Err("hooping must be {overlap, prefer_edges, registration_marks, baste_each}".into());
+            }
+        }
+        if let Some(v) = args.get("lace").filter(|v| !v.is_null()) {
+            let on = boolean(v).ok_or("lace must be true or false")?;
+            if on != settings.lace {
+                changes.push(format!("Free-standing lace {}", if on { "on" } else { "off" }));
+                settings.lace = on;
+                if on {
+                    notes.push(
+                        "lace mode: validation now checks that all stitching holds together; give new areas the \
+                         lattice stitch (set_stitch_type type lattice)"
+                            .into(),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A custom fabric profile from `{name, based_on, spacing_factor, pull_comp_add, underlay,

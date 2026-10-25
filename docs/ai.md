@@ -1,5 +1,4 @@
-| `open_file` ✱ | D | `path`, `min_stitch`, `merge_same_color`, `thread_chart`, `lenient` | Native + `options.files` only. `.kas` replaces the document (undoable); SVG, PDF / AI, DXF and machine files are imported. Machine files use the IO-07 import options (`import_file_with`, user charts included) and return `import_report` (removed stitches, merged blocks, mapped threads, warnings). Max 64 MB. || `render_preview` | R | `size_px` (256–1024), `colorway` | PNG via `Engine::render_png` (in the colorway's threads). Only with `options.vision`. || `export_design` ✱ | R (D with files) | `format` (dst, pes, jef, exp, vp3, kas, svg, dxf, pdf), `colorway`, `content` (outlines, stitches, applique_pieces), `mirror`, `report` (worksheet, approval, placement), `customer`, `company`, `notes`, `page`, `units`, `language`, `sections`; with `files`: `path`, `overwrite` | Machine files in any colorway (`export_with`), the `.kas`, SVG / DXF vectors (`export_vector`) and PDF reports (`report`). Writes `path`, else base64 + size + suggested file name (`… <colorway>.pes`); a PDF without file access returns a short summary (bytes, pages, a hint to print from the app) instead of base64. || `get_stats` | R | `colorway`, `quantity`, `cone_m`, `waste` | Stitches, jumps, trims, colour changes, spools, size, estimated minutes and **thread usage** per palette thread (CO-13: top / bobbin m, stitches, needle; totals); with `quantity` / `cone_m` / `waste` a **shopping list** (CV-21: usage × pieces × (1 + waste), same threads grouped, whole cones; bobbin total). || `edit_palette` | | `op` (remove_unused, update, add, split, shuffle, convert, needles, suggest_needles), `palette_index`, `color`, `name`, `brand`, `code`, `ids`, `colorway`, `chart`, `needles`, `loaded`, `apply` | CO-09 remove unused threads (objects remapped in the same step, one thread always stays), change / add a palette thread; K3 (§5b): split a thread, shuffle colours, convert to a chart, needle map and suggestion. |
-| `edit_colorways` | | `op` (add, duplicate, rename, delete, move, set_threads, set_fabric, make_main), `colorway`, `name`, `chart`, `from`, `to`, `threads`, `fabric_color` | Colorways (CO-08, D-49), one `SetColorways` (+ palette / settings for make_main) per call (§5b). || `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name` | The app's Shape menu (§5a) on `kasnak_engine::shaping`, plus `reverse` (SQ-13, §5b). || `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, conversion, formats), `chart`, `from`, `to`, `colorway` | Machines with hoops and formats (+ the design's custom machine, `custom: true`; the custom hoop under `current`), fabrics (+ the custom fabric), fonts (built-in + system), thread charts — built-in and the user's charts of this session (`user: true`, D-51) — or one chart's threads, a **conversion** table (CO-06: `from` a chart or `"design"` = the used threads, in `colorway`, `to` a chart: nearest thread by CIEDE2000, ΔE00, quality exact / close / fair / poor), export formats (+ svg, dxf, pdf), plus the current choice. |# AI subsystem (`kasnak-ai`, `kasnak-tools`)
+# AI subsystem (`kasnak-ai`, `kasnak-tools`)
 
 Owner: **ai team**. Plan: `PLAN.md` §11, D-32 (MCP), journey 5 in §9.2 ("make the leaves satin
 and the text bolder" → preview → apply as one undo step).
@@ -156,8 +155,8 @@ whenever a model answers with tool calls written as text instead of native calls
 
 One tool set for every agent (PLAN.md D-32): the in-app assistant, the MCP server (`kasnak-mcp`,
 desktop live document or headless) and WebMCP in the browser (`kasnak-wasm`). The crate depends
-only on `kasnak-core` + `kasnak-engine` (+ `serde_json`, `base64`) and compiles for
-`wasm32-unknown-unknown`.
+only on `kasnak-core` + `kasnak-engine` + `kasnak-render` (hooping previews) (+ `serde_json`,
+`base64`) and compiles for `wasm32-unknown-unknown`.
 
 ```rust
 pub fn definitions(options: &ToolOptions) -> Vec<ToolDef>;   // name, title, description, input_schema, read_only, destructive
@@ -168,6 +167,7 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
 // pub mod summary: short ids, resolve_object, object_bounds, object_record, key_params … (used by kasnak-ai)
 //   + K1/K2: current_hoop, current_custom_fabric, hoop_text, run_style_name, group_short_id,
 //     group_label, resolve_group, group_chain, group_objects, groups_json
+//   + K4/K5: link_kind_text
 ```
 
 **Semantics.**
@@ -191,37 +191,43 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
 | Tool | | Arguments | Effect |
 |---|---|---|---|
 | `list_objects` | R | `offset`, `limit`, `same` (thread, stitch, size), `like` | Objects in sewing order (id, name, stitch + key params, thread, shape kind, bounds/size mm, group, non-default connector / remove_overlaps / angle-line count) and the groups. With `same` = **select same** (SE-03): the visible, unlocked objects with the same thread / stitch type / a similar size (width and height within 15 %, ≥ 0.5 mm) as `like` (default: the selection), with their `ids` — tools cannot change the app's selection, so the model passes these ids on. |
-| `get_object` | R | `id` | All stitch params, underlay, lock stitches, connector, remove_overlaps, angle lines (design mm), groups, thread, shape summary, text spec, transform, bounds. |
+| `get_object` | R | `id` | All stitch params, underlay, lock stitches, connector, remove_overlaps, angle lines (design mm), groups, thread, shape summary, text spec (incl. K4 effects), transform, bounds; K4/K5: guide, envelope preset, pins (design mm), text / fill effects, link role, sewing unit. |
 | `get_design` ✱ | R | `id`? | Full design JSON (≤ 1 MB, else asks for `id`), or one object's JSON. |
-| `set_stitch_type` | | `ids`, `type`, `params` — or `from` | Types: run, bean, backstitch, stem, blanket, alternating, handmade, satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown. A new kind starts from its defaults (+ the preset the name implies: run style, open zigzag = satin 2 mm fixed spacing, knockdown = `defaults::knockdown_params`); the same kind keeps its parameters and gets only the preset. Closed shapes: all; open lines: run types / satin / open_zigzag; columns: satin; text: run/satin/fill (sets `glyph_stitch` too); manual/imported: not changeable. **`from`** = paste stitch settings (SE-13): stitch type + parameters, underlay, lock stitches, remove_overlaps and connector of that object; objects whose shape cannot take it are skipped and listed (text only takes the same stitch type), as in the app. |
-| `set_params` | | `ids` (`["all"]` = every object), `params` (partial; flat keys accepted) | Keys of the current type (incl. all wave K2 parameters, see the ranges below) + text keys + object keys every object has (`name`, `visible`, `locked`, `connector`, `remove_overlaps`, `angle_lines`, lock stitches, `underlay`). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle/satin_angle/stitch_angle→angle_deg, length↔stitch_length, height→height_mm, center_line→centre_line, gradient→density_profile, rough→rough_edge, after→connector, a run's width→stem_width / spacing→tooth_spacing, a nested `locks {style, length, count, …}` … Numbers as strings and percentages for fractions ("30%", 30 → 0.3) are accepted. On text objects `angle_deg` is the glyph angle (`TextSpec::angle_deg`). Locked objects are refused unless the call unlocks them (`locked: false`) or only shows / hides / locks them (`visible` / `locked` alone, like the app's show all / hide unselected); unlock all = `ids ["all"]`, `{locked: false}`. |
+| `set_stitch_type` | | `ids`, `type`, `params` — or `from` | Types: run, bean, backstitch, stem, blanket, alternating, handmade, satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown, lattice (SP-02 lace base: open fill, lattice pattern, 2 mm), motif_run (lines), motif_fill (closed shapes and satin columns). A new kind starts from its defaults (+ the preset the name implies: run style, open zigzag = satin 2 mm fixed spacing, knockdown = `defaults::knockdown_params`); the same kind keeps its parameters and gets only the preset. Closed shapes: all; open lines: run types / satin / open_zigzag; columns: satin; text: run/satin/fill (sets `glyph_stitch` too); manual/imported: not changeable. **`from`** = paste stitch settings (SE-13): stitch type + parameters, underlay, lock stitches, remove_overlaps and connector of that object; objects whose shape cannot take it are skipped and listed (text only takes the same stitch type), as in the app. |
+| `set_params` | | `ids` (`["all"]` = every object), `params` (partial; flat keys accepted) | Keys of the current type (incl. all wave K2 parameters, see the ranges below) + text keys + object keys every object has (`name`, `visible`, `locked`, `connector`, `remove_overlaps`, `angle_lines`, lock stitches, `underlay`) + K4/K5 keys (§5c: text effects, `guide`, `envelope`, `pins`, fill options, appliqué `fabric`, motif parameters; references to threads, motifs and patterns are checked after the change). Unknown keys → error listing allowed keys. Synonyms: density/row_spacing→spacing, angle/satin_angle/stitch_angle→angle_deg, length↔stitch_length, height→height_mm, center_line→centre_line, gradient→density_profile, rough→rough_edge, after→connector, a run's width→stem_width / spacing→tooth_spacing, a nested `locks {style, length, count, …}` … Numbers as strings and percentages for fractions ("30%", 30 → 0.3) are accepted. On text objects `angle_deg` is the glyph angle (`TextSpec::angle_deg`). Locked objects are refused unless the call unlocks them (`locked: false`) or only shows / hides / locks them (`visible` / `locked` alone, like the app's show all / hide unselected); unlock all = `ids ["all"]`, `{locked: false}`. |
 | `set_thread` | | `ids`, `palette_index` or `color` (`#rrggbb` or a palette thread name), `name` | Reuses a palette entry with the same color, else appends one. |
 | `reorder` | | `move` (forward = one step later, backward, start, end) + `ids` + `blocks`; or `order`; or `id` + `position` (1 = first) | SQ-02: each moved object passes one unmoved neighbour (or all go first / last); `blocks: true` moves the colour blocks (runs of the same thread) holding them. `order` with all ids = the new order; with some = SQ-03 "sew in click order" (they start where the earliest of them was). Labels "Sew 2 objects one step later", "Move colour block first". |
-| `add_text` | | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `angle_deg`, `align`, `baseline` (straight/arc/circle), `radius`, thread, `name` | Text object at translate(x, y). Unknown font → error listing built-in fonts. |
-| `add_shape` | | `shape` (rect, ellipse, ring, polygon, star, line), `width`, `height`, `x`, `y`, `rotation_deg`, `corner_radius` (rect), `band` (ring, default 4), `sides`, `star_points`, `inner_ratio`, `points`, `stitch`, `params`, thread, `name` | Path object (rotation baked in). Default stitch fill (closed) / run (line). Rounded rectangles as the app builds them (IN-02); a ring (IN-03) is a satin column with the outer and inner ellipse as closed rails and 8 radial rungs. |
+| `add_text` | | `text`, `height_mm`, `x`, `y`, `font`, `weight`, `letter_spacing`, `glyph_stitch`, `angle_deg`, `align`, `baseline` (straight/arc/circle), `radius`, `params`, thread, `name` | Text object at translate(x, y). Unknown font → error listing built-in fonts. `params` = any `set_params` keys at creation (envelope, border, placeholder …); a height outside the font's recommended range is noted. |
+| `add_shape` | | `shape` (rect, ellipse, ring, polygon, star, line), `width`, `height`, `x`, `y`, `rotation_deg`, `corner_radius` (rect), `band` (ring, default 4), `sides`, `star_points`, `inner_ratio`, `points`, `stitch`, `params`, thread, `name` | Path object (rotation baked in). Default stitch fill (closed) / run (line); `stitch` also lattice, motif_run, motif_fill. Rounded rectangles as the app builds them (IN-02); a ring (IN-03) is a satin column with the outer and inner ellipse as closed rails and 8 radial rungs. |
 | `transform` | | `ids`, `dx`, `dy`, `scale`/`scale_x`/`scale_y` (0.05–20), `rotate_deg`, `mirror`, `mirror_line` [x1, y1, x2, y2], `pivot` (each/group), `pivot_point` [x, y], `copies` (1–200), `match` (width/height/size) + `reference`, `center` | Composes onto `Object::transform`; pinned entry/exit points move along. `mirror_line` = AR-06. **`copies`** = duplicate / step and repeat (SE-08): n copies, the k-th transformed k times (circular arrays with `rotate_deg` + `pivot_point`), sewn right after the originals, groups copied with new ids, locked originals allowed; no transform = 3 mm like Ctrl+D. **`match`** = AR-02 make same width / height / size as the reference (default: the last id); a group whose objects are all given counts as one unit; locked objects are skipped. **`center`** centres the result on the hoop centre (with `rotate_deg` 90 + `pivot` group = HO-04 rotate to fit). |
 | `delete_objects` | D | `ids` | `RemoveObjects`. |
 | `auto_sequence` | | – | `Engine::auto_sequence`; returns the `Reorder` it applied. |
-| `set_design_settings` | | `name`, `author`, `notes`, `machine`, `custom_machine` ({brand, model, based_on, formats, needles, trimmer, color_change, trim_mode, trim_jumps, max_stitch, min_stitch, max_jump, trim_threshold, hoops, notes} or null), `fabric_color` (#rrggbb or null), `hoop` (null = none), `custom_hoop` ({name, width, height, shape rect/oval} or null), `fabric`, `custom_fabric` ({name, based_on, spacing_factor, pull_comp_add, underlay, notes} or null), `thread_chart`, `travel_threshold` (0–10), `trim_threshold` (0.5–50, null = machine default), `travel_length` (1–5), `start` / `end` (auto, centre or "x,y"), `update_defaults` | `SetMeta`/`SetSettings`; ids validated against the catalog; `machine` and `thread_chart` also accept the custom machine (id or "brand model") and the user's charts. OU-03: `custom_machine` is copied into `settings.custom_machine` (id `user-<uuid>`, numbers in `sanitize_machine`'s safe ranges, adjusted fields noted) and selected, with the smallest of its hoops the design fits in (the app's `fittingHoop`) unless the current hoop is on it. D-44: `custom_hoop` / `custom_fabric` are copied into `settings.custom_hoop` / `custom_fabric` (id `user-<uuid>`) and selected; `hoop` / `fabric` accept them by id or name; a selected custom hoop survives a machine change (a machine hoop missing on the new machine is cleared). `update_defaults` applies `Design::defaults_upgrade_commands` (D-48, D-53): `defaults_version = DEFAULTS_VERSION` and every value the user never changed (satin spacing / push compensation, lock stitches) moves to the new defaults, edited values stay; one undo step "Update to current defaults". |
-| `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, formats), `chart` | Machines with hoops and formats (+ the design's custom hoop under `current`), fabrics (+ the custom fabric), fonts (built-in + system), thread charts (or one chart's threads), export formats, plus the current choice. |
+| `set_design_settings` | | `name`, `author`, `notes`, `machine`, `custom_machine` ({brand, model, based_on, formats, needles, trimmer, color_change, trim_mode, trim_jumps, max_stitch, min_stitch, max_jump, trim_threshold, hoops, notes} or null), `fabric_color` (#rrggbb or null), `hoop` (null = none), `custom_hoop` ({name, width, height, shape rect/oval} or null), `fabric`, `custom_fabric` ({name, based_on, spacing_factor, pull_comp_add, underlay, notes} or null), `thread_chart`, `travel_threshold` (0–10), `trim_threshold` (0.5–50, null = machine default), `travel_length` (1–5), `start` / `end` (auto, centre or "x,y"), `update_defaults`, `basting` (off, first, before_first_stop), `basting_margin` (1–30), `hooping` {overlap 0–10, prefer_edges, registration_marks, baste_each}, `lace` | `SetMeta`/`SetSettings`; ids validated against the catalog; `machine` and `thread_chart` also accept the custom machine (id or "brand model") and the user's charts. OU-03: `custom_machine` is copied into `settings.custom_machine` (id `user-<uuid>`, numbers in `sanitize_machine`'s safe ranges, adjusted fields noted) and selected, with the smallest of its hoops the design fits in (the app's `fittingHoop`) unless the current hoop is on it. D-44: `custom_hoop` / `custom_fabric` are copied into `settings.custom_hoop` / `custom_fabric` (id `user-<uuid>`) and selected; `hoop` / `fabric` accept them by id or name; a selected custom hoop survives a machine change (a machine hoop missing on the new machine is cleared). `update_defaults` applies `Design::defaults_upgrade_commands` (D-48, D-53): `defaults_version = DEFAULTS_VERSION` and every value the user never changed (satin spacing / push compensation, lock stitches) moves to the new defaults, edited values stay; one undo step "Update to current defaults". |
+| `list_catalog` | R | `kind` (machines, fabrics, fonts, thread_charts, conversion, formats, motifs, styles, envelopes), `font`, `chart`, `from`, `to`, `colorway` | Machines with hoops and formats (+ the design's custom machine, `custom: true`; the custom hoop under `current`), fabrics (+ the custom fabric), fonts (built-in + system; with `font` one font's recommended height range, characters, kind, category and licence — `Engine::font_info`), motifs (built-in motifs and fill patterns + the design's), styles (the design's + starter styles), envelope presets, thread charts — built-in and the user's charts of this session (`user: true`, D-51) — or one chart's threads, a **conversion** table (CO-06: `from` a chart or `"design"` = the used threads, in `colorway`, `to` a chart: nearest thread by CIEDE2000, ΔE00, quality exact / close / fair / poor), export formats (+ svg, dxf, pdf), plus the current choice. |
 | `import_svg` | | `svg` (text), `width_mm`, `center` | SVG shapes as objects (`Engine::import_svg` on a scratch copy → one command). |
-| `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name` | The app's Shape menu (§5a) on `kasnak_engine::shaping`. |
-| `edit_groups` | | `op` (group, ungroup, rename, hide, show, lock, unlock, collapse, expand), `ids`, `group`, `name`, `parent` | Groups (AR-08, D-43) as one `SetGroups` (hide / lock: the group's objects). |
+| `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name`, `point`, `target`, `keep` | The app's Shape menu (§5a) on `kasnak_engine::shaping`, plus `reverse` (SQ-13, §5b) and K4/K5 `text_to_objects`, `split_at`, `batch_applique`, `stamp` (§5c). |
+| `edit_groups` | | `op` (group, ungroup, rename, hide, show, lock, unlock, collapse, expand, branch, redwork, unbranch), `ids`, `group`, `name`, `parent` | Groups (AR-08, D-43) as one `SetGroups` (hide / lock: the group's objects); branch / redwork / unbranch (SQ-09, SQ-10, D-61) as one `SetBranches` (§5c). |
 | `edit_guides` | | `op` (add, move, remove, clear, centre), `orientation`, `position`, `to`, `guides` | Guide lines (CV-05) as one `SetGuides`. |
-| `edit_palette` | | `op` (remove_unused, update, add), `palette_index`, `color`, `name`, `brand`, `code` | CO-09 remove unused threads (objects remapped in the same step, one thread always stays), change a palette thread, add one. |
-| `apply_command` ✱ | D | `command` (Command JSON object or string) | Raw command for power users (incl. `set_groups`, `set_guides`); the result is validated (thread indices, unique ids, finite geometry) before the command is applied as given. |
+| `edit_palette` | | `op` (remove_unused, update, add, split, shuffle, convert, needles, suggest_needles), `palette_index`, `color`, `name`, `brand`, `code`, `ids`, `colorway`, `chart`, `needles`, `loaded`, `apply` | CO-09 remove unused threads (objects remapped in the same step, one thread always stays), change / add a palette thread; K3 (§5b): split a thread, shuffle colours, convert to a chart, needle map and suggestion. |
+| `edit_colorways` | | `op` (add, duplicate, rename, delete, move, set_threads, set_fabric, make_main), `colorway`, `name`, `chart`, `from`, `to`, `threads`, `fabric_color` | Colorways (CO-08, D-49), one `SetColorways` (+ palette / settings for make_main) per call (§5b). |
+| `edit_hoopings` | | `op` (auto, add, update, remove, clear, move_order, repeat, plan), `hooping` (1 = sewn first), `hoop`, `center`, `rotation_deg`, `dx`, `dy`, `name`, `to`, `count`, `direction`, `step` | Multi-hooping (HO-07…HO-11, D-58), one `SetHoopings` per change; every call returns the engine plan (§5c). |
+| `edit_roster` | | `op` (set, add_rows, remove_rows, clear), `columns`, `rows`, `indices` | Personalisation list (LT-22, D-56), one `SetRoster`. |
+| `edit_links` | | `op` (mirror, wreath, array, update, sync_thread, unlink, remove_copies), `ids`, `link`, `axis`, `centre`, `count`, `kaleidoscope`, `rows`, `cols`, `dx`, `dy`, `on` | Linked copies (AR-18…AR-20, D-59): copies + `SetLinks` in one step (§5c). |
+| `edit_styles` | | `op` (save, apply, rename, delete), `ids`, `style`, `name` | Named styles shared with the design + the app's starter styles (CU-07, D-61). |
+| `edit_motifs` | | `op` (from_object, rename, delete), `ids`, `motif`, `name`, `kind` (motif, pattern) | Motifs / fill patterns embedded in the design (D-60), one `SetMotifs`. |
+| `apply_command` ✱ | D | `command` (Command JSON object or string) | Raw command for power users (incl. `set_groups`, `set_guides`, `set_colorways`, `set_hoopings`, `set_motifs`, `set_roster`, `set_links`, `set_branches`, `set_styles`); the result is validated (thread indices, unique ids, finite geometry) before the command is applied as given. |
 | `new_design` | D | `name`, `keep_settings` (default true) | Empty design, undoable. |
 | `undo`, `redo` ✱ | D | – | Engine history; `command: None`. |
-| `run_validation` | R | – | `Engine::validate` warnings (max 50). |
-| `get_stats` | R | – | Stitches, jumps, trims, color changes, size, estimated minutes. |
-| `export_design` ✱ | R (D with files) | `format` (dst, pes, jef, exp, vp3, kas); with `files`: `path`, `overwrite` | Base64 bytes + size + suggested file name, or writes `path` (refuses to replace a file unless `overwrite`). |
-| `render_preview` | R | `size_px` (256–1024) | PNG via `Engine::render_png`. Only with `options.vision`. |
-| `open_file` ✱ | D | `path` | Native + `options.files` only. `.kas` replaces the document (undoable); `.svg`/machine files are imported. Max 64 MB. |
+| `run_validation` | R | – | `Engine::validate` warnings (max 50) with `position` [x, y] when the engine gives one; a warning without an object lists `near_objects` (topmost first) whose box holds the spot; lace warnings (`lace_island`, `lace_one_direction`, D-60) carry a `fix` hint (lattice). |
+| `get_stats` | R | `colorway`, `quantity`, `cone_m`, `waste` | Stitches, jumps, trims, colour changes, spools, size, estimated minutes and **thread usage** per palette thread (CO-13: top / bobbin m, stitches, needle; totals); with `quantity` / `cone_m` / `waste` a **shopping list** (CV-21: usage × pieces × (1 + waste), same threads grouped, whole cones; bobbin total). |
+| `export_design` ✱ | R (D with files) | `format` (dst, pes, jef, exp, vp3, kas, svg, dxf, pdf), `colorway`, `content` (outlines, stitches, applique_pieces), `mirror`, `report` (worksheet, approval, placement), `customer`, `company`, `notes`, `page`, `units`, `language`, `sections`, `roster` (per_name, combined), `hoopings`; with `files`: `path`, `overwrite` | Machine files in any colorway (`export_with`); several machine files: one per roster row or all rows in one file with stops (`export_roster`, LT-22), or one per hooping (`export_hoopings`, HO-07) — with `path` (a folder, created) they are written there, else returned as a base64 list (8 MB in total, larger files listed by name); the `.kas`, SVG / DXF vectors (`export_vector`) and PDF reports (`report`). Writes `path`, else base64 + size + suggested file name (`… <colorway>.pes`); a PDF without file access returns a short summary (bytes, pages, a hint to print from the app) instead of base64. |
+| `render_preview` | R | `size_px` (256–1024), `colorway`, `hooping` | PNG via `Engine::render_png` (in the colorway's threads). With `hooping` n: what that hooping sews (`Engine::hooping_pattern`, hoop coordinates, rendered with `kasnak_render`). Only with `options.vision`. |
+| `open_file` ✱ | D | `path`, `min_stitch`, `merge_same_color`, `thread_chart`, `lenient` | Native + `options.files` only. `.kas` replaces the document (undoable); SVG, PDF / AI, DXF and machine files are imported. Machine files use the IO-07 import options (`import_file_with`, user charts included) and return `import_report` (removed stitches, merged blocks, mapped threads, warnings). Max 64 MB. |
 | `save_design` ✱ | D | `path` (.kas), `overwrite` | Native + `options.files` only. |
 
 The in-app assistant offers everything except the ✱ tools (history, raw JSON and file/export tools:
 its changes are a proposal the user applies or discards). `select` from PLAN §11.3 is not a tool.
-30 tools with `vision` and `files` (28 without files, 27 without vision either).
+35 tools with `vision` and `files` (33 without files, 32 without vision either).
 
 ### 5a. Waves K1 / K2: same result as the app (D-42…D-48, D-47)
 
@@ -244,8 +250,8 @@ Every K1/K2 design edit the app offers is one tool call and one undo step with a
 | `knife` | Path objects cut along `line` (≥ 2 points, `overlap` 0–3): each piece is a new object ("Name 1", "Name 2" …, design coordinates, no angle lines / entry / exit) at the original's place. Without ids and selection every visible, unlocked path object near the line is tried. The pieces also join the original's group (the app's knife drops them from the group — a small deliberate improvement). |
 | `knockdown` | `offset(outline_of(objects), 2 mm)` as `open_fill` with `defaults::knockdown_params()`, sewn first (before the earliest of them), in the palette thread closest to the fabric colour; default = the whole design (existing grid knockdowns excluded). |
 
-Locked objects and objects an op does not apply to (open lines for booleans, text — "convert to
-objects" is wave K4, manual / imported stitches) are skipped and listed in `skipped`; when too few
+Locked objects and objects an op does not apply to (open lines for booleans, text — convert it
+first with `text_to_objects`, manual / imported stitches) are skipped and listed in `skipped`; when too few
 remain the call fails with the reasons. Groups (`edit_groups`): `group` nests the new group inside
 the group that already holds all the objects (or `parent`); a group whose objects are all given
 moves in as a whole; `ungroup` moves members and child groups up one level; nothing changes the
@@ -304,6 +310,82 @@ colours", "Split thread", "Shuffle colours", "Convert threads to Madeira …", "
   entry / exit pins or, without pins, get the points where their stitches start and end now as
   pins the other way round.
 
+### 5c. Waves K4 / K5: lettering, layout and decorative work (D-54…D-62)
+
+Mirrors `packages/ui/src/lettering/*`, `hooping/*` and `decor/*`; every edit is one undo step with
+the app's label where it has one ("Auto layout (3 hoopings)", "Repeat (4 hoopings)", "Mirror
+symmetry", "Wreath", "Array", "Change linked copies", "Unlink copies", "Branch", "Redwork route",
+"Remove branching", "Apply style “Dense”", "Make motif", "Edit name list", "Stamp",
+"Convert text to objects", "Split object", "Batch appliqué").
+
+- **`set_params` keys** (`params_k45.rs`, hooked into `apply_params`):
+  - text: `vertical`, `letter_order` (auto, left_to_right, centre_out), `placeholder` (roster
+    column, null = plain text), `alternate_threads` (palette indices), `border` (null / `{}` =
+    satin 1.5 mm, 1 mm away / `{stitch run|bean|satin, width 0.5–10, offset 0–20, thread}`,
+    partial objects keep the other values), `shadow` (null / `{}` / `{offset [dx, dy] ±20,
+    stitch fill|run, thread}`), `glyph_overrides` (merged by letter index — letters counted
+    without line breaks — `{index, offset, rotation_deg ±360, scale 0.2–5, thread}`,
+    `reset: true` removes one, `[]` resets all);
+  - every object: `guide` (OS-13), `envelope` (the app's 12 presets from
+    `lettering/envelope.ts`, also `{top, bottom}` cubic curves as box fractions, null removes;
+    not on imported stitches), `pins` (`[{at: [x, y] design mm, kind trim|stop|tie_off}]`, the
+    full list);
+  - fill (closed shapes): `radial_centre` (`[x, y]` design mm or `true` = the shape's centre, null
+    = off), `guide_curves` (≤ 2 polylines), `texture` (null / `{}` = diamond 8 mm / `{pattern,
+    scale 1–100, angle_deg}`), `stamps` (closed polylines), `split_lines` — given in design mm,
+    stored in shape coordinates (inverse transform) like the app;
+  - appliqué: `fabric` (null / `#rrggbb` / `{color, name}`);
+  - motif_run: `motif`, `size` 1–100, `spacing` 0–50, `flip`, `alternate`, `repeats` 1/3;
+    motif_fill: `motif`, `size`, `spacing_x` / `spacing_y` 0.5–200 (`spacing` sets both),
+    `row_offset` 0–1, `angle_deg`, `repeats` 1/3. Motif / pattern names are resolved to ids
+    ("leaf" → `builtin:leaf`, a design motif's name → its id); unknown ids and palette indices
+    the design lacks are refused (`resolve_refs`, run after every params change).
+- **Roster** (`edit_roster`): columns = the roster's plus the texts' placeholder columns (the
+  app's `rosterColumns`), rows padded to them; ≤ 20 columns, ≤ 2000 rows, cells ≤ 200 chars;
+  a note names columns no text uses. `export_design roster` writes one file per row or all rows
+  in one file (`export_roster`).
+- **Text to objects / split / appliqué batching** run the engine operation on the live engine
+  (it applies its own single undo step) and return the exact difference as the command, with the
+  engine's label — so replaying it (the assistant's proposal) gives the same design.
+- **Font facts**: `list_catalog fonts` with `font` → `Engine::font_info` (recommended height
+  range, characters, kind, category, licence); `add_text` notes a height outside the range.
+- **Hoopings** (`edit_hoopings`, port of `hooping/layout.ts`): `auto` covers the box of the
+  visible stitched objects with a grid of hoop fields (field − 1 mm margin) overlapping by
+  `settings.hooping.overlap + 10` mm, spread evenly, cells without stitch positions dropped
+  (≤ 20 000 sampled), hoop tried at 0° / 90° and as rectangles inside oval hoops — fewest
+  hoopings win, then no rotation, then more slack. `add` places the next hooping beside the last
+  (or on the design), `repeat` (HO-11) makes `count` 2–30 copies along `direction` every `step`
+  (default: the fields overlap like the auto layout). Placements are rounded to 0.01 like the app.
+  Each call returns the plan: per hooping stitches, colours and the box of its parts, the number
+  and box of uncovered areas (export needs none) and warnings.
+- **Linked copies** (`edit_links`, port of `decor/links.ts`): copies are clones named "<name>
+  copy k", placed with `kasnak_engine::links::copy_from` / `link_placements`, inserted right
+  after the source (or its last copy), at most 200 per link; defaults as the app (mirror across
+  the hoop centre line when the objects are on one side, else beside them; wreath of 6 around the
+  hoop centre, or below the objects when they cover it; array 2 × 2 spaced by the size + 5 mm). A
+  source that already has a link gets the new kind (copies added or removed). **Link followers**
+  run on every commit (port of `withLinkFollowers`): a copy edited on its own is unlinked (its
+  slot becomes the nil id, reported in the changes), a thread-only change keeps the link with
+  `sync_thread: false`, and moving / turning the source together with all its copies moves the
+  link (unlinks when the link cannot express it).
+- **Branching / redwork** (`edit_groups`): members = the given visible, non-guide objects in
+  sewing order; branch needs two, redwork at least one plain single running line; members leave
+  their old units (units left too short are dropped).
+- **Styles** (`edit_styles`): `save` = `styleFromObject` (shape-bound fill values dropped; not
+  text / manual stitches) into `Design::styles`; `apply` = `applyStyleTo` (keeps satin width /
+  centre line / angle, area stitch angles, fill radial / guides / stamps / split lines; text only
+  takes underlay and lock stitches; objects whose shape cannot take the type are skipped); the
+  five starter styles of `decor/styles.ts` are available by name.
+- **Motifs** (`edit_motifs`): `from_object` = `Engine::motif_from_object` (kind pattern rescaled
+  like the app's `asPattern`), added with `SetMotifs`; `delete` refuses a motif objects use.
+  `stamp` (`shape_objects`) presses the other objects (paths, else their outlines) into the fill
+  as stamps and removes them unless `keep`.
+- **Design settings**: `basting`, `basting_margin` (1–30, the hooping panel's range), `hooping`
+  (overlap 0–10, prefer_edges, registration_marks, baste_each), `lace` (on: a note suggests the
+  lattice stitch; the app's "New fills" choice is a UI preference).
+- **Validation**: positions of every warning; lace warnings point at the objects around the spot
+  and suggest the lattice.
+
 ### Safe parameter ranges (clamped; clamping is reported to the model in `notes`)
 
 Density (`spacing`) follows PLAN D-33: measured between needle points on the same satin rail /
@@ -328,6 +410,11 @@ fill rows sewn in the same direction, so neighbouring stitches/rows are half the
 | open_fill | pattern zigzag / comb / parallel / grid / coil / concentric / string, angle_deg, spacing 0.8–15 [2], stitch_length 1–12 [3], trapunto |
 | every object | connector auto / trim / travel / stop, remove_overlaps, visible, locked, name (≤ 60), angle_lines ≤ 32 lines [x1, y1, x2, y2] in design mm (stored in shape coordinates; closed fill / satin / contour shapes and satin columns; [] clears); lock stitches tie_in, tie_off, lock_style run_back / back_and_forth / triangle / none, lock_length 0.3–2, lock_count 1–8, tie_off_style / tie_off_length / tie_off_count (null = same as the tie-in) |
 | design | travel_length 1–5; custom hoop 20–1500 mm (out of range → error, not clamped); custom fabric spacing_factor 0.7–1.6, pull_comp_add 0–0.6, underlay light / standard / strong |
+| motif_run (K5) | motif, size 1–100 [6], spacing 0–50 [1], flip, alternate, repeats 1 / 3 |
+| motif_fill (K5) | motif, size 1–100 [6], spacing_x / spacing_y 0.5–200 [8], row_offset 0–1 [0.5], angle_deg, repeats 1 / 3 |
+| fill (K5) | radial_centre, guide_curves ≤ 2, texture scale 1–100 [8], stamps / split_lines ≤ 200 |
+| text (K4) | border width 0.5–10 [1.5], offset 0–20 [1]; shadow offset ±20 [0.8, 0.8]; glyph override offset ±100, rotation ±360, scale 0.2–5; letter_order auto / left_to_right / centre_out |
+| layout (K5) | basting_margin 1–30 [5]; hooping overlap 0–10 [2]; repeat count 2–30; wreath 2–72 [6]; array rows / cols 1–30 (≤ 200 copies); roster ≤ 20 columns, ≤ 2000 rows |
 
 New-kind ranges follow the properties panel (`paramDefs.ts`, its typed limits). Fractions accept
 percentages (`30`, `"30%"` → 0.3, noted).
@@ -373,7 +460,14 @@ height per character).
 
 The guide (`instructions()`) has two short K1/K2 paragraphs: the new stitch types and parameters,
 and the arranging / shaping tools with the top-object rule, and a four-line K3 "Production"
-paragraph (colorways, palette tools and needles, thread usage, exports / reports / custom machine).
+paragraph (colorways, palette tools and needles, thread usage, exports / reports / custom machine),
+and a K4/K5 "Lettering, layout and decorative work" paragraph (text effects and font range, names
+list, hoopings, guides / pins, linked copies, branching, motifs, fill options, styles, lace).
+
+K4/K5 in the context: object records add `guide`, `envelope` (preset), `pins`, `text_effects`,
+`placeholder`, `fill_effects`, `link` ("copy 2 of 1a2b3c4d (mirror …)") and `branch`; design lines
+for basting / lace, hoopings (max 12), the roster (columns, rows), links, sewing units, styles and
+motifs (only when the design has them).
 
 ## 7. Vision suggestions (P1)
 
@@ -441,6 +535,21 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
   `%PDF` file with them), machine-file import options with the import report, user charts in the
   catalog / conversion / convert, and a K3 session replaying as one batch; unit tests in
   `followers.rs` and `production.rs` (derangement, needle suggestion);
+- `tests/k4_k5.rs` (waves K4 / K5), same one-step / label / replay checks: the tool definitions
+  serialise and read back unchanged and carry every K4/K5 key, op and kind; text effects set and
+  removed (value round trip through `get_object`), refused bad thread / letter / preset references;
+  `add_text` with effects and the font-range note, font facts and envelope presets in the
+  catalog; roster set / remove / add / clear and roster export per name / combined; text to
+  objects, split at a point, appliqué batching; auto hoopings of a 280 mm design in a 100 mm hoop
+  (plan without uncovered areas, hooping preview PNG, one file per hooping), update / remove /
+  repeat / clear; basting / hooping settings / lace with clamping; lace warnings with positions and
+  the lattice fix; fill options in shape coordinates, pins, guides, stamps, appliqué fabric;
+  mirror / wreath / array links, a source edit reaching the copy, a copy edit unlinking it,
+  update / unlink / remove copies; branch / redwork / unbranch; styles save / apply (starter and
+  design) / rename / delete; motifs from an object (motif and pattern), used by a motif run,
+  refused delete while used; motif kinds and the lattice preset; unit tests in `params_k45.rs`
+  (presets, shape coordinates, effect merging), `hoopings.rs` (the app's layout test cases) and
+  `decor.rs` (link followers, starter styles);
 - `cargo check -p kasnak-tools --target wasm32-unknown-unknown`.
 
 `cargo test -p kasnak-ai` (no network, no real keys):
@@ -473,7 +582,8 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
   "My hoops / My fabrics" libraries, or know the fabric colour shown in the app (`fabric_color`,
   default natural). Not offered as tools (use `apply_command` or the app): editing the corner radius
   of an existing rounded rectangle, continuing a line (IN-13), triple manual stitches (IN-12),
-  shaping text (needs "convert to objects", K4). `shape_objects` labels and change lines are English.
+  shaping text (convert it first: `shape_objects text_to_objects`). `shape_objects` labels and
+  change lines are English.
 - K3: user thread charts, machine threading (`ui.needleLoads`), report settings (company, logo),
   the approval mock-up, export sets and the design library are app state the tools cannot see;
   reports are made without logo and mock-up. Shuffle is random (the AI proposal records the
@@ -481,3 +591,15 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
   CIEDE2000 without the app's ΔE76 pre-selection (same result, all threads compared). Not offered:
   batch conversion and the library (desktop host services), "use as default for new objects"
   (an app preference), "My stash" editing.
+- K4/K5: the app's own libraries are UI preferences the tools cannot see — "My motifs", "My
+  styles" (the tools use the design's motifs / styles, the built-in motifs and the five starter
+  styles), the hooping panel's "hoop for new hoopings" (the tools use `hoop` or the design's hoop),
+  the lace mode's "New fills" choice (set `lattice` per object). The in-app assistant runs on a
+  scratch engine without the design's assets, so there `text_to_objects` / font facts of an
+  **embedded** font fail (built-in and system fonts work; MCP and WebMCP use the live engine).
+  Guide curves, stamps and split lines are given as polylines (no Bézier handles); `pins` and
+  `glyph_overrides` are edited as lists (no single-pin move); custom envelope curves are accepted
+  but the schema lists only the presets. A design motif named like a built-in one ("Leaf") is
+  referenced by its id. Not offered: the two-colour blend (FS-18), roster import from a file (give
+  `rows`), the hooping mode / view / template grid (UI state), letter handles (use
+  `glyph_overrides`).

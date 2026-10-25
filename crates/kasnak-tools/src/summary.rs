@@ -510,7 +510,227 @@ pub fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -
     if !o.angle_lines.is_empty() {
         v["angle_lines"] = json!(o.angle_lines.len());
     }
+    k45_record(design, o, id_len, &mut v);
     v
+}
+
+/// Waves K4 / K5 fields of an object record (only what is set).
+pub(crate) fn k45_record(design: &Design, o: &Object, id_len: usize, v: &mut Value) {
+    if o.guide {
+        v["guide"] = json!(true);
+    }
+    if let Some(e) = &o.envelope {
+        v["envelope"] = json!(if e.preset.is_empty() { "custom" } else { e.preset.as_str() });
+    }
+    if !o.pins.is_empty() {
+        v["pins"] = json!(
+            o.pins
+                .iter()
+                .map(|p| json!({"at": [round2(p.at.x), round2(p.at.y)], "kind": p.kind}))
+                .collect::<Vec<_>>()
+        );
+    }
+    if let Shape::Text(t) = &o.shape {
+        let mut fx = Vec::new();
+        if t.vertical {
+            fx.push("vertical".to_string());
+        }
+        if !t.letter_order.is_auto() {
+            fx.push(format!(
+                "letter order {}",
+                serde_json::to_value(t.letter_order)
+                    .ok()
+                    .and_then(|x| x.as_str().map(String::from))
+                    .unwrap_or_default()
+            ));
+        }
+        if let Some(b) = &t.border {
+            fx.push(format!(
+                "border {}",
+                serde_json::to_value(b.stitch)
+                    .ok()
+                    .and_then(|x| x.as_str().map(String::from))
+                    .unwrap_or_default()
+            ));
+        }
+        if t.shadow.is_some() {
+            fx.push("shadow".into());
+        }
+        if !t.alternate_threads.is_empty() {
+            fx.push(format!("alternating threads {:?}", t.alternate_threads));
+        }
+        if !t.glyph_overrides.is_empty() {
+            fx.push(format!("{} letter override(s)", t.glyph_overrides.len()));
+        }
+        if !fx.is_empty() {
+            v["text_effects"] = json!(fx);
+        }
+        if let Some(p) = &t.placeholder {
+            v["placeholder"] = json!(p);
+        }
+    }
+    if let kasnak_core::StitchKind::Fill(p) = &o.stitch {
+        let mut fx = Vec::new();
+        if p.radial_centre.is_some() {
+            fx.push("radial".to_string());
+        }
+        if !p.guide_curves.is_empty() {
+            fx.push(format!("{} guide curve(s)", p.guide_curves.len()));
+        }
+        if let Some(t) = &p.texture {
+            fx.push(format!("texture {}", t.pattern));
+        }
+        if !p.stamps.is_empty() {
+            fx.push(format!("{} stamp(s)", p.stamps.len()));
+        }
+        if !p.split_lines.is_empty() {
+            fx.push(format!("{} split line(s)", p.split_lines.len()));
+        }
+        if !fx.is_empty() {
+            v["fill_effects"] = json!(fx);
+        }
+    }
+    for l in &design.links {
+        if l.source == o.id {
+            v["link"] = json!(format!(
+                "source of {} ({} copies)",
+                link_kind_text(&l.kind),
+                l.copies.iter().filter(|c| !c.is_nil()).count()
+            ));
+        } else if let Some(k) = l.copies.iter().position(|c| *c == o.id) {
+            v["link"] = json!(format!(
+                "copy {} of {} ({})",
+                k + 1,
+                short_id(l.source, id_len),
+                link_kind_text(&l.kind)
+            ));
+        }
+    }
+    if let Some((i, u)) = design.branches.iter().enumerate().find(|(_, u)| u.members.contains(&o.id)) {
+        v["branch"] = json!(format!("{} {}", if u.redwork { "redwork" } else { "branch" }, i + 1));
+    }
+}
+
+/// "mirror horizontal at (0, 0)", "wreath 6", "array 2 × 3".
+pub fn link_kind_text(k: &kasnak_core::LinkKind) -> String {
+    match k {
+        kasnak_core::LinkKind::Mirror { axis, centre } => format!(
+            "mirror {} at ({}, {})",
+            serde_json::to_value(axis).ok().and_then(|x| x.as_str().map(String::from)).unwrap_or_default(),
+            fmt_num(centre.x),
+            fmt_num(centre.y)
+        ),
+        kasnak_core::LinkKind::Wreath { count, centre, kaleidoscope } => format!(
+            "{} {count} around ({}, {})",
+            if *kaleidoscope { "kaleidoscope" } else { "wreath" },
+            fmt_num(centre.x),
+            fmt_num(centre.y)
+        ),
+        kasnak_core::LinkKind::Array { rows, cols, dx, dy } => {
+            format!("array {rows} × {cols} (step {} × {} mm)", fmt_num(*dx), fmt_num(*dy))
+        }
+    }
+}
+
+/// Waves K4 / K5 lines of the design context (only what the design uses).
+fn k45_context(design: &Design, id_len: usize, s: &mut String) {
+    let st = &design.settings;
+    let mut extra = Vec::new();
+    if !st.basting.is_off() {
+        extra.push(format!(
+            "basting {} ({} mm around)",
+            serde_json::to_value(st.basting)
+                .ok()
+                .and_then(|x| x.as_str().map(String::from))
+                .unwrap_or_default(),
+            fmt_num(st.basting_margin)
+        ));
+    }
+    if st.lace {
+        extra.push("free-standing lace mode (every area must hold together; use the lattice stitch)".into());
+    }
+    if !extra.is_empty() {
+        s.push_str(&format!("Production: {}.\n", extra.join(", ")));
+    }
+    if !design.hoopings.is_empty() {
+        let list: Vec<String> = design
+            .hoopings
+            .iter()
+            .enumerate()
+            .take(12)
+            .map(|(i, h)| {
+                format!(
+                    "{} {} at ({}, {}){}",
+                    i + 1,
+                    hoop_text(&h.hoop),
+                    fmt_num(h.center.x),
+                    fmt_num(h.center.y),
+                    if h.rotation_deg.abs() > 1e-9 {
+                        format!(" turned {}°", fmt_num(h.rotation_deg))
+                    } else {
+                        String::new()
+                    }
+                )
+            })
+            .collect();
+        s.push_str(&format!(
+            "Hoopings ({}; sewn in this order, overlap {} mm): {}\n",
+            design.hoopings.len(),
+            fmt_num(st.hooping.overlap),
+            list.join("; ")
+        ));
+    }
+    if let Some(r) = &design.roster {
+        s.push_str(&format!(
+            "Roster (names list): columns {}; {} row{}.\n",
+            r.columns.join(", "),
+            r.rows.len(),
+            if r.rows.len() == 1 { "" } else { "s" }
+        ));
+    }
+    if !design.links.is_empty() {
+        let list: Vec<String> = design
+            .links
+            .iter()
+            .take(12)
+            .map(|l| {
+                format!(
+                    "{} {} of {}",
+                    group_short_id(l.id),
+                    link_kind_text(&l.kind),
+                    short_id(l.source, id_len)
+                )
+            })
+            .collect();
+        s.push_str(&format!("Linked copies (copies follow their source): {}\n", list.join("; ")));
+    }
+    if !design.branches.is_empty() {
+        let list: Vec<String> = design
+            .branches
+            .iter()
+            .enumerate()
+            .take(12)
+            .map(|(i, u)| {
+                format!(
+                    "{} {} ({} objects)",
+                    if u.redwork { "redwork" } else { "branch" },
+                    i + 1,
+                    u.members.len()
+                )
+            })
+            .collect();
+        s.push_str(&format!("Sewing units: {}\n", list.join("; ")));
+    }
+    if !design.styles.is_empty() {
+        let list: Vec<String> =
+            design.styles.iter().take(20).map(|x| format!("{} ({})", x.name, x.stitch.name())).collect();
+        s.push_str(&format!("Styles in the design: {}\n", list.join(", ")));
+    }
+    if !design.motifs.is_empty() {
+        let list: Vec<String> =
+            design.motifs.iter().take(20).map(|m| format!("{} {}", m.id, m.name)).collect();
+        s.push_str(&format!("Motifs in the design: {}\n", list.join(", ")));
+    }
 }
 
 /// Design context for the system prompt.
@@ -688,6 +908,7 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
             .collect();
         s.push_str(&format!("Guides: {}\n", list.join(", ")));
     }
+    k45_context(design, id_len, &mut s);
     let selected: Vec<String> = selection
         .iter()
         .filter_map(|id| design.object(*id))
