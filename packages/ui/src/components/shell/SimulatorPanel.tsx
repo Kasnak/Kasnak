@@ -32,6 +32,7 @@ import { currentHoop, documentName, EMPTY_THREADS } from '../../store/store';
 import { Modal } from '../common/Modal';
 import { Segmented, Select, Switch } from '../common/controls';
 import { SimPinActions } from '../../decor/SimPinActions'; // ui-decor (K5)
+import { currentFabricPieces } from '../../decor/fabric'; // ui-decor (K5, AP-07)
 
 export const SIM_SPEEDS = [1, 2, 5, 10, 50, 0] as const;
 
@@ -352,6 +353,8 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
           fabric,
           hoop: hoop ? { width: hoop.width, height: hoop.height } : null,
           realistic: c.engine.features.realisticRender,
+          // ui-decor (K5, AP-07): appliqué fabric laid down at each placement stop (realistic video)
+          fabrics: c.engine.features.realisticRender ? currentFabricPieces(c) : null,
         },
         setProgress,
         abort.current.signal,

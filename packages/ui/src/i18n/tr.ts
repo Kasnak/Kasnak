@@ -544,6 +544,7 @@ export const tr: Translation = {
     view_simTrim: 'kes kesme simülatör iğne ekle',
     view_simStop: 'durdur simülatör iğne ekle',
     view_simSplit: 'böl simülatör iğne',
+    file_personalise: 'isimler isim listesi takım kişiselleştir liste csv toplu oyuncular',
   },
   newStitch: {
     title: 'Yeni nesneler',

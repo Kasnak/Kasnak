@@ -236,3 +236,65 @@ describe('Turkish', () => {
     expect(screen.getByText('Stiller')).toBeTruthy();
   });
 });
+
+describe('lace warnings in the warnings panel (SP-02, HL-02)', () => {
+  const laceDesign = () => ({ settings: { ...createMockEngine().mock.getDesign().settings, lace: true } });
+  const objs = () => [sq(10, -10, 30, 10, 'Petal'), sq(60, 30, 70, 40, 'Dot')];
+
+  it('Turkish: own summaries and own Why? texts (not the engine’s English, not the generic text)', async () => {
+    await renderApp(objs(), { settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'tr' } }, laceDesign());
+    fireEvent.click(await screen.findByRole('button', { name: /uyarı, listeyi göster/ }));
+    expect(await screen.findAllByText('Bağımsız dantel: bir parça geri kalana bağlı değil ve düşecek.')).not.toHaveLength(0);
+    expect(screen.getAllByText('Bağımsız dantel: burada dikişler tek yönde; çapraz bir katman ekleyin.')).not.toHaveLength(0);
+    expect(screen.queryByText(/Free-standing lace/)).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Neden: Bağımsız dantel: bir parça geri kalana bağlı değil ve düşecek.' })[0]);
+    expect(await screen.findByText(/Bağımsız dantelde tela suyla çözülür/)).toBeTruthy();
+    expect(screen.queryByText(/kötü dikilebilecek veya planlandığı gibi/)).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Neden: Bağımsız dantel: burada dikişler tek yönde; çapraz bir katman ekleyin.' })[0]);
+    expect(await screen.findByText(/tela olmadan kayarlar/)).toBeTruthy();
+    // the fixes of the lace check
+    expect(screen.getAllByRole('button', { name: 'Çapraz alt dikiş ekle' }).length).toBeGreaterThan(0);
+  });
+
+  it('English: the engine’s message and the lace Why? text', async () => {
+    await renderApp(objs(), {}, laceDesign());
+    fireEvent.click(await screen.findByRole('button', { name: /warnings?, show list/ }));
+    const why = await screen.findAllByRole('button', { name: /^Why: Free-standing lace: stitching of|^Why: Free-standing lace: stitching is not connected/ });
+    fireEvent.click(why[0]);
+    expect(await screen.findByText(/a part that no stitching joins to the rest falls out/)).toBeTruthy();
+    expect(screen.queryByText('Kasnak found something that may sew badly or not as planned.')).toBeNull();
+  });
+});
+
+describe('File ▸ Personalise names… (LT-23)', () => {
+  it('only with the host call; hands the .kas bytes and the name to the host; found as "team" in the palette', async () => {
+    const calls: { kas: Uint8Array; name: string }[] = [];
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true }, design: designWith([sq(10, -10, 30, 10, 'Name')], { meta: { name: 'Team shirts', author: '', notes: '', created: null, modified: null } }) });
+    engine.host.openPersonalise = async (kas: Uint8Array, name: string) => {
+      calls.push({ kas, name });
+    };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    await waitFor(() => expect(engine.mock.calls.filter((x) => x === 'objectBounds').length).toBeGreaterThan(0));
+    // File menu
+    fireEvent.keyDown(screen.getByRole('button', { name: 'File' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Personalise names…/ }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].name).toBe('Team shirts');
+    expect(JSON.parse(new TextDecoder().decode(calls[0].kas)).objects[0].name).toBe('Name');
+    expect(engine.mock.calls).toContain('saveKas');
+    // the palette finds it by "team"
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(await screen.findByLabelText('Type a command…'), { target: { value: 'team' } });
+    fireEvent.click(await screen.findByText('Personalise names…'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+  });
+
+  it('is not offered without the host call (desktop)', async () => {
+    await renderApp();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'File' }), { key: 'Enter' });
+    await screen.findByRole('menuitem', { name: /Print \/ PDF/ });
+    expect(screen.queryByRole('menuitem', { name: /Personalise names/ })).toBeNull();
+  });
+});

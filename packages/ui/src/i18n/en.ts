@@ -544,6 +544,7 @@ export const en = {
     view_simTrim: 'cut trim simulator needle insert',
     view_simStop: 'pause stop simulator needle insert',
     view_simSplit: 'cut split simulator needle',
+    file_personalise: 'names roster team personalise personalize list csv batch players',
   },
   newStitch: {
     title: 'New objects',

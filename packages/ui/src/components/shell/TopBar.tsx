@@ -83,7 +83,7 @@ const FILE_IDS = [
   'file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', 'view.library', '-',
   'file.save', 'file.saveAs', '-',
   'file.export', 'file.exportSet', 'file.exportPng', 'file.exportVector', 'file.saveToUsb', 'file.share', 'file.saveAsTemplate', '-',
-  'file.report', 'file.exportHistory', '-',
+  'file.report', 'file.exportHistory', 'file.personalise' /* ui-decor (K5): web personalisation (LT-23) */, '-',
   'file.closeTab',
 ];
 const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];

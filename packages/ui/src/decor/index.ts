@@ -5,7 +5,7 @@
 // See docs/ui.md "Decorative tools (K5)".
 
 export { DecorLayer } from './DecorLayer';
-export { AppliqueFabricLayer } from './AppliqueFabricLayer';
+export { buildFabricPieces, currentFabricPieces, fabricFromCommand, fabricObjects, installRendererFabrics, realisticNow, refreshFabricCache, ringsOf, FABRIC_TILE_MM } from './fabric';
 export { DecorObjectExtras, DecorMultiExtras } from './DecorObjectExtras';
 export { DecorStitchExtras } from './DecorStitchExtras';
 export { MotifParams } from './MotifParams';

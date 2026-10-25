@@ -1740,8 +1740,8 @@ styles, motifs}`, `FillParams.{radial_centre, guide_curves, texture, stamps, spl
 `guides`). Code: `src/decor/**` — pure logic `linkGeometry.ts` (the engine's `links.rs` placements, `copyFrom`,
 `syncLinks`), `links.ts`, `motifs.ts`, `fills.ts`, `branches.ts`, `pins.ts`, `applique.ts`, `lace.ts`,
 `laceFixes.ts`, `styles.ts`, `colors.ts`; own vanilla store `state.ts` (prefs `ui.decor`, handle drags, chosen
-pin, style manager); `install.ts` (prefs, pin keys, controller hooks); components `DecorLayer.tsx` (canvas),
-`AppliqueFabricLayer.tsx` (background), `LinkSection.tsx`, `DecorObjectExtras.tsx`, `DecorStitchExtras.tsx`,
+pin, style manager); `install.ts` (prefs, pin keys, controller hooks); `fabric.ts` (appliqué fabric pieces for the
+stitch renderer); `personalise.ts`; components `DecorLayer.tsx` (canvas), `LinkSection.tsx`, `DecorObjectExtras.tsx`, `DecorStitchExtras.tsx`,
 `MotifParams.tsx`, `MotifPicker.tsx`, `NewMotifChoice.tsx`, `StylesSection.tsx` (panel + manager),
 `FilmBadges.tsx`, `SimPinActions.tsx`, `DesignDecorSection.tsx`, `DecorToolChip.tsx`, `icons.tsx`, `actions.ts`,
 `i18n.ts` (`decor.*`, EN + TR); tools `tools/decorLinesTool.ts` (`guideCurves`, `splitLines`) and
@@ -1751,11 +1751,11 @@ Thin wiring marked `ui-decor (K5)`: `store/store.ts` (ToolIds), `tools/index.ts`
 (`decorFollowers` in `exec`, `decorNewStitch` in `newStitch`), `lib/objects.ts` (motif kinds in
 `availableStitchKinds`; pins move with `withWorldTransform`), `lib/newStitch.ts` (`motif_run`, `motif_fill`,
 `lattice`), `components/panels/{StitchParams, NewStitchPickers, ObjectPanel, DesignPanel, K2Params, icons}.tsx`,
-`components/shell/{SequencePanel, SimulatorPanel}.tsx`, `canvas/{CanvasOverlay, CanvasBackground,
-ToolOptionsBar, CanvasContextMenu}.tsx`, `production/{ReportDialog.tsx, state.ts, warnings.ts, i18n.ts}`,
+`components/shell/{SequencePanel, SimulatorPanel, TopBar}.tsx`, `canvas/{CanvasOverlay, CanvasView,
+ToolOptionsBar, CanvasContextMenu}.tsx`, `lib/simVideo.ts`, `production/{ReportDialog.tsx, state.ts, warnings.ts, i18n.ts}`,
 `shell/fixes.ts`, `library/backup.ts`, `i18n/en.ts` + `tr.ts`, `testing/mockEngine.ts`, a block in
 `styles/index.css`. Tests: `decor/decor.test.ts` (logic, controller, tools against the mock),
-`decor/DecorUi.test.tsx` (whole app).
+`decor/DecorUi.test.tsx` (whole app), `decor/fabric.test.ts` (fabric pieces, canvas switch, sew-out video).
 
 ### Linked copies (AR-18 … AR-20, D-59)
 - **Make:** properties panel ▸ *Linked copies* ▸ Mirror · Wreath · Array, Arrange menu / palette *Mirror symmetry*
@@ -1833,15 +1833,22 @@ pins; the film shows a pin badge. Pins move with their object (`withWorldTransfo
 ### Appliqués (AP-06, AP-07)
 *Batch appliqués* (multi-selection panel, palette **Ctrl+Alt+A**): `engine.batchApplique` (one step) — the engine
 cuts hidden parts and sews all placements / tack-downs / covers together. The appliqué panel has **Fabric**:
-8 swatches + any colour (live), a photo / print (`putAsset`, ≤ 8 MB) and a name; *No fabric* removes it. In the
-**realistic view** the fabric is drawn under the stitches in the canvas background (`AppliqueFabricLayer`, photos
-tiled at 40 mm).
+8 swatches + any colour (live), a photo / print (`putAsset`, ≤ 8 MB) and a name; *No fabric* removes it. The **stitch
+renderer** draws the fabric under the stitches (`renderer.setFabrics`, `decor/fabric.ts`): in the realistic view (and
+the simulator's realistic thread) the canvas gets one piece per visible, non-guide appliqué with a fabric — rings from
+the engine's `objectOutlines` (envelope and transform applied, fetched again when the shape / transform / envelope
+changes), the colour, the decoded photo once loaded (`createImageBitmap`, else an `<img>`; the colour until then),
+40 mm tiles and `fromCommand` = the appliqué's first stop (its first command without one) from the simulator's object
+ranges, so the simulation lays the fabric down at the placement stop; flat view = `setFabrics(null)`. The sew-out video
+passes the same pieces (`SewOutVideo.fabrics` → `r.setFabrics` right after `setPattern`). The PNG export, product
+preview, thumbnails and PDF reports draw fabric in the engine.
 
 ### Free-standing lace (SP-02)
 Design panel ▸ Decorative ▸ **Free-standing lace** (`settings.lace`, one step; palette **Ctrl+Alt+F**): new fills
 become the lace lattice (the previous choice comes back when it is switched off), the lattice tile appears in the
 open-fill patterns, and the engine's checks `lace_island` / `lace_one_direction` show in the warnings list with
-Why? texts (EN / TR, HL-02), Turkish summaries, and for `lace_one_direction` the fixes *Add a crossing underlay*
+Why? texts (EN / TR, HL-02; `WHY_CODES` and `prod.why.lace_*`), Turkish summaries (`warnings.codes.lace_*`; tests go
+through the status-bar warnings panel in both languages), and for `lace_one_direction` the fixes *Add a crossing underlay*
 (fills: edge run + tatami at 90°, satins: double zig-zag) and *Make it a lace lattice* at the reported point.
 
 ### Named styles (CU-07, D-61)
@@ -1860,6 +1867,11 @@ The Print / PDF dialog offers **Hooping order sheet** (`kind: 'hoopings'`) when 
 *Print hooping order sheet…*); sections **Name list** (`roster`, worksheet; shown when the design has a roster) and
 **Guide lines and outlines** (`guides`, every kind; shown when the design has guide objects). Older saved report
 settings without the new kind or sections get the defaults for what they lack.
+
+### Personalise names (LT-23)
+File ▸ **Personalise names…** (palette keywords names / roster / team) appears only when the host has
+`openPersonalise` (the web host): the document is saved to `.kas` bytes like the autosave (`engine.saveKas` in the
+command queue) and handed to the host with the document name; the editor keeps its document.
 
 ### Store, settings, engine use
 Own store `decorStore(c)` (prefs, drag, chosen pin, manager open). Host setting `ui.decor` (`{ styles, favourites,
@@ -1883,9 +1895,6 @@ knobs, motif picker over the panel, radial knob, simulator row, pin marker.
 - Built against the contract and the mock: the real motif drawings, radial / guided / textured / stamped fills,
   link syncing, pins, split and appliqué batching come from the engine (phase A) and are not exercised in this UI's
   tests; the bindings (desktop / web adapters) for the optional calls are pending.
-- The renderer does not draw appliqué fabric itself; the canvas shows it in the background layer only (not in the
-  simulator video, PNG export or product preview). Fabric photos are not yet kept by the engine's `.kas` save
-  (`referenced_assets` lists backdrop and fonts only) — request.
 - Guide curves / split lines are edited by their own tool, not by Reshape (N).
 - No MCP / AI tools for the decorative commands yet (AI-tools developer). CU-06 (panel layout) and CV-17 (split
   view) are not part of this work.

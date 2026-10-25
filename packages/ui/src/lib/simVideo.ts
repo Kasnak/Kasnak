@@ -6,6 +6,7 @@
 // MediaRecorder leaves the WebM duration empty; fix-webm-duration writes it so players can seek.
 
 import type { PatternData, Rect } from '@kasnak/engine-api';
+import type { FabricPiece } from '@kasnak/renderer';
 import fixWebmDuration from 'fix-webm-duration';
 import { createRenderer } from '../canvas/renderer';
 import { progressAt, type Timeline } from './sim';
@@ -34,6 +35,8 @@ export interface SewOutVideo {
   fabric: string;
   hoop: { width: number; height: number } | null;
   realistic: boolean;
+  /** ui-decor (K5, AP-07): appliqué fabric pieces, laid down at their placement stop (`fromCommand`). */
+  fabrics?: readonly FabricPiece[] | null;
 }
 
 function pickMime(): string {
@@ -66,6 +69,7 @@ export async function recordSewOut(
   const r = createRenderer(glCanvas);
   r.resize(o.width, o.height, 1);
   r.setPattern(pattern.buffer, pattern.threads.map((t) => t.color));
+  r.setFabrics(o.fabrics?.length ? o.fabrics : null); // ui-decor (K5, AP-07)
   r.setOptions({ simulation: { untrimmedJumps: true, needle: true, recent: 0 } });
 
   // view: the hoop and the design with a margin

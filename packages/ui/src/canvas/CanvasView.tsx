@@ -8,6 +8,7 @@ import { useAppStore, useApp, useController } from '../app/context';
 import { screenToWorld, worldToScreen, zoomAt, panBy, isMouseWheel } from '../lib/view';
 import { createTool, type CanvasPointer, type Tool, type ToolContext } from '../tools';
 import { createRenderer, type StitchRenderer } from './renderer';
+import { installRendererFabrics } from '../decor/fabric'; // ui-decor (K5)
 import { transformBuffer } from '../lib/stitchBuffer';
 import { CanvasBackground } from './CanvasBackground';
 import { CanvasOverlay } from './CanvasOverlay';
@@ -191,8 +192,11 @@ export function CanvasView() {
       if (dirty) schedule();
     });
     controller.rendererCommandCount = () => r.commandCount;
+    // ui-decor (K5, AP-07): appliqué fabric under the stitches (realistic view, simulator)
+    const offFabrics = installRendererFabrics(controller, r);
     return () => {
       unsub();
+      offFabrics(); // ui-decor (K5)
       r.dispose();
       rendererRef.current = null;
       controller.rendererCommandCount = null;

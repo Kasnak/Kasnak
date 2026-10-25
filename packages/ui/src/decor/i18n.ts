@@ -28,6 +28,7 @@ export const decorEn = {
     simTieOff: 'Tie off at the needle',
     simSplit: 'Split object at the needle',
     hoopingSheet: 'Print hooping order sheet…',
+    personalise: 'Personalise names…',
   },
   cmd: {
     mirror: 'Mirror symmetry',
@@ -324,8 +325,8 @@ export const decorEn = {
     photoFailed: 'Couldn’t use the photo: {{message}}',
     fabricName: 'Fabric name',
     fabricNameHint: 'e.g. Red felt',
-    fabricHint: 'Shown under the stitches in the realistic view and named on the worksheet.',
-    fabricHintFlat: 'Shown under the stitches in the realistic view (View ▸ Realistic) and named on the worksheet.',
+    fabricHint: 'Shown under the stitches in the realistic view, the simulator (from the placement stop) and the sew-out video, and named on the worksheet.',
+    fabricHintFlat: 'Shown under the stitches in the realistic view (View ▸ Realistic), the simulator and the sew-out video, and named on the worksheet.',
     batch: 'Batch appliqués',
     batchHint: 'Cut hidden parts of overlapping pieces and sew all placements, all tack-downs and all covers together — fewer stops',
     batchHow: 'Select two or more appliqués with closed shapes.',
@@ -405,6 +406,9 @@ export const decorEn = {
     title: 'Decorate',
   },
   backup: 'Stitch styles and my motifs',
+  personalise: {
+    failed: 'Couldn’t open the personalisation: {{message}}',
+  },
   tool: {
     clear: 'Clear',
     done: 'Done',
@@ -449,6 +453,7 @@ export const decorTr: typeof decorEn = {
     simTieOff: 'İğnenin olduğu yerde düğümle',
     simSplit: 'Nesneyi iğnenin olduğu yerde böl',
     hoopingSheet: 'Kasnaklama sırası föyünü yazdır…',
+    personalise: 'İsimleri kişiselleştir…',
   },
   cmd: {
     mirror: 'Ayna simetrisi',
@@ -745,8 +750,8 @@ export const decorTr: typeof decorEn = {
     photoFailed: 'Fotoğraf kullanılamadı: {{message}}',
     fabricName: 'Kumaş adı',
     fabricNameHint: 'örn. Kırmızı keçe',
-    fabricHint: 'Gerçekçi görünümde dikişlerin altında gösterilir ve iş föyünde adı yazılır.',
-    fabricHintFlat: 'Gerçekçi görünümde (Görünüm ▸ Gerçekçi) dikişlerin altında gösterilir ve iş föyünde adı yazılır.',
+    fabricHint: 'Gerçekçi görünümde, simülatörde (yerleştirme durağından itibaren) ve dikiş videosunda dikişlerin altında gösterilir; iş föyünde adı yazılır.',
+    fabricHintFlat: 'Gerçekçi görünümde (Görünüm ▸ Gerçekçi), simülatörde ve dikiş videosunda dikişlerin altında gösterilir; iş föyünde adı yazılır.',
     batch: 'Aplikeleri birlikte dik',
     batchHint: 'Üst üste binen parçaların gizli kısımlarını kes; tüm yerleştirme, tutturma ve kapama dikişlerini birlikte dik — daha az durma',
     batchHow: 'Kapalı şekilli iki veya daha fazla aplike seçin.',
@@ -826,6 +831,9 @@ export const decorTr: typeof decorEn = {
     title: 'Süsle',
   },
   backup: 'Dikiş stilleri ve motiflerim',
+  personalise: {
+    failed: 'Kişiselleştirme açılamadı: {{message}}',
+  },
   tool: {
     clear: 'Temizle',
     done: 'Bitti',

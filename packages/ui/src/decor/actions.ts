@@ -17,6 +17,8 @@ import { canMakeMotif, makeMotifFromSelection } from './motifs';
 import { needleTarget, pinAtNeedle, splitAtNeedle } from './pins';
 import { decorStore } from './state';
 import { canSaveStyle } from './styles';
+import { openPersonalise, personaliseAvailable } from './personalise';
+import { UsersRound } from 'lucide-react';
 
 const linkable = (s: AppState) => !!s.design && selectedObjects(s).some((o) => canLink(o, s.design));
 const one = (s: AppState) => (s.selection.length === 1 ? s.design?.objects.find((o) => o.id === s.selection[0]) : undefined);
@@ -136,6 +138,16 @@ export function createDecorActions(c: Controller): Action[] {
       available: typeof e.report === 'function',
       enabled: (s) => (s.design?.hoopings?.length ?? 0) > 0,
       run: () => c.openDialog({ kind: 'production', view: { id: 'report', kind: 'hoopings' } }),
+    },
+    // ----- personalisation mode of the host (LT-23, web) -----
+    {
+      id: 'file.personalise',
+      group: 'file',
+      label: 'decor.actions.personalise',
+      icon: UsersRound,
+      available: personaliseAvailable(c),
+      enabled: (s) => (s.design?.objects.length ?? 0) > 0,
+      run: () => void openPersonalise(c),
     },
     // ----- simulator: at the needle (SM-03, SM-04) -----
     { id: 'view.simTrim', group: 'view', label: 'decor.actions.simTrim', icon: Scissors, keys: ['mod+alt+x'], enabled: simOn, run: () => (needleTarget(c) ? void pinAtNeedle(c, 'trim') : c.toast('info', c.t('decor.pin.noNeedle'))) },
