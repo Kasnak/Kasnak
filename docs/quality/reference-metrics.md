@@ -841,7 +841,7 @@ words at ~14 mm.
 | Radial fill centre density | 1.6 × → **1.05 ×** inside 1 mm (1.16 × at 1–2 mm); rings beyond 2 mm 0.8–1.1 × → 0.99–1.14 × | 1.0 × | equal |
 | Radial fill with auto underlay: cuts inside | 1 → **0** | 0 | equal (was worse) |
 | Radial fill generation, with underlay | 47 → 51 ms (20 ms without underlay) | 50 ms | at the limit (shared machine) |
-| First use of a converted font (fresh process, 20-letter line) | 38–111 → 45–118 ms (stroke fonts 9 ms, Arial 34 ms) | 50 ms | **worse, unchanged**; re-measure when the fonts-k4 commit (sewing order stored in the `.kasfont`) lands |
+| First use of a converted font (fresh process, 20-letter line) | 38–111 → 45–118 ms (`348a6df`) → **29–42 ms** with the sewing routes stored in the `.kasfont` (`469edce`, median of 3 fresh processes, slowest single run 44 ms; stroke fonts 10 ms, Arial 39 ms) | 50 ms | **equal** (was worse) |
 | First `hooping_plan` call (engine) | 52 → 44 ms | 50 ms | **mitigated in the UI** (warmed when the hoopings panel opens) |
 | `HoopingPlan` registration marks | – → `marks_in` / `marks_out` match the crosses found in the files: (−5.5, −85.5) and (4.5, 84.5) | – | equal |
 
@@ -861,6 +861,6 @@ duplicates inside the overlap, the same marks.
    shortened at outline corners. Divide each span between corners into stitches of the nominal
    length (`clamp(0.11·h, 1.2, 2.0)` mm) and keep fewer corners on gentle curves.
 2. **Radial fill top-only CV** 0.061 against ≤ 0.05.
-3. **First use of a converted font:** 45–118 ms, pending the fonts-k4 commit.
+3. ~~First use of a converted font~~: resolved by `469edce` (29–42 ms). Its lettering output is byte-identical to `348a6df` (84 test files), and so is the legacy goat.
 4. **Fill underlay angle and the cut before a colour change:** waiting for the §13.3 sew-out
    (unchanged).
