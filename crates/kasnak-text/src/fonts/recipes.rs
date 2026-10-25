@@ -222,6 +222,7 @@ fn build_builtin_fonts() {
                 g.advance += r.tracking;
             }
         }
+        crate::convert::add_routes(&mut data).expect("routes");
         let encoded = kasfont::encode(&data);
         println!("{}: {} bytes in {:.1} s", r.name, encoded.len(), t.elapsed().as_secs_f64());
         for n in &notes {

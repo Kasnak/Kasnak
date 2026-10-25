@@ -119,6 +119,7 @@ fn hollow_outline_lettering() {
     assert_eq!(expand_text_with(&o, 1).unwrap().len(), expand_text_with(&o, 4).unwrap().len());
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn glyph_memo_is_pure_and_fast() {
     let spec = TextSpec {

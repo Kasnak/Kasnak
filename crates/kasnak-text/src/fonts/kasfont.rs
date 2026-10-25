@@ -30,6 +30,12 @@
 //! kerning count, pairs sorted by (left, right): left (varint delta), right (zigzag delta
 //!         from the previous right of the same left, else absolute), value (zigzag)
 //! kernbase count, pairs (char, base char) as varints
+//! optional sections, each a tag byte and its data (readers stop at an unknown tag; files
+//! without them, and readers that predate them, plan at run time):
+//!   'R' sewing routes: count, per glyph (sorted) code point (varint delta), then the plan for
+//!       parity Return and for parity Far: kind u8 (0 none, 1 authored, 2 whole-stroke
+//!       search, 3 split search, 4 split walk) and for kinds 2 / 3 the order: count, steps
+//!       as varint `stroke << 1 | reversed`
 //! ```
 //! Point deltas run through the whole glyph (one cursor), so most numbers fit in one byte.
 //! Unencoded helper glyphs (marks used by components) use code points from U+F0000
@@ -37,6 +43,7 @@
 
 use kasnak_core::{Error, Result};
 
+use crate::builtin::RoutePlan;
 use crate::info::FontCategory;
 
 /// File signature.
@@ -173,6 +180,22 @@ pub(crate) struct FontData {
     pub glyphs: Vec<GlyphData>,
     pub kerning: Vec<(char, char, i32)>,
     pub kern_base: Vec<(char, char)>,
+    /// Stored sewing routes `(glyph, [plan for Parity::Return, plan for Parity::Far])`
+    /// (optional; glyphs without a plan are routed at run time).
+    pub routes: Vec<(char, [Option<RoutePlan>; 2])>,
+}
+
+/// Tag of the optional routes section.
+const ROUTES_TAG: u8 = b'R';
+
+fn plan_kind(p: &Option<RoutePlan>) -> u8 {
+    match p {
+        None => 0,
+        Some(RoutePlan::Authored) => 1,
+        Some(RoutePlan::Whole(_)) => 2,
+        Some(RoutePlan::SplitSearch(_)) => 3,
+        Some(RoutePlan::SplitWalk) => 4,
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -309,6 +332,26 @@ pub(crate) fn encode(f: &FontData) -> Vec<u8> {
     for &(c, b) in &f.kern_base {
         w.var(u64::from(c as u32));
         w.var(u64::from(b as u32));
+    }
+    if !f.routes.is_empty() {
+        let mut routes: Vec<&(char, [Option<RoutePlan>; 2])> = f.routes.iter().collect();
+        routes.sort_by_key(|r| r.0);
+        w.u8(ROUTES_TAG);
+        w.var(routes.len() as u64);
+        let mut prev = 0u32;
+        for (c, plans) in routes {
+            w.var(u64::from(*c as u32 - prev));
+            prev = *c as u32;
+            for p in plans {
+                w.u8(plan_kind(p));
+                if let Some(RoutePlan::Whole(order) | RoutePlan::SplitSearch(order)) = p {
+                    w.var(order.len() as u64);
+                    for &(k, rev) in order {
+                        w.var(((k as u64) << 1) | u64::from(rev));
+                    }
+                }
+            }
+        }
     }
     w.0
 }
@@ -514,7 +557,38 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<FontData> {
         let (c, b) = (r.var()?, r.var()?);
         kern_base.push((r.ch(c)?, r.ch(b)?));
     }
-    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base })
+    let mut routes = Vec::new();
+    if r.i < r.b.len() && r.b[r.i] == ROUTES_TAG {
+        r.i += 1;
+        let n = r.count(MAX_GLYPHS)?;
+        routes.reserve(n);
+        let mut prev = 0u64;
+        for _ in 0..n {
+            let cp = prev + r.var()?;
+            prev = cp;
+            let c = r.ch(cp)?;
+            let mut plans: [Option<RoutePlan>; 2] = [None, None];
+            for slot in &mut plans {
+                *slot = match r.u8()? {
+                    0 => None,
+                    1 => Some(RoutePlan::Authored),
+                    kind @ (2 | 3) => {
+                        let m = r.count(64)?;
+                        let mut order = Vec::with_capacity(m);
+                        for _ in 0..m {
+                            let v = r.var()?;
+                            order.push(((v >> 1).min(1 << 16) as usize, v & 1 == 1));
+                        }
+                        Some(if kind == 2 { RoutePlan::Whole(order) } else { RoutePlan::SplitSearch(order) })
+                    }
+                    4 => Some(RoutePlan::SplitWalk),
+                    _ => return Err(bad("unknown route kind")),
+                };
+            }
+            routes.push((c, plans));
+        }
+    }
+    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes })
 }
 
 #[cfg(test)]
@@ -571,6 +645,14 @@ mod tests {
             ],
             kerning: vec![('A', 'V', -40), ('A', 'W', -30), ('V', 'A', -40)],
             kern_base: vec![('Í', 'I')],
+            routes: vec![
+                ('I', [Some(RoutePlan::Whole(vec![(0, true)])), None]),
+                (
+                    'O',
+                    [Some(RoutePlan::SplitSearch(vec![(1, false), (0, true)])), Some(RoutePlan::SplitWalk)],
+                ),
+                ('Í', [Some(RoutePlan::Authored), None]),
+            ],
         }
     }
 
@@ -588,9 +670,21 @@ mod tests {
     #[test]
     fn truncated_and_garbage_input_is_an_error() {
         let bytes = encode(&sample());
+        // Without its optional routes section the file is still complete (older writers).
+        let base = encode(&FontData { routes: Vec::new(), ..sample() });
+        assert!(bytes.len() > base.len() && bytes.starts_with(&base));
         for n in 0..bytes.len() {
+            if n == base.len() {
+                let d = decode(&bytes[..n]).unwrap();
+                assert!(d.routes.is_empty());
+                continue;
+            }
             assert!(decode(&bytes[..n]).is_err(), "prefix {n} decoded");
         }
+        // An unknown section is ignored (newer writers).
+        let mut later = base.clone();
+        later.extend_from_slice(b"Zfuture");
+        assert!(decode(&later).unwrap().routes.is_empty());
         assert!(decode(b"not a font at all").is_err());
         let mut newer = bytes.clone();
         newer[7] = 99;

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use kasnak_core::{Error, FontRef, GlyphStitch, Object, Shape, StitchKind, TextAlign, TextSpec};
 
-use super::{latin, registry};
-use crate::{builtin_font_chars, builtin_font_names, convert_font, expand_text_with_assets, font_asset_name};
+use super::registry;
+use crate::{builtin_font_names, convert_font, expand_text_with_assets, font_asset_name};
 
 fn text_object(text: &str, font: FontRef, h: f64, stitch: GlyphStitch) -> Object {
     let spec = TextSpec {
@@ -24,6 +24,7 @@ fn no_assets(_: &str) -> Option<Arc<Vec<u8>>> {
 }
 
 /// Characters a converted built-in font may lack (rare letters not in its source font).
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 fn allowed_missing(name: &str) -> &'static str {
     match name {
         "kasnak-small" => "ŊŋŦŧ",
@@ -48,15 +49,16 @@ fn font_list_keeps_the_original_fonts_first() {
     }
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn converted_fonts_load_and_cover_latin_and_turkish() {
     for f in registry::FONTS {
         let font = registry::font(f.name).unwrap_or_else(|| panic!("{} does not load", f.name));
         assert!(!font.license.is_empty() && font.license.starts_with("SIL OFL 1.1"), "{}", f.name);
         assert!(!font.source.is_empty());
-        let chars = builtin_font_chars(f.name).expect("chars");
+        let chars = crate::builtin_font_chars(f.name).expect("chars");
         assert_eq!(chars, font.chars());
-        for c in latin::required_chars() {
+        for c in super::latin::required_chars() {
             if !allowed_missing(f.name).contains(c) {
                 assert!(chars.contains(&c), "{} lacks {c:?}", f.name);
             }
@@ -73,6 +75,7 @@ fn converted_fonts_load_and_cover_latin_and_turkish() {
 
 /// Every glyph expands, in satin and in running-stitch mode, with finite geometry, and the
 /// satin columns are real columns (two rails).
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn every_glyph_expands() {
     for f in registry::FONTS {
@@ -119,6 +122,7 @@ fn every_glyph_expands() {
 
 /// Satin lettering of every converted font sews (stitch generation succeeds) and connected
 /// letters need few jumps.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn sample_text_sews() {
@@ -144,6 +148,7 @@ fn sample_text_sews() {
     }
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn cluster_char_ranges_follow_the_line() {
     let o =
@@ -158,6 +163,7 @@ fn cluster_char_ranges_follow_the_line() {
     assert!(!lines[0][0].parts.is_empty());
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn embedded_kasfont_sews_like_the_builtin() {
     let f = &registry::FONTS[0];
@@ -181,6 +187,7 @@ fn embedded_kasfont_sews_like_the_builtin() {
     assert_eq!(info.kind, crate::info::FontKind::Stroke);
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn embedded_font_errors() {
     let o = text_object("A", FontRef::Embedded { asset: "missing.kasfont".into() }, 10.0, GlyphStitch::Auto);
@@ -198,6 +205,7 @@ fn embedded_font_errors() {
     assert!(expand_text_with_assets(&o, 2, &assets).is_err());
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn builtin_facts_report_licence_and_sizes() {
     for f in registry::FONTS {
@@ -210,6 +218,7 @@ fn builtin_facts_report_licence_and_sizes() {
     assert_eq!(registry::font("kasnak-small").unwrap().style.min_height_mm, 4.0);
 }
 
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn every_builtin_font_has_a_category() {
     use crate::info::FontCategory;
@@ -330,4 +339,63 @@ fn external_fonts_are_registered_at_run_time() {
     }
     assert!(crate::missing_builtin_fonts().is_empty());
     assert!(expand_text_with_assets(&text, kasnak_core::defaults::DEFAULTS_VERSION, &no_assets).is_ok());
+}
+
+/// The sewing routes stored in the built-in fonts give exactly the routes the search finds:
+/// every glyph, both parities (D-64: first use reads the routes instead of searching).
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn stored_routes_equal_searched_routes() {
+    use crate::builtin::Parity;
+    for f in registry::FONTS {
+        if f.bytes.is_empty() {
+            continue; // fonts loaded at run time (external-fonts builds)
+        }
+        let data = super::kasfont::decode(f.bytes).unwrap();
+        assert!(!data.routes.is_empty(), "{}: no stored routes", f.name);
+        let stored: std::collections::HashMap<char, _> =
+            data.routes.iter().map(|(c, p)| (*c, p.clone())).collect();
+        let font = super::model::KasFont::from_bytes(f.bytes).unwrap();
+        for c in font.chars() {
+            let g = &font.glyph(c).unwrap().glyph;
+            let plans = stored.get(&c);
+            assert_eq!(
+                plans.is_some(),
+                g.strokes.len() >= 3,
+                "{} {c:?}: {} strokes",
+                f.name,
+                g.strokes.len()
+            );
+            for parity in [Parity::Return, Parity::Far] {
+                let searched = crate::builtin::route::route(&g.strokes, parity, g.advance);
+                assert_eq!(g.route(parity), &searched, "{} {c:?} {parity:?}", f.name);
+                if let Some(p) = plans {
+                    let plan = p[parity as usize].as_ref().expect("plan");
+                    assert_eq!(
+                        crate::builtin::route::replay(&g.strokes, parity, plan).as_ref(),
+                        Some(&searched)
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A stored plan that does not fit the glyph (a damaged file) is ignored: the route is searched.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn damaged_route_plans_fall_back_to_the_search() {
+    use crate::builtin::{Parity, RoutePlan};
+    let font = registry::font("kasnak-serif").unwrap();
+    let src = &font.glyph('H').unwrap().glyph;
+    let g = crate::builtin::Glyph::new(src.advance, src.strokes.clone());
+    let searched = crate::builtin::route::route(&g.strokes, Parity::Return, g.advance);
+    for bad in [
+        RoutePlan::Whole(vec![(0, false)]),
+        RoutePlan::Whole(vec![(99, false); 3]),
+        RoutePlan::SplitSearch(vec![(0, false), (0, true)]),
+    ] {
+        let g = crate::builtin::Glyph::new(g.advance, g.strokes.clone()).with_plans([Some(bad), None]);
+        assert_eq!(g.route(Parity::Return), &searched);
+    }
 }

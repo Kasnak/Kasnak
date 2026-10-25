@@ -817,3 +817,50 @@ frame and a 22 mm serif text.
 The reference lettering (B) is one design in one style; the lettering norms rely on §2–§7 and
 are therefore of medium confidence. The timings are from a non-LTO release build on a shared
 machine.
+
+### 13.8 After the D-64 fixes (2026-10-25)
+
+Re-measured on HEAD `348a6df` (defaults version 4) with the same harness and the same build
+settings as §13. "Before" is §13 (`61a3670`). The reference lettering is B's, the same two
+words at ~14 mm.
+
+| Measure | Kasnak before → after | Reference or norm | Verdict |
+|---|---|---|---|
+| Connectors between running-stitch letters, B's text at 14 mm | 0.93–1.21 → **0.07–0.36** per letter; 1.4–2.0 → 0.6–1.1 min per 10 letters | B 0.50 | **better** (was worse) |
+| Hollow-outline lettering (`glyph_stitch: outline`) | converted fonts: none → every font | B's style | **equal** (was worse) |
+| — connectors | → 0–3 per 14 letters (0.00–0.21 per letter) | B 7 (0.50 per letter) | better |
+| — stitch length, median (p10 / p90) | → 0.80–0.90 mm (0.22–0.73 / 1.43–1.51) | B 1.53 (0.92 / 1.75) | **worse**: half B's length, so twice the needle holes on the outlines |
+| — holes reused (double pass) | → 53–55 % | B 50 % | equal |
+| — stitches / time per 10 letters | → 1 299–2 170 / 2.0–3.4 min | B 2 630 / 4.1–4.6 min | better |
+| — closed outlines | → outlines closed; single-pass joins are 2–3 % of the thread, the longest 8–10 mm across the word space; 1–10 join ends per text stop next to an outline instead of on it | B: closed outlines, 3 % single-pass thread in the letter band | equal |
+| Cuts inside letters (connectors minus letter gaps, 29 letters) | 10 mm: 0–1 → 0–1; 14 mm: → 0–2; 25 mm: print fonts 2 → 2, **script 5 → 2** | 0 / as the print fonts | equal (script fixed) |
+| Regenerating a 20-letter line, warm (median / max) | stroke fonts 5 → 4–5; converted fonts 32–54 / ≤ 59 → **14–30 / ≤ 41** (script 30 / 41, brush 28 / 29) | 50 ms | **equal** (was worse) |
+| `glyph_layout` | ≤ 28.5 → **≤ 2.3 ms** | 50 ms | better |
+| `font_info`, system font, repeated call | 18.5 → **0.001 ms** | – | better |
+| Radial fill uniformity, Ø 60 disc with 2 holes (2 mm cells) | top only CV 0.211 → **0.061** (p05–p95 0.93–1.07 × mean); with auto underlay 0.187 → **0.046** | tatami CV 0.02–0.03 (A, C, Kasnak tatami); §13.7 target ≤ 0.05 | **worse → near**: target met with underlay, top only 0.061 |
+| Radial fill centre density | 1.6 × → **1.05 ×** inside 1 mm (1.16 × at 1–2 mm); rings beyond 2 mm 0.8–1.1 × → 0.99–1.14 × | 1.0 × | equal |
+| Radial fill with auto underlay: cuts inside | 1 → **0** | 0 | equal (was worse) |
+| Radial fill generation, with underlay | 47 → 51 ms (20 ms without underlay) | 50 ms | at the limit (shared machine) |
+| First use of a converted font (fresh process, 20-letter line) | 38–111 → 45–118 ms (stroke fonts 9 ms, Arial 34 ms) | 50 ms | **worse, unchanged**; re-measure when the fonts-k4 commit (sewing order stored in the `.kasfont`) lands |
+| First `hooping_plan` call (engine) | 52 → 44 ms | 50 ms | **mitigated in the UI** (warmed when the hoopings panel opens) |
+| `HoopingPlan` registration marks | – → `marks_in` / `marks_out` match the crosses found in the files: (−5.5, −85.5) and (4.5, 84.5) | – | equal |
+
+**Regression spot-check (`348a6df`).** These are byte-identical to §13.1:
+- the legacy goat design (v1);
+- its D-53 upgrade;
+- the goat auto-digitized at 92.5 mm (a new design, so defaults v4; v4 changes only lettering);
+- the default-size auto-digitize.
+
+The K1–K3 production numbers are therefore unchanged: K-dig has 14 886 drops, 19 connectors
+and 26.5 min (A: 15 603, 18, 26.4–27.3). The motif run, motif fill, lattice and tatami rows of
+§13.3 also match within timing noise, and the multi-hoop split is unchanged: 0 lost, 45
+duplicates inside the overlap, the same marks.
+
+**Remaining gaps after D-64:**
+1. **Outline lettering stitch length:** median 0.8 mm against B's 1.5 mm. Most stitches are
+   shortened at outline corners. Divide each span between corners into stitches of the nominal
+   length (`clamp(0.11·h, 1.2, 2.0)` mm) and keep fewer corners on gentle curves.
+2. **Radial fill top-only CV** 0.061 against ≤ 0.05.
+3. **First use of a converted font:** 45–118 ms, pending the fonts-k4 commit.
+4. **Fill underlay angle and the cut before a colour change:** waiting for the §13.3 sew-out
+   (unchanged).

@@ -58,8 +58,32 @@ pub fn convert_font(file_name: &str, bytes: &[u8]) -> Result<ConvertedFont> {
         return Err(Error::Invalid(format!("the font file is larger than {} MB", MAX_FONT_BYTES >> 20)));
     }
     let opts = Options::user(file_name);
-    let (data, notes) = convert_with(bytes, &opts)?;
+    let (mut data, notes) = convert_with(bytes, &opts)?;
+    add_routes(&mut data)?;
     Ok(ConvertedFont { kasfont: kasfont::encode(&data), name: data.name, notes })
+}
+
+/// Glyphs with fewer strokes are routed at run time (the search is trivial for them).
+const MIN_STORED_ROUTE_STROKES: usize = 3;
+
+/// Plan the sewing route of every glyph (both parities: satin over the lettering underlay,
+/// and running stitch) and store it, so the first use of the font rebuilds the routes instead
+/// of searching them. Planned on the font exactly as it is read back, so the stored routes give
+/// the same stitches as planning at run time.
+pub(crate) fn add_routes(data: &mut FontData) -> Result<()> {
+    use crate::builtin::Parity;
+    data.routes.clear();
+    let font = crate::fonts::model::KasFont::from_bytes(&kasfont::encode(data))?;
+    let mut routes = Vec::new();
+    for c in font.chars() {
+        let Some(g) = font.glyph(c) else { continue };
+        if g.glyph.strokes.len() < MIN_STORED_ROUTE_STROKES {
+            continue;
+        }
+        routes.push((c, [Parity::Return, Parity::Far].map(|p| Some(g.glyph.search_plan(p)))));
+    }
+    data.routes = routes;
+    Ok(())
 }
 
 /// Display name of a font asset (`.kasfont` or TrueType / OpenType), or `None` if the bytes
@@ -544,8 +568,17 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
 
     let mut glyphs: Vec<GlyphData> = cv.glyphs.into_values().collect();
     glyphs.sort_by_key(|g| g.ch);
-    let data =
-        FontData { name, license: opts.license.clone(), source, metrics, style, glyphs, kerning, kern_base };
+    let data = FontData {
+        name,
+        license: opts.license.clone(),
+        source,
+        metrics,
+        style,
+        glyphs,
+        kerning,
+        kern_base,
+        routes: Vec::new(),
+    };
     Ok((data, notes))
 }
 

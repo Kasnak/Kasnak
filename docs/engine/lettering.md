@@ -448,12 +448,47 @@ glyphs: count; per glyph sorted by code point:
   areas:      rings (outer first, then holes), points
 kerning: count; (left delta, right delta, value) sorted
 kern base: count; (accented letter, base letter)
+optional sections (D-64), each a tag byte and its data; a reader stops at an unknown tag,
+and readers that predate a section ignore the trailing bytes:
+  'R' sewing routes: count; per glyph (sorted) code point (delta), then the plan for
+      parity Return and for parity Far: kind u8 (0 none, 1 authored order, 2 search over the
+      whole strokes, 3 search over the strokes split at junctions, 4 depth-first walk over
+      the split strokes) and, for kinds 2 / 3, the order: count, varint `stroke << 1 | reversed`
 ```
 
 Unencoded helper glyphs (marks used only as components) take code points from U+F0000 and
 are never listed as characters. The decoder bounds every count and coordinate and never
-panics (truncated / flipped bytes are tested). Typical size: 25–50 KB per font of ~330
-characters (16–35 KB gzip).
+panics (truncated / flipped bytes are tested). Typical size: 28–57 KB per font of ~330
+characters (17–38 KB gzip), of which the routes section is 2.6–3.7 KB (1–1.5 KB gzip).
+
+**Stored routes.** The converter plans the sewing route of every glyph with three or more
+strokes (fewer are trivial to search) for both parities and stores the *plan*: which search
+won and the stroke order. On first use the route is rebuilt from the plan
+(`builtin::route::replay`: the stroke network, the split pieces and the hidden travel are
+recomputed exactly as the search computes them for that order), which gives exactly the
+route the search would find (test `stored_routes_equal_searched_routes`: every glyph of
+every built-in font, both parities). A plan that does not fit the glyph (a damaged file) is
+ignored and the route searched. Files without the section (converted before D-64) are
+routed at run time as before; user fonts get the section when they are converted again.
+
+**Lazy glyphs.** Loading a font only decodes the file; the strokes, width profiles and stored
+routes of a glyph are prepared on its first use. Width lookups along a stroke skip runs of 16
+segments whose bounding box is farther than an upper bound of the nearest distance (exactly
+the same result as checking every segment; test `pruned_width_lookup_is_exact`).
+
+First use in a cold process (`kasfont_first_use`, release, "KASNAK EMBROIDERY 2026" at
+10 mm: decoding + expansion + stitch generation; budget 50 ms):
+
+| font | before: decode / expand / total (ms) | after |
+|---|---|---|
+| kasnak-script | 19.4 / 29.4 / 72.8 | 1.8 / 12.3 / 40.3 |
+| kasnak-brush | 16.7 / 30.3 / 74.6 | 1.3 / 10.5 / 38.4 |
+| kasnak-serif | 16.9 / 47.9 / 87.3 | 1.7 / 12.9 / 39.3 |
+| kasnak-slab | 16.9 / 71.8 / 111.5 | 2.5 / 12.8 / 42.2 |
+| kasnak-geometric | 12.3 / 23.4 / 54.9 | 1.1 / 8.5 / 29.2 |
+| kasnak-condensed | 11.8 / 17.6 / 46.1 | 1.1 / 8.0 / 29.4 |
+| kasnak-rounded | 15.9 / 25.6 / 64.3 | 0.9 / 8.2 / 27.2 |
+| kasnak-small | 10.5 / 20.7 / 50.3 | 0.8 / 10.8 / 33.8 |
 
 ### Sewing a `.kasfont` (`fonts/sew.rs`)
 
@@ -566,8 +601,8 @@ joints were 10 units beside the stem), the other fonts 0–2 as before; `kasnak-
 `kasnak-block` 0 / 0 / 2. Test: `converted_letters_sew_without_inner_cuts`.
 
 Widths are 0.92 × the measured widths (pull compensation makes satin columns sew slightly
-heavier). Size cost: 318 KB of `.kasfont` data (about 223 KB gzip) in every build, the web
-engine included (all eight fonts fit the web budget).
+heavier). Size cost: 342 KB of `.kasfont` data (about 234 KB gzip, of which about 10 KB gzip
+are the stored routes); the web build loads the files separately (D-63).
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 

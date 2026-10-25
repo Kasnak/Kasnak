@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 use kasnak_core::{Path, PathNode, Point, SubPath};
 
 pub(crate) use dsl::{Seg, Stroke};
-pub(crate) use route::{Parity, Route};
+pub(crate) use route::{Parity, Route, RoutePlan};
 
 /// Vertical metrics of a stroke font (font units, Y up).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +53,8 @@ pub(crate) struct Glyph {
     pub bottom_x: f64,
     /// Sewing routes, computed on first use (index: [`Parity`] as usize).
     routes: [OnceLock<Route>; 2],
+    /// Stored plans of the routes (converted fonts): rebuilt instead of searched.
+    plans: [Option<RoutePlan>; 2],
 }
 
 impl Glyph {
@@ -63,12 +65,38 @@ impl Glyph {
             .flat_map(|s| s.flatten(2.0))
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
         let centre = if min_x.is_finite() { (min_x + max_x) / 2.0 } else { advance / 2.0 };
-        Glyph { advance, strokes, ext, top_x: centre, bottom_x: centre, routes: Default::default() }
+        Glyph {
+            advance,
+            strokes,
+            ext,
+            top_x: centre,
+            bottom_x: centre,
+            routes: Default::default(),
+            plans: Default::default(),
+        }
     }
 
-    /// Sewing order of the strokes for columns of the given parity (cached).
+    /// The glyph with stored route plans (index: [`Parity`] as usize): the first [`Glyph::route`]
+    /// rebuilds a stored plan instead of searching (same result).
+    pub(crate) fn with_plans(mut self, plans: [Option<RoutePlan>; 2]) -> Glyph {
+        self.plans = plans;
+        self
+    }
+
+    /// Sewing order of the strokes for columns of the given parity (cached). A stored plan
+    /// that does not fit the strokes is ignored.
     pub(crate) fn route(&self, parity: Parity) -> &Route {
-        self.routes[parity as usize].get_or_init(|| route::route(&self.strokes, parity, self.advance))
+        self.routes[parity as usize].get_or_init(|| {
+            self.plans[parity as usize]
+                .as_ref()
+                .and_then(|p| route::replay(&self.strokes, parity, p))
+                .unwrap_or_else(|| route::route(&self.strokes, parity, self.advance))
+        })
+    }
+
+    /// The plan of the route for `parity` (searched; for storing in a `.kasfont`).
+    pub(crate) fn search_plan(&self, parity: Parity) -> RoutePlan {
+        route::route_planned(&self.strokes, parity, self.advance).1
     }
 
     /// Highest y of the skeleton (font units), or 0 for empty glyphs.

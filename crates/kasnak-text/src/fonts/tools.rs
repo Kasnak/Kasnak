@@ -562,6 +562,7 @@ fn kasfont_dangling() {
 
 /// Connected letters of the converted fonts sew without cuts inside them (K4 benchmark,
 /// docs/quality/reference-metrics.md §13.7 item 6); detached dots cost at most one each.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn converted_letters_sew_without_inner_cuts() {
     for font in ["kasnak-script", "kasnak-brush", "kasnak-serif", "kasnak-geometric"] {
@@ -575,4 +576,74 @@ fn converted_letters_sew_without_inner_cuts() {
             }
         }
     }
+}
+
+/// First use of a converted font in a cold process (D-64 budget 50 ms): decoding, expansion
+/// (sewing order + columns) and stitch generation of a 20-letter line at 10 mm. Run once per
+/// font, each in its own process: `KASNAK_FONT=kasnak-serif cargo test -p kasnak-text --release
+/// kasfont_first_use -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn kasfont_first_use() {
+    let name = std::env::var("KASNAK_FONT").expect("KASNAK_FONT");
+    let t = std::time::Instant::now();
+    let font = super::registry::font(&name).expect("font");
+    let decode = t.elapsed().as_secs_f64() * 1e3;
+    let spec = TextSpec {
+        text: "KASNAK EMBROIDERY 2026".into(),
+        font: FontRef::Builtin { name: name.clone() },
+        height_mm: 10.0,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    let object = Object::new(Shape::Text(spec), StitchKind::default(), 0);
+    let design = Design::new();
+    let version = design.settings.defaults_version;
+    let t = std::time::Instant::now();
+    let glyphs = expand_text_with_assets(&object, version, &|_| None).expect("expand");
+    let expand = t.elapsed().as_secs_f64() * 1e3;
+    let machine = machine_by_id(&design.settings.machine).expect("machine");
+    let fabric = fabric_by_id(&design.settings.fabric).expect("fabric");
+    let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
+    let t = std::time::Instant::now();
+    let mut n = 0;
+    for g in &glyphs {
+        n += kasnak_stitch::generate_with(g, &ctx, version).expect("generate").stitches.len();
+    }
+    let generate = t.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "{name}: decode {decode:.1} ms, expand {expand:.1} ms, generate {generate:.1} ms, total {:.1} ms ({} objects, {n} stitches, {} glyphs)",
+        decode + expand + generate,
+        glyphs.len(),
+        font.chars().len()
+    );
+}
+
+/// Where the first expansion of a converted font spends its time (design aid).
+#[test]
+#[ignore]
+fn kasfont_first_use_parts() {
+    let name = std::env::var("KASNAK_FONT").expect("KASNAK_FONT");
+    let t = std::time::Instant::now();
+    let font = super::registry::font(&name).expect("font");
+    let decode = t.elapsed().as_secs_f64() * 1e3;
+    let t = std::time::Instant::now();
+    for c in "KASNAKEMBROIDERY2026".chars() {
+        if let Some(g) = font.glyph(c) {
+            let _ = g.glyph.route(crate::builtin::Parity::Return);
+        }
+    }
+    let routes = t.elapsed().as_secs_f64() * 1e3;
+    let spec = TextSpec {
+        text: "KASNAK EMBROIDERY 2026".into(),
+        font: FontRef::Builtin { name: name.clone() },
+        height_mm: 10.0,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    let object = Object::new(Shape::Text(spec), StitchKind::default(), 0);
+    let t = std::time::Instant::now();
+    let _ = expand_text_with_assets(&object, 4, &|_| None).expect("expand");
+    let rest = t.elapsed().as_secs_f64() * 1e3;
+    println!("{name}: decode {decode:.1} ms, routes {routes:.1} ms, rest of expand {rest:.1} ms");
 }

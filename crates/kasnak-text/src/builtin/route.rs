@@ -69,6 +69,20 @@ pub(crate) struct Split {
     pub origin: Vec<usize>,
 }
 
+/// How the route of a glyph was found: enough to rebuild it exactly without the search
+/// (stored in `.kasfont` files, so the first use of a converted font is fast).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RoutePlan {
+    /// Strokes in authored order (no route found).
+    Authored,
+    /// Exact search over the whole strokes: `(stroke, reversed)` in sewing order.
+    Whole(Vec<(usize, bool)>),
+    /// Strokes split at junctions, exact search over the pieces.
+    SplitSearch(Vec<(usize, bool)>),
+    /// Strokes split at junctions, depth-first walk.
+    SplitWalk,
+}
+
 impl Route {
     /// Authored order and direction, no travel.
     fn authored(n: usize) -> Route {
@@ -596,21 +610,11 @@ fn ends_for<'a>(net: &'a Network, strokes: &[Stroke], parity: Parity) -> Ends<'a
 ///    stems) and routed again: exactly for few pieces, and depth-first, which needs one
 ///    pen-up move per separate part. The best route wins (ties keep the unsplit strokes).
 pub(crate) fn route(strokes: &[Stroke], parity: Parity, advance: f64) -> Route {
-    if strokes.is_empty() {
-        return Route::default();
-    }
-    let net = Network::build(strokes);
-    let parts = net.components();
-    let ends = ends_for(&net, strokes, parity);
-    let whole = dp_order(&ends, advance).map(|order| steps_for(&ends, &order));
-    let whole_jumps = whole.as_ref().map(|s| count_jumps(&ends, s));
-    if let (Some(steps), Some(j)) = (&whole, whole_jumps)
-        && j < parts
-    {
-        return Route { steps: steps.clone(), split: None };
-    }
+    route_planned(strokes, parity, advance).0
+}
 
-    // Split at junctions and crossings.
+/// The strokes split where others join or cross them, with the stroke each piece came from.
+fn split_strokes(strokes: &[Stroke], net: &Network) -> (Vec<Stroke>, Vec<usize>) {
     let mut origin: Vec<usize> = Vec::new();
     let mut pieces: Vec<Stroke> = Vec::new();
     for (i, (s, cuts)) in strokes.iter().zip(&net.cuts).enumerate() {
@@ -618,26 +622,94 @@ pub(crate) fn route(strokes: &[Stroke], parity: Parity, advance: f64) -> Route {
         origin.extend(std::iter::repeat_n(i, p.len()));
         pieces.extend(p);
     }
+    (pieces, origin)
+}
+
+/// True if `order` sews every one of the strokes of `ends` exactly once, loops forwards.
+fn valid_order(ends: &Ends, order: &[(usize, bool)]) -> bool {
+    let n = ends.net.ends.len();
+    let mut seen = vec![false; n];
+    order.len() == n
+        && n <= MAX_ROUTED_STROKES.max(MAX_EXACT_PIECES)
+        && order
+            .iter()
+            .all(|&(k, rev)| k < n && !std::mem::replace(&mut seen[k], true) && !(rev && ends.loops[k]))
+}
+
+/// Rebuild the route described by `plan` (exactly what [`route`] returns when it finds that
+/// plan). `None` when the plan does not fit the strokes (a damaged file): search instead.
+pub(crate) fn replay(strokes: &[Stroke], parity: Parity, plan: &RoutePlan) -> Option<Route> {
+    if strokes.is_empty() {
+        return matches!(plan, RoutePlan::Authored).then(Route::default);
+    }
+    let net = Network::build(strokes);
+    match plan {
+        RoutePlan::Authored => Some(Route::authored(strokes.len())),
+        RoutePlan::Whole(order) => {
+            let ends = ends_for(&net, strokes, parity);
+            valid_order(&ends, order).then(|| Route { steps: steps_for(&ends, order), split: None })
+        }
+        RoutePlan::SplitSearch(_) | RoutePlan::SplitWalk => {
+            let (pieces, origin) = split_strokes(strokes, &net);
+            let piece_net = Network::build(&pieces);
+            let piece_ends = ends_for(&piece_net, &pieces, parity);
+            let steps = match plan {
+                RoutePlan::SplitSearch(order) => {
+                    if !valid_order(&piece_ends, order) {
+                        return None;
+                    }
+                    steps_for(&piece_ends, order)
+                }
+                _ => dfs_steps(&piece_ends, &pieces),
+            };
+            let ext = super::analyse_ends(&pieces);
+            Some(Route { steps, split: Some(Split { strokes: pieces, ext, origin }) })
+        }
+    }
+}
+
+/// [`route`] and the plan it found.
+pub(crate) fn route_planned(strokes: &[Stroke], parity: Parity, advance: f64) -> (Route, RoutePlan) {
+    if strokes.is_empty() {
+        return (Route::default(), RoutePlan::Authored);
+    }
+    let net = Network::build(strokes);
+    let parts = net.components();
+    let ends = ends_for(&net, strokes, parity);
+    let whole_order = dp_order(&ends, advance);
+    let whole = whole_order.as_ref().map(|order| steps_for(&ends, order));
+    let whole_jumps = whole.as_ref().map(|s| count_jumps(&ends, s));
+    if let (Some(steps), Some(j), Some(order)) = (&whole, whole_jumps, &whole_order)
+        && j < parts
+    {
+        return (Route { steps: steps.clone(), split: None }, RoutePlan::Whole(order.clone()));
+    }
+
+    // Split at junctions and crossings.
+    let (pieces, origin) = split_strokes(strokes, &net);
     let piece_net = Network::build(&pieces);
     let piece_ends = ends_for(&piece_net, &pieces, parity);
-    let mut candidates: Vec<Vec<Step>> = vec![dfs_steps(&piece_ends, &pieces)];
+    let mut candidates: Vec<(Vec<Step>, RoutePlan)> =
+        vec![(dfs_steps(&piece_ends, &pieces), RoutePlan::SplitWalk)];
     if pieces.len() <= MAX_EXACT_PIECES
         && let Some(order) = dp_order(&piece_ends, advance)
     {
-        candidates.push(steps_for(&piece_ends, &order));
+        candidates.push((steps_for(&piece_ends, &order), RoutePlan::SplitSearch(order)));
     }
     // Fewest jumps, then least travel.
-    let best = candidates
+    let (best, best_plan) = candidates
         .into_iter()
-        .min_by_key(|s| (count_jumps(&piece_ends, s), s.iter().map(|st| st.travel.len()).sum::<usize>()))
-        .unwrap_or_default();
+        .min_by_key(|(s, _)| (count_jumps(&piece_ends, s), s.iter().map(|st| st.travel.len()).sum::<usize>()))
+        .unwrap_or((Vec::new(), RoutePlan::SplitWalk));
     let split_jumps = count_jumps(&piece_ends, &best);
-    match (whole, whole_jumps) {
-        (Some(steps), Some(j)) if j <= split_jumps => Route { steps, split: None },
-        (None, _) if best.is_empty() => Route::authored(strokes.len()),
+    match (whole, whole_jumps, whole_order) {
+        (Some(steps), Some(j), Some(order)) if j <= split_jumps => {
+            (Route { steps, split: None }, RoutePlan::Whole(order))
+        }
+        (None, _, _) if best.is_empty() => (Route::authored(strokes.len()), RoutePlan::Authored),
         _ => {
             let ext = super::analyse_ends(&pieces);
-            Route { steps: best, split: Some(Split { strokes: pieces, ext, origin }) }
+            (Route { steps: best, split: Some(Split { strokes: pieces, ext, origin }) }, best_plan)
         }
     }
 }
