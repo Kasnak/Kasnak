@@ -62,6 +62,7 @@ use serde::{Deserialize, Serialize};
 pub use assistant::MAX_TOOL_ROUNDS;
 pub use keychain::KEYCHAIN_SERVICE;
 pub use provider::supports_vision;
+pub use session::DocumentAssets;
 pub use suggest::{
     MAX_SUGGEST_IMAGE_BYTES, MAX_SUGGEST_REGIONS, RegionSuggestion, RegionSuggestions, suggest_regions,
     suggestions_to_command,
@@ -209,7 +210,31 @@ pub async fn assistant_turn(
     design: &Design,
     selection: &[ObjectId],
 ) -> Result<AssistantTurn> {
-    assistant::run(config, api_key, messages, design, selection).await
+    assistant::run(config, api_key, messages, design, selection, &[]).await
+}
+
+/// [`assistant_turn`] with the document's assets ([`document_assets`]): they are copied into the
+/// scratch engine, so text in embedded fonts (D-55) can be converted to objects and measured
+/// and backdrop / fabric images resolve as in the document.
+pub async fn assistant_turn_with_assets(
+    config: &ProviderConfig,
+    api_key: Option<&str>,
+    messages: &[ChatMessage],
+    design: &Design,
+    selection: &[ObjectId],
+    assets: &[(String, std::sync::Arc<Vec<u8>>)],
+) -> Result<AssistantTurn> {
+    assistant::run(config, api_key, messages, design, selection, assets).await
+}
+
+/// The assets `engine`'s design uses (embedded fonts, backdrop image, appliqué fabric photos),
+/// shared, not copied — take them with the design snapshot, then call
+/// [`assistant_turn_with_assets`].
+pub fn document_assets(engine: &kasnak_engine::Engine) -> DocumentAssets {
+    session::used_assets(engine.design())
+        .into_iter()
+        .filter_map(|name| engine.asset(&name).map(|bytes| (name, bytes)))
+        .collect()
 }
 
 /// Models offered by the provider (sorted, de-duplicated).

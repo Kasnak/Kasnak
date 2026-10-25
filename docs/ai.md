@@ -16,8 +16,9 @@ and the text bolder" → preview → apply as one undo step).
 ```text
 user sends a chat message
   └─ app: snapshot = engine.design().clone(); rev = engine.revision()      (no lock held while awaiting)
+          assets = document_assets(&engine)                                (shared Arcs, no copy)
   └─ app: key = load_api_key(&provider.id)?
-  └─ turn = assistant_turn(&provider, key.as_deref(), &messages, &snapshot, &selection).await?
+  └─ turn = assistant_turn_with_assets(&provider, key.as_deref(), &messages, &snapshot, &selection, &assets).await?
         reply      → show in chat
         changes    → show as a bullet list under the reply
         usage      → show tokens (PLAN §11.4)
@@ -58,6 +59,8 @@ Additions:
 | `suggestions_to_command(&design, &[RegionSuggestion]) -> (Option<Command>, Vec<String>)` | Turn suggestions into a proposal + change lines. |
 | `RegionSuggestion`, `RegionSuggestions` | Suggestion data (serde, snake_case). |
 | `MAX_TOOL_ROUNDS` (8), `KEYCHAIN_SERVICE` ("kasnak"), `MAX_SUGGEST_IMAGE_BYTES`, `MAX_SUGGEST_REGIONS` | Limits/constants. |
+| `document_assets(&Engine) -> DocumentAssets` | The assets the design uses (embedded fonts, backdrop image, appliqué fabric photos) as `(name, Arc<Vec<u8>>)`, shared, not copied; take them with the snapshot. |
+| `assistant_turn_with_assets(config, key, messages, &design, selection, &assets)` | `assistant_turn` with the assets copied into the scratch engine (`put_font_asset` / `put_asset`, same content-addressed names), so text in embedded fonts can be converted to objects and measured; `assistant_turn` = the same with no assets. |
 
 ## 3. Providers
 
@@ -555,11 +558,13 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
 `cargo test -p kasnak-ai` (no network, no real keys):
 - unit tests per module: request bodies and response parsing for each protocol, schema
   sanitising, base-URL normalisation, error mapping, fallback parser, the tool session
-  (flattened commands replay exactly, tools not for the assistant are refused);
+  (flattened commands replay exactly, tools not for the assistant are refused; embedded-font text
+  converts to objects and has font facts only in a session given the document's assets, and
+  the proposal replays on the document);
 - `tests/mock_providers.rs`: a `std::net::TcpListener` mock server records requests (method,
   path, headers, JSON body) and replays scripted answers: full tool loops for OpenAI, Anthropic and
   Gemini ("make the selected object satin" → proposal → `Engine::apply` → one undo step),
-  invalid tool arguments returned to the model, text-protocol fallback after a "does not support
+  invalid tool arguments returned to the model, `Send` futures incl. `assistant_turn_with_assets`, text-protocol fallback after a "does not support
   tools" error, max-rounds stop, HTTP error mapping and key scrubbing, connection refused →
   "Is Ollama running?", consent/key checks, model listing with pagination, connection tests,
   vision suggestions, `Send` futures;
@@ -594,9 +599,9 @@ Keychain errors are `Error::Io("Could not access the OS keychain: …")` and nev
 - K4/K5: the app's own libraries are UI preferences the tools cannot see — "My motifs", "My
   styles" (the tools use the design's motifs / styles, the built-in motifs and the five starter
   styles), the hooping panel's "hoop for new hoopings" (the tools use `hoop` or the design's hoop),
-  the lace mode's "New fills" choice (set `lattice` per object). The in-app assistant runs on a
-  scratch engine without the design's assets, so there `text_to_objects` / font facts of an
-  **embedded** font fail (built-in and system fonts work; MCP and WebMCP use the live engine).
+  the lace mode's "New fills" choice (set `lattice` per object). The in-app assistant reads
+  **embedded** fonts only when the app passes the assets (`assistant_turn_with_assets`); with
+  plain `assistant_turn`, `text_to_objects` / font facts of an embedded font fail there.
   Guide curves, stamps and split lines are given as polylines (no Bézier handles); `pins` and
   `glyph_overrides` are edited as lists (no single-pin move); custom envelope curves are accepted
   but the schema lists only the presets. A design motif named like a built-in one ("Leaf") is

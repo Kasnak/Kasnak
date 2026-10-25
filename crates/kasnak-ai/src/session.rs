@@ -5,10 +5,55 @@
 //! turn can be replayed on the user's document as one proposed `Command::Batch`.
 
 use crate::wire::{ImageData, ToolCall, ToolOutput, ToolSpec};
-use kasnak_core::{Command, Design, Error, ObjectId};
+use kasnak_core::{Command, Design, Error, FontRef, ObjectId, Shape, StitchKind};
 use kasnak_engine::Engine;
 use kasnak_tools::ToolOptions;
 use serde_json::{Value, json};
+use std::sync::Arc;
+
+/// Asset bytes of a document by name (embedded fonts, backdrop image, appliqué fabric photos).
+pub type DocumentAssets = Vec<(String, Arc<Vec<u8>>)>;
+
+/// Names of the assets `design` uses: the backdrop image, embedded fonts of text objects (D-55)
+/// and appliqué fabric photos (AP-07).
+pub(crate) fn used_assets(design: &Design) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |name: &str| {
+        if !name.is_empty() && !out.iter().any(|n| n == name) {
+            out.push(name.to_string());
+        }
+    };
+    if let Some(b) = &design.backdrop {
+        add(&b.asset);
+    }
+    for o in &design.objects {
+        if let Shape::Text(t) = &o.shape
+            && let FontRef::Embedded { asset } = &t.font
+        {
+            add(asset);
+        }
+        if let StitchKind::Applique(p) = &o.stitch
+            && let Some(image) = p.fabric.as_ref().and_then(|f| f.image.as_deref())
+        {
+            add(image);
+        }
+    }
+    out
+}
+
+/// Store the assets the design uses in `engine` through its public asset API. Names are
+/// content-addressed, so the engine stores each under the name the design refers to (an asset
+/// another writer named differently stays unresolved, as in the app).
+fn copy_assets(engine: &mut Engine, assets: &[(String, Arc<Vec<u8>>)]) {
+    let used = used_assets(engine.design());
+    for (name, bytes) in assets.iter().filter(|(n, _)| used.contains(n)) {
+        let _ = if name.starts_with(kasnak_engine::FONT_ASSET_PREFIX) {
+            engine.put_font_asset(bytes, name)
+        } else {
+            engine.put_asset(bytes, name)
+        };
+    }
+}
 
 /// Maximum tool calls executed per model round.
 pub(crate) const MAX_CALLS_PER_ROUND: usize = 24;
@@ -43,8 +88,21 @@ pub(crate) struct ToolSession {
 
 impl ToolSession {
     pub fn new(design: &Design, selection: &[ObjectId], vision: bool) -> Self {
+        Self::with_assets(design, selection, vision, &[])
+    }
+
+    /// A session on a scratch copy of `design` with the document's `assets` (embedded fonts,
+    /// backdrop and fabric images), so text with embedded fonts can be converted and measured.
+    pub fn with_assets(
+        design: &Design,
+        selection: &[ObjectId],
+        vision: bool,
+        assets: &[(String, Arc<Vec<u8>>)],
+    ) -> Self {
+        let mut engine = Engine::with_design(design.clone());
+        copy_assets(&mut engine, assets);
         ToolSession {
-            engine: Engine::with_design(design.clone()),
+            engine,
             commands: Vec::new(),
             changes: Vec::new(),
             selection: selection.to_vec(),
@@ -161,6 +219,47 @@ mod tests {
         assert!(!commands.iter().any(|c| matches!(c, Command::Batch { .. })), "flattened");
         assert_eq!(changes.len(), 5, "{changes:?}");
         let mut replay = d.clone();
+        kasnak_engine::apply_command(&mut replay, Command::Batch { commands, label: String::new() }).unwrap();
+        assert_eq!(replay, final_design);
+    }
+
+    #[test]
+    fn embedded_fonts_reach_the_scratch_engine() {
+        use kasnak_core::TextSpec;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../kasnak-text/assets/fonts/kasnak-serif.kasfont");
+        let bytes = std::fs::read(path).expect("bundled font");
+        let mut engine = Engine::new();
+        let asset = engine.put_font_asset(&bytes, "kasnak-serif.kasfont").unwrap();
+        let spec = TextSpec {
+            text: "AB".into(),
+            height_mm: 15.0,
+            font: FontRef::Embedded { asset: asset.clone() },
+            ..Default::default()
+        };
+        let text = Object::new(Shape::Text(spec), StitchKind::Satin(Default::default()), 0).with_name("Word");
+        engine.apply(Command::AddObject { object: text, index: None }).unwrap();
+        let design = engine.design().clone();
+        let assets = crate::document_assets(&engine);
+        assert_eq!(assets.iter().map(|a| a.0.clone()).collect::<Vec<_>>(), vec![asset.clone()]);
+        let convert = call("shape_objects", json!({"op": "text_to_objects", "ids": ["Word"]}));
+        // Without the assets the scratch engine cannot read the font …
+        let mut bare = ToolSession::new(&design, &[], false);
+        assert!(bare.execute(&convert).is_error);
+        // … with them, font facts and text to objects work as on the document.
+        let mut s = ToolSession::with_assets(&design, &[], false, &assets);
+        let info = s.execute(&call("list_catalog", json!({"kind": "fonts", "font": asset})));
+        assert!(!info.is_error, "{:?}", info.content);
+        assert!(info.content["height_mm"]["min"].as_f64().unwrap() > 0.0);
+        let out = s.execute(&convert);
+        assert!(!out.is_error, "{:?}", out.content);
+        let (commands, changes, final_design) = s.into_parts();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(
+            final_design.objects.len() >= 2
+                && final_design.objects.iter().all(|o| !matches!(o.shape, Shape::Text(_)))
+        );
+        // The proposal replays on the user's document.
+        let mut replay = design.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands, label: String::new() }).unwrap();
         assert_eq!(replay, final_design);
     }

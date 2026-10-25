@@ -21,6 +21,7 @@ pub(crate) async fn run(
     messages: &[ChatMessage],
     design: &Design,
     selection: &[ObjectId],
+    assets: &[(String, std::sync::Arc<Vec<u8>>)],
 ) -> Result<AssistantTurn> {
     let api_key = provider::clean_key(api_key);
     provider::check_consent(config)?;
@@ -45,7 +46,7 @@ pub(crate) async fn run(
     // model calling one gets a clear error instead of having its JSON shown as the answer.
     let mut tool_names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     tool_names.extend(NOT_FOR_ASSISTANT);
-    let mut session = ToolSession::new(design, selection, vision);
+    let mut session = ToolSession::with_assets(design, selection, vision, assets);
     let mut native = !provider::known_without_tools(config, &model);
 
     let mut history: Vec<Msg> = normalize_history(

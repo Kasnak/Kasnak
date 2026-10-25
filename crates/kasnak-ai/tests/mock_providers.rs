@@ -594,6 +594,9 @@ fn assistant_future_is_send() {
     assert_send(&fut2);
     let fut3 = suggest_regions(&cfg, None, b"", &d, &[]);
     assert_send(&fut3);
+    let assets = kasnak_ai::document_assets(&kasnak_engine::Engine::with_design(d.clone()));
+    let fut4 = kasnak_ai::assistant_turn_with_assets(&cfg, None, &msgs, &d, &[], &assets);
+    assert_send(&fut4);
 }
 
 #[test]

@@ -201,11 +201,22 @@ pub async fn ai_chat(
     let doc = app.state::<Documents>().active();
     run_ai("ai_chat", move || async move {
         // Snapshot under the lock, release it before any network I/O.
-        let design = doc.session.lock().unwrap_or_else(PoisonError::into_inner).engine.design_arc();
+        // Embedded fonts and images go along so text in them works in the scratch engine.
+        let (design, assets) = {
+            let session = doc.session.lock().unwrap_or_else(PoisonError::into_inner);
+            (session.engine.design_arc(), kasnak_ai::document_assets(&session.engine))
+        };
         let key = key_of(&config.id);
-        kasnak_ai::assistant_turn(&config, key.as_deref(), &messages, &design, &selection)
-            .await
-            .map_err(|e| e.to_string())
+        kasnak_ai::assistant_turn_with_assets(
+            &config,
+            key.as_deref(),
+            &messages,
+            &design,
+            &selection,
+            &assets,
+        )
+        .await
+        .map_err(|e| e.to_string())
     })
     .await
 }
