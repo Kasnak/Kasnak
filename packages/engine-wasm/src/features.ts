@@ -2,8 +2,9 @@ import type { Features } from '@kasnak/engine-api';
 
 /**
  * What Kasnak Web (lite) can do (PLAN.md §10, Q-08, D-23). Optional EngineApi members are
- * offered by presence: the web adapter has `geometry` and `densityGrid` (D-46) but no
- * `previewColors` / `digitizeBackdropRegion` (the image dialog needs `autoDigitize`).
+ * offered by presence: the web adapter has `geometry`, `densityGrid` (D-46), the K3 calls and the
+ * K4 / K5 calls except `convertFont` (does not fit the .wasm budget), and no `previewColors` /
+ * `digitizeBackdropRegion` (the image dialog needs `autoDigitize`).
  */
 export const WEB_FEATURES: Readonly<Features> = Object.freeze({
   ai: false,

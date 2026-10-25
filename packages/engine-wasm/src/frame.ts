@@ -9,7 +9,7 @@
 //   24  N*12 stitch buffer ([f32 x, f32 y, u32 kind | block << 8], docs/contracts.md)
 //   ..  T    UTF-8 JSON array of Thread
 
-import type { DensityGrid, EmbInfo, PatternData, Thread } from '@kasnak/engine-api';
+import type { DensityGrid, EmbInfo, NamedFile, PatternData, Thread } from '@kasnak/engine-api';
 
 export const PATTERN_MAGIC = 0x5441504b; // "KPAT" as a little-endian u32
 export const PATTERN_FRAME_VERSION = 1;
@@ -69,6 +69,41 @@ export function decodeDensityFrame(bytes: Uint8Array): DensityGrid {
     throw new Error(`bad density frame: ${layers.byteLength} bytes for ${h.cols} × ${h.rows} cells`);
   }
   return { origin: h.origin, cell: h.cell, cols: h.cols, rows: h.rows, layers };
+}
+
+/** Split a `u32 LE header length | JSON header | bytes` frame (`convertFont`, file lists). */
+export function decodeJsonFrame<H>(bytes: Uint8Array): { header: H; payload: Uint8Array } {
+  if (bytes.byteLength < 4) throw new Error('bad frame: too short');
+  const len = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
+  if (4 + len > bytes.byteLength) throw new Error('bad frame: length');
+  return { header: JSON.parse(utf8.decode(bytes.subarray(4, 4 + len))) as H, payload: bytes.subarray(4 + len) };
+}
+
+/** Decode a files frame (`exportRoster`, `exportHoopings`): each file gets its own standalone bytes. */
+export function decodeFilesFrame(bytes: Uint8Array): NamedFile[] {
+  const { header, payload } = decodeJsonFrame<{ files: { name: string; length: number }[] }>(bytes);
+  let at = 0;
+  return (header.files ?? []).map((f) => {
+    if (!(f.length >= 0) || at + f.length > payload.byteLength) throw new Error('bad files frame: lengths exceed the payload');
+    const out = { name: f.name, bytes: payload.slice(at, at + f.length) };
+    at += f.length;
+    return out;
+  });
+}
+
+/** Build a files frame (the inverse of `decodeFilesFrame`; used by tests). */
+export function encodeFilesFrame(files: NamedFile[]): Uint8Array {
+  const header = new TextEncoder().encode(JSON.stringify({ files: files.map((f) => ({ name: f.name, length: f.bytes.byteLength })) }));
+  const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
+  const out = new Uint8Array(4 + header.byteLength + total);
+  new DataView(out.buffer).setUint32(0, header.byteLength, true);
+  out.set(header, 4);
+  let at = 4 + header.byteLength;
+  for (const f of files) {
+    out.set(f.bytes, at);
+    at += f.bytes.byteLength;
+  }
+  return out;
 }
 
 /** Build a density frame (the inverse of `decodeDensityFrame`; used by tests). */

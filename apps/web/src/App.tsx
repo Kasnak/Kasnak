@@ -5,14 +5,20 @@ import '@kasnak/ui/styles.css';
 
 /** Engine test bench (`?bench`): exercises every EngineApi call without the full UI. */
 const TestBench = lazy(() => import('./TestBench').then((m) => ({ default: m.TestBench })));
+/** Personalisation mode (`?personalise`, LT-23): names on a ready design. */
+const PersonaliseApp = lazy(() => import('./personalise/PersonaliseApp').then((m) => ({ default: m.PersonaliseApp })));
 
-function wantsBench(): boolean {
+function hasParam(...names: string[]): boolean {
   try {
-    return new URLSearchParams(window.location.search).has('bench');
+    const params = new URLSearchParams(window.location.search);
+    return names.some((n) => params.has(n));
   } catch {
     return false;
   }
 }
+
+const wantsBench = () => hasParam('bench');
+const wantsPersonalise = () => hasParam('personalise', 'personalize');
 
 /**
  * Kasnak Web: the shared editor UI on the WASM engine. Document changes made outside the UI
@@ -24,6 +30,13 @@ export function App({ engine }: { engine: EngineApi }) {
     return (
       <Suspense fallback={null}>
         <TestBench engine={engine} />
+      </Suspense>
+    );
+  }
+  if (wantsPersonalise()) {
+    return (
+      <Suspense fallback={null}>
+        <PersonaliseApp engine={engine} />
       </Suspense>
     );
   }

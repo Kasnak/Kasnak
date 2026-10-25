@@ -1,0 +1,338 @@
+/* Kasnak Web personalisation mode (LT-23). Uses the theme tokens and .k-btn of @kasnak/ui/styles.css. */
+
+.kp-app,
+.kp-app * {
+  box-sizing: border-box;
+}
+.kp-app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs) / 1.45 var(--font);
+}
+
+.kp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.kp-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kp-brand h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.kp-brand p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.kp-header-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.kp-header-actions a.k-btn {
+  text-decoration: none;
+}
+
+.kp-start {
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: grid;
+  gap: 16px;
+}
+.kp-drop {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px 16px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  text-align: center;
+  color: var(--text-2);
+}
+.kp-templates h2,
+.kp-card h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.kp-templates ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.kp-template {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.kp-template:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.kp-template img,
+.kp-template-blank {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: var(--fabric);
+}
+
+.kp-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 12px;
+  padding: 12px;
+  min-height: 0;
+}
+@media (max-width: 860px) {
+  .kp-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kp-preview {
+    min-height: 320px;
+  }
+}
+
+.kp-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.kp-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 260px;
+  display: block;
+  background: var(--fabric);
+}
+.kp-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.kp-preview-bar strong {
+  color: var(--text);
+}
+.kp-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.kp-nav {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.kp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.kp-card {
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.kp-card h3 {
+  margin: 8px 0 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.kp-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kp-chips li {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+}
+.kp-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.kp-empty p {
+  margin: 0;
+}
+
+.kp-table-wrap {
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.kp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.kp-table th,
+.kp-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+.kp-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-2);
+  font-weight: 600;
+  z-index: 1;
+}
+.kp-table tfoot td {
+  font-weight: 600;
+  background: var(--panel-2);
+}
+.kp-table tbody tr.selected {
+  background: var(--accent-soft);
+}
+.kp-table input {
+  width: 100%;
+  min-width: 90px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.kp-table input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.kp-num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.kp-remove {
+  height: 24px;
+  padding: 0 6px;
+}
+.kp-row-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.kp-paste {
+  margin-top: 8px;
+}
+.kp-paste summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.kp-paste textarea {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.kp-export {
+  display: grid;
+  gap: 8px;
+}
+.kp-export h3 {
+  margin-top: 0;
+}
+.kp-export label {
+  display: grid;
+  gap: 4px;
+}
+.kp-export select {
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.kp-export .kp-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kp-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+}
+.kp-notice.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.kp-notice.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.kp-muted {
+  color: var(--text-3);
+}
+.kp-small {
+  font-size: var(--fs-xs);
+  margin: 0;
+}
+.kp-warn {
+  color: var(--warning);
+  font-style: normal;
+}

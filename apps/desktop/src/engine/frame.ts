@@ -6,7 +6,7 @@
 //   offset 8   N bytes UTF-8 JSON header (space padded)
 //   offset 8+N payload (stitch records: 12 bytes each, 4-byte aligned)
 
-import type { ColorPreview, DensityGrid, PatternData, Point, Thread } from '@kasnak/engine-api';
+import type { ColorPreview, DensityGrid, NamedFile, PatternData, Point, Thread } from '@kasnak/engine-api';
 
 /** 'KSF1' read as a little-endian u32. */
 export const FRAME_MAGIC = 0x3146534b;
@@ -128,6 +128,22 @@ export function decodeColorPreview(buffer: ArrayBuffer): ColorPreview {
     palette: h.palette ?? [],
     thread_names: h.thread_names ?? [],
   };
+}
+
+/**
+ * Decode a files frame (`export_roster`, `export_hoopings`): header `{ files: [{ name, length }] }`,
+ * payload = the files' bytes one after the other. Each file gets its own standalone bytes.
+ */
+export function decodeNamedFiles(buffer: ArrayBuffer): NamedFile[] {
+  const frame = decodeFrame<{ files: { name: string; length: number }[] }>(buffer);
+  let at = frame.payloadOffset;
+  const end = frame.payloadOffset + frame.payloadLength;
+  return (frame.header.files ?? []).map((f) => {
+    if (!(f.length >= 0) || at + f.length > end) throw new Error('invalid files frame: lengths exceed the payload');
+    const bytes = new Uint8Array(buffer.slice(at, at + f.length));
+    at += f.length;
+    return { name: f.name, bytes };
+  });
 }
 
 /**

@@ -26,7 +26,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 /// JSON result serialised on the worker thread (avoids cloning large designs).
-fn json_response<T: Serialize + ?Sized>(value: &T) -> CmdResult<Response> {
+pub(crate) fn json_response<T: Serialize + ?Sized>(value: &T) -> CmdResult<Response> {
     serde_json::to_string(value).map(Response::new).map_err(err)
 }
 
@@ -38,7 +38,7 @@ struct PatternHeader<'a> {
 }
 
 /// Frame a planned pattern: `{revision, threads, commands}` header + 12-byte records.
-fn pattern_frame(revision: u64, pattern: &StitchPattern) -> CmdResult<Response> {
+pub(crate) fn pattern_frame(revision: u64, pattern: &StitchPattern) -> CmdResult<Response> {
     let records = encode_commands(&pattern.commands);
     debug_assert_eq!(records.len() % STITCH_RECORD_BYTES, 0);
     let header = PatternHeader { revision, threads: &pattern.threads, commands: pattern.commands.len() };
@@ -420,8 +420,11 @@ pub async fn put_asset(app: AppHandle, request: Request<'_>) -> CmdResult<String
     let doc = doc_header(&request)?;
     let name = name_header(&request).unwrap_or_default();
     let bytes = raw_body(&request)?;
-    with_doc(&app, &doc, "put_asset", move |s| s.engine.put_asset(&bytes, base_name(&name)).map_err(err))
-        .await
+    // Fonts (K4, D-55: .kasfont, TrueType, OpenType) become embedded fonts, images backdrop assets.
+    with_doc(&app, &doc, "put_asset", move |s| {
+        crate::engine_k45::store_asset(&mut s.engine, &bytes, base_name(&name))
+    })
+    .await
 }
 
 /// An asset's bytes (`EngineApi.getAsset`).

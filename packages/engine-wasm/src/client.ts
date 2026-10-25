@@ -14,13 +14,17 @@ import type {
   FabricProfile,
   Features,
   FontList,
+  FontRef,
   Format,
   GeometryApi,
+  Hooping,
+  HoopingSettings,
   HostApi,
   JoinStyle,
   MachineImportOptions,
   McpApi,
   MachineProfile,
+  MotifInfo,
   ObjectId,
   Path,
   Point,
@@ -344,6 +348,7 @@ class WebSession {
   private readonly fabrics: (doc: string) => Promise<FabricProfile[]>;
   private readonly threadCharts: (doc: string) => Promise<ThreadChart[]>;
   private readonly fonts: (doc: string) => Promise<FontList>;
+  readonly motifs: (doc: string) => Promise<MotifInfo[]>;
 
   constructor(private readonly options: WasmEngineOptions) {
     this.host = options.host ?? createWebHost();
@@ -357,6 +362,7 @@ class WebSession {
     this.machines = once((doc) => rpc.call(doc, 'machines'));
     this.fabrics = once((doc) => rpc.call(doc, 'fabrics'));
     this.threadCharts = once((doc) => rpc.call(doc, 'threadCharts'));
+    this.motifs = once((doc) => rpc.call(doc, 'builtinMotifs'));
     this.fonts = once((doc) =>
       rpc.call(doc, 'fonts').then((f) => (this.features.systemFonts ? f : { builtin: f.builtin, system: [] })),
     );
@@ -629,6 +635,21 @@ class WebSession {
       parseThreadChart: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'parseThreadChart', fileName, bytes),
       conversionTable: (fromId: string, toId: string) => rpc.call(doc, 'conversionTable', fromId, toId),
       upgradeDefaults: () => rpc.call(doc, 'upgradeDefaults'),
+
+      // waves K4 / K5 (D-54…D-61)
+      fontInfo: (font: FontRef) => rpc.call(doc, 'fontInfo', font),
+      textToObjects: (id: ObjectId) => rpc.call(doc, 'textToObjects', id),
+      // convertFont (LT-04) is desktop only: the converter does not fit the .wasm budget (docs/web.md).
+      exportRoster: (format: Format, options: { combined: boolean; colorway?: number | null }) =>
+        rpc.call(doc, 'exportRoster', format, options),
+      hoopingPlan: (preview?: { hoopings?: Hooping[]; settings?: HoopingSettings }) => rpc.call(doc, 'hoopingPlan', preview ?? null),
+      hoopingPattern: (index: number) => rpc.call(doc, 'hoopingPattern', index),
+      glyphLayout: (id: ObjectId) => rpc.call(doc, 'glyphLayout', id),
+      exportHoopings: (format: Format, options?: ExportOptions) => rpc.call(doc, 'exportHoopings', format, options ?? null),
+      splitObjectAt: (id: ObjectId, point: Point) => rpc.call(doc, 'splitObjectAt', id, point.x, point.y),
+      batchApplique: (ids: ObjectId[]) => rpc.call(doc, 'batchApplique', ids),
+      builtinMotifs: () => this.motifs(doc),
+      motifFromObject: (id: ObjectId) => rpc.call(doc, 'motifFromObject', id),
       autoDigitize: () =>
         Promise.reject(
           namedError(

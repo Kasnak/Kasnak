@@ -76,3 +76,21 @@ describe('density frame (D-46)', () => {
     expect(() => decodeDensityFrame(bad)).toThrow(/length/);
   });
 });
+
+describe('files and JSON frames (K4 / K5)', () => {
+  it('round-trips file lists with standalone bytes', async () => {
+    const { decodeFilesFrame, encodeFilesFrame, decodeJsonFrame } = await import('./frame');
+    const frame = encodeFilesFrame([
+      { name: 'Ali.dst', bytes: new Uint8Array([1, 2]) },
+      { name: 'Ayşe.dst', bytes: new Uint8Array([3, 4, 5]) },
+    ]);
+    const files = decodeFilesFrame(frame);
+    expect(files.map((f) => f.name)).toEqual(['Ali.dst', 'Ayşe.dst']);
+    expect(Array.from(files[1].bytes)).toEqual([3, 4, 5]);
+    expect(files[1].bytes.byteOffset).toBe(0);
+    expect(files[1].bytes.buffer.byteLength).toBe(3);
+    expect(decodeFilesFrame(encodeFilesFrame([]))).toEqual([]);
+    expect(() => decodeFilesFrame(frame.subarray(0, frame.length - 1))).toThrow(/exceed/);
+    expect(() => decodeJsonFrame(new Uint8Array(2))).toThrow(/too short/);
+  });
+});

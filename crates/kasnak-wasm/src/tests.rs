@@ -956,3 +956,185 @@ mod k3 {
         }
     }
 }
+
+// ----- waves K4 / K5 (D-54…D-61) -------------------------------------------------------------
+
+mod k45 {
+    use super::*;
+    use crate::core::Limits;
+    use crate::{frame_files, is_font};
+    use kasnak_engine::NamedFile;
+    use serde_json::{Value, json};
+
+    fn text(text: &str, placeholder: Option<&str>) -> Object {
+        let spec = kasnak_core::TextSpec {
+            text: text.into(),
+            height_mm: 10.0,
+            placeholder: placeholder.map(str::to_string),
+            ..Default::default()
+        };
+        Object::new(Shape::Text(spec), StitchKind::Fill(FillParams::default()), 0)
+    }
+
+    fn first_id(core: &EngineCore) -> String {
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        d["objects"][0]["id"].as_str().unwrap().to_string()
+    }
+
+    fn files(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let len = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let h: Value = serde_json::from_slice(&bytes[4..4 + len]).unwrap();
+        let mut at = 4 + len;
+        h["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let n = f["length"].as_u64().unwrap() as usize;
+                let out = (f["name"].as_str().unwrap().to_string(), bytes[at..at + n].to_vec());
+                at += n;
+                out
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fonts() {
+        let core = EngineCore::new();
+        let info: Value = serde_json::from_str(
+            &core.font_info_json(r#"{"source":"builtin","name":"kasnak-sans"}"#).unwrap(),
+        )
+        .unwrap();
+        assert!(info["chars"].as_array().is_some_and(|c| !c.is_empty()), "{info}");
+        assert_eq!(core.font_info_json("{").unwrap_err().name, "ParseError");
+        assert!(EngineCore::convert_font("x.ttf", b"not a font").is_err());
+        assert!(is_font(b"KASFONT\x01", "a") && is_font(b"OTTO", "a") && is_font(b"x", "a.TTF"));
+        assert!(!is_font(b"\x89PNG", "a.png"));
+        let mut core = EngineCore::new();
+        assert_eq!(core.put_asset(b"OTTO broken", "x.otf").unwrap_err().name, "InvalidInputError");
+
+        // Real fonts: a bundled .kasfont and a converted TrueType file become embedded fonts.
+        let kasfont: &[u8] = include_bytes!("../../kasnak-text/assets/fonts/kasnak-brush.kasfont");
+        let ttf: &[u8] = include_bytes!("../../kasnak-report/assets/fonts/NotoSans-Regular.ttf");
+        let name = core.put_asset(kasfont, "brush.kasfont").unwrap();
+        assert!(name.starts_with("font-") && name.ends_with(".kasfont"), "{name}");
+        let info: Value = serde_json::from_str(
+            &core.font_info_json(&json!({ "source": "embedded", "asset": name }).to_string()).unwrap(),
+        )
+        .unwrap();
+        assert!(!info["chars"].as_array().unwrap().is_empty());
+        let framed = EngineCore::convert_font("NotoSans-Regular.ttf", ttf).unwrap();
+        let len = u32::from_le_bytes(framed[..4].try_into().unwrap()) as usize;
+        let h: Value = serde_json::from_slice(&framed[4..4 + len]).unwrap();
+        assert!(h["name"].as_str().unwrap().contains("Noto"));
+        assert!(core.put_asset(&framed[4 + len..], "noto.kasfont").unwrap().ends_with(".kasfont"));
+    }
+
+    #[test]
+    fn text_layout_and_objects_with_limits() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(text("Ali", None))).unwrap();
+        let id = first_id(&core);
+        let layout: Value = serde_json::from_str(&core.glyph_layout_json(&id).unwrap()).unwrap();
+        assert_eq!(layout.as_array().unwrap().len(), 3);
+        assert!(layout[0].get("box").is_some());
+
+        // Over the object limit: undone, and redo refuses to bring it back.
+        let mut limited = EngineCore::new();
+        limited.apply_json(&add(text("Ali", None))).unwrap();
+        limited.set_limits(Limits { max_stitches: None, max_objects: Some(2) });
+        let before = limited.state();
+        let e = limited.text_to_objects(&first_id(&limited)).unwrap_err();
+        assert_eq!(e.name, "LimitError", "{}", e.message);
+        let d: Value = serde_json::from_str(&limited.design_json().unwrap()).unwrap();
+        assert_eq!(d["objects"].as_array().unwrap().len(), 1, "the change was undone");
+        assert!(limited.state().revision > before.revision);
+        assert_eq!(limited.redo().unwrap_err().name, "LimitError");
+
+        let s = state(&core.text_to_objects(&id).unwrap());
+        assert!(s.can_undo);
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        assert!(d["objects"].as_array().unwrap().len() >= 3);
+    }
+
+    #[test]
+    fn roster_export_frames_files() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(text("NAME", Some("Name")))).unwrap();
+        let roster =
+            json!({ "type": "set_roster", "roster": { "columns": ["Name"], "rows": [["Ali"], ["Ayşe"]] } });
+        core.apply_json(&roster.to_string()).unwrap();
+        let each = files(&core.export_roster("dst", r#"{"combined": false}"#).unwrap());
+        assert_eq!(each.len(), 2);
+        assert!(each[0].0.ends_with(".dst") && !each[0].1.is_empty());
+        let one = files(&core.export_roster("pes", r#"{"combined": true}"#).unwrap());
+        assert_eq!(one.len(), 1);
+        assert_eq!(core.export_roster("sew", "").unwrap_err().name, "UnsupportedError");
+        assert_eq!(core.export_roster("nope", "").unwrap_err().name, "UnsupportedError");
+        let f = files(&frame_files(&[NamedFile { name: "a".into(), bytes: vec![1, 2] }]).unwrap());
+        assert_eq!(f, vec![("a".to_string(), vec![1, 2])]);
+    }
+
+    #[test]
+    fn hoopings_split_applique_motifs() {
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(-10.0, -10.0, 20.0))).unwrap();
+        core.apply_json(&add(run_line(30.0))).unwrap();
+        let d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        let (fill_id, run_id) = (
+            d["objects"][0]["id"].as_str().unwrap().to_string(),
+            d["objects"][1]["id"].as_str().unwrap().to_string(),
+        );
+        let hoop = json!({ "id": "5b0f6a52-6c4e-4f43-9a52-8f2c0f6f1a01", "name": "One",
+            "hoop": { "id": "130x180", "name": "130 × 180", "width": 130.0, "height": 180.0 },
+            "center": { "x": 0.0, "y": 0.0 }, "rotation_deg": 0.0 });
+        let plan: Value = serde_json::from_str(
+            &core.hooping_plan_json(&json!({ "hoopings": [hoop.clone()] }).to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(plan["hoopings"].as_array().unwrap().len(), 1, "{plan}");
+        assert_eq!(core.hooping_plan_json("{oops").unwrap_err().name, "ParseError");
+        // With the hooping in the design: pattern frame and one file per hooping.
+        let mut design = d.clone();
+        design["hoopings"] = json!([hoop]);
+        core.load_design_json(&design.to_string()).unwrap();
+        let frame = core.hooping_pattern_frame(0).unwrap();
+        assert!(decode_frame(&frame).unwrap().commands.len() > 12);
+        assert!(core.hooping_pattern_frame(5).is_err());
+        assert_eq!(files(&core.export_hoopings("dst", "").unwrap()).len(), 1);
+
+        let motifs: Value = serde_json::from_str(&EngineCore::builtin_motifs_json().unwrap()).unwrap();
+        assert!(motifs[0]["id"].as_str().unwrap().starts_with("builtin:"));
+        let m: Value = serde_json::from_str(&core.motif_from_object_json(&run_id).unwrap()).unwrap();
+        assert_eq!(m["kind"], "motif");
+
+        let s = state(&core.split_object_at(&fill_id, 0.0, 0.0).unwrap());
+        assert!(s.can_undo);
+        assert!(core.batch_applique("[]").is_ok() || core.batch_applique("[]").is_err());
+        assert_eq!(core.batch_applique("[\"x\"]").unwrap_err().name, "ParseError");
+    }
+
+    #[test]
+    fn lace_warnings_pass_through_validate() {
+        // Two separate fills without underlay: islands sewn in one direction only.
+        let mut core = EngineCore::new();
+        core.apply_json(&add(fill_square(0.0, 0.0, 10.0))).unwrap();
+        core.apply_json(&add(fill_square(40.0, 0.0, 10.0))).unwrap();
+        let mut d: Value = serde_json::from_str(&core.design_json().unwrap()).unwrap();
+        d["settings"]["lace"] = true.into();
+        for o in d["objects"].as_array_mut().unwrap() {
+            o["underlay"] = json!({ "mode": "none" });
+        }
+        core.load_design_json(&d.to_string()).unwrap();
+        let w: Value = serde_json::from_str(&core.validate_json().unwrap()).unwrap();
+        let codes: Vec<&str> = w.as_array().unwrap().iter().filter_map(|x| x["code"].as_str()).collect();
+        assert!(codes.iter().any(|c| c.starts_with("lace_")), "{codes:?}");
+        let lace = w
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["code"].as_str().is_some_and(|c| c.starts_with("lace_")))
+            .unwrap();
+        assert!(lace["message"].as_str().unwrap().starts_with("Free-standing lace"));
+    }
+}

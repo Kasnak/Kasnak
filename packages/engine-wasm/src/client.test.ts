@@ -328,3 +328,44 @@ describe('wave K3 (D-49…D-53)', () => {
     await a.dispose();
   });
 });
+
+describe('waves K4 / K5 (D-54…D-61)', () => {
+  it('routes every K4 / K5 call to its document with the right arguments', async () => {
+    FakeWorker.all = [];
+    FakeWorker.crash = new Set();
+    FakeWorker.errors = new Map();
+    const a = await start();
+    const w = FakeWorker.all[0];
+    const last = () => w.calls[w.calls.length - 1];
+    const font = { source: 'builtin' as const, name: 'kasnak-sans' };
+    await a.fontInfo!(font);
+    expect(last()).toMatchObject({ method: 'fontInfo', args: [font], doc: a.documentId });
+    await a.textToObjects!('t1');
+    expect(last()).toMatchObject({ method: 'textToObjects', args: ['t1'] });
+    expect(a.convertFont).toBeUndefined(); // desktop only (budget)
+    await a.exportRoster!('dst', { combined: true });
+    expect(last()).toMatchObject({ method: 'exportRoster', args: ['dst', { combined: true }] });
+    await a.hoopingPlan!();
+    expect(last()).toMatchObject({ method: 'hoopingPlan', args: [null] });
+    await a.hoopingPlan!({ settings: { overlap: 2, prefer_edges: true, registration_marks: false, baste_each: false } });
+    expect(last().args[0]).toMatchObject({ settings: { overlap: 2 } });
+    await a.hoopingPattern!(1);
+    expect(last()).toMatchObject({ method: 'hoopingPattern', args: [1] });
+    await a.glyphLayout!('t1');
+    expect(last()).toMatchObject({ method: 'glyphLayout', args: ['t1'] });
+    await a.exportHoopings!('pes');
+    expect(last()).toMatchObject({ method: 'exportHoopings', args: ['pes', null] });
+    await a.splitObjectAt!('o1', { x: 3, y: 4 });
+    expect(last()).toMatchObject({ method: 'splitObjectAt', args: ['o1', 3, 4] });
+    await a.batchApplique!(['a', 'b']);
+    expect(last()).toMatchObject({ method: 'batchApplique', args: [['a', 'b']] });
+    await a.motifFromObject!('r1');
+    expect(last()).toMatchObject({ method: 'motifFromObject', args: ['r1'] });
+    // Built-in motifs are asked once per session.
+    await a.builtinMotifs!();
+    const b = await a.createDocument();
+    await b.builtinMotifs!();
+    expect(w.calls.filter((c) => c.method === 'builtinMotifs')).toHaveLength(1);
+    await a.dispose();
+  });
+});

@@ -266,6 +266,56 @@ main-thread `WasmEngine` takes 6.0 ms).
   ~25 KB fonts) is about 169 KiB. Total **1,955 KiB gzip** (65 % of the 3 MB budget), so every K3
   call stays on the web.
 
+## Waves K4 / K5 (D-54…D-61)
+
+- Worker methods `fontInfo`, `textToObjects`, `glyphLayout`, `exportRoster`, `exportHoopings`,
+  `hoopingPlan`, `hoopingPattern`, `splitObjectAt`, `batchApplique`, `builtinMotifs` (asked once per
+  session), `motifFromObject` → `WasmEngine` methods of the same names (`crates/kasnak-wasm/src/k45.rs`).
+  File lists come back as one frame (`u32 header length | {files: [{name, length}]} | bytes`) that the
+  worker splits into `NamedFile`s with their own transferred buffers; `hoopingPattern` uses the
+  pattern frame.
+- `putAsset` takes fonts too (D-55): `.kasfont`, TrueType, OpenType (magic bytes or extension) →
+  `Engine::put_font_asset`, so TrueType / OpenType files can be embedded on the web.
+- **Not on the web: `convertFont`** (LT-04). The converter costs ~54–74 KiB gzip (measured by building
+  without it while the engine kept changing) with the `.wasm` at its limit; desktop has it. The UI hides
+  "Make embroidery font" by presence.
+- Changes that add objects or stitches (`textToObjects`, `splitObjectAt`, `batchApplique`) keep the web
+  lite limits: when the result grows the design over a limit it is undone, `LimitError` is returned and
+  `redo` refuses to bring it back (`EngineCore::guarded`).
+- Lace warnings (`lace_island`, `lace_one_direction`) pass through `validate()` unchanged (tested).
+- Measured in the dev page (release `.wasm`, Chromium, through the worker): roster export of 3 names
+  21 ms (one file each) / 19 ms (combined), `glyphLayout` 5 ms, `hoopingPlan` with a preview hooping
+  3 ms; a TrueType font and a `.kasfont` embedded through `putAsset` and used by `fontInfo`.
+
+## Personalisation mode (LT-23, `?personalise`)
+
+A simple screen for a shop counter or an end user, in `apps/web/src/personalise/` (reuses the engine,
+`@kasnak/renderer` and the `@kasnak/ui` stylesheet; nothing in `packages/ui` changed). Open
+`./?personalise` (also a PWA shortcut, "Personalise names").
+
+1. **Open a design** (`.kas`, button or drop) or one of **My templates** — the designs saved with
+   "Save as template…" in the editor (host setting `ui.templates`, read only).
+2. **Name fields** are the text objects with a `placeholder` (column name). A design without fields
+   offers *Use its texts as name fields* (one undo step: `Name`, `Name 2`, …).
+3. **Names**: a grid with one column per field (plus the roster's own columns). Type (Enter moves down
+   and adds a row at the end), paste a list (one name per line; tab / `;` / `,` separated columns;
+   a first line naming fields maps the columns; quotes and a byte-order mark are handled) or import a
+   CSV / TXT file. The list is stored in the design (`set_roster`) 400 ms after the last edit; empty rows
+   are not stored.
+4. **Live preview** of the selected name (flat stitches on the fabric colour) with its **stitch count
+   and sewing time**; every name's numbers fill the grid in the background, with totals. Numbers come
+   from a scratch document (`createDocument`, never a tab): apply the name, `stats()` + `pattern()`,
+   undo — about 17 ms per name. A name over the web limits shows "Too large for Kasnak Web".
+5. **Export**: the machine's formats first (writable ones only), *One file per name* or *One file, stop
+   between names* → `exportRoster`; one file goes through the save dialog / download, several as one ZIP
+   (stored entries, CRC-32, UTF-8 names; repeated names get " (2)").
+
+English and Turkish (follows the editor's `ui.language`, else the browser; a button switches), light /
+dark (the editor's `ui.theme`, else the system). Tests: `apps/web/src/personalise/personalise.test.ts`
+(`pnpm --filter @kasnak/web test`: model, ZIP, session against a fake engine). Checked in a browser
+(own dev server on port 5199): template → paste three names → preview, grid numbers and totals →
+`exportRoster`.
+
 ## Features and limits
 
 `WEB_FEATURES`: `ai`, `autoDigitize`, `systemFonts`, `realisticRender`, `advancedStitches`,
@@ -330,7 +380,13 @@ dropped by the linker. The JS bundle is ~250 KiB raw / ~80 KiB gzip without `Kas
 
 Since then (`s`, no wasm-opt): 1,257 KiB gzip (2026-10-18 morning, pre-K1 engine), 1,606 KiB
 gzip / 6,423 KiB raw / 1,106 KiB brotli after waves K1/K2 (2026-10-18 evening), **1,955 KiB gzip /
-7,654 KiB raw / 1,342 KiB brotli** after wave K3 (2026-10-19; see "Wave K3" above for the split). The growth is
+7,654 KiB raw / 1,342 KiB brotli** after wave K3 (2026-10-19; see "Wave K3" above for the split),
+**2,945 KiB gzip / 11,136 KiB raw / 2,024 KiB brotli** after waves K4 / K5 (2026-10-25): 96 % of the
+3 MiB budget (3.02 MB in decimal megabytes). The growth is the K4 / K5 engine (lettering with eight
+bundled `.kasfont` fonts — about 220 KiB gzip of font data —, text shaping, motifs, patterned fills,
+hooping, roster); the K4 / K5 exports add ~8 KiB and `convertFont` would add ~54–74 KiB (left out, see
+above). Ways to win room back: fetch the bundled fonts on demand instead of compiling them in, binaryen
+`wasm-opt -Os` (not installed here), `opt-level = "z"` (≈ 3.5 % smaller, slower). The growth is
 the K1/K2 engine, stitch and tool code; the shaping engine was already linked through the
 kasnak-tools shaping tools, so the `geometry*` / `densityGrid` exports add only glue. Still
 within the 3 MB budget (54 %). The full `KasnakApp` bundle is ~1.3 MB raw / 418 KiB gzip.

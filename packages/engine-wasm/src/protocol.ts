@@ -25,13 +25,22 @@ import type {
   EmbInfo,
   ExportOptions,
   FabricProfile,
+  FontInfo,
   FontList,
+  FontRef,
   Format,
+  GlyphPlacement,
+  Hooping,
+  HoopingPlan,
+  HoopingSettings,
   ImportReport,
   ImportedChart,
   JoinStyle,
   MachineImportOptions,
   MachineProfile,
+  Motif,
+  MotifInfo,
+  NamedFile,
   ObjectId,
   Path,
   PatternData,
@@ -122,6 +131,20 @@ export interface WorkerMethods {
   parseThreadChart: { args: [fileName: string, bytes: Uint8Array]; result: ImportedChart };
   conversionTable: { args: [fromId: string, toId: string]; result: ConversionRow[] };
   upgradeDefaults: { args: []; result: DocState };
+  // ----- waves K4 / K5 (D-54…D-61) -----
+  fontInfo: { args: [font: FontRef]; result: FontInfo };
+  /** Limit-guarded: refused with LimitError (and undone) when it grows the design over a limit. */
+  textToObjects: { args: [id: ObjectId]; result: DocState };
+  glyphLayout: { args: [id: ObjectId]; result: GlyphPlacement[] };
+  /** Files with their own (transferred) bytes. */
+  exportRoster: { args: [format: Format, options: { combined: boolean; colorway?: number | null }]; result: NamedFile[] };
+  exportHoopings: { args: [format: Format, options: ExportOptions | null]; result: NamedFile[] };
+  hoopingPlan: { args: [preview: { hoopings?: Hooping[]; settings?: HoopingSettings } | null]; result: HoopingPlan };
+  hoopingPattern: { args: [index: number]; result: PatternData };
+  splitObjectAt: { args: [id: ObjectId, x: number, y: number]; result: DocState };
+  batchApplique: { args: [ids: ObjectId[]]; result: DocState };
+  builtinMotifs: { args: []; result: MotifInfo[] };
+  motifFromObject: { args: [id: ObjectId]; result: Motif };
   /** Agent tools (kasnak-tools, D-32); never file tools on the web. */
   toolDefinitions: { args: [options: ToolOptions]; result: ToolDef[] };
   toolInstructions: { args: []; result: string };

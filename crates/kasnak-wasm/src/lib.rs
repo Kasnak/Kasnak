@@ -28,13 +28,21 @@
 //! - Wave K3 (D-49…D-53): `openFile` / `exportMachine` take import / export options; `report`
 //!   (request JSON + logo and mock-up bytes), `exportVector`, `importVector`, `setUserCharts`,
 //!   `lastImportReport`, `parseThreadChart`, `conversionTable`, `upgradeDefaults` (see `k3.rs`).
+//! - Waves K4 / K5 (D-54…D-61): fonts (`fontInfo`, fonts through `putAsset`),
+//!   `textToObjects`, `glyphLayout`, `exportRoster`, `hoopingPlan`, `hoopingPattern`,
+//!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
+//!   (see `k45.rs`; file lists as [`frame_files`]).
 //!
 //! ## Limits / known gaps
 //! - Auto-digitize, click-to-digitize and the colour preview (`previewColors`) are not exported
 //!   (desktop only, PLAN.md D-23; keeps the image pipeline out of the `.wasm`).
+//! - The font converter (`convertFont`, LT-04) is not exported: it costs ~74 KiB gzip with the
+//!   `.wasm` at 97 % of its 3 MB budget (wave K4/K5). TrueType / OpenType files can still be
+//!   embedded with `putAsset`; `EngineCore::convert_font` stays for the day it fits.
 
 mod core;
 mod k3;
+mod k45;
 mod shaping;
 #[cfg(test)]
 mod tests;
@@ -44,6 +52,7 @@ pub use crate::core::{
     DocState, EngineCore, Limits, PATTERN_FRAME_VERSION, PATTERN_HEADER_LEN, PATTERN_MAGIC, WebError,
     WebResult, decode_frame, frame_pattern,
 };
+pub use crate::k45::{frame_bytes, frame_files, is_font};
 pub use crate::shaping::frame_density;
 pub use crate::tools::{WebToolOutput, base64_encode, parse_tool_options};
 
@@ -405,6 +414,74 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = upgradeDefaults)]
     pub fn upgrade_defaults(&mut self) -> JsResult<String> {
         js(self.core.upgrade_defaults())
+    }
+
+    // ----- waves K4 / K5 (D-54…D-61) ------------------------------------------------------
+
+    /// `FontInfo` JSON of a `FontRef` (JSON).
+    #[wasm_bindgen(js_name = fontInfo)]
+    pub fn font_info(&self, font: &str) -> JsResult<String> {
+        js(self.core.font_info_json(font))
+    }
+
+    /// Text to objects (one undo step); `DocState` JSON.
+    #[wasm_bindgen(js_name = textToObjects)]
+    pub fn text_to_objects(&mut self, id: &str) -> JsResult<String> {
+        js(self.core.text_to_objects(id))
+    }
+
+    /// `GlyphPlacement[]` JSON.
+    #[wasm_bindgen(js_name = glyphLayout)]
+    pub fn glyph_layout(&self, id: &str) -> JsResult<String> {
+        js(self.core.glyph_layout_json(id))
+    }
+
+    /// Roster files (`{ combined, colorway }` JSON) as a files frame.
+    #[wasm_bindgen(js_name = exportRoster)]
+    pub fn export_roster(&mut self, format: &str, options: &str) -> JsResult<Vec<u8>> {
+        js(self.core.export_roster(format, options))
+    }
+
+    /// One file per hooping (`ExportOptions` JSON) as a files frame.
+    #[wasm_bindgen(js_name = exportHoopings)]
+    pub fn export_hoopings(&mut self, format: &str, options: &str) -> JsResult<Vec<u8>> {
+        js(self.core.export_hoopings(format, options))
+    }
+
+    /// `HoopingPlan` JSON; `preview` = `{ hoopings?, settings? }` JSON or empty.
+    #[wasm_bindgen(js_name = hoopingPlan)]
+    pub fn hooping_plan(&mut self, preview: &str) -> JsResult<String> {
+        js(self.core.hooping_plan_json(preview))
+    }
+
+    /// One hooping's stitch stream (hoop coordinates) as a pattern frame.
+    #[wasm_bindgen(js_name = hoopingPattern)]
+    pub fn hooping_pattern(&mut self, index: u32) -> JsResult<Vec<u8>> {
+        js(self.core.hooping_pattern_frame(index))
+    }
+
+    /// Split an object at the stitch nearest (`x`, `y`); `DocState` JSON.
+    #[wasm_bindgen(js_name = splitObjectAt)]
+    pub fn split_object_at(&mut self, id: &str, x: f64, y: f64) -> JsResult<String> {
+        js(self.core.split_object_at(id, x, y))
+    }
+
+    /// Batch appliqués (`ObjectId[]` JSON); `DocState` JSON.
+    #[wasm_bindgen(js_name = batchApplique)]
+    pub fn batch_applique(&mut self, ids: &str) -> JsResult<String> {
+        js(self.core.batch_applique(ids))
+    }
+
+    /// `MotifInfo[]` JSON.
+    #[wasm_bindgen(js_name = builtinMotifs)]
+    pub fn builtin_motifs(&self) -> JsResult<String> {
+        js(EngineCore::builtin_motifs_json())
+    }
+
+    /// `Motif` JSON from an object's drawing; not applied.
+    #[wasm_bindgen(js_name = motifFromObject)]
+    pub fn motif_from_object(&self, id: &str) -> JsResult<String> {
+        js(self.core.motif_from_object_json(id))
     }
 
     // ----- agent tools (WebMCP, PLAN.md D-32) -----------------------------------------------

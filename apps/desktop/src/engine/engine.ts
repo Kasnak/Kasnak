@@ -21,9 +21,15 @@ import type {
   ExportOptions,
   FabricProfile,
   Features,
+  FontInfo,
   FontList,
+  FontRef,
   Format,
   GeometryApi,
+  GlyphPlacement,
+  Hooping,
+  HoopingPlan,
+  HoopingSettings,
   HostApi,
   ImageInfo,
   ImportReport,
@@ -33,6 +39,8 @@ import type {
   MachineProfile,
   McpApi,
   McpStatus,
+  Motif,
+  MotifInfo,
   ObjectId,
   Path,
   PatternData,
@@ -55,6 +63,7 @@ import {
   OPTIONS_HEADER,
   decodeColorPreview,
   decodeDensityGrid,
+  decodeNamedFiles,
   encodeFrame,
   decodeFrame,
   decodePattern,
@@ -268,8 +277,36 @@ function documentEngine(doc: string, common: Common): EngineApi {
     parseThreadChart: (fileName: string, bytes: Uint8Array) =>
       call<ImportedChart>('parse_thread_chart', bytes, { [NAME_HEADER]: encodeHeaderValue(fileName) }),
     conversionTable: (fromId: string, toId: string) => call<ConversionRow[]>('conversion_table', { fromId, toId }),
+
+    // waves K4 / K5 (D-54…D-61)
+    fontInfo: (font: FontRef) => call<FontInfo>('font_info', withDoc({ font })),
+    textToObjects: (id: ObjectId) => call<DocState>('text_to_objects', withDoc({ id })),
+    convertFont: async (fileName: string, bytes: Uint8Array) => {
+      const buffer = await callBinary('convert_font', bytes, { [NAME_HEADER]: encodeHeaderValue(fileName) });
+      const frame = decodeFrame<{ name: string; notes: string[] }>(buffer);
+      return { kasfont: framePayload(buffer, frame), name: frame.header.name, notes: frame.header.notes ?? [] };
+    },
+    exportRoster: async (format: Format, options: { combined: boolean; colorway?: number | null }) =>
+      decodeNamedFiles(await callBinary('export_roster', withDoc({ format, options }))),
+    hoopingPlan: (preview?: { hoopings?: Hooping[]; settings?: HoopingSettings }) =>
+      call<HoopingPlan>('hooping_plan', withDoc({ preview: preview ?? null })),
+    hoopingPattern: async (index: number): Promise<PatternData> =>
+      decodePattern(await callBinary('hooping_pattern', withDoc({ index }))),
+    glyphLayout: (id: ObjectId) => call<GlyphPlacement[]>('glyph_layout', withDoc({ id })),
+    exportHoopings: async (format: Format, options?: ExportOptions) =>
+      decodeNamedFiles(await callBinary('export_hoopings', withDoc({ format, options: options ?? null }))),
+    splitObjectAt: (id: ObjectId, point: Point) => call<DocState>('split_object_at', withDoc({ id, point })),
+    batchApplique: (ids: ObjectId[]) => call<DocState>('batch_applique', withDoc({ ids })),
+    builtinMotifs: () => (motifs ??= call<MotifInfo[]>('builtin_motifs').catch((e: unknown) => {
+      motifs = null;
+      throw e;
+    })),
+    motifFromObject: (id: ObjectId) => call<Motif>('motif_from_object', withDoc({ id })),
   };
 }
+
+/** Built-in motifs never change during a run: asked once. */
+let motifs: Promise<MotifInfo[]> | null = null;
 
 /**
  * The `report` request body: a frame whose header is `{ request, logo, mockup }` (byte lengths, null =

@@ -179,7 +179,7 @@ fn parse_format(format: &str) -> WebResult<Format> {
         .ok_or_else(|| WebError::new("UnsupportedError", format!("unknown machine format: {format}")))
 }
 
-fn fmt_count(n: usize) -> String {
+pub(crate) fn fmt_count(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, ch) in s.chars().enumerate() {
@@ -209,7 +209,7 @@ fn changes_stitches(cmd: &Command) -> bool {
     }
 }
 
-const DESKTOP_HINT: &str = "Get the free Kasnak desktop app for larger designs.";
+pub(crate) const DESKTOP_HINT: &str = "Get the free Kasnak desktop app for larger designs.";
 
 // ----- engine core -------------------------------------------------------------------------
 
@@ -218,6 +218,9 @@ pub struct EngineCore {
     pub(crate) engine: Engine,
     pub(crate) limits: Limits,
     system_fonts: bool,
+    /// Revision at which `redo` would bring back a change that was undone because it grew the
+    /// design over the web limits (see `EngineCore::guarded`); `redo` refuses there.
+    pub(crate) refused_redo: Option<u64>,
 }
 
 impl Default for EngineCore {
@@ -229,7 +232,12 @@ impl Default for EngineCore {
 impl EngineCore {
     /// Engine with an empty design, no limits and no system fonts.
     pub fn new() -> Self {
-        EngineCore { engine: Engine::new(), limits: Limits::default(), system_fonts: false }
+        EngineCore {
+            engine: Engine::new(),
+            limits: Limits::default(),
+            system_fonts: false,
+            refused_redo: None,
+        }
     }
 
     /// The wrapped engine.
@@ -276,6 +284,10 @@ impl EngineCore {
     /// Store image bytes as a design asset (tracing backdrop, D-36); returns its
     /// content-addressed name. At most `kasnak_engine::MAX_ASSET_BYTES` (25 MB).
     pub fn put_asset(&mut self, bytes: &[u8], file_name: &str) -> WebResult<String> {
+        // Fonts (K4, D-55: .kasfont, TrueType, OpenType) become embedded fonts.
+        if crate::k45::is_font(bytes, file_name) {
+            return Ok(self.engine.put_font_asset(bytes, file_name)?);
+        }
         Ok(self.engine.put_asset(bytes, file_name)?)
     }
 
@@ -390,6 +402,12 @@ impl EngineCore {
     }
 
     pub fn redo(&mut self) -> WebResult<String> {
+        if self.refused_redo == Some(self.engine.revision()) && self.engine.can_redo() {
+            return Err(WebError::new(
+                WebError::LIMIT,
+                format!("This change would make the design bigger than Kasnak Web allows. {DESKTOP_HINT}"),
+            ));
+        }
         self.engine.redo();
         self.state_json()
     }

@@ -112,6 +112,16 @@ Commands return `Result<T, String>`; `kasnak_core::Error` is turned into its `Di
   then `suggestions_to_command` → `AiTurn` (reply = one line per suggestion with its reason,
   proposal = one batch, nothing applied). Same consent and keychain rules as chat.
 
+### Waves K4 / K5 (D-54…D-61, `engine_k45.rs`)
+- Every K4 / K5 call of the contract is wired (table above). Byte results are frames, never JSON
+  number arrays: converted fonts (`{name, notes}` + `.kasfont`), roster and hooping exports (one
+  frame listing the files with their lengths, bytes concatenated; the adapter gives each file its own
+  `Uint8Array`), hooping patterns (the pattern frame).
+- `putAsset` also takes fonts (D-55): `KASFONT` / TrueType / OpenType / collection magic or a
+  `.kasfont` / `.ttf` / `.otf` / `.ttc` name → `Engine::put_font_asset`; the returned name is used as
+  `{ source: 'embedded', asset }`. Tested with a bundled `.kasfont` and Noto Sans (converted and as TTF).
+- Lace warnings (`lace_island`, `lace_one_direction`) come out of `validate()` unchanged.
+
 ### Design library and other host services (`library.rs`, D-52, MC-05, OU-14)
 - **Watched folders** are chosen only in the native folder dialog shown by Rust
   (`library_add_folder`, `tauri-plugin-dialog`), kept in `settings.json` under
@@ -175,12 +185,20 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `parseThreadChart(name, bytes)` | `parse_thread_chart` | **raw body** + `x-kasnak-name` → `ImportedChart` (no document) |
 | `conversionTable(fromId, toId)` | `conversion_table` | `{fromId, toId}` → `ConversionRow[]` (no document; user charts included) |
 | `lastImportReport()` | `last_import_report` | `{doc}` → `ImportReport` or `null` |
+| `fontInfo(font)` | `font_info` | `{doc, font}` → `FontInfo` (embedded fonts of the document included) |
+| `convertFont(name, bytes)` | `convert_font` | **raw body** + `x-kasnak-name` → **frame** `{name, notes}` + `.kasfont` bytes (no document) |
+| `textToObjects(id)` / `splitObjectAt(id, point)` / `batchApplique(ids)` | `text_to_objects` / `split_object_at` / `batch_applique` | → `DocState`, one undo step each |
+| `glyphLayout(id)` | `glyph_layout` | → `GlyphPlacement[]` (`box`) |
+| `exportRoster(format, {combined, colorway})` / `exportHoopings(format, options?)` | `export_roster` / `export_hoopings` | → **files frame** `{files: [{name, length}]}` + the files' bytes one after the other |
+| `hoopingPlan(preview?)` | `hooping_plan` | `{doc, preview: {hoopings?, settings?} or null}` → `HoopingPlan` (`hooping_plan_with`) |
+| `hoopingPattern(index)` | `hooping_pattern` | → **frame** like `pattern` (hoop coordinates) |
+| `builtinMotifs()` / `motifFromObject(id)` | `builtin_motifs` / `motif_from_object` | `MotifInfo[]` (computed once per run, asked once per page) / `Motif` (not applied) |
 | `upgradeDefaults()` | `upgrade_defaults` | `{doc}` → `DocState` (one undo step; none when current) |
 | `importSvg(svg, options)` | `import_svg` | `{svg, options}` → `ObjectId[]` |
 | `autoDigitize(image, options)` | `auto_digitize` | **raw body** + `x-kasnak-options` (JSON), `x-kasnak-doc` → `ObjectId[]` |
 | `analyzeImage(image)` | `analyze_image` | **raw body** → `ImageInfo` (no document) |
 | `readEmb(bytes)` | `read_emb` | **raw body** → **frame** `{title, author, subject, comments, created, modified, hasPreview}` + preview JPEG |
-| `putAsset(bytes, fileName)` | `put_asset` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → asset name |
+| `putAsset(bytes, fileName)` | `put_asset` | **raw body** + `x-kasnak-name`, `x-kasnak-doc` → asset name; fonts (`.kasfont`, TrueType, OpenType, by magic bytes or extension) go to `put_font_asset` (`font-<16 hex>.<ext>`), images to `put_asset` |
 | `getAsset(name)` | `get_asset` | `{name}` → raw bytes |
 | `digitizeBackdropRegion(point, options)` | `digitize_backdrop_region` | `{point, options}` (`options.tolerance`: ΔE76, default `kasnak_image::DEFAULT_REGION_TOLERANCE` = 12; `region_mode`, `thread_chart`, … pass through) → `ObjectId[]`, one undo step |
 | `previewColors(image, options)` | `preview_colors` | **raw body** + `x-kasnak-options` (partial `AutoDigitizeOptions`: crop, brightness, contrast, sharpen, thread_chart, …) → **frame** `{width_px, height_px, palette, thread_names}` + PNG bytes (no document) |

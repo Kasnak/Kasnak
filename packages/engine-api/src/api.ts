@@ -154,6 +154,11 @@ export interface HostApi {
   revealPath?(path: string): Promise<void>;
   /** Optional (desktop): let the user choose a folder (conversion / USB destinations); null = cancelled. */
   pickFolder?(options?: { title?: string }): Promise<string | null>;
+  /**
+   * Optional (web, LT-23): open the personalisation mode (names list, preview, export) for the
+   * design given as .kas bytes; the editor keeps its document.
+   */
+  openPersonalise?(kas: Uint8Array, name: string): Promise<void>;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------

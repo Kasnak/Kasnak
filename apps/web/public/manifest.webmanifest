@@ -62,5 +62,20 @@
   ],
   "launch_handler": {
     "client_mode": "focus-existing"
-  }
+  },
+  "shortcuts": [
+    {
+      "name": "Personalise names",
+      "short_name": "Personalise",
+      "description": "Put names on a ready design and export one file per name (LT-23).",
+      "url": "./?personalise",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

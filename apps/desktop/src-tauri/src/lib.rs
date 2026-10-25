@@ -12,6 +12,8 @@
 //!   active document.
 //! - [`engine_k3`]: wave K3 engine calls (reports, vector files, user thread charts, import
 //!   report, "Update to current defaults").
+//! - [`engine_k45`]: waves K4 / K5 engine calls (fonts, text to objects, letter layout, roster
+//!   and hooping exports, multi-hooping, split, appliqué batching, motifs).
 //! - [`library`]: the design library, removable drives, revealing files and picking folders
 //!   (`HostApi.library`, `removableDrives`, `revealPath`, `pickFolder`; D-52).
 //! - [`framing`]: the binary frame used for stitch buffers and other bytes-plus-metadata
@@ -30,6 +32,7 @@
 pub mod ai;
 pub mod engine_cmds;
 pub mod engine_k3;
+pub mod engine_k45;
 pub mod framing;
 pub mod host;
 pub mod library;
@@ -140,6 +143,18 @@ pub fn run() {
             engine_k3::conversion_table,
             engine_k3::last_import_report,
             engine_k3::upgrade_defaults,
+            engine_k45::font_info,
+            engine_k45::convert_font,
+            engine_k45::text_to_objects,
+            engine_k45::glyph_layout,
+            engine_k45::export_roster,
+            engine_k45::export_hoopings,
+            engine_k45::hooping_plan,
+            engine_k45::hooping_pattern,
+            engine_k45::split_object_at,
+            engine_k45::batch_applique,
+            engine_k45::builtin_motifs,
+            engine_k45::motif_from_object,
             library::library_folders,
             library::library_add_folder,
             library::library_remove_folder,
