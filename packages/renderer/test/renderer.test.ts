@@ -188,7 +188,7 @@ describe('createStitchRenderer: WebGL2 path', () => {
     const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));
     r.dispose();
     expect(calls.filter((c) => c.name === 'deleteBuffer').length).toBe(11); // + needle points, markers, outlines, outline halos (CV-10)
-    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(4); // + marker program
+    expect(calls.filter((c) => c.name === 'deleteProgram').length).toBe(5); // + appliqué fabric (AP-07) // + marker program
     calls.length = 0;
     r.setPattern(PATTERN, []);
     r.resize(10, 10, 1);

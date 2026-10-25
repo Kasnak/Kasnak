@@ -63,6 +63,16 @@ export {
 } from './simulation';
 export { buildFunctionMarkers, buildNeedlePoints, markerCountAtProgress, packOutlines, type PointList } from './markers';
 export { parseHexColor } from './color';
+export {
+  drawFabricPieces,
+  drawFabricPiecesWith,
+  FABRIC_FALLBACK,
+  FABRIC_TILE_MM,
+  planFabricRaster,
+  visibleFabrics,
+  type FabricPiece,
+  type FabricRasterPlan,
+} from './fabric';
 export { DEFAULT_THREAD_WIDTH_MM } from './style';
 export { fitView, isValidView, panBy, screenToWorld, worldToScreen, zoomAt, type Vec2 } from './view';
 

@@ -3,6 +3,8 @@
 // The first block mirrors the frozen contract in docs/contracts.md exactly. Everything after
 // "Additions" is extra API (allowed by the contract rules: additions only).
 
+import type { FabricPiece } from './fabric';
+
 export type RenderMode = 'flat' | 'realistic';
 
 /** World mm (Y down); zoom = CSS px per mm. */
@@ -130,6 +132,12 @@ export interface KasnakStitchRenderer extends StitchRenderer {
    * zooming cost no upload. Ignores `progress`.
    */
   setOutlines(lines: readonly OutlineLine[] | null): void;
+  /**
+   * Appliqué fabric pieces (AP-07) drawn after the background and before the stitches (see
+   * `fabric.ts`). `null` / `[]` clears; without pieces frames are exactly as before. Pieces
+   * with `fromCommand` appear once `progress` reaches it (simulation, sew-out video).
+   */
+  setFabrics(pieces: readonly FabricPiece[] | null): void;
   /** Implementation in use. Canvas2D only supports flat mode. */
   readonly backend: RendererBackend;
   /** Number of `stitch` commands in the main pattern. */

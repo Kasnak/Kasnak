@@ -191,6 +191,10 @@ pub struct ReportStats {
     /// The hoopings of a multi-hoop design in sewing order (D-58), for the `hoopings` order
     /// sheet. Empty = the design is sewn in one hooping.
     pub hoopings: Vec<HoopingSheetEntry>,
+    /// Appliqué fabric pieces drawn under the stitches of every design picture (AP-07;
+    /// `Engine::applique_fabrics`). Never in JSON. Empty = pictures as before.
+    #[serde(skip)]
+    pub fabrics: Vec<kasnak_render::FabricRegion>,
 }
 
 /// One hooping of a multi-hoop design on the order sheet (D-58). The engine fills it from its

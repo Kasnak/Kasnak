@@ -49,6 +49,8 @@ pub(crate) struct Ctx {
     pub(crate) name: String,
     pub(crate) company: Option<String>,
     pub(crate) logo: Option<usize>,
+    /// Appliqué fabric pieces under the stitches of design pictures (AP-07).
+    pub(crate) fabrics: Vec<kasnak_render::FabricRegion>,
 }
 
 impl Ctx {
@@ -66,6 +68,7 @@ impl Ctx {
             name: name.to_string(),
             company: None,
             logo: None,
+            fabrics: Vec::new(),
         })
     }
 

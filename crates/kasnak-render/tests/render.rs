@@ -557,3 +557,200 @@ fn far_anchors_do_not_change_renders_or_thumbnails() {
     }
     assert_eq!(kasnak_render::render_thumbnail_rgba(&q), kasnak_render::render_thumbnail_rgba(&p));
 }
+
+// ----- AP-07: fabric under the stitches -----------------------------------------------------
+
+use kasnak_core::Point;
+use kasnak_render::{FabricFill, FabricRegion, FabricTile, render_rgba_with_fabrics};
+use std::sync::Arc;
+
+fn ring(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point> {
+    (0..n)
+        .map(|i| {
+            let a = i as f64 / n as f64 * std::f64::consts::TAU;
+            Point::new(cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
+}
+
+fn square(x0: f64, y0: f64, s: f64) -> Vec<Point> {
+    vec![Point::new(x0, y0), Point::new(x0 + s, y0), Point::new(x0 + s, y0 + s), Point::new(x0, y0 + s)]
+}
+
+/// A satin ring (appliqué cover) around (cx, cy) with radius r.
+fn cover_ring(out: &mut Vec<StitchCmd>, cx: f64, cy: f64, r: f64) {
+    let n = (std::f64::consts::TAU * r / 0.4) as usize;
+    for i in 0..=n {
+        let a = i as f64 / n as f64 * std::f64::consts::TAU;
+        let rr = if i % 2 == 0 { r - 1.5 } else { r + 1.5 };
+        out.push(cmd(cx + rr * a.cos(), cy + rr * a.sin(), CmdKind::Stitch));
+    }
+}
+
+fn applique_pattern() -> StitchPattern {
+    let mut c = Vec::new();
+    cover_ring(&mut c, -20.0, 0.0, 14.0);
+    c.push(cmd(0.0, 0.0, CmdKind::Trim));
+    c.push(cmd(0.0, 0.0, CmdKind::ColorChange));
+    cover_ring(&mut c, 20.0, 0.0, 14.0);
+    c.push(cmd(0.0, 0.0, CmdKind::Trim));
+    c.push(cmd(0.0, 0.0, CmdKind::ColorChange));
+    for (x, y) in [(-6.0, 18.0), (6.0, 18.0), (6.0, 30.0), (-6.0, 30.0), (-6.0, 18.0)] {
+        c.push(cmd(x, y, CmdKind::Stitch));
+    }
+    c.push(cmd(0.0, 0.0, CmdKind::End));
+    StitchPattern {
+        commands: c,
+        threads: vec![
+            Thread::new(Rgb::new(0x20, 0x20, 0x20), "Black"),
+            Thread::new(Rgb::new(0x10, 0x30, 0x80), "Navy"),
+            Thread::new(Rgb::new(0x80, 0x10, 0x10), "Maroon"),
+        ],
+        name: String::new(),
+    }
+}
+
+fn checker_tile() -> Arc<FabricTile> {
+    let mut rgba = Vec::new();
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let on = (x / 32 + y / 32) % 2 == 0;
+            rgba.extend_from_slice(&if on { [250, 250, 250, 255] } else { [20, 140, 60, 255] });
+        }
+    }
+    Arc::new(FabricTile::new(64, 64, rgba).unwrap())
+}
+
+fn fabrics() -> Vec<FabricRegion> {
+    vec![
+        // Red felt with a hole in the middle.
+        FabricRegion {
+            rings: vec![ring(-20.0, 0.0, 14.0, 180), ring(-20.0, 0.0, 4.0, 60)],
+            fill: FabricFill::Color(Rgb::new(0xc8, 0x20, 0x30)),
+        },
+        // A printed fabric (checks tiled every 8 mm).
+        FabricRegion {
+            rings: vec![ring(20.0, 0.0, 14.0, 180)],
+            fill: FabricFill::Tile { tile: checker_tile(), size_mm: 8.0 },
+        },
+        // A plain square.
+        FabricRegion {
+            rings: vec![square(-6.0, 18.0, 12.0)],
+            fill: FabricFill::Color(Rgb::new(0xf0, 0xc0, 0x30)),
+        },
+    ]
+}
+
+#[test]
+fn fabric_regions_lie_under_the_stitches() {
+    let p = applique_pattern();
+    let opts = RenderOptions {
+        width_px: 900,
+        height_px: 600,
+        background: Some(Rgb::new(255, 255, 255)),
+        ..Default::default()
+    };
+    let plain = render_rgba(&p, &opts).unwrap();
+    // No regions: byte-identical to the plain render (also framed).
+    assert_eq!(render_rgba_with_fabrics(&p, &opts, None, &[]).unwrap(), plain);
+    let img = render_rgba_with_fabrics(&p, &opts, None, &fabrics()).unwrap();
+    assert_eq!(
+        (img.px_per_mm, img.origin_px),
+        (plain.px_per_mm, plain.origin_px),
+        "regions never change the framing"
+    );
+    let at = |x: f64, y: f64| {
+        let (px, py) = img.to_px(Point::new(x, y));
+        img.pixel(px as u32, py as u32).unwrap()
+    };
+    // Inside the felt (no stitches there): reddish fabric with a woven texture.
+    let felt = at(-20.0, -8.0);
+    assert!(felt[0] > 150 && felt[1] < 80 && felt[2] < 90, "felt {felt:?}");
+    // The hole and the ground stay white.
+    assert_eq!(at(-20.0, 0.0), [255, 255, 255, 255]);
+    assert_eq!(at(0.0, -20.0), [255, 255, 255, 255]);
+    // The print shows its two colours.
+    let mut seen = (false, false);
+    for i in 0..40 {
+        let c = at(14.0 + i as f64 * 0.3, -2.0);
+        seen.0 |= c[0] > 200 && c[1] > 200;
+        seen.1 |= c[1] > 100 && c[0] < 80;
+    }
+    assert!(seen.0 && seen.1, "both tile colours appear");
+    // Stitches cover the fabric: the cover ring stays thread-coloured.
+    let cover = at(-20.0 + 14.0, 0.0);
+    assert!(cover[0] < 120 && cover[1] < 120 && cover[2] < 120, "cover stitch on top {cover:?}");
+    // The plain colour has texture: not every pixel is the same.
+    let mut values = std::collections::HashSet::new();
+    for i in 0..30 {
+        values.insert(at(-2.0 + i as f64 * 0.13, 22.0));
+    }
+    assert!(values.len() > 3, "woven texture");
+    // Deterministic.
+    assert_eq!(img, render_rgba_with_fabrics(&p, &opts, None, &fabrics()).unwrap());
+    maybe_write("fabric_realistic.png", &encode_png(&img).unwrap());
+    let flat = RenderOptions { realistic: false, ..opts };
+    maybe_write(
+        "fabric_flat.png",
+        &encode_png(&render_rgba_with_fabrics(&p, &flat, None, &fabrics()).unwrap()).unwrap(),
+    );
+    let thumb = kasnak_render::render_thumbnail_jpeg_with_fabrics(&p, &fabrics()).unwrap();
+    maybe_write("fabric_thumbnail.jpg", &thumb);
+    assert_eq!(
+        kasnak_render::render_thumbnail_jpeg_with_fabrics(&p, &[]).unwrap(),
+        kasnak_render::render_thumbnail_jpeg(&p).unwrap()
+    );
+}
+
+#[test]
+fn hostile_fabric_regions_do_not_panic() {
+    let p = applique_pattern();
+    let opts = RenderOptions { width_px: 200, height_px: 120, ..Default::default() };
+    let bad_tile = FabricFill::Tile { tile: checker_tile(), size_mm: f64::NAN };
+    let regions = vec![
+        FabricRegion { rings: vec![], fill: FabricFill::Color(Rgb::new(1, 2, 3)) },
+        FabricRegion {
+            rings: vec![vec![Point::new(0.0, 0.0), Point::new(1.0, 1.0)]],
+            fill: FabricFill::Color(Rgb::new(1, 2, 3)),
+        },
+        FabricRegion { rings: vec![square(f64::NAN, 0.0, 5.0)], fill: bad_tile.clone() },
+        FabricRegion { rings: vec![square(-1e6, -1e6, 2e6)], fill: bad_tile },
+        FabricRegion { rings: vec![square(500.0, 500.0, 10.0)], fill: FabricFill::Color(Rgb::new(9, 9, 9)) },
+        FabricRegion { rings: vec![square(-30.0, -30.0, 0.0)], fill: FabricFill::Color(Rgb::new(9, 9, 9)) },
+    ];
+    render_rgba_with_fabrics(&p, &opts, None, &regions).unwrap();
+    render_rgba_with_fabrics(&StitchPattern::default(), &opts, None, &fabrics()).unwrap();
+}
+
+/// D-47 budget: a report picture (600 px: 76 mm at 200 dpi) of a 50k-stitch design with 3 fabric
+/// patches; the fabric overhead is printed for a 1400 px picture too.
+#[test]
+fn three_fabric_patches_in_time() {
+    let mut p = applique_pattern();
+    // Bulk the design up to ~50k stitches inside the patches.
+    let mut extra = Vec::new();
+    while extra.len() < 50_000 {
+        tatami(&mut extra, -30.0, -12.0, 60.0, 24.0);
+    }
+    let end = p.commands.pop().unwrap();
+    p.commands.push(cmd(0.0, 0.0, CmdKind::Trim));
+    p.commands.extend(extra);
+    p.commands.push(end);
+    for (w, h, budget) in [(600u32, 600u32, true), (1400, 1000, false)] {
+        let opts = RenderOptions { width_px: w, height_px: h, ..Default::default() };
+        let start = std::time::Instant::now();
+        let plain = render_rgba(&p, &opts).unwrap();
+        let t_plain = start.elapsed().as_secs_f64() * 1000.0;
+        let start = std::time::Instant::now();
+        let with = render_rgba_with_fabrics(&p, &opts, None, &fabrics()).unwrap();
+        let t_fabric = start.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "{} stitches, {w}×{h}: plain {t_plain:.0} ms, with 3 fabric patches {t_fabric:.0} ms",
+            p.stitch_count()
+        );
+        assert_eq!(with.width, plain.width);
+        if budget && !cfg!(debug_assertions) {
+            assert!(t_fabric < 500.0, "{t_fabric:.0} ms");
+        }
+    }
+}

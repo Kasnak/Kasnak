@@ -203,6 +203,8 @@ impl Engine {
         // Wave K4 / K5 inputs (D-54, D-56, D-58): guides drawn thin, the roster's names, the
         // hooping order sheet.
         stats.guides = self.guide_outlines();
+        // AP-07: appliqué fabric pieces under the stitches of the report pictures.
+        stats.fabrics = self.applique_fabrics();
         stats.roster = self.resolved_roster();
         if request.kind == kasnak_report::ReportKind::Hoopings {
             stats.hoopings = self.hooping_sheet(colorway)?;

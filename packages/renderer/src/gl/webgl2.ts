@@ -52,7 +52,8 @@ import {
   packPointsAsSegments,
   type PointList,
 } from '../markers';
-import { LINE_FS, LINE_VS, MARKER_FS, MARKER_VS, NEEDLE_FS, NEEDLE_VS, THREAD_FS, THREAD_VS } from './shaders';
+import { FABRIC_FS, FABRIC_VS, LINE_FS, LINE_VS, MARKER_FS, MARKER_VS, NEEDLE_FS, NEEDLE_VS, THREAD_FS, THREAD_VS } from './shaders';
+import { createFabricCanvas, drawFabricPiecesWith, planFabricRaster, visibleFabrics, type FabricPiece } from '../fabric';
 
 /** Context attributes: analytic AA in the shaders, no stencil, premultiplied alpha. */
 export const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
@@ -145,7 +146,23 @@ interface GpuLayer {
   vbo: WebGLBuffer;
 }
 
+interface FabricProgram {
+  program: WebGLProgram;
+  center: WebGLUniformLocation | null;
+  clipPerMm: WebGLUniformLocation | null;
+  rect: WebGLUniformLocation | null;
+  tex: WebGLUniformLocation | null;
+}
+
+function createFabricProgram(gl: WebGL2RenderingContext): FabricProgram {
+  const program = link(gl, FABRIC_VS, FABRIC_FS);
+  const u = (name: string) => gl.getUniformLocation(program, name);
+  return { program, center: u('u_center'), clipPerMm: u('u_clipPerMm'), rect: u('u_rect'), tex: u('u_tex') };
+}
+
 interface GpuState {
+  /** Appliqué fabric layer (AP-07); null if its shader failed to build. */
+  fabric: FabricProgram | null;
   line: LineProgram;
   thread: ThreadProgram | null; // null if the realistic shader failed to build (falls back to flat)
   needle: NeedleProgram | null; // null if the needle shader failed to build (no marker)
@@ -465,6 +482,12 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
   let jumpGrey = jumpTintFor(undefined);
   let marker = markerColorsFor(undefined);
   let recentRgb: [number, number, number] = [1, 0.69, 0];
+  // Appliqué fabric layer (AP-07): pieces, their world-space raster and its texture.
+  let fabrics: FabricPiece[] = [];
+  let fabricVersion = 0;
+  let fabricTex: WebGLTexture | null = null;
+  let fabricKey = '';
+  let fabricRect: [number, number, number, number] = [0, 0, 0, 0];
 
   // Per-frame scratch (reused, never reallocated while rendering).
   const frame = createFrameStyle();
@@ -527,6 +550,12 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, INDICES, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    let fabricProgram: FabricProgram | null = null;
+    try {
+      fabricProgram = createFabricProgram(gl);
+    } catch (err) {
+      console.error('[kasnak/renderer] fabric shader unavailable:', err);
+    }
     const needleVao = createVao(gl);
     gl.bindVertexArray(needleVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -538,6 +567,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     const maxViewport = dims ? Math.min(dims[0], dims[1]) : 4096;
     const stitchLayer = createLayer(gl, corners, indices);
     gpu = {
+      fabric: fabricProgram,
       line,
       thread,
       needle: needleProgram,
@@ -601,7 +631,52 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     if (g.thread) gl.deleteProgram(g.thread.program);
     if (g.needle) gl.deleteProgram(g.needle.program);
     if (g.marker) gl.deleteProgram(g.marker.program);
+    if (g.fabric) gl.deleteProgram(g.fabric.program);
+    if (fabricTex) gl.deleteTexture(fabricTex);
+    fabricTex = null;
+    fabricKey = '';
     gpu = null;
+  }
+
+  /**
+   * Appliqué fabric pieces (AP-07) under the stitches: rasterised in world mm (re-done only when
+   * the pieces, their visibility or the zoom level change) and drawn as one textured quad.
+   */
+  function drawFabrics(g: GpuState, W: number): void {
+    if (!g.fabric) return;
+    const vis = visibleFabrics(fabrics, options.progress);
+    if (!vis.length) return;
+    const plan = planFabricRaster(fabricVersion, vis, fabrics, view.zoom * (W / cssWidth), 4096);
+    if (!plan) return;
+    if (plan.key !== fabricKey || !fabricTex) {
+      const raster = createFabricCanvas(plan.pxWidth, plan.pxHeight);
+      if (!raster) return;
+      drawFabricPiecesWith(raster.ctx, vis, plan.pxPerMm, -plan.minX * plan.pxPerMm, -plan.minY * plan.pxPerMm);
+      if (!fabricTex) fabricTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, fabricTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, raster.canvas as TexImageSource);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      fabricKey = plan.key;
+      fabricRect = [plan.minX, plan.minY, plan.pxWidth / plan.pxPerMm, plan.pxHeight / plan.pxPerMm];
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, fabricTex);
+    }
+    const p = g.fabric;
+    gl.useProgram(p.program);
+    gl.uniform2f(p.center, view.centerX, view.centerY);
+    gl.uniform2f(p.clipPerMm, clipX, clipY);
+    gl.uniform4f(p.rect, fabricRect[0], fabricRect[1], fabricRect[2], fabricRect[3]);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(p.tex, 0);
+    gl.bindVertexArray(g.needleVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   function applyCanvasSize(): void {
@@ -616,6 +691,8 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     e.preventDefault(); // allow restoration
     lost = true;
     gpu = null; // handles are dead; nothing to delete
+    fabricTex = null;
+    fabricKey = '';
     cancelScheduled();
   };
   const onRestored = (): void => {
@@ -663,6 +740,9 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    // 0. Appliqué fabric under everything (AP-07); nothing at all without pieces.
+    if (fabrics.length) drawFabrics(g, W);
 
     const progress = options.progress;
     const total = commandCount;
@@ -980,6 +1060,12 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         };
       }
       if (gpu && !lost) upload(gl, gpu.overlay, overlay.instances);
+    },
+
+    setFabrics(pieces: readonly FabricPiece[] | null): void {
+      if (disposed) return;
+      fabrics = pieces ? [...pieces] : [];
+      fabricVersion++;
     },
 
     setOutlines(lines: readonly OutlineLine[] | null): void {

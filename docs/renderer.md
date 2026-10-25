@@ -353,3 +353,22 @@ an object wireframe costs ~0.2 ms per frame instead of an SVG re-rasterised on e
 
 Building the needle-point layer for 300k stitches: one pass + one upload when switched on (about the
 cost of `setPattern`). GPU memory: 24 bytes per needle point, 20 per marker, 48 per outline segment.
+
+## 10. Appliqué fabric under the stitches (AP-07)
+`renderer.setFabrics(pieces | null)` draws appliqué fabric pieces after the background and before
+every stitch (both back-ends; nothing changes without pieces). A `FabricPiece` is
+`{ rings: [[x0, y0, x1, y1, …], …] /* design mm, even-odd */, color?: '#rrggbb', image?: CanvasImageSource, tileMm?: 40, fromCommand?: number }`.
+The look matches the engine's pictures (`kasnak-render` fabric module): a soft shadow
+(0.12 / 0.18 mm offset, 0.3 mm blur), a darker rim inside the cut edge, a plain-weave texture on
+plain colours (0.5 mm yarns, only once a yarn is ≥ 2 device px) and photos tiled every 40 mm from
+their centre square; no colour and no image = light linen `#d9c7a7`. `fromCommand` hides a piece
+while `progress` is below it, so the simulation and the sew-out video lay the fabric down at the
+appliqué's placement stop.
+
+- **WebGL2:** the visible pieces are rasterised with Canvas2D (`OffscreenCanvas`, else a DOM canvas)
+  into one texture over their world bounds at the power-of-two px/mm nearest the zoom (≤ 4096 px per
+  side) and drawn as one world-space quad (`FABRIC_VS/FS`). Panning costs nothing; a new raster is
+  made only when the pieces, their visibility or the zoom level change.
+- **Canvas2D:** the pieces are drawn directly every frame.
+- Helpers for other 2D surfaces: `drawFabricPieces(ctx, pieces, view, cssW, cssH, dpr)`,
+  `drawFabricPiecesWith(ctx, pieces, pxPerMm, tx, ty)`, `visibleFabrics`, `planFabricRaster`.

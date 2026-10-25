@@ -245,3 +245,15 @@ asserted by `fifty_thousand_stitches_in_time` in release builds.
   when the counts disagree (e.g. imported stitches with stops) the reason is generic.
 - No print date on the PDF (no clock in wasm); the approval sheet has a date line to fill in.
 - The placement print draws stitches, not object outlines.
+
+## Appliqué fabric in pictures (AP-07)
+`ReportStats::fabrics: Vec<kasnak_render::FabricRegion>` (never in JSON; the engine fills it with
+`Engine::applique_fabrics()`) is drawn under the stitches of every design picture (worksheet,
+approval sheet and its colour versions, hoop map); the placement print stays vector stitches only.
+The fabric module of `kasnak-render` (`render_rgba_with_fabrics`, `render_png_with_fabrics`,
+`render_thumbnail_jpeg_with_fabrics`) fills each region after the background: even-odd scanline
+coverage with 4 sub-rows, a 0.08 mm soft edge, a 0.3 mm shadow offset 0.12 / 0.18 mm, a darker rim,
+a plain-weave texture on plain colours (0.5 mm yarns, fading out below 2 px per yarn) and photos
+tiled every 40 mm from their centre square (`FABRIC_TILE_MM`, as on the canvas). Without regions
+every picture is byte-identical (checked against the saved K3 / K4 PNGs and PDFs). Cost: about
+2 ms for three patches in a 600 px report picture, about 25 ms at 1400 × 1000 px.

@@ -30,6 +30,7 @@ import {
 } from './style';
 import type { DecodedStitches, ExtendedRenderOptions, KasnakStitchRenderer, OutlineLine, StitchBufferSource, ViewState } from './types';
 import { isValidView } from './view';
+import { drawFabricPieces, visibleFabrics, type FabricPiece } from './fabric';
 
 const EMPTY: SegmentList = {
   count: 0,
@@ -81,6 +82,7 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
   let overlayCss = DEFAULT_OVERLAY_COLOR;
   let overlayAlpha = 1;
   let backgroundCss: string | null = null;
+  let fabrics: FabricPiece[] = [];
   let commandCount = 0;
   let stitchCount = 0;
 
@@ -318,6 +320,11 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
     }
     if (cssWidth <= 0 || cssHeight <= 0) return;
     const dpr = canvas.width / cssWidth;
+    // Appliqué fabric under the stitches (AP-07).
+    if (fabrics.length) {
+      const vis = visibleFabrics(fabrics, options.progress);
+      if (vis.length) drawFabricPieces(ctx, vis, view, cssWidth, cssHeight, dpr);
+    }
     const s = computeFrameStyle(frame, view.zoom, dpr, options);
     const k = s.pxPerMm;
     ctx.setTransform(k, 0, 0, k, (cssWidth / 2 - view.centerX * view.zoom) * dpr, (cssHeight / 2 - view.centerY * view.zoom) * dpr);
@@ -468,6 +475,10 @@ export function createCanvas2DRenderer(canvas: HTMLCanvasElement, ctx: CanvasRen
       if (disposed) return;
       outlines = lines ?? [];
     },
+    setFabrics(pieces: readonly FabricPiece[] | null): void {
+      if (disposed) return;
+      fabrics = pieces ? [...pieces] : [];
+    },
     setView(next: ViewState): void {
       if (disposed || !isValidView(next)) return;
       view = { centerX: next.centerX, centerY: next.centerY, zoom: next.zoom };
@@ -550,6 +561,7 @@ export function createNullRenderer(): KasnakStitchRenderer {
     },
     setOverlay(): void {},
     setOutlines(): void {},
+    setFabrics(): void {},
     setView(): void {},
     setOptions(): void {},
     resize(): void {},

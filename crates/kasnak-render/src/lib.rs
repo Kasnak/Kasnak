@@ -33,15 +33,22 @@
 //!
 //! Limits: each side ≤ [`MAX_SIDE_PX`], total ≤ [`MAX_PIXELS`]; larger requests are errors.
 //!
+//! - **Fabric under the stitches** (AP-07): [`render_rgba_with_fabrics`] and friends fill
+//!   [`FabricRegion`]s (appliqué pieces: plain colour with a woven texture, or a tiled photo)
+//!   after the background and before the first stitch; see the `fabric` module. Without regions
+//!   every render is byte-identical to the plain functions.
+//!
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`RenderOptions`], [`render_png`]
 
 #![warn(missing_docs)]
 
 mod canvas;
+mod fabric;
 mod jpeg;
 mod shade;
 
+pub use fabric::{FABRIC_FALLBACK, FABRIC_TILE_MM, FabricFill, FabricRegion, FabricTile};
 pub use jpeg::encode_jpeg;
 
 use canvas::Canvas;
@@ -149,10 +156,45 @@ pub fn render_png(pattern: &StitchPattern, options: &RenderOptions) -> Result<Ve
     encode_png(&render_rgba(pattern, options)?)
 }
 
+/// [`render_png`] with fabric regions (appliqué pieces, AP-07) under the stitches.
+pub fn render_png_with_fabrics(
+    pattern: &StitchPattern,
+    options: &RenderOptions,
+    fabrics: &[FabricRegion],
+) -> Result<Vec<u8>> {
+    encode_png(&render_rgba_with_fabrics(pattern, options, None, fabrics)?)
+}
+
+/// [`render_rgba`] (or [`render_rgba_framed`] when `frame` is given) with fabric regions
+/// (appliqué pieces, AP-07) drawn after the background and before the stitches. The regions do
+/// not change the framing.
+pub fn render_rgba_with_fabrics(
+    pattern: &StitchPattern,
+    options: &RenderOptions,
+    frame: Option<Rect>,
+    fabrics: &[FabricRegion],
+) -> Result<RgbaImage> {
+    check_size(options)?;
+    let bounds = match frame {
+        Some(f) => framed_bounds(pattern, f),
+        None => needle_bounds(pattern),
+    };
+    Ok(draw(pattern, options, bounds, fabrics))
+}
+
+/// [`render_thumbnail_jpeg`] with fabric regions (appliqué pieces, AP-07) under the stitches.
+pub fn render_thumbnail_jpeg_with_fabrics(
+    pattern: &StitchPattern,
+    fabrics: &[FabricRegion],
+) -> Result<Vec<u8>> {
+    let img = draw(pattern, &thumbnail_options(), needle_bounds(pattern), fabrics);
+    encode_jpeg(&img, THUMBNAIL_JPEG_QUALITY)
+}
+
 /// Render a pattern to an RGBA image (e.g. for production sheets or further compositing).
 pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<RgbaImage> {
     check_size(options)?;
-    Ok(draw(pattern, options, needle_bounds(pattern)))
+    Ok(draw(pattern, options, needle_bounds(pattern), &[]))
 }
 
 /// Like [`render_rgba`], but fit `frame` (design mm) as well as the needle drops, e.g. to show
@@ -164,13 +206,18 @@ pub fn render_rgba_framed(
     frame: Rect,
 ) -> Result<RgbaImage> {
     check_size(options)?;
+    Ok(draw(pattern, options, framed_bounds(pattern, frame), &[]))
+}
+
+/// Needle-drop bounds united with a valid, non-empty `frame`.
+fn framed_bounds(pattern: &StitchPattern, frame: Rect) -> Rect {
     let mut bounds = needle_bounds(pattern);
     let finite = [frame.min.x, frame.min.y, frame.max.x, frame.max.y].iter().all(|v| valid(*v, 0.0));
     if !frame.is_empty() && finite {
         bounds.include(frame.min);
         bounds.include(frame.max);
     }
-    Ok(draw(pattern, options, bounds))
+    bounds
 }
 
 fn check_size(options: &RenderOptions) -> Result<()> {
@@ -213,7 +260,7 @@ pub fn thumbnail_options() -> RenderOptions {
 /// Render the OS thumbnail (see [`thumbnail_options`]). An empty pattern gives a plain
 /// fabric-colored image.
 pub fn render_thumbnail_rgba(pattern: &StitchPattern) -> RgbaImage {
-    draw(pattern, &thumbnail_options(), needle_bounds(pattern))
+    draw(pattern, &thumbnail_options(), needle_bounds(pattern), &[])
 }
 
 /// Render the OS thumbnail and encode it as JPEG (quality [`THUMBNAIL_JPEG_QUALITY`]): the
@@ -223,7 +270,12 @@ pub fn render_thumbnail_jpeg(pattern: &StitchPattern) -> Result<Vec<u8>> {
 }
 
 /// Draw with already validated options, fitting `bounds` (design mm) into the image.
-fn draw(pattern: &StitchPattern, options: &RenderOptions, bounds: Rect) -> RgbaImage {
+fn draw(
+    pattern: &StitchPattern,
+    options: &RenderOptions,
+    bounds: Rect,
+    fabrics: &[FabricRegion],
+) -> RgbaImage {
     let (w, h) = (options.width_px, options.height_px);
     let thread_mm = if options.realistic { REALISTIC_THREAD_WIDTH_MM } else { FLAT_THREAD_WIDTH_MM };
     // Callers fit the needle drops: jumps (shown or not) never enlarge the picture, so a far
@@ -235,6 +287,9 @@ fn draw(pattern: &StitchPattern, options: &RenderOptions, bounds: Rect) -> RgbaI
         None => [0, 0, 0, 0],
     };
     let mut canvas = Canvas::new(w as usize, h as usize, bg);
+    if !fabrics.is_empty() {
+        fabric::paint(&mut canvas, fabrics, scale, origin);
+    }
     let mut painter = Painter::new(&mut canvas, scale, origin, thread_mm, options.realistic);
     walk(pattern, |event| match event {
         Event::Stitch { from, to, thread } => painter.stitch(from, to, thread_color(pattern, thread)),

@@ -2021,6 +2021,14 @@ fn assign_threads(
     (objects, threads)
 }
 
+/// Decode PNG / JPEG / WebP / BMP / GIF bytes to straight RGBA8 with the same limits and EXIF
+/// handling as auto-digitizing: `(width, height, rgba)`. Used for appliqué fabric photos
+/// (AP-07) drawn under the stitches.
+pub fn decode_rgba(image_bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    let img = raster::decode(image_bytes)?;
+    Ok((img.width as u32, img.height as u32, img.rgba))
+}
+
 /// Inspect an image for the auto-digitize dialog: size, transparency, background, content
 /// size and a suggested color count with its palette.
 pub fn analyze_image(image_bytes: &[u8]) -> Result<ImageInfo> {

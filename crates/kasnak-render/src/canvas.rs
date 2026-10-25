@@ -48,6 +48,14 @@ impl Canvas {
         d[3] = (a * 255.0 + d[3] as f32 * inv + 0.5) as u8;
     }
 
+    /// Composite a straight-alpha colour over pixel (x, y) (ignored outside the canvas).
+    #[inline]
+    pub fn blend_at(&mut self, x: usize, y: usize, rgb: [f32; 3], a: f32) {
+        if x < self.w && y < self.h {
+            self.blend((y * self.w + x) * 4, rgb, a.min(1.0));
+        }
+    }
+
     /// Fill a capsule from `a` to `b` (pixel coordinates) with radius `r` (pixels).
     ///
     /// `soft` is the width of the anti-aliasing ramp in pixels (1 = crisp edge, larger values

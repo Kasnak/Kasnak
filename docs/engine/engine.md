@@ -941,3 +941,13 @@ pub const LACE_CELL_MM: f64;       // 0.5
   offsets are up to ⅔ × 0.05 mm × arc length smaller than the exact value).
 - Pathological inputs (thousands of long, thin, mutually crossing spikes) take 35–100 ms per
   shaping call in release, above the 50 ms live-preview budget.
+
+## Appliqué fabric in pictures (AP-07)
+`Engine::applique_fabrics()` returns the fabric pieces of the visible, non-guide appliqué objects
+that have an `AppliqueParams::fabric` (colour or photo), in `design.objects` order: each piece is
+the object's closed outline after transform and envelope (`outlines_of`; inner rings are holes),
+filled with the photo asset tiled every 40 mm (decoded once with `kasnak_image::decode_rgba`, cut to
+its centre square, ≤ 1024 px, cached by asset name), else its colour, else light linen when the
+photo is missing. `render_png` (PNG export and the product preview), the `.kas` OS thumbnail and
+report pictures (`ReportStats::fabrics`) draw them under the stitches; designs without appliqué
+fabrics render exactly as before. Tests: `tests/applique_fabric.rs`.

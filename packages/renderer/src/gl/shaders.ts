@@ -306,6 +306,31 @@ void main() {
  * look drawn with distance functions: soft drop shadow, translucent foot with an open toe (gap
  * towards +y), ink ring with a contrasting halo, metallic needle dot.
  */
+/** Appliqué fabric raster (AP-07): one world-space quad sampling a premultiplied texture. */
+export const FABRIC_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_pos;   // -1..1 quad
+uniform vec2 u_center;
+uniform vec2 u_clipPerMm;
+uniform vec4 u_rect;                  // min x, min y, width, height (mm)
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  vec2 world = u_rect.xy + v_uv * u_rect.zw;
+  gl_Position = vec4((world - u_center) * u_clipPerMm, 0.0, 1.0);
+}
+`;
+
+export const FABRIC_FS = /* glsl */ `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+out vec4 o_color;
+void main() {
+  o_color = texture(u_tex, v_uv);
+}
+`;
+
 export const NEEDLE_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 a_pos;   // -1..1 quad

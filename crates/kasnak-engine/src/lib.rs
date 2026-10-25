@@ -28,6 +28,7 @@
 //!   cache.
 
 mod applique_batch;
+mod applique_fabric;
 mod assets;
 mod colorway;
 mod density;
@@ -246,6 +247,8 @@ pub struct Engine {
     blocks: Option<(u64, Arc<colorway::BlockSlots>)>,
     /// Patterns planned for colorways (D-49) with their block slots, per revision.
     colorways: Option<(u64, HashMap<usize, colorway::Planned>)>,
+    /// Decoded appliqué fabric photos by asset name (AP-07; `None` = unreadable).
+    fabric_tiles: HashMap<String, Option<Arc<kasnak_render::FabricTile>>>,
 }
 
 impl Default for Engine {
@@ -302,6 +305,7 @@ impl Engine {
             user_charts: Vec::new(),
             blocks: None,
             colorways: None,
+            fabric_tiles: HashMap::new(),
         }
     }
 
@@ -737,7 +741,11 @@ impl Engine {
         let pattern = guard(|| self.stitch_pattern()).ok();
         let mut metadata =
             pattern.as_ref().map(|p| kasnak_file::KasMetadata::from_pattern(p)).unwrap_or_default();
-        let thumbnail = pattern.as_ref().and_then(|p| guard(|| kasnak_render::render_thumbnail_jpeg(p)).ok());
+        // Appliqué fabric pieces under the stitches (AP-07); none for most designs.
+        let fabrics = self.applique_fabrics();
+        let thumbnail = pattern
+            .as_ref()
+            .and_then(|p| guard(|| kasnak_render::render_thumbnail_jpeg_with_fabrics(p, &fabrics)).ok());
         metadata.defaults_version = Some(self.design.settings.defaults_version);
         // Only assets the design uses are written; unused ones are dropped from the store too
         // (unless an undo step still refers to them).
@@ -868,9 +876,17 @@ impl Engine {
 
     /// Render the planned design to PNG, in the threads of `options.colorway` (D-49; same
     /// stitches as the main colorway; an index the design does not have is an error).
+    ///
+    /// Appliqué objects with a fabric (AP-07) show their fabric piece under the stitches, so
+    /// PNG exports and the product preview (which renders through this call) look sewn.
     pub fn render_png(&mut self, options: &RenderOptions) -> Result<Vec<u8>> {
         let pattern = self.colorway_pattern(options.colorway)?;
-        kasnak_render::render_png(&pattern, options)
+        let fabrics = self.applique_fabrics();
+        if fabrics.is_empty() {
+            kasnak_render::render_png(&pattern, options)
+        } else {
+            kasnak_render::render_png_with_fabrics(&pattern, options, &fabrics)
+        }
     }
 
     /// The planned pattern in the front-end binary format (see [`encode_commands`]).

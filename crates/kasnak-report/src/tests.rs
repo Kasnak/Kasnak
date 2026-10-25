@@ -785,3 +785,81 @@ fn hooping_order_sheet() {
     let e: HoopingSheetEntry = serde_json::from_str(r#"{"name":"A","center":{"x":1,"y":2}}"#).unwrap();
     assert_eq!((e.center, e.hoop.is_none()), (Point::new(1.0, 2.0), true));
 }
+
+// ----- AP-07: appliqué fabric under the report pictures -------------------------------------
+
+#[test]
+fn report_pictures_show_applique_fabric() {
+    let (d, p) = sample(4_000);
+    let mut s = stats(&d, &p, None);
+    let plain = s.clone();
+    s.fabrics = vec![kasnak_render::FabricRegion {
+        rings: vec![vec![
+            Point::new(-30.0, -30.0),
+            Point::new(30.0, -30.0),
+            Point::new(30.0, 30.0),
+            Point::new(-30.0, 30.0),
+        ]],
+        fill: kasnak_render::FabricFill::Color(Rgb::new(0x30, 0x60, 0xc0)),
+    }];
+    for kind in [ReportKind::Worksheet, ReportKind::Approval, ReportKind::Hoopings] {
+        let req = ReportRequest { kind, ..Default::default() };
+        let with = report(&d, &p, &s, &req, None, None).unwrap();
+        check_pdf(&with);
+        out(&format!("fabric_{kind:?}.pdf"), &with);
+        assert_ne!(with, report(&d, &p, &plain, &req, None, None).unwrap(), "{kind:?}");
+    }
+    // The placement print is vector stitches: no fabric there.
+    let req = ReportRequest { kind: ReportKind::Placement, ..Default::default() };
+    assert_eq!(
+        report(&d, &p, &s, &req, None, None).unwrap(),
+        report(&d, &p, &plain, &req, None, None).unwrap()
+    );
+    // Fabric regions never travel as JSON.
+    assert!(!serde_json::to_string(&s).unwrap().contains("fabrics"));
+}
+
+/// D-47 budget with three appliqué fabric patches under a 50k-stitch design.
+#[test]
+fn fifty_thousand_stitches_with_fabric_in_time() {
+    let (d, p) = sample(50_000);
+    let mut s = stats(&d, &p, None);
+    let patch = |cx: f64, cy: f64, fill: kasnak_render::FabricFill| kasnak_render::FabricRegion {
+        rings: vec![
+            (0..96)
+                .map(|i| {
+                    let a = i as f64 / 96.0 * std::f64::consts::TAU;
+                    Point::new(cx + 14.0 * a.cos(), cy + 14.0 * a.sin())
+                })
+                .collect(),
+        ],
+        fill,
+    };
+    let mut rgba = Vec::new();
+    for i in 0..(256 * 256) {
+        let v = ((i % 256) ^ (i / 256)) as u8;
+        rgba.extend_from_slice(&[v, 255 - v, 120, 255]);
+    }
+    let tile = std::sync::Arc::new(kasnak_render::FabricTile::new(256, 256, rgba).unwrap());
+    s.fabrics = vec![
+        patch(-18.0, -10.0, kasnak_render::FabricFill::Color(Rgb::new(0xc8, 0x20, 0x30))),
+        patch(18.0, -10.0, kasnak_render::FabricFill::Tile { tile, size_mm: 40.0 }),
+        patch(0.0, 14.0, kasnak_render::FabricFill::Color(Rgb::new(0x30, 0x60, 0xc0))),
+    ];
+    for kind in [ReportKind::Worksheet, ReportKind::Approval] {
+        let req = ReportRequest { kind, ..Default::default() };
+        let start = Instant::now();
+        let pdf = report(&d, &p, &s, &req, None, None).unwrap();
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "{kind:?} with 3 fabric patches: {} stitches, {:.0} ms, {} KB",
+            p.stitch_count(),
+            ms,
+            pdf.len() / 1024
+        );
+        out(&format!("perf_fabric_{kind:?}.pdf"), &pdf);
+        if !cfg!(debug_assertions) {
+            assert!(ms < 500.0, "{kind:?} took {ms:.0} ms");
+        }
+    }
+}

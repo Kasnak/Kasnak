@@ -210,6 +210,7 @@ pub fn report(
     };
     let mut ctx = layout::Ctx::new(req.page, req.language, req.units, title, &input.name())?;
     ctx.company = req.company.clone().filter(|c| !c.trim().is_empty());
+    ctx.fabrics = stats.fabrics.clone();
     if let Some(bytes) = logo.filter(|b| !b.is_empty()) {
         let img = image::decode(bytes, 800)?;
         ctx.logo = Some(ctx.w.add_image(img));

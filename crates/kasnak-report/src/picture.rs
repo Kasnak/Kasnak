@@ -4,7 +4,7 @@ use crate::image::from_render;
 use crate::layout::{Ctx, FAINT, SMALL};
 use crate::pdf::{Color, Stroke};
 use kasnak_core::{Rect, Result, Rgb, StitchPattern};
-use kasnak_render::{RenderOptions, THUMBNAIL_BACKGROUND, render_rgba, render_rgba_framed};
+use kasnak_render::{RenderOptions, THUMBNAIL_BACKGROUND, render_rgba_with_fabrics};
 
 /// Print resolution of design pictures (pixels per inch).
 const PICTURE_DPI: f64 = 200.0;
@@ -75,10 +75,7 @@ pub(crate) fn card_framed(
         padding_px: (wp.min(hp) / 24).max(4),
         colorway: None,
     };
-    let img = match frame {
-        Some(frame) => render_rgba_framed(pattern, &options, frame)?,
-        None => render_rgba(pattern, &options)?,
-    };
+    let img = render_rgba_with_fabrics(pattern, &options, frame, &ctx.fabrics)?;
     let mm_per_px = iw / f64::from(wp);
     let placed = Placed {
         rect: (x + inset, y + inset, iw, ih),

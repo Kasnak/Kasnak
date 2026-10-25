@@ -309,6 +309,7 @@ impl ReportStats {
             guides: Vec::new(),
             roster: None,
             hoopings: Vec::new(),
+            fabrics: Vec::new(),
         }
     }
 }
