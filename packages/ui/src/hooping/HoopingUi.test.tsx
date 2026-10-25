@@ -127,6 +127,14 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /Auto layout/ }));
     await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(3));
     await waitFor(() => expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0));
+    // the engine's registration marks: sewn last solid, sewn first outlined, in the hooping's colour
+    const marks = document.querySelector('.k-hooping-regmarks')!;
+    expect(Number(marks.getAttribute('data-marks-in'))).toBeGreaterThan(0);
+    expect(Number(marks.getAttribute('data-marks-out'))).toBe(Number(marks.getAttribute('data-marks-in')));
+    expect((document.querySelector('.k-hooping-regmark.out') as SVGGElement).style.getPropertyValue('--k-hooping-color')).toBe('#3b6fd8');
+    expect((document.querySelector('.k-hooping-regmark.in') as SVGGElement).style.getPropertyValue('--k-hooping-color')).toBe('#e08a1f');
+    const marksAt = () => [...document.querySelectorAll('.k-hooping-regmark')].map((g) => g.getAttribute('transform')).join(' ');
+    const marksBefore = marksAt();
     const before = d().hoopings![0].center;
     const asked = engine.mock.hoopingPlanPreviews.length;
     const hit = document.querySelector('.k-hooping[data-hooping="0"] .k-hooping-hit') as Element;
@@ -137,6 +145,8 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     expect(engine.mock.hoopingPlanPreviews.at(-1)!.hoopings![0].center.x).toBeLessThan(before.x);
     await waitFor(() => expect(document.querySelector('.k-hooping-out')).toBeNull());
     expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0);
+    // the marks moved with the live answer
+    await waitFor(() => expect(marksAt()).not.toBe(marksBefore));
     expect(d().hoopings![0].center).toEqual(before);
     fireEvent.pointerUp(hit, { button: 0, clientX: 100, clientY: 200, pointerId: 1 });
     await waitFor(() => expect(d().hoopings![0].center.x).toBeLessThan(before.x - 1));

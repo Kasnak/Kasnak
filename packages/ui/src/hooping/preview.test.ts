@@ -1,7 +1,8 @@
 // ui-k45 (glyphLayout / hooping preview): the engine's live plan while a hoop is dragged or the
 // overlap previewed (`hoopingPlan(preview)`: throttled, newest wins, stale answers dropped, reused
-// after the drop, UI estimate as fallback), one hooping's own stream (`hoopingPattern`, placed from
-// hoop coordinates) for the canvas and the simulator, and warming the planner.
+// after the drop, UI estimate as fallback), the plan's registration marks (`marks_in` / `marks_out`),
+// one hooping's own stream (`hoopingPattern`, placed from hoop coordinates) for the canvas and the
+// simulator, and warming the planner.
 
 import { describe, expect, it } from 'vitest';
 import type { Design, Hoop, Hooping, HoopingPlan, HoopingSettings, KObject, Point } from '@kasnak/engine-api';
@@ -13,7 +14,7 @@ import { makePathObject } from '../lib/objects';
 import { rectanglePath } from '../lib/shapes';
 import { polylinesToSvg } from '../lib/bezier';
 import { CMD_STITCH, decodeBuffer, encodeBuffer, type DecodedStitches } from '../lib/stitchBuffer';
-import { hoopingFrame, toWorld } from './geometry';
+import { hoopingFrame, matchMarks, toWorld } from './geometry';
 import { autoLayoutHoopings, commitHoopingSettings, moveHoopingTo, previewHoopingSettings, simulateHooping, viewHooping } from './commands';
 import { currentPlan, installPlanSync, installPreviewPlan, shownEnginePlan, warmHoopingPlan } from './plan';
 import { installHoopingView, placeHoopingPattern } from './view';
@@ -332,6 +333,52 @@ describe("one hooping's own stream (hoopingPattern)", () => {
     expect(decodeBuffer(fb.store.getState().previewPattern!.buffer).count).toBe(decodeBuffer(fb.store.getState().pattern!.buffer).count);
     expect(fb.engine.mock.calls).not.toContain('hoopingPattern');
     stops2.forEach((u) => u());
+  });
+});
+
+describe('registration marks in the plan (marks_in / marks_out)', () => {
+  const two: Hooping[] = [
+    { id: 'a', name: '', hoop: { ...hoop100 }, center: { x: 40, y: 30 }, rotation_deg: 0 },
+    { id: 'b', name: '', hoop: { ...hoop100 }, center: { x: 120, y: 30 }, rotation_deg: 0 },
+  ];
+
+  it('the later hooping sews them first, the earlier one last; off with registration_marks', async () => {
+    const { engine } = await setup(wideDesign({ objects: [sq(0, 0, 150, 60)], hoopings: two }));
+    const plan = await engine.hoopingPlan!();
+    const [a, b] = plan.hoopings;
+    expect(a.marks_in ?? []).toEqual([]);
+    expect(b.marks_in).toHaveLength(2);
+    // crosshairs on the middle line of the 70…90 mm overlap, in design mm
+    for (const m of b.marks_in!) expect(m.x).toBeCloseTo(80, 6);
+    expect(a.marks_out).toEqual(b.marks_in);
+    expect(b.marks_out ?? []).toEqual([]);
+    // the stream of hooping b starts with a crosshair round its first mark (placed back on the design)
+    const raw = decodeBuffer((await engine.hoopingPattern!(1)).buffer);
+    const placed = decodeBuffer(placeHoopingPattern({ revision: 0, buffer: encodeBuffer([...raw.kind].map((k, i) => ({ x: raw.x[i], y: raw.y[i], kind: k, block: raw.block[i] }))), threads: [] }, two[1]).buffer);
+    const first = [...placed.kind].indexOf(CMD_STITCH);
+    expect(Math.hypot(placed.x[first] - b.marks_in![0].x, placed.y[first] - b.marks_in![0].y)).toBeLessThan(5);
+    const off = await engine.hoopingPlan!({ settings: { overlap: 2, prefer_edges: true, registration_marks: false, baste_each: true } });
+    expect(off.hoopings.flatMap((h) => [...(h.marks_in ?? []), ...(h.marks_out ?? [])])).toEqual([]);
+  });
+
+  it('follow a drag with the live answers', async () => {
+    const { c, st, tab, drag, d, store, stop } = await laidOut();
+    const committed = currentPlan(c)!.engine!;
+    expect(committed.hoopings[1].marks_in!.length).toBeGreaterThan(0);
+    const h = d().hoopings!;
+    const moved = { x: h[1].center.x, y: h[1].center.y + 6 };
+    drag(1, moved);
+    await until(() => !!st.getState().preview?.plan);
+    const live = shownEnginePlan(st.getState(), tab(), store.getState().doc.revision).plan!;
+    const want = matchMarks(hoopingFrame(h[0]), hoopingFrame({ ...h[1], center: moved }));
+    expect(live.hoopings[1].marks_in).toHaveLength(want.length);
+    live.hoopings[1].marks_in!.forEach((m, i) => {
+      expect(m.x).toBeCloseTo(want[i].x, 6);
+      expect(m.y).toBeCloseTo(want[i].y, 6);
+    });
+    expect(live.hoopings[1].marks_in).not.toEqual(committed.hoopings[1].marks_in);
+    expect(live.hoopings[0].marks_out).toEqual(live.hoopings[1].marks_in);
+    stop();
   });
 });
 

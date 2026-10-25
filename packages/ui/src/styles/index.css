@@ -8049,6 +8049,25 @@ p.k-field-hint {
   stroke: var(--accent);
   stroke-width: 1.5;
 }
+/* ui-k45 (glyphLayout / hooping preview): the engine's registration marks — sewn last (solid), sewn first (outlined) */
+.k-hooping-regmarks {
+  pointer-events: none;
+}
+.k-hooping-regmark path {
+  stroke: var(--k-hooping-color);
+  stroke-width: 1.5;
+}
+.k-hooping-regmark.out circle {
+  fill: var(--k-hooping-color);
+  stroke: #ffffff;
+  stroke-opacity: 0.85;
+  stroke-width: 1;
+}
+.k-hooping-regmark.in circle {
+  fill: none;
+  stroke: var(--k-hooping-color);
+  stroke-width: 1.5;
+}
 
 /* the panel (portal into .k-canvas-wrap) */
 .k-hooping-layer {

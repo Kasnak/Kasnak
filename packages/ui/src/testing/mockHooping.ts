@@ -80,8 +80,9 @@ export function mockHoopingPlan(d: Design, partsOf: PartsOf): HoopingPlan {
   hoopings.forEach((h, i) => {
     if (!stitches[i]) warnings.push({ severity: 'warning', code: 'hooping_empty', message: `Hooping ${i + 1} sews nothing.`, object: null, position: h.center });
   });
+  const marks = mockRegistrationMarks(d); // ui-k45: registration marks (design mm)
   return {
-    hoopings: hoopings.map((h, i) => ({ id: h.id, stitch_count: stitches[i], color_count: threads[i].size, outlines: outlines[i] })),
+    hoopings: hoopings.map((h, i) => ({ id: h.id, stitch_count: stitches[i], color_count: threads[i].size, outlines: outlines[i], marks_in: marks[i].in, marks_out: marks[i].out })),
     uncovered,
     warnings,
   };
@@ -144,6 +145,25 @@ function markSources(frames: Frame[]): number[] {
 }
 
 /**
+ * Registration-mark centres per hooping (design mm) when `registration_marks` is on: `in` = sewn
+ * first, on the overlap with the earlier hooping it aligns to; `out` = sewn last, the same points of
+ * every later hooping aligning to it (like `HoopingPlan.hoopings[i].marks_in / marks_out`).
+ */
+export function mockRegistrationMarks(d: Design): { in: Point[]; out: Point[] }[] {
+  const hoopings = d.hoopings ?? [];
+  const out = hoopings.map(() => ({ in: [] as Point[], out: [] as Point[] }));
+  if (!hoopingSettingsOf(d.settings).registration_marks) return out;
+  const frames = hoopings.map(hoopingFrame);
+  markSources(frames).forEach((j, k) => {
+    if (j < 0) return;
+    const pts = matchMarks(frames[j], frames[k]);
+    out[k].in.push(...pts);
+    out[j].out.push(...pts.map((p) => ({ ...p })));
+  });
+  return out;
+}
+
+/**
  * `hoopingPattern(index)` of the mock: hooping `index` as its file sews it, in **hoop coordinates**
  * (origin = hoop centre, hoop axes): its stitches (first hooping holding a stitch, like
  * `mockHoopingPlan`) with jumps / trims / colour changes, the registration marks sewn first (aligning
@@ -185,9 +205,9 @@ export function mockHoopingPattern(d: Design, partsOf: PartsOf, index: number, t
     }
   }
   if (!parts.length) throw new Error(`hooping ${index} sews nothing`);
-  const sources = markSources(frames);
-  const marksIn = settings.registration_marks && sources[index] >= 0 ? matchMarks(frames[sources[index]], f).map(local) : [];
-  const marksOut = settings.registration_marks ? frames.flatMap((g, k) => (sources[k] === index ? matchMarks(f, g).map(local) : [])) : [];
+  const regMarks = mockRegistrationMarks(d)[index];
+  const marksIn = regMarks.in.map(local);
+  const marksOut = regMarks.out.map(local);
   const firstSewn = hoopings.findIndex((_, k) => sewnBy.has(k));
   const baste = settings.baste_each || (firstSewn === index && (d.settings.basting ?? 'off') !== 'off');
 

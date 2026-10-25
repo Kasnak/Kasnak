@@ -1553,7 +1553,9 @@ sews `simPattern ?? pattern`), `components/shell/TopBar.tsx` (View menu).
 - **Live preview (ui-k45):** while a hoop moves / turns / is nudged, or the overlap slider moves, the
   engine plans a copy of the design with the in-progress values (`hoopingPlan({ hoopings, settings })`
   — the document and its history stay as they are) and the canvas and the panel show *its* split: each
-  hooping's parts in its colour, the uncovered areas in red, the counts, warnings and "covered" line.
+  hooping's parts in its colour, the uncovered areas in red, its registration marks (`marks_out` sewn
+  last: solid crosshairs; `marks_in` sewn first: outlined; in the hooping's colour, screen-size), the
+  counts, warnings and "covered" line. At rest the same parts and marks come from the committed plan.
   One request in flight; frames that arrive meanwhile only replace the next request (the newest
   values win); answers of an ended / cancelled gesture or another document are dropped. Until the
   first answer of a gesture (or without `hoopingPlan`) the UI estimate shows: the stitches outside
@@ -1617,7 +1619,8 @@ Mock: `hoopingPlan(preview?)` splits stitches by hoop field (hull outlines) of t
 copy, `hoopingPattern(index)` gives the hooping's stitches in hoop coordinates with crosshair marks on the
 overlap with the earlier hooping (first) and the later ones (last) and a basting box as its own first block,
 `exportHoopings` makes one fake file per hooping and refuses uncovered designs; `validate` skips
-`hoop_too_small` with hoopings; switches `hooping: false` (no plan / export / stream), `hoopingPattern: false`
+`hoop_too_small` with hoopings; the plan carries registration marks per hooping (`marks_in` / `marks_out`
+from the same overlaps as the stream's crosshairs, none with `registration_marks` off); switches `hooping: false` (no plan / export / stream), `hoopingPattern: false`
 (the filter fallback); recorders `mock.hoopingExports`, `mock.hoopingPlanPreviews` (the `preview` argument of
 every `hoopingPlan` call, null = the document's).
 
@@ -1637,11 +1640,8 @@ with marks, template grid, Design panel, export dialog.
   `hoopingPattern` and `exportHoopings` in both adapters (e99e17b); the hooping order sheet (Print / PDF,
   report kind `hoopings`) and the AI / MCP hooping tools exist (52f2090). This UI's tests still run on the
   mock engine only.
-- `HoopingPlan` has no registration marks, so the live drag preview shows the engine's parts and
-  uncovered areas but not where the marks will go (they are in each hooping's stream and on the order
-  sheet). Contract request: marks per hooping in `HoopingPlan` (design mm).
 - `hoopingPattern` is the base palette's stream: with a colourway shown, the per-hooping view uses the
-  palette's threads (no colourway argument in the contract).
+  palette's threads (no colourway argument in the contract; request deferred).
 - The repeat panel's preview (HO-11) is the UI's (dashed hoops, match marks from `geometry.ts`), not
   planned by the engine. Dragging a hoop back onto its committed place shows the estimate until the drop.
 
@@ -1793,7 +1793,8 @@ the demo patch, a letter dragged with its frame and knob.
   tests run on the mock).
 - While a letter is dragged under an envelope the handles follow the UI's model (the envelope's stretch is not
   re-applied per frame); they settle on the engine's answer after the drop. An envelope added outside the
-  envelope tool makes the tool measure the text box (or unwarp the placements' box) once.
+  envelope tool makes the tool measure the text box (or unwarp the placements' box) once; an engine call for
+  the un-warped text box would make it exact (request deferred).
 - Without `glyphLayout` (older adapters): probes need `createDocument`; single-document adapters get the outline
   estimate (straight baselines) or no handles (a note on the canvas; the chip fields still work). Clusters ≠
   characters (combining marks, ligatures) make the probe fail → estimate.

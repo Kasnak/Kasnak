@@ -7,7 +7,8 @@
 //     (knob above the selected one; snaps to 5° and to 90° within 3°; Shift = 90° steps, Alt =
 //     free) — one undo step per drag; the engine's split is shown as coloured parts per hooping and
 //     the areas no hooping covers in red; while dragging, the engine's live plan of the dragged
-//     placement (`hoopingPlan(preview)`, ui-k45) shows the parts and uncovered areas, and until it
+//     placement (`hoopingPlan(preview)`, ui-k45) shows the parts, uncovered areas and registration
+//     marks (`marks_out` solid, `marks_in` outlined; also at rest from the committed plan), and until it
 //     answers (or without the call) the stitches outside every hooping turn red (UI estimate);
 //   - the hoop template grid (HO-06) and the repeat preview with match marks (HO-11).
 // Pointer events on the hoops stop at this layer (the canvas tool never sees them); a middle-button
@@ -115,6 +116,37 @@ const PlanParts = memo(function PlanParts({ ids }: { ids: string[] }) {
     </g>
   );
 });
+
+/**
+ * ui-k45: the engine's registration marks (`marks_out` sewn last: solid; `marks_in` sewn first:
+ * outlined), small crosshairs in screen space in the hooping's colour — from the same plan as the
+ * parts, so they follow a drag with the engine's live answers.
+ */
+function PlanMarks({ ids, toScreen }: { ids: string[]; toScreen: (p: Point) => Point }) {
+  const tab = useApp((s) => s.activeTab);
+  const revision = useApp((s) => s.doc.revision);
+  const plan = useHooping((s) => shownEnginePlan(s, tab, revision).plan);
+  if (!plan) return null;
+  const marks = plan.hoopings.flatMap((p, i) => {
+    const k = ids.indexOf(p.id);
+    const color = hoopingColor(k >= 0 ? k : i);
+    return [...(p.marks_in ?? []).map((m) => ({ m, color, kind: 'in' as const })), ...(p.marks_out ?? []).map((m) => ({ m, color, kind: 'out' as const }))];
+  });
+  if (!marks.length) return null;
+  return (
+    <g className="k-hooping-regmarks" aria-hidden data-marks-in={marks.filter((x) => x.kind === 'in').length} data-marks-out={marks.filter((x) => x.kind === 'out').length}>
+      {marks.map(({ m, color, kind }, j) => {
+        const s = toScreen(m);
+        return (
+          <g key={j} className={`k-hooping-regmark ${kind}`} transform={`translate(${s.x} ${s.y})`} style={{ ['--k-hooping-color' as string]: color }}>
+            <circle r={kind === 'out' ? 3.5 : 6.5} />
+            <path d="M-9 0H9M0 -9V9" />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
 
 /** Stitches outside every hooping, red (the UI's estimate; live while a hoop moves). */
 const UncoveredStitches = memo(function UncoveredStitches({ hoopings }: { hoopings: Hooping[] }) {
@@ -323,6 +355,7 @@ export const HoopingOverlay = memo(function HoopingOverlay() {
           <TemplateGrid key={`t-${h.id}`} h={h} />
         ))}
       </g>
+      {doc.mode && !simulatorOpen && <PlanMarks ids={ids} toScreen={toScreen} />}
       {repeatPreview && <RepeatPreview list={repeatPreview} world={world} toScreen={toScreen} />}
       {badges.map(({ i, p }) => (
         <g
