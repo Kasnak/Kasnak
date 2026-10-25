@@ -16,6 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@kasnak/elements": "workspace:*",
     "@kasnak/engine-api": "workspace:*",
     "@kasnak/garments": "workspace:*",
     "@kasnak/renderer": "workspace:*",

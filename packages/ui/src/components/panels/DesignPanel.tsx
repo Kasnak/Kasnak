@@ -24,6 +24,8 @@ import { ThreadUsageSection } from '../../production/ThreadUsageSection';
 import { NeedleSummary } from '../../production/NeedleSummary';
 // ui-hooping (K5): basting (HO-10), multi-hooping summary, hoop template grid (HO-06)
 import { DesignHoopingSection } from '../../hooping/DesignHoopingSection';
+// ui-decor (K5): lace mode, motifs, styles
+import { DesignDecorSection } from '../../decor/DesignDecorSection';
 
 export function DesignPanel() {
   const { t, i18n } = useTranslation();
@@ -145,6 +147,8 @@ export function DesignPanel() {
       </Section>
       <BackdropSection />
       <NewStitchSection />
+      {/* ui-decor (K5): free-standing lace (SP-02), the design's motifs, shared styles */}
+      <DesignDecorSection />
       <PaletteEditor />
       {/* ui-production (K3, CO-13) */}
       <ThreadUsageSection />

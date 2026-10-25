@@ -72,6 +72,9 @@ import { parseChartFileDetailed } from '../production/charts';
 import { envelopeLines, mockConvertFont, mockFontInfo, mockRosterFiles, mockTextParts, mockTextStrokes, mockTextToObjects } from './mockLettering';
 // ui-hooping (K5): multi-hooping plan / export stand-ins
 import { mockHoopingFiles, mockHoopingPlan } from './mockHooping';
+// ui-decor (K5): built-in motifs, motif from object, split at a point, appliqué batching, pins, lace check, link syncing
+import { mockBatchCommand, mockBuiltinMotifs, mockLaceWarnings, mockMotifFromObject, mockPinnedRuns, mockSplitCommand } from './mockDecor';
+import { syncLinks } from '../decor/linkGeometry';
 import { booleanPath, breakApartPath, dividePaths, knifePath, offsetPath, pathOfRings, simplifyPath, strokeRing, unionAll, type Ring } from './mockGeometry';
 
 // ----- catalogs ---------------------------------------------------------------------------------
@@ -463,6 +466,16 @@ export function generateRuns(o: KObject): Point[][] {
       ];
     case 'manual':
       return lines.map((l) => l.points);
+    // ui-decor (K5): motif runs denser along the line, motif fills as rows (mock look only)
+    case 'motif_run':
+      return lines.map((l) => resample(l.points, Math.max(0.5, st.size / 4), l.closed));
+    case 'motif_fill':
+      return scanFill(
+        lines.filter((l) => l.closed).map((l) => l.points),
+        st.angle_deg,
+        Math.max(0.5, st.spacing_y),
+        Math.max(0.5, st.size / 2),
+      );
     default:
       return lines.map((l) => resample(l.points, 2.5, l.closed));
   }
@@ -533,6 +546,9 @@ export interface MockEngineOptions {
   // ----- wave K5 (ui-hooping, testing/mockHooping.ts) -----
   /** Offer `hoopingPlan` and `exportHoopings` (D-58). Default: true. */
   hooping?: boolean;
+  // ----- wave K5 (ui-decor, testing/mockDecor.ts) -----
+  /** Offer `builtinMotifs`, `motifFromObject`, `splitObjectAt`, `batchApplique` (D-59…D-61). Default: true. */
+  decor?: boolean;
 }
 
 /** A 64 px JPEG standing in for the preview embedded in an EMB file. */
@@ -925,6 +941,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     const commit = (c: Command) => {
       const next = clone(design);
       applyTo(next, c);
+      syncLinks(next); // ui-decor (K5, D-59): the engine rewrites linked copies after every command
       if (next.objects.some((o) => o.thread >= next.palette.length)) throw new Error('thread index out of range');
       undoStack.push({ design, label: labelOf(c) });
       redoStack.length = 0;
@@ -944,7 +961,9 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       // ui-lettering (K4): guides are never stitched; text sews in parts with their own threads (sewingParts)
       for (const part of d.objects.flatMap(sewingParts)) {
         const o = part.o;
-        const runs = part.runs.filter((r) => r.length > 0);
+        // ui-decor (K5, SM-03): runs split at pinned machine functions (trim / stop after that needle point)
+        const pinned = mockPinnedRuns(o, part.runs.filter((r) => r.length > 0));
+        const runs = pinned.runs;
         if (!runs.length) continue;
         if (part.thread !== curThread) {
           if (last && block >= 0) records.push({ x: last.x, y: last.y, kind: 2, block }, { x: last.x, y: last.y, kind: 3, block });
@@ -963,6 +982,10 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           } else if (!last) records.push({ x: start.x, y: start.y, kind: 1, block });
           for (const p of run) records.push({ x: p.x, y: p.y, kind: 0, block });
           last = run[run.length - 1];
+          // ui-decor (K5, SM-03)
+          const fn = pinned.after.get(ri);
+          if (fn === 'trim') records.push({ x: last.x, y: last.y, kind: 2, block });
+          else if (fn === 'stop') records.push({ x: last.x, y: last.y, kind: 4, block });
         }
       }
       if (last) records.push({ x: last.x, y: last.y, kind: 5, block: Math.max(0, block) });
@@ -1093,6 +1116,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
       // ui-hooping (K5, D-58): a design with hoopings is checked per hooping (hoopingPlan), not against one hoop
       if (h && !(d.hoopings?.length) && (st.width_mm > h.width || st.height_mm > h.height))
         out.push({ severity: 'error', code: 'hoop_too_small', message: `The design (${st.width_mm.toFixed(0)} × ${st.height_mm.toFixed(0)} mm) is larger than the hoop.`, object: null, position: null });
+      // ui-decor (K5, SP-02): the free-standing lace check
+      out.push(...mockLaceWarnings(d, boundsOf));
       return out;
     };
 
@@ -1275,6 +1300,7 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         delay('previewPattern', () => {
           const d = clone(design);
           applyTo(d, c);
+          syncLinks(d); // ui-decor (K5)
           return patternData(d);
         }),
       objectStitches: (id) =>
@@ -1631,6 +1657,33 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 hoopingExports.push(options === undefined ? { format } : { format, options });
                 const d = withColorway(design, options?.colorway);
                 return mockHoopingFiles(d, format, mockHoopingPlan(d, sewingParts));
+              }),
+      // ----- wave K5 (ui-decor, D-59…D-61): simplified stand-ins (testing/mockDecor.ts) -----
+      builtinMotifs: opts.decor === false ? undefined : () => delay('builtinMotifs', () => mockBuiltinMotifs()),
+      motifFromObject:
+        opts.decor === false
+          ? undefined
+          : (id: ObjectId) =>
+              delay('motifFromObject', () => {
+                const o = design.objects.find((x) => x.id === id);
+                if (!o) throw new Error('object not found');
+                return mockMotifFromObject(o, objectPolylines(o));
+              }),
+      splitObjectAt:
+        opts.decor === false
+          ? undefined
+          : (id: ObjectId, point: Point) =>
+              delay('splitObjectAt', () => {
+                commit(mockSplitCommand(design, id, point));
+                return docState();
+              }),
+      batchApplique:
+        opts.decor === false
+          ? undefined
+          : (ids: ObjectId[]) =>
+              delay('batchApplique', () => {
+                commit(mockBatchCommand(design, ids));
+                return docState();
               }),
       mock: {
         get nextOpenFile() {

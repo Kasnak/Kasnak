@@ -20,6 +20,8 @@ import { ThreadPicker } from './ThreadPicker';
 import { cmdLabel } from '../../app/labels';
 // ui-lettering (K4)
 import { LetteringObjectExtras } from '../../lettering/ObjectExtras';
+// ui-decor (K5)
+import { DecorMultiExtras, DecorObjectExtras } from '../../decor/DecorObjectExtras';
 
 export function ObjectPanel({ obj }: { obj: KObject }) {
   const { t } = useTranslation();
@@ -129,6 +131,8 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
       <AfterObjectSection {...edit} />
       {/* ui-lettering (K4): envelope (LT-11, AR-21), guide object (OS-13) */}
       <LetteringObjectExtras {...edit} />
+      {/* ui-decor (K5): linked copies, branch unit, machine functions, motif from this line, styles */}
+      <DecorObjectExtras obj={obj} />
       <TransformSection objects={[obj]} />
       <EntryExitSection {...edit} />
     </div>
@@ -217,6 +221,8 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
       <UnderlaySection {...edit} advancedFeature={adv} />
       <LocksSection {...edit} />
       <AfterObjectSection {...edit} />
+      {/* ui-decor (K5): linked copies of each, branching / redwork, batch appliqués, styles */}
+      <DecorMultiExtras objects={objects} />
       <TransformSection objects={objects} />
       <div className="k-panel-actions k-wrap">
         <button type="button" className="k-btn ghost small" onClick={() => void c.duplicateSelection()}>

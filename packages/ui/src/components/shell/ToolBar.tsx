@@ -10,6 +10,8 @@ import { EMPTY_THREADS, type ToolId } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { contrastText } from '../../lib/color';
 import { cmdLabel } from '../../app/labels';
+// ui-elements (K4): element library and monogram designer buttons in the lettering group
+import { ElementsToolButtons } from '../../elements/ToolButtons';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
@@ -80,6 +82,8 @@ export function ToolBar() {
             {g.tools.filter(shown).map((id) => {
               return <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />;
             })}
+            {/* ui-elements (K4) */}
+            {g.id === 'lettering' && <ElementsToolButtons />}
             {g.id === 'fills' && c.engine.features.autoDigitize && (
               <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
                 <ImagePlus size={19} strokeWidth={1.8} />

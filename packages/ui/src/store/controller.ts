@@ -52,6 +52,8 @@ import { concatBuffers } from '../lib/stitchBuffer';
 import { regionOptions, regionRefusalToast } from '../shell/imageTrack';
 // ui-production (K3): colourway view, palette followers (D-49), new-object defaults, export options / history, AI improve
 import * as production from '../production/hooks';
+// ui-decor (K5): linked-copy followers (D-59), motif of new motif objects (D-60)
+import { decorFollowers, decorNewStitch } from '../decor/install';
 import type { AiTurn } from '@kasnak/engine-api';
 // ui-library (K3): machine-file import options (IO-07), PDF / AI import (IO-02), readable formats (OU-02)
 import type { LibraryHooks } from '../library/types';
@@ -543,7 +545,8 @@ export class Controller {
       const design = this.s.design;
       if (!design) return false;
       // ui-production (K3, D-49): palette slot changes carry the colourways / needle map along
-      const cmd = production.withPaletteFollowers(design, build(design));
+      // ui-decor (K5, D-59): edits of linked copies unlink them, moving a whole link moves its centre
+      const cmd = decorFollowers(this, design, production.withPaletteFollowers(design, build(design)));
       // Any commit ends a live preview: the refreshed pattern replaces it.
       const hadPreview = this.previewActive || this.s.previewPattern !== null;
       this.endPreviewGesture();
@@ -1253,7 +1256,8 @@ export class Controller {
   /** The stitch a new closed or open path gets (from the pickers). */
   newStitch(closed: boolean): StitchKind {
     // ui-production (K3, CU-08): the stored parameters of that stitch type
-    return production.applyStitchDefault(this.s, stitchForNew(closed, this.s, this.engine.features.advancedStitches));
+    // ui-decor (K5): new motif lines / fills get the motif chosen next to the pickers
+    return decorNewStitch(this, production.applyStitchDefault(this.s, stitchForNew(closed, this.s, this.engine.features.advancedStitches)));
   }
 
   /**

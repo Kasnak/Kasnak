@@ -102,7 +102,11 @@ export type ToolId =
   | 'mirror'
   // ui-lettering (K4): per-letter handles (LT-10), envelope control points (LT-11, AR-21)
   | 'letters'
-  | 'envelope';
+  | 'envelope'
+  // ui-decor (K5): guide curves (FS-06), split lines (FS-09), stamp (FS-08) — tools/decorLinesTool.ts, tools/stampTool.ts
+  | 'guideCurves'
+  | 'splitLines'
+  | 'stamp';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type Language = 'en' | 'tr';

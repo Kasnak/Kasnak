@@ -85,6 +85,25 @@ importers:
         specifier: ^7.1.0
         version: 7.3.7
 
+  packages/elements:
+    dependencies:
+      '@kasnak/engine-api':
+        specifier: workspace:*
+        version: link:../engine-api
+    devDependencies:
+      jsdom:
+        specifier: ^26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.3
+      vite:
+        specifier: ^7.1.0
+        version: 7.3.7
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(jsdom@26.1.0)
+
   packages/engine-api:
     devDependencies:
       typescript:
@@ -139,6 +158,9 @@ importers:
 
   packages/ui:
     dependencies:
+      '@kasnak/elements':
+        specifier: workspace:*
+        version: link:../elements
       '@kasnak/engine-api':
         specifier: workspace:*
         version: link:../engine-api

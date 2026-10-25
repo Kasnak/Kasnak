@@ -14,6 +14,11 @@ import { IMPORT_PREFS_SETTING, sanitizeImportPrefs } from './importOptions';
 import { sanitizeTemplates, TEMPLATES_SETTING } from './templates';
 import { libraryStore, loadSettingSafe, saveSettingSafe } from './state';
 import { revealAction } from './ops';
+// ui-elements (K4): my elements, elements on keys, monogram styles
+import { sanitizeKeys, sanitizeStyles, sanitizeUserElements } from '../elements/prefs';
+import { ELEMENTS_SETTINGS, elementsStore } from '../elements/state';
+// ui-decor (K5): stitch styles and my motifs
+import { DECOR_SETTING, decorStore, mergeDecorPrefs, sanitizeDecorPrefs } from '../decor/state';
 
 export const BACKUP_FORMAT = 'kasnak-library';
 export const BACKUP_VERSION = 1;
@@ -176,6 +181,16 @@ export const BACKUP_ASSETS: AssetKind[] = [
   wholeValue(IMPORT_PREFS_SETTING, 'library.backup.importOptions', (v) => (isObject(v) ? sanitizeImportPrefs(v) : undefined), (c, v) =>
     libraryStore(c).setState({ importPrefs: sanitizeImportPrefs(v) }),
   ),
+  // ui-elements (K4): my elements (LB-07), elements on keys (LB-08), monogram styles (LT-20)
+  idList(ELEMENTS_SETTINGS.mine, 'elements.backup.mine', (v) => (Array.isArray(v) ? sanitizeUserElements(v) : undefined), (c, v) => elementsStore(c).setState({ mine: sanitizeUserElements(v) })),
+  {
+    ...keyedMap(ELEMENTS_SETTINGS.keys, 'elements.backup.keys'),
+    sanitize: (v) => (isObject(v) ? sanitizeKeys(v) : undefined),
+    apply: (c, v) => elementsStore(c).setState({ keys: sanitizeKeys(v) }),
+  },
+  idList(ELEMENTS_SETTINGS.styles, 'elements.backup.styles', (v) => (Array.isArray(v) ? sanitizeStyles(v) : undefined), (c, v) => elementsStore(c).setState({ styles: sanitizeStyles(v) })),
+  // ui-decor (K5): stitch styles (CU-07) and my motifs (D-60), merged by id on restore
+  wholeValue(DECOR_SETTING, 'decor.backup', (v) => (isObject(v) ? sanitizeDecorPrefs(v) : undefined), (c, v) => decorStore(c).setState({ prefs: sanitizeDecorPrefs(v) }), mergeDecorPrefs),
 ];
 
 // ----- export ----------------------------------------------------------------------------------------

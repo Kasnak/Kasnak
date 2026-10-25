@@ -5,8 +5,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Crosshair, Download, FileText, ImagePlus, LoaderCircle, Printer, Trash2 } from 'lucide-react';
-import type { ReportKind } from '@kasnak/engine-api';
+import { BadgeCheck, Crosshair, Download, FileText, ImagePlus, LayoutGrid, LoaderCircle, Printer, Trash2 } from 'lucide-react';
+import type { Design, ReportKind } from '@kasnak/engine-api';
 import { GARMENTS } from '@kasnak/garments';
 import { useApp, useController } from '../app/context';
 import { Modal } from '../components/common/Modal';
@@ -25,8 +25,23 @@ const KIND_ICONS: Record<ReportKind, typeof FileText> = {
   worksheet: FileText,
   approval: BadgeCheck,
   placement: Crosshair,
-  hoopings: Crosshair,
+  // ui-decor (K5): the hooping order sheet (D-58)
+  hoopings: LayoutGrid,
 };
+
+/**
+ * ui-decor (K5): report kinds offered — the hooping order sheet only for designs with hoopings;
+ * sections shown — the name list only with a roster, guides only with guide objects.
+ */
+export function reportKindsFor(design: Design | null): ReportKind[] {
+  return (design?.hoopings?.length ?? 0) > 0 ? ['worksheet', 'approval', 'placement', 'hoopings'] : ['worksheet', 'approval', 'placement'];
+}
+
+export function shownSections(kind: ReportKind, design: Design | null): ReportSectionKey[] {
+  const roster = (design?.roster?.rows.length ?? 0) > 0;
+  const guides = !!design?.objects.some((o) => o.guide);
+  return REPORT_SECTIONS[kind].filter((k) => (k !== 'roster' || roster) && (k !== 'guides' || guides));
+}
 
 export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKind; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -38,6 +53,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
   const chosenMockup = useApp((s) => s.production.mockup);
   const designNotes = useApp((s) => s.design?.meta.notes ?? '');
   const lengthUnit = useApp((s) => s.lengthUnit);
+  const design = useApp((s) => s.design); // ui-decor (K5): kinds and sections that apply
   const available = reportAvailable(c);
 
   const [kind, setKind] = useState<ReportKind>(initialKind ?? 'worksheet');
@@ -163,7 +179,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
         <div className="k-prod-report-side">
           {!available && <div className="k-banner warning">{t('prod.report.unavailable')}</div>}
           <div className="k-prod-kinds" role="radiogroup" aria-label={t('prod.report.kind')}>
-            {(['worksheet', 'approval', 'placement'] as ReportKind[]).map((k) => {
+            {reportKindsFor(design).map((k) => {
               const Icon = KIND_ICONS[k];
               return (
                 <button key={k} type="button" role="radio" aria-checked={kind === k} className={`k-prod-kind${kind === k ? ' on' : ''}`} onClick={() => chooseKind(k)}>
@@ -227,7 +243,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
           </div>
           <fieldset className="k-prod-sections">
             <legend className="k-field-label">{t('prod.report.sections')}</legend>
-            {REPORT_SECTIONS[kind].map((k) => (
+            {shownSections(kind, design).map((k) => (
               <CheckRow key={k} label={t(`prod.report.section.${k}`)} checked={sections[k] !== false} onChange={(v) => setSections((s) => ({ ...s, [k]: v }))} />
             ))}
             <button
@@ -265,6 +281,8 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
             />
           </div>
           {kind === 'placement' && <p className="k-field-hint">{t('prod.report.placementHint')}</p>}
+          {/* ui-decor (K5) */}
+          {kind === 'hoopings' && <p className="k-field-hint">{t('prod.report.hoopingsHint')}</p>}
           <Disclosure title={t('prod.report.company')} defaultOpen={!settings.company && !settings.logo && kind === 'approval'}>
             <div className="k-field">
               <label className="k-field-label" htmlFor="k-report-company">

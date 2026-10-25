@@ -13,6 +13,7 @@ import { hoopShape } from '../shell/hoop';
 import { garmentScene } from '../shell/garment';
 import type { GarmentUnderlay } from '../shell/prefs';
 import { HoopingFabric, useHasHoopings } from '../hooping/HoopingOverlay'; // ui-hooping (K5)
+import { AppliqueFabricLayer } from '../decor/AppliqueFabricLayer'; // ui-decor (K5)
 
 export const CanvasBackground = memo(function CanvasBackground() {
   const view = useApp((s) => s.view);
@@ -109,6 +110,8 @@ export const CanvasBackground = memo(function CanvasBackground() {
           transform={`translate(${sx(backdrop.center.x)} ${sy(backdrop.center.y)}) scale(${zoom}) rotate(${backdrop.rotation_deg})`}
         />
       )}
+      {/* ui-decor (K5, AP-07): appliqué fabric pieces under the stitches (realistic view) */}
+      <AppliqueFabricLayer />
       {showGrid && <path className="k-grid-minor" d={minor} />}
       {showGrid && <path className="k-grid-major" d={major} />}
       {simulator && ghost && (

@@ -68,7 +68,9 @@ describe('objects', () => {
   it('lists available stitch kinds per edition', () => {
     expect(availableStitchKinds(rect(), false)).toEqual(['fill', 'satin', 'run']);
     expect(availableStitchKinds(rect(), true)).toContain('contour');
-    expect(availableStitchKinds(line(), true)).toEqual(['run', 'satin']);
+    // ui-decor (K5): + motif run on lines (OS-09)
+    expect(availableStitchKinds(line(), true)).toEqual(['run', 'satin', 'motif_run']);
+    expect(availableStitchKinds(line(), false)).toEqual(['run', 'satin']);
     const text = newObject(
       {
         type: 'text',

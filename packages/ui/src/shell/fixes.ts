@@ -10,6 +10,7 @@ import { cmdLabel } from '../app/labels';
 import { composeLinear, decomposeAffine, invert, multiply, rectCenter, scaling, translation, unionRects } from '../lib/geometry';
 import { switchStitch, withWorldTransform } from '../lib/objects';
 import { fitScaleFor, rectInField } from './hoop';
+import { laceFixes } from '../decor/laceFixes'; // ui-decor (K5)
 
 export interface Fix {
   /** Stable id (tests, keys). */
@@ -151,6 +152,10 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
         const id = w.object;
         out.push({ id: 'unscale', label: 'shell.fix.unscale', run: () => c.updateObjects([id], (o) => unscaled(o, c.store.getState().bounds[o.id]), cmdLabel('shell.cmd.unscale')) });
       }
+      break;
+    // ui-decor (K5, SP-02): a crossing layer / the lace lattice for the area the lace check found
+    case 'lace_one_direction':
+      out.push(...laceFixes(c, w));
       break;
     case 'thread_out_of_range':
       if (w.object) {

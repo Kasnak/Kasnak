@@ -19,6 +19,8 @@ import { OvalHoop } from '../shell/OvalHoop'; // ui-shell (HO-03)
 import { HoopingOverlay, useHasHoopings } from '../hooping/HoopingOverlay'; // ui-hooping (K5)
 import { K1Layer, MarksOverlay } from '../tools/marksOverlay';
 import { LetteringLayer } from '../lettering/LetteringLayer'; // ui-lettering (K4)
+import { DecorLayer } from '../decor/DecorLayer'; // ui-decor (K5)
+import { ElementsLayer } from '../elements/ElementsLayer'; // ui-elements (K4)
 import { formatLength } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
@@ -189,6 +191,10 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       <LetteringLayer toScreen={toScreen} viewport={viewport} />
       {/* ui-canvas (K1): guides, snap hints, design start / end, radius handles, tool marks */}
       <K1Layer toScreen={toScreen} viewport={viewport} />
+      {/* ui-decor (K5): linked-copy handles and badges, radial centre, fill lines, machine-function pins (decor/DecorLayer.tsx) */}
+      <DecorLayer toScreen={toScreen} viewport={viewport} />
+      {/* ui-elements (K4): dashed box of the frame / monogram being previewed (elements/ElementsLayer.tsx) */}
+      <ElementsLayer toScreen={toScreen} />
       {preview?.kind === 'marks' && <MarksOverlay marks={preview} toScreen={toScreen} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 

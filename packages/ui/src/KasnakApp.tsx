@@ -34,6 +34,8 @@ import { installLibrary, LibraryDialogHost, LibraryPane } from './library';
 import { installProduction } from './production/install';
 // ui-lettering (K4): lettering prefs and scratch document
 import { installLettering } from './lettering/install';
+// ui-elements (K4): element library dock, frame / monogram / save panels, element drops and keys
+import { ElementsDock, ElementsHost, installElements } from './elements';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -56,11 +58,14 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallProduction = installProduction(ctx.controller);
     // ui-lettering (K4): favourite / my fonts, roster export choices, per-tab letter selection, scratch document
     const uninstallLettering = installLettering(ctx.controller);
+    // ui-elements (K4): my elements, keys, monogram styles; element drops on the canvas
+    const uninstallElements = installElements(ctx.controller);
     void ctx.controller.init();
     return () => {
       uninstallLibrary();
       uninstallProduction();
       uninstallLettering();
+      uninstallElements();
       uninstall();
       ctx.controller.dispose();
     };
@@ -353,11 +358,15 @@ function Shell() {
         <PropertiesPanel />
         {historyOpen && <HistoryPanel />}
         {aiOpen && c.engine.ai && <AiPanel />}
+        {/* ui-elements (K4): element library (LB-07, LB-08) */}
+        <ElementsDock />
       </aside>
       <StatusBar />
       <DialogHost />
       {/* ui-library (K3) */}
       <LibraryDialogHost />
+      {/* ui-elements (K4): add frame, monogram designer, save as element */}
+      <ElementsHost />
       <Toasts />
       <BusyOverlay />
     </div>

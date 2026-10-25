@@ -27,6 +27,9 @@ export const WHY_CODES = [
   'too_many_trims',
   'imported_scaled',
   'backdrop_missing',
+  // ui-decor (K5, SP-02): free-standing lace checks
+  'lace_island',
+  'lace_one_direction',
 ] as const;
 
 export type WhyCode = (typeof WHY_CODES)[number];

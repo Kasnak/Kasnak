@@ -10,6 +10,10 @@ import { prodEn } from '../production/i18n';
 import { hoopingEn } from '../hooping/i18n';
 // ui-lettering (K4): the lettering strings live in lettering/i18n.ts
 import { letteringEn } from '../lettering/i18n';
+// ui-decor (K5): the decorative tools' strings live in decor/i18n.ts
+import { decorEn } from '../decor/i18n';
+// ui-elements (K4): the element library / frame / monogram strings live in elements/i18n.ts
+import { elementsEn } from '../elements/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -22,6 +26,10 @@ export const en = {
   hooping: hoopingEn,
   // ui-lettering (K4)
   lettering: letteringEn,
+  // ui-decor (K5)
+  decor: decorEn,
+  // ui-elements (K4)
+  elements: elementsEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -244,6 +252,10 @@ export const en = {
     // ui-lettering (K4)
     letters: 'Adjust letters',
     envelope: 'Envelope',
+    // ui-decor (K5)
+    guideCurves: 'Guide curves',
+    splitLines: 'Split lines',
+    stamp: 'Stamp',
   },
   hints: {
     closedShape: 'Click: corner · right click or Alt+click: curve · drag: pull a curve handle · Shift = 0/45/90° · Alt = no snapping · click the first point or press Enter to close · Backspace / Ctrl+Z undo a point',
@@ -507,6 +519,31 @@ export const en = {
     edit_textToObjects: 'break apart outlines letters shapes',
     edit_toggleGuide: 'guide non-stitching layout reference',
     file_roster: 'team names personalise personalize roster list csv batch',
+    // ui-elements (K4)
+    arrange_elements: 'clip art clipart ornament motif library insert element frame laurel flourish',
+    arrange_addFrame: 'frame border around badge circle oval shield',
+    arrange_monogram: 'monogram initials letters wedding crest',
+    arrange_saveElement: 'save element clip art my elements reuse',
+    // ui-decor (K5)
+    arrange_mirrorSymmetry: 'symmetry symmetric mirror copy reflect live',
+    arrange_wreath: 'circular array radial copies mandala kaleidoscope rotate around',
+    arrange_array: 'grid rows columns repeat copies patches step',
+    arrange_unlink: 'independent detach break link copies',
+    arrange_branch: 'branching travel hidden connect unit no trims',
+    arrange_redwork: 'redwork route continuous line art single path no trims',
+    edit_radialFill: 'sunburst radial rays centre middle',
+    tool_guideCurves: 'curved fill guided bend rows direction flow',
+    tool_splitLines: 'detail grooves needle points carve lines',
+    tool_stamp: 'emboss stamp press texture shape',
+    edit_blendColours: 'gradient blend two colours shading fade',
+    edit_makeMotif: 'motif pattern custom ornament',
+    edit_batchApplique: 'applique overlap stops batch stages',
+    edit_laceMode: 'fsl free-standing lace wash-away lattice',
+    edit_saveStyle: 'preset favourite favorite settings style',
+    edit_styles: 'presets library favourites styles',
+    view_simTrim: 'cut trim simulator needle insert',
+    view_simStop: 'pause stop simulator needle insert',
+    view_simSplit: 'cut split simulator needle',
   },
   newStitch: {
     title: 'New objects',
@@ -514,8 +551,8 @@ export const en = {
     fills: 'New fills',
     lines: 'New lines',
     width: 'Satin width',
-    fill: { fill: 'Fill', satin: 'Satin (columns)', contour: 'Contour', applique: 'Appliqué', stipple: 'Stipple', cross: 'Cross-stitch', open_fill: 'Open fill' }, // ui-panels (K1/K2)
-    line: { run: 'Running stitch', triple: 'Triple run', back: 'Backstitch', stem: 'Stem stitch', blanket: 'Blanket stitch', handmade: 'Hand-made look', satin: 'Satin line', zigzag: 'Open zigzag' }, // ui-panels (K1/K2)
+    fill: { fill: 'Fill', satin: 'Satin (columns)', contour: 'Contour', applique: 'Appliqué', stipple: 'Stipple', cross: 'Cross-stitch', open_fill: 'Open fill', motif_fill: 'Motif fill', lattice: 'Lace lattice' }, // ui-panels (K1/K2), ui-decor (K5)
+    line: { run: 'Running stitch', triple: 'Triple run', back: 'Backstitch', stem: 'Stem stitch', blanket: 'Blanket stitch', handmade: 'Hand-made look', satin: 'Satin line', zigzag: 'Open zigzag', motif_run: 'Motif run' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
     label: 'Design canvas',
@@ -574,6 +611,9 @@ export const en = {
     stipple: 'Stipple',
     cross: 'Cross-stitch',
     open_fill: 'Open fill',
+    // ui-decor (K5)
+    motif_run: 'Motif run',
+    motif_fill: 'Motif fill',
   },
   stitchHint: {
     run: 'A line of stitches for outlines and details. Triple (bean) makes it bolder.',
@@ -587,6 +627,9 @@ export const en = {
     stipple: 'One wandering line fills the shape — light and quick, popular for quilting and backgrounds.',
     cross: 'Rows of small X stitches on a grid, like hand cross-stitch.',
     open_fill: 'Light decorative patterns (zigzag, grid, coil …) that let the fabric show through.',
+    // ui-decor (K5)
+    motif_run: 'Small motifs (leaves, hearts, waves …) repeated along the line.',
+    motif_fill: 'Small motifs tiled over the area; on a satin column they follow it and scale with its width.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -908,6 +951,9 @@ export const en = {
       too_many_color_changes: 'Many thread changes: auto-sequence can reduce them.',
       too_many_trims: 'Many trims: auto-sequence can reduce them.',
       imported_scaled: 'Stitches from a machine file were resized by more than 10 %: quality may drop.',
+      // ui-decor (K5, SP-02)
+      lace_island: 'Free-standing lace: a part is not joined to the rest and will fall out.',
+      lace_one_direction: 'Free-standing lace: stitches in one direction only here; add a crossing layer.',
     },
   },
   sim: {

@@ -21,6 +21,7 @@ import { groupChain, groupDepth, groupObjects, groupOf, patchDoc, renameGroup, s
 import { clearColorSolo, toggleColorSolo } from '../../arrange/threads';
 import { applyClickOrder, cancelClickOrder, startClickOrder } from '../../arrange/order';
 import { ArrangeHost } from '../../arrange/ArrangeHost';
+import { FilmBadges } from '../../decor/FilmBadges'; // ui-decor (K5)
 
 interface DragState {
   ids: ObjectId[];
@@ -223,6 +224,8 @@ ${t('sequence.appliqueHint')}` : o.name}
                 <i className="cover" />
               </span>
             )}
+            {/* ui-decor (K5): linked copy, branch / redwork unit, pinned machine functions */}
+            <FilmBadges o={o} />
           </span>
           {renaming === o.id ? (
             <input

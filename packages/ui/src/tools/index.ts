@@ -24,6 +24,9 @@ import { createMirrorTool } from './mirrorTool';
 // ui-lettering (K4): per-letter handles, envelope control points
 import { createLettersTool } from './lettersTool';
 import { createEnvelopeTool } from './envelopeTool';
+// ui-decor (K5): guide curves, split lines, stamp
+import { createDecorLinesTool } from './decorLinesTool';
+import { createStampTool } from './stampTool';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -79,6 +82,12 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createLettersTool(ctx);
     case 'envelope':
       return createEnvelopeTool(ctx);
+    // ui-decor (K5)
+    case 'guideCurves':
+    case 'splitLines':
+      return createDecorLinesTool(ctx, id);
+    case 'stamp':
+      return createStampTool(ctx);
   }
 }
 

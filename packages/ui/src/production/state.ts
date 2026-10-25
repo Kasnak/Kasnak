@@ -43,7 +43,8 @@ export interface UserChart extends ThreadChart {
   imported?: string;
 }
 
-export type ReportSectionKey = 'picture' | 'colors' | 'sequence' | 'stops' | 'fabric' | 'hoop' | 'needles' | 'thread_usage' | 'notes';
+/** ui-decor (K5): + 'roster' (the name list, worksheet) and 'guides' (guide objects, every kind). */
+export type ReportSectionKey = 'picture' | 'colors' | 'sequence' | 'stops' | 'fabric' | 'hoop' | 'needles' | 'thread_usage' | 'notes' | 'roster' | 'guides';
 
 /** Report settings saved per user (OU-06). */
 export interface ReportSettings {
@@ -110,22 +111,32 @@ export interface ProductionUiState {
   lastDigitize: { image: Uint8Array; ids: string[]; revision: number } | null;
 }
 
-/** Default sections per report kind (the engine's defaults, written out so the dialog can show them). */
+/**
+ * Default sections per report kind (the engine's defaults, written out so the dialog can show them).
+ * ui-decor (K5): the hooping order sheet (D-58) and the name list / guide sections (kasnak-report
+ * `Show::resolve`: roster on the worksheet, guides on every kind).
+ */
 export const REPORT_SECTIONS: Record<ReportKind, ReportSectionKey[]> = {
-  worksheet: ['picture', 'colors', 'sequence', 'stops', 'fabric', 'hoop', 'needles', 'thread_usage', 'notes'],
-  approval: ['picture', 'colors', 'notes'],
-  placement: ['hoop', 'notes'],
-  hoopings: ['picture', 'colors', 'notes'],
+  worksheet: ['picture', 'colors', 'sequence', 'stops', 'fabric', 'hoop', 'needles', 'thread_usage', 'notes', 'roster', 'guides'],
+  approval: ['picture', 'colors', 'notes', 'guides'],
+  placement: ['hoop', 'notes', 'guides'],
+  hoopings: ['picture', 'colors', 'hoop', 'notes', 'guides'],
 };
 
 export function defaultReportSettings(): ReportSettings {
   const all = (kind: ReportKind) => Object.fromEntries(REPORT_SECTIONS[kind].map((k) => [k, true])) as Partial<Record<ReportSectionKey, boolean>>;
-  return { company: '', logo: null, page: 'a4', units: null, sections: {
+  return {
+    company: '',
+    logo: null,
+    page: 'a4',
+    units: null,
+    sections: {
       worksheet: all('worksheet'),
       approval: all('approval'),
       placement: all('placement'),
       hoopings: all('hoopings'),
-    }, };
+    },
+  };
 }
 
 /** Cone size, pieces to sew and waste allowance of the thread usage (CO-13). */
@@ -168,7 +179,9 @@ const MAX_HISTORY = 50;
 const HEX = /^#[0-9a-f]{6}$/i;
 /** Writable machine formats only (PM: read-only formats such as SEW / U01 are never offered for export). */
 const WRITABLE: Format[] = FORMATS.map((f) => f.id);
-const SECTION_KEYS: ReportSectionKey[] = ['picture', 'colors', 'sequence', 'stops', 'fabric', 'hoop', 'needles', 'thread_usage', 'notes'];
+// ui-decor (K5): + roster, guides. Saved settings from older builds (no 'hoopings' kind, no roster /
+// guides) fall back to the defaults for what they lack (sanitizeReportSettings merges per kind).
+const SECTION_KEYS: ReportSectionKey[] = ['picture', 'colors', 'sequence', 'stops', 'fabric', 'hoop', 'needles', 'thread_usage', 'notes', 'roster', 'guides'];
 
 const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -255,7 +268,8 @@ export function sanitizeNeedleLoads(v: unknown): Record<string, (Thread | null)[
   return out;
 }
 
-const STITCH_TYPES: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill'];
+// ui-decor (K5): + motif run / fill (CU-08 defaults for the new kinds)
+const STITCH_TYPES: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_run', 'motif_fill'];
 
 export function sanitizeNewDefaults(v: unknown): NewDefaults {
   const out: NewDefaults = {};

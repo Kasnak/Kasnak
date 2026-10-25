@@ -1729,3 +1729,265 @@ Turkish UI): handles on the arc text of the demo patch, a letter dragged with it
 - Font groups come from names (no category in `FontInfo`); system fonts are previewed only when shown.
 - Worksheets do not list the names yet (ui-production / io); the web "personalise" mode (LT-23) is not part
   of this wave. My fonts are not in the library backup yet.
+
+## 20. Decorative tools (K5) — ui-decor
+
+Spec: `docs/tools-catalogue.md` rows AR-18 … AR-20, OS-09, FS-05 … FS-11, FS-18, SQ-09, SQ-10, SM-03, SM-04,
+AP-06, AP-07, SP-02, CU-07; decisions D-47, D-59 … D-61; contract "Waves K4 / K5" (`Design.{links, branches,
+styles, motifs}`, `FillParams.{radial_centre, guide_curves, texture, stamps, split_lines}`, `MotifRun` /
+`MotifFill`, `AppliqueParams.fabric`, `Object.pins`, `settings.lace`, `OpenPattern 'lattice'`, optional
+`builtinMotifs`, `motifFromObject`, `splitObjectAt`, `batchApplique`; report kind `hoopings`, sections `roster` /
+`guides`). Code: `src/decor/**` — pure logic `linkGeometry.ts` (the engine's `links.rs` placements, `copyFrom`,
+`syncLinks`), `links.ts`, `motifs.ts`, `fills.ts`, `branches.ts`, `pins.ts`, `applique.ts`, `lace.ts`,
+`laceFixes.ts`, `styles.ts`, `colors.ts`; own vanilla store `state.ts` (prefs `ui.decor`, handle drags, chosen
+pin, style manager); `install.ts` (prefs, pin keys, controller hooks); components `DecorLayer.tsx` (canvas),
+`AppliqueFabricLayer.tsx` (background), `LinkSection.tsx`, `DecorObjectExtras.tsx`, `DecorStitchExtras.tsx`,
+`MotifParams.tsx`, `MotifPicker.tsx`, `NewMotifChoice.tsx`, `StylesSection.tsx` (panel + manager),
+`FilmBadges.tsx`, `SimPinActions.tsx`, `DesignDecorSection.tsx`, `DecorToolChip.tsx`, `icons.tsx`, `actions.ts`,
+`i18n.ts` (`decor.*`, EN + TR); tools `tools/decorLinesTool.ts` (`guideCurves`, `splitLines`) and
+`tools/stampTool.ts` (`stamp`); mock fakes `testing/mockDecor.ts`.
+Thin wiring marked `ui-decor (K5)`: `store/store.ts` (ToolIds), `tools/index.ts`, `app/actions.ts` (TOOL_ICONS,
+`createDecorActions`), `app/labels.ts` (engine labels "Split object", "Batch appliqué"), `store/controller.ts`
+(`decorFollowers` in `exec`, `decorNewStitch` in `newStitch`), `lib/objects.ts` (motif kinds in
+`availableStitchKinds`; pins move with `withWorldTransform`), `lib/newStitch.ts` (`motif_run`, `motif_fill`,
+`lattice`), `components/panels/{StitchParams, NewStitchPickers, ObjectPanel, DesignPanel, K2Params, icons}.tsx`,
+`components/shell/{SequencePanel, SimulatorPanel}.tsx`, `canvas/{CanvasOverlay, CanvasBackground,
+ToolOptionsBar, CanvasContextMenu}.tsx`, `production/{ReportDialog.tsx, state.ts, warnings.ts, i18n.ts}`,
+`shell/fixes.ts`, `library/backup.ts`, `i18n/en.ts` + `tr.ts`, `testing/mockEngine.ts`, a block in
+`styles/index.css`. Tests: `decor/decor.test.ts` (logic, controller, tools against the mock),
+`decor/DecorUi.test.tsx` (whole app).
+
+### Linked copies (AR-18 … AR-20, D-59)
+- **Make:** properties panel ▸ *Linked copies* ▸ Mirror · Wreath · Array, Arrange menu / palette *Mirror symmetry*
+  (**Shift+M**), *Wreath / kaleidoscope* (**Shift+W**), *Array (rows × columns)* (**Shift+A**), context menu
+  ▸ Decorate. Works on every selected object (each gets its own link with shared values). One undo step: the copy
+  objects (inserted right after their source, named "… copy n", placed like the engine would) and the `Link`.
+  First values (D-47, fewest steps): mirror left–right across the hoop centre line when the selection is on one
+  side of it, else beside the selection; wreath of 6 around the hoop centre (or around a point below a selection
+  that covers the centre); array 2 × 2 with the selection size + 5 mm.
+- **Edit:** the source's panel shows the kind (switching adds / removes copies in one step), mirror axis
+  (left–right / top–bottom / both) and axis X / Y, wreath count, radius (moves the source), kaleidoscope, centre,
+  array rows / columns / spacing — numbers preview live while scrubbed / dragged and commit one step; *Copies use
+  the source's thread*, *Select all*, *Unlink* (the copies stay as ordinary objects), *Remove copies*.
+- **Canvas** (Select tool, one object of a link selected): mirror axis line(s) across the view with a diamond knob
+  (drag; snaps to the hoop centre within 6 px and to 0.5 mm, Alt free); wreath: dashed circle, centre knob,
+  radius knob on the source, count knob on the first copy (drag round the circle: count = 360° / angle, 2–72);
+  array: cell dots, column / row spacing knobs, a "rows × cols" pill that drags the grid larger / smaller. Every
+  drag previews live (`controller.preview`, the engine syncs the copies) and is one undo step; Esc cancels. Every
+  copy has a small chain badge (all links up to 60 copies, else the selected link's).
+- **Copies are edited through the source.** `withLinkFollowers` runs on every command: an edit of the source with
+  its copies is left to the engine's sync (copies keep their name, visibility, lock, connector); moving / scaling
+  the whole link moves its centre / spacing (checked against the placements; a mirror pair turned by 30° cannot be
+  expressed → the copies are unlinked and keep what the user did); editing only a copy unlinks that copy (nil slot,
+  toast); recolouring a copy keeps the link and turns *Copies use the source's thread* off. A copy's panel says
+  "Linked copy of …" with *Select the source* and *Unlink*. Pins added on a copy unlink it too (pins come from the
+  source).
+
+### Motif runs and motif fills (OS-09, FS-10, FS-11, D-60)
+- Stitch type tiles *Motif run* (any line, closed outline, column outline) and *Motif fill* (closed shapes; on a
+  satin column = motif column), advanced-stitches editions. New lines / New fills pickers offer *Motif run* /
+  *Motif fill* (+ *Lace lattice*), with the motif for new objects next to them.
+- **Picker:** a button with the drawn motif opens a grid: *In this design*, *My motifs* (× forgets one), *Kasnak
+  library* (32 drawings from `engine.builtinMotifs`; names translated by id; an engine without the call gets text
+  tiles with the same ids). Pointing / arrow keys preview live on the canvas, click / Enter applies (one step,
+  a My-motif is copied into `Design.motifs` in the same step), Esc restores. Parameters: size, gap (run) or spacing
+  along / between rows, row offset, angle (fill), flip / alternate (run), single / triple — all live.
+- **Make motif from this line / Make fill pattern** (panel, *Make motif from selection* **Ctrl+Alt+M**):
+  `engine.motifFromObject` → `set_motifs` (one step) + My motifs (`ui.decor`); a pattern is re-scaled into a 0..1
+  tile. Design panel ▸ Decorative lists the design's motifs (unused ones can be removed).
+
+### Patterns and direction of fills (FS-05 … FS-09) and blends (FS-18)
+Fill panel ▸ *Patterns and direction* (open when something is set): **Radial** switch (centre = middle of the
+shape; a crosshair knob on the canvas, drag = live preview, one step; "put the centre back"), **Fill pattern**
+(pattern picker + None, size 1–1000 mm and angle, live), **Guide curves** / **Split lines** (counts, *Draw…* opens
+the tool, *Clear*), **Stamps** (count, *Stamp a shape* opens the stamp tool, *Clear*). All values are stored in
+shape coordinates (they move with the object). The selected fill's guides (blue), split lines (amber, dashed) and
+stamps (violet, dotted) are drawn on the canvas.
+- **Guide curves** (`guideCurves`, **Shift+F**) / **split lines** (`splitLines`, **Shift+X**): drag across the fill
+  = freehand line (smoothed; Shift = straight), live preview while drawing, one step on release; the lines' points
+  can be dragged (this is the lines' reshape), click a line + Delete removes it, Enter / Esc = done, chip with the
+  count / Clear / Done. A third guide curve replaces the oldest (toast).
+- **Stamp** (`stamp`, **Shift+T**): drag any shape onto a fill — the target fill is outlined and previews with the
+  stamp live; dropping presses the shape's outline into the fill and removes the shape (Alt keeps it), one step.
+  *Stamp the selection into the fill* does the same for a selected shape + fill without dragging.
+- **Blend two colours** (fill / satin panel, **Shift+B**): a second object right after it, same shape, the other
+  thread (the active thread, else the next palette slot, else a new lighter / darker thread) and complementary
+  `density_profile`s (base fades 100 % → 25 %, top rises 25 % → 100 %, 4 stops; coverage ≈ 1.25 everywhere); no
+  underlay on the top layer; one step; the new layer is selected to choose its colour.
+
+### Branching and redwork (SQ-09, SQ-10, D-61)
+Arrange menu / multi-selection panel / context menu: *Branch selected* (**Ctrl+Alt+B**, ≥ 2 objects), *Redwork
+route* (**Ctrl+Alt+W**, needs plain single running lines; other members are branched with it, toast), *Remove
+branching* — one `set_branches` step each; an object is in one unit, short units are dropped. The film shows a
+numbered, coloured badge per unit (route icon for redwork); the object panel says "Sewn with unit n" with *Select
+the unit* and *Leave the unit*.
+
+### Machine functions at the needle (SM-03, SM-04)
+The simulator has a row *At the needle in "…"*: **Trim here**, **Stop here**, **Tie off here** (a `FunctionPin` at
+the needle on the object being sewn, one step each; the needle stays) and **Split object here**
+(`engine.splitObjectAt`, one step; text refused). Palette / shortcuts: **Ctrl+Alt+X / P / E / Q**. Pins are small
+markers on the canvas (scissors, stop, tie-off); with Select a click chooses one (Delete removes it — not the
+objects; choosing objects or a tool lets it go), dragging moves it (live, one step). The object panel lists its
+pins; the film shows a pin badge. Pins move with their object (`withWorldTransform`).
+
+### Appliqués (AP-06, AP-07)
+*Batch appliqués* (multi-selection panel, palette **Ctrl+Alt+A**): `engine.batchApplique` (one step) — the engine
+cuts hidden parts and sews all placements / tack-downs / covers together. The appliqué panel has **Fabric**:
+8 swatches + any colour (live), a photo / print (`putAsset`, ≤ 8 MB) and a name; *No fabric* removes it. In the
+**realistic view** the fabric is drawn under the stitches in the canvas background (`AppliqueFabricLayer`, photos
+tiled at 40 mm).
+
+### Free-standing lace (SP-02)
+Design panel ▸ Decorative ▸ **Free-standing lace** (`settings.lace`, one step; palette **Ctrl+Alt+F**): new fills
+become the lace lattice (the previous choice comes back when it is switched off), the lattice tile appears in the
+open-fill patterns, and the engine's checks `lace_island` / `lace_one_direction` show in the warnings list with
+Why? texts (EN / TR, HL-02), Turkish summaries, and for `lace_one_direction` the fixes *Add a crossing underlay*
+(fills: edge run + tatami at 90°, satins: double zig-zag) and *Make it a lace lattice* at the reported point.
+
+### Named styles (CU-07, D-61)
+Object panel ▸ *Styles*: chips of the styles that fit the selection (favourites first, ★), a click applies the
+style (one step; stitch type + parameters, underlay, lock stitches; the object keeps its stitch angle, satin width
+and border mode, radial centre, guides, stamps and split lines; objects that cannot take the type are skipped with
+a toast). *Save as style…* (inline name; **Ctrl+Alt+Y**) stores the object's settings in the user library;
+*Manage styles…* (**Ctrl+Shift+Y**) lists all styles with search, star, apply, rename, delete (starter styles are
+hidden and can be shown again), **In design** switch (`set_styles`: the style travels inside the `.kas`) and *Add to
+my styles* for a design's own style. Starter styles: Small lettering satin, Towel fill, Light background fill, Bold
+outline, Lace lattice. The library (styles, favourites, my motifs) is part of the library backup (LB-09, merged by
+id on restore).
+
+### Print / PDF
+The Print / PDF dialog offers **Hooping order sheet** (`kind: 'hoopings'`) when the design has hoopings (also File ▸
+*Print hooping order sheet…*); sections **Name list** (`roster`, worksheet; shown when the design has a roster) and
+**Guide lines and outlines** (`guides`, every kind; shown when the design has guide objects). Older saved report
+settings without the new kind or sections get the defaults for what they lack.
+
+### Store, settings, engine use
+Own store `decorStore(c)` (prefs, drag, chosen pin, manager open). Host setting `ui.decor` (`{ styles, favourites,
+hiddenStarters, myMotifs, newMotifRun, newMotifFill, lacePrevFill }`, sanitised). Engine calls are feature-detected:
+without `builtinMotifs` the pickers show text tiles; without `motifFromObject` / `splitObjectAt` / `batchApplique`
+the actions are hidden; reports need `report`.
+
+### Mock engine (K5 fakes, `testing/mockDecor.ts`)
+`builtinMotifs` (20 motifs + 12 patterns, simple original mock drawings), `motifFromObject` (outlines normalised),
+`splitObjectAt` (lines at the projected point, areas cut across the rows, columns, points / stitches; "Split
+object"), `batchApplique` (a branch unit), link syncing after every command and preview (`syncLinks`), pins in the
+planned stream (trim / stop records), the lace check, motif runs / fills with a mock look. Switch `decor: false`.
+
+### Measured (D-47)
+jsdom, test run: `withLinkFollowers` for a 2,000-object move with 100 links 6 ms; the TS `syncLinks` (mock only)
+42 ms. Handle drags call `controller.preview` (throttled, latest wins) and never wait for the engine. One visual
+check (own dev server 5203, own headless Chrome profile, 1440 × 900, EN, light): mirror axis + copy badges, wreath
+knobs, motif picker over the panel, radial knob, simulator row, pin marker.
+
+### Known gaps (ui-decor)
+- Built against the contract and the mock: the real motif drawings, radial / guided / textured / stamped fills,
+  link syncing, pins, split and appliqué batching come from the engine (phase A) and are not exercised in this UI's
+  tests; the bindings (desktop / web adapters) for the optional calls are pending.
+- The renderer does not draw appliqué fabric itself; the canvas shows it in the background layer only (not in the
+  simulator video, PNG export or product preview). Fabric photos are not yet kept by the engine's `.kas` save
+  (`referenced_assets` lists backdrop and fonts only) — request.
+- Guide curves / split lines are edited by their own tool, not by Reshape (N).
+- No MCP / AI tools for the decorative commands yet (AI-tools developer). CU-06 (panel layout) and CV-17 (split
+  view) are not part of this work.
+
+## 21. Elements and monograms (K4) — ui-elements
+
+Spec: `docs/tools-catalogue.md` rows LB-07, LB-08, AR-17, LT-20, LT-21; decisions D-47, D-54, D-57.
+Artwork, frames and layouts: `@kasnak/elements` (`packages/elements`, docs/elements.md). Code:
+`src/elements/**` — `state.ts` (own vanilla store `elementsStore(c)`), `prefs.ts` (sanitisers, host
+settings), `insert.ts` (items, `insertCommands`, `insertItem`), `userElements.ts` (my elements, keys),
+`frame.ts`, `monogram.ts` (form, letter measuring, commands), `actions.ts`, `previews.ts`,
+`install.ts`, components `ElementsPanel.tsx` (dock), `FramePanel.tsx` (+ shared `FloatPanel`),
+`MonogramPanel.tsx`, `SavePanel.tsx`, `ThreadPicker.tsx`, `ElementsHost.tsx`, strings `i18n.ts`
+(`elements.*`, EN + TR). Thin wiring marked "ui-elements (K4)": `KasnakApp.tsx` (`installElements`,
+`<ElementsDock/>` in the right column, `<ElementsHost/>`), `app/actions.ts` (`createElementsActions`),
+`library/backup.ts` (three assets) + its asset-list test, `components/shell/ToolBar.tsx` (the two
+lettering-group buttons of `elements/ToolButtons.tsx`), `canvas/CanvasOverlay.tsx` (`<ElementsLayer/>`,
+the dashed preview box), `i18n/en.ts` + `tr.ts` (mount + palette keywords), a block at the end of
+`styles/index.css`. Tests: `elements/elements.test.ts` (logic, controller, keys, frames, monograms,
+prefs, backup), `elements/ElementsUi.test.tsx` (dock, frame panel, designer, save panel, tool bar
+buttons, preview box, embedded fonts).
+
+### Element library (LB-07)
+- **Open:** the **Elements** button in the tool bar's lettering group (tooltip with its shortcut,
+  `aria-keyshortcuts`), Arrange ▸ *Element library* (also palette, **Alt+Shift+B**); docked in the right column
+  under the properties (on phones it is part of the bottom sheet); Esc in it or × closes it.
+- **Browse:** category chips All · Ornaments · Nature · Symbols · Frames · Monograms · My elements
+  (remembered, `ui.elementsPanel`), search over English and Turkish names and tags (accents and
+  dotted / dotless i folded), vector previews on the light fabric colour (drawn from the objects —
+  instant on desktop and web, no engine call), the element's key as a badge.
+- **Insert:** click = at the view centre; drag onto the canvas = at the drop point (dashed canvas
+  outline while dragging); "⋯" ▸ *Insert at the centre*. One undo step "Insert <name>": the threads are
+  merged into the palette (identical ones reused; element threads get Turkish names in Turkish), the
+  objects are added with fresh ids and localised part names, grouped as one group named after the
+  element (the saved groups of my elements are rebuilt inside it), and selected. **Use the active
+  thread** inserts the whole element in the palette's active thread. Frame tiles with a selection
+  open *Add frame* with that shape; monogram tiles open the designer.
+- **My elements:** *Save selection as element…* (Arrange menu, palette, dock button) asks for a name
+  and search words; the selected objects are kept centred with only the threads they use and their
+  groups (host setting `ui.elements`, ≤ 200 elements, ≤ 2 MB each; same name = replace). ⋯ ▸ Rename /
+  Delete (with Undo in the toast; its keys come back too).
+
+### Elements on keys (LB-08)
+Ten registry actions `elements.key1 … key0` ("Insert element on key 1: Laurel branch"): **Alt+1 …
+Alt+0** on the desktop, **Alt+Shift+1 …** on the web (where Alt+digits switch tabs); every key can be
+changed in *Customise shortcuts* like any action. ⋯ ▸ *Put on a key* assigns an element; the dock's
+*Elements on keys* lists the slots with their current keys and clears them (`ui.elementKeys`). A key
+inserts at the pointer (else the view centre); pressed again while the last inserted element is
+still selected, the next lands right beside it — typing a row of motifs. An empty key explains how to
+assign one (toast with *Open the library*); a monogram layout on a key opens the designer.
+
+### Add frame (AR-17)
+Arrange ▸ *Add frame…* (**Alt+Shift+F**, frame tiles, ⋯ ▸ *Around the selection…*): a panel over the
+canvas — "Around the selected objects" (else the whole design), the eight frames, gap (0–30 mm, user
+units), stitch Satin · Triple run · Running, border width (satin), colour (palette, element colours or
+any colour). Every change previews live through the engine (`controller.preview`); round and diagonal
+frames hug the content's outlines (selection outlines from the store; for the whole design they are
+read once), not just its box; a thin dashed box outlines the frame while it previews (canvas overlay,
+`ElementsLayer`). *Add frame* = one undo step "Add frame", the parts grouped and selected;
+Cancel / Esc (anywhere, unless a menu is open) drop the preview. Width and stitch stay editable in the
+object panel (the border is a `centre_line` satin path).
+
+### Monogram designer (LT-20)
+The **Monogram designer** button in the tool bar's lettering group (toggles it), Arrange ▸ *Monogram…*
+(**Alt+Shift+M**), monogram tiles: six layouts with pictures and a one-line hint; initials (upper case
+in the UI language, at most the layout's count); font and the small letters' font, grouped: *In this
+design* (embedded fonts the design's text uses), *My fonts* (embedded into the design when chosen),
+*Kasnak fonts* and, on the desktop, *On this computer* (defaults per layout, e.g. Kasnak Serif for
+classic, Kasnak Geometric / Block for the circle); letter height; ornament (by its role: around /
+above / below / at the sides); frame with gap and stitch; colours (letters, main letter, ornament or
+"own colours", frame). The monogram previews live at the view centre with the **real letter sizes**:
+new letters are measured once in the lettering scratch document (`scratchOutlines`, one text object
+per letter at 10 mm, the box of its outlines; embedded fonts are copied over), cached per font and
+letter (estimates without scratch documents); a thin dashed box outlines it on the canvas overlay.
+*Add monogram* = one undo step "Add monogram": text objects (still editable lettering, warped by
+envelopes in the circle layout) + ornament + frame, in one group "Monogram ABC", selected. *Save as my
+style* keeps every choice but the initials (`ui.monogramStyles`, chips at the top; × removes).
+
+### Store, settings, backup
+`elementsStore(c)`: `open`, `query`, `category`, `mono`, `mine`, `keys`, `styles`, `panel` (the one
+floating panel: frame / monogram / save), `previewBox` (box of the frame / monogram being previewed,
+drawn by `ElementsLayer`), `lastKey` (typing position; reset on tab change, which also
+closes the panel). Host settings `ui.elements`, `ui.elementKeys`, `ui.monogramStyles` (all three in
+the library backup, LB-09, merged by id / key; reloaded after a restore) and `ui.elementsPanel`.
+Actions: `arrange.elements`, `arrange.addFrame`, `arrange.monogram`, `arrange.saveElement`,
+`elements.key1 … key0` — all rebindable and pinnable; the four arrange actions appear in the Arrange
+menu.
+
+### Measured / checked
+- Real engine (`kasnak info`): every built-in element sews without a warning; veined leaves (one
+  column out and back) cut the laurel wreath's trims from 10 to 5 and the heart wreath's from 11 to 5
+  (docs/elements.md §1).
+- One visual check (own Vite server on 5204, own headless Chrome profile, 1440 × 900, Turkish UI):
+  dock with previews, laurel wreath inserted and grouped with Turkish part and thread names, shield
+  frame previewed around the 18 selected objects, circle monogram previewed with its double ring.
+- jsdom: inserting from the dock, frame and monogram panels end to end (live preview, apply, cancel),
+  save / rename, keys, backup round trip; the whole UI suite passes.
+
+### Known gaps (ui-elements)
+- The preview outline is the box of the new parts, not their exact outlines.
+- Letter sizes come from a scratch-document round trip (outlines of each letter); the engine's
+  `glyphLayout` could replace it once it reports ink boxes without a document change.
+- No MCP / AI tools for inserting elements, frames or monograms (AI-tools developer).
+- Very large saved elements (stitch-only imports) are refused above 2 MB; a backup of many large
+  elements can exceed the 64 MB backup limit.

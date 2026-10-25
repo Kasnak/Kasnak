@@ -255,16 +255,19 @@ export const prodEn = {
       worksheet: 'Worksheet',
       approval: 'Approval sheet',
       placement: 'Placement print',
+      hoopings: 'Hooping order sheet', // ui-decor (K5)
     },
     kindHints: {
       worksheet: 'Picture, size, stitches, time, colour order with codes and needles, stops, fabric and backing',
       approval: 'The design on the product, its colours and size, for the customer to approve',
       placement: 'The design at 1:1 with a centre cross and the hoop template grid, to position it on the garment',
+      hoopings: 'The numbered hoop map with each hooping’s stitches, colours and registration marks, in sewing order', // ui-decor (K5)
     },
     fileSuffix: {
       worksheet: 'worksheet',
       approval: 'approval',
       placement: 'placement',
+      hoopings: 'hoopings', // ui-decor (K5)
     },
     customer: 'Customer',
     notes: 'Notes',
@@ -279,6 +282,9 @@ export const prodEn = {
       needles: 'Needle per colour',
       thread_usage: 'Thread usage',
       notes: 'Notes',
+      // ui-decor (K5)
+      roster: 'Name list',
+      guides: 'Guide lines and outlines',
     },
     saveDefaults: 'Use these choices by default',
     defaultsSaved: 'Saved as the default for this report.',
@@ -286,6 +292,7 @@ export const prodEn = {
     letter: 'Letter',
     units: 'Units',
     placementHint: 'Print at 100 % (“actual size”), not “fit to page”, so the print matches the stitches.',
+    hoopingsHint: 'One page for the whole job: hoop each part in this order and line it up with the marks.', // ui-decor (K5)
     mockup: 'Product picture',
     mockupPreview: 'From the preview',
     mockupAuto: 'Automatic',
@@ -470,6 +477,15 @@ export const prodEn = {
     backdrop_missing: {
       why: 'The tracing picture is not in the file, so it cannot be shown or traced; the stitches are not affected.',
       cause: 'The picture was removed from the file or not saved with it. Add it again or remove the tracing picture.',
+    },
+    // ui-decor (K5, SP-02): free-standing lace checks
+    lace_island: {
+      why: 'In free-standing lace the stabiliser is washed away: a part that no stitching joins to the rest falls out.',
+      cause: 'A shape stands alone in lace mode. Let it overlap its neighbours, join it with a satin or run, or put it on a lace lattice.',
+    },
+    lace_one_direction: {
+      why: 'Stitches that all run one way only lie side by side: without the stabiliser they slide apart and the lace unravels.',
+      cause: 'A fill or satin without a crossing layer in lace mode. Add a crossing underlay or make the area a lace lattice.',
     },
   },
 };
@@ -730,16 +746,19 @@ export const prodTr: ProdStrings = {
       worksheet: 'İş föyü',
       approval: 'Onay föyü',
       placement: 'Yerleşim çıktısı',
+      hoopings: 'Kasnaklama sırası föyü', // ui-decor (K5)
     },
     kindHints: {
       worksheet: 'Resim, boyut, dikiş, süre, kod ve iğneleriyle renk sırası, duraklar, kumaş ve tela',
       approval: 'Ürün üzerindeki tasarım, renkleri ve boyutu; müşterinin onayı için',
       placement: 'Merkez artısı ve kasnak şablon ızgarasıyla 1:1 tasarım; giysi üzerinde konumlamak için',
+      hoopings: 'Dikiş sırasına göre numaralı kasnak haritası; her kasnaklamanın dikiş, renk ve hizalama işaretleriyle', // ui-decor (K5)
     },
     fileSuffix: {
       worksheet: 'is-foyu',
       approval: 'onay',
       placement: 'yerlesim',
+      hoopings: 'kasnaklamalar', // ui-decor (K5)
     },
     customer: 'Müşteri',
     notes: 'Notlar',
@@ -754,6 +773,9 @@ export const prodTr: ProdStrings = {
       needles: 'Renk başına iğne',
       thread_usage: 'İplik kullanımı',
       notes: 'Notlar',
+      // ui-decor (K5)
+      roster: 'İsim listesi',
+      guides: 'Kılavuz çizgileri ve dış hatlar',
     },
     saveDefaults: 'Bu seçimleri varsayılan yap',
     defaultsSaved: 'Bu rapor için varsayılan olarak kaydedildi.',
@@ -761,6 +783,7 @@ export const prodTr: ProdStrings = {
     letter: 'Letter',
     units: 'Birim',
     placementHint: 'Çıktının dikişlerle aynı olması için %100 (“gerçek boyut”) yazdırın, “sayfaya sığdır” değil.',
+    hoopingsHint: 'Tüm iş için tek sayfa: her parçayı bu sırayla kasnaklayın ve işaretlerle hizalayın.', // ui-decor (K5)
     mockup: 'Ürün resmi',
     mockupPreview: 'Önizlemeden',
     mockupAuto: 'Otomatik',
@@ -945,6 +968,15 @@ export const prodTr: ProdStrings = {
     backdrop_missing: {
       why: 'Referans görsel dosyada yok; gösterilemez ve üzerinden çizilemez. Dikişler etkilenmez.',
       cause: 'Görsel dosyadan çıkarılmış veya onunla kaydedilmemiş. Yeniden ekleyin veya referans görseli kaldırın.',
+    },
+    // ui-decor (K5, SP-02): bağımsız dantel denetimleri
+    lace_island: {
+      why: 'Bağımsız dantelde tela suyla çözülür: dikişle geri kalana bağlanmayan bir parça düşer.',
+      cause: 'Dantel kipinde bir şekil tek başına duruyor. Komşularıyla örtüşmesini sağlayın, saten veya düz dikişle bağlayın ya da dantel ızgarasına koyun.',
+    },
+    lace_one_direction: {
+      why: 'Hepsi tek yöne giden dikişler yalnızca yan yana durur: tela olmadan kayarlar ve dantel sökülür.',
+      cause: 'Dantel kipinde çapraz katmanı olmayan bir dolgu veya saten. Çapraz alt dikiş ekleyin veya alanı dantel ızgarası yapın.',
     },
   },
 };

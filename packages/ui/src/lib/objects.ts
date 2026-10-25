@@ -29,6 +29,8 @@ export function withWorldTransform(obj: KObject, m: Affine): KObject {
   // Pinned entry/exit points are design coordinates: move them along.
   if (obj.entry) out.entry = applyPt(m, obj.entry);
   if (obj.exit) out.exit = applyPt(m, obj.exit);
+  // ui-decor (K5, SM-03): pinned machine functions are design coordinates too
+  if (obj.pins?.length) out.pins = obj.pins.map((p) => ({ ...p, at: applyPt(m, p.at) }));
   return out;
 }
 
@@ -63,12 +65,16 @@ export function availableStitchKinds(obj: KObject, advanced: boolean): StitchKin
   if (s.type === 'stitches') return ['imported'];
   if (s.type === 'text') return [];
   if (s.type === 'points') return ['manual'];
-  if (s.type === 'column') return ['satin'];
+  // ui-decor (K5): motif column (FS-11) and motif run around a column (OS-09)
+  if (s.type === 'column') return advanced ? ['satin', 'motif_fill', 'motif_run'] : ['satin'];
   const closed = isClosedPath(s.path);
   const kinds: StitchKindName[] = closed ? ['fill', 'satin', 'run'] : ['run', 'satin'];
   if (advanced && closed) kinds.push('contour', 'applique');
   // ui-panels (K2): stipple, cross-stitch and open fills (FS-12 / 13 / 14)
   if (advanced && closed) kinds.push('stipple', 'cross', 'open_fill');
+  // ui-decor (K5): motif runs on any line (OS-09), motif fills of closed shapes (FS-10)
+  if (advanced) kinds.push('motif_run');
+  if (advanced && closed) kinds.push('motif_fill');
   return kinds;
 }
 

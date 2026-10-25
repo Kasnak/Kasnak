@@ -20,7 +20,7 @@ import {
   type RunStyle,
   type RunStyleName,
 } from '@kasnak/engine-api';
-import { useController } from '../../app/context';
+import { useApp, useController } from '../../app/context'; // ui-decor (K5): + useApp
 import { cmdLabel } from '../../app/labels';
 import { isClosedShape } from '../../lib/objects';
 import { FieldRow, NumberField, Section, Segmented, SwitchRow, TileChoice } from '../common/controls';
@@ -414,16 +414,19 @@ export const OPEN_PATTERNS: OpenPattern[] = ['zigzag', 'comb', 'parallel', 'grid
 
 export function OpenPatternField(p: EditProps) {
   const { t } = useTranslation();
+  const lace = useApp((s) => s.design?.settings.lace === true); // ui-decor (K5)
   const list = editList(p).filter((o) => o.stitch.type === 'open_fill');
   if (!list.length) return null;
   const c = common(list, (o) => (o.stitch.type === 'open_fill' ? o.stitch.pattern : 'zigzag'));
+  // ui-decor (K5, SP-02): the lace lattice tile in lace mode or when an object already uses it
+  const patterns = lace || list.some((o) => o.stitch.type === 'open_fill' && o.stitch.pattern === 'lattice') ? [...OPEN_PATTERNS, 'lattice' as OpenPattern] : OPEN_PATTERNS;
   return (
     <>
       <FieldRow label={t('openPattern.title')} stacked>
         <TileChoice<OpenPattern>
           ariaLabel={t('openPattern.title')}
           value={c.mixed ? '' : c.value}
-          options={OPEN_PATTERNS.map((k) => ({ value: k, label: t(`openPattern.${k}`), icon: OPEN_PATTERN_ICONS[k], description: t(`openPatternHint.${k}`) }))}
+          options={patterns.map((k) => ({ value: k, label: t(`openPattern.${k}`), icon: OPEN_PATTERN_ICONS[k], description: t(`openPatternHint.${k}`) }))}
           onChange={(k) => p.commit((o) => withStitchField(o, 'open_fill', 'pattern', k), paramLabel('openPattern.title'))}
         />
       </FieldRow>

@@ -9,6 +9,7 @@ import { useApp, useController } from '../app/context';
 import { useActions } from '../app/useActions';
 import { formatCombo } from '../app/actions';
 import { Controller } from '../store/controller';
+import { DECOR_MENU_IDS } from '../decor/actions'; // ui-decor (K5)
 
 function MenuContent() {
   const { t } = useTranslation();
@@ -86,6 +87,8 @@ function MenuContent() {
           {sub('arr.menu.shape', ['shape.weld', 'shape.subtract', 'shape.subtractBack', 'shape.intersect', 'shape.divide', 'shape.combine', 'shape.breakApart', '-', 'shape.outline', 'shape.knockdown', '-', 'shape.closeStraight', 'shape.closeSmooth', 'shape.simplify', 'shape.removeHoles', 'shape.fillHoles'])}
           {sub('arr.menu.order', ['arrange.orderForward', 'arrange.orderBackward', 'arrange.orderStart', 'arrange.orderEnd', '-', 'arrange.blockForward', 'arrange.blockBackward', 'arrange.blockStart', 'arrange.blockEnd', '-', 'arrange.clickOrder'])}
           {sub('arr.menu.selectSame', ['edit.selectSameThread', 'edit.selectSameStitch', 'edit.selectSameSize'])}
+          {/* ui-decor (K5): linked copies, branching, fill tools, motif, appliqué batching, styles */}
+          {sub('decor.multi.title', DECOR_MENU_IDS)}
           {item('edit.copySettings')}
           {/* ui-production (K3): SQ-13, CU-08 */}
           {item('edit.reverseDirection')}

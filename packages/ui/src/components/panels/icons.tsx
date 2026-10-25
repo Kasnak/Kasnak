@@ -4,6 +4,7 @@
 
 import type { ReactNode } from 'react';
 import type { AppliqueCover, CornerStyle, OpenPattern, RunStyleName, StitchKindName } from '@kasnak/engine-api';
+import { MOTIF_STITCH_ICONS } from '../../decor/icons'; // ui-decor (K5)
 
 const Svg = ({ children, w = 24, h = 24 }: { children: ReactNode; w?: number; h?: number }) => (
   <svg className="k-ico" width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false">
@@ -64,6 +65,8 @@ export const STITCH_ICONS: Partial<Record<StitchKindName, ReactNode>> = {
       <path d="M5 8l3 3 3-3 3 3 3-3 3 3M5 15l3 3 3-3 3 3 3-3 3 3" />
     </Svg>
   ),
+  // ui-decor (K5): motif run (OS-09), motif fill / column (FS-10, FS-11)
+  ...MOTIF_STITCH_ICONS,
 };
 
 export const RUN_STYLE_ICONS: Record<RunStyleName, ReactNode> = {

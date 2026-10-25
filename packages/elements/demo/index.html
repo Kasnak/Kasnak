@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kasnak elements</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font: 13px system-ui, 'Segoe UI', sans-serif;
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --fabric: #f4f1ea;
+        --text: #1b2230;
+        --muted: #586273;
+      }
+      body.dark {
+        color-scheme: dark;
+        --bg: #0e1014;
+        --card: #161920;
+        --fabric: #2a2d33;
+        --text: #e8ebf1;
+        --muted: #a5adbb;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 12px 0 0;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 18px 0 8px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 10px;
+      }
+      figure {
+        margin: 0;
+        padding: 8px;
+        border-radius: 8px;
+        background: var(--card);
+      }
+      .pv {
+        height: 160px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--fabric);
+        border-radius: 6px;
+      }
+      .pv img {
+        max-width: 100%;
+        max-height: 100%;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      figcaption {
+        margin-top: 6px;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+      figcaption b {
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Kasnak elements</h1>
+      <label><input id="tr" type="checkbox" /> Türkçe</label>
+      <label><input id="dark" type="checkbox" /> Dark page</label>
+      <span id="status"></span>
+    </header>
+    <div id="out"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

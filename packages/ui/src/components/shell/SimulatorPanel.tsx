@@ -31,6 +31,7 @@ import { recordSewOut, videoSupported } from '../../lib/simVideo';
 import { currentHoop, documentName, EMPTY_THREADS } from '../../store/store';
 import { Modal } from '../common/Modal';
 import { Segmented, Select, Switch } from '../common/controls';
+import { SimPinActions } from '../../decor/SimPinActions'; // ui-decor (K5)
 
 export const SIM_SPEEDS = [1, 2, 5, 10, 50, 0] as const;
 
@@ -142,6 +143,8 @@ export function SimulatorPanel() {
         </button>
       </div>
       <SimScrubber />
+      {/* ui-decor (K5): trim / stop / tie-off / split at the needle (SM-03, SM-04) */}
+      <SimPinActions />
       <div className="k-sim-row k-sim-status" aria-live="off">
         <div className="k-sim-info">
           <span className="k-sim-time" title={t('sim.timeHint')}>

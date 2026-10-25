@@ -32,6 +32,9 @@ import {
   RunStyleSection,
   SatinCompensation,
 } from './K2Params';
+// ui-decor (K5)
+import { MotifParams } from '../../decor/MotifParams';
+import { DecorStitchExtras } from '../../decor/DecorStitchExtras';
 
 export type { EditProps } from './editProps';
 
@@ -117,6 +120,8 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean; /** 
   const angle = objectAngle(obj);
   const centreLine = type === 'satin' && list.every(isCentreLine);
   const effectsKind = type === 'fill' || type === 'satin';
+  // ui-decor (K5): motif run / motif fill and column parameters with the motif picker (OS-09, FS-10, FS-11)
+  if (type === 'motif_run' || type === 'motif_fill') return <MotifParams {...props} />;
   if (!defs.length && satinMode === null && !hasAngle && type !== 'contour') return null;
   const common_ = defs.filter((d) => !d.advanced && !d.effects);
   const advanced = defs.filter((d) => d.advanced);
@@ -167,6 +172,8 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean; /** 
       )}
       {(type === 'fill' || type === 'satin' || type === 'contour') && <AngleLinesField {...props} canDraw />}
       <RemoveOverlapsRow {...props} />
+      {/* ui-decor (K5): radial / guides / texture / stamps / split lines (FS-05…09), blend (FS-18), appliqué fabric (AP-07) */}
+      <DecorStitchExtras {...props} />
       {(advanced.length > 0 || type === 'satin') && (
         <Disclosure title={t('props.advanced')}>
           {type === 'satin' && <SatinCompensation {...props} />}

@@ -53,6 +53,9 @@ const ENGINE_LABELS: Record<string, string> = {
   'Change design info': 'cmd.renameDesign',
   'Digitize region': 'cmd.digitizeRegion',
   'Change backdrop': 'cmd.backdrop',
+  // ui-decor (K5): engine commands splitObjectAt (SM-04) and batchApplique (AP-06)
+  'Split object': 'decor.cmd.split',
+  'Batch appliqué': 'decor.cmd.batchApplique',
 };
 
 export function displayLabel(t: TFunction, label: string | null): string | null {

@@ -11,6 +11,10 @@ import { prodTr } from '../production/i18n';
 import { hoopingTr } from '../hooping/i18n';
 // ui-lettering (K4): the lettering strings live in lettering/i18n.ts
 import { letteringTr } from '../lettering/i18n';
+// ui-decor (K5): the decorative tools' strings live in decor/i18n.ts
+import { decorTr } from '../decor/i18n';
+// ui-elements (K4): the element library / frame / monogram strings live in elements/i18n.ts
+import { elementsTr } from '../elements/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -23,6 +27,10 @@ export const tr: Translation = {
   hooping: hoopingTr,
   // ui-lettering (K4)
   lettering: letteringTr,
+  // ui-decor (K5)
+  decor: decorTr,
+  // ui-elements (K4)
+  elements: elementsTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -245,6 +253,10 @@ export const tr: Translation = {
     // ui-lettering (K4)
     letters: 'Harfleri ayarla',
     envelope: 'Zarf',
+    // ui-decor (K5)
+    guideCurves: 'Kılavuz eğrileri',
+    splitLines: 'Bölme çizgileri',
+    stamp: 'Damga',
   },
   hints: {
     closedShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · sürükleme: eğri tutamacı · Shift = 0/45/90° · Alt = yapışma yok · kapatmak için ilk noktaya tıklayın veya Enter · Backspace / Ctrl+Z noktayı geri alır',
@@ -507,6 +519,31 @@ export const tr: Translation = {
     edit_textToObjects: 'parçala dış hat harfler şekiller',
     edit_toggleGuide: 'kılavuz dikilmeyen yerleşim referans',
     file_roster: 'takım isimleri kişiselleştir liste csv toplu',
+    // ui-elements (K4)
+    arrange_elements: 'hazır süs motif kitaplık öğe ekle çerçeve defne kıvrım',
+    arrange_addFrame: 'çerçeve kenar çevre rozet daire oval kalkan',
+    arrange_monogram: 'monogram baş harf harfler düğün arma',
+    arrange_saveElement: 'öğe kaydet hazır süs öğelerim yeniden kullan',
+    // ui-decor (K5)
+    arrange_mirrorSymmetry: 'simetri simetrik ayna yansıt kopya',
+    arrange_wreath: 'dairesel dizi ışınsal kopya mandala kaleydoskop döndür',
+    arrange_array: 'ızgara satır sütun tekrar kopya arma',
+    arrange_unlink: 'bağımsız ayır bağlantı kopya',
+    arrange_branch: 'dallandırma geçiş gizli birim kesmesiz',
+    arrange_redwork: 'redwork rota kesintisiz çizgi kesmesiz',
+    edit_radialFill: 'güneş ışınsal merkez',
+    tool_guideCurves: 'eğri dolgu kılavuz sıra yön akış',
+    tool_splitLines: 'ayrıntı oluk iğne çizgi',
+    tool_stamp: 'kabartma damga bastır doku şekil',
+    edit_blendColours: 'geçiş iki renk gölgeleme',
+    edit_makeMotif: 'motif desen süs',
+    edit_batchApplique: 'aplike üst üste durdurma toplu',
+    edit_laceMode: 'fsl bağımsız dantel suda çözünen ızgara',
+    edit_saveStyle: 'hazır ayar sık kullanılan stil',
+    edit_styles: 'hazır ayarlar kitaplık stiller',
+    view_simTrim: 'kes kesme simülatör iğne ekle',
+    view_simStop: 'durdur simülatör iğne ekle',
+    view_simSplit: 'böl simülatör iğne',
   },
   newStitch: {
     title: 'Yeni nesneler',
@@ -514,8 +551,8 @@ export const tr: Translation = {
     fills: 'Yeni dolgular',
     lines: 'Yeni çizgiler',
     width: 'Saten genişliği',
-    fill: { fill: 'Dolgu', satin: 'Saten (sütunlar)', contour: 'Kontur', applique: 'Aplike', stipple: 'Kıvrımlı dolgu', cross: 'Kanaviçe', open_fill: 'Açık dolgu' }, // ui-panels (K1/K2)
-    line: { run: 'Düz dikiş', triple: 'Üçlü dikiş', back: 'Geri dikiş', stem: 'Sap dikişi', blanket: 'Battaniye dikişi', handmade: 'El işi görünümü', satin: 'Saten çizgi', zigzag: 'Açık zikzak' }, // ui-panels (K1/K2)
+    fill: { fill: 'Dolgu', satin: 'Saten (sütunlar)', contour: 'Kontur', applique: 'Aplike', stipple: 'Kıvrımlı dolgu', cross: 'Kanaviçe', open_fill: 'Açık dolgu', motif_fill: 'Motif dolgu', lattice: 'Dantel ızgarası' }, // ui-panels (K1/K2), ui-decor (K5)
+    line: { run: 'Düz dikiş', triple: 'Üçlü dikiş', back: 'Geri dikiş', stem: 'Sap dikişi', blanket: 'Battaniye dikişi', handmade: 'El işi görünümü', satin: 'Saten çizgi', zigzag: 'Açık zikzak', motif_run: 'Motif çizgisi' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
     label: 'Tasarım tuvali',
@@ -574,6 +611,9 @@ export const tr: Translation = {
     stipple: 'Kıvrımlı dolgu',
     cross: 'Kanaviçe',
     open_fill: 'Açık dolgu',
+    // ui-decor (K5)
+    motif_run: 'Motif çizgisi',
+    motif_fill: 'Motif dolgu',
   },
   stitchHint: {
     run: 'Kontur ve ayrıntılar için tek sıra dikiş. Üçlü dikiş daha kalın görünür.',
@@ -587,6 +627,9 @@ export const tr: Translation = {
     stipple: 'Şekli tek bir kıvrımlı çizgi doldurur — hafif ve hızlı; kapitone ve zeminler için sevilir.',
     cross: 'Izgara üzerinde küçük X dikişleri, el kanaviçesi gibi.',
     open_fill: 'Kumaşın göründüğü hafif dekoratif desenler (zikzak, ızgara, halka …).',
+    // ui-decor (K5)
+    motif_run: 'Çizgi boyunca tekrar eden küçük motifler (yaprak, kalp, dalga …).',
+    motif_fill: 'Alana döşenen küçük motifler; saten sütunda sütunu izler ve genişliğiyle ölçeklenir.',
   },
   params: {
     satin: { spacing: 'Sıklık (dikiş aralığı)' },
@@ -907,6 +950,9 @@ export const tr: Translation = {
       too_many_color_changes: 'Çok fazla iplik değişimi: otomatik sıralama azaltabilir.',
       too_many_trims: 'Çok fazla kesim: otomatik sıralama azaltabilir.',
       imported_scaled: 'Makine dosyasından gelen dikişler %10’dan fazla boyutlandırıldı: kalite düşebilir.',
+      // ui-decor (K5, SP-02)
+      lace_island: 'Bağımsız dantel: bir parça geri kalana bağlı değil ve düşecek.',
+      lace_one_direction: 'Bağımsız dantel: burada dikişler tek yönde; çapraz bir katman ekleyin.',
     },
   },
   sim: {

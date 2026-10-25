@@ -88,6 +88,11 @@ import { createHoopingActions } from '../hooping/actions';
 // ui-lettering (K4)
 import { CaseSensitive, Rainbow } from 'lucide-react';
 import { createLetteringActions, extendBreakApart } from '../lettering/actions';
+// ui-decor (K5)
+import { Stamp as StampIcon, Waypoints as GuideIcon, Spline as SplitIcon } from 'lucide-react';
+import { createDecorActions } from '../decor/actions';
+// ui-elements (K4): element library, add frame, monogram designer, save as element, elements on keys
+import { createElementsActions } from '../elements/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -141,6 +146,10 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   // ui-lettering (K4)
   letters: CaseSensitive,
   envelope: Rainbow,
+  // ui-decor (K5)
+  guideCurves: GuideIcon,
+  splitLines: SplitIcon,
+  stamp: StampIcon,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -443,6 +452,10 @@ export function createActions(c: Controller): Action[] {
   // ui-lettering (K4): letters, envelopes, fonts, symbols, convert to objects, guides, name list; break apart takes text
   list.push(...createLetteringActions(c));
   extendBreakApart(list, c);
+  // ui-decor (K5): linked copies, branching / redwork, fill tools, motifs, appliqué batching, lace, styles, simulator pins
+  list.push(...createDecorActions(c));
+  // ui-elements (K4): element library (LB-07), elements on keys (LB-08), add frame (AR-17), monogram designer (LT-20)
+  list.push(...createElementsActions(c));
   return list.filter((a) => a.available !== false);
 }
 
