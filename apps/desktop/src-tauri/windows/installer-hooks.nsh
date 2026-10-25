@@ -1,19 +1,21 @@
 ; Kasnak NSIS installer hooks (included by Tauri's installer template through
 ; bundle.windows.nsis.installerHooks in tauri.windows.conf.json).
 ;
-; Installs, for the installing user, and removes again on uninstall:
+; Installs, for all users of the computer (per-machine install, in Program Files), and removes
+; again on uninstall:
 ; - the .kas thumbnail provider (PLAN.md D-35, apps/desktop/shell/windows), registered below;
 ; - kasnak-mcp.exe, the MCP stdio bridge / headless server (D-32), next to the app.
 ; Both are built and copied next to this file / into ..\sidecar by scripts/build-native.mjs
 ; (run from beforeBuildCommand) before makensis runs.
 ;
-; Registry (SHCTX = HKCU for the per-user install):
+; Registry (SHCTX = HKLM for the per-machine install; HKCU in builds made before 2026-10-25):
 ;   Software\Classes\CLSID\{CLSID}                    "Kasnak thumbnail provider", DisableProcessIsolation=1
 ;   Software\Classes\CLSID\{CLSID}\InprocServer32     "$INSTDIR\kasnak_thumbnail.dll", ThreadingModel=Apartment
 ;   Software\Classes\.kas\ShellEx\{e357fccd-...}      "{CLSID}"  (IThumbnailProvider handler)
 ;   Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved  {CLSID}
 ; DisableProcessIsolation: Windows' isolated thumbnail host does not see per-user COM classes
-; (REGDB_E_CLASSNOTREG), so a per-user provider must run in Explorer's process.
+; (REGDB_E_CLASSNOTREG), so the earlier per-user provider had to run in Explorer's process; kept
+; for the per-machine install, where the provider was tested in-process.
 
 !include LogicLib.nsh
 

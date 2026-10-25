@@ -436,7 +436,9 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   release builds of `kasnak-mcp` (all platforms) and `kasnak-thumbnail-windows` (Windows), copied
   to `src-tauri/sidecar/` and `src-tauri/windows/`; on macOS it also runs `shell/macos/build.sh`.
   `TAURI_ENV_TARGET_TRIPLE` (set by the Tauri CLI) selects the target when cross-building.
-- Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), per-user install,
+- Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), per-machine install
+  in `C:Program FilesKasnak` with one UAC prompt (since 2026-10-25; per-user installs could not
+  use Program Files),
   English + Turkish installer languages, `.kas` association, thumbnail provider and
   `kasnak-mcp.exe` via `windows/installer-hooks.nsh`. Output:
   `<target dir>/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
