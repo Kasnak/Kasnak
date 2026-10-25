@@ -19,6 +19,23 @@
       "port": 4173
     },
     {
+      "name": "kasnak-web-check",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@kasnak/web",
+        "exec",
+        "vite",
+        "preview",
+        "--outDir",
+        "C:/Users/Ekrem/AppData/Local/Temp/claude/D--KasnakDev/c0966def-9937-44a6-bbfc-4139758c021a/scratchpad/kasnak-web",
+        "--port",
+        "4174",
+        "--strictPort"
+      ],
+      "port": 4174
+    },
+    {
       "name": "kasnak-web-dev",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@kasnak/web", "dev"],
