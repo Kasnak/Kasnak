@@ -63,8 +63,8 @@ use kasnak_core::{Error, Object, Result, Shape, StitchKind, TextSpec};
 pub use convert::{
     ConvertedFont, KASFONT_EXTENSION, LICENCE_NOTE, MAX_FONT_BYTES, convert_font, font_asset_name,
 };
-pub use effects::{BORDER_SUFFIX, MAX_LETTER_SCALE, OUTLINE_COLUMNS_VERSION, SHADOW_SUFFIX};
-pub use info::{FontInfo, FontKind, MIN_COLUMN_MM, font_info, font_info_with_assets};
+pub use effects::{BORDER_SUFFIX, LetterPlacement, MAX_LETTER_SCALE, OUTLINE_COLUMNS_VERSION, SHADOW_SUFFIX};
+pub use info::{FontCategory, FontInfo, FontKind, MIN_COLUMN_MM, font_info, font_info_with_assets};
 pub use layout::VERTICAL_LETTER_STEP;
 pub use outline::{AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, TINY_OUTLINE_TEXT_MM};
 pub use stroke::{
@@ -121,6 +121,33 @@ pub fn expand_text_with_assets(
         }
     }
     Ok(glyphs)
+}
+
+/// Where every letter of a text object sits, for the per-letter handles of the lettering UI
+/// (LT-10): one [`LetterPlacement`] per letter that sews something, in reading order, in the
+/// text object's local mm (before its transform and envelope), with the letter's
+/// `GlyphOverride` applied exactly as [`expand_text`] applies it. Same errors as
+/// [`expand_text`]; empty text gives `Ok(vec![])`.
+pub fn letter_layout(object: &Object) -> Result<Vec<LetterPlacement>> {
+    letter_layout_with_assets(object, &|_| None)
+}
+
+/// [`letter_layout`] with the design's assets (needed for `FontRef::Embedded`).
+pub fn letter_layout_with_assets(
+    object: &Object,
+    assets: &dyn Fn(&str) -> Option<std::sync::Arc<Vec<u8>>>,
+) -> Result<Vec<LetterPlacement>> {
+    let Shape::Text(spec) = &object.shape else {
+        return Err(Error::Invalid("letter_layout: the object is not a text object".into()));
+    };
+    validate(spec)?;
+    let text: String = spec.text.chars().filter(|&c| c != '\r').collect();
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets)?;
+    let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets);
+    effects::letter_layout(object, spec, lines, &shaper)
 }
 
 /// Expansion with the current satin defaults (callers pick the version above; the version

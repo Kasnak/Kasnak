@@ -4,7 +4,7 @@ use crate::image::from_render;
 use crate::layout::{Ctx, FAINT, SMALL};
 use crate::pdf::{Color, Stroke};
 use kasnak_core::{Rect, Result, Rgb, StitchPattern};
-use kasnak_render::{RenderOptions, THUMBNAIL_BACKGROUND, render_rgba};
+use kasnak_render::{RenderOptions, THUMBNAIL_BACKGROUND, render_rgba, render_rgba_framed};
 
 /// Print resolution of design pictures (pixels per inch).
 const PICTURE_DPI: f64 = 200.0;
@@ -13,6 +13,8 @@ const MAX_PICTURE_PX: f64 = 1400.0;
 
 /// Where a rendered picture ended up on the page.
 pub(crate) struct Placed {
+    /// Page rectangle of the picture (x, y, w, h), for clipping overlays.
+    pub(crate) rect: (f64, f64, f64, f64),
     /// Page mm per design mm.
     pub(crate) scale: f64,
     /// Page position of the design origin.
@@ -42,6 +44,18 @@ pub(crate) fn card(
     h: f64,
     dpi: Option<f64>,
 ) -> Result<Placed> {
+    card_framed(ctx, pattern, fabric, (x, y, w, h), dpi, None)
+}
+
+/// [`card`] fitting `frame` (design mm) as well as the stitches (e.g. hoop outlines).
+pub(crate) fn card_framed(
+    ctx: &mut Ctx,
+    pattern: &StitchPattern,
+    fabric: Rgb,
+    (x, y, w, h): (f64, f64, f64, f64),
+    dpi: Option<f64>,
+    frame: Option<Rect>,
+) -> Result<Placed> {
     let bg = Color::rgb(fabric);
     let border = Color(bg.0 * 0.85, bg.1 * 0.85, bg.2 * 0.85);
     ctx.w.round_rect(x, y, w, h, 2.0, Some(bg), Some(Stroke::new(border, 0.2)));
@@ -61,9 +75,13 @@ pub(crate) fn card(
         padding_px: (wp.min(hp) / 24).max(4),
         colorway: None,
     };
-    let img = render_rgba(pattern, &options)?;
+    let img = match frame {
+        Some(frame) => render_rgba_framed(pattern, &options, frame)?,
+        None => render_rgba(pattern, &options)?,
+    };
     let mm_per_px = iw / f64::from(wp);
     let placed = Placed {
+        rect: (x + inset, y + inset, iw, ih),
         scale: img.px_per_mm * mm_per_px,
         origin: (x + inset + img.origin_px.0 * mm_per_px, y + inset + img.origin_px.1 * mm_per_px),
     };
@@ -111,4 +129,24 @@ pub(crate) fn recolor(
         }
     }
     p
+}
+
+/// Guide outlines (D-54) as thin dashed lines over a picture, clipped to it. Dark on light
+/// fabric, light on dark fabric. Draws nothing for an empty list.
+pub(crate) fn guides(ctx: &mut Ctx, placed: &Placed, guides: &[kasnak_core::Polyline], fabric: Rgb) {
+    let visible: Vec<&kasnak_core::Polyline> =
+        guides.iter().filter(|g| g.points.len() >= 2 && g.points.iter().all(|p| p.is_finite())).collect();
+    if visible.is_empty() {
+        return;
+    }
+    let dark = Color::rgb(fabric).luma() < 0.45;
+    let color = if dark { Color::hex(0xe5e7eb) } else { Color::hex(0x374151) };
+    let (rx, ry, rw, rh) = placed.rect;
+    ctx.w.clip_rect(rx, ry, rw, rh);
+    let stroke = Stroke::dashed(color, 0.25, 1.6, 1.0);
+    for g in visible {
+        let pts: Vec<(f64, f64)> = g.points.iter().map(|p| placed.to_page(p.x, p.y)).collect();
+        ctx.w.polyline(&pts, g.closed, None, Some(stroke));
+    }
+    ctx.w.restore();
 }

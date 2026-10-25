@@ -37,6 +37,8 @@
 
 use kasnak_core::{Error, Result};
 
+use crate::info::FontCategory;
+
 /// File signature.
 pub(crate) const MAGIC: &[u8; 7] = b"KASFONT";
 /// Current format version.
@@ -52,6 +54,31 @@ const MAX_ITEMS: usize = 4_096;
 const MAX_STRING: usize = 4_096;
 const MAX_KERN: usize = 200_000;
 const MAX_COORD: i64 = 30_000;
+
+/// Category code stored in `Style::flags` (bits 0–2).
+pub(crate) fn category_code(c: FontCategory) -> u8 {
+    match c {
+        FontCategory::Script => 1,
+        FontCategory::Serif => 2,
+        FontCategory::Sans => 3,
+        FontCategory::Block => 4,
+        FontCategory::Small => 5,
+        FontCategory::Other => 6,
+    }
+}
+
+/// Category stored in `Style::flags`, if any.
+pub(crate) fn category_of(flags: u8) -> Option<FontCategory> {
+    Some(match flags & 7 {
+        1 => FontCategory::Script,
+        2 => FontCategory::Serif,
+        3 => FontCategory::Sans,
+        4 => FontCategory::Block,
+        5 => FontCategory::Small,
+        6 => FontCategory::Other,
+        _ => return None,
+    })
+}
 
 /// Is `c` an unencoded helper glyph?
 pub(crate) fn is_private(c: char) -> bool {
@@ -70,7 +97,8 @@ pub(crate) struct Style {
     pub min_width_mm: f64,
     /// `GlyphStitch::Auto` sews running stitches below this capital height (mm).
     pub run_below_mm: f64,
-    /// Bit flags (reserved, 0).
+    /// Bit flags: bits 0–2 = picker category (0 = unknown, see [`category_of`]); the
+    /// other bits are reserved (0).
     pub flags: u8,
 }
 

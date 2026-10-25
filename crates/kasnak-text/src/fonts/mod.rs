@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use kasnak_core::{Error, FontRef, Result, TextSpec, Underlay};
 
+use crate::info::FontCategory;
 use crate::layout::ShapedLine;
 use model::KasFont;
 
@@ -129,6 +130,28 @@ pub(crate) fn face_name(face: &rustybuzz::ttf_parser::Face) -> Option<String> {
     })
 }
 
+/// Picker category of a TrueType / OpenType face from its OS/2 classification
+/// (`sFamilyClass`, else PANOSE): scripts and handwriting, serif classes, sans; `Other` when
+/// the font does not say (many fonts leave both empty).
+pub(crate) fn detect_category(face: &rustybuzz::ttf_parser::Face) -> FontCategory {
+    let Some(os2) = face.raw_face().table(rustybuzz::ttf_parser::Tag::from_bytes(b"OS/2")) else {
+        return FontCategory::Other;
+    };
+    let class = os2.get(30).copied().unwrap_or(0);
+    match class {
+        1..=5 | 7 => return FontCategory::Serif,
+        8 => return FontCategory::Sans,
+        10 => return FontCategory::Script,
+        _ => {}
+    }
+    match (os2.get(32).copied(), os2.get(33).copied()) {
+        (Some(3), _) => FontCategory::Script,
+        (Some(2), Some(11..=13)) => FontCategory::Sans,
+        (Some(2), Some(2..=10)) => FontCategory::Serif,
+        _ => FontCategory::Other,
+    }
+}
+
 /// Kind of a font for the lettering UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FontKindFacts {
@@ -150,6 +173,8 @@ pub(crate) struct FontFacts {
     pub max_height_mm: f64,
     /// Characters the font has (sorted).
     pub chars: Vec<char>,
+    /// Style group for pickers.
+    pub category: FontCategory,
 }
 
 fn kas_facts(f: &KasFont) -> FontFacts {
@@ -160,6 +185,7 @@ fn kas_facts(f: &KasFont) -> FontFacts {
         min_height_mm: f.style.min_height_mm,
         max_height_mm: f.style.max_height_mm.max(f.style.min_height_mm + 1.0),
         chars: f.chars(),
+        category: kasfont::category_of(f.style.flags).unwrap_or(FontCategory::Other),
     }
 }
 
@@ -185,6 +211,7 @@ pub(crate) fn facts(font: &FontRef, assets: AssetLookup) -> Result<FontFacts> {
                     min_height_mm: info.min_height_mm,
                     max_height_mm: info.max_height_mm,
                     chars: info.chars,
+                    category: info.category.unwrap_or(FontCategory::Other),
                 })
             }
         },

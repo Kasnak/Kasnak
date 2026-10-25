@@ -19,6 +19,33 @@ pub const TINY_OBJECT_MM: f64 = 1.0;
 /// At most this many dense areas are reported individually (after one summary warning).
 const MAX_DENSITY_AREAS: usize = 3;
 
+/// Cell size of the free-standing lace check (mm).
+pub const LACE_CELL_MM: f64 = 0.5;
+
+/// Free-standing lace (SP-02): every area must be held by the lattice or by stitching that
+/// crosses it. One warning per unsupported area, at a stitched point inside it.
+fn lace_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
+    for issue in &input.lace {
+        let (code, message) = match issue.kind {
+            kasnak_stitch::LaceIssueKind::Island => (
+                "lace_island",
+                format!(
+                    "Free-standing lace: stitching of about {:.1} mm² is not connected to the rest of the lace; it will fall out when the stabiliser is washed away. Join it with a lattice or overlapping stitches.",
+                    issue.area
+                ),
+            ),
+            kasnak_stitch::LaceIssueKind::OneDirection => (
+                "lace_one_direction",
+                format!(
+                    "Free-standing lace: an area of about {:.1} mm² has stitches in one direction only; it will unravel without the stabiliser. Add a crossing layer (lattice or underlay at another angle).",
+                    issue.area
+                ),
+            ),
+        };
+        out.push(warn(Severity::Warning, code, message, None, Some(issue.at)));
+    }
+}
+
 /// One visible object with its generation result.
 pub(crate) struct ObjectResult<'a> {
     pub object: &'a Object,
@@ -38,6 +65,9 @@ pub(crate) struct ValidateInput<'a> {
     pub resequenced: Option<StitchPattern>,
     /// Asset name of a backdrop image the engine does not have.
     pub backdrop_missing: Option<String>,
+    /// Free-standing lace (SP-02, D-60): areas the lace check found unsupported (empty when
+    /// `settings.lace` is off).
+    pub lace: Vec<kasnak_stitch::LaceIssue>,
 }
 
 fn warn(
@@ -140,6 +170,7 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
     planned_stream_checks(input, &mut out);
     density_checks(input, &mut out);
     sequence_checks(input, &mut out);
+    lace_checks(input, &mut out);
 
     // Errors first, then warnings, then infos (stable within a severity).
     out.sort_by_key(|w| match w.severity {

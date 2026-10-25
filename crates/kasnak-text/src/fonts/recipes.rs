@@ -20,12 +20,15 @@ use crate::convert::strokify::Params;
 use crate::convert::{Options, convert_with};
 use crate::fonts::kasfont::{self, Style};
 use crate::fonts::latin;
+use crate::info::FontCategory;
 
 /// One built-in font.
 pub(crate) struct Recipe {
     pub name: &'static str,
     /// What it is for (font list, README).
     pub category: &'static str,
+    /// Picker category.
+    pub kind: FontCategory,
     /// npm package `@expo-google-fonts/<package>` and the file inside it.
     pub package: &'static str,
     pub file: &'static str,
@@ -49,6 +52,7 @@ fn same(s: Style) -> Style {
 pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         name: "kasnak-script",
+        kind: FontCategory::Script,
         category: "script",
         package: "dancing-script",
         file: "700Bold/DancingScript_700Bold.ttf",
@@ -59,6 +63,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-brush",
+        kind: FontCategory::Script,
         category: "bold script",
         package: "pacifico",
         file: "400Regular/Pacifico_400Regular.ttf",
@@ -69,6 +74,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-serif",
+        kind: FontCategory::Serif,
         category: "serif",
         package: "merriweather",
         file: "400Regular/Merriweather_400Regular.ttf",
@@ -79,6 +85,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-slab",
+        kind: FontCategory::Serif,
         category: "slab serif",
         package: "bitter",
         file: "600SemiBold/Bitter_600SemiBold.ttf",
@@ -89,6 +96,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-geometric",
+        kind: FontCategory::Sans,
         category: "sans",
         package: "montserrat",
         file: "500Medium/Montserrat_500Medium.ttf",
@@ -99,6 +107,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-condensed",
+        kind: FontCategory::Block,
         category: "condensed sans",
         package: "oswald",
         file: "500Medium/Oswald_500Medium.ttf",
@@ -109,6 +118,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-rounded",
+        kind: FontCategory::Sans,
         category: "rounded sans",
         package: "nunito",
         file: "600SemiBold/Nunito_600SemiBold.ttf",
@@ -119,18 +129,20 @@ pub(crate) const RECIPES: &[Recipe] = &[
     },
     Recipe {
         name: "kasnak-small",
+        kind: FontCategory::Small,
         category: "small text (4–6 mm)",
         package: "atkinson-hyperlegible",
         file: "400Regular/AtkinsonHyperlegible_400Regular.ttf",
         family: "Atkinson Hyperlegible Regular",
-        // One sturdy width for every stroke: about 0.9 mm at 5 mm capitals.
-        params: || Params { monoline: Some(100.0), ..Params::default() },
+        // One width for every stroke: about 0.65 mm at 5 mm capitals (narrow columns, little pull
+        // compensation, so counters stay open at 4–6 mm).
+        params: || Params { monoline: Some(90.0), ..Params::default() },
         style: |s| Style {
             min_height_mm: 4.0,
             max_height_mm: 14.0,
-            min_width_mm: 0.8,
-            run_below_mm: 3.0,
-            pull_comp_mm: 0.1,
+            min_width_mm: 0.65,
+            run_below_mm: 3.5,
+            pull_comp_mm: 0.05,
             ..s
         },
         tracking: 40,
@@ -200,6 +212,7 @@ fn build_builtin_fonts() {
             style: None,
             file_name: r.file.to_string(),
             user: false,
+            category: Some(r.kind),
         };
         let t = std::time::Instant::now();
         let (mut data, notes) = convert_with(&bytes, &opts).expect("convert");

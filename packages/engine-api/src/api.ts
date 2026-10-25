@@ -345,6 +345,8 @@ export interface EngineApi {
    * Optional: store image bytes (PNG/JPEG/WebP/BMP) as a design asset; returns its
    * content-addressed asset name. Saved inside the .kas. Not an undo step by itself — place it
    * with apply({ type: 'set_backdrop', backdrop: { asset, ... } }).
+   * Since K4 (D-55) it also takes fonts (.kasfont from convertFont, TrueType / OpenType): the name
+   * is `font-<16 hex>.<ext>`, used as `{ source: 'embedded', asset }`; text waiting for it regenerates.
    */
   putAsset?(bytes: Uint8Array, fileName: string): Promise<string>;
   /** Optional: an asset's bytes (e.g. to display the backdrop image). */

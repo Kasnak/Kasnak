@@ -42,6 +42,7 @@ mod analysis;
 mod approval;
 mod contact;
 mod font;
+mod hoopings;
 mod i18n;
 mod image;
 mod layout;
@@ -55,8 +56,8 @@ mod worksheet;
 mod tests;
 
 pub use types::{
-    ContactEntry, ContactOptions, Language, PageSize, ReportKind, ReportRequest, ReportStats, Sections,
-    ThreadUsage, Units,
+    ContactEntry, ContactOptions, HoopingSheetEntry, Language, PageSize, ReportKind, ReportRequest,
+    ReportStats, Sections, ThreadUsage, Units,
 };
 
 use analysis::{Block, Spool, StopRow};
@@ -74,15 +75,20 @@ pub(crate) struct Show {
     pub(crate) needles: bool,
     pub(crate) thread_usage: bool,
     pub(crate) notes: bool,
+    pub(crate) roster: bool,
+    pub(crate) guides: bool,
 }
 
 impl Show {
     fn resolve(kind: ReportKind, s: &Sections) -> Show {
         let d = match kind {
-            ReportKind::Worksheet => [true; 9],
-            // picture, colors, sequence, stops, fabric, hoop, needles, thread_usage, notes
-            ReportKind::Approval => [true, true, false, false, false, false, false, false, true],
-            ReportKind::Placement => [true, false, false, false, false, true, false, false, true],
+            ReportKind::Worksheet => [true; 11],
+            // picture, colors, sequence, stops, fabric, hoop, needles, thread_usage, notes, roster, guides
+            ReportKind::Approval => [true, true, false, false, false, false, false, false, true, false, true],
+            ReportKind::Placement => {
+                [true, false, false, false, false, true, false, false, true, false, true]
+            }
+            ReportKind::Hoopings => [true, true, false, false, false, true, false, false, true, false, true],
         };
         Show {
             picture: s.picture.unwrap_or(d[0]),
@@ -94,6 +100,8 @@ impl Show {
             needles: s.needles.unwrap_or(d[6]),
             thread_usage: s.thread_usage.unwrap_or(d[7]),
             notes: s.notes.unwrap_or(d[8]),
+            roster: s.roster.unwrap_or(d[9]),
+            guides: s.guides.unwrap_or(d[10]),
         }
     }
 }
@@ -133,6 +141,11 @@ impl Input<'_> {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n")
+    }
+
+    /// The roster to print: the engine's, else the design's; `None` when it has no rows.
+    pub(crate) fn roster(&self) -> Option<&kasnak_core::Roster> {
+        self.stats.roster.as_ref().or(self.design.roster.as_ref()).filter(|r| !r.rows.is_empty())
     }
 
     pub(crate) fn name(&self) -> String {
@@ -193,6 +206,7 @@ pub fn report(
         ReportKind::Worksheet => l.worksheet,
         ReportKind::Approval => l.approval,
         ReportKind::Placement => l.placement,
+        ReportKind::Hoopings => l.hoopings_title,
     };
     let mut ctx = layout::Ctx::new(req.page, req.language, req.units, title, &input.name())?;
     ctx.company = req.company.clone().filter(|c| !c.trim().is_empty());
@@ -210,6 +224,7 @@ pub fn report(
             approval::draw(&mut ctx, &input, mock)?
         }
         ReportKind::Placement => placement::draw(&mut ctx, &input)?,
+        ReportKind::Hoopings => hoopings::draw(&mut ctx, &input)?,
     }
     ctx.finish()
 }

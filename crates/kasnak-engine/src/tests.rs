@@ -720,6 +720,7 @@ fn validate_stitch_lengths_directly() {
         objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s) }],
         resequenced: None,
         backdrop_missing: None,
+        lace: Vec::new(),
     };
     let w = validate::validate(&input);
     let long = w.iter().find(|w| w.code == "stitch_too_long").expect("long");
@@ -743,6 +744,7 @@ fn validate_stitch_lengths_directly() {
         }],
         resequenced: None,
         backdrop_missing: None,
+        lace: Vec::new(),
     };
     let w = validate::validate(&input);
     assert_eq!(codes(&w), vec!["empty_object"]);
@@ -879,6 +881,7 @@ fn validate_checks_the_planned_stream() {
             objects,
             resequenced: None,
             backdrop_missing: None,
+            lace: Vec::new(),
         })
     };
     // Stitches added by planning (no object has them): design-level warnings.

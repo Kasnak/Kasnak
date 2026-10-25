@@ -308,18 +308,23 @@ pub(crate) fn cell_points(
     out
 }
 
+/// Cell id of points covered by stitches sewn after the routed cells ([`RouteExtras::later`]).
+const LATER: usize = usize::MAX;
+
 /// Which cell covers a local point (rows indexed by k).
-struct Coverage {
+struct Coverage<'a> {
     k0: i64,
     spacing: f64,
     rows: Vec<Vec<(f64, f64, usize)>>,
     /// Row positions when the rows are not on the uniform grid (gradient density): sorted
     /// `(y, k)`.
     ys: Option<Vec<(f64, i64)>>,
+    /// Points that later stitches will cover (outside the routed cells).
+    later: Option<&'a dyn Fn(Point) -> bool>,
 }
 
-impl Coverage {
-    fn new(cells: &[Cell], spacing: f64) -> Coverage {
+impl<'a> Coverage<'a> {
+    fn new(cells: &[Cell], spacing: f64) -> Coverage<'a> {
         let k0 = cells.iter().flat_map(|c| c.spans.iter().map(|s| s.k)).min().unwrap_or(0);
         let k1 = cells.iter().flat_map(|c| c.spans.iter().map(|s| s.k)).max().unwrap_or(0);
         let mut rows = vec![Vec::new(); (k1 - k0 + 1).max(0) as usize];
@@ -342,7 +347,15 @@ impl Coverage {
             v.dedup_by(|a, b| a.1 == b.1);
             v
         });
-        Coverage { k0, spacing, rows, ys }
+        Coverage { k0, spacing, rows, ys, later: None }
+    }
+
+    /// The covering cell, else [`LATER`] where later stitches cover the point.
+    fn cover_at(&self, p: Point) -> Option<usize> {
+        match self.later {
+            None => self.cell_at(p),
+            Some(f) => self.cell_at(p).or_else(|| f(p).then_some(LATER)),
+        }
     }
 
     /// Row index nearest to `y`.
@@ -386,7 +399,7 @@ impl Coverage {
             let step = d / n as f64;
             for k in 0..n {
                 let q = a.lerp(b, (k as f64 + 0.5) / n as f64);
-                let covered = self.cell_at(q).is_some_and(|c| !sewn[c]);
+                let covered = self.cover_at(q).is_some_and(|c| c == LATER || !sewn[c]);
                 if !covered {
                     vis += step;
                 }
@@ -408,7 +421,7 @@ impl Coverage {
             let step = d / n as f64;
             for k in 0..n {
                 let q = a.lerp(b, (k as f64 + 0.5) / n as f64);
-                let cell = self.cell_at(q);
+                let cell = self.cover_at(q);
                 match runs.last_mut() {
                     Some(r) if r.0.to_bits() == step.to_bits() && r.1 == cell => r.2 += 1,
                     _ => runs.push((step, cell, 1)),
@@ -423,7 +436,7 @@ impl Coverage {
     fn visible_from(runs: &[(f64, Option<usize>, u32)], sewn: &[bool]) -> f64 {
         let mut vis = 0.0;
         for &(step, cell, count) in runs {
-            if !cell.is_some_and(|c| !sewn[c]) {
+            if !cell.is_some_and(|c| c == LATER || !sewn[c]) {
                 for _ in 0..count {
                     vis += step;
                 }
@@ -879,6 +892,16 @@ pub(crate) const ORIENTS: [(bool, bool); 4] = [(false, true), (false, false), (t
 /// A travel router built once for several [`route_cells_in`] calls on the same polygons.
 pub(crate) struct TravelRouter(Router);
 
+/// Options of [`route_cells_in`] (the defaults are [`route_cells`]).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RouteExtras<'a> {
+    /// A router built beforehand for the same polygons.
+    pub router: Option<&'a TravelRouter>,
+    /// Points outside the cells that stitches sewn afterwards will cover: travel there counts
+    /// as hidden.
+    pub later: Option<&'a dyn Fn(Point) -> bool>,
+}
+
 impl TravelRouter {
     pub fn new(local: &[Polygon], travel_inset: f64) -> TravelRouter {
         TravelRouter(Router::new(local, travel_inset))
@@ -895,18 +918,19 @@ pub(crate) fn route_cells(
     entry: Option<Point>,
     exit: Option<Point>,
 ) -> Plan {
-    route_cells_in(local, None, cells, variants, rs, entry, exit)
+    route_cells_in(local, cells, variants, rs, entry, exit, &RouteExtras::default())
 }
 
-/// [`route_cells`] with a router built beforehand for `local` (same results).
+/// [`route_cells`] with options (a router built beforehand for `local` gives the same
+/// results).
 pub(crate) fn route_cells_in(
     local: &[Polygon],
-    prebuilt: Option<&TravelRouter>,
     cells: &[Cell],
     variants: &[Variants],
     rs: &RouteSpec,
     entry: Option<Point>,
     exit: Option<Point>,
+    ex: &RouteExtras,
 ) -> Plan {
     let n = cells.len().min(variants.len());
     let mut plan = Plan::new();
@@ -917,8 +941,9 @@ pub(crate) fn route_cells_in(
         let pts = &variants[c][v];
         Some((*pts.first()?, *pts.last()?))
     };
-    let cov = Coverage::new(&cells[..n], rs.spacing);
-    let mut router = match prebuilt {
+    let mut cov = Coverage::new(&cells[..n], rs.spacing);
+    cov.later = ex.later;
+    let mut router = match ex.router {
         Some(r) => r.0.clone(),
         None => Router::new(local, rs.travel_inset),
     };

@@ -35,6 +35,8 @@ pub(crate) struct Params {
     pub pair_min_deg: f64,
     /// Leaf branches shorter than this many junction radii that end in a point are spurs.
     pub spur_ratio: f64,
+    /// Leaf branches shorter than this many junction radii are spurs whatever their tip.
+    pub short_spur: f64,
     /// Smoothing window of centre lines as a fraction of the local width.
     pub smooth: f64,
     /// Parts whose strokes cover less than this fraction (or overshoot more) become fills.
@@ -54,6 +56,7 @@ impl Default for Params {
             corner_deg: 52.0,
             pair_min_deg: 120.0,
             spur_ratio: 2.4,
+            short_spur: 1.0,
             smooth: 0.6,
             min_coverage: 0.72,
             monoline: None,
@@ -126,7 +129,7 @@ impl Graph {
 
     /// Remove spurs: leaf branches at a junction that are short and end in a point (radius at
     /// the tip well below the junction's), or very short.
-    fn prune(&mut self, ratio: f64, cell: f64) {
+    fn prune(&mut self, ratio: f64, short: f64, cell: f64) {
         for _ in 0..200 {
             let mut best: Option<(usize, f64)> = None;
             for (i, b) in self.live() {
@@ -140,8 +143,13 @@ impl Graph {
                 };
                 let rj = self.rad[junction].max(cell);
                 let len = b.len();
-                let pointed = self.rad[tip] < 0.5 * rj;
-                let spur = len < 1.0 * rj + cell || (pointed && len < ratio * rj);
+                let pointed = self.rad[tip] < 0.25 * rj;
+                // Short stubs that end as wide as the junction are real stroke ends (the top of
+                // an M stem); tiny or pointed ones are corner spurs.
+                let stub = self.rad[tip] >= 0.8 * rj;
+                let spur = len < 0.5 * rj + cell
+                    || (!stub && len < short * rj + cell)
+                    || (pointed && len < ratio * rj);
                 if spur && best.is_none_or(|(_, l)| len < l) {
                     best = Some((i, len));
                 }
@@ -151,6 +159,37 @@ impl Graph {
             self.merge();
         }
         self.merge();
+    }
+
+    /// Contract short bridges between two junctions into one junction: thinning splits an X
+    /// crossing into two junctions joined by a short branch, which would pair the arms wrongly.
+    fn collapse_bridges(&mut self) {
+        loop {
+            let bridge = self.live().find(|(_, b)| {
+                b.a != b.b
+                    && self.degree(b.a) >= 3
+                    && self.degree(b.b) >= 3
+                    && b.len() < 1.2 * self.rad[b.a].max(self.rad[b.b])
+            });
+            let Some((i, b)) = bridge else { break };
+            let (keep, gone) = (b.a, b.b);
+            let mid = (self.pos[keep] + self.pos[gone]) * 0.5;
+            self.brs[i] = None;
+            self.pos[keep] = mid;
+            self.rad[keep] = self.rad[keep].max(self.rad[gone]);
+            for br in self.brs.iter_mut().flatten() {
+                // The junction point of each branch moves to the merged node.
+                if br.a == gone || br.a == keep {
+                    br.a = keep;
+                    br.pts[0] = mid;
+                }
+                if br.b == gone || br.b == keep {
+                    br.b = keep;
+                    let k = br.pts.len() - 1;
+                    br.pts[k] = mid;
+                }
+            }
+        }
     }
 
     /// Merge nodes of degree two that join two different branches.
@@ -184,7 +223,7 @@ impl Graph {
 }
 
 fn graph_of(polys: &[Polygon], cell: f64) -> Graph {
-    let sk = skeleton(polys, &SkeletonOptions { cell, max_cells: 600_000, prune_ratio: 1.4 });
+    let sk = skeleton(polys, &SkeletonOptions { cell, max_cells: 600_000, prune_ratio: 0.8 });
     let mut g = Graph {
         pos: sk.nodes.iter().map(|n| n.pos).collect(),
         rad: sk.nodes.iter().map(|n| n.radius).collect(),
@@ -525,7 +564,13 @@ fn corners(pts: &[Point], r: &[f64], closed: bool, corner_deg: f64, cell: f64) -
 
 /// Extend a free end along its direction up to the outline, measuring the width across the
 /// shape on the way. `pts` / `w` end at the free end; returns the extension points.
-fn extend_end(pts: &[Point], w: &[f64], index: &SegmentIndex, cell: f64) -> (Vec<Point>, Vec<f64>) {
+fn extend_end(
+    pts: &[Point],
+    w: &[f64],
+    index: &SegmentIndex,
+    cell: f64,
+    centred: bool,
+) -> (Vec<Point>, Vec<f64>) {
     let n = pts.len();
     let e = pts[n - 1];
     // Typical width near the end (the skeleton radius shrinks right at the tip).
@@ -559,8 +604,13 @@ fn extend_end(pts: &[Point], w: &[f64], index: &SegmentIndex, cell: f64) -> (Vec
         let q = e + t * s;
         let side = |dir: Point| index.ray_hit(q, dir, 0.0, 1.5 * w_end).map(|h| h.0).unwrap_or(0.0);
         let (l, r) = (side(nrm), side(-nrm));
-        let shift = ((l - r) / 2.0).clamp(-0.25 * w_end, 0.25 * w_end);
-        let width = (l + r).clamp(0.3 * w_end, 1.3 * w_end);
+        // Centred: the column keeps its own centre line and never grows (corner extensions);
+        // else it follows the shape across (terminals).
+        let (shift, width) = if centred {
+            (0.0, (2.0 * l.min(r)).clamp(0.3 * w_end, w_end))
+        } else {
+            (((l - r) / 2.0).clamp(-0.25 * w_end, 0.25 * w_end), (l + r).clamp(0.3 * w_end, 1.3 * w_end))
+        };
         ep.push(q + nrm * shift);
         ew.push(width);
     }
@@ -669,54 +719,286 @@ fn blob_stroke(poly: &Polygon, index: &SegmentIndex, cell: f64) -> Option<RawStr
     Some(RawStroke { pts, widths, closed: false, free: [true, true] })
 }
 
+/// The area a stroke's column covers (rails around the centre line).
+fn capsule(s: &RawStroke) -> Option<Polygon> {
+    let n = s.pts.len();
+    if n < 2 {
+        return None;
+    }
+    let mut a = Vec::with_capacity(n);
+    let mut b = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = if i > 0 {
+            s.pts[i - 1]
+        } else if s.closed {
+            s.pts[n - 1]
+        } else {
+            s.pts[i]
+        };
+        let next = if i + 1 < n {
+            s.pts[i + 1]
+        } else if s.closed {
+            s.pts[0]
+        } else {
+            s.pts[i]
+        };
+        let t = (next - prev).normalized();
+        if t.length() < 0.5 {
+            continue;
+        }
+        let nrm = Point::new(-t.y, t.x) * (s.widths[i] / 2.0);
+        a.push(s.pts[i] + nrm);
+        b.push(s.pts[i] - nrm);
+    }
+    if a.len() < 2 {
+        return None;
+    }
+    let mut p = if s.closed {
+        Polygon::new(a, vec![b])
+    } else {
+        b.reverse();
+        a.extend(b);
+        Polygon::new(a, Vec::new())
+    };
+    p.normalize_winding();
+    Some(p)
+}
+
+/// Columns for the parts of a shape the strokes leave uncovered (an arm the skeleton lost at
+/// a crossing): each sizeable leftover, grown into the neighbouring columns so they overlap,
+/// gets its own strokes.
+fn residual_strokes(poly: &Polygon, strokes: &[RawStroke], p: &Params) -> Vec<RawStroke> {
+    let caps: Vec<Polygon> = strokes.iter().filter_map(capsule).collect();
+    if caps.is_empty() {
+        return Vec::new();
+    }
+    let covered = kasnak_geom::union(&caps, &[]);
+    let rest = kasnak_geom::difference(std::slice::from_ref(poly), &covered);
+    let west = kasnak_geom::width_estimate(std::slice::from_ref(poly)).max(1.0);
+    let mut out = Vec::new();
+    for r in rest {
+        if r.area() < 0.05 * poly.area()
+            || kasnak_geom::width_estimate(std::slice::from_ref(&r)) < 0.25 * west
+        {
+            continue;
+        }
+        let grown = kasnak_geom::offset(std::slice::from_ref(&r), 0.35 * west, kasnak_geom::JoinStyle::Round);
+        for g in kasnak_geom::intersection(&grown, std::slice::from_ref(poly)) {
+            let one = std::slice::from_ref(&g);
+            let idx = SegmentIndex::from_polygons(one);
+            let w = kasnak_geom::width_estimate(one).max(1.0);
+            out.extend(skeleton_strokes(one, &idx, (w * p.cell_ratio).clamp(0.8, 6.0), w, p).0);
+        }
+    }
+    out
+}
+
+/// Strokes along the skeleton of one part computed on a grid of `cell`: the strokes (empty
+/// when the skeleton is too short to be a stroke), the skeleton length and largest radius.
+fn skeleton_strokes(
+    part: &[Polygon],
+    index: &SegmentIndex,
+    cell: f64,
+    west: f64,
+    p: &Params,
+) -> (Vec<RawStroke>, f64, f64) {
+    let mut g = graph_of(part, cell);
+    g.prune(p.spur_ratio, p.short_spur, cell);
+    g.collapse_bridges();
+    let total: f64 = g.live().map(|(_, b)| b.len()).sum();
+    let rmax = g.rad.iter().copied().fold(0.0, f64::max).max(west / 2.0);
+    let mut strokes: Vec<RawStroke> = Vec::new();
+    if total >= 1.2 * rmax {
+        for ch in chains(&g, p.pair_min_deg, cell) {
+            strokes.extend(chain_strokes(ch, index, cell, p));
+        }
+        straighten_joints(&mut strokes, cell);
+        extend_corner_ends(&mut strokes, index, cell);
+        snap_joints(&mut strokes, cell);
+    }
+    (strokes, total, rmax)
+}
+
 /// Strokes of one glyph (all its parts). `polys` are the glyph's overlap-free polygons.
-pub(crate) fn strokify(polys: &[Polygon], p: &Params) -> Strokified {
+pub(crate) fn strokify(polys: &[Polygon], raw: &[Polygon], p: &Params) -> Strokified {
     let mut out = Strokified::default();
     for poly in polys {
         let part = std::slice::from_ref(poly);
         let index = SegmentIndex::from_polygons(part);
         let west = kasnak_geom::width_estimate(part).max(1.0);
         let cell = (west * p.cell_ratio).clamp(0.8, 6.0);
-        let mut g = graph_of(part, cell);
-        g.prune(p.spur_ratio, cell);
-        let total: f64 = g.live().map(|(_, b)| b.len()).sum();
-        let rmax = g.rad.iter().copied().fold(0.0, f64::max).max(west / 2.0);
-        let mut strokes: Vec<RawStroke> = Vec::new();
-        if total < 1.2 * rmax {
-            if let Some(s) = blob_stroke(poly, &index, cell) {
-                strokes.push(s);
-            }
-        } else {
-            for ch in chains(&g, p.pair_min_deg, cell) {
-                strokes.extend(chain_strokes(ch, &index, cell, p));
-            }
-            straighten_joints(&mut strokes, cell);
-            snap_joints(&mut strokes, cell);
-        }
-        for s in &mut strokes {
-            for w in &mut s.widths {
-                *w = match p.monoline {
-                    Some(m) => m,
-                    None => (*w * p.width_scale).max(p.min_width),
-                };
-            }
-        }
         let tol = (0.12 * west).max(1.5);
-        let (recall, precision) = coverage(poly, &strokes, (west / 5.0).clamp(2.0, 12.0), tol);
-        if strokes.is_empty()
-            || (p.monoline.is_none() && (recall < p.min_coverage || precision < p.min_coverage))
+        let grid = (west / 5.0).clamp(2.0, 12.0);
+        let passes = |recall: f64, precision: f64| {
+            p.monoline.is_some() || (recall >= p.min_coverage && precision >= p.min_coverage)
+        };
+        // Score a candidate (after the final widths); keep the best. Earlier candidates win
+        // ties and near-ties.
+        let mut best: Option<(f64, f64, f64, Vec<RawStroke>)> = None;
+        let consider = |mut strokes: Vec<RawStroke>, best: &mut Option<(f64, f64, f64, Vec<RawStroke>)>| {
+            if strokes.is_empty() {
+                return;
+            }
+            for s in &mut strokes {
+                for w in &mut s.widths {
+                    *w = match p.monoline {
+                        Some(m) => m,
+                        None => (*w * p.width_scale).max(p.min_width),
+                    };
+                }
+            }
+            let (recall, precision) = coverage(poly, &strokes, grid, tol);
+            let score = recall.min(precision);
+            if best.as_ref().is_none_or(|b| score > b.0 + 0.05) {
+                *best = Some((score, recall, precision, strokes));
+            }
+        };
+        // Candidates: strokes along the skeleton; for small parts (dots, commas) one stroke
+        // across the part; if neither covers the part, the skeleton on a finer and a coarser
+        // grid (crossings like × can come out of the thinning differently).
+        let (strokes, total, rmax) = skeleton_strokes(part, &index, cell, west, p);
+        let primary = strokes.clone();
+        consider(strokes, &mut best);
+        if (total < 4.0 * rmax || best.as_ref().is_none_or(|b| !passes(b.1, b.2)))
+            && let Some(s) = blob_stroke(poly, &index, cell)
         {
-            out.problems.push(format!(
-                "columns cover {:.0} %, overshoot {:.0} %",
-                recall * 100.0,
-                (1.0 - precision) * 100.0
-            ));
-            out.areas.push(poly.clone());
-        } else {
-            out.strokes.extend(strokes);
+            consider(vec![s], &mut best);
+        }
+        // Overlapping strokes as drawn by the font (× of fonts made from variable masters):
+        // each contour on its own, the columns crossing.
+        let drawn: Vec<&Polygon> = raw
+            .iter()
+            .filter(|r| kasnak_geom::centroid(std::slice::from_ref(*r)).is_some_and(|c| poly.contains(c)))
+            .collect();
+        if poly.holes.is_empty() && drawn.len() >= 2 && best.as_ref().is_none_or(|b| !passes(b.1, b.2)) {
+            let mut strokes = Vec::new();
+            for r in drawn {
+                let one = std::slice::from_ref(r);
+                let idx = SegmentIndex::from_polygons(one);
+                let w = kasnak_geom::width_estimate(one).max(1.0);
+                strokes.extend(skeleton_strokes(one, &idx, (w * p.cell_ratio).clamp(0.8, 6.0), w, p).0);
+            }
+            snap_joints(&mut strokes, cell);
+            consider(strokes, &mut best);
+        }
+        for f in [0.55, 1.6] {
+            if best.as_ref().is_some_and(|b| passes(b.1, b.2)) {
+                break;
+            }
+            let (strokes, _, _) = skeleton_strokes(part, &index, (cell * f).clamp(0.6, 9.0), west, p);
+            consider(strokes, &mut best);
+        }
+        // Thinning on a grid struggles with diagonal crossings (× at 45°): the shape turned by
+        // 22.5°, its strokes turned back.
+        if best.as_ref().is_none_or(|b| !passes(b.1, b.2)) {
+            let ang = 22.5f64.to_radians();
+            let turned = poly.rotated(ang);
+            let one = std::slice::from_ref(&turned);
+            let idx = SegmentIndex::from_polygons(one);
+            let (mut strokes, _, _) = skeleton_strokes(one, &idx, cell, west, p);
+            let (sn, cs) = (-ang).sin_cos();
+            for st in &mut strokes {
+                for q in &mut st.pts {
+                    *q = Point::new(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+                }
+            }
+            consider(strokes, &mut best);
+        }
+        if !primary.is_empty() && best.as_ref().is_none_or(|b| !passes(b.1, b.2)) {
+            let mut s = primary.clone();
+            s.extend(residual_strokes(poly, &primary, p));
+            snap_joints(&mut s, cell);
+            consider(s, &mut best);
+        }
+        match best {
+            Some((_, recall, precision, strokes)) if passes(recall, precision) => out.strokes.extend(strokes),
+            other => {
+                let (recall, precision) = other.map_or((0.0, 1.0), |b| (b.1, b.2));
+                out.problems.push(format!(
+                    "columns cover {:.0} %, overshoot {:.0} %",
+                    recall * 100.0,
+                    (1.0 - precision) * 100.0
+                ));
+                out.areas.push(poly.clone());
+            }
         }
     }
     out
+}
+
+/// True if a stroke runs vertically or horizontally (within 10°) just before its end.
+fn axis_aligned_end(s: &RawStroke, end: usize, cell: f64) -> bool {
+    let pts: Vec<Point> = if end == 1 { s.pts.iter().rev().copied().collect() } else { s.pts.clone() };
+    let w = end_width(s, end);
+    let d = (pts[0] - point_along(&pts, (1.5 * w).max(3.0 * cell))).normalized();
+    let lim = 10f64.to_radians().sin();
+    d.length() > 0.5 && (d.x.abs() < lim || d.y.abs() < lim)
+}
+
+/// Where two strokes meet at a corner and the shape goes on well past the joint (the top of
+/// an M whose diagonals join the stems low, a pointed apex), the stroke pointing into that
+/// material is extended up to the outline like a free end; the other stroke then ends on its
+/// body.
+fn extend_corner_ends(strokes: &mut [RawStroke], index: &SegmentIndex, cell: f64) {
+    let ends: Vec<[Point; 2]> = strokes.iter().map(|s| [s.pts[0], s.pts[s.pts.len() - 1]]).collect();
+    let n = strokes.len();
+    let joint = |s: &RawStroke, e: usize| !s.closed && !s.free[e] && s.pts.len() >= 3;
+    let reach = |s: &RawStroke, e: usize| -> f64 {
+        let pts: Vec<Point> = if e == 1 { s.pts.clone() } else { s.pts.iter().rev().copied().collect() };
+        let m = pts.len();
+        let back = point_along(&pts.iter().rev().copied().collect::<Vec<_>>(), (2.0 * cell).max(1.0));
+        let t = (pts[m - 1] - back).normalized();
+        if t.length() < 0.5 {
+            return 0.0;
+        }
+        let w = end_width(s, e);
+        index.ray_hit(pts[m - 1], t, 0.0, 6.0 * w).map_or(0.0, |h| h.0) / w.max(1e-9)
+    };
+    let mut seen = vec![[false; 2]; n];
+    for i in 0..n {
+        for e in 0..2 {
+            if seen[i][e] || !joint(&strokes[i], e) {
+                continue;
+            }
+            seen[i][e] = true;
+            let c = ends[i][e];
+            let Some((j, f)) = (0..n).flat_map(|j| [(j, 0usize), (j, 1usize)]).find(|&(j, f)| {
+                (j, f) != (i, e)
+                    && joint(&strokes[j], f)
+                    && ends[j][f].dist(c) < (0.3 * end_width(&strokes[i], e)).max(0.5)
+            }) else {
+                continue;
+            };
+            seen[j][f] = true;
+            let (ri, rj) = (reach(&strokes[i], e), reach(&strokes[j], f));
+            // Prefer the stroke that is vertical or horizontal (a stem), else the one reaching
+            // further into the remaining material.
+            let (ai, aj) = (axis_aligned_end(&strokes[i], e, cell), axis_aligned_end(&strokes[j], f, cell));
+            let (k, end) = if ai != aj {
+                if ai { (i, e) } else { (j, f) }
+            } else if ri >= rj {
+                (i, e)
+            } else {
+                (j, f)
+            };
+            if ri.max(rj) < 0.9 {
+                continue;
+            }
+            let s = &mut strokes[k];
+            if end == 0 {
+                s.pts.reverse();
+                s.widths.reverse();
+            }
+            let (ep, ew) = extend_end(&s.pts, &s.widths, index, cell, true);
+            s.pts.extend(ep);
+            s.widths.extend(ew);
+            if end == 0 {
+                s.pts.reverse();
+                s.widths.reverse();
+            }
+            s.free[end] = true;
+        }
+    }
 }
 
 /// A piece of a chain: points, widths, free ends, closed.
@@ -787,14 +1069,14 @@ fn chain_strokes(ch: Chain, index: &SegmentIndex, cell: f64, p: &Params) -> Vec<
             continue;
         }
         if free[1] {
-            let (ep, ew) = extend_end(&pts, &ws, index, cell);
+            let (ep, ew) = extend_end(&pts, &ws, index, cell, false);
             pts.extend(ep);
             ws.extend(ew);
         }
         if free[0] {
             pts.reverse();
             ws.reverse();
-            let (ep, ew) = extend_end(&pts, &ws, index, cell);
+            let (ep, ew) = extend_end(&pts, &ws, index, cell, false);
             pts.extend(ep);
             ws.extend(ew);
             pts.reverse();
@@ -857,6 +1139,67 @@ fn retail(s: &mut RawStroke, end: usize, a: f64, x: Point) {
     }
 }
 
+/// Replace the last `a` of a stroke end that joins another stroke's body (a T-joint) by the
+/// stroke's own curve continued (constant curvature, measured just before) towards the joint
+/// point `c`, so arcs (n, a, d) flow into the stem instead of bending at its edge. The tail
+/// ends at the closest approach to `c`, then at `c` (inside the other column).
+fn retail_curved(s: &mut RawStroke, end: usize, a: f64, c: Point, cell: f64) {
+    let pts: Vec<Point> = if end == 1 { s.pts.iter().rev().copied().collect() } else { s.pts.clone() };
+    let len: f64 = pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+    if len < 2.6 * a {
+        return;
+    }
+    let (q0, q1, q2) = (point_along(&pts, a), point_along(&pts, 1.75 * a), point_along(&pts, 2.5 * a));
+    let (u, v) = (q1 - q2, q0 - q1);
+    let denom = u.length() * v.length() * (q0 - q2).length();
+    if denom < 1e-9 {
+        return;
+    }
+    let kappa = (2.0 * u.cross(v) / denom).clamp(-1.0 / (1.2 * a), 1.0 / (1.2 * a));
+    let step = cell.max(1.0);
+    let mut dir = v.normalized();
+    // Direction at q0: half a step of turning past the chord q1 → q0.
+    let half = kappa * v.length() / 2.0;
+    dir = Point::new(dir.x * half.cos() - dir.y * half.sin(), dir.x * half.sin() + dir.y * half.cos());
+    let mut tail = Vec::new();
+    let mut p = q0;
+    let mut best = p.dist(c);
+    for _ in 0..((3.0 * a / step).ceil() as usize) {
+        let ang = kappa * step;
+        dir = Point::new(dir.x * ang.cos() - dir.y * ang.sin(), dir.x * ang.sin() + dir.y * ang.cos());
+        let q = p + dir * step;
+        let d = q.dist(c);
+        if d >= best {
+            break;
+        }
+        best = d;
+        p = q;
+        tail.push(q);
+    }
+    let w_end = end_width(s, end);
+    if best > 0.3 * w_end || tail.is_empty() {
+        tail.push(c);
+    }
+    // Rebuild the end: original points up to q0, then the tail.
+    if end == 0 {
+        s.pts.reverse();
+        s.widths.reverse();
+    }
+    let x = tail.pop().unwrap_or(c);
+    retail(s, 1, a, q0);
+    let w = s.widths[s.widths.len() - 1];
+    for q in tail {
+        s.pts.push(q);
+        s.widths.push(w);
+    }
+    s.pts.push(x);
+    s.widths.push(w);
+    if end == 0 {
+        s.pts.reverse();
+        s.widths.reverse();
+    }
+}
+
 /// Make joint ends straight. On the skeleton a centre line bends towards a joint over about
 /// one stroke width (around the inner corner of an L, into the junction of an n); the
 /// columns would bend there too. Each joint end continues the direction its stroke has just
@@ -901,12 +1244,15 @@ fn straighten_joints(strokes: &mut [RawStroke], cell: f64) {
                             retail(&mut strokes[j], e, aj, q);
                         }
                         None => {
-                            retail(&mut strokes[i], end, ai, project(pi, di));
-                            retail(&mut strokes[j], e, aj, project(pj, dj));
+                            // Nearly parallel (or diverging) lines: both end at the middle of
+                            // their projections, so they stay joined.
+                            let m = (project(pi, di) + project(pj, dj)) * 0.5;
+                            retail(&mut strokes[i], end, ai, m);
+                            retail(&mut strokes[j], e, aj, m);
                         }
                     }
                 }
-                None => retail(&mut strokes[i], end, ai, project(pi, di)),
+                None => retail_curved(&mut strokes[i], end, ai, c, cell),
             }
         }
     }
@@ -963,7 +1309,7 @@ mod tests {
 
     #[test]
     fn a_bar_is_one_stroke_reaching_its_ends() {
-        let s = strokify(&polys(&[rect(0.0, 0.0, 100.0, 700.0)]), &Params::default());
+        let s = strokify(&polys(&[rect(0.0, 0.0, 100.0, 700.0)]), &[], &Params::default());
         assert!(s.areas.is_empty(), "{:?}", s.problems);
         assert_eq!(s.strokes.len(), 1, "{:#?}", s.strokes);
         let st = &s.strokes[0];
@@ -979,7 +1325,7 @@ mod tests {
     #[test]
     fn a_t_has_a_through_bar_and_a_stem_ending_on_it() {
         let t = polys(&[rect(0.0, 600.0, 500.0, 700.0), rect(200.0, 0.0, 300.0, 650.0)]);
-        let s = strokify(&t, &Params::default());
+        let s = strokify(&t, &[], &Params::default());
         assert!(s.areas.is_empty());
         assert_eq!(s.strokes.len(), 2, "{:#?}", s.strokes);
         let bar = s.strokes.iter().find(|st| st.free == [true, true]).expect("free bar");
@@ -1007,7 +1353,7 @@ mod tests {
             })
             .collect();
         ring.reverse();
-        let s = strokify(&polys(&[ring, hole]), &Params::default());
+        let s = strokify(&polys(&[ring, hole]), &[], &Params::default());
         assert!(s.areas.is_empty(), "{:?}", s.problems);
         assert_eq!(s.strokes.len(), 1);
         assert!(s.strokes[0].closed);
@@ -1018,7 +1364,7 @@ mod tests {
     #[test]
     fn an_l_is_split_at_its_corner() {
         let l = polys(&[rect(0.0, 0.0, 100.0, 700.0), rect(0.0, 0.0, 450.0, 100.0)]);
-        let s = strokify(&l, &Params::default());
+        let s = strokify(&l, &[], &Params::default());
         assert_eq!(s.strokes.len(), 2, "{:#?}", s.strokes);
         assert!(s.strokes.iter().all(|st| st.free.iter().filter(|&&f| f).count() == 1));
     }
@@ -1031,9 +1377,80 @@ mod tests {
                 Point::new(100.0 + 60.0 * a.cos(), 600.0 + 60.0 * a.sin())
             })
             .collect();
-        let s = strokify(&polys(&[dot]), &Params::default());
+        let s = strokify(&polys(&[dot]), &[], &Params::default());
         assert_eq!(s.strokes.len(), 1, "{:?}", s.problems);
         let w = s.strokes[0].widths.iter().copied().fold(0.0, f64::max);
         assert!(w > 100.0, "{w}");
+    }
+}
+
+/// Skeleton graph of a glyph before and after pruning (design aid).
+#[cfg(test)]
+pub(crate) fn debug_skeleton(polys: &[Polygon], p: &Params) -> String {
+    use std::fmt::Write;
+    let mut s = String::new();
+    for poly in polys {
+        let part = std::slice::from_ref(poly);
+        let west = kasnak_geom::width_estimate(part).max(1.0);
+        let cell = (west * p.cell_ratio).clamp(0.8, 6.0);
+        let mut g = graph_of(part, cell);
+        for stage in ["raw", "pruned"] {
+            if stage == "pruned" {
+                g.prune(p.spur_ratio, p.short_spur, cell);
+            }
+            let _ = writeln!(s, "part (cell {cell:.1}, {stage}):");
+            for (i, b) in g.live() {
+                let _ = writeln!(
+                    s,
+                    "  br {i}: {} ({:.0},{:.0} r{:.0} deg{}) -> {} ({:.0},{:.0} r{:.0} deg{}) len {:.0}",
+                    b.a,
+                    g.pos[b.a].x,
+                    g.pos[b.a].y,
+                    g.rad[b.a],
+                    g.degree(b.a),
+                    b.b,
+                    g.pos[b.b].x,
+                    g.pos[b.b].y,
+                    g.rad[b.b],
+                    g.degree(b.b),
+                    b.len()
+                );
+            }
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod crossing_tests {
+    use super::*;
+
+    fn bar(a: Point, b: Point, w: f64) -> Vec<Point> {
+        let d = (b - a).normalized();
+        let n = Point::new(-d.y, d.x) * (w / 2.0);
+        vec![a + n, b + n, b - n, a - n]
+    }
+
+    /// An X of two crossing bars becomes two crossing columns that cover it.
+    #[test]
+    fn a_cross_is_two_columns() {
+        let rings = vec![
+            bar(Point::new(0.0, 0.0), Point::new(400.0, 500.0), 80.0),
+            bar(Point::new(400.0, 0.0), Point::new(0.0, 500.0), 80.0),
+        ];
+        let polys = kasnak_geom::boolean::simplify_rings(&rings, kasnak_geom::FillRule::NonZero);
+        let raw = kasnak_geom::skeleton(&polys, &SkeletonOptions { cell: 80.0 / 12.0, ..Default::default() });
+        eprintln!(
+            "raw skeleton: {} branches, degrees {:?}",
+            raw.branches.len(),
+            raw.nodes.iter().map(|n| n.degree).collect::<Vec<_>>()
+        );
+        let s = strokify(&polys, &[], &Params::default());
+        assert!(s.areas.is_empty(), "{:?}", s.problems);
+        let long = s.strokes.iter().filter(|st| {
+            let len: f64 = st.pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+            len > 500.0
+        });
+        assert_eq!(long.count(), 2, "{:#?}", s.strokes.len());
     }
 }

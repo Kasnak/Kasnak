@@ -200,7 +200,27 @@ impl Engine {
         stats.machine = Some(self.machine());
         stats.hoop = self.hoop();
         stats.fabric = Some(self.fabric());
+        // Wave K4 / K5 inputs (D-54, D-56, D-58): guides drawn thin, the roster's names, the
+        // hooping order sheet.
+        stats.guides = self.guide_outlines();
+        stats.roster = self.resolved_roster();
+        if request.kind == kasnak_report::ReportKind::Hoopings {
+            stats.hoopings = self.hooping_sheet(colorway)?;
+        }
         kasnak_report::report(&design, &pattern, &stats, request, logo, mockup)
+    }
+
+    /// Outlines of the visible guide objects (OS-13) in design mm (transform and envelope
+    /// applied), for the reports' pictures.
+    pub fn guide_outlines(&mut self) -> Vec<Polyline> {
+        let design = self.design.clone();
+        let mut out = Vec::new();
+        for o in design.objects.iter().filter(|o| o.visible && o.guide) {
+            if let Ok(polys) = self.outlines_of(o) {
+                out.extend(polys.iter().cloned());
+            }
+        }
+        out
     }
 
     /// The user chart (D-51) that `options.thread_chart` names, for the `*_with_chart` entry

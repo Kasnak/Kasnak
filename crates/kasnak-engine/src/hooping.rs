@@ -43,8 +43,8 @@
 use crate::sewing::SewingView;
 use crate::{Engine, Format, NamedFile, Severity, Warning, current_timestamp, sanitize_file_stem};
 use kasnak_core::{
-    Anchor, CmdKind, Design, Error, GroupId, Hooping, Object, ObjectId, ObjectStitches, Point, Polyline,
-    Rect, Result, Shape, StitchCmd, StitchPattern, TextSpec,
+    Anchor, CmdKind, Design, Error, GroupId, Hooping, HoopingSettings, Object, ObjectId, ObjectStitches,
+    Point, Polyline, Rect, Result, Shape, StitchCmd, StitchPattern, TextSpec,
 };
 use kasnak_plan::{BastingRun, Field, PlanExtras};
 use serde::{Deserialize, Serialize};
@@ -96,6 +96,10 @@ struct Split {
     /// Registration marks (design mm) sewn first / last in each hooping.
     lead: Vec<Vec<Point>>,
     tail: Vec<Vec<Point>>,
+    /// Centres of the marks sewn first (aligning to an earlier hooping) / last (for a later
+    /// hooping) in each hooping (design mm), for the order sheet.
+    marks_in: Vec<Vec<Point>>,
+    marks_out: Vec<Vec<Point>>,
     uncovered: Vec<Polyline>,
     uncovered_drops: usize,
     warnings: Vec<Warning>,
@@ -476,6 +480,8 @@ fn split(view: &SewingView, design: &Design, hoopings: &[Hooping]) -> Split {
     // ---- registration marks ---------------------------------------------------------------
     let mut lead: Vec<Vec<Point>> = vec![Vec::new(); n];
     let mut tail: Vec<Vec<Point>> = vec![Vec::new(); n];
+    let mut marks_in: Vec<Vec<Point>> = vec![Vec::new(); n];
+    let mut marks_out: Vec<Vec<Point>> = vec![Vec::new(); n];
     if settings.registration_marks {
         let all: Vec<Point> = sewn.iter().flat_map(|(_, s)| needle_drops(&s.stitches)).collect();
         let index = DropIndex::new(&all);
@@ -558,13 +564,15 @@ fn split(view: &SewingView, design: &Design, hoopings: &[Hooping]) -> Split {
                 ));
             }
             for m in marks {
+                marks_in[i].push(m);
+                marks_out[j].push(m);
                 let cross = kasnak_plan::crosshair(m);
                 lead[i].extend(std::iter::once(Point::new(f64::NAN, f64::NAN)).chain(cross.iter().copied()));
                 tail[j].extend(std::iter::once(Point::new(f64::NAN, f64::NAN)).chain(cross));
             }
         }
     }
-    Split { fields, parts, lead, tail, uncovered, uncovered_drops, warnings }
+    Split { fields, parts, lead, tail, marks_in, marks_out, uncovered, uncovered_drops, warnings }
 }
 
 /// Runs separated by NaN points → separate runs.
@@ -628,6 +636,17 @@ impl Engine {
         colorway: Option<usize>,
     ) -> Result<(Split, Vec<Option<Planned>>, SewingView)> {
         let design = self.design_arc();
+        self.plan_hoopings_for(&design, colorway)
+    }
+
+    /// [`Engine::plan_hoopings`] for `design`: the document, or a copy of it with other hoopings
+    /// / hooping settings (live previews). The objects are always the document's.
+    fn plan_hoopings_for(
+        &mut self,
+        design: &Arc<Design>,
+        colorway: Option<usize>,
+    ) -> Result<(Split, Vec<Option<Planned>>, SewingView)> {
+        let design = design.clone();
         if design.hoopings.is_empty() {
             return Err(Error::Invalid("the design has no hoopings".into()));
         }
@@ -719,8 +738,40 @@ impl Engine {
 
     /// How the design splits over its hoopings (D-58; see `hooping.rs`).
     pub fn hooping_plan(&mut self) -> Result<HoopingPlan> {
-        let (split, planned, view) = self.plan_hoopings(None)?;
-        let design = self.design_arc();
+        self.hooping_plan_with(None, None)
+    }
+
+    /// [`Engine::hooping_plan`] with other hoopings and / or hooping settings than the
+    /// document's (`None` = the document's), for live previews while the user drags hoops or
+    /// edits the settings. Nothing changes in the document or its history; the objects'
+    /// stitches come from the cache.
+    pub fn hooping_plan_with(
+        &mut self,
+        hoopings: Option<&[Hooping]>,
+        settings: Option<&HoopingSettings>,
+    ) -> Result<HoopingPlan> {
+        let design = if hoopings.is_none() && settings.is_none() {
+            self.design_arc()
+        } else {
+            let mut d = (*self.design_arc()).clone();
+            if let Some(h) = hoopings {
+                d.hoopings = h.to_vec();
+            }
+            if let Some(s) = settings {
+                d.settings.hooping = s.clone();
+            }
+            Arc::new(d)
+        };
+        Ok(self.summarize(&design, None)?.0)
+    }
+
+    /// The plan of `design`'s hoopings with the split and the planned hoopings behind it.
+    fn summarize(
+        &mut self,
+        design: &Arc<Design>,
+        colorway: Option<usize>,
+    ) -> Result<(HoopingPlan, Split, Vec<Option<Planned>>)> {
+        let (split, planned, view) = self.plan_hoopings_for(design, colorway)?;
         let sewn: Vec<Object> = view.objects().iter().map(|(o, _)| (*o).clone()).collect();
         let regions = Regions {
             fields: &split.fields,
@@ -766,7 +817,61 @@ impl Engine {
                 .unwrap_or((0, 0));
             hoopings.push(HoopingSummary { id: h.id, stitch_count, color_count, outlines });
         }
-        Ok(HoopingPlan { hoopings, uncovered: split.uncovered, warnings: split.warnings })
+        let plan =
+            HoopingPlan { hoopings, uncovered: split.uncovered.clone(), warnings: split.warnings.clone() };
+        Ok((plan, split, planned))
+    }
+
+    /// The hooping order sheet (report kind `hoopings`, D-58): one entry per hooping in sewing
+    /// order with its hoop and placement, stitch count, colour blocks, sewing time, registration
+    /// marks (design mm; `marks_in` = sewn first, aligning to an earlier hooping; `marks_out` =
+    /// sewn last for a later one), part outlines and machine-file name (`"<design> - k of n"`
+    /// plus the machine's first format; `None` for a hooping that sews nothing). Empty for a
+    /// design without hoopings.
+    pub(crate) fn hooping_sheet(
+        &mut self,
+        colorway: Option<usize>,
+    ) -> Result<Vec<kasnak_report::HoopingSheetEntry>> {
+        let design = self.design_arc();
+        if design.hoopings.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (plan, split, planned) = self.summarize(&design, colorway)?;
+        let machine = self.machine();
+        let model = crate::TimeModel::for_machine(&machine);
+        let ext = machine.formats.first().map(|f| f.trim().to_ascii_lowercase()).filter(|f| !f.is_empty());
+        let title = match sanitize_file_stem(&design.meta.name) {
+            s if s.is_empty() => "design".to_string(),
+            s => s,
+        };
+        let sewn = |i: usize| planned[i].as_ref().map(|p| &p.pattern).filter(|p| p.stitch_count() > 0);
+        let total = (0..design.hoopings.len()).filter(|&i| sewn(i).is_some()).count();
+        let mut k = 0;
+        let mut out = Vec::with_capacity(design.hoopings.len());
+        for (i, h) in design.hoopings.iter().enumerate() {
+            let pattern = sewn(i);
+            let file = pattern.map(|_| {
+                k += 1;
+                match &ext {
+                    Some(e) => format!("{title} - {k} of {total}.{e}"),
+                    None => format!("{title} - {k} of {total}"),
+                }
+            });
+            out.push(kasnak_report::HoopingSheetEntry {
+                name: if h.name.trim().is_empty() { format!("Hooping {}", i + 1) } else { h.name.clone() },
+                hoop: Some(h.hoop.clone()),
+                center: h.center,
+                rotation_deg: h.rotation_deg,
+                stitch_count: pattern.map_or(0, |p| p.stitch_count()),
+                threads: pattern.map(|p| p.threads.clone()).unwrap_or_default(),
+                estimated_seconds: pattern.map_or(0.0, |p| model.estimate(p)),
+                marks_in: split.marks_in[i].clone(),
+                marks_out: split.marks_out[i].clone(),
+                outlines: plan.hoopings[i].outlines.clone(),
+                file,
+            });
+        }
+        Ok(out)
     }
 
     /// One machine file per hooping, in sewing order, each centred on its hoop (D-58; see
@@ -817,7 +922,12 @@ impl Engine {
         Ok(out)
     }
 
-    /// The planned stream of hooping `index` in hoop coordinates (tests, previews).
+    /// The stitch stream of hooping `index` (0-based, in `Design::hoopings` order) as its file
+    /// sews it: the parts of the objects in this hooping with their locks, travel and trims, the
+    /// registration marks (first / last) and the basting run, in **hoop coordinates** (origin =
+    /// hoop centre, hoop axes; map with the hooping's `center` and `rotation_deg` to place it on
+    /// the design). For the simulator and the hooping preview. Errors: no hoopings, or the
+    /// hooping sews nothing.
     pub fn hooping_pattern(&mut self, index: usize) -> Result<Arc<StitchPattern>> {
         let (_, planned, _) = self.plan_hoopings(None)?;
         planned

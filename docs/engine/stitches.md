@@ -814,20 +814,44 @@ sewing direction). Underlay: none.
 
 Rows are rays from the centre (shape coordinates), sewn as a tatami in polar coordinates
 (`x` = distance, `y` = angle × outer radius `R`) with the usual cells, pull compensation at the
-outline, routing and hidden travel. `N ≈ 2πR / s` rays (`s` = adjacent row spacing, D-33; `N`
-a multiple of `2^L`) give the nominal spacing at the outer edge. Inwards rays are dropped in
-bands: band `l` starts at `0.8 R / 2^l` (seams staggered ±12 % along the rays so they are not
-circles) and holds the rays whose index has ≥ `l` trailing zero bits — the spacing stays
-within 0.8–1.6 × `s`. Bands are sewn from the centre outwards, each starting at the ray nearest
-the needle and ending on its outer side, so every connection is a short step along a seam and
-the move to the next band runs under it. The innermost band reaches `max(2 s, 0.3 mm)` from
-the centre (a ⌀ ≈ 1 mm eye stays open). `angle_deg` turns the ray pattern; gradient density is
-ignored; rough edges apply at the outline.
+outline and routing. `N ≈ 2πR / s` rays (`s` = adjacent row spacing, D-33; `N` a multiple of
+`2^L`) give the nominal spacing at the outer edge. Inwards rays are dropped in bands: band `l`
+starts at `0.8 R / 2^l` and holds the rays whose index has ≥ `l` trailing zero bits — the
+spacing stays within 0.8–1.6 × `s`.
+
+- **Seams** wave smoothly by up to ±18 % of their radius (three waves of 12, 19 and 31 mm
+  around the centre, phases seeded from the object id), so they are neither circles nor a
+  regular sawtooth and differ between objects. A band piece thinner than 1.5 mm (≤ 35 % of the
+  inner band) along the outline joins the inner band; an inner piece thinner than 60 % of its
+  band (typically along a hole) joins the outer band — no slivers split cells.
+- **Order: from the outline inwards.** Every band piece starts on its outer side (with an even
+  row count the needle first travels in under its first row) and ends on its inner side.
+  Travel between pieces may run anywhere inside the seam: those bands are sewn later, so
+  `route_cells_in` counts it as hidden (`RouteExtras::later`) — separate arms, holes and
+  centres outside the shape cost (almost) no trims. Bands start their round after the widest
+  range of directions that miss the shape (else at the ray nearest the needle). All bands share
+  one polar polygon set and one travel router.
+- **Centre dot:** when the centre is inside the shape (≥ `r_min + 0.3` mm from the outline) an
+  eight-pointed star {8/3} of stitches on a circle of `r_min + 0.1` (`r_min = max(2 s, 0.3)`)
+  closes the eye last; its chords pass 0.38 r from the centre (no needle point there).
+- A pinned exit is reached by a last travel (on top, like the tatami's); `angle_deg` turns the
+  ray pattern; gradient density is ignored; rough edges apply at the outline.
 
 Measured (⌀ 50 mm circle, 0.40 mm spacing, top stitches only, thread per mm² ÷ the tatami's
-5.0): r 2–4 mm 1.18, 4–8 mm 1.05, 8–16 mm 0.97, 16–24 mm 1.01; no jumps
-(`radial_fill_keeps_density`). Off-centre centres, centres outside the shape and shapes with
-holes work; holes in the rays' way split bands into cells and may cost a few jumps.
+5.0): r 0–1 mm 1.42 (eye closed), 1–2 mm 1.02, 2–4 mm 0.98, 4–8 mm 0.95, 8–16 mm 0.94,
+16–24 mm 0.97; no jumps (`radial_fill_keeps_density`).
+
+Before / after the radial follow-up (release, best of 5, same loaded machine; plain tatami of
+the 100 × 60 mm shape with a hole 27–32 ms in the same runs; `timing_radial`):
+
+| shape | before: jumps, time | after: jumps, time |
+|---|---|---|
+| 100 × 60 mm with hole, centred | 12, 81 ms | 1, 28–34 ms |
+| same, off-centre (20, 50) | 35, 115 ms | 4, 38–47 ms |
+| ⌀ 60 mm circle | 0, 14 ms | 0, 15–19 ms (+ centre dot) |
+| star, centre inside | 8, 23 ms | 0, 11–13 ms |
+| ring (centre in the hole) | 20, 62 ms | 2, 15–18 ms |
+| 30 × 20 mm rectangle, centre outside | 7, 84 ms | 1, 2.3–2.5 ms |
 
 ### Guided fill (FS-06, `FillParams::guide_curves`)
 
@@ -899,24 +923,24 @@ the K5 rows relative to it.
 | motif run vine 6 mm, 200 mm star outline | 1 501 | 0 | 1.1 ms |
 | motif fill flower / heart | 2 403 / 1 570 | 3 / 1 | 3.7 / 2.2 ms |
 | motif column leaf (90 mm column) | 136 | 0 | 0.07 ms |
-| radial, centred | 9 809 | 12 | 70 ms |
-| radial, off-centre (20, 50) | 9 663 | 35 | 101 ms |
-| radial, ⌀ 60 mm circle (plain tatami: 1.9 ms) | 6 030 | 0 | 12.1 ms |
+| radial, centred (after the radial follow-up) | 9 164 | 1 | 28–34 ms |
+| radial, off-centre (20, 50) | 9 249 | 4 | 38–47 ms |
+| radial, ⌀ 60 mm circle (plain tatami: 1.9 ms) | 5 250 | 0 | 15–19 ms |
 | guided, one / two curves | 8 406 / 8 394 | 1 | 33 ms |
 | texture diamond / honeycomb (5 mm, 15°) | 11 162 / 14 124 | 1 | 27 / 34 ms |
 | stamp (star) / split lines | 8 234 / 8 248 | 1 | 23 ms |
 | lace lattice | 6 123 | 2 | 1.1 ms |
 | lace check over 18 objects (0.5 mm cells) | – | – | 27 ms |
 
-Everything except radial fills on shapes with holes stays within the D-47 budget (objects up to
-20 000 stitches below 50 ms) relative to the plain fill; radial costs ≈ 3–4 × a tatami when the
-rays cross holes (every band is routed separately, several cells per band).
+Everything stays within the D-47 budget (objects up to 20 000 stitches below 50 ms) on this
+loaded machine; radial fills cost ≈ 1–1.5 × a tatami of the same shape.
 
 ### Known gaps (wave K5)
 
-- Radial fills leave an eye of ⌀ ≈ 1 mm open at the centre; band seams are staggered but can
-  still be seen on light fabrics; holes in the rays' way may cost a few jumps (off-centre centre
-  in a 100 × 60 mm shape with a hole: a handful of trims).
+- Radial fills: band seams wave irregularly but the row turnarounds along them can still be seen
+  on light fabrics; band pieces cut off behind a hole may still need a trim (off-centre centre in
+  a 100 × 60 mm shape with a hole: 4; ring around the centre: 2). The centre dot needs the
+  centre ≥ ≈ 0.7 mm inside the shape (else the ⌀ ≈ 1 mm eye stays open).
 - Guided fills keep the angle-line fan behaviour (20 % of the shape may sew up to 25 % more
   open); inserting short rows in the straightened map would keep the density exactly.
 - Motif fills join motifs with a visible base line along each row and walk along the outline

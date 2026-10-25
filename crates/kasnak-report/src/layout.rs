@@ -217,6 +217,8 @@ pub(crate) enum Cell {
     Bold(String),
     Muted(String),
     Swatch(Color),
+    /// An empty tick box (to mark rows as done).
+    Check,
     Empty,
 }
 
@@ -276,6 +278,20 @@ pub(crate) fn table(ctx: &mut Ctx, cols: &[Col], rows: &[Vec<Cell>], bold_last: 
                 Cell::Muted(s) => (Style::new(8.5, Weight::Regular, MUTED), s.as_str()),
                 Cell::Swatch(color) => {
                     swatch(&mut ctx.w, x + 1.5, ctx.y + 1.1, (c.width - 3.0).min(9.0), ROW_H - 2.2, *color);
+                    x += c.width;
+                    continue;
+                }
+                Cell::Check => {
+                    let side = (ROW_H - 2.4).min(c.width - 3.0);
+                    ctx.w.round_rect(
+                        x + 1.5,
+                        ctx.y + 1.2,
+                        side,
+                        side,
+                        0.5,
+                        None,
+                        Some(Stroke::new(MUTED, 0.25)),
+                    );
                     x += c.width;
                     continue;
                 }

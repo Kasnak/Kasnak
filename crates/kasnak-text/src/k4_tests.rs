@@ -454,3 +454,42 @@ fn empty_path_text_with_effects() {
     assert!(expand2(s).is_empty());
     let _ = (Path::default(), GlyphStitch::Auto);
 }
+
+// ---- letter layout for the per-letter handles (LT-10) -------------------------------------------
+
+#[test]
+fn letter_layout_matches_the_expansion() {
+    let h = 10.0;
+    let plain = letter_layout(&text_object(spec("A BC"))).unwrap();
+    assert_eq!(plain.iter().map(|l| l.index).collect::<Vec<_>>(), vec![0, 2, 3], "spaces have no handle");
+    let objs = expand2(spec("A BC"));
+    for (l, name) in plain.iter().zip(["A", "B", "C"]) {
+        assert_eq!(l.angle_deg, 0.0);
+        assert!(l.base.y.abs() < 1e-9 && (l.centre.y + h / 2.0).abs() < 1e-9 && l.centre.x == l.base.x);
+        // The bounds, moved to the base, are the letter's ink.
+        let ink = bounds_of(&named(&objs, name));
+        assert!((l.bounds.min.x + l.base.x - ink.min.x).abs() < 1e-6, "{name}");
+        assert!((l.bounds.max.y - ink.max.y).abs() < 1e-6 && (l.bounds.height() - ink.height()).abs() < 1e-6);
+    }
+    // With an override: the centre moves by the offset, the angle turns, the bounds grow.
+    let o = GlyphOverride {
+        index: 2,
+        offset: Point::new(2.0, -3.0),
+        rotation_deg: 30.0,
+        scale: 2.0,
+        ..Default::default()
+    };
+    let moved = letter_layout(&text_object(TextSpec { glyph_overrides: vec![o], ..spec("A BC") })).unwrap();
+    let (p, m) = (&plain[1], &moved[1]);
+    assert!((m.centre.x - p.centre.x - 2.0).abs() < 1e-9, "{p:?} {m:?}");
+    assert!((m.centre.y - (p.centre.y - h / 2.0) + 3.0).abs() < 1e-9, "pivot at half the scaled cap height");
+    assert!((m.angle_deg - 30.0).abs() < 1e-9);
+    assert!((m.bounds.height() - 2.0 * h).abs() < 0.05 && m.bounds.max.y.abs() < 0.05, "{m:?}");
+    // The base is the scale pivot, rotated about the centre.
+    assert!((m.base.dist(m.centre) - h).abs() < 1e-9);
+    // On a circle the angle follows the baseline.
+    let circle = TextSpec { baseline: Baseline::Circle { radius: 30.0 }, ..spec("ABCDEFGH") };
+    let lay = letter_layout(&text_object(circle)).unwrap();
+    assert!(lay.windows(2).all(|w| w[1].angle_deg > w[0].angle_deg));
+    assert!(lay.iter().all(|l| (l.base.dist(Point::ZERO) - 30.0).abs() < 1e-6));
+}

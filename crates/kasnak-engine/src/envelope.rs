@@ -168,14 +168,7 @@ pub(crate) fn effective(o: &Object) -> Result<Cow<'_, Object>> {
 /// Warp the expanded glyph objects of text object `text` (all in the text's local
 /// coordinates) with the text's envelope. The frame is the bounds of all glyph shapes.
 pub(crate) fn warp_glyphs(text: &Object, glyphs: &mut [Object]) -> Result<()> {
-    if !warps(text) || glyphs.is_empty() {
-        return Ok(());
-    }
-    let mut frame = Rect::EMPTY;
-    for g in glyphs.iter() {
-        frame = frame.union(&shape_frame(&g.shape));
-    }
-    let Some(m) = map_of(text, frame)? else { return Ok(()) };
+    let Some(m) = glyph_map(text, glyphs)? else { return Ok(()) };
     let tol = tolerance(text);
     for g in glyphs.iter_mut() {
         g.shape = warp_shape(&g.shape, &m, tol);
@@ -183,6 +176,19 @@ pub(crate) fn warp_glyphs(text: &Object, glyphs: &mut [Object]) -> Result<()> {
         g.envelope = None;
     }
     Ok(())
+}
+
+/// The envelope map of text object `text` over its expanded (unwarped) `glyphs`: the frame is
+/// the bounds of all glyph shapes. `None` when nothing is warped.
+pub(crate) fn glyph_map(text: &Object, glyphs: &[Object]) -> Result<Option<EnvelopeMap>> {
+    if !warps(text) || glyphs.is_empty() {
+        return Ok(None);
+    }
+    let mut frame = Rect::EMPTY;
+    for g in glyphs {
+        frame = frame.union(&shape_frame(&g.shape));
+    }
+    map_of(text, frame)
 }
 
 #[cfg(test)]

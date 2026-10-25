@@ -579,6 +579,12 @@ fn k5_cases() -> Vec<(String, Object, f64)> {
         obj_k5(Shape::Path { path: rect_with_hole() }, radial(p(20., 50.))),
         6.0,
     ));
+    v.push(("radial_ring".into(), obj_k5(Shape::Path { path: ring_path() }, radial(p(0., 0.))), 14.0));
+    v.push((
+        "radial_outside".into(),
+        obj_k5(Shape::Path { path: Path::rect(0.0, 0.0, 30.0, 20.0) }, radial(p(-10., -10.))),
+        12.0,
+    ));
     let guided = |g: Vec<Path>| StitchKind::Fill(FillParams { guide_curves: g, ..Default::default() });
     let g1 = Path {
         subpaths: vec![SubPath {
@@ -841,8 +847,12 @@ fn radial_fill_keeps_density() {
     check_lengths("radial", &s);
     // D-33: adjacent rows 0.2 mm apart = 5 mm of thread per mm².
     let nominal = 1.0 / 0.2;
-    for (r0, r1) in [(2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (2.0, 24.0)] {
+    // The centre eye is closed (a small star of stitches), not over-dense.
+    let eye = annulus_density(&s, p(0., 0.), 0.0, 1.0) / nominal;
+    assert!((0.8..=1.8).contains(&eye), "centre: density {eye:.2} x nominal");
+    for (r0, r1) in [(1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (2.0, 24.0)] {
         let d = annulus_density(&s, p(0., 0.), r0, r1) / nominal;
+        eprintln!("radial annulus {r0}-{r1}: {d:.3}");
         assert!((0.8..=1.3).contains(&d), "annulus {r0}-{r1}: density {d:.2} x nominal");
     }
     let polys = shape_polys(&o.shape);
@@ -1317,7 +1327,9 @@ fn k5_output_matches_snapshot() {
     assert!(bad.is_empty(), "wave-K5 output changed:\n{}", bad.join("\n"));
 }
 
-/// Recorded at the end of wave K5 with `print_k5_snapshot`: (object, commands, digest).
+/// Recorded at the end of wave K5 with `print_k5_snapshot`: (object, commands, digest). Radial
+/// entries re-recorded deliberately after the radial follow-up (outer-first bands, centre dot,
+/// seeded seams); every other entry is unchanged.
 #[rustfmt::skip]
 const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("run_leaf", 93, 0xdfea620afc89996b),
@@ -1362,9 +1374,11 @@ const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("fill_star_star", 521, 0xb06191dc04846c4b),
     ("column_leaf", 136, 0x9c1a0e675ba7895b),
     ("column_heart", 198, 0x9324793c5d40a44b),
-    ("radial_circle", 4807, 0xa0c03499e549afde),
-    ("radial_star", 3158, 0xbf01d995948fde5d),
-    ("radial_offcentre", 9712, 0x91e04693afd373da),
+    ("radial_circle", 3952, 0xc5ba573437769950),
+    ("radial_star", 2713, 0x50eab63e05f2a339),
+    ("radial_offcentre", 9257, 0xce2a1a47f4e99803),
+    ("radial_ring", 1055, 0x28ae04b9d23642b6),
+    ("radial_outside", 1173, 0xdc9c4bcac07e8469),
     ("guided_one", 9389, 0xf5eed38540e36694),
     ("guided_two", 9187, 0xf87fd3285dfb4e82),
     ("stamp_star", 8930, 0xa2a1d0a224fd4720),
@@ -1372,3 +1386,50 @@ const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("lattice_circle", 2169, 0x51d6cc7837aecd70),
     ("lattice_hole", 6127, 0x16d3eab68804f772),
 ];
+
+/// Radial fill timing and jumps on the benchmark shapes (D-47):
+/// `cargo test -p kasnak-stitch --release --lib timing_radial -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn timing_radial() {
+    let radial = |c: Point| StitchKind::Fill(FillParams { radial_centre: Some(c), ..Default::default() });
+    let cases: Vec<(&str, Object)> = vec![
+        (
+            "plain fill hole",
+            obj_k5(Shape::Path { path: rect_with_hole() }, StitchKind::Fill(FillParams::default())),
+        ),
+        ("radial hole centred", obj_k5(Shape::Path { path: rect_with_hole() }, radial(p(50., 30.)))),
+        ("radial hole off-centre", obj_k5(Shape::Path { path: rect_with_hole() }, radial(p(20., 50.)))),
+        (
+            "radial circle 60",
+            obj_k5(Shape::Path { path: Path::ellipse(0.0, 0.0, 30.0, 30.0) }, radial(p(0., 0.))),
+        ),
+        ("radial star", obj_k5(Shape::Path { path: star(0.0, 0.0, 30.0, 14.0, 5) }, radial(p(0., 0.)))),
+        ("radial ring", obj_k5(Shape::Path { path: ring_path() }, radial(p(0., 0.)))),
+        (
+            "radial outside",
+            obj_k5(Shape::Path { path: Path::rect(0.0, 0.0, 30.0, 20.0) }, radial(p(-10., -10.))),
+        ),
+    ];
+    for (name, o) in &cases {
+        let mut dt = std::time::Duration::MAX;
+        let mut r = gen_k5(o, &[]);
+        for _ in 0..5 {
+            let t0 = std::time::Instant::now();
+            r = gen_k5(o, &[]);
+            dt = dt.min(t0.elapsed());
+        }
+        match r {
+            Ok(s) => {
+                let n = s.stitches.iter().filter(|c| c.kind == CmdKind::Stitch).count();
+                let trims = s.stitches.iter().filter(|c| c.kind == CmdKind::Trim).count();
+                println!(
+                    "{name:>24}: {n:>6} stitches {:>3} jumps {trims:>3} trims {:>8.2} ms",
+                    jumps(&s),
+                    dt.as_secs_f64() * 1e3
+                );
+            }
+            Err(e) => println!("{name:>24}: ERROR {e}"),
+        }
+    }
+}

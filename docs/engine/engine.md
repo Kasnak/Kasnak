@@ -771,6 +771,55 @@ The main pattern and `export` stay the whole design; `hooping_plan` / `export_ho
 
 Measured (debug build, 4 objects, 2 hoopings): `hooping_plan` 17 ms.
 
+### Follow-ups: motifs, lace, glyph layout, hooping previews, report inputs
+
+```rust
+impl Engine {
+    pub fn builtin_motifs() -> Vec<Motif>;                                  // associated
+    pub fn motif_from_object(&self, id: ObjectId) -> Result<Motif>;          // not applied
+    pub fn glyph_layout(&self, id: ObjectId) -> Result<Vec<GlyphPlacement>>;
+    pub fn hooping_plan_with(&mut self, hoopings: Option<&[Hooping]>, settings: Option<&HoopingSettings>)
+        -> Result<HoopingPlan>;                                              // hooping_plan = (None, None)
+    pub fn hooping_pattern(&mut self, index: usize) -> Result<Arc<StitchPattern>>;   // hoop coordinates
+    pub fn guide_outlines(&mut self) -> Vec<Polyline>;
+    pub fn resolved_roster(&self) -> Option<Roster>;
+}
+pub struct GlyphPlacement { pub index: usize, pub centre: Point, pub base: Point, pub angle_deg: f64,
+                            #[serde(rename = "box")] pub bounds: Rect }
+pub const MOTIF_ID_PREFIX: &str;   // "motif-"
+pub const LACE_CELL_MM: f64;       // 0.5
+```
+
+- **Motifs (D-60).** `builtin_motifs()` forwards `kasnak_stitch::builtin_motifs` (ids
+  `"builtin:…"`). `motif_from_object(id)` forwards `kasnak_stitch::motif_from_object` with kind
+  `Motif`, a fresh id `motif-<32 hex>` and the object's name; the design is not changed (the UI
+  applies it with `SetMotifs`).
+- **Free-standing lace (SP-02).** With `settings.lace`, `validate()` runs
+  `kasnak_stitch::lace_unsupported_areas` on the sewing view's stitches (guides left out) with
+  0.5 mm cells and reports each area as a warning `lace_island` (not connected to the rest) or
+  `lace_one_direction` (parallel stitches nothing crosses), positioned at a stitched point of the
+  area. Designs without `lace` are not checked (no cost).
+- **Glyph layout (LT-10).** `glyph_layout(id)` takes `kasnak_text::letter_layout_with_assets`
+  (one entry per letter that sews something, so spaces are skipped; overrides applied as the
+  text is sewn: `centre` = rotation pivot at half cap height, `base` = scale pivot on the
+  baseline, `angle_deg` = baseline direction + override rotation) and maps it into design mm:
+  through the envelope (same frame as the sewn glyphs) and the transform. The angle and the
+  `box` (ink bounds in the letter frame: origin `base`, x along `angle_deg`, y down) follow the
+  local direction and stretch of that mapping at the baseline centre (0.1 mm probes).
+- **Hooping previews (D-58).** `hooping_plan_with(hoopings, settings)` plans a scratch copy of
+  the design with other hoopings and / or hooping settings (live preview while dragging hoops);
+  nothing changes in the document or history and the object stitches come from the cache.
+  `hooping_pattern(index)` is the stream of one hooping as its file sews it — parts, registration
+  marks (first / last) and basting — in hoop coordinates (origin = hoop centre, hoop axes).
+- **Report inputs (D-54, D-56, D-58).** `report()` fills `ReportStats::guides` with
+  `guide_outlines()` (visible guides, design mm after transform and envelope), `roster` with
+  `resolved_roster()` (missing cells filled with the first visible placeholder's preview text,
+  empty for columns no text uses) and, for `ReportKind::Hoopings`, `hoopings` with the order
+  sheet: per hooping its name (`Hooping k` when unnamed), hoop, centre, rotation, stitches,
+  colour blocks, time estimate, mark centres (`marks_in` sewn first, `marks_out` sewn last; design
+  mm), part outlines and file name `"<design> - k of n.<ext>"` (the machine's first format;
+  `None` for a hooping that sews nothing).
+
 ## 8b. Assets and tracing backdrop (PLAN D-36)
 
 - `put_asset(bytes, file_name) -> name`: accepts PNG, JPEG, WebP, BMP and GIF up to

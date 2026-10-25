@@ -8,7 +8,7 @@ use crate::layout::{
     ACCENT, BODY, BODY_B, Ctx, FAINT, INK, LABEL, MUTED, PANEL, RULE, SMALL, WHITE, swatch, text_panel,
 };
 use crate::pdf::{Color, Stroke, Style};
-use crate::picture::{card, dimensions, fabric_or_default, recolor};
+use crate::picture::{card, dimensions, fabric_or_default, guides, recolor};
 use kasnak_core::{Result, Thread};
 
 /// Colour versions shown as small pictures (more are listed as swatch rows only).
@@ -59,12 +59,18 @@ pub(crate) fn draw(ctx: &mut Ctx, input: &Input, mockup: Option<usize>) -> Resul
                 let s = (side_w - 9.0).min(56.0);
                 let placed = card(ctx, &input.colored, fabric, side_x, top, s, s, None)?;
                 dimensions(ctx, &placed, bounds, (side_x, top, s, s));
+                if input.show.guides {
+                    guides(ctx, &placed, &input.stats.guides, fabric);
+                }
                 fy = top + s + 9.0;
             }
         }
         None if input.show.picture => {
             let placed = card(ctx, &input.colored, fabric, x0, top, big, big, None)?;
             dimensions(ctx, &placed, bounds, (x0, top, big, big));
+            if input.show.guides {
+                guides(ctx, &placed, &input.stats.guides, fabric);
+            }
             left_bottom = top + big + 8.0;
         }
         None => {}

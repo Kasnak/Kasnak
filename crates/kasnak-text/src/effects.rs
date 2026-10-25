@@ -172,32 +172,26 @@ fn letters_of(lines: &[ShapedLine], text: &str) -> Vec<Letter> {
     out
 }
 
-/// Expansion with wave K4 features. `lines` come from the shaper for `spec`.
-pub(crate) fn expand(
+/// The override of a letter (LT-10): the one for its first character, else the first listed.
+fn override_of<'s>(spec: &'s TextSpec, l: &Letter) -> Option<&'s kasnak_core::GlyphOverride> {
+    let hits = || spec.glyph_overrides.iter().filter(|o| l.chars.contains(&o.index));
+    hits().find(|o| o.index == l.chars.start).or_else(|| hits().next())
+}
+
+/// Lines re-shaped at every distinct override scale (exact satin widths and stitch choice per
+/// size); `None` where the glyph structure differs (those letters are scaled geometrically).
+fn reshape_scaled(
     object: &Object,
     spec: &TextSpec,
-    mut lines: Vec<ShapedLine>,
+    lines: &[ShapedLine],
+    letters: &[Letter],
     shaper: Shaper,
-    defaults_version: u32,
-) -> Result<Vec<Object>> {
-    let use_columns = defaults_version >= OUTLINE_COLUMNS_VERSION;
-    let mut column_cache = crate::columns::Cache::default();
-    if use_columns {
-        crate::columns::apply(&mut lines, spec, &object.underlay, &mut column_cache);
-    }
-    let placements = layout::place_lines(&lines, spec)?;
-    let letters = letters_of(&lines, &spec.text);
-
-    // Per-letter override (LT-10).
-    let override_of = |l: &Letter| {
-        let hits = || spec.glyph_overrides.iter().filter(|o| l.chars.contains(&o.index));
-        hits().find(|o| o.index == l.chars.start).or_else(|| hits().next())
-    };
-
-    // Letters re-shaped at scaled heights (exact satin widths and stitch choice per size).
+    use_columns: bool,
+    cache: &mut crate::columns::Cache,
+) -> HashMap<u64, Option<Vec<ShapedLine>>> {
     let mut scaled: HashMap<u64, Option<Vec<ShapedLine>>> = HashMap::new();
-    for l in &letters {
-        if let Some(o) = override_of(l)
+    for l in letters {
+        if let Some(o) = override_of(spec, l)
             && o.scale != 1.0
             && !scaled.contains_key(&o.scale.to_bits())
             && scaled.len() < MAX_RESHAPED_SCALES
@@ -205,25 +199,47 @@ pub(crate) fn expand(
             let s_spec = TextSpec { height_mm: spec.height_mm * o.scale, ..spec.clone() };
             let reshaped = shaper(&s_spec).ok().map(|mut ls| {
                 if use_columns {
-                    crate::columns::apply(&mut ls, &s_spec, &object.underlay, &mut column_cache);
+                    crate::columns::apply(&mut ls, &s_spec, &object.underlay, cache);
                 }
                 ls
             });
-            // Only usable if the glyph structure is the same.
             let same = reshaped.as_ref().is_some_and(|r| {
-                r.len() == lines.len() && r.iter().zip(&lines).all(|(a, b)| a.len() == b.len())
+                r.len() == lines.len() && r.iter().zip(lines).all(|(a, b)| a.len() == b.len())
             });
             scaled.insert(o.scale.to_bits(), if same { reshaped } else { None });
         }
     }
+    scaled
+}
 
-    // Place every letter's parts.
-    let mut placed: Vec<Vec<Placed>> = Vec::with_capacity(letters.len());
-    for l in &letters {
+/// Where a letter's own frame ends up (LT-10 handles): `transform` maps the letter frame
+/// (origin at the pen on the baseline, x along the baseline, y down, mm of the scaled
+/// letter) to text-local mm.
+#[derive(Debug, Clone, Copy)]
+struct LetterFrame {
+    transform: Affine,
+    rotation_deg: f64,
+    advance: f64,
+    scale: f64,
+}
+
+/// Place every letter's parts (overrides applied) and return each letter's frame.
+fn place_letters<'a>(
+    spec: &TextSpec,
+    lines: &'a [ShapedLine],
+    placements: &[Vec<layout::Placement>],
+    letters: &[Letter],
+    scaled: &'a HashMap<u64, Option<Vec<ShapedLine>>>,
+) -> Vec<(Vec<Placed<'a>>, LetterFrame)> {
+    let mut out = Vec::with_capacity(letters.len());
+    for l in letters {
         let line = &lines[l.line];
         let pls = &placements[l.line];
+        let advance = |gs: &[ShapedGlyph]| gs.iter().map(|g| g.advance).sum::<f64>();
+        let a = advance(&line[l.glyphs.clone()]);
+        let first = pls[l.glyphs.start];
         let mut parts = Vec::new();
-        match override_of(l) {
+        let frame = match override_of(spec, l) {
             None => {
                 for k in l.glyphs.clone() {
                     let (g, pl) = (&line[k], &pls[k]);
@@ -236,18 +252,21 @@ pub(crate) fn expand(
                         });
                     }
                 }
+                LetterFrame {
+                    transform: first.transform,
+                    rotation_deg: first.rotation.to_degrees(),
+                    advance: a,
+                    scale: 1.0,
+                }
             }
             Some(o) => {
-                let frame = pls[l.glyphs.start];
                 let s = o.scale;
-                let advance = |gs: &[ShapedGlyph]| gs.iter().map(|g| g.advance).sum::<f64>();
-                let a = advance(&line[l.glyphs.clone()]);
                 let reshaped = scaled.get(&s.to_bits()).and_then(|r| r.as_ref()).map(|r| &r[l.line]);
                 let centre = Point::new(a / 2.0, -s * spec.height_mm / 2.0);
                 let around = Affine::rotate_about(o.rotation_deg.to_radians(), centre)
                     .then(&Affine::translate(o.offset.x, o.offset.y))
-                    .then(&frame.transform);
-                let rotation_deg = frame.rotation.to_degrees() + o.rotation_deg;
+                    .then(&first.transform);
+                let rotation_deg = first.rotation.to_degrees() + o.rotation_deg;
                 match reshaped.filter(|_| s != 1.0) {
                     Some(r) => {
                         let gs = &r[l.glyphs.clone()];
@@ -257,7 +276,7 @@ pub(crate) fn expand(
                             let t = Affine::translate(pen + shift, 0.0).then(&around);
                             for p in &g.parts {
                                 parts.push(Placed {
-                                    part: std::borrow::Cow::Owned(p.clone()),
+                                    part: std::borrow::Cow::Borrowed(p),
                                     label: &line[l.glyphs.start].label,
                                     transform: t,
                                     rotation_deg,
@@ -287,10 +306,93 @@ pub(crate) fn expand(
                         }
                     }
                 }
+                LetterFrame { transform: around, rotation_deg, advance: a, scale: s }
             }
-        }
-        placed.push(parts);
+        };
+        out.push((parts, frame));
     }
+    out
+}
+
+/// Position of one letter for the lettering UI's per-letter handles (LT-10), in text-local mm
+/// (before the object's transform and envelope).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LetterPlacement {
+    /// Letter index (`GlyphOverride::index` of the letter's first character).
+    pub index: usize,
+    /// Rotation pivot of the letter: the middle of its cell at half its cap height.
+    pub centre: Point,
+    /// Scale pivot: the middle of the letter's cell on its baseline.
+    pub base: Point,
+    /// Direction of the letter's baseline (degrees, clockwise on screen).
+    pub angle_deg: f64,
+    /// Ink bounds of the letter in its own frame: origin `base`, x along `angle_deg`, y down
+    /// (mm, after the override's scale).
+    pub bounds: Rect,
+}
+
+/// Letter placements of a text object (one per letter that sews something, in reading order),
+/// with per-letter overrides applied exactly as in the expansion.
+pub(crate) fn letter_layout(
+    object: &Object,
+    spec: &TextSpec,
+    lines: Vec<ShapedLine>,
+    shaper: Shaper,
+) -> Result<Vec<LetterPlacement>> {
+    let placements = layout::place_lines(&lines, spec)?;
+    let letters = letters_of(&lines, &spec.text);
+    let mut cache = crate::columns::Cache::default();
+    let scaled = reshape_scaled(object, spec, &lines, &letters, shaper, false, &mut cache);
+    let placed = place_letters(spec, &lines, &placements, &letters, &scaled);
+    let mut order: Vec<usize> = (0..letters.len()).collect();
+    order.sort_by_key(|&i| (letters[i].line, letters[i].chars.start));
+    let mut out = Vec::new();
+    for i in order {
+        let (parts, f) = &placed[i];
+        let centre = f.transform.apply(Point::new(f.advance / 2.0, -f.scale * spec.height_mm / 2.0));
+        let base = f.transform.apply(Point::new(f.advance / 2.0, 0.0));
+        let to_letter = Affine::rotate(f.rotation_deg.to_radians())
+            .then(&Affine::translate(base.x, base.y))
+            .inverse()
+            .unwrap_or(Affine::IDENTITY);
+        let mut bounds = Rect::EMPTY;
+        for p in parts.iter().filter(|p| !p.part.travel) {
+            let t = p.transform.then(&to_letter);
+            bounds = bounds.union(&p.part.path.transform(&t).bounds());
+        }
+        if bounds.is_empty() {
+            continue;
+        }
+        out.push(LetterPlacement {
+            index: letters[i].chars.start,
+            centre,
+            base,
+            angle_deg: f.rotation_deg,
+            bounds,
+        });
+    }
+    Ok(out)
+}
+
+/// Expansion with wave K4 features. `lines` come from the shaper for `spec`.
+pub(crate) fn expand(
+    object: &Object,
+    spec: &TextSpec,
+    mut lines: Vec<ShapedLine>,
+    shaper: Shaper,
+    defaults_version: u32,
+) -> Result<Vec<Object>> {
+    let use_columns = defaults_version >= OUTLINE_COLUMNS_VERSION;
+    let mut column_cache = crate::columns::Cache::default();
+    if use_columns {
+        crate::columns::apply(&mut lines, spec, &object.underlay, &mut column_cache);
+    }
+    let placements = layout::place_lines(&lines, spec)?;
+    let letters = letters_of(&lines, &spec.text);
+    let override_of = |l: &Letter| override_of(spec, l);
+    let scaled = reshape_scaled(object, spec, &lines, &letters, shaper, use_columns, &mut column_cache);
+    let placed: Vec<Vec<Placed>> =
+        place_letters(spec, &lines, &placements, &letters, &scaled).into_iter().map(|(p, _)| p).collect();
 
     // Threads (alternating colours count letters that sew something, in reading order).
     let mut threads = vec![object.thread; letters.len()];

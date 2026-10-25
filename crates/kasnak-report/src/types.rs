@@ -1,6 +1,6 @@
 //! Public input types of the reports (JSON shapes match `@kasnak/engine-api`).
 
-use kasnak_core::{FabricProfile, Hoop, MachineProfile, Thread};
+use kasnak_core::{FabricProfile, Hoop, MachineProfile, Point, Polyline, Roster, Thread};
 use serde::{Deserialize, Serialize};
 
 /// Which report to build (`ReportKind` in `@kasnak/engine-api`).
@@ -14,6 +14,9 @@ pub enum ReportKind {
     Approval,
     /// True-size placement print (OU-07, HO-06).
     Placement,
+    /// Order sheet of a multi-hoop design (D-58): numbered hoop map, per-hooping counts,
+    /// registration-mark positions and the re-hooping steps.
+    Hoopings,
 }
 
 /// Paper size.
@@ -90,6 +93,12 @@ pub struct Sections {
     /// Notes (request notes and design notes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<bool>,
+    /// Team-names roster (D-56), worksheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roster: Option<bool>,
+    /// Guide objects (D-54) as thin dashed outlines on pictures and the placement print.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guides: Option<bool>,
 }
 
 /// A printable PDF report request (`ReportRequest` in `@kasnak/engine-api`).
@@ -174,6 +183,44 @@ pub struct ReportStats {
     pub hoop: Option<Hoop>,
     /// Resolved fabric profile (built-in or the design's `custom_fabric`).
     pub fabric: Option<FabricProfile>,
+    /// Outlines of the guide objects (D-54; design mm), drawn thin and dashed, never stitched.
+    /// Empty = nothing drawn.
+    pub guides: Vec<Polyline>,
+    /// Team-names roster (D-56) for the worksheet; `None` = the design's own roster, if any.
+    pub roster: Option<Roster>,
+    /// The hoopings of a multi-hoop design in sewing order (D-58), for the `hoopings` order
+    /// sheet. Empty = the design is sewn in one hooping.
+    pub hoopings: Vec<HoopingSheetEntry>,
+}
+
+/// One hooping of a multi-hoop design on the order sheet (D-58). The engine fills it from its
+/// hooping plan; positions are design mm.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HoopingSheetEntry {
+    /// `Hooping::name`; empty = "Hooping k".
+    pub name: String,
+    /// The hoop of this hooping (`None` = unknown: no outline is drawn).
+    pub hoop: Option<Hoop>,
+    /// Hoop centre (design mm).
+    pub center: Point,
+    /// Hoop rotation (degrees, clockwise), as `Hooping::rotation_deg`.
+    pub rotation_deg: f64,
+    /// Needle penetrations of this hooping's file.
+    pub stitch_count: usize,
+    /// Threads of this hooping's colour blocks, in sewing order.
+    pub threads: Vec<Thread>,
+    /// Estimated sewing time (s); 0 = unknown.
+    pub estimated_seconds: f64,
+    /// Registration marks sewn by an earlier hooping that this hooping is aligned to (design
+    /// mm; they are sewn again first in this hooping).
+    pub marks_in: Vec<Point>,
+    /// Registration marks sewn last in this hooping for a later one (design mm).
+    pub marks_out: Vec<Point>,
+    /// Outlines of the parts sewn in this hooping (design mm), shaded on the map.
+    pub outlines: Vec<Polyline>,
+    /// Machine file of this hooping (e.g. `"Rose - 2 of 3.dst"`), if known.
+    pub file: Option<String>,
 }
 
 /// One design on a contact sheet (LB-04). Filled by the desktop library from a `LibraryEntry`.

@@ -92,6 +92,8 @@ pub(crate) struct Options {
     pub file_name: String,
     /// User font: start the notes with [`LICENCE_NOTE`].
     pub user: bool,
+    /// Picker category; `None` = from the font's OS/2 classification.
+    pub category: Option<crate::info::FontCategory>,
 }
 
 /// Characters converted from user fonts.
@@ -123,6 +125,7 @@ impl Options {
             style: None,
             file_name: file_name.to_string(),
             user: true,
+            category: None,
         }
     }
 }
@@ -146,6 +149,23 @@ impl Names {
 }
 
 /// Overlap-free polygons of a glyph (Y up, `.kasfont` units).
+/// The outer contours of a glyph as drawn (before merging), when it has several that overlap
+/// (fonts made from variable masters keep overlapping strokes): each one is usually a whole
+/// stroke, used when the merged shape cannot be split into columns.
+fn glyph_strokes_as_drawn(src: &Source, g: GlyphId) -> Vec<Polygon> {
+    let rings = src.outline(g);
+    let areas: Vec<f64> = rings.iter().map(|r| kasnak_geom::polyline::signed_area(r)).collect();
+    let Some(main) = areas.iter().copied().max_by(|a, b| a.abs().total_cmp(&b.abs())) else {
+        return Vec::new();
+    };
+    rings
+        .iter()
+        .zip(&areas)
+        .filter(|(_, a)| a.signum() == main.signum())
+        .map(|(r, _)| Polygon::from_ring(r.clone()))
+        .collect()
+}
+
 fn glyph_polys(src: &Source, g: GlyphId) -> Vec<Polygon> {
     let rings = src.outline(g);
     if rings.is_empty() {
@@ -212,13 +232,14 @@ impl Converter<'_> {
             return;
         }
         let polys = glyph_polys(&self.src, g);
-        let glyph = self.strokes_glyph(c, advance, &polys);
+        let raw = glyph_strokes_as_drawn(&self.src, g);
+        let glyph = self.strokes_glyph(c, advance, &polys, &raw);
         self.glyphs.insert(c, glyph);
     }
 
-    fn strokes_glyph(&mut self, c: char, advance: i32, polys: &[Polygon]) -> GlyphData {
+    fn strokes_glyph(&mut self, c: char, advance: i32, polys: &[Polygon], raw: &[Polygon]) -> GlyphData {
         let p = self.params_for(c);
-        let s = strokify::strokify(polys, &p);
+        let s = strokify::strokify(polys, raw, &p);
         for msg in s.problems {
             self.problems.push((c, msg));
         }
@@ -350,7 +371,7 @@ impl Converter<'_> {
         }
         let g = self.src.glyph(dotted)?;
         let advance = self.src.advance(g).round() as i32;
-        let glyph = self.strokes_glyph(c, advance, &polys);
+        let glyph = self.strokes_glyph(c, advance, &polys, &[]);
         self.glyphs.insert(c, glyph);
         Some(())
     }
@@ -460,10 +481,12 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
         ascender: asc.round() as i32,
         descender: desc.round() as i32,
     };
-    let style = match opts.style {
+    let mut style = match opts.style {
         Some(s) => s,
         None => derived_style(&cv.widths),
     };
+    let category = opts.category.unwrap_or_else(|| crate::fonts::detect_category(&cv.src.face));
+    style.flags = (style.flags & !7) | kasfont::category_code(category);
 
     // Names.
     let family = crate::fonts::face_name(&cv.src.face);
@@ -542,4 +565,22 @@ fn derived_style(widths: &[f64]) -> Style {
         run_below_mm: (min * 0.7).clamp(3.0, 6.0),
         flags: 0,
     }
+}
+
+/// Overlap-free polygons of characters of a font file (design aid).
+#[cfg(test)]
+pub(crate) fn debug_source(bytes: &[u8]) -> impl Fn(char) -> Vec<Polygon> + '_ {
+    move |c| {
+        let src = Source::new(bytes).expect("font");
+        src.glyph(c).map(|g| glyph_polys(&src, g)).unwrap_or_default()
+    }
+}
+
+/// Signed areas of a character's contours as drawn (design aid).
+#[cfg(test)]
+pub(crate) fn debug_rings(bytes: &[u8], c: char) -> Vec<f64> {
+    let src = Source::new(bytes).expect("font");
+    src.glyph(c)
+        .map(|g| src.outline(g).iter().map(|r| kasnak_geom::polyline::signed_area(r)).collect())
+        .unwrap_or_default()
 }

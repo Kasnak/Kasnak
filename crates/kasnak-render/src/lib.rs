@@ -151,6 +151,29 @@ pub fn render_png(pattern: &StitchPattern, options: &RenderOptions) -> Result<Ve
 
 /// Render a pattern to an RGBA image (e.g. for production sheets or further compositing).
 pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<RgbaImage> {
+    check_size(options)?;
+    Ok(draw(pattern, options, needle_bounds(pattern)))
+}
+
+/// Like [`render_rgba`], but fit `frame` (design mm) as well as the needle drops, e.g. to show
+/// hoop outlines that reach beyond the stitches. The union of both is fitted, so stitches are
+/// never cut off; an empty or non-finite frame is ignored.
+pub fn render_rgba_framed(
+    pattern: &StitchPattern,
+    options: &RenderOptions,
+    frame: Rect,
+) -> Result<RgbaImage> {
+    check_size(options)?;
+    let mut bounds = needle_bounds(pattern);
+    let finite = [frame.min.x, frame.min.y, frame.max.x, frame.max.y].iter().all(|v| valid(*v, 0.0));
+    if !frame.is_empty() && finite {
+        bounds.include(frame.min);
+        bounds.include(frame.max);
+    }
+    Ok(draw(pattern, options, bounds))
+}
+
+fn check_size(options: &RenderOptions) -> Result<()> {
     let (w, h) = (options.width_px, options.height_px);
     if w == 0 || h == 0 {
         return Err(Error::Invalid(format!("render size must not be zero ({w}×{h})")));
@@ -161,7 +184,7 @@ pub fn render_rgba(pattern: &StitchPattern, options: &RenderOptions) -> Result<R
             MAX_PIXELS / (1024 * 1024)
         )));
     }
-    Ok(draw(pattern, options))
+    Ok(())
 }
 
 /// Side of the square OS thumbnail stored in `.kas` files (PLAN.md D-35).
@@ -190,7 +213,7 @@ pub fn thumbnail_options() -> RenderOptions {
 /// Render the OS thumbnail (see [`thumbnail_options`]). An empty pattern gives a plain
 /// fabric-colored image.
 pub fn render_thumbnail_rgba(pattern: &StitchPattern) -> RgbaImage {
-    draw(pattern, &thumbnail_options())
+    draw(pattern, &thumbnail_options(), needle_bounds(pattern))
 }
 
 /// Render the OS thumbnail and encode it as JPEG (quality [`THUMBNAIL_JPEG_QUALITY`]): the
@@ -199,13 +222,12 @@ pub fn render_thumbnail_jpeg(pattern: &StitchPattern) -> Result<Vec<u8>> {
     encode_jpeg(&render_thumbnail_rgba(pattern), THUMBNAIL_JPEG_QUALITY)
 }
 
-/// Draw with already validated options.
-fn draw(pattern: &StitchPattern, options: &RenderOptions) -> RgbaImage {
+/// Draw with already validated options, fitting `bounds` (design mm) into the image.
+fn draw(pattern: &StitchPattern, options: &RenderOptions, bounds: Rect) -> RgbaImage {
     let (w, h) = (options.width_px, options.height_px);
     let thread_mm = if options.realistic { REALISTIC_THREAD_WIDTH_MM } else { FLAT_THREAD_WIDTH_MM };
-    // Fit the needle drops only: jumps (shown or not) never enlarge the picture, so a far start
-    // or end point (SQ-11) does not shrink the design; jump lines leaving the frame are clipped.
-    let bounds = needle_bounds(pattern);
+    // Callers fit the needle drops: jumps (shown or not) never enlarge the picture, so a far
+    // start or end point (SQ-11) does not shrink the design; jump lines leaving it are clipped.
     let (scale, origin) = fit(bounds, thread_mm, w, h, options.padding_px);
 
     let bg = match options.background {

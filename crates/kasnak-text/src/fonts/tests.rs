@@ -210,6 +210,20 @@ fn builtin_facts_report_licence_and_sizes() {
     assert_eq!(registry::font("kasnak-small").unwrap().style.min_height_mm, 4.0);
 }
 
+#[test]
+fn every_builtin_font_has_a_category() {
+    use crate::info::FontCategory;
+    let cat = |n: &str| crate::info::font_info(&FontRef::Builtin { name: n.into() }).unwrap().category;
+    assert_eq!(cat("kasnak-sans"), Some(FontCategory::Sans));
+    assert_eq!(cat("kasnak-block"), Some(FontCategory::Block));
+    assert_eq!(cat("kasnak-script"), Some(FontCategory::Script));
+    assert_eq!(cat("kasnak-serif"), Some(FontCategory::Serif));
+    assert_eq!(cat("kasnak-small"), Some(FontCategory::Small));
+    for n in builtin_font_names() {
+        assert!(cat(&n).is_some(), "{n}");
+    }
+}
+
 /// An open font that ships with Kasnak (Noto Sans subset of the report crate, SIL OFL).
 fn noto() -> Option<Vec<u8>> {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -258,6 +272,15 @@ fn convert_font_makes_an_embroidery_font() {
         crate::info::font_info_with_assets(&FontRef::Embedded { asset: "noto.ttf".into() }, &assets).unwrap();
     assert_eq!(info.kind, crate::info::FontKind::Outline);
     assert!(info.license.is_none());
+    // Noto Sans says it is a sans in its OS/2 table (or nothing): the converted font keeps that.
+    let detected = crate::fonts::detect_category(&rustybuzz::ttf_parser::Face::parse(&ttf, 0).unwrap());
+    assert_eq!(info.category, Some(detected));
+    assert!(matches!(detected, crate::info::FontCategory::Sans | crate::info::FontCategory::Other));
+    let kas = crate::info::font_info_with_assets(&FontRef::Embedded { asset: "x".into() }, &move |_| {
+        Some(Arc::new(conv.kasfont.clone()))
+    })
+    .unwrap();
+    assert_eq!(kas.category, Some(detected));
 }
 
 #[test]

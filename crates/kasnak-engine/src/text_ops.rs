@@ -5,6 +5,8 @@
 use crate::Engine;
 use crate::generation::{GenEnv, generate};
 use kasnak_core::{Command, Design, Error, FontRef, Group, GroupId, Object, ObjectId, Result, Shape};
+use kasnak_core::{Point, Rect};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -56,7 +58,77 @@ fn group_name(o: &Object, text: &str) -> String {
     name
 }
 
+/// Where one letter of a text object sits (LT-10; `GlyphPlacement` in `@kasnak/engine-api`), in
+/// design mm after the object's transform and envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GlyphPlacement {
+    /// Letter index (`GlyphOverride::index`).
+    pub index: usize,
+    /// Ink centre: the rotation pivot of the letter's override (middle of its cell at half its
+    /// cap height).
+    pub centre: Point,
+    /// Baseline centre: the scale pivot of the letter's override.
+    pub base: Point,
+    /// Direction of the letter's x axis (degrees, clockwise on screen): baseline direction plus
+    /// the override's rotation.
+    pub angle_deg: f64,
+    /// Ink bounds in the letter's own frame (origin `base`, x along `angle_deg`, y down; mm in
+    /// design units). JSON name `box`.
+    #[serde(rename = "box")]
+    pub bounds: Rect,
+}
+
+/// Step used to measure directions and stretch through the transform and envelope (mm).
+const PROBE_MM: f64 = 0.1;
+
 impl Engine {
+    /// Where every letter of text object `id` sits (LT-10), for the lettering UI's per-letter
+    /// handles: one [`GlyphPlacement`] per letter that sews something, in reading order. The
+    /// placements come from `kasnak_text::letter_layout_with_assets` (overrides applied exactly
+    /// as the text is sewn) in the text's local mm and are mapped through the envelope (same
+    /// frame as the sewn glyphs) and the object's transform; the angle and the box follow the
+    /// local direction and stretch of that mapping at the baseline centre. Errors: unknown id,
+    /// not a text object, or a text that cannot be laid out (e.g. a missing font).
+    pub fn glyph_layout(&self, id: ObjectId) -> Result<Vec<GlyphPlacement>> {
+        let object = self.design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
+        if !matches!(object.shape, Shape::Text(_)) {
+            return Err(Error::Invalid("glyph layout needs a text object".into()));
+        }
+        let lookup = |name: &str| self.assets.get(name).cloned();
+        let letters = kasnak_text::letter_layout_with_assets(object, &lookup)?;
+        let map = if crate::envelope::warps(object) {
+            let glyphs =
+                kasnak_text::expand_text_with_assets(object, self.design.settings.defaults_version, &lookup)?;
+            crate::envelope::glyph_map(object, &glyphs)?
+        } else {
+            None
+        };
+        let t = object.transform;
+        let place = |p: Point| t.apply(map.as_ref().map_or(p, |m| m.apply(p)));
+        Ok(letters
+            .into_iter()
+            .map(|l| {
+                let a = l.angle_deg.to_radians();
+                let (dx, dy) = (Point::new(a.cos(), a.sin()), Point::new(-a.sin(), a.cos()));
+                let base = place(l.base);
+                let along = place(l.base + dx * PROBE_MM) - base;
+                let across = place(l.base + dy * PROBE_MM) - base;
+                let (sx, sy) = (along.length() / PROBE_MM, across.length() / PROBE_MM);
+                let usable = |s: f64| if s.is_finite() && s > 0.0 { s } else { 1.0 };
+                let (sx, sy) = (usable(sx), usable(sy));
+                let angle_deg =
+                    if along.length() > 0.0 { along.y.atan2(along.x).to_degrees() } else { l.angle_deg };
+                let b = l.bounds;
+                let bounds = if b.is_empty() {
+                    b
+                } else {
+                    Rect::new(Point::new(b.min.x * sx, b.min.y * sy), Point::new(b.max.x * sx, b.max.y * sy))
+                };
+                GlyphPlacement { index: l.index, centre: place(l.centre), base, angle_deg, bounds }
+            })
+            .collect())
+    }
+
     /// "Convert text to objects" (LT-18): replace the text object `id` by its letters as ordinary
     /// objects, as one undo step labelled [`TEXT_TO_OBJECTS_LABEL`]. The letters are expanded
     /// exactly as the text is sewn — the design's defaults version, the current fonts (embedded

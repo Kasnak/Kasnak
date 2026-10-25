@@ -333,6 +333,18 @@ pub(crate) fn draw(ctx: &mut Ctx, input: &Input) -> Result<()> {
                 ctx.w.form(form, [PT, 0.0, 0.0, -PT, ox * PT, (h - oy) * PT]);
             }
 
+            // Guide objects (D-54): printed, never stitched.
+            if input.show.guides {
+                let stroke = Stroke::dashed(Color::hex(0x374151), 0.25, 1.6, 1.0);
+                for g in &input.stats.guides {
+                    if g.points.len() < 2 || !g.points.iter().all(|p| p.is_finite()) {
+                        continue;
+                    }
+                    let pts: Vec<(f64, f64)> = g.points.iter().map(|p| at(p.x, p.y)).collect();
+                    ctx.w.polyline(&pts, g.closed, None, Some(stroke));
+                }
+            }
+
             // Design bounds with its size, design centre and "top" marker.
             if !needle.is_empty() {
                 let (b0, b1) = (at(needle.min.x, needle.min.y), at(needle.max.x, needle.max.y));

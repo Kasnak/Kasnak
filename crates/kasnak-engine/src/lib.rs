@@ -38,6 +38,7 @@ mod geometry;
 mod hooping;
 mod imaging;
 pub mod links;
+mod motifs;
 mod outline;
 mod overlaps;
 mod profiles;
@@ -79,13 +80,14 @@ pub use kasnak_svg::SvgImportOptions;
 pub use kasnak_svg::{VectorContent, VectorFormat};
 pub use kasnak_text::{ConvertedFont, FontInfo, FontKind};
 pub use kasnak_threads::{ConversionRow, ImportedChart, ThreadChart};
+pub use motifs::MOTIF_ID_PREFIX;
 pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
 pub use profiles::{find_chart, sanitize_machine};
 pub use roster::{NamedFile, sanitize_file_stem};
 pub use stats::TimeModel;
-pub use text_ops::{FONT_ASSET_PREFIX, TEXT_TO_OBJECTS_LABEL};
+pub use text_ops::{FONT_ASSET_PREFIX, GlyphPlacement, TEXT_TO_OBJECTS_LABEL};
 pub use usage::{BlockUsage, ThreadUsage, UsageModel};
-pub use validate::{DENSITY_LIMIT, TINY_OBJECT_MM};
+pub use validate::{DENSITY_LIMIT, LACE_CELL_MM, TINY_OBJECT_MM};
 
 /// Summary numbers for the status bar and production sheet.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -635,6 +637,13 @@ impl Engine {
         let design = self.design.clone();
         let machine = self.machine();
         let fabric = self.fabric();
+        // Free-standing lace (SP-02, D-60): unsupported areas of the sewn objects.
+        let lace = if design.settings.lace {
+            let view = self.sewing_view();
+            kasnak_stitch::lace_unsupported_areas(&view.refs(), validate::LACE_CELL_MM)
+        } else {
+            Vec::new()
+        };
         let visible: Vec<&Object> = design.objects.iter().filter(|o| o.visible).collect();
         let full = self.resolve_full(&design, &visible, &machine, &fabric, false);
 
@@ -689,6 +698,7 @@ impl Engine {
                 .as_ref()
                 .filter(|b| !b.asset.is_empty() && !self.assets.contains_key(&b.asset))
                 .map(|b| b.asset.clone()),
+            lace,
         };
         Ok(validate::validate(&input))
     }
@@ -1176,6 +1186,16 @@ fn referenced_assets(design: &Design) -> Vec<String> {
             v.push(name.to_string());
         }
     }
+    // Appliqué fabric photos (AP-07).
+    let photos = design.objects.iter().filter_map(|o| match &o.stitch {
+        kasnak_core::StitchKind::Applique(p) => p.fabric.as_ref().and_then(|f| f.image.as_deref()),
+        _ => None,
+    });
+    for name in photos {
+        if !name.is_empty() && !v.iter().any(|a| a == name) {
+            v.push(name.to_string());
+        }
+    }
     v
 }
 
@@ -1491,6 +1511,8 @@ mod tests;
 mod tests_k3;
 #[cfg(test)]
 mod tests_k4;
+#[cfg(test)]
+mod tests_k4b;
 #[cfg(test)]
 mod tests_k5;
 #[cfg(test)]

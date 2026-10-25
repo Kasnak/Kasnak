@@ -787,6 +787,7 @@ fn keep_long_satins_are_not_flagged_for_long_stitches() {
         ],
         resequenced: None,
         backdrop_missing: None,
+        lace: Vec::new(),
     };
     let long: Vec<Warning> =
         validate::validate(&input).into_iter().filter(|w| w.code == "stitch_too_long").collect();

@@ -35,16 +35,17 @@ thumbnails) never travels as JSON: `logo` / `mockup_png` members in the request 
 
 | Member | Default | Notes |
 |---|---|---|
-| `kind` | `worksheet` | `worksheet` · `approval` · `placement` |
+| `kind` | `worksheet` | `worksheet` · `approval` · `placement` · `hoopings` |
 | `colorway` | `null` = main palette | index into `Design::colorways`; out of range = `Error::Invalid` |
 | `page` | `a4` | `a4` (210 × 297 mm) · `letter` (8.5 × 11 in) |
 | `units` | `mm` | `mm` (thread lengths in m) · `inch` (thread lengths in yd) |
 | `language` | `en` | `en` · `tr` (labels; Turkish uses a decimal comma and a thousands dot) |
 | `company`, `customer`, `notes` | none | header / meta line / notes panel |
-| `sections` | kind defaults | `picture, colors, sequence, stops, fabric, hoop, needles, thread_usage, notes` |
+| `sections` | kind defaults | `picture, colors, sequence, stops, fabric, hoop, needles, thread_usage, notes, roster, guides` |
 
-Section defaults: worksheet = all on; approval = picture, colors, notes; placement = picture
-(the 1:1 stitches), hoop (outline + template grid), notes.
+Section defaults: worksheet = all on; approval = picture, colors, notes, guides; placement =
+picture (the 1:1 stitches), hoop (outline + template grid), notes, guides; hoopings = picture,
+colors, hoop, notes, guides.
 
 ### `ReportStats`
 
@@ -57,6 +58,9 @@ Section defaults: worksheet = all on; approval = picture, colors, notes; placeme
 | `block_slots` | palette slot per colour block, by matching block threads | the planner's exact slots |
 | `thread_usage` | empty (usage columns hidden) | CO-13 usage per palette slot |
 | `machine`, `hoop`, `fabric` | resolved with the D-44 rules (custom profile when selected, else built-in) | the engine's resolution |
+| `guides` | empty | guide-object outlines (D-54), design mm |
+| `roster` | `None` (the design roster is used) | the resolved roster (D-56) |
+| `hoopings` | empty | the hooping plan (D-58), see below |
 
 ### `ContactEntry` / `ContactOptions`
 
@@ -125,6 +129,37 @@ pages.
   band and at band crossings (each mark lies on exactly 2 or 4 sheets), a tile name ("B2 · row 2
   of 3, column 2 of 2") and a mini map of the sheets.
 
+### Guides and team names (K4: D-54, D-56)
+- **Guides** (`sections.guides`, default on): `ReportStats::guides` (design mm, filled by the
+  engine from `Object::guide` objects) are drawn as thin dashed lines over the worksheet and
+  approval pictures (clipped to the picture; dark on light fabric, light on dark fabric) and at
+  true size on the placement print. They never enlarge pictures or the placement tiling.
+- **Team names** (`sections.roster`, worksheet, default on): `ReportStats::roster`, else the
+  design's own roster, as a compact table (number, tick box, one column per roster column) after
+  the notes; it continues on more pages with the header row repeated. A roster without rows
+  prints nothing.
+- Empty guides and no roster leave every report byte-identical to the K3 output (tested against
+  the K3 PDFs and by `empty_new_sections_change_nothing`).
+
+### Hooping order sheet (`kind: "hoopings"`, D-58)
+`ReportStats::hoopings: Vec<HoopingSheetEntry>` in sewing order:
+`HoopingSheetEntry { name, hoop: Option<Hoop>, center (design mm), rotation_deg (clockwise),
+stitch_count, threads (colour blocks), estimated_seconds, marks_in, marks_out (design mm),
+outlines (parts sewn, design mm), file }`.
+- **Hoop map:** the design picture framed to the union of the stitches, every hoop outline and
+  every mark (`kasnak_render::render_rgba_framed`), with each hoop (rotated rectangle or oval)
+  dashed in its own colour, the parts it sews outlined, registration marks as crosshairs and a
+  numbered badge at each hoop centre; guides on top.
+- Totals (size, stitches, number of hoopings, time) and the flow "1 Hoop ▸ 2 Sew ▸ 3 Re-hoop
+  and align the marks ▸ 4 Repeat for every hooping".
+- **Per hooping:** badge, name, hoop and rotation, stitches, colour chips, time, then numbered
+  steps: hoop (first) or unhoop and re-hoop as the map shows; align with the registration marks
+  sewn earlier, given in the hoop's own frame ("A 39.3 mm left, 30.9 mm up" from the hoop
+  centre, same convention as `kasnak_plan::Field::local`); sew the file (name, stitches,
+  colours); leave the marks sewn for the next hooping.
+- With no hoopings the sheet shows the design and "This design is sewn in one hooping".
+- Section defaults: picture, colors, hoop, notes, guides.
+
 ### Contact sheet (LB-04)
 A grid of thumbnails (default 4 per row) with a format badge, name, size, stitch count, colour
 count and up to 16 thread chips; unreadable files show their error, missing or broken thumbnails
@@ -141,7 +176,7 @@ a placeholder. Identical images are embedded once.
 | `analysis` | colour blocks, palette slots, stops with reasons, spools, profile resolution, `ReportStats::from_pattern` |
 | `advice` | backing / topping / hooping advice (EF-19) |
 | `picture` | design pictures (kasnak-render) and dimension lines |
-| `worksheet`, `approval`, `placement`, `contact` | the four layouts |
+| `worksheet`, `approval`, `placement`, `hoopings`, `contact` | the layouts |
 
 ### Fonts
 - **Noto Sans Regular 2.015 and Bold 2.008** by the Noto Project Authors / Google, **SIL Open
@@ -183,6 +218,9 @@ anchors render exactly as before (their jumps start and end on needle drops). Re
 `far_anchors_do_not_change_renders_or_thumbnails`, `needle_bounds_ignore_jumps_and_anchors`
 (kasnak-render) and `metadata_and_thumbnail_ignore_anchor_moves` (kasnak-file).
 
+`kasnak_render::render_rgba_framed(pattern, options, frame)` fits the union of the needle drops
+and a given frame (the hoop map uses it); `render_rgba` is unchanged.
+
 `kasnak_render::RenderOptions` also has `colorway: Option<usize>` (serde default `None`): the
 renderer draws the pattern it is given; the engine reads the field and passes the colorway
 pattern.
@@ -194,6 +232,7 @@ pattern.
 | Worksheet (A4, picture 76 mm at 200 dpi) | 240–265 ms | 173 KB |
 | Approval (no mock-up, 3 colour versions) | 340 ms | 220 KB |
 | Placement (one sheet, vector stitches) | 30 ms | 85 KB |
+| Hooping order sheet (3 hoopings, guides) | 122 ms | 79 KB |
 
 Most of the time is the realistic stitch render; colour-version previews are drawn flat
 (shading is invisible at that size). A 20 000-stitch worksheet is about 175 KB, a one-sheet

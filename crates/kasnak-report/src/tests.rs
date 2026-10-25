@@ -562,8 +562,10 @@ fn output_is_deterministic() {
 fn fifty_thousand_stitches_in_time() {
     let (d, p) = sample(50_000);
     assert!(p.stitch_count() >= 50_000);
-    let s = stats(&d, &p, None);
-    for kind in [ReportKind::Worksheet, ReportKind::Approval, ReportKind::Placement] {
+    let mut s = stats(&d, &p, None);
+    s.hoopings = hoopings_sample();
+    s.guides = guide_lines();
+    for kind in [ReportKind::Worksheet, ReportKind::Approval, ReportKind::Placement, ReportKind::Hoopings] {
         let req = ReportRequest { kind, ..Default::default() };
         let start = Instant::now();
         let pdf = report(&d, &p, &s, &req, None, None).unwrap();
@@ -574,4 +576,212 @@ fn fifty_thousand_stitches_in_time() {
             assert!(ms < 500.0, "{kind:?} took {ms:.0} ms");
         }
     }
+}
+
+// ----- K4/K5: guides, roster, hooping order sheet -------------------------------------------
+
+use kasnak_core::{Hoop as KHoop, Point, Polyline, Roster};
+
+fn guide_lines() -> Vec<Polyline> {
+    vec![
+        Polyline {
+            points: vec![
+                Point::new(-45.0, -45.0),
+                Point::new(45.0, -45.0),
+                Point::new(45.0, 45.0),
+                Point::new(-45.0, 45.0),
+            ],
+            closed: true,
+        },
+        Polyline { points: vec![Point::new(-60.0, 0.0), Point::new(60.0, 0.0)], closed: false },
+    ]
+}
+
+/// Empty guides / roster / hoopings leave every existing report exactly as before, whatever the
+/// sections say.
+#[test]
+fn empty_new_sections_change_nothing() {
+    let (mut d, p) = sample(5_000);
+    d.roster = None;
+    let s = stats(&d, &p, None);
+    for kind in [ReportKind::Worksheet, ReportKind::Approval, ReportKind::Placement] {
+        let base = ReportRequest { kind, ..Default::default() };
+        let on = ReportRequest {
+            sections: Sections { roster: Some(true), guides: Some(true), ..Default::default() },
+            ..base.clone()
+        };
+        let off = ReportRequest {
+            sections: Sections { roster: Some(false), guides: Some(false), ..Default::default() },
+            ..base.clone()
+        };
+        let a = report(&d, &p, &s, &base, None, None).unwrap();
+        assert_eq!(a, report(&d, &p, &s, &on, None, None).unwrap(), "{kind:?}");
+        assert_eq!(a, report(&d, &p, &s, &off, None, None).unwrap(), "{kind:?}");
+        // A roster with no rows is no roster.
+        let mut empty_roster = s.clone();
+        empty_roster.roster = Some(Roster { columns: vec!["Name".into()], rows: vec![] });
+        assert_eq!(a, report(&d, &p, &empty_roster, &base, None, None).unwrap(), "{kind:?}");
+    }
+}
+
+#[test]
+fn guides_are_drawn_dashed_on_pictures_and_the_placement_print() {
+    let (d, p) = sample(4_000);
+    let mut s = stats(&d, &p, None);
+    s.guides = guide_lines();
+    for kind in [ReportKind::Worksheet, ReportKind::Approval, ReportKind::Placement] {
+        let req = ReportRequest { kind, ..Default::default() };
+        let with = report(&d, &p, &s, &req, None, None).unwrap();
+        check_pdf(&with);
+        out(&format!("guides_{kind:?}.pdf"), &with);
+        let plain = ReportStats { guides: Vec::new(), ..s.clone() };
+        assert_ne!(with, report(&d, &p, &plain, &req, None, None).unwrap(), "{kind:?}");
+        // Switched off: same as without guides.
+        let off =
+            ReportRequest { sections: Sections { guides: Some(false), ..Default::default() }, ..req.clone() };
+        assert_eq!(
+            report(&d, &p, &s, &off, None, None).unwrap(),
+            report(&d, &p, &plain, &req, None, None).unwrap()
+        );
+    }
+    // On the placement print the guides are at true size: the square spans 90 mm.
+    let req = ReportRequest { kind: ReportKind::Placement, ..Default::default() };
+    let pdf = report(&d, &p, &s, &req, None, None).unwrap();
+    let k = 72.0 / 25.4;
+    let content: String = streams(&pdf).iter().map(|(_, d)| String::from_utf8_lossy(d).to_string()).collect();
+    let m = form_matrices(&content)[0];
+    // Origin on paper (pt) = the form matrix translation; the guide corners lie 45 mm away.
+    let left = m[4] - 45.0 * k;
+    let right = m[4] + 45.0 * k;
+    let numbers: Vec<f64> = content.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+    let near = |v: f64| numbers.iter().any(|n| (n - v).abs() < 0.01);
+    assert!(near(left) && near(right), "guide corners at {left} / {right} pt");
+}
+
+#[test]
+fn worksheet_lists_the_roster() {
+    let (mut d, p) = sample(3_000);
+    d.roster = Some(Roster {
+        columns: vec!["İsim".into(), "Numara".into(), "Beden".into()],
+        rows: (0..95)
+            .map(|i| {
+                vec![
+                    format!("Oyuncu Şükrü Çağlar {i}"),
+                    (i + 1).to_string(),
+                    ["S", "M", "L", "XL"][i % 4].into(),
+                ]
+            })
+            .collect(),
+    });
+    let s = stats(&d, &p, None);
+    let req = ReportRequest { language: Language::Tr, ..Default::default() };
+    let pdf = report(&d, &p, &s, &req, None, None).unwrap();
+    check_pdf(&pdf);
+    out("worksheet_roster.pdf", &pdf);
+    assert!(page_count(&pdf) >= 3, "95 names continue on more pages ({})", page_count(&pdf));
+    // The engine roster wins over the design roster.
+    let mut own = s.clone();
+    own.roster = Some(Roster { columns: vec!["Name".into()], rows: vec![vec!["Ada".into()]] });
+    let short = report(&d, &p, &own, &req, None, None).unwrap();
+    assert!(page_count(&short) < page_count(&pdf));
+    // Section off: no roster.
+    let off =
+        ReportRequest { sections: Sections { roster: Some(false), ..Default::default() }, ..req.clone() };
+    let mut no_roster = d.clone();
+    no_roster.roster = None;
+    assert_eq!(
+        report(&d, &p, &s, &off, None, None).unwrap(),
+        report(&no_roster, &p, &s, &req, None, None).unwrap()
+    );
+}
+
+fn hoopings_sample() -> Vec<HoopingSheetEntry> {
+    let hoop = KHoop::new("h100", "100 × 100", 100.0, 100.0);
+    let mut oval = KHoop::new("o90", "Oval 90 × 70", 90.0, 70.0);
+    oval.shape = kasnak_core::HoopShape::Oval;
+    vec![
+        HoopingSheetEntry {
+            name: "Sol".into(),
+            hoop: Some(hoop.clone()),
+            center: Point::new(-35.0, 0.0),
+            stitch_count: 12_000,
+            threads: vec![thread("#1f6f43", "Green", "1751"), thread("#f2c94c", "Gold", "1624")],
+            estimated_seconds: 900.0,
+            marks_out: vec![Point::new(5.0, -40.0), Point::new(5.0, 40.0)],
+            outlines: vec![Polyline {
+                points: vec![
+                    Point::new(-80.0, -40.0),
+                    Point::new(0.0, -40.0),
+                    Point::new(0.0, 40.0),
+                    Point::new(-80.0, 40.0),
+                ],
+                closed: true,
+            }],
+            file: Some("Rozet - 1 of 3.dst".into()),
+            ..Default::default()
+        },
+        HoopingSheetEntry {
+            name: String::new(),
+            hoop: Some(hoop),
+            center: Point::new(35.0, 0.0),
+            rotation_deg: 15.0,
+            stitch_count: 10_500,
+            threads: vec![thread("#f2c94c", "Gold", "1624")],
+            estimated_seconds: 700.0,
+            marks_in: vec![Point::new(5.0, -40.0), Point::new(5.0, 40.0)],
+            marks_out: vec![Point::new(30.0, 45.0)],
+            file: Some("Rozet - 2 of 3.dst".into()),
+            ..Default::default()
+        },
+        HoopingSheetEntry {
+            name: "Alt".into(),
+            hoop: Some(oval),
+            center: Point::new(30.0, 70.0),
+            stitch_count: 4_000,
+            threads: vec![thread("#b3261e", "Red", "1747")],
+            marks_in: vec![Point::new(30.0, 45.0)],
+            ..Default::default()
+        },
+    ]
+}
+
+#[test]
+fn hooping_order_sheet() {
+    let (d, p) = sample(8_000);
+    let mut s = stats(&d, &p, None);
+    s.hoopings = hoopings_sample();
+    s.guides = guide_lines();
+    for (lang, page) in [(Language::En, PageSize::A4), (Language::Tr, PageSize::Letter)] {
+        let req = ReportRequest {
+            kind: ReportKind::Hoopings,
+            language: lang,
+            page,
+            customer: Some("Ayşe".into()),
+            ..Default::default()
+        };
+        let pdf = report(&d, &p, &s, &req, None, None).unwrap();
+        check_pdf(&pdf);
+        out(&format!("hoopings_{lang:?}.pdf"), &pdf);
+        assert!(page_count(&pdf) <= 2, "{} pages", page_count(&pdf));
+    }
+    // A single-hoop design still gets a sheet (saying so).
+    let single = stats(&d, &p, None);
+    let req = ReportRequest { kind: ReportKind::Hoopings, ..Default::default() };
+    let pdf = report(&d, &p, &single, &req, None, None).unwrap();
+    check_pdf(&pdf);
+    out("hoopings_single.pdf", &pdf);
+    // Mark positions are given in the rotated hoop frame.
+    let e = &s.hoopings[1];
+    let (x, y) = crate::hoopings::to_hoop(e, e.marks_in[0]);
+    let (sin, cos) = 15f64.to_radians().sin_cos();
+    assert!((e.center.x + x * cos - y * sin - 5.0).abs() < 1e-9);
+    // JSON names.
+    let r: ReportRequest =
+        serde_json::from_str(r#"{"kind":"hoopings","sections":{"roster":false,"guides":true}}"#).unwrap();
+    assert_eq!(
+        (r.kind, r.sections.roster, r.sections.guides),
+        (ReportKind::Hoopings, Some(false), Some(true))
+    );
+    let e: HoopingSheetEntry = serde_json::from_str(r#"{"name":"A","center":{"x":1,"y":2}}"#).unwrap();
+    assert_eq!((e.center, e.hoop.is_none()), (Point::new(1.0, 2.0), true));
 }

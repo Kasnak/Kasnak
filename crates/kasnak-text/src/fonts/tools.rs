@@ -287,3 +287,111 @@ fn kasfont_try() {
     let assets = move |name: &str| (name == "font.kasfont").then(|| data.clone());
     sheets(&stem, &FontRef::Embedded { asset: "font.kasfont".into() }, &assets);
 }
+
+/// Conversion settings from `KASNAK_P` (`key=value,...`, keys = `Params` fields).
+pub(crate) fn params_from_env(mut p: crate::convert::strokify::Params) -> crate::convert::strokify::Params {
+    for kv in std::env::var("KASNAK_P").unwrap_or_default().split(',').filter(|s| !s.is_empty()) {
+        let Some((k, v)) = kv.split_once('=') else { continue };
+        let v: f64 = v.trim().parse().expect("number");
+        match k.trim() {
+            "cell_ratio" => p.cell_ratio = v,
+            "corner_deg" => p.corner_deg = v,
+            "pair_min_deg" => p.pair_min_deg = v,
+            "spur_ratio" => p.spur_ratio = v,
+            "short_spur" => p.short_spur = v,
+            "smooth" => p.smooth = v,
+            "min_coverage" => p.min_coverage = v,
+            "monoline" => p.monoline = Some(v),
+            "width_scale" => p.width_scale = v,
+            other => panic!("unknown parameter {other}"),
+        }
+    }
+    p
+}
+
+/// Convert only `KASNAK_CHARS` of `KASNAK_TTF` (settings from `KASNAK_P`) and render them at
+/// 40 mm: `glyphs.png` and `glyphs-map.png`.
+#[test]
+#[ignore]
+fn kasfont_glyphs() {
+    let path = std::env::var("KASNAK_TTF").expect("KASNAK_TTF");
+    let chars = std::env::var("KASNAK_CHARS").expect("KASNAK_CHARS");
+    let bytes = std::fs::read(&path).expect("read font");
+    let mut opts = crate::convert::Options::user(&path);
+    opts.chars = chars.chars().collect();
+    opts.params = params_from_env(opts.params);
+    let (data, notes) = crate::convert::convert_with(&bytes, &opts).expect("convert");
+    for n in &notes {
+        println!("  - {n}");
+    }
+    let face = rustybuzz::ttf_parser::Face::parse(&bytes, 0).unwrap();
+    if std::env::var("KASNAK_SKEL").is_ok() {
+        let src = crate::convert::debug_source(&bytes);
+        for c in opts.chars.iter() {
+            println!("{c:?}: rings {:?}", crate::convert::debug_rings(&bytes, *c));
+            let polys = src(*c);
+            println!(
+                "  merged: {:?}",
+                polys.iter().map(|p| (p.outer.len(), p.holes.len(), p.area().round())).collect::<Vec<_>>()
+            );
+            println!(
+                "{c:?}:
+{}",
+                crate::convert::strokify::debug_skeleton(&polys, &opts.params)
+            );
+        }
+    }
+    for g in &data.glyphs {
+        let ys: Vec<i32> = g
+            .strokes
+            .iter()
+            .flat_map(|s| {
+                std::iter::once(s.start[1]).chain(s.segs.iter().map(|x| match x {
+                    super::kasfont::SegData::Line(p) | super::kasfont::SegData::Cubic(_, _, p) => p[1],
+                }))
+            })
+            .collect();
+        let bb = face.glyph_index(g.ch).and_then(|id| face.glyph_bounding_box(id));
+        println!(
+            "  {:?}: {} strokes, {} areas, {} components, stroke y {:?}..{:?}, source bbox y {:?}",
+            g.ch,
+            g.strokes.len(),
+            g.areas.len(),
+            g.components.len(),
+            ys.iter().min(),
+            ys.iter().max(),
+            bb.map(|b| (b.y_min, b.y_max))
+        );
+    }
+    let data = Arc::new(super::kasfont::encode(&data));
+    let assets = move |_: &str| Some(data.clone());
+    let spec = TextSpec {
+        text: chars,
+        font: FontRef::Embedded { asset: "f".into() },
+        height_mm: 40.0,
+        align: TextAlign::Left,
+        letter_spacing: 3.0,
+        ..TextSpec::default()
+    };
+    let (pat, glyphs) = stitch_text(spec, &assets);
+    std::fs::write(out_dir().join("glyphs.png"), render(&pat, 5.0)).unwrap();
+    std::fs::write(out_dir().join("glyphs-map.png"), column_map(&glyphs, 5.0)).unwrap();
+}
+
+/// Print the facts of the converted built-in fonts (for the docs).
+#[test]
+#[ignore]
+fn kasfont_facts() {
+    for f in super::registry::FONTS {
+        let i = crate::font_info(&FontRef::Builtin { name: f.name.into() }).unwrap();
+        println!(
+            "{}: {:?} {}–{} mm, {} chars, {} bytes",
+            i.name,
+            i.category,
+            i.min_height_mm,
+            i.max_height_mm,
+            i.chars.len(),
+            f.bytes.len()
+        );
+    }
+}

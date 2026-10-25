@@ -20,7 +20,9 @@
 use crate::generation::GenEnv;
 use crate::sewing::{self, Resolved};
 use crate::{CachedError, Engine, Format, current_timestamp};
-use kasnak_core::{CmdKind, Design, Error, Object, Point, Result, Shape, StitchCmd, StitchPattern, Thread};
+use kasnak_core::{
+    CmdKind, Design, Error, Object, Point, Result, Roster, Shape, StitchCmd, StitchPattern, Thread,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -140,6 +142,43 @@ pub(crate) struct RosterRow {
 }
 
 impl Engine {
+    /// The design's roster with every cell filled (LT-22, D-56): a cell missing from a row gets
+    /// the preview text of the first visible placeholder of that column (empty when no text
+    /// uses the column). `None` when the design has no roster. For worksheets and previews.
+    pub fn resolved_roster(&self) -> Option<Roster> {
+        let roster = self.design.roster.as_ref()?;
+        let preview: Vec<String> = roster
+            .columns
+            .iter()
+            .map(|col| {
+                self.design
+                    .objects
+                    .iter()
+                    .filter(|o| o.visible && !o.guide)
+                    .find_map(|o| match &o.shape {
+                        Shape::Text(spec) if spec.placeholder.as_deref() == Some(col.as_str()) => {
+                            Some(spec.text.clone())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default()
+            })
+            .collect();
+        let width = roster.columns.len();
+        let rows = roster
+            .rows
+            .iter()
+            .map(|row| {
+                let mut r = row.clone();
+                for p in preview.iter().skip(r.len().min(width)) {
+                    r.push(p.clone());
+                }
+                r
+            })
+            .collect();
+        Some(Roster { columns: roster.columns.clone(), rows })
+    }
+
     /// Roster export (LT-22, D-56; see the module docs): one machine file per roster row
     /// (`combined = false`) or one file with a stop between the rows (`combined = true`), in the
     /// threads of `colorway` (`None` = the main palette).

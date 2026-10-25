@@ -16,16 +16,17 @@
 //! polar coordinates (`x` = distance from the centre, `y` = angle × outer radius `R`) with the
 //! usual cells, routing and hidden travel (`fill::route_cells`). `N ≈ 2πR / s` rays (`s` =
 //! adjacent row spacing, `N` a multiple of `2^L`) keep the spacing at the outer edge; nearer the
-//! centre rays are dropped in bands: band `l` (from `0.8·R / 2^l` outwards, seams staggered by
-//! ±12 % along the rays) holds the rays whose index has at least `l` trailing zero bits, so the
-//! spacing stays between 0.8 and 1.6 × `s` and the fill sews close to the tatami's thread per
-//! area (D-33; measured in `tests_k5::radial_fill_keeps_density`). The innermost band reaches to
-//! `max(2 s, 0.3 mm)` from the centre. Bands are sewn from the centre outwards, each starting at
-//! the ray nearest the needle, so all connections are short steps along a seam and travel runs
-//! under the next band. `angle_deg` turns the ray pattern.
+//! centre rays are dropped in bands: band `l` (from `0.8·R / 2^l` outwards, seams waving by up to
+//! ±18 % with phases seeded from the object id, slivers merged into a neighbour band) holds the
+//! rays whose index has at least `l` trailing zero bits, so the spacing stays between 0.8 and
+//! 1.6 × `s` and the fill sews close to the tatami's thread per area (D-33; measured in
+//! `tests_k5::radial_fill_keeps_density`). Bands are sewn from the outline inwards: each piece
+//! starts on its outer side and ends on its inner side, and travel inside the seam counts as
+//! hidden (the inner bands are sewn later), so holes and arms cost (almost) no trims. A small
+//! star {8/3} of stitches closes the eye at the centre last. `angle_deg` turns the ray pattern.
 
 use crate::common::{FLATTEN_TOL, Plan, num};
-use crate::fill::{FillFx, FillSpec, ORIENTS, RouteSpec, Variants, build_cells};
+use crate::fill::{FillFx, FillSpec, RouteSpec, Variants, build_cells};
 use crate::motif::Drawing;
 use kasnak_core::{Affine, FillParams, Motif, MotifKind, Path, Point, Result};
 use kasnak_geom::polygon::all_rings;
@@ -37,8 +38,12 @@ pub(crate) const NEEDLE_MIN_DEG: f64 = 15.0;
 const MAX_TILES: f64 = 250_000.0;
 /// Radial fill: the outermost band (all rays) reaches in to this share of the outer radius.
 const RADIAL_FIRST_BAND: f64 = 0.8;
-/// Radial fill: band seams vary by this share of their radius along the rays.
-const RADIAL_STAGGER: f64 = 0.12;
+/// Radial fill: band seams vary by up to this share of their radius around the centre.
+const RADIAL_STAGGER: f64 = 0.18;
+/// Radial fill: band pieces thinner than this (mm) next to the outline join the neighbouring band.
+const RADIAL_SLIVER: f64 = 1.5;
+/// Radial fill: inner band pieces thinner than this share of the band width join the outer band.
+const RADIAL_INNER_MERGE: f64 = 0.6;
 
 /// A patterned fill's tiles.
 #[derive(Debug, Clone, PartialEq)]
@@ -307,13 +312,13 @@ impl Polar {
             if ring.len() < 3 {
                 continue;
             }
-            // Densify: steps of at most 1 mm and 1° as seen from the centre.
+            // Densify: steps of at most 2 mm and 2° as seen from the centre.
             let mut dense: Vec<Point> = Vec::with_capacity(ring.len() * 2);
             let n = ring.len();
             for i in 0..n {
                 let (a, b) = (ring[i], ring[(i + 1) % n]);
                 let dth = wrap(self.angle(b) - self.angle(a)).abs();
-                let k = ((a.dist(b) / 1.0).max(dth.to_degrees()).ceil() as usize).clamp(1, 4096);
+                let k = ((a.dist(b) / 2.0).max(dth.to_degrees() / 2.0).ceil() as usize).clamp(1, 4096);
                 for j in 0..k {
                     dense.push(a.lerp(b, j as f64 / k as f64));
                 }
@@ -346,18 +351,22 @@ impl Polar {
 }
 
 /// The rays of a radial fill: `n` rays (a multiple of `2^levels`, so the level pattern wraps
-/// around seamlessly), their levels and the band boundaries.
+/// around seamlessly), their levels and the band seams.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Rays {
     pub n: usize,
     levels: u32,
     r0: f64,
     r_min: f64,
+    /// Angle of ray 0's left edge (the fill angle).
+    theta0: f64,
+    seed: u64,
 }
 
 impl Rays {
-    /// Rays for an outer radius `r_out` and adjacent row spacing `s`.
-    pub fn new(r_out: f64, s: f64) -> Rays {
+    /// Rays for an outer radius `r_out` and adjacent row spacing `s`; `seed` (from the object
+    /// id) varies the seams.
+    pub fn new(r_out: f64, s: f64, theta0: f64, seed: u64) -> Rays {
         let tau = std::f64::consts::TAU;
         let r_min = (2.0 * s).max(0.3);
         let r0 = RADIAL_FIRST_BAND * r_out;
@@ -366,7 +375,7 @@ impl Rays {
         let unit = 1usize << levels;
         let n0 = tau * r_out / s;
         let n = (((n0 / unit as f64).round() as usize).max(1) * unit).clamp(8, 8_000_000);
-        Rays { n, levels, r0, r_min }
+        Rays { n, levels, r0, r_min, theta0, seed }
     }
 
     /// Level of ray `k` (trailing zero bits, capped).
@@ -374,16 +383,51 @@ impl Rays {
         if k == 0 { self.levels } else { k.trailing_zeros().min(self.levels) }
     }
 
-    /// Radius where band `l` begins for ray `k` (`l` = 0 is the outermost band): `r0 / 2^l`
-    /// varied by ±[`RADIAL_STAGGER`] along the rays so the band seams are not circles; the
-    /// innermost band begins at the smallest radius.
+    /// Angle of ray `k`.
+    pub fn angle(&self, k: usize) -> f64 {
+        self.theta0 + (k as f64 + 0.5) * std::f64::consts::TAU / self.n as f64
+    }
+
+    /// Radius of seam `l` (where band `l` begins; `l` = 0 is the outermost band) on ray `k`:
+    /// `r0 / 2^l` varied by up to ±[`RADIAL_STAGGER`] with a smooth wave around the centre
+    /// (three waves of 12–31 mm with phases seeded from the object id), so seams are neither
+    /// circles nor regular. The innermost band begins at the smallest radius.
     pub fn boundary(&self, l: u32, k: usize) -> f64 {
         if l >= self.levels {
             return self.r_min;
         }
         let r = self.r0 / 2f64.powi(l as i32);
-        let tri = ((k % 16) as f64 / 8.0 - 1.0).abs() * 2.0 - 1.0;
-        (r * (1.0 + RADIAL_STAGGER * tri)).max(self.r_min)
+        let th = self.angle(k);
+        let mut wave = 0.0;
+        for (i, (len, amp)) in [(12.0, 0.5), (19.0, 0.3), (31.0, 0.2)].into_iter().enumerate() {
+            let waves = (std::f64::consts::TAU * r / len).round().max(2.0);
+            let phase =
+                crate::common::unit(self.seed, 0x7261_6469 + i as u64, l as u64) * std::f64::consts::TAU;
+            wave += amp * (waves * th + phase).sin();
+        }
+        (r * (1.0 + RADIAL_STAGGER * wave)).max(self.r_min)
+    }
+
+    /// Seam `l` on ray `k` adjusted for the ray part `(a, b)`: an outer piece thinner than
+    /// [`RADIAL_SLIVER`] (at most 35 % of the inner band's width) joins the inner band, an inner
+    /// piece thinner than [`RADIAL_INNER_MERGE`] × that width joins the outer band, so no
+    /// slivers cut cells along outlines and holes.
+    fn seam(&self, l: u32, k: usize, a: f64, b: f64) -> f64 {
+        let bnd = self.boundary(l, k);
+        if l >= self.levels || bnd <= a || bnd >= b {
+            return bnd;
+        }
+        // Nominal width of the inner band (l + 1).
+        let w = 0.5 * self.r0 / 2f64.powi(l as i32);
+        if b - bnd < RADIAL_SLIVER.min(0.35 * w) {
+            // A thin outer piece joins the inner band (a little more open there).
+            b
+        } else if bnd - a < RADIAL_INNER_MERGE * w {
+            // A thin inner piece (e.g. along a hole) joins the outer band (a little denser).
+            a
+        } else {
+            bnd
+        }
     }
 
     /// Where ray `k` starts.
@@ -393,12 +437,49 @@ impl Rays {
     }
 }
 
+/// The parts of ray `k` inside the shape: `(from, to)` distances from the centre.
+fn ray_spans(index: &SegmentIndex, c: Point, th: f64, far: f64) -> Vec<(f64, f64)> {
+    let dir = Point::new(th.cos(), th.sin());
+    let mut ts: Vec<f64> = vec![0.0];
+    ts.extend(index.crossings(c, c + dir * far).into_iter().map(|x| x.t * far));
+    ts.push(far);
+    ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    for w in ts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if !index.point_inside(c + dir * (0.5 * (a + b))) {
+            continue;
+        }
+        match spans.last_mut() {
+            Some(l) if (l.1 - a).abs() < 1e-9 => l.1 = b,
+            _ => spans.push((a, b)),
+        }
+    }
+    spans
+}
+
+/// Needle points of the centre dot: an eight-pointed star polygon {8/3} on a circle of radius
+/// `r` around `c` (chords pass 0.38 r from the centre, no needle point at the centre), from
+/// the point nearest `near` back to it.
+fn centre_dot(c: Point, r: f64, near: Option<Point>) -> Vec<Point> {
+    let pts: Vec<Point> = (0..8)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::FRAC_PI_4;
+            c + Point::new(a.cos(), a.sin()) * r
+        })
+        .collect();
+    let start =
+        near.map_or(0, |p| (0..8).min_by(|&i, &j| pts[i].dist(p).total_cmp(&pts[j].dist(p))).unwrap_or(0));
+    (0..=8).map(|i| pts[(start + 3 * i) % 8]).collect()
+}
+
 /// Radial tatami of `polys` around `centre` (design coordinates). Empty when no ray fits.
 ///
-/// Sewn in bands from the centre outwards: band `l` holds the rays of level ≥ `l` between
-/// their band boundaries, so every row-to-row connection is a short step along a band seam
-/// and travel to the next band runs under it. Each band starts its round at the ray nearest
-/// the needle.
+/// Sewn in bands from the outline inwards: band `l` holds the rays of level ≥ `l` between
+/// their seams. Every band ends on its inner side, and travel between the pieces of a band
+/// runs through the bands still to come (counted as hidden), so holes and separate arms cost
+/// no trims; all row-to-row connections are short steps along a seam. A small star of
+/// stitches closes the centre last.
 pub(crate) fn radial(
     polys: &[Polygon],
     centre: Point,
@@ -419,34 +500,11 @@ pub(crate) fn radial(
     if !r_out.is_finite() || r_out < 2.0 * s {
         return Plan::new();
     }
-    let rays = Rays::new(r_out, s);
+    let rays = Rays::new(r_out, s, spec.angle, fx.seed);
     let n = rays.n;
-    let step = tau / n as f64;
-    let sv = r_out * step;
-    // The parts of every ray inside the shape.
+    let sv = r_out * tau / n as f64;
     let far = r_out + 1.0;
-    let raw: Vec<Vec<(f64, f64)>> = (0..n)
-        .map(|k| {
-            let th = spec.angle + (k as f64 + 0.5) * step;
-            let dir = Point::new(th.cos(), th.sin());
-            let mut ts: Vec<f64> = vec![0.0];
-            ts.extend(index.crossings(c, c + dir * far).into_iter().map(|x| x.t * far));
-            ts.push(far);
-            ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-            let mut spans: Vec<(f64, f64)> = Vec::new();
-            for w in ts.windows(2) {
-                let (a, b) = (w[0], w[1]);
-                if !index.point_inside(c + dir * (0.5 * (a + b))) {
-                    continue;
-                }
-                match spans.last_mut() {
-                    Some(l) if (l.1 - a).abs() < 1e-9 => l.1 = b,
-                    _ => spans.push((a, b)),
-                }
-            }
-            spans
-        })
-        .collect();
+    let raw: Vec<Vec<(f64, f64)>> = (0..n).map(|k| ray_spans(&index, c, rays.angle(k), far)).collect();
     let rs = RouteSpec {
         spacing: sv,
         travel_inset: spec.travel_inset,
@@ -478,13 +536,35 @@ pub(crate) fn radial(
         }
         SegmentIndex::new(segs)
     });
+    // The centre dot (when the centre is well inside the shape) covers the innermost eye.
+    let r_dot = rays.r_min + 0.1;
+    let dot = index.point_inside(c) && index.nearest(c, r_dot + 0.2).is_none();
+    // Directions that miss the shape: when there are some, every band's round starts after
+    // the widest such gap, so a band's rows run without a break (its first or last row is then
+    // next to where the previous band ended).
+    let gap_end = {
+        let (mut best, mut best_len, mut run) = (None, 0usize, 0usize);
+        for j in 0..2 * n {
+            if raw[j % n].is_empty() {
+                run += 1;
+            } else {
+                if run > best_len && run < n {
+                    best_len = run;
+                    best = Some(j % n);
+                }
+                run = 0;
+            }
+        }
+        best
+    };
     let mut plan = Plan::new();
     let mut cur = entry;
-    for l in (0..=rays.levels).rev() {
-        // The band's round starts at the ray nearest the needle.
-        let shift = match cur {
-            Some(p) => ((polar.to_local(p).y / sv).floor() as usize) % n,
-            None => 0,
+    for l in 0..=rays.levels {
+        // The band's round starts after the widest gap, else at the ray nearest the needle.
+        let shift = match (gap_end, cur) {
+            (Some(g), _) => g,
+            (None, Some(p)) => ((polar.to_local(p).y / sv).floor() as usize) % n,
+            (None, None) => 0,
         };
         let base_y = shift as f64 * sv;
         // Local position of a design point within this band's turn.
@@ -507,10 +587,15 @@ pub(crate) fn radial(
                 row_index += 1;
                 continue;
             }
-            let lo = rays.boundary(l, k);
-            let hi = if l == 0 { f64::INFINITY } else { rays.boundary(l - 1, k) };
-            let spans: Vec<(f64, f64)> =
-                raw[k].iter().map(|&(a, b)| (a.max(lo), b.min(hi))).filter(|(a, b)| b > a).collect();
+            let spans: Vec<(f64, f64)> = raw[k]
+                .iter()
+                .map(|&(a, b)| {
+                    let lo = rays.seam(l, k, a, b);
+                    let hi = if l == 0 { f64::INFINITY } else { rays.seam(l - 1, k, a, b) };
+                    (a.max(lo), b.min(hi))
+                })
+                .filter(|(a, b)| b > a)
+                .collect();
             if !spans.is_empty() {
                 rows.push(ScanRow { index: row_index, y: base_y + (j as f64 + 0.5) * sv, spans });
                 row_ray.push(k);
@@ -525,46 +610,82 @@ pub(crate) fn radial(
             let i = rows.partition_point(|r| r.index < span.k);
             let Some(&k) = row_ray.get(i) else { continue };
             // Band seams are not on the outline: no pull compensation there.
-            if (span.x0 - rays.boundary(l, k)).abs() < 1e-9 {
+            let part = raw[k].iter().find(|p| p.0 <= span.x0 + 1e-9 && span.x1 <= p.1 + 1e-9).copied();
+            let (a, b) = part.unwrap_or((span.x0, span.x1));
+            if span.x0 > a + 1e-9 {
                 span.c0 = 0.0;
             }
-            if l > 0 && (span.x1 - rays.boundary(l - 1, k)).abs() < 1e-9 {
+            if span.x1 < b - 1e-9 {
                 span.c1 = 0.0;
             } else if let Some(r) = &fx.rough {
                 let cap = crate::common::ROUGH_MAX_FRACTION * (span.x1 - span.x0);
                 span.c1 -= r.depth(1, k as i64).min(cap);
             }
         }
-        let mut variants: Vec<Variants> = cells
+        // Every cell ends on its inner side (towards the bands still to come) and starts on its
+        // outer side (where the previous band ended): with an even row count the needle first
+        // travels in under the first row.
+        let variants: Vec<Variants> = cells
             .iter()
             .map(|cl| {
-                ORIENTS.map(|(rev, left)| crate::fill::cell_points(cl, rev, left, spec, fx, needles.as_ref()))
+                let left = cl.spans.len() % 2 == 0;
+                let mut fwd = crate::fill::cell_points(cl, false, left, spec, fx, needles.as_ref());
+                let mut rev = crate::fill::cell_points(cl, true, left, spec, fx, needles.as_ref());
+                if left {
+                    let lead_in = |span: &crate::fill::RowSpan, pts: &mut Vec<Point>| {
+                        let Some(&inn) = pts.first() else { return };
+                        let out = Point::new(span.x1 + span.c1.max(0.0), span.y);
+                        let mut pre = kasnak_geom::resample(&[out, inn], false, spec.travel_len, 180.0);
+                        pre.pop();
+                        pre.append(pts);
+                        *pts = pre;
+                    };
+                    lead_in(&cl.spans[0], &mut fwd);
+                    lead_in(&cl.spans[cl.spans.len() - 1], &mut rev);
+                }
+                [fwd.clone(), fwd, rev.clone(), rev]
             })
             .collect();
-        if l > 0 && cells.len() == 1 {
-            // A band in one piece starts on the side that makes it end on its outer side, where
-            // the next band begins (an even row count starts at the outer end: the needle first
-            // travels out under the first row).
-            let v = if cells[0].spans.len() % 2 == 1 { 0 } else { 1 };
-            let only = variants[0][v].clone();
-            variants[0] = [only.clone(), only.clone(), only.clone(), only];
-        }
-        let band_exit = if l == 0 { exit.map(to_local) } else { None };
-        let band = crate::fill::route_cells_in(
-            &local,
-            Some(&router),
-            &cells,
-            &variants,
-            &rs,
-            cur.map(to_local),
-            band_exit,
-        );
+        // Travel inside the seam (bands still to come, and the dot) is hidden.
+        let inner = |q: Point| -> bool {
+            if l >= rays.levels {
+                return dot && q.x < r_dot;
+            }
+            let k = ((q.y.rem_euclid(period) / sv).floor() as usize).min(n - 1);
+            q.x < rays.boundary(l, k) - 0.05 && (dot || q.x > rays.r_min)
+        };
+        let ex = crate::fill::RouteExtras { router: Some(&router), later: Some(&inner) };
+        let band = crate::fill::route_cells_in(&local, &cells, &variants, &rs, cur.map(to_local), None, &ex);
         if band.is_empty() {
             continue;
         }
         let link = if plan.is_empty() { crate::common::Link::Jump } else { crate::common::Link::Stitch };
         plan.append(band.map(|q| polar.to_world(q)), link);
         cur = plan.end();
+    }
+    if dot && !plan.is_empty() {
+        let star = centre_dot(c, r_dot, cur);
+        let link = if cur.is_some_and(|p| p.dist(star[0]) <= 2.0 * r_dot + 1.0) {
+            crate::common::Link::Stitch
+        } else {
+            crate::common::Link::Jump
+        };
+        plan.push(link, star);
+        cur = plan.end();
+    }
+    if let (Some(x), Some(p)) = (exit, cur)
+        && p.dist(x) > 1.0
+    {
+        // A pinned exit: travel there (on top, like the tatami's last travel).
+        let x = if index.point_inside(x) { x } else { index.nearest(x, f64::INFINITY).map_or(x, |q| q.0) };
+        let inside = !index.crosses(p, x, 1e-6) && index.point_inside(p.lerp(x, 0.5));
+        let link = if inside { crate::common::Link::Stitch } else { crate::common::Link::Jump };
+        let pts = if inside {
+            kasnak_geom::resample(&[p, x], false, spec.travel_len, 180.0).into_iter().skip(1).collect()
+        } else {
+            vec![x]
+        };
+        plan.push(link, pts);
     }
     plan
 }
@@ -584,7 +705,7 @@ mod tests {
     #[test]
     fn radial_levels_keep_mean_density() {
         // Rays crossing a circle of radius r: mean count ≈ 2πr / s between the level radii.
-        let rays = Rays::new(30.0, 0.2);
+        let rays = Rays::new(30.0, 0.2, 0.0, 7);
         let n = rays.n;
         let starts: Vec<f64> = (0..n).map(|k| rays.start(k)).collect();
         let count = |r: f64| starts.iter().filter(|&&r0| r0 <= r).count() as f64;

@@ -15,8 +15,13 @@ pub fn font_info(font: &FontRef) -> Result<FontInfo>;          // wave K4 (LT-15
 pub fn font_info_with_assets(font: &FontRef, assets: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>)
     -> Result<FontInfo>;                                        // embedded fonts
 pub struct FontInfo { name, min_height_mm, max_height_mm, chars: Vec<char>, kind: FontKind,
-                      license: Option<String> }                 // serde = TS FontInfo
+                      license: Option<String>,
+                      category: Option<FontCategory> }          // serde = TS FontInfo
 pub enum FontKind { Stroke, Outline }                           // "stroke" | "outline"
+pub enum FontCategory { Script, Serif, Sans, Block, Small, Other } // "script" | … | "other"
+pub fn letter_layout(object: &Object) -> Result<Vec<LetterPlacement>>; // LT-10 handles
+pub fn letter_layout_with_assets(object, assets) -> Result<Vec<LetterPlacement>>;
+pub struct LetterPlacement { index, centre: Point, base: Point, angle_deg: f64, bounds: Rect }
 // Tuning constants (public, documented in the crate):
 // SATIN_WIDTH_RATIO, MAX_SATIN_WIDTH_RATIO, MIN/MAX_SATIN_WIDTH_MM, TINY_STROKE_TEXT_MM,
 // TINY_OUTLINE_TEXT_MM, AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG, MAX_TEXT_CHARS,
@@ -277,6 +282,12 @@ structure differs) the letter is scaled geometrically with satin widths × s (cl
 The stitch angle frame turns with the override (`angle_deg` + glyph rotation + override
 rotation). `thread` sets the letter's palette index.
 
+`letter_layout(object)` gives the UI one `LetterPlacement` per letter that sews (reading order,
+text-local mm, before the transform and envelope), with the override applied exactly as above:
+`index` = the letter's first character, `centre` = rotation pivot `(A/2, −s·h/2)` and `base` = scale
+pivot `(A/2, 0)` mapped by the letter's final transform, `angle_deg` = baseline rotation + override
+rotation, `bounds` = ink box in the letter frame (origin `base`, x along `angle_deg`, y down).
+
 ### Alternating threads (LT-17)
 `alternate_threads` is cycled over the letters that sew something (spaces skipped) in reading
 order (line by line, logical order); an override's `thread` wins.
@@ -423,7 +434,8 @@ magic "KASFONT", version u8 (= 1)
 name, licence ("" = user font), source (provenance)          strings: varint length + UTF-8
 x_height, ascender, descender                                 zigzag
 style: min_height, max_height (0.1 mm), pull_comp (0.01 mm), min_width (0.01 mm),
-       run_below (0.1 mm), flags u8
+       run_below (0.1 mm), flags u8 (bits 0–2: picker category 1 script, 2 serif,
+       3 sans, 4 block, 5 small, 6 other, 0 unknown; other bits reserved)
 glyphs: count; per glyph sorted by code point:
   code point (delta), advance, n_components, n_strokes, n_areas
   components: code point, dx, dy                  (accented letter = base + mark)
@@ -473,19 +485,32 @@ characters (16–35 KB gzip).
    of `H`).
 2. **Overlaps removed**: contours flattened and merged (non-zero rule, `i_overlay`).
 3. **Strokes** (`convert/strokify.rs`) per connected part: skeleton on a grid of 1/12 of the
-   part's width estimate; spurs into corners pruned (leaf branches shorter than one junction
-   radius, or than 2.4 radii when they end in a point); at every junction the two branches
+   part's width estimate; spurs into corners pruned (leaf branches shorter than half a
+   junction radius; shorter than one radius unless they end as wide as the junction, i.e. a
+   real stub like the top of an M stem; shorter than 2.4 radii when they end in a point,
+   tip radius < ¼ of the junction's); short bridges between two junctions (how thinning
+   splits an X crossing) contracted into one junction; at every junction the two branches
    that continue each other best (≥ 120°) pass through, the others end on them (T-joints);
    chains smoothed (window 0.6 × width), widths = 2 × skeleton radius (median of 5 + moving
    average); **corners** split where the direction turns ≥ 52° within about one width while
    the line before and after is at least 2.2× straighter (round letters keep one stroke);
-   **joint ends straightened** (an L, M or V ends where the straight centre lines cross;
-   T-joints continue straight into the other column); **free ends extended** along their
+   **joint ends straightened** (an L, M or V ends where the straight centre lines cross, or
+   at the middle of their projections when nearly parallel; T-joint ends continue with the
+   stroke's own curvature into the other column, so arches flow into stems); where the
+   shape goes on well past a corner (more than 0.9 widths, the top of a splayed M) the
+   stroke pointing into it is extended to the outline, stems (vertical / horizontal) first,
+   keeping its centre line; **free ends extended** along their
    direction to the outline, measuring the width across the shape on the way (square, round
    and slanted terminals keep their shape); small blobs (dots) become one stroke across their
    principal axis (vertical when round).
 4. **Check**: the columns must cover ≥ 72 % of the part and not overshoot it by more than
-   28 %; otherwise the part is kept as a fill area and named in the notes.
+   28 %. Candidates in order, the best covering one wins (earlier ones on near-ties): the
+   skeleton strokes; one stroke across the part (small parts, or when the skeleton fails);
+   the skeleton on a finer (0.55×) and a coarser (1.6×) grid; the skeleton of the part
+   turned by 22.5° (thinning on a grid can lose an arm of a diagonal crossing such as ×);
+   the font's own overlapping contours one by one (fonts that keep crossing strokes as
+   separate contours); the skeleton strokes plus columns for the sizeable leftovers they
+   do not cover. If none passes, the part is kept as a fill area and named in the notes.
 5. **Fit** (`convert/fit.rs`): cubic Béziers within 1.2 units, straight segments detected,
    width profile simplified to knots within 2 units.
 6. **Accents**: TrueType composites that only move their components stay composites (base +
@@ -496,7 +521,9 @@ characters (16–35 KB gzip).
    `rustybuzz` (pairs ≥ 4 units kept); pairs the shaper substitutes are skipped.
 8. **Style**: size range by the `info.rs` rule from the 10th / 90th percentile stroke width;
    pull comp 0.2 mm; minimum width 0.8 mm; running stitch below 0.7 × the minimum height
-   (3–6 mm).
+   (3–6 mm); picker category from the OS/2 table (`sFamilyClass`: serif classes → serif,
+   sans → sans, scripts → script; else PANOSE: hand-written → script, latin text by serif
+   style → sans / serif; otherwise `other`), stored in `Style::flags` bits 0–2.
 
 Notes (`ConvertedFont::notes`) always start with `LICENCE_NOTE` (the licence of a user font is
 the user's responsibility, D-55), then: letters built from marks, characters converted, parts
@@ -511,19 +538,24 @@ Built by `cargo test -p kasnak-text --release build_builtin_fonts -- --ignored` 
 line + OFL 1.1 text) is `assets/fonts/licenses/<name>.txt`; provenance in
 `assets/fonts/README.md`. The Kasnak names avoid every Reserved Font Name.
 
-| name | style | source (SIL OFL 1.1) | size range | notes |
-|---|---|---|---|---|
-| `kasnak-script` | connected script | Dancing Script Bold (RFN "Dancing Script", renamed) | 12–70 mm | running stitch below 6 mm |
-| `kasnak-brush` | bold brush script | Pacifico Regular | 12–48 mm | Ĳ ĳ built |
-| `kasnak-serif` | serif | Merriweather Regular (RFN, renamed) | 14.5–56 mm | |
-| `kasnak-slab` | slab serif / block | Bitter SemiBold (RFN "Bitter Pro") | 10–46 mm | ₺ partly filled |
-| `kasnak-geometric` | geometric sans | Montserrat Medium | 10.5–53 mm | |
-| `kasnak-condensed` | condensed sans | Oswald Medium | 12–45 mm | ģ partly filled |
-| `kasnak-rounded` | rounded sans | Nunito SemiBold | about 12–45 mm | |
-| `kasnak-small` | small text 4–6 mm | Atkinson Hyperlegible Regular | 4–14 mm | one stroke width (100 units, 0.8 mm minimum), +40 units tracking, running stitch below 3 mm; 37 Extended-A letters built from its marks; Ŋ ŋ Ŧ ŧ missing |
+| name | category | style | source (SIL OFL 1.1) | size range | notes |
+|---|---|---|---|---|---|
+| `kasnak-script` | script | connected script | Dancing Script Bold (RFN "Dancing Script", renamed) | 12–70 mm | running stitch below 6 mm |
+| `kasnak-brush` | script | bold brush script | Pacifico Regular | 12–48 mm | Ĳ ĳ built |
+| `kasnak-serif` | serif | serif | Merriweather Regular (RFN, renamed) | 15–58 mm | |
+| `kasnak-slab` | serif | slab serif | Bitter SemiBold (RFN "Bitter Pro") | 10.5–46 mm | |
+| `kasnak-geometric` | sans | geometric sans | Montserrat Medium | 10.5–53 mm | |
+| `kasnak-condensed` | block | condensed sans | Oswald Medium | 12.5–45 mm | |
+| `kasnak-rounded` | sans | rounded sans | Nunito SemiBold | 14.5–52 mm | |
+| `kasnak-small` | small | small text 4–6 mm | Atkinson Hyperlegible Regular | 4–14 mm | one stroke width (90 units ≈ 0.64 mm at 5 mm, 0.65 mm minimum, pull comp 0.05 mm), +40 units tracking, running stitch below 3.5 mm; 37 Extended-A letters built from its marks; Ŋ ŋ Ŧ ŧ missing |
+
+The original stroke fonts report `sans` (`kasnak-sans`) and `block` (`kasnak-block`); system
+and embedded TrueType / OpenType fonts and user `.kasfont`s report the OS/2 guess above
+(`other` when the font says nothing). `FontInfo::category` is `Option<FontCategory>`
+(serialised only when set; TS `FontInfo.category`).
 
 Widths are 0.92 × the measured widths (pull compensation makes satin columns sew slightly
-heavier). Size cost: 305 KB of `.kasfont` data (about 212 KB gzip) in every build, the web
+heavier). Size cost: 318 KB of `.kasfont` data (about 223 KB gzip) in every build, the web
 engine included (all eight fonts fit the web budget).
 
 ## Specimen / visual review

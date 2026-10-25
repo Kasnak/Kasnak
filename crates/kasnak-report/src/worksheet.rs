@@ -11,8 +11,8 @@ use crate::layout::{
     text_panel,
 };
 use crate::pdf::{Color, Style};
-use crate::picture::{card, dimensions, fabric_or_default};
-use kasnak_core::{Result, Thread};
+use crate::picture::{card, dimensions, fabric_or_default, guides};
+use kasnak_core::{Result, Roster, Thread};
 
 /// Side of the design picture.
 const PICTURE: f64 = 76.0;
@@ -116,6 +116,9 @@ pub(crate) fn draw(ctx: &mut Ctx, input: &Input) -> Result<()> {
         let placed = card(ctx, &input.colored, fabric, x0, top, PICTURE, PICTURE, None)?;
         let bounds = kasnak_render::needle_bounds(input.pattern);
         dimensions(ctx, &placed, bounds, (x0, top, PICTURE, PICTURE));
+        if input.show.guides {
+            guides(ctx, &placed, &input.stats.guides, fabric);
+        }
     }
     let rows = facts(ctx, input);
     let facts_bottom = draw_facts(ctx, &rows, facts_x, top, x0 + width - facts_x);
@@ -326,7 +329,49 @@ pub(crate) fn draw(ctx: &mut Ctx, input: &Input) -> Result<()> {
         ctx.section(l.notes, 10.0);
         text_panel(ctx, &notes);
     }
+
+    // ----- team names (D-56) --------------------------------------------------------------
+    if input.show.roster
+        && let Some(r) = input.roster()
+    {
+        roster(ctx, r);
+    }
     Ok(())
+}
+
+/// The roster as a compact table with a tick box per name; continues on more pages.
+fn roster(ctx: &mut Ctx, r: &Roster) {
+    let l = ctx.l;
+    let width = ctx.width();
+    let n_cols = r.columns.len().max(r.rows.iter().map(Vec::len).max().unwrap_or(0)).max(1);
+    let title =
+        format!("{}  ·  {}", l.roster_title, fill(l.roster_rows, &[("n", &ctx.f.int(r.rows.len() as u64))]));
+    ctx.section(&title, 14.0);
+    let fixed = 9.0 + 15.0;
+    let each = (width - fixed) / n_cols as f64;
+    let mut cols = vec![Col::left(l.col_no, 9.0), Col::left(l.col_done, 15.0)];
+    for c in 0..n_cols {
+        let name = r
+            .columns
+            .get(c)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fill(l.column_n, &[("n", &(c + 1).to_string())]));
+        cols.push(Col::left(&name, each));
+    }
+    let rows: Vec<Vec<Cell>> = r
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut cells = vec![Cell::Bold((i + 1).to_string()), Cell::Check];
+            cells.extend(
+                (0..n_cols).map(|c| Cell::Text(row.get(c).map(|v| v.trim().to_string()).unwrap_or_default())),
+            );
+            cells
+        })
+        .collect();
+    table(ctx, &cols, &rows, false);
 }
 
 fn usage_note(ctx: &mut Ctx) {

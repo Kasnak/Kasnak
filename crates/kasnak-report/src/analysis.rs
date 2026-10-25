@@ -306,6 +306,9 @@ impl ReportStats {
             hoop,
             machine,
             fabric: resolve_fabric(design),
+            guides: Vec::new(),
+            roster: None,
+            hoopings: Vec::new(),
         }
     }
 }

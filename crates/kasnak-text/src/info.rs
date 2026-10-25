@@ -51,6 +51,19 @@ pub enum FontKind {
     Outline,
 }
 
+/// Style group of a font for pickers (TS `FontInfo.category`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontCategory {
+    Script,
+    Serif,
+    Sans,
+    Block,
+    /// Made for small text (4–6 mm capitals).
+    Small,
+    Other,
+}
+
 /// Facts about a font for the lettering UI (TS `FontInfo` in `@kasnak/engine-api`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FontInfo {
@@ -63,6 +76,11 @@ pub struct FontInfo {
     pub kind: FontKind,
     /// Licence of a bundled font (e.g. `SIL OFL 1.1`), `None` for system and user fonts.
     pub license: Option<String>,
+    /// Style group for pickers: set for every built-in font; for system and user fonts guessed
+    /// from the font's OS/2 classification (`Other` when it says nothing useful). `None` only
+    /// in data from older engines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<FontCategory>,
 }
 
 /// Facts about a font: name, kind, licence, characters and recommended size range.
@@ -88,6 +106,8 @@ pub fn font_info_with_assets(
             .find(|n| n.eq_ignore_ascii_case(name.trim()))
             .map_or_else(|| name.trim().to_string(), |n| n.to_string());
         let (min, max) = stroke_size_range(SATIN_WIDTH_RATIO, SATIN_WIDTH_RATIO);
+        let category =
+            if canonical == crate::builtin::BLOCK_FONT { FontCategory::Block } else { FontCategory::Sans };
         return Ok(FontInfo {
             name: canonical,
             min_height_mm: min,
@@ -95,6 +115,7 @@ pub fn font_info_with_assets(
             chars: f.chars(),
             kind: FontKind::Stroke,
             license: Some("GPL-3.0-or-later".into()),
+            category: Some(category),
         });
     }
     if let FontRef::System { family, bold, italic } = font {
@@ -111,6 +132,7 @@ pub fn font_info_with_assets(
             crate::fonts::FontKindFacts::Outline => FontKind::Outline,
         },
         license: facts.license,
+        category: Some(facts.category),
     })
 }
 
@@ -168,6 +190,7 @@ pub(crate) fn outline_info(
         chars: face_chars(&face),
         kind: FontKind::Outline,
         license,
+        category: Some(crate::fonts::detect_category(&face)),
     })
 }
 
@@ -276,6 +299,7 @@ mod tests {
             chars: vec!['A', 'ğ'],
             kind: FontKind::Outline,
             license: None,
+            category: None,
         };
         let v = serde_json::to_value(&info).unwrap();
         assert_eq!(
@@ -285,6 +309,10 @@ mod tests {
         );
         let back: FontInfo = serde_json::from_value(v).unwrap();
         assert_eq!(back, info);
+        let script = FontInfo { category: Some(FontCategory::Script), ..info };
+        let v = serde_json::to_value(&script).unwrap();
+        assert_eq!(v["category"], "script");
+        assert_eq!(serde_json::from_value::<FontInfo>(v).unwrap(), script);
     }
 
     #[test]
