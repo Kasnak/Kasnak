@@ -825,7 +825,10 @@ settings as §13. "Before" is §13 (`61a3670`). The reference lettering is B's, 
 words at ~14 mm. **Final round on `44fe1d5`** (2026-10-25): the Outline stitch length fix
 (`ad8ecab`) and the radial fill fix (`44fe1d5`) were measured again, and the values from that
 round appear last in each row. The radial fill depends on the object id, so it was measured
-for a fixed id and for 20 random ids.
+for a fixed id and for 20 random ids. **Confirmation round on `5c3b6b7`** (first switch to
+Outline `cf47ac7`, radial cuts and tatami routing `5c3b6b7`) used the same 21 ids. The desktop
+installer and WASM release builds were running on the machine at the same time, so these
+timings are upper bounds.
 
 | Measure | Kasnak before → after | Reference or norm | Verdict |
 |---|---|---|---|
@@ -836,16 +839,17 @@ for a fixed id and for 20 random ids.
 | — holes reused (double pass) | → 53–55 % | B 50 % | equal |
 | — stitches / time per 10 letters | → 1 299–2 170 / 2.0–3.4 min → **884–1 369 / 1.4–2.2 min** | B 2 630 / 4.1–4.6 min | better |
 | — closed outlines | → outlines closed; single-pass joins 2–3 % of the thread → **1.7–2.7 %**, the longest 8–10 mm across the word space; join ends that stop next to an outline 1–10 → **1–4** per text | B: closed outlines, 3 % single-pass thread in the letter band | equal |
-| — first switch to Outline (fresh process, 20-letter line) | → **56–99 ms** in the converted fonts (median of 3: small 99, brush 82, script 81, slab 71, serif 69, geometric 62, rounded 60, condensed 56); stroke fonts 27–30, Arial 23; re-generation after an edit 0.9–1.8 ms | 50 ms | **worse** (first use only) |
+| — first switch to Outline (fresh process, 20-letter line) | → 56–99 ms (`44fe1d5`) → **8.6–11.6 ms** in the converted fonts (`cf47ac7`, median of 3: script 11.6, brush 11.5, serif 11.0, small 10.3, slab 10.2, geometric 9.0, rounded 8.8, condensed 8.6); stroke fonts 13–14, Arial 9.0; same stitches as before | 50 ms | **equal** (was worse) |
 | Cuts inside letters (connectors minus letter gaps, 29 letters) | 10 mm: 0–1 → 0–1; 14 mm: → 0–2; 25 mm: print fonts 2 → 2, **script 5 → 2** | 0 / as the print fonts | equal (script fixed) |
 | Regenerating a 20-letter line, warm (median / max) | stroke fonts 5 → 4–5; converted fonts 32–54 / ≤ 59 → **14–30 / ≤ 41** (script 30 / 41, brush 28 / 29) | 50 ms | **equal** (was worse) |
 | `glyph_layout` | ≤ 28.5 → **≤ 2.3 ms** | 50 ms | better |
 | `font_info`, system font, repeated call | 18.5 → **0.001 ms** | – | better |
-| Radial fill uniformity, Ø 60 disc with 2 holes (2 mm cells) | top only CV 0.211 → 0.061 → **0.035** (median of 21 ids, worst 0.042); with auto underlay 0.187 → 0.046 → **0.042** (worst 0.047) | §13.7 target ≤ 0.05; tatami of the same shape 0.020 / 0.029 with underlay; A 0.025, C 0.021 | **equal** (target met; tatami still 0.01–0.015 lower) |
-| Radial fill centre density | 1.6 × → 1.05 × → **1.01 ×** inside 1 mm (1.09–1.13 × with underlay); rings beyond 2 mm 0.8–1.1 × → 0.99–1.14 × → **0.98–1.06 ×** (0.95–1.17 × with underlay; tatami with underlay 0.96–1.22 ×) | 1.0 × | equal |
-| Radial fill with auto underlay: cuts inside | 1 → 0 → **0 for 17 of 21 ids, 1 for 4** | accepted norm (D-47): no more cuts than a tatami fill of the same shape, which needs 1 here | equal |
-| Radial fill without underlay: cuts inside | → **0 for 18 of 21 ids, 1 for 2, 2 for 1** | tatami of the same shape without underlay: 0 | **worse** (3 of 21 ids; underlay off is not the default) |
-| Radial fill generation, with underlay | 47 → 51 → **27.6 ms** (median of 21 ids, max 31; 18 ms without underlay) | 50 ms | equal |
+| Radial fill uniformity, Ø 60 disc with 2 holes (2 mm cells) | top only CV 0.211 → 0.061 → 0.035 (worst 0.042) → **0.035** (`5c3b6b7`, worst 0.039); with auto underlay 0.187 → 0.046 → 0.042 → **0.042** (worst 0.045) | §13.7 target ≤ 0.05; tatami of the same shape 0.020 / 0.029 with underlay; A 0.025, C 0.021 | **equal** (target met; tatami still 0.01–0.015 lower) |
+| Radial fill centre density | 1.6 × → 1.05 × → **1.01 ×** inside 1 mm (1.09 × with underlay); rings beyond 2 mm 0.8–1.1 × → 0.99–1.14 × → **0.98–1.06 ×** (0.95–1.17 × with underlay; tatami with underlay 0.96–1.22 ×); unchanged on `5c3b6b7` | 1.0 × | equal |
+| Radial fill with auto underlay: cuts inside | 1 → 0 → 0 for 17 of 21 ids, 1 for 4 → **0 for all 21 ids** (`5c3b6b7`) | accepted norm (D-47): no more cuts than a tatami fill of the same shape, which needs 1 here | **better** |
+| Radial fill without underlay: cuts inside | → 0 for 18 of 21 ids, 1 for 2, 2 for 1 → **0 for all 21 ids** (`5c3b6b7`) | tatami of the same shape without underlay: 0 | **equal** (was worse) |
+| Radial fill generation, with underlay | 47 → 51 → 27.6 → **20.9 ms** (median of 21 ids, max 29.7; 17 ms without underlay) | 50 ms | equal |
+| Tatami fill of the same disc with 2 holes, auto underlay: generation | 84 ms (`44fe1d5`, first measured) → **31.8 ms** (`5c3b6b7`, median of 5; 19 ms without underlay); same stitches (4 200) | 50 ms | **equal** (was over the budget) |
 | First use of a converted font (fresh process, 20-letter line) | 38–111 → 45–118 ms (`348a6df`) → **29–42 ms** with the sewing routes stored in the `.kasfont` (`469edce`, median of 3 fresh processes, slowest single run 44 ms; stroke fonts 10 ms, Arial 39 ms) | 50 ms | **equal** (was worse) |
 | First `hooping_plan` call (engine) | 52 → 44 ms | 50 ms | **mitigated in the UI** (warmed when the hoopings panel opens) |
 | `HoopingPlan` registration marks | – → `marks_in` / `marks_out` match the crosses found in the files: (−5.5, −85.5) and (4.5, 84.5) | – | equal |
@@ -867,19 +871,23 @@ Satin and automatic lettering (62 test files) are byte-identical to `469edce`. R
 and outline lettering changed with `ad8ecab` (new splitting of joins and bridges), but the
 running-stitch connectors are unchanged at 0.07–0.36 per letter.
 
-**Final verdict (`44fe1d5`).** Every row of §13.6 that was worse is now equal or better,
-except:
-1. **First switch to Outline lettering** in a converted font: 56–99 ms on first use, against the
-   50 ms budget; later edits take 1–2 ms. Fix: build the hollow outline of each glyph from the
-   stored route when the font loads, or store it in the `.kasfont` as was done for the
-   sewing routes. Alternatively, warm it in the background when the Outline stitch is offered
-   in the picker.
-2. **Radial fill without underlay:** 1–2 extra cuts for 3 of 21 object ids, where tatami of the
-   same shape needs none. Underlay off is not the default; with the default automatic underlay
-   the radial fill meets the norm.
-3. **Fill underlay angle and the cut before a colour change:** unchanged, waiting for the
-   §13.3 sew-out.
+**Regression spot-check (`5c3b6b7`).** The legacy goat and the auto-digitized goat at 92.5 mm
+are byte-identical, and so are all 84 lettering test files compared with `44fe1d5`, Outline
+lettering included.
 
-Observed outside the K4 / K5 scope: a plain tatami fill of the Ø 60 test disc with two holes
-and automatic underlay generates in 84 ms, against the 50 ms target for one object (48 ms
-without underlay).
+**Final verdict (`5c3b6b7`).** Every row of §13.6 that was worse is now equal or better:
+- running-stitch letter connectors;
+- hollow-outline lettering and its stitch length;
+- the first switch to Outline;
+- cuts inside script letters;
+- converted-font regeneration and first use;
+- radial fill evenness, centre density and cuts, with and without underlay.
+
+The first engine-level `hooping_plan` call (44 ms) is mitigated in the UI.
+
+Only two items stay open, both waiting for the §13.3 sew-out on the owner's machine by
+decision (D-48), not measured gaps:
+1. the fill underlay angle (+90° against the reference's 0°);
+2. the cut before a colour change.
+
+All timings in this section are upper bounds, measured on a shared machine.
