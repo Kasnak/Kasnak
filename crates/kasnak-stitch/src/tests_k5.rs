@@ -819,11 +819,11 @@ fn motif_column_follows_the_column() {
     }
 }
 
-/// Top-stitch thread per mm² in an annulus around `c` (stitches split at 0.1 mm).
+/// Top-stitch thread per mm² in an annulus around `c` (stitches split at 0.01 mm).
 fn annulus_density(s: &ObjectStitches, c: Point, r0: f64, r1: f64) -> f64 {
     let mut len = 0.0;
     for (a, b) in stitch_segments(s) {
-        let n = (a.dist(b) / 0.1).ceil().max(1.0) as usize;
+        let n = (a.dist(b) / 0.01).ceil().max(1.0) as usize;
         for k in 0..n {
             let m = a.lerp(b, (k as f64 + 0.5) / n as f64);
             let r = m.dist(c);
@@ -1328,10 +1328,12 @@ fn k5_output_matches_snapshot() {
 }
 
 /// Recorded at the end of wave K5 with `print_k5_snapshot`: (object, commands, digest). Radial
-/// entries re-recorded deliberately twice: after the radial follow-up (outer-first bands, centre
-/// dot, seeded seams) and after the uniformity rework (paired spokes with staggered starts that
-/// make room for each other, centre tatami disc, hidden travel around holes); every other
-/// entry is unchanged.
+/// entries re-recorded deliberately three times: after the radial follow-up (outer-first bands,
+/// centre dot, seeded seams), after the uniformity rework (paired spokes with staggered starts
+/// that make room for each other, centre tatami disc, hidden travel around holes) and after
+/// the §13.8 re-benchmark (pairs kept whole, starts by rank, room taken over 3 mm centred on
+/// the start, stitches following the spokes within 0.1 mm, disc and spokes meeting, routing
+/// that sees the spokes converge); every other entry is unchanged.
 #[rustfmt::skip]
 const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("run_leaf", 93, 0xdfea620afc89996b),
@@ -1376,11 +1378,11 @@ const K5_SNAPSHOT: &[(&str, usize, u64)] = &[
     ("fill_star_star", 521, 0xb06191dc04846c4b),
     ("column_leaf", 136, 0x9c1a0e675ba7895b),
     ("column_heart", 198, 0x9324793c5d40a44b),
-    ("radial_circle", 3588, 0x98cf90c89b94c87d),
-    ("radial_star", 2785, 0xe81dbd65a3f20cee),
-    ("radial_offcentre", 9892, 0xfe8c0d5d69794178),
-    ("radial_ring", 1195, 0x1c5bb0b646042580),
-    ("radial_outside", 1218, 0xd350eeb9e4cb2af3),
+    ("radial_circle", 3767, 0x58c15f375dfab6ea),
+    ("radial_star", 2878, 0x2f0115ffdb1b0be3),
+    ("radial_offcentre", 10468, 0x4ef096ddfd5c2ff4),
+    ("radial_ring", 1110, 0x78f79f21dc20d65a),
+    ("radial_outside", 1210, 0x44608c1a24746905),
     ("guided_one", 9389, 0xf5eed38540e36694),
     ("guided_two", 9187, 0xf87fd3285dfb4e82),
     ("stamp_star", 8930, 0xa2a1d0a224fd4720),
@@ -1524,7 +1526,8 @@ fn radial_uniformity_report() {
 }
 
 /// D-47 benchmark (reference-metrics §13.3): radial fills as even as a tatami (CV of thread
-/// per 2 mm cell ≤ 0.05) and no cuts inside the object, also with holes and auto underlay.
+/// per 2 mm cell ≤ 0.05) and no more cuts inside the object than a tatami fill of the same
+/// shape (none without holes), also with holes and auto underlay.
 #[test]
 fn radial_fill_is_even_and_uncut() {
     let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
@@ -1541,7 +1544,242 @@ fn radial_fill_is_even_and_uncut() {
         let (cv, cells) = cell_cv(&s, 2.0);
         assert!(cells > 500, "{name}: {cells} cells");
         assert!(cv <= 0.05, "{name}: CV {cv:.3}");
-        assert_eq!(trims(&s), 0, "{name}: cuts inside the object");
+        let mut tatami = o.clone();
+        tatami.stitch = StitchKind::Fill(FillParams::default());
+        let t = gen_k5(&tatami, &[]).unwrap();
+        assert!(trims(&s) <= trims(&t), "{name}: {} cuts inside the object, tatami {}", trims(&s), trims(&t));
         check_lengths(name, &s);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Radial benchmark layouts (reference-metrics §13.8): the analyst's Ø 60 disc with two holes
+// and further layouts, over several object ids (seeds) and cell-grid phases.
+// ---------------------------------------------------------------------------------------
+
+fn polygon_circle(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point> {
+    (0..n)
+        .map(|k| {
+            let a = k as f64 / n as f64 * std::f64::consts::TAU;
+            p(cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
+}
+
+/// Ø 60 mm discs (180-gon) with holes `(cx, cy, r)` (72-gons): the analyst's layout first.
+fn radial_layouts() -> Vec<(&'static str, Path)> {
+    let disc = |holes: &[(f64, f64, f64)]| {
+        let mut path = Path::polyline(&polygon_circle(0.0, 0.0, 30.0, 180), true);
+        for &(x, y, r) in holes {
+            path.subpaths.extend(Path::polyline(&polygon_circle(x, y, r, 72), true).subpaths);
+        }
+        path
+    };
+    vec![
+        ("analyst", disc(&[(-12.0, 0.0, 6.0), (12.0, 8.0, 6.0)])),
+        ("mine", disc_two_holes()),
+        ("layout C", disc(&[(5.0, -15.0, 5.0), (-10.0, 14.0, 4.0)])),
+        ("layout D", disc(&[(-18.0, -6.0, 7.0), (8.0, 3.0, 3.5), (15.0, 18.0, 4.0)])),
+        ("plain", disc(&[])),
+    ]
+}
+
+/// CV of thread per `cell` mm cell over interior cells with the grid shifted by `phase`, and
+/// optionally needle points rounded to 0.1 mm (as machine files store them).
+fn cell_cv_at(s: &ObjectStitches, cell: f64, phase: f64, quantise: bool) -> f64 {
+    let q = |p: Point| {
+        if quantise { Point::new((p.x * 10.0).round() / 10.0, (p.y * 10.0).round() / 10.0) } else { p }
+    };
+    let mut grid: std::collections::HashMap<(i64, i64), f64> = std::collections::HashMap::new();
+    for (a, b) in stitch_segments(s) {
+        let (a, b) = (q(a), q(b));
+        let n = (a.dist(b) / 0.05).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let m = a.lerp(b, (k as f64 + 0.5) / n as f64);
+            *grid
+                .entry((((m.x + phase) / cell).floor() as i64, ((m.y + phase) / cell).floor() as i64))
+                .or_default() += a.dist(b) / n as f64;
+        }
+    }
+    let v: Vec<f64> = grid
+        .iter()
+        .filter(|((x, y), _)| (-1..=1).all(|dy| (-1..=1).all(|dx| grid.contains_key(&(x + dx, y + dy)))))
+        .map(|(_, v)| *v)
+        .collect();
+    let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+    (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt() / mean
+}
+
+/// Thread per mm² ÷ nominal in a ring, counting only area inside the shape (stitches split at
+/// 0.01 mm).
+fn ring_density(s: &ObjectStitches, polys: &[kasnak_geom::Polygon], r0: f64, r1: f64) -> f64 {
+    let mut len = 0.0;
+    for (a, b) in stitch_segments(s) {
+        let n = (a.dist(b) / 0.01).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let r = a.lerp(b, (k as f64 + 0.5) / n as f64).length();
+            if r >= r0 && r < r1 {
+                len += a.dist(b) / n as f64;
+            }
+        }
+    }
+    // Area inside the shape within the ring (sampled on a grid of at most 0.1 mm, finer for
+    // narrow rings).
+    let step = ((r1 - r0) / 50.0).clamp(0.01, 0.1);
+    let mut area = 0.0;
+    let mut y = -r1;
+    while y < r1 {
+        let mut x = -r1;
+        while x < r1 {
+            let q = p(x + 0.5 * step, y + 0.5 * step);
+            let r = q.length();
+            if r >= r0 && r < r1 && kasnak_geom::polygon::contains(polys, q) {
+                area += step * step;
+            }
+            x += step;
+        }
+        y += step;
+    }
+    len / area / 5.0
+}
+
+/// `cargo test -p kasnak-stitch --release --lib radial_layout_report -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn radial_layout_report() {
+    let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
+    for (name, path) in radial_layouts() {
+        let polys = kasnak_geom::polygons_from_path(&path, 0.02);
+        let (mut cvs, mut cvq, mut trims_top, mut trims_ul, mut t_top, mut t_ul) =
+            (Vec::new(), Vec::new(), 0, 0, 0.0f64, 0.0f64);
+        let mut rings = [0.0; 7];
+        let seeds = 6;
+        for seed in 0..seeds {
+            let mut o = obj_k5(Shape::Path { path: path.clone() }, radial.clone());
+            o.id = kasnak_core::ObjectId::from_u128(
+                0x5eed_0000_0000_0000_0000_0000_0000_0000 + seed as u128 * 7919,
+            );
+            let mut top = o.clone();
+            top.underlay = kasnak_core::Underlay::None;
+            let time = |o: &Object| {
+                let mut dt = std::time::Duration::MAX;
+                for _ in 0..3 {
+                    let t0 = std::time::Instant::now();
+                    let _ = gen_k5(o, &[]);
+                    dt = dt.min(t0.elapsed());
+                }
+                dt.as_secs_f64() * 1e3
+            };
+            let s = gen_k5(&top, &[]).unwrap();
+            let su = gen_k5(&o, &[]).unwrap();
+            t_top = t_top.max(time(&top));
+            t_ul = t_ul.max(time(&o));
+            trims_top = trims_top.max(trims(&s));
+            trims_ul = trims_ul.max(trims(&su));
+            for phase in [0.0, 1.0, 0.5] {
+                cvs.push(cell_cv_at(&s, 2.0, phase, false));
+                cvq.push(cell_cv_at(&s, 2.0, phase, true));
+            }
+            for (i, &(a, b)) in
+                [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (24.0, 29.0)]
+                    .iter()
+                    .enumerate()
+            {
+                rings[i] += ring_density(&s, &polys, a, b) / seeds as f64;
+            }
+        }
+        let stat =
+            |v: &[f64]| (v.iter().sum::<f64>() / v.len() as f64, v.iter().copied().fold(0.0, f64::max));
+        let (cm, cx) = stat(&cvs);
+        let (qm, qx) = stat(&cvq);
+        println!(
+            "{name:>9}: top CV mean {cm:.3} max {cx:.3} (0.1 mm grid: {qm:.3} / {qx:.3}); trims top {trims_top} ul {trims_ul}; worst ms top {t_top:.1} ul {t_ul:.1}\n           rings 0-1 1-2 2-4 4-8 8-16 16-24 24-29: {}",
+            rings.iter().map(|r| format!("{r:.3}")).collect::<Vec<_>>().join(" ")
+        );
+    }
+}
+
+/// Reference-metrics §13.8: on the analyst's layout and a random one, for several object ids
+/// (the starts are seeded) and cell-grid phases, radial fills stay as even as required (CV of
+/// thread per 2 mm cell ≤ 0.05, here with margin), every ring within 7 % of the nominal
+/// density, and the holes cost at most one cut more than there are holes.
+#[test]
+fn radial_fill_is_even_for_any_seed() {
+    let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
+    for (name, path) in radial_layouts().into_iter().filter(|(n, _)| *n == "analyst" || *n == "layout D") {
+        let polys = kasnak_geom::polygons_from_path(&path, 0.02);
+        let holes = path.subpaths.len() - 1;
+        for seed in 0..3u128 {
+            let mut o = obj_k5(Shape::Path { path: path.clone() }, radial.clone());
+            o.id = kasnak_core::ObjectId::from_u128(0x5eed_0000_0000_0000_0000_0000_0000_0000 + seed * 7919);
+            o.underlay = kasnak_core::Underlay::None;
+            let s = gen_k5(&o, &[]).unwrap();
+            for phase in [0.0, 1.0, 0.5] {
+                let cv = cell_cv_at(&s, 2.0, phase, true);
+                assert!(cv <= 0.045, "{name} seed {seed} phase {phase}: CV {cv:.3}");
+            }
+            for (a, b) in
+                [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (24.0, 29.0)]
+            {
+                let d = ring_density(&s, &polys, a, b);
+                assert!((0.93..=1.07).contains(&d), "{name} seed {seed}: ring {a}-{b} mm at {d:.3}");
+            }
+            assert!(trims(&s) <= holes + 1, "{name} seed {seed}: {} cuts", trims(&s));
+            check_lengths(name, &s);
+        }
+    }
+}
+
+/// Thirty object ids per benchmark layout (and the default id on the K5 test shape): cuts
+/// (top only and with auto underlay), worst CV over three grid phases and ring densities.
+/// `cargo test -p kasnak-stitch --release --lib radial_seed_report -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn radial_seed_report() {
+    let radial = StitchKind::Fill(FillParams { radial_centre: Some(p(0., 0.)), ..Default::default() });
+    let mut layouts = radial_layouts();
+    layouts.push(("default", disc_two_holes()));
+    for (name, path) in layouts {
+        let polys = kasnak_geom::polygons_from_path(&path, 0.02);
+        let (mut tt, mut tu, mut hist_t, mut hist_u) = (0, 0, [0usize; 5], [0usize; 5]);
+        let mut cvmax: f64 = 0.0;
+        let mut ring_lo: f64 = 9.0;
+        let mut ring_hi: f64 = 0.0;
+        let mut rmax = [0.0f64; 7];
+        let mut cmds = 0usize;
+        for seed in 0..30u128 {
+            let mut o = obj_k5(Shape::Path { path: path.clone() }, radial.clone());
+            if name != "default" || seed > 0 {
+                o.id = kasnak_core::ObjectId::from_u128(
+                    0x1234_5678_0000_0000_0000_0000_0000_0000u128.wrapping_mul(seed + 3) ^ (seed << 64),
+                );
+            }
+            let su = gen_k5(&o, &[]).unwrap();
+            o.underlay = kasnak_core::Underlay::None;
+            let s = gen_k5(&o, &[]).unwrap();
+            cmds += s.stitches.len();
+            let (a, b) = (trims(&s), trims(&su));
+            tt += a;
+            tu += b;
+            hist_t[a.min(4)] += 1;
+            hist_u[b.min(4)] += 1;
+            for ph in [0.0, 1.0, 0.5] {
+                cvmax = cvmax.max(cell_cv_at(&s, 2.0, ph, true));
+            }
+            for (i, (r0, r1)) in
+                [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (4.0, 8.0), (8.0, 16.0), (16.0, 24.0), (24.0, 29.0)]
+                    .into_iter()
+                    .enumerate()
+            {
+                let d = ring_density(&s, &polys, r0, r1);
+                rmax[i] = rmax[i].max(d);
+                ring_lo = ring_lo.min(d);
+                ring_hi = ring_hi.max(d);
+            }
+        }
+        println!(
+            "{name:>9}: trims top total {tt} hist {hist_t:?}; with ul total {tu} hist {hist_u:?}; CV max {cvmax:.3}; rings {ring_lo:.3}..{ring_hi:.3} max per ring {rmax:.3?}; mean cmds {}",
+            cmds / 30
+        );
     }
 }

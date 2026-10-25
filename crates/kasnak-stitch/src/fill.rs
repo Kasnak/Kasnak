@@ -319,6 +319,9 @@ struct Coverage {
     /// Rows searched on each side when the nearest row does not cover a point
     /// ([`RouteExtras::rows_around`]).
     around: i64,
+    /// `(scale, from)`: at least `scale / x` rows on each side where `x ≥ from`
+    /// ([`RouteExtras::rows_around_x`]).
+    around_x: (f64, f64),
 }
 
 impl Coverage {
@@ -345,7 +348,7 @@ impl Coverage {
             v.dedup_by(|a, b| a.1 == b.1);
             v
         });
-        Coverage { k0, spacing, rows, ys, around: 0 }
+        Coverage { k0, spacing, rows, ys, around: 0, around_x: (0.0, 0.0) }
     }
 
     /// Row index nearest to `y`.
@@ -374,10 +377,16 @@ impl Coverage {
     fn cell_at(&self, p: Point) -> Option<usize> {
         let k = self.row_of(p.y);
         let found = self.cell_in_row(k, p);
-        if found.is_some() || self.around == 0 {
+        let (scale, from) = self.around_x;
+        let around = if scale > 0.0 && p.x >= from {
+            self.around.max((scale / p.x.max(0.1)).ceil().min(512.0) as i64)
+        } else {
+            self.around
+        };
+        if found.is_some() || around == 0 {
             return found;
         }
-        (1..=self.around).find_map(|d| self.cell_in_row(k - d, p).or_else(|| self.cell_in_row(k + d, p)))
+        (1..=around).find_map(|d| self.cell_in_row(k - d, p).or_else(|| self.cell_in_row(k + d, p)))
     }
 
     fn cell_in_row(&self, k: i64, p: Point) -> Option<usize> {
@@ -899,6 +908,10 @@ pub(crate) struct RouteExtras {
     /// Straight travel may end up to this far beyond the outline (row ends extended by the
     /// pull compensation); 0 = the strict test of [`route_cells`].
     pub end_tol: f64,
+    /// Rows converging towards `x = 0` (radial spokes, `x` = distance from the centre):
+    /// `(scale, from)`: where `x ≥ from`, at least `scale / x` rows are searched on each
+    /// side. `(0, 0)` = off.
+    pub rows_around_x: (f64, f64),
 }
 
 /// Sew cells (in the rotated local frame where rows are horizontal): greedy choice of the
@@ -936,6 +949,7 @@ pub(crate) fn route_cells_in(
     };
     let mut cov = Coverage::new(&cells[..n], rs.spacing);
     cov.around = ex.rows_around.clamp(0, 64);
+    cov.around_x = ex.rows_around_x;
     let mut router = Router::new(local, rs.travel_inset);
     // Work budget: many cells (e.g. self-intersecting scribbles) get a cheaper search so the
     // total effort stays near-linear: fewer candidates, shallower lookahead, no bridges.
@@ -1005,7 +1019,8 @@ pub(crate) fn route_cells_in(
         };
     // Small cell counts: plan the whole order with a beam search (fewer jumps than greedy:
     // e.g. the arms of a star are chained so travel always runs under unsewn rows).
-    let planned: Option<Vec<(usize, usize)>> = (n > 1 && n <= BEAM_MAX_CELLS).then(|| {
+    let fast = FAST_ROUTING.with(|f| f.get());
+    let planned: Option<Vec<(usize, usize)>> = (!fast && n > 1 && n <= BEAM_MAX_CELLS).then(|| {
         #[derive(Clone)]
         struct State {
             cost: f64,
@@ -1245,17 +1260,61 @@ pub(crate) fn hide_jumps(
 /// The same plan with every jump between its pieces replaced by hidden travel where a route
 /// inside `polys` exists ([`append_hidden`]); for layers that later stitches cover completely.
 pub(crate) fn rejoin_hidden(plan: Plan, polys: &[Polygon], travel_len: f64) -> Plan {
+    let mut router: Option<Router> = None;
     let mut out = Plan::new();
     for piece in plan.pieces {
         match piece {
             crate::common::Piece::Stop => out.push_stop(),
             crate::common::Piece::Path { link: Link::Jump, points } if !out.is_empty() => {
-                append_hidden(&mut out, Plan::single(points), polys, travel_len);
+                // As `append_hidden`, with one router for all joins.
+                let (Some(a), Some(&b)) = (out.end(), points.first()) else {
+                    out.push(Link::Jump, points);
+                    continue;
+                };
+                let r = router.get_or_insert_with(|| Router::new(polys, 0.0));
+                if a.dist(b) <= crate::common::DIRECT_GAP || r.inside(a, b) {
+                    out.push(Link::Stitch, points);
+                    continue;
+                }
+                let best = r.candidates(a, b, f64::INFINITY).into_iter().min_by(|x, y| {
+                    kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y))
+                });
+                match best {
+                    Some(path) => {
+                        let mut walk = travel_stitches(a, &path, travel_len);
+                        walk.pop(); // `b` is the first point of `points`
+                        out.push(Link::Stitch, walk);
+                        out.push(Link::Stitch, points);
+                    }
+                    None => out.push(Link::Jump, points),
+                }
             }
             crate::common::Piece::Path { link, points } => out.push(link, points),
         }
     }
     out
+}
+
+thread_local! {
+    /// Set while a layer whose travel is hidden anyway is routed with the plain greedy order
+    /// ([`FastRouting`]).
+    static FAST_ROUTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While alive, cell routing skips the beam search over small cell counts (greedy order with
+/// lookahead only). Used for the underlay of radial fills, whose joins are hidden afterwards.
+pub(crate) struct FastRouting(bool);
+
+impl FastRouting {
+    pub fn on() -> FastRouting {
+        FastRouting(FAST_ROUTING.with(|f| f.replace(true)))
+    }
+}
+
+impl Drop for FastRouting {
+    fn drop(&mut self) {
+        FAST_ROUTING.with(|f| f.set(self.0));
+    }
 }
 
 /// Run around every ring of the polygons (fallback for shapes too thin to fill, and the
@@ -1382,7 +1441,12 @@ pub(crate) fn generate_resolved(
         // D-48: light fills (open rows) get at most an edge run.
         let light = num(p.spacing, 0.1, 20.0, 0.4) >= crate::common::LIGHT_FILL_SPACING;
         let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), light));
-        let mut ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
+        let mut ul = if k5.radial.is_some() {
+            let _fast = FastRouting::on();
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env)
+        } else {
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env)
+        };
         if k5.radial.is_some() {
             // Radial fills (D-60): the top covers all of the underlay, so its pieces (edge runs
             // around holes, separate row cells) are joined by hidden travel instead of trims.

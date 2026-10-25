@@ -37,13 +37,15 @@ const MAX_TILES: f64 = 250_000.0;
 /// Radial fill: radius of the centre disc (mm, at least three row spacings); spokes stop there
 /// and a small tatami disc closes it.
 const RADIAL_CENTRE_DISC: f64 = 1.2;
-/// Radial fill: a new pair of spokes opens to full spacing over this distance (mm).
-const RADIAL_EMERGE: f64 = 1.0;
-/// Radial fill: the centre disc reaches this far over the spokes' starts (mm).
-const RADIAL_DISC_OVERLAP: f64 = 0.05;
+/// Radial fill: a new pair of spokes takes its room over this distance (mm), centred on its
+/// start.
+const RADIAL_EMERGE: f64 = 3.0;
+/// Radial fill: the centre disc reaches this far over the spokes' starts (mm; they meet: the
+/// thread's width closes the seam, and any overlap thickens the 1–2 mm ring).
+const RADIAL_DISC_OVERLAP: f64 = 0.0;
 /// Radial fill: stitches along a spoke get extra needle points where the spoke bends away from
 /// the straight stitch by more than this (mm).
-const RADIAL_FOLLOW: f64 = 0.2;
+const RADIAL_FOLLOW: f64 = 0.1;
 /// Radial fill: a spoke cell may continue across at most this many spokes that lie elsewhere.
 const RADIAL_SKIP: i64 = 32;
 /// Radial fill: cells of at most this many spokes may start on either side.
@@ -52,6 +54,15 @@ const RADIAL_FREE_CELL: usize = 64;
 const RADIAL_ROUTE_TOL: f64 = 0.05;
 /// Radial fill: travel counts as hidden within this distance of a later stitch (mm).
 const RADIAL_COVER: f64 = 0.35;
+/// Radial fill: travel counts as hidden under spokes within this many spacings (seen at the
+/// travel's distance from the centre) on either side.
+const RADIAL_AROUND: f64 = 0.75;
+/// Radial fill: [`RADIAL_AROUND`] applies from this far beyond the centre disc on (mm); closer
+/// in, travel would thicken the centre.
+const RADIAL_AROUND_FROM: f64 = 0.3;
+/// A spoke part from the pair's start whose partner has none is dropped when shorter than this
+/// (mm); longer lone parts are sewn and their cell split ([`split_at_breaks`]).
+const RADIAL_LONE: f64 = 1.0;
 
 /// A patterned fill's tiles.
 #[derive(Debug, Clone, PartialEq)]
@@ -284,18 +295,19 @@ pub(crate) fn guide_field(guides: &[Vec<Point>]) -> Option<GuideField> {
 /// The spokes of a radial fill around `c`.
 ///
 /// `n` spokes (even) in neighbouring pairs `(2p, 2p + 1)` that start at the same distance from
-/// the centre and are joined there by the pair's turn. Pair `p` starts where `π r / s` pairs
-/// are needed — at `(u_p · n/2 + ½) · s / π` with `u_p` the base-2 radical inverse of `p`
-/// (digitally shifted by the object's seed) — so `2π r / s` spokes cross every circle (the
-/// tatami's density, D-33) and the starts are spread evenly over the area. No spoke starts
+/// the centre and are joined there by the pair's turn. The pairs are ordered by the base-2
+/// radical inverse of their index (digitally shifted by the object's seed) and the pair of
+/// rank `i` starts at `(i + ½) · s / π`, so `2π r / s` spokes (± one pair) cross every circle
+/// (the tatami's density, D-33) for every seed and the starts are spread evenly over the area. No spoke starts
 /// inside the centre disc `r_c`.
 ///
 /// Spokes make room for each other: at radius `r` spoke `k` lies at the angle of its share
-/// of the spokes present, each weighted by how far it has emerged (0 at its start, 1 after
-/// [`RADIAL_EMERGE`] mm, smoothly). A new pair thus opens like a narrow V and its neighbours
-/// shift by a fraction of a spacing, so the spacing stays even everywhere instead of leaving
-/// a gap until the next pair starts (sideways shifts stay below ≈ 1 mm). The angles are
-/// tabulated every `h` mm of radius as deviations from the spoke's own direction.
+/// of the spokes present, each weighted by how far its pair has emerged (smoothly from 0 to 1
+/// over [`RADIAL_EMERGE`] mm centred on the start, so the room taken before the start
+/// balances the thread sewn closer than a spacing after it). A new pair thus opens like a
+/// narrow V and its neighbours shift by a fraction of a spacing, so the spacing stays even
+/// everywhere instead of leaving a gap until the next pair starts. The angles are tabulated
+/// every `h` mm of radius as deviations from the spoke's own direction.
 #[derive(Debug, Clone)]
 pub(crate) struct Spokes {
     c: Point,
@@ -317,41 +329,49 @@ impl Spokes {
         let n = (((tau * r_out / s) / 2.0).round() as usize).clamp(4, 4_000_000) * 2;
         let r_c = RADIAL_CENTRE_DISC.max(3.0 * s).min(0.25 * r_out);
         let shift = crate::common::mix(seed ^ 0x7261_6469_616c);
-        let pairs = (n / 2) as f64;
-        let starts: Vec<f64> = (0..n)
-            .map(|k| {
-                let u = (((k / 2) as u64).reverse_bits() ^ shift) as f64 / 18_446_744_073_709_551_616.0;
-                ((u * pairs + 0.5) * s / std::f64::consts::PI).max(r_c)
-            })
-            .collect();
+        // Pairs in the order of their shifted radical inverse; the pair of rank i starts at
+        // (i + ½)·s/π, so exactly the needed number of spokes crosses every circle.
+        let mut order: Vec<(u64, usize)> =
+            (0..n / 2).map(|p| ((p as u64).reverse_bits() ^ shift, p)).collect();
+        order.sort_unstable();
+        let mut pair_start = vec![0.0; n / 2];
+        for (i, &(_, p)) in order.iter().enumerate() {
+            pair_start[p] = ((i as f64 + 0.5) * s / std::f64::consts::PI).max(r_c);
+        }
+        let starts: Vec<f64> = (0..n).map(|k| pair_start[k / 2]).collect();
         // At most 400 radii and 4 million table entries (centres far outside the shape give
         // very many spokes).
         let max_samples = (4_000_000 / n).clamp(2, 400) as f64;
         let h = (0.25f64).max((r_out + 1.0 - r_c) / max_samples);
         let samples = (((r_out + 1.0 - r_c) / h).ceil() as usize + 2).max(2);
         let mut dev = vec![0f32; samples * n];
-        let mut w = vec![0f64; n];
+        let mut w = vec![0f64; n / 2];
         for i in 0..samples {
             let r = r_c + i as f64 * h;
+            // Pair weights: smoothstep over RADIAL_EMERGE, centred on the start.
             let mut total = 0.0;
-            for k in 0..n {
-                let t = (r - starts[k]) / RADIAL_EMERGE;
-                w[k] = if r < starts[k] {
+            for (wp, &st) in w.iter_mut().zip(&pair_start) {
+                let t = (r - st) / RADIAL_EMERGE + 0.5;
+                *wp = if t <= 0.0 {
                     0.0
                 } else if t >= 1.0 {
                     1.0
                 } else {
-                    (t * t * (3.0 - 2.0 * t)).max(1e-6)
+                    t * t * (3.0 - 2.0 * t)
                 };
-                total += w[k];
+                total += 2.0 * *wp;
             }
             if total <= 1e-12 {
                 continue;
             }
+            // A pair of weight w takes 2w shares: ½w, its first spoke, w, its second, ½w.
+            let scale = n as f64 / total;
             let mut cum = 0.0;
-            for k in 0..n {
-                dev[i * n + k] = ((cum + 0.5 * w[k]) * n as f64 / total - (k as f64 + 0.5)) as f32;
-                cum += w[k];
+            for (p, &wp) in w.iter().enumerate() {
+                let k = 2 * p;
+                dev[i * n + k] = ((cum + 0.5 * wp) * scale - (k as f64 + 0.5)) as f32;
+                dev[i * n + k + 1] = ((cum + 1.5 * wp) * scale - (k as f64 + 1.5)) as f32;
+                cum += 2.0 * wp;
             }
         }
         Spokes { c, theta0, n, r_c, starts, h, samples, dev }
@@ -609,13 +629,64 @@ fn spoke_cells(rows: &[ScanRow], min_len: f64, pull_comp: f64) -> Vec<Cell> {
     cells
 }
 
+/// The parts of a spoke sewn from its start `st` on, given its own parts `own` and those of its
+/// partner `other` (same start). Parts shorter than `min_len` are left out, except the parts
+/// containing the start: the pair turns there, so both spokes keep theirs when either is long
+/// enough (a spoke without its partner would turn into the next pair, whose start differs).
+/// A part from the start whose partner has none is kept only from [`RADIAL_LONE`] mm on.
+fn pair_spans(own: &[(f64, f64)], other: &[(f64, f64)], st: f64, min_len: f64) -> Vec<(f64, f64)> {
+    let from_start = |parts: &[(f64, f64)]| parts.iter().find(|p| p.0 < st && st < p.1).map(|p| p.1 - st);
+    let partner = from_start(other).unwrap_or(0.0);
+    own.iter()
+        .filter_map(|&(a, b)| {
+            if a < st && st < b {
+                let len = b - st;
+                let keep = if partner <= 1e-3 { len >= RADIAL_LONE } else { len.max(partner) >= min_len };
+                keep.then_some((st, b))
+            } else {
+                (a >= st && b - a >= min_len).then_some((a, b))
+            }
+        })
+        .collect()
+}
+
+/// Cells split where their spokes stop alternating between the two of a pair (a spoke left out
+/// between them): sewn on, every later turn at the starts would join two pairs. Cells whose
+/// spokes all begin on an outline turn there whatever the pairing and stay whole.
+fn split_at_breaks(
+    cells: Vec<Cell>,
+    n: usize,
+    ray_of: &dyn Fn(i64) -> usize,
+    raw: &[Vec<(f64, f64)>],
+) -> Vec<Cell> {
+    let mut out = Vec::with_capacity(cells.len());
+    for cell in cells {
+        let on_outline = |sp: &RowSpan| raw[ray_of(sp.k)].iter().any(|p| (p.0 - sp.x0).abs() < 1e-9);
+        if cell.spans.iter().all(on_outline) {
+            out.push(cell);
+            continue;
+        }
+        let mut cur = Cell::default();
+        for sp in cell.spans {
+            if let Some(last) = cur.spans.last()
+                && (ray_of(sp.k) + n - ray_of(last.k)).is_multiple_of(2)
+            {
+                out.push(std::mem::take(&mut cur));
+            }
+            cur.spans.push(sp);
+        }
+        out.push(cur);
+    }
+    out
+}
+
 /// Radial tatami of `polys` around `centre` (design coordinates). Empty when no spoke fits.
 ///
 /// The spokes ([`Spokes`]) are the rows of one tatami in their own polar frame: neighbouring
 /// spokes are sewn in and out, each pair turning at its common start (no thread added) and
 /// the pairs joined at the outline, with the usual cells, routing and hidden travel. A small
-/// tatami disc (radius `r_c` + 0.15 mm, rows at the fill's spacing and angle) closes the
-/// centre first, so the spokes never converge there.
+/// tatami disc (radius `r_c`, rows at the fill's spacing and angle) closes the centre first,
+/// so the spokes never converge there.
 pub(crate) fn radial(
     polys: &[Polygon],
     centre: Point,
@@ -652,6 +723,7 @@ pub(crate) fn radial(
     // The centre disc (when the centre is well inside the shape), sewn first.
     let r_disc = spokes.r_c + RADIAL_DISC_OVERLAP;
     let mut cur = entry;
+    let mut disc_sewn = false;
     if index.point_inside(c) && index.nearest(c, r_disc + 0.3).is_none() {
         let ring: Vec<Point> = (0..48)
             .map(|i| {
@@ -682,6 +754,7 @@ pub(crate) fn radial(
             }
             plan.append(dot, crate::common::Link::Jump);
             cur = plan.end();
+            disc_sewn = true;
         }
     }
     // Where the row numbering starts: after the widest range of directions that miss the
@@ -720,6 +793,29 @@ pub(crate) fn radial(
                 .unwrap_or(1)
         })
     };
+    // From the disc on to where the first spoke starts, round the disc under the spokes' starts
+    // (the routing frame would see the short way round the centre as long).
+    let target = spokes.to_world(spokes.r_c, first as f64 + 1e-3);
+    if disc_sewn
+        && let Some(e) = cur
+        && spokes.start(first) <= spokes.r_c + 1e-9
+        && e.dist(target) > 0.3
+    {
+        let ra = r_disc + 0.03;
+        let (de, dt) = (e - c, target - c);
+        let ae = de.y.atan2(de.x);
+        let turn = (dt.y.atan2(dt.x) - ae + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI;
+        let steps = (turn.abs() * ra / 0.6).ceil().max(1.0) as usize;
+        let mut walk: Vec<Point> = (0..=steps)
+            .map(|i| {
+                let a = ae + turn * i as f64 / steps as f64;
+                c + Point::new(a.cos(), a.sin()) * ra
+            })
+            .collect();
+        walk.push(target);
+        plan.push(crate::common::Link::Stitch, walk);
+        cur = plan.end();
+    }
     let frame = SpokeFrame { spokes: &spokes, first, sv };
     let dy = first as f64 * sv;
     // Routing polygons: turned to the round's start and simplified (travel keeps an inset
@@ -746,9 +842,7 @@ pub(crate) fn radial(
             row_index += 1;
             continue;
         }
-        let st = spokes.start(k);
-        let spans: Vec<(f64, f64)> =
-            raw[k].iter().map(|&(a, b)| (a.max(st), b)).filter(|(a, b)| b - a >= spec.min_segment).collect();
+        let spans = pair_spans(&raw[k], &raw[k ^ 1], spokes.start(k), spec.min_segment);
         if !spans.is_empty() {
             rows.push(ScanRow { index: row_index, y: (j as f64 + 0.5) * sv, spans });
             row_ray.push(k);
@@ -760,7 +854,8 @@ pub(crate) fn radial(
     }
     let ray_of =
         |row: i64| -> usize { row_ray[rows.partition_point(|r| r.index < row).min(row_ray.len() - 1)] };
-    let mut cells = spoke_cells(&rows, spec.min_segment, spec.pull_comp);
+    // Rows are filtered already (pair_spans).
+    let mut cells = split_at_breaks(spoke_cells(&rows, 0.0, spec.pull_comp), n, &ray_of, &raw);
     if cells.is_empty() {
         return plan;
     }
@@ -828,8 +923,14 @@ pub(crate) fn radial(
         outside_tol: spec.pull_comp.max(0.0) + 0.15,
     };
     // Spokes of different lengths lie side by side: travel counts as hidden where any of the
-    // eight rows on either side covers it.
-    let ex = crate::fill::RouteExtras { rows_around: 8, end_tol: spec.pull_comp.max(0.0) + 0.05 };
+    // eight rows on either side covers it. Towards the centre one spacing spans r_out / x
+    // rows, so more are searched there (from RADIAL_AROUND_FROM mm beyond the centre disc on;
+    // closer in, travel would thicken the centre).
+    let ex = crate::fill::RouteExtras {
+        rows_around: 8,
+        end_tol: spec.pull_comp.max(0.0) + 0.05,
+        rows_around_x: (RADIAL_AROUND * r_out, spokes.r_c + RADIAL_AROUND_FROM),
+    };
     let to_local = |p: Point| frame.to_local(p);
     let routed = crate::fill::route_cells_in(
         &local,
@@ -874,18 +975,38 @@ mod tests {
 
     #[test]
     fn radial_spokes_keep_density() {
-        // Spokes crossing a circle of radius r: ≈ 2πr / s everywhere outside the centre disc.
-        let rays = Spokes::new(Point::ZERO, 30.0, 0.2, 0.0, 7);
-        let n = rays.n;
-        let starts: Vec<f64> = (0..n).map(|k| rays.start(k)).collect();
-        for p in 0..n / 2 {
-            assert_eq!(starts[2 * p], starts[2 * p + 1], "pairs start together");
+        // Spokes crossing a circle of radius r: 2πr / s within one pair, for every seed, outside
+        // the centre disc.
+        for seed in 0..20 {
+            let rays = Spokes::new(Point::ZERO, 30.0, 0.2, 0.0, seed);
+            let n = rays.n;
+            let starts: Vec<f64> = (0..n).map(|k| rays.start(k)).collect();
+            for p in 0..n / 2 {
+                assert_eq!(starts[2 * p], starts[2 * p + 1], "pairs start together");
+            }
+            let count = |r: f64| starts.iter().filter(|&&r0| r0 <= r).count() as f64;
+            assert!((std::f64::consts::TAU * 30.0 / n as f64 - 0.2).abs() < 0.2 * 0.01, "outer spacing");
+            for r in [1.5, 2.0, 2.7, 5.0, 11.0, 19.0, 29.0] {
+                let need = std::f64::consts::TAU * r / 0.2;
+                assert!(
+                    (count(r) - need).abs() <= 2.0,
+                    "seed {seed} r {r}: {} spokes, {need:.1} needed",
+                    count(r)
+                );
+            }
         }
-        let count = |r: f64| starts.iter().filter(|&&r0| r0 <= r).count() as f64;
-        assert!((std::f64::consts::TAU * 30.0 / n as f64 - 0.2).abs() < 0.2 * 0.01, "outer spacing");
-        for r in [1.5, 2.0, 5.0, 11.0, 19.0, 29.0] {
-            let spacing = std::f64::consts::TAU * r / count(r);
-            assert!((spacing / 0.2 - 1.0).abs() < 0.05, "r {r}: spacing {spacing} ({n} rays)");
-        }
+    }
+
+    #[test]
+    fn pair_spans_keep_pairs_together() {
+        // Start 5: the partner's part from the start is short but kept; a part from the start
+        // without a partner part is dropped when short, kept when long.
+        let own = [(0.0, 5.6), (9.0, 12.0)];
+        assert_eq!(pair_spans(&own, &[(0.0, 5.2)], 5.0, 0.5), vec![(5.0, 5.6), (9.0, 12.0)]);
+        assert_eq!(pair_spans(&[(0.0, 5.2)], &own, 5.0, 0.5), vec![(5.0, 5.2)]);
+        assert_eq!(pair_spans(&own, &[(0.0, 4.9)], 5.0, 0.5), vec![(9.0, 12.0)]);
+        assert_eq!(pair_spans(&[(0.0, 8.0)], &[(0.0, 4.9)], 5.0, 0.5), vec![(5.0, 8.0)]);
+        // Parts beyond a hole begin on its outline: the usual minimum length.
+        assert_eq!(pair_spans(&[(0.0, 2.0), (6.0, 6.3)], &[(0.0, 2.0)], 1.0, 0.5), vec![(1.0, 2.0)]);
     }
 }
