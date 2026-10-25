@@ -13,7 +13,7 @@ here is written in our own words; function names are generic descriptions, not p
 trademarks. The "Also known as" column only uses common industry terms. No reverse-engineering
 material was used.
 
-Status updated 2026-10-19 after waves K1, K2 and K3 (commits up to `fdff53a`).
+Status updated 2026-10-25 after waves K1–K5 (commits up to `61a3670`).
 
 **Legend**
 
@@ -53,7 +53,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CV-14 | Tracing image display (dim, show, lock) | backdrop | Shows the artwork under the design while digitizing. | ✅ Tracing image (D-36) | Several tracing images; "fade while drawing" shortcut | S | M | ui |
 | CV-15 | Hoop and sewing field display | — | Shows where the machine can sew. | ✅ hoop frame, dashed field, out-of-field stitches red | — | — | H | — |
 | CV-16 | Product / garment backdrop in the design window | mock-up underlay | Digitizes directly on a picture of the garment. | ✅ wave K1 | Optional garment underlay in the canvas using the same artwork | M | M | ui |
-| CV-17 | Split view / two views of one design | — | Shows detail and overview, or flat and realistic, at once. | ❌ (tabs exist, D-39) | Optional second viewport or side-by-side tabs | M | L | ui |
+| CV-17 | Split view / two views of one design | — | Shows detail and overview, or flat and realistic, at once. | ❌ (tabs exist, D-39; not built in K5) | Optional second viewport or side-by-side tabs | M | L | ui |
 | CV-18 | Several designs open at once | tabs | Works on more than one design and copies between them. | ✅ Tabs (D-39) | — | — | M | — |
 | CV-19 | Sew-out simulation | sew-out simulator | Plays the stitching on screen like the machine. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui, renderer |
 | CV-20 | Travel through the sequence by stitch / object / colour / trim / stop | — | Steps through the stitch order to find problems. | ✅ (D-41 simulator / tracing / Reshape) | (in progress); include "by trim / by stop" and "centre on needle" | — | M | ui |
@@ -118,11 +118,11 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | OS-06 | Blanket stitch | E-stitch | Comb-like edge, classic for appliqué. | ✅ wave K2 | Run style with tooth length, spacing and side flip; offered as appliqué cover (AP-03) | S | H | stitch |
 | OS-07 | Open zigzag | — | Light sawtooth border. | ✅ wave K2 | Satin "open" preset (wide spacing) in New lines | S | M | stitch |
 | OS-08 | Alternating single / triple run | — | Hand-sewn, sculpted line. | ✅ wave K2 | Run style variant | S | L | stitch |
-| OS-09 | Motif run | — | Repeats a small pattern (hearts, leaves) along a line. | ❌ | Motif from a library (FS-10), scale, spacing and flip with live preview | M | H | stitch |
+| OS-09 | Motif run | — | Repeats a small pattern (hearts, leaves) along a line. | ✅ wave K5 | Motif from a library (FS-10), scale, spacing and flip with live preview | — | H | stitch |
 | OS-10 | Raised (layered) satin | — | Padded satin for a raised surface. | ✅ wave K2 | "Layers" parameter stacking satin passes | S | M | stitch |
-| OS-11 | Decorative open borders (square, coil, string) | — | Light decorative borders. | ❌ | Built on the open-fill engine (FS-14) | M | L | stitch |
+| OS-11 | Decorative open borders (square, coil, string) | — | Light decorative borders. | ✅ wave K5 (as motif runs: coil, square, string) | Built on the open-fill engine (FS-14) | — | L | stitch |
 | OS-12 | Column filled along its length | contour column | Rows that follow the rails instead of crossing them. | ✅ wave K2 | "Along" mode for columns and satin lines | M | M | stitch |
-| OS-13 | Non-stitching guide lines and shapes | vector-only object | Keeps layout lines and notes in the design without sewing them. | ❌ | "Guide" objects (never stitched, shown on worksheets); also the output of AD-06 | S | M | ui, engine |
+| OS-13 | Non-stitching guide lines and shapes | vector-only object | Keeps layout lines and notes in the design without sewing them. | ✅ wave K4 | "Guide" objects (never stitched, shown on worksheets); also the output of AD-06 | — | M | ui, engine |
 | OS-14 | Switch between outline types | — | Changes a line's stitch type keeping its geometry. | ✅ stitch type switch | — | — | H | — |
 
 ### 1.5 Fill stitch types
@@ -133,20 +133,20 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | FS-02 | Random needle offsets in tatami | — | Hides visible needle-point lines in big fills. | ✅ wave K2 | "Randomise" amount, seeded so output is reproducible | S | M | stitch |
 | FS-03 | Satin fill (turning or fixed angle) | — | Glossy fill for narrow areas. | ✅ Satin (D-28) | — | — | H | — |
 | FS-04 | Contour, offset and spiral fill | — | Rows that follow the outline. | ✅ Contour (spiral option) | — | — | M | — |
-| FS-05 | Radial fill | — | Stitches radiate from a centre point (flowers, suns). | ❌ | Centre handle on canvas, satin or tatami look, live | M | M | stitch |
-| FS-06 | Curved / guided fill (one or two guide curves) | curved fill | Rows bend along drawn curves for movement and perspective. | ❌ | Draw 1–2 guide curves on the object; live regeneration | L | M | stitch, ui |
-| FS-07 | Patterned (textured) fill | textured fill | Needle points form a repeating pattern for an embossed look. | ❌ | Pattern library + user patterns; scale and angle live; also for satin borders | L | M | stitch |
-| FS-08 | Embossed stamp | emboss | Presses a shape's outline into a fill as a texture. | ❌ | Drag any shape onto a fill as a stamp | M | L | stitch |
-| FS-09 | User-drawn split lines | — | Lines along which needle points align to add detail. | ❌ | Draw split lines on a fill or satin | M | L | stitch |
-| FS-10 | Motif fill | pattern fill | Tiles small motifs to fill an area (lace-like or decorative). | ❌ | Motif library (shared with OS-09), spacing / offset / rotation, user motifs from any run object | M | M | stitch |
-| FS-11 | Motif column | — | Motifs that scale with a column's width. | ❌ | Column variant of FS-10 | M | L | stitch |
+| FS-05 | Radial fill | — | Stitches radiate from a centre point (flowers, suns). | ✅ wave K5 | Centre handle on canvas, satin or tatami look, live | — | M | stitch |
+| FS-06 | Curved / guided fill (one or two guide curves) | curved fill | Rows bend along drawn curves for movement and perspective. | ✅ wave K5 | Draw 1–2 guide curves on the object; live regeneration | — | M | stitch, ui |
+| FS-07 | Patterned (textured) fill | textured fill | Needle points form a repeating pattern for an embossed look. | ✅ wave K5 (fills; not on satin borders) | Pattern library + user patterns; scale and angle live; also for satin borders | — | M | stitch |
+| FS-08 | Embossed stamp | emboss | Presses a shape's outline into a fill as a texture. | ✅ wave K5 | Drag any shape onto a fill as a stamp | — | L | stitch |
+| FS-09 | User-drawn split lines | — | Lines along which needle points align to add detail. | ✅ wave K5 | Draw split lines on a fill or satin | — | L | stitch |
+| FS-10 | Motif fill | pattern fill | Tiles small motifs to fill an area (lace-like or decorative). | ✅ wave K5 | Motif library (shared with OS-09), spacing / offset / rotation, user motifs from any run object | — | M | stitch |
+| FS-11 | Motif column | — | Motifs that scale with a column's width. | ✅ wave K5 | Column variant of FS-10 | — | L | stitch |
 | FS-12 | Stipple / meander fill | meander | Random wandering line, popular for quilting and backgrounds. | ✅ wave K2 | Density and stitch length; run / back / stem variants | M | H | stitch |
 | FS-13 | Cross-stitch fill | — | Fills with X stitches on a grid. | ✅ wave K2 | Grid size, design-wide grid alignment; later image → cross-stitch | M | M | stitch |
 | FS-14 | Open fills (zigzag, comb, parallel lines, grid, coil, concentric coil, string) | — | Light, quick-sewing decorative fills. | ✅ wave K2 | One "open fill" family with a live pattern chooser | M | M | stitch |
 | FS-15 | Maze fill | — | One winding path filling a shape. | ❌ | Later, on the contour engine | M | L | stitch |
 | FS-16 | Base layer for high-pile fabric | knockdown stitch | Flattens towel / fleece pile so details stay visible, without topping. | ✅ wave K2 | "Knockdown under selection" (outline + offset, open fill); suggested by towel and fleece fabric profiles | S | H | stitch, ui |
 | FS-17 | Gradient density | gradient fill | Density changes across the fill for shading and fades. | ✅ wave K2 | Density curve with 2–4 handles along the stitch direction; live | M | M | stitch |
-| FS-18 | Two-colour blending | — | Blends two threads smoothly. | ❌ | One command creates a pair of complementary gradient fills | M | M | stitch, ui |
+| FS-18 | Two-colour blending | — | Blends two threads smoothly. | ✅ wave K5 | One command creates a pair of complementary gradient fills | — | M | stitch, ui |
 | FS-19 | Multi-layer blend | — | Shading built from several layers of colours and stitch types. | ❌ | Presets on top of FS-17 / FS-18 | L | L | stitch |
 
 ### 1.6 Stitch effects & properties
@@ -186,8 +186,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | SQ-06 | Per-object connector override | — | Forces a trim, travel or stop after one object. | ✅ wave K2 | "After this object" chip: Auto · Trim · Travel · Stop | M | M | engine |
 | SQ-07 | Travel run stitch length | — | Controls how visible travel runs are. | ✅ wave K2 | Expose in the design settings' Advanced section | S | L | engine |
 | SQ-08 | Start each object where the previous ended | — | Fewer jumps and trims. | ✅ generator entry choice + block reordering (D-40) | — | — | H | — |
-| SQ-09 | Branching | branching | Fuses same-colour objects into one sewing unit with hidden travel. | 🟡 hidden travel within colour blocks (D-40) | "Branch" command keeps the objects editable but sews them as one routed unit | M | M | engine |
-| SQ-10 | Redwork route | redwork | Sews line art as one continuous path that ends where it started, no trims. | 🟡 single-trail routing exists in auto-digitize line art | "Redwork" command on selected runs: one route, doubled segments hidden, start = end | S | H | engine, stitch |
+| SQ-09 | Branching | branching | Fuses same-colour objects into one sewing unit with hidden travel. | ✅ wave K5 | "Branch" command keeps the objects editable but sews them as one routed unit | — | M | engine |
+| SQ-10 | Redwork route | redwork | Sews line art as one continuous path that ends where it started, no trims. | ✅ wave K5 | "Redwork" command on selected runs: one route, doubled segments hidden, start = end | — | H | engine, stitch |
 | SQ-11 | Design start and end point | — | Starts and ends at the hoop centre or a chosen point. | ✅ wave K2 | Design setting: start/end at centre or a pinned point | S | M | engine |
 | SQ-12 | Entry / exit points per object | — | Controls where each object starts and ends. | ✅ pinned entry/exit | — | — | M | — |
 | SQ-13 | Reverse direction / swap sides | — | Changes sewing direction to control push and travel. | ✅ wave K3 (K1/K2 leftover) | "Reverse direction" command for runs, columns and fills | S | L | stitch, ui |
@@ -206,29 +206,29 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | LT-01 | Text tool with live preview | — | Types lettering straight onto the design. | ✅ Text (T) | — | — | H | — |
-| LT-02 | Library of ready embroidery fonts | — | Good-looking lettering at small and large sizes. | 🟡 two built-in stroke fonts (kasnak-sans, kasnak-block) | Grow to ~20 OFL-based fonts (script, serif, block, a 4–6 mm small font); picker previews the user's text | L | H | text |
+| LT-02 | Library of ready embroidery fonts | — | Good-looking lettering at small and large sizes. | 🟡 wave K4: 10 built-in fonts (2 stroke, 8 converted OFL: script, brush, serif, slab, geometric, condensed, rounded, small), picker previews the user's text; ~20 planned | Grow to ~20 OFL-based fonts (script, serif, block, a 4–6 mm small font); picker previews the user's text | S | H | text |
 | LT-03 | Lettering from TrueType / OpenType fonts | — | Uses the fonts on the computer. | ✅ system fonts (desktop) | — | — | H | — |
-| LT-04 | Convert a font into a tuned, reusable embroidery font | — | Saves a converted font with fixes so it sews well every time. | ❌ | "Make embroidery font" wizard: convert, review each glyph, fix, save `.kasfont` | L | M | text, ui |
+| LT-04 | Convert a font into a tuned, reusable embroidery font | — | Saves a converted font with fixes so it sews well every time. | ✅ wave K4 (web: embed only, converter on desktop) | "Make embroidery font" wizard: convert, review each glyph, fix, save `.kasfont` | — | M | text, ui |
 | LT-05 | Create / edit custom fonts from digitized letters | — | Builds a house font or logo alphabet. | ❌ | Font-editor mode: each glyph is a small design; metrics and kerning sliders | L | L | text, ui |
 | LT-06 | Baselines: straight, arc, circle, any path | — | Puts text on curves and shapes. | ✅ | — | — | H | — |
 | LT-07 | Reshape the baseline on canvas | — | Bends the text path by dragging. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | H | ui |
 | LT-08 | Letter and line spacing, alignment, multi-line | — | Lays out text. | ✅ | — | — | H | — |
 | LT-09 | Automatic kerning | — | Even gaps between letter pairs. | ✅ built-in pair kerning + font shaping | — | — | M | — |
-| LT-10 | Per-letter adjustments (move, rotate, scale, colour) | — | Fine-tunes single letters without breaking the text. | ❌ | On-canvas handle per letter; stored as overrides, text stays editable | M | H | text, ui |
-| LT-11 | Envelopes (arch, bridge, pennant, perspective, diamond, free) | text warp | Fits text into a shape for sports and badge lettering. | ❌ | Envelope presets with on-canvas control points; live | M | H | text, ui |
+| LT-10 | Per-letter adjustments (move, rotate, scale, colour) | — | Fine-tunes single letters without breaking the text. | ✅ wave K4 | On-canvas handle per letter; stored as overrides, text stays editable | — | H | text, ui |
+| LT-11 | Envelopes (arch, bridge, pennant, perspective, diamond, free) | text warp | Fits text into a shape for sports and badge lettering. | ✅ wave K4 | Envelope presets with on-canvas control points; live | — | H | text, ui |
 | LT-12 | Lettering stitch type and angle | — | Satin, fill or run letters; stitch direction. | ✅ glyph stitch auto / satin / fill / run; angle | — | — | H | — |
 | LT-13 | Lettering underlay and small-text handling | — | Keeps small letters legible. | ✅ automatic | — | — | H | — |
-| LT-14 | Letter order and joins | — | Avoids trims inside and between letters. | ✅ automatic routing (no inner trims) | Option: left-to-right vs. centre-out (caps) | S | M | text |
-| LT-15 | Recommended size range per font | — | Warns before lettering is too small or too large for the font. | 🟡 tiny-text warnings | Show the font's sweet-spot range beside the height field; warn on canvas | S | H | text, ui |
-| LT-16 | Special characters / symbol picker | — | Inserts accented letters and symbols easily. | ❌ | Character grid for the current font (coverage already known) | S | M | ui |
-| LT-17 | Text effects: border, shadow, multi-colour letters | — | Outlined, shadowed or alternating-colour lettering. | 🟡 weight > 1 adds a run outline | Border (run / satin, colour, offset), drop shadow, alternate colours | M | H | text |
-| LT-18 | Convert text to objects | — | Edits letters as normal shapes. | ❌ | "Convert to objects" (also via break apart, AR-14) | S | M | text, ui |
-| LT-19 | Vertical text | — | Stacks letters for sleeves and banners. | ❌ | Vertical layout option | S | L | text |
-| LT-20 | Monogram designer | monogram | Builds initials layouts with ornaments and frames. | ❌ | Pick a layout, type the initials, choose ornaments and frame; live; saved as an editable template | L | H | text, ui |
-| LT-21 | Ornament and frame library | — | Ready decorations for monograms and badges. | ❌ | Original Kasnak artwork as `.kas` elements (shared with LB-07) | M | H | text, ui |
-| LT-22 | Team names / personalisation from a list | name drops | Makes one design per name (or one sew-out with stops) from a list. | ❌ (PLAN §4.1b Post) | Mark text as a placeholder, paste or import CSV, preview each, export one file per name or a combined file | M | H | text, ui, io |
-| LT-23 | Simple personalisation screen for counter sales | — | Lets staff or customers type a name on a fixed layout. | ❌ | Kasnak Web "personalise" mode for a template | M | L | web |
-| LT-24 | Satin columns for outline fonts | — | Sews branched letters of system fonts in satin instead of fill. | 🟡 branched letters fall back to fill | Split the skeleton into per-branch columns | L | M | stitch, text |
+| LT-14 | Letter order and joins | — | Avoids trims inside and between letters. | ✅ wave K4 (automatic routing; left to right and centre out added) | Option: left-to-right vs. centre-out (caps) | — | M | text |
+| LT-15 | Recommended size range per font | — | Warns before lettering is too small or too large for the font. | ✅ wave K4 | Show the font's sweet-spot range beside the height field; warn on canvas | — | H | text, ui |
+| LT-16 | Special characters / symbol picker | — | Inserts accented letters and symbols easily. | ✅ wave K4 | Character grid for the current font (coverage already known) | — | M | ui |
+| LT-17 | Text effects: border, shadow, multi-colour letters | — | Outlined, shadowed or alternating-colour lettering. | ✅ wave K4 | Border (run / satin, colour, offset), drop shadow, alternate colours | — | H | text |
+| LT-18 | Convert text to objects | — | Edits letters as normal shapes. | ✅ wave K4 | "Convert to objects" (also via break apart, AR-14) | — | M | text, ui |
+| LT-19 | Vertical text | — | Stacks letters for sleeves and banners. | ✅ wave K4 | Vertical layout option | — | L | text |
+| LT-20 | Monogram designer | monogram | Builds initials layouts with ornaments and frames. | ✅ wave K4 | Pick a layout, type the initials, choose ornaments and frame; live; saved as an editable template | — | H | text, ui |
+| LT-21 | Ornament and frame library | — | Ready decorations for monograms and badges. | ✅ wave K4 | Original Kasnak artwork as `.kas` elements (shared with LB-07) | — | H | text, ui |
+| LT-22 | Team names / personalisation from a list | name drops | Makes one design per name (or one sew-out with stops) from a list. | ✅ wave K4 | Mark text as a placeholder, paste or import CSV, preview each, export one file per name or a combined file | — | H | text, ui, io |
+| LT-23 | Simple personalisation screen for counter sales | — | Lets staff or customers type a name on a fixed layout. | ✅ wave K4 | Kasnak Web "personalise" mode for a template | — | L | web |
+| LT-24 | Satin columns for outline fonts | — | Sews branched letters of system fonts in satin instead of fill. | ✅ wave K4 | Split the skeleton into per-branch columns | — | M | stitch, text |
 
 ### 1.10 Auto-digitizing & photo stitch
 
@@ -239,7 +239,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | AD-03 | Crop the image | — | Removes unwanted parts before digitizing. | ✅ wave K1 | Crop handles in the dialog and on the tracing image | S | H | ui |
 | AD-04 | Adjust the image (brightness, contrast, colour reduction preview) | — | Prepares artwork so colour areas come out clean. | ✅ wave K1 | Live colour-reduction preview (UX F31) + brightness / contrast / sharpen sliders | M | H | image, ui |
 | AD-05 | Match colours to a thread chart while digitizing | — | Gets real thread colours straight away. | ✅ wave K1 | Chart picker in the dialog | S | H | image, ui |
-| AD-06 | Trace artwork to vector outlines only | auto-trace | Gets editable shapes without stitches. | 🟡 auto-digitize always assigns stitches | "Outlines only" option producing guide objects (OS-13) | S | M | image |
+| AD-06 | Trace artwork to vector outlines only | auto-trace | Gets editable shapes without stitches. | ✅ wave K4 | "Outlines only" option producing guide objects (OS-13) | — | M | image |
 | AD-07 | Vector artwork to embroidery | — | Turns SVG artwork into stitch objects with sensible types. | ✅ SVG import with classification | — | — | H | — |
 | AD-08 | Colour photo stitch | — | Turns photos into shaded multi-colour stitching. | ❌ (photo style gives flat fills) | Dedicated photo mode: rows with tone-driven density and length, 2–6 threads | L | M | image, stitch |
 | AD-09 | Single-colour line photo | — | Engraving-style photo in one thread. | ❌ | Brightness drives line density; fast and striking | M | M | image, stitch |
@@ -256,15 +256,15 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | AP-03 | Choice of tack-down and cover stitch | — | Satin, blanket, bean or raw-edge finishes. | ✅ wave K2 | Cover: satin · blanket (OS-06) · triple run · none | S | H | stitch |
 | AP-04 | Cutting line stage | — | Sews a line to cut the fabric in the hoop. | ✅ wave K2 | Optional cut-line stage with its own stop | S | M | stitch |
 | AP-05 | Cut files for cutting machines | — | Exports the fabric pieces for a die / blade cutter. | ✅ wave K3 | SVG / DXF export of piece outlines (mirror option) and a true-size PDF | S | H | io |
-| AP-06 | Overlapping / partial appliqué | — | Covers only visible edges and groups stops for several pieces. | ❌ | Command that resolves overlaps and batches stages (all placements → one stop → all tack-downs) | M | M | stitch, engine |
-| AP-07 | Show the appliqué fabric | — | Previews the fabric piece's colour or print under the cover. | ❌ | Fabric colour or photo per appliqué in realistic view and product preview | S | M | renderer, ui |
+| AP-06 | Overlapping / partial appliqué | — | Covers only visible edges and groups stops for several pieces. | ✅ wave K5 | Command that resolves overlaps and batches stages (all placements → one stop → all tack-downs) | — | M | stitch, engine |
+| AP-07 | Show the appliqué fabric | — | Previews the fabric piece's colour or print under the cover. | ✅ wave K5 | Fabric colour or photo per appliqué in realistic view and product preview | — | M | renderer, ui |
 
 ### 1.12 Special effects & specialty decoration
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | SP-01 | Raised satin over foam | 3D puff | Raised lettering and logos, popular on caps. | ❌ [Post] | "Puff" switch on satin: no underlay, higher density, capped ends, stop for the foam | M | M | stitch |
-| SP-02 | Free-standing lace helper | FSL | Lace that holds together after the stabiliser is washed away. | ❌ (Kasnak extra, common in home software) | "Lace mode": lattice base + satin edges, validation for unsupported islands | M | M | stitch |
+| SP-02 | Free-standing lace helper | FSL | Lace that holds together after the stabiliser is washed away. | ✅ wave K5 | "Lace mode": lattice base + satin edges, validation for unsupported islands | — | M | stitch |
 | SP-03 | Buttonholes | — | Sews buttonholes in garment production. | ❌ | Buttonhole object with size and stitch settings | M | L | stitch |
 | SP-04 | Chenille (chain / loop stitch) | — | Terry-like raised stitching on special machines. | ⛔ §1.4 | — | — | L | — |
 | SP-05 | Sequins | — | Sequin drops on sequin devices. | ⛔ §1.4 | — | — | L | — |
@@ -295,11 +295,11 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | AR-14 | Break apart | — | Splits multi-part objects, text or appliqués into separate objects. | ✅ wave K1 | "Break apart" on any multi-part, text or appliqué object | S | H | ui, text |
 | AR-15 | Knife | — | Cuts objects along a drawn line keeping their settings. | ✅ wave K1 | Knife tool with optional overlap | M | M | engine, ui |
 | AR-16 | Outlines and offsets around a selection | — | Adds a border or offset outline around one or many objects. | ✅ wave K1 | Drag the offset on canvas; union outline of many objects; run / bean / satin / ring fill | S | H | engine, ui |
-| AR-17 | Add a frame around the design | — | Puts a ready border around a design or selection. | ❌ | Frames from the element library (LT-21) fitted to the selection | S | M | ui |
-| AR-18 | Mirror copy with optional merge | symmetry | Builds symmetric designs. | ❌ | Live symmetry mode (H, V, both): edits mirror instantly | M | H | ui |
-| AR-19 | Wreath and kaleidoscope | circular array | Copies around a centre for wreaths and mandalas. | ❌ | Count / radius handles on canvas, live | S | M | ui |
-| AR-20 | Array (rows × columns) | — | Lays out several copies (e.g. patches) in one hooping. | ❌ | Grid array; auto-sequence sews all copies colour by colour | S | H | ui, engine |
-| AR-21 | Envelope / warp on any object | — | Distorts shapes into arcs or perspective. | ❌ | Reuse the lettering envelopes (LT-11) | M | L | ui, engine |
+| AR-17 | Add a frame around the design | — | Puts a ready border around a design or selection. | ✅ wave K4 | Frames from the element library (LT-21) fitted to the selection | — | M | ui |
+| AR-18 | Mirror copy with optional merge | symmetry | Builds symmetric designs. | ✅ wave K5 | Live symmetry mode (H, V, both): edits mirror instantly | — | H | ui |
+| AR-19 | Wreath and kaleidoscope | circular array | Copies around a centre for wreaths and mandalas. | ✅ wave K5 | Count / radius handles on canvas, live | — | M | ui |
+| AR-20 | Array (rows × columns) | — | Lays out several copies (e.g. patches) in one hooping. | ✅ wave K5 | Grid array; auto-sequence sews all copies colour by colour | — | H | ui, engine |
+| AR-21 | Envelope / warp on any object | — | Distorts shapes into arcs or perspective. | ✅ wave K4 | Reuse the lettering envelopes (LT-11) | — | L | ui, engine |
 
 ### 1.14 Stitch & machine-function editing
 
@@ -307,8 +307,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 |---|---|---|---|---|---|---|---|---|
 | SM-01 | Select and edit individual stitches | — | Fixes single stitches, mostly in bought machine files. | ✅ (D-41 simulator / tracing / Reshape) | (in progress) | — | M | ui |
 | SM-02 | Stitch list | — | Table of every stitch and machine command. | ❌ | Searchable list synced with the simulator needle | M | L | ui |
-| SM-03 | Insert trim, stop, colour change or tie-off at a stitch | — | Adds machine commands exactly where needed. | ❌ | From the simulator needle: "insert trim here"; stored as pins that survive regeneration | M | M | engine, ui |
-| SM-04 | Split an object at the needle position | — | Cuts an object in two at a stitch. | ❌ | "Split here" from the simulator | M | M | stitch, ui |
+| SM-03 | Insert trim, stop, colour change or tie-off at a stitch | — | Adds machine commands exactly where needed. | ✅ wave K5 (trim, stop, tie-off; colour change via Split here) | From the simulator needle: "insert trim here"; stored as pins that survive regeneration | — | M | engine, ui |
+| SM-04 | Split an object at the needle position | — | Cuts an object in two at a stitch. | ✅ wave K5 | "Split here" from the simulator | — | M | stitch, ui |
 | SM-05 | Machine speed commands | — | Slows the machine for delicate parts. | ❌ | Per-object speed hint, written only where a format supports it | S | L | formats |
 | SM-06 | Resize machine files with density recalculation | — | Scales bought designs without stiff or sparse results. | ❌ | "Smart resize" using object recognition (SM-07) | L | H | stitch |
 | SM-07 | Recognise objects in machine files | — | Turns stitch-only files back into editable objects. | ❌ | Segment imported stitches into fills / satins / runs; partial results are fine | L | H | stitch, engine |
@@ -342,12 +342,12 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | HO-03 | Custom hoops and a "my hoops" list | — | Adds hoops the user owns (magnetic, clamp frames). | ✅ wave K1 | Add hoop by size and shape; favourites-only list | S | H | ui, engine |
 | HO-04 | Rotate to fit | hoop rotation | Fits a design that only fits turned 90°. | ✅ wave K1 | Suggestion "rotate to fit" when the design fits only rotated | S | H | ui |
 | HO-05 | Centre the design in the hoop | — | Places the design at the machine's centre. | ✅ origin = hoop centre (D-20), align to hoop | — | — | H | — |
-| HO-06 | Hoop template grid | — | Matches the plastic alignment template of a hoop. | 🟡 wave K3: hoop template grid on the placement print; no on-screen template grid | Template grid overlay for the chosen hoop; true-size print (OU-07) | S | M | ui |
-| HO-07 | Multi-hooping layout | split design | Sews designs larger than the hoop in several hoopings. | ❌ (PLAN §4.1b) | Hooping mode: drag hoop outlines over the design, auto layout, preview and export per hooping | L | H | engine, ui, formats |
-| HO-08 | Split lines with overlap | — | Divides objects between hoopings so they join cleanly. | ❌ | Splits prefer colour edges; overlap slider | L | H | engine |
-| HO-09 | Registration marks | — | Helps line up the next hooping. | ❌ | Automatic crosshair marks sewn first | S | H | engine |
-| HO-10 | Basting box | — | Tacks fabric to stabiliser before sewing. | ❌ (Kasnak extra, common in home software) | One switch: basting run around the design, first or before a stop | S | H | engine |
-| HO-11 | Repeats for continuous designs | — | Builds borders and all-over patterns. | ❌ | Repeat preview and tile export with match marks | M | L | ui, engine |
+| HO-06 | Hoop template grid | — | Matches the plastic alignment template of a hoop. | ✅ wave K5 (on-screen grid added; print since K3) | Template grid overlay for the chosen hoop; true-size print (OU-07) | — | M | ui |
+| HO-07 | Multi-hooping layout | split design | Sews designs larger than the hoop in several hoopings. | ✅ wave K5 | Hooping mode: drag hoop outlines over the design, auto layout, preview and export per hooping | — | H | engine, ui, formats |
+| HO-08 | Split lines with overlap | — | Divides objects between hoopings so they join cleanly. | ✅ wave K5 | Splits prefer colour edges; overlap slider | — | H | engine |
+| HO-09 | Registration marks | — | Helps line up the next hooping. | ✅ wave K5 | Automatic crosshair marks sewn first | — | H | engine |
+| HO-10 | Basting box | — | Tacks fabric to stabiliser before sewing. | ✅ wave K5 | One switch: basting run around the design, first or before a stop | — | H | engine |
+| HO-11 | Repeats for continuous designs | — | Builds borders and all-over patterns. | ✅ wave K5 | Repeat preview and tile export with match marks | — | L | ui, engine |
 
 ### 1.17 Design library & asset management
 
@@ -359,8 +359,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | LB-04 | Print a catalogue / contact sheet | — | Prints thumbnails of many designs. | ✅ wave K3 | PDF contact sheet of the selected designs | S | M | io |
 | LB-05 | Export a design list (CSV) | — | Lists designs with their data for spreadsheets. | ✅ wave K3 | CSV from the library | S | L | desktop |
 | LB-06 | OS thumbnails | — | Shows designs in the file manager. | ✅ (D-35) | — | — | H | — |
-| LB-07 | Reusable design elements | clipart | Drops saved elements (frames, leaves, logos) into designs. | ❌ | Side panel; "save selection as element"; drag in | M | M | ui |
-| LB-08 | Elements on keyboard keys | — | Types to insert assigned elements (monogram letters, symbols). | ❌ | Key assignment for elements | S | L | ui |
+| LB-07 | Reusable design elements | clipart | Drops saved elements (frames, leaves, logos) into designs. | ✅ wave K4 | Side panel; "save selection as element"; drag in | — | M | ui |
+| LB-08 | Elements on keyboard keys | — | Types to insert assigned elements (monogram letters, symbols). | ✅ wave K4 | Key assignment for elements | — | L | ui |
 | LB-09 | Back up / move user assets | — | Keeps styles, fonts, motifs and charts when changing computers. | ✅ wave K3 | "Export my Kasnak library" zip | S | M | desktop |
 | LB-10 | Design info and notes (title, author, customer, comments) | — | Records job details for the worksheet. | ✅ wave K3 | Info section; notes print on worksheets | S | M | ui |
 | LB-11 | Templates (new from, save as) | — | Starts from layouts used again and again. | ✅ wave K3 | "Save as template" and a user template gallery | S | M | ui, desktop |
@@ -420,8 +420,8 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CU-03 | Custom shortcuts | — | Rebinds keys to personal habits. | ✅ wave K1 | Rebind any action of the registry; export / import | S | M | ui |
 | CU-04 | Command palette | — | Finds any action by typing. | ✅ Ctrl+K (Kasnak extra) | — | — | H | — |
 | CU-05 | Toolbar customisation | — | Keeps favourite tools at hand. | ✅ wave K1 | Pinned "quick" strip instead of a full toolbar editor | S | L | ui |
-| CU-06 | Panel layout | — | Shows the panels a user needs. | 🟡 sequence / AI / properties toggles | Remember the layout; floating panels on desktop | M | L | ui |
-| CU-07 | Stitch styles (named presets, favourites) | styles | Reuses tuned settings ("small lettering satin", "towel fill"). | ❌ (PLAN §4.1b) | Save an object's settings as a style, apply with one click, starter styles shipped | M | H | ui, engine |
+| CU-06 | Panel layout | — | Shows the panels a user needs. | 🟡 sequence / AI / properties toggles (not built in K5: no saved layout, no floating panels) | Remember the layout; floating panels on desktop | M | L | ui |
+| CU-07 | Stitch styles (named presets, favourites) | styles | Reuses tuned settings ("small lettering satin", "towel fill"). | ✅ wave K5 | Save an object's settings as a style, apply with one click, starter styles shipped | — | H | ui, engine |
 | CU-08 | Defaults for new objects | — | New shapes come out with the user's preferred settings. | ✅ wave K3 (K1/K2 leftover) | Full parameter sets per stitch type (via styles) | S | M | ui |
 | CU-09 | UI scaling / large touch mode | — | Comfortable on high-DPI screens and tablets. | ✅ wave K1 | Scale setting and a touch layout | S | M | ui |
 | CU-10 | Language and theme | — | Works in the user's language, light or dark. | ✅ EN / TR, light / dark | — | — | M | — |
@@ -431,7 +431,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | HL-01 | In-app assistant | — | Answers how-to questions; Kasnak's can also edit the design. | ✅ AI assistant (cloud or local, D-22) | — | — | H | — |
-| HL-02 | Explain warnings / teach | — | Explains why something will sew badly and how to fix it. | 🟡 planned (§11.2) | "Why?" on each warning → plain explanation + fix button | S | H | ai, ui |
+| HL-02 | Explain warnings / teach | — | Explains why something will sew badly and how to fix it. | ✅ wave K3 | "Why?" on each warning → plain explanation + fix button (+ *Ask the assistant*) | — | H | ai, ui |
 | HL-03 | AI apps and agents | MCP | Lets external AI apps work on the design. | ✅ MCP / WebMCP (D-32, Kasnak extra) | — | — | M | — |
 | HL-04 | Guided tutorials and sample designs | — | Learns digitizing step by step. | ❌ | Short interactive tours on real sample designs | M | M | ui |
 | HL-05 | Context help | — | Opens help for the current tool. | ✅ wave K1 | F1 opens the docs page of the active tool or panel | S | M | ui |
@@ -442,20 +442,19 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | Status | Count |
 |---|---|
-| ✅ available | 210 |
-| 🟡 partial | 12 |
+| ✅ available | 257 |
+| 🟡 partial | 4 |
 | 🟡 WIP (being built now, not missing) | 0 |
-| ❌ missing | 57 |
+| ❌ missing | 18 |
 | ⛔ non-goal | 14 |
 | **Total entries** | **293** |
 
-Missing or partial by value: see the per-wave lists in §3. The 20 most valuable gaps (value H,
-lowest effort first): satin auto-spacing (EF-09), knockdown base for towels (FS-16), inch units
-(CV-07), select same colour / type (SE-03), break apart (AR-14), booleans in the UI (AR-09,
-AR-10), offsets around a selection (AR-16), thread usage (CO-13), applique cut files (AP-05),
-true-size placement print (OU-07), basting box and registration marks (HO-10, HO-09), custom
-hoops (HO-03), machine-file import options (IO-07), groups (AR-08), snapping (CV-06), remove
-overlaps (EF-20), production worksheet (OU-04), colorways (CO-08), multi-hooping (HO-07).
+Missing or partial by value: see the per-wave lists in §3. Of the 22 gaps still open, only three
+are value H (lowest effort first): more built-in fonts (LT-02),
+resizing machine files with density recalculation (SM-06) and recognising objects in machine
+files (SM-07). Six are value M: more machine formats (OU-02), guided tutorials (HL-04),
+text-to-design (AD-11), single-colour line photo (AD-09), colour photo stitch (AD-08) and
+raised satin (SP-01). The other 13 are value L.
 
 ---
 
@@ -464,6 +463,8 @@ overlaps (EF-20), production worksheet (OU-04), colorways (CO-08), multi-hooping
 **Progress (2026-10-18):** waves K1 and K2 have shipped (see the ✅ wave K1 / K2 marks). Leftovers: SQ-13 (reverse direction), CU-08 (full defaults for new objects) and AD-10 (AI suggestions in the UI) move to K3; EF-10 (even density on curves) waits for the Phase 9 sew-outs; SP-02 (free-standing lace) moves to K5.
 
 **Progress (2026-10-19):** wave K3 has shipped, including the K1/K2 leftovers SQ-13, CU-08 and AD-10, and DXF import (IO-03) ahead of plan. OU-02 (more formats) and HO-06 (on-screen template grid) are partial. Next: K4 (lettering and personalisation) and K5 (large layouts, repeats and decorative patterns).
+
+**Progress (2026-10-25):** waves K4 and K5 have shipped (see the ✅ wave K4 / K5 marks), including SP-02 (free-standing lace, moved here from K2) and HO-06, whose on-screen template grid came with the hooping tools. Leftovers: LT-02 is partial (10 built-in fonts, ~20 planned) and stays in K4 for a follow-up that only adds fonts; CU-06 (saved panel layout, floating panels) and CV-17 (split view) were not built and move to K6. Smaller limits inside ✅ entries: the font converter (LT-04) is desktop-only, as Kasnak Web embeds TrueType / OpenType fonts but does not convert them; OS-11 is covered by motif runs; patterned fills (FS-07) work on fills, not satin borders. HL-02 (Why? on warnings) had shipped with K3 and is now marked; OU-02 stays partial.
 
 All 🟡 (except WIP) and ❌ entries are assigned below, each to exactly one wave. Improvements to
 ✅ entries are marked (+). Waves are ordered by value for effort; each can run its teams in
@@ -605,7 +606,7 @@ SM-03, SM-04.
 ### Wave K6 — Later / research (Post-1.0 candidates)
 
 Entries: FS-15, FS-19, DE-04, SP-01, SP-03, SM-02, SM-05, SM-06, SM-07, AD-08, AD-09, AD-11,
-AD-12, LT-05, IO-03, IO-04, IO-11, CV-14 (+), HL-04.
+AD-12, LT-05, IO-03, IO-04, IO-11, CV-14 (+), HL-04, CU-06, CV-17.
 
 - SM-06 / SM-07 (recognising objects in machine files, smart resize) are high value but research
   heavy; start with a spike on the anime / goat test files.
