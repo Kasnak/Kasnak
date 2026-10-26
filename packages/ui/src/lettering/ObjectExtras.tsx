@@ -1,15 +1,12 @@
-// Object panel additions (any object): envelope presets with live preview on hover / focus and
-// on-canvas editing (LT-11, AR-21), and "Guide: shown, never stitched" (OS-13).
+// Envelope presets with live preview on hover / focus and on-canvas editing (LT-11, AR-21).
 
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pencil, X } from 'lucide-react';
 import type { KObject } from '@kasnak/engine-api';
-import { useApp, useController } from '../app/context';
-import { Section, SwitchRow } from '../components/common/controls';
+import { useController } from '../app/context';
 import type { Mutator } from '../components/panels/useObjectEdit';
-import { canEnvelope, ENVELOPE_PRESETS, isIdentityEnvelope, presetEnvelope, presetIconPath, roundEnvelope } from './envelope';
-import { setEnvelope, toggleGuide } from './commands';
+import { ENVELOPE_PRESETS, isIdentityEnvelope, presetEnvelope, presetIconPath, roundEnvelope } from './envelope';
+import { setEnvelope } from './commands';
 
 interface EditProps {
   obj: KObject;
@@ -65,36 +62,6 @@ export function EnvelopePresets({ obj, preview, cancel, onChosen }: Pick<EditPro
   );
 }
 
-export function LetteringObjectExtras({ obj, preview, cancel }: EditProps) {
-  const { t } = useTranslation();
-  const c = useController();
-  const tool = useApp((s) => s.tool);
-  const env = obj.envelope && !isIdentityEnvelope(obj.envelope) ? obj.envelope : null;
-  return (
-    <>
-      {canEnvelope(obj) && !obj.locked && (
-        <Section
-          title={t('lettering.envelope.title')}
-          actions={
-            env ? (
-              <span className="k-lt-env-actions">
-                <button type="button" className={`k-btn ghost small${tool === 'envelope' ? ' active' : ''}`} onClick={() => c.setTool(tool === 'envelope' ? 'select' : 'envelope')}>
-                  <Pencil size={13} aria-hidden /> {t('lettering.envelope.edit')}
-                </button>
-                <button type="button" className="k-btn ghost small" onClick={() => void setEnvelope(c, [obj.id], null)}>
-                  <X size={13} aria-hidden /> {t('lettering.envelope.remove')}
-                </button>
-              </span>
-            ) : undefined
-          }
-        >
-          <EnvelopePresets obj={obj} preview={preview} cancel={cancel} onChosen={() => c.setTool('envelope')} />
-          <p className="k-field-hint">{env ? t('lettering.envelope.editHint') : t('lettering.envelope.hint')}</p>
-        </Section>
-      )}
-      <Section title={t('lettering.guide.title')}>
-        <SwitchRow label={t('lettering.guide.label')} hint={t('lettering.guide.hint')} checked={!!obj.guide} onChange={() => void toggleGuide(c)} />
-      </Section>
-    </>
-  );
-}
+// ui-fixes (owner report 2026-10-26): the envelope section moved to the function panel
+// (EnvelopePanel.tsx, opened from the selection bar) and the guide switch to the properties
+// panel header (a toggle button); LetteringObjectExtras is gone.

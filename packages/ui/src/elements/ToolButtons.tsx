@@ -1,19 +1,19 @@
-// ui-elements (K4): the Elements and Monogram buttons in the tool bar's lettering group. Tooltips
-// (and aria-keyshortcuts) show the effective, user-rebindable shortcuts (CU-03).
+// ui-elements (K4): the Elements and Monogram buttons in the tool bar's lettering group. They open
+// and close the element library / monogram designer in the function panel (pressed while shown).
+// Tooltips (and aria-keyshortcuts) show the effective, user-rebindable shortcuts (CU-03).
 
 import { useTranslation } from 'react-i18next';
 import { CaseUpper, Shapes } from 'lucide-react';
 import { useController } from '../app/context';
 import { useShortcut } from '../app/useActions';
 import { IconButton } from '../components/common/controls';
-import { openLibrary, openPanel } from './actions';
-import { elementsStore, useElements } from './state';
+import { isFunctionPanelOpen, setFunctionPanelCollapsed, useFunctionPanel } from '../functions/functionPanel';
+import { LIBRARY_FN, MONOGRAM_FN, isElementsFnShown, openLibrary, openPanel } from './functions';
 
 export function ElementsToolButtons() {
   const { t } = useTranslation();
   const c = useController();
-  const open = useElements((s) => s.open);
-  const monogram = useElements((s) => s.panel?.kind === 'monogram');
+  const shown = useFunctionPanel((s) => (s.collapsed ? null : (s.current?.id ?? null)));
   const libraryKey = useShortcut('arrange.elements');
   const monogramKey = useShortcut('arrange.monogram');
   return (
@@ -22,7 +22,7 @@ export function ElementsToolButtons() {
         label={t('elements.actions.library')}
         shortcut={libraryKey}
         aria-keyshortcuts={libraryKey}
-        active={open}
+        active={shown === LIBRARY_FN}
         tipSide="right"
         className="k-tool-btn"
         tabIndex={-1}
@@ -35,14 +35,15 @@ export function ElementsToolButtons() {
         label={t('elements.toolbar.monogram')}
         shortcut={monogramKey}
         aria-keyshortcuts={monogramKey}
-        active={monogram}
+        active={shown === MONOGRAM_FN}
         tipSide="right"
         className="k-tool-btn"
         tabIndex={-1}
         data-tool="monogram"
         onClick={() => {
-          const cur = elementsStore(c).getState().panel;
-          if (cur?.kind === 'monogram') openPanel(c, null);
+          if (isElementsFnShown(c, MONOGRAM_FN)) openPanel(c, null);
+          // hidden behind its tab: bring it back with its values
+          else if (isFunctionPanelOpen(c, MONOGRAM_FN)) setFunctionPanelCollapsed(c, false);
           else openPanel(c, { kind: 'monogram', layout: 'classic' });
         }}
       >

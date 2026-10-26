@@ -10,7 +10,6 @@ import { useObjectEdit } from '../components/panels/useObjectEdit';
 import { resetLetters, setEnvelope, singleObject, singleText, withSpec } from './commands';
 import { letters, overrideOf, withOverrides } from './glyphs';
 import { ThreadSwatches } from './controls';
-import { EnvelopePresets } from './ObjectExtras';
 import { canEnvelope, isIdentityEnvelope } from './envelope';
 
 export function LettersChip() {
@@ -62,12 +61,11 @@ export function EnvelopeChip() {
   const { t } = useTranslation();
   const c = useController();
   const obj = useApp(singleObject);
-  const { preview, cancel } = useObjectEdit(obj ? [obj.id] : []);
   if (!obj || !canEnvelope(obj)) return null;
   const has = !!obj.envelope && !isIdentityEnvelope(obj.envelope);
   return (
     <div className="k-lt-chip" role="group" aria-label={t('lettering.envelope.title')}>
-      <EnvelopePresets obj={obj} preview={preview} cancel={cancel} />
+      {/* ui-fixes (owner report 2026-10-26): the shape tiles moved to the function panel (EnvelopePanel) */}
       {has && (
         <button type="button" className="k-btn ghost small" onClick={() => void setEnvelope(c, [obj.id], null)}>
           <X size={13} aria-hidden /> {t('lettering.envelope.remove')}

@@ -147,6 +147,7 @@ describe('thread tools (CO-10, CO-11, CO-12)', () => {
 describe('thread usage in the Design panel (CO-13)', () => {
   it('lists metres and cones per thread and opens the shopping list', async () => {
     const { c, store } = await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Thread usage' })); // ui-fixes (owner report 2026-10-26): a fold-away group
     const table = screen.getByRole('table');
     const rows = within(table).getAllByRole('row');
     expect(rows.length).toBe(4); // head, 2 threads, total

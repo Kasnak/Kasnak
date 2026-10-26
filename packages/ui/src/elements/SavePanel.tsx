@@ -1,11 +1,13 @@
-// "Save selection as element" (LB-07) and "Rename" of my elements: a small panel over the canvas.
+// "Save selection as element" (LB-07) and "Rename" of my elements: the body of the
+// 'elements.saveElement' function in the function panel. After saving, the library opens on My elements.
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../app/context';
-import { FloatPanel } from './FramePanel';
+import { FnBody } from './FnBody';
 import { elementsStore, useElements } from './state';
-import { openPanel } from './actions';
+import { closeElementsFn, openLibrary } from './functions';
+import { setPanelPrefs } from './prefs';
 import { renameElement, saveSelectionAsElement } from './userElements';
 
 export function SavePanel({ renameId }: { renameId?: string }) {
@@ -15,20 +17,24 @@ export function SavePanel({ renameId }: { renameId?: string }) {
   const existing = useElements((s) => (renameId ? s.mine.find((e) => e.id === renameId) : undefined));
   const [name, setName] = useState(() => existing?.name ?? suggestedName(c));
   const [tags, setTags] = useState(() => existing?.tags.join(' ') ?? '');
-  const close = () => openPanel(c, null);
+  const close = () => closeElementsFn(c, 'save');
   const submit = () => {
     const n = name.trim();
     if (!n) return;
     if (existing) renameElement(c, existing.id, n);
     else if (!saveSelectionAsElement(c, n, tags.split(/\s+/).filter(Boolean))) return;
-    elementsStore(c).setState({ panel: null, ...(existing ? {} : { open: true, category: 'mine' }) });
+    if (existing) {
+      close();
+      return;
+    }
+    setPanelPrefs(c, { category: 'mine' });
+    elementsStore(c).setState({ query: '' });
+    openLibrary(c, true);
   };
   return (
-    <FloatPanel
-      title={existing ? t('elements.save.renameTitle') : t('elements.save.title')}
-      onClose={close}
+    <FnBody
       className="k-el-save"
-      footer={
+      actions={
         <>
           <button type="button" className="k-btn ghost" onClick={close}>
             {t('elements.frame.cancel')}
@@ -58,7 +64,7 @@ export function SavePanel({ renameId }: { renameId?: string }) {
           </div>
         )}
       </form>
-    </FloatPanel>
+    </FnBody>
   );
 }
 

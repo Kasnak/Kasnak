@@ -6,7 +6,9 @@
 
 export { DecorLayer } from './DecorLayer';
 export { buildFabricPieces, currentFabricPieces, fabricFromCommand, fabricObjects, installRendererFabrics, realisticNow, refreshFabricCache, ringsOf, FABRIC_TILE_MM } from './fabric';
-export { DecorObjectExtras, DecorMultiExtras } from './DecorObjectExtras';
+export { BranchUnitInline, PinsInline } from './DecorObjectExtras';
+export { LinkPanelBody, LinkKindButtons, LINK_TYPES } from './LinkPanel';
+export { openLinksPanel, openMotifPanel, installLinkAutoOpen, LINKS_FN, MOTIF_FN } from './functions';
 export { DecorStitchExtras } from './DecorStitchExtras';
 export { MotifParams } from './MotifParams';
 export { MotifPicker, MotifPreview, useBuiltinMotifs } from './MotifPicker';
@@ -15,7 +17,7 @@ export { FilmBadges } from './FilmBadges';
 export { SimPinActions } from './SimPinActions';
 export { DesignDecorSection } from './DesignDecorSection';
 export { DecorToolChip, DECOR_TOOLS } from './DecorToolChip';
-export { StylesDialog, StylesSection } from './StylesSection';
+export { StyleMenu, StylesPanelBody, openStylesPanel, STYLES_FN } from './StylesPanel';
 export { createDecorActions, DECOR_MENU_IDS } from './actions';
 export { installDecor, decorFollowers, decorNewStitch } from './install';
 export { decorStore, useDecor, sanitizeDecorPrefs, DECOR_SETTING, DEFAULT_DECOR_PREFS } from './state';

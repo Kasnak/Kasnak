@@ -100,18 +100,46 @@ function ParamField({ def, ...p }: EditProps & { def: ParamDef }) {
   );
 }
 
-export function StitchParams(props: EditProps & { advancedFeature: boolean; /** Multi-selection: the panel shows the angle itself. */ hideAngle?: boolean }) {
-  const { t } = useTranslation();
-  const { obj, advancedFeature } = props;
+/**
+ * ui-fixes (owner report 2026-10-26): which parts of the stitch settings exist for this selection —
+ * the panel shows "Pull & push / Advanced" and "Effects" as their own fold-away groups.
+ */
+export function stitchParts(props: EditProps & { advancedFeature: boolean }): { advanced: boolean; effects: boolean; pullPush: boolean } {
+  const type = props.obj.stitch.type;
+  if (type === 'motif_run' || type === 'motif_fill') return { advanced: false, effects: false, pullPush: false };
+  const defs = visibleDefs(props);
+  return {
+    advanced: defs.some((d) => d.advanced) || type === 'satin',
+    effects: type === 'fill' || type === 'satin',
+    pullPush: type === 'fill' || type === 'satin',
+  };
+}
+
+function visibleDefs(props: EditProps & { advancedFeature: boolean }): ParamDef[] {
   const list = editList(props);
-  const type = obj.stitch.type;
   const visible = (d: ParamDef) => {
-    if (d.kind !== 'choice' && d.pro && !advancedFeature) return false;
+    if (d.kind !== 'choice' && d.pro && !props.advancedFeature) return false;
     if (d.kind === 'number' && d.centreLineOnly && !list.every(isCentreLine)) return false;
     if (d.when && !list.every(d.when)) return false;
     return true;
   };
-  const defs = (PARAMS[type] ?? []).filter(visible);
+  return (PARAMS[props.obj.stitch.type] ?? []).filter(visible);
+}
+
+export function StitchParams(
+  props: EditProps & {
+    advancedFeature: boolean;
+    /** Multi-selection: the panel shows the angle itself. */
+    hideAngle?: boolean;
+    /** ui-fixes (owner report 2026-10-26): one part only (the panel's groups); default: all, with disclosures. */
+    part?: 'main' | 'advanced' | 'effects';
+  },
+) {
+  const { t } = useTranslation();
+  const { obj, part } = props;
+  const list = editList(props);
+  const type = obj.stitch.type;
+  const defs = visibleDefs(props);
   // Satin on a closed path: a border along the outline (centre line) or auto columns filling it.
   const closedSatin = type === 'satin' && list.every((o) => o.shape.type === 'path' && isClosedShape(o.shape));
   const satinModes = closedSatin ? common(list, (o) => (o.stitch.type === 'satin' && o.stitch.centre_line ? 'border' : 'fill')) : null;
@@ -121,12 +149,29 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean; /** 
   const centreLine = type === 'satin' && list.every(isCentreLine);
   const effectsKind = type === 'fill' || type === 'satin';
   // ui-decor (K5): motif run / motif fill and column parameters with the motif picker (OS-09, FS-10, FS-11)
-  if (type === 'motif_run' || type === 'motif_fill') return <MotifParams {...props} />;
+  if (type === 'motif_run' || type === 'motif_fill') return part && part !== 'main' ? null : <MotifParams {...props} />;
   if (!defs.length && satinMode === null && !hasAngle && type !== 'contour') return null;
   const common_ = defs.filter((d) => !d.advanced && !d.effects);
   const advanced = defs.filter((d) => d.advanced);
   const effects = defs.filter((d) => d.effects);
   const field = (d: ParamDef) => <ParamField key={d.key} def={d} {...props} />;
+  // ui-fixes (owner report 2026-10-26): the panel's "Pull & push / Advanced" and "Effects" groups
+  const advancedPart = (
+    <>
+      {type === 'satin' && <SatinCompensation {...props} />}
+      {advanced.map(field)}
+      {centreLine && <CornerField {...props} />}
+    </>
+  );
+  const effectsPart = (
+    <>
+      {effects.map(field)}
+      <RoughEdgeSection {...props} />
+      <GradientSection {...props} />
+    </>
+  );
+  if (part === 'advanced') return advanced.length > 0 || type === 'satin' ? advancedPart : null;
+  if (part === 'effects') return effectsKind ? effectsPart : null;
   return (
     <>
       {type === 'applique' && <AppliqueCoverField {...props} />}
@@ -174,32 +219,22 @@ export function StitchParams(props: EditProps & { advancedFeature: boolean; /** 
       <RemoveOverlapsRow {...props} />
       {/* ui-decor (K5): radial / guides / texture / stamps / split lines (FS-05…09), blend (FS-18), appliqué fabric (AP-07) */}
       <DecorStitchExtras {...props} />
-      {(advanced.length > 0 || type === 'satin') && (
-        <Disclosure title={t('props.advanced')}>
-          {type === 'satin' && <SatinCompensation {...props} />}
-          {advanced.map(field)}
-          {centreLine && <CornerField {...props} />}
-        </Disclosure>
-      )}
-      {effectsKind && (
-        <Disclosure title={t('props.effects')}>
-          {effects.map(field)}
-          <RoughEdgeSection {...props} />
-          <GradientSection {...props} />
-        </Disclosure>
-      )}
+      {!part && (advanced.length > 0 || type === 'satin') && <Disclosure title={t('props.advanced')}>{advancedPart}</Disclosure>}
+      {!part && effectsKind && <Disclosure title={t('props.effects')}>{effectsPart}</Disclosure>}
     </>
   );
 }
 
 // ----- underlay -------------------------------------------------------------------------------
 
+/** Objects with underlay settings (ui-fixes, owner report 2026-10-26: exported for the panel's groups). */
+export const takesUnderlay = (o: KObject) => ['satin', 'fill', 'contour', 'applique'].includes(o.stitch.type) || o.shape.type === 'text';
+
 export function UnderlaySection(props: EditProps & { advancedFeature: boolean }) {
   const { t } = useTranslation();
   const { obj, commit, preview, cancel, advancedFeature } = props;
   const list = editList(props);
-  const takes = (o: KObject) => ['satin', 'fill', 'contour', 'applique'].includes(o.stitch.type) || o.shape.type === 'text';
-  if (!list.every(takes)) return null;
+  if (!list.every(takesUnderlay)) return null;
   const shared = common(list, (o) => o.underlay);
   const modeC = common(list, (o) => o.underlay.mode);
   const u = shared.mixed ? null : obj.underlay;
@@ -458,7 +493,7 @@ function TieOffFields(props: EditProps & { list: KObject[] }) {
  * Entry/exit points: automatic (chosen by the planner) or pinned. "Pin" fixes the current
  * automatic point (first / last stitch of the object); pinned points can be dragged on canvas.
  */
-export function EntryExitSection({ obj, commit }: EditProps) {
+export function EntryExitSection({ obj, commit, inline }: EditProps & { /** ui-fixes (owner report 2026-10-26): one compact line (sewing-order strip). */ inline?: boolean }) {
   const { t } = useTranslation();
   const c = useController();
   if (obj.shape.type === 'stitches') return null;
@@ -478,6 +513,23 @@ export function EntryExitSection({ obj, commit }: EditProps) {
   };
   const row = (which: 'entry' | 'exit') => {
     const pinned = !!obj[which];
+    if (inline) {
+      return (
+        <span className="k-pin-inline" title={t('entry.hint')}>
+          <span className={`k-pin-dot ${which}`} aria-hidden />
+          <span className="k-pin-label">{t(`entry.${which}`)}</span>
+          <button
+            type="button"
+            className={`k-btn ghost small${pinned ? ' active' : ''}`}
+            aria-pressed={pinned}
+            aria-label={`${t(`entry.${which}`)}: ${pinned ? t('entry.unpin') : t('entry.pin')}`}
+            onClick={() => (pinned ? commit((o) => ({ ...o, [which]: undefined }), cmdLabel('cmd.entry')) : void pin(which))}
+          >
+            {pinned ? t('entry.pinned') : t('entry.automatic')}
+          </button>
+        </span>
+      );
+    }
     return (
       <div className="k-pin-row">
         <span className={`k-pin-dot ${which}`} aria-hidden />
@@ -495,6 +547,14 @@ export function EntryExitSection({ obj, commit }: EditProps) {
       </div>
     );
   };
+  if (inline) {
+    return (
+      <span className="k-seq-details-item" role="group" aria-label={t('entry.title')}>
+        {row('entry')}
+        {row('exit')}
+      </span>
+    );
+  }
   return (
     <Disclosure title={t('entry.title')}>
       {row('entry')}

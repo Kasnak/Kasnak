@@ -16,12 +16,15 @@ import { displayLabel } from '../app/labels';
 import { makePathObject } from '../lib/objects';
 import { rectanglePath } from '../lib/shapes';
 import { closeScratch } from '../lettering/scratch';
-import { ElementsDock } from './ElementsPanel';
-import { ElementsHost } from './ElementsHost';
+// ui-elements (function panel): the library and the element functions open in the function panel.
+import { FunctionPanelHost } from '../functions/FunctionPanelHost';
+import { isFunctionPanelOpen } from '../functions/functionPanel';
+import { FRAME_FN, LIBRARY_FN, MONOGRAM_FN, SAVE_FN } from './functions';
 import { ElementsLayer } from './ElementsLayer';
 import { ToolBar } from '../components/shell/ToolBar';
 import { installElements } from './install';
 import { openFrame, openLibrary, openPanel } from './actions';
+import { CanvasView } from '../canvas/CanvasView';
 import { elementsStore } from './state';
 import { assignKey } from './userElements';
 
@@ -43,8 +46,7 @@ async function setup(objects: KObject[] = [], opts: MockEngineOptions = {}, lang
     <I18nextProvider i18n={i18n}>
       <AppContext.Provider value={{ controller: c, store, engine }}>
         <Tooltip.Provider>
-          <ElementsDock />
-          <ElementsHost />
+          <FunctionPanelHost />
         </Tooltip.Provider>
       </AppContext.Provider>
     </I18nextProvider>,
@@ -74,6 +76,8 @@ async function setup(objects: KObject[] = [], opts: MockEngineOptions = {}, lang
   };
 }
 
+/** The function panel showing a function (the drawer is an aside named after it). */
+const fnPanel = (name: string) => screen.getByRole('complementary', { name });
 const grid = () => document.querySelector<HTMLElement>('.k-el-grid')!;
 const tiles = () => within(grid()).queryAllByRole('listitem');
 const tile = (name: RegExp | string) => tiles().find((li) => within(li).queryByText(name))!;
@@ -82,7 +86,7 @@ describe('element library (LB-07, LB-08)', () => {
   it('browses categories, searches in Turkish, inserts on click (one colour when asked)', async () => {
     const t = await setup([], {}, 'tr');
     act(() => openLibrary(t.c, true));
-    const panel = screen.getByRole('region', { name: 'Öğeler' });
+    const panel = fnPanel('Öğeler');
     expect(tiles().length).toBeGreaterThanOrEqual(27);
     fireEvent.click(within(panel).getByRole('button', { name: 'Çerçeveler' }));
     expect(tiles()).toHaveLength(8);
@@ -119,7 +123,7 @@ describe('element library (LB-07, LB-08)', () => {
       openLibrary(t.c, true);
       assignKey(t.c, '4', 'kasnak.stars');
     });
-    const panel = screen.getByRole('region', { name: 'Elements' });
+    const panel = fnPanel('Elements');
     expect(within(tile('Stars')).getByText('Alt+4')).toBeTruthy();
     const keys = within(panel).getByText('Elements on keys').closest('details')!;
     expect(within(keys).getByText('Stars')).toBeTruthy();
@@ -130,8 +134,9 @@ describe('element library (LB-07, LB-08)', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Insert at the centre' }));
     await t.settle();
     expect(t.label()).toBe('Insert Flower');
-    fireEvent.keyDown(within(panel).getByRole('searchbox'), { key: 'Escape' });
-    expect(screen.queryByRole('region', { name: 'Elements' })).toBeNull();
+    // Esc inside the drawer closes the function (the search field keeps its own Esc)
+    fireEvent.keyDown(within(panel).getAllByRole('button', { name: /More for/ })[0], { key: 'Escape' });
+    expect(screen.queryByRole('complementary', { name: 'Elements' })).toBeNull();
     await t.done();
   });
 });
@@ -144,27 +149,27 @@ describe('frame panel (AR-17)', () => {
     await t.settle();
     act(() => openFrame(t.c, 'oval'));
     await t.settle();
-    const dlg = screen.getByRole('dialog', { name: 'Add frame' });
+    const dlg = fnPanel('Add frame');
     expect(within(dlg).getByText('Around the selected object')).toBeTruthy();
     await waitFor(() => expect(t.store.getState().previewPattern).not.toBeNull());
     // another shape and gap, still previewing; Cancel restores
     fireEvent.click(within(dlg).getByRole('radio', { name: 'Shield' }));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Cancel' }));
     await t.settle();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(t.store.getState().previewPattern).toBeNull();
     expect(t.design().objects).toHaveLength(2);
     // again, and add it
     act(() => openFrame(t.c, 'rounded-badge'));
     await t.settle();
-    const dlg2 = screen.getByRole('dialog', { name: 'Add frame' });
+    const dlg2 = fnPanel('Add frame');
     const margin = within(dlg2).getByRole('spinbutton', { name: 'Gap' });
     fireEvent.change(margin, { target: { value: '6' } });
     fireEvent.keyDown(margin, { key: 'Enter' });
     fireEvent.click(within(dlg2).getByRole('radio', { name: 'Triple run' }));
     fireEvent.click(within(dlg2).getByRole('button', { name: 'Add frame' }));
     await t.settle();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(t.label()).toBe('Add frame');
     const added = t.design().objects.slice(2);
     expect(added.map((o) => o.name)).toEqual(['Frame inner line', 'Frame']);
@@ -177,7 +182,7 @@ describe('frame panel (AR-17)', () => {
     act(() => openFrame(t.c, 'circle'));
     await t.settle();
     await waitFor(() => expect(t.store.getState().previewPattern).not.toBeNull());
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(within(fnPanel('Add frame')).getByRole('radio', { name: 'Circle' }), { key: 'Escape' });
     await t.settle();
     expect(elementsStore(t.c).getState().panel).toBeNull();
     expect(t.store.getState().previewPattern).toBeNull();
@@ -190,7 +195,7 @@ describe('monogram designer (LT-20)', () => {
     const t = await setup();
     act(() => openPanel(t.c, { kind: 'monogram', layout: 'classic' }));
     await t.settle();
-    const dlg = screen.getByRole('dialog', { name: 'Monogram' });
+    const dlg = fnPanel('Monogram');
     const initials = within(dlg).getByRole('textbox', { name: 'Initials' });
     fireEvent.change(initials, { target: { value: 'b d k x' } });
     expect((initials as HTMLInputElement).value).toBe('BDK');
@@ -214,11 +219,11 @@ describe('monogram designer (LT-20)', () => {
     expect(texts.map((o) => (o.shape.type === 'text' ? o.shape.text : '')).sort()).toEqual(['B', 'D', 'K']);
     expect(t.design().objects.some((o) => o.name === 'Frame')).toBe(true);
     expect(t.design().groups!.at(-1)!.name).toBe('Monogram BDK');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
     // the style comes back as a chip; choosing a layout tile changes the layout
     act(() => openPanel(t.c, { kind: 'monogram', layout: 'circle' }));
     await t.settle();
-    const dlg2 = screen.getByRole('dialog', { name: 'Monogram' });
+    const dlg2 = fnPanel('Monogram');
     expect(within(dlg2).getByRole('radio', { name: 'Circle' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(dlg2).getByRole('button', { name: 'Ring' }));
     expect(within(dlg2).getByRole('radio', { name: 'Classic three letters' }).getAttribute('aria-checked')).toBe('true');
@@ -236,7 +241,7 @@ describe('save selection as element', () => {
     t.c.select([a.id]);
     await t.settle();
     act(() => openPanel(t.c, { kind: 'save' }));
-    const dlg = screen.getByRole('dialog', { name: 'Save as element' });
+    const dlg = fnPanel('Save as element');
     expect((within(dlg).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Logo');
     fireEvent.change(within(dlg).getByRole('textbox', { name: 'Name' }), { target: { value: 'Club badge' } });
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
@@ -245,11 +250,11 @@ describe('save selection as element', () => {
     expect(st.mine.map((e) => e.name)).toEqual(['Club badge']);
     expect(st.open).toBe(true);
     expect(st.category).toBe('mine');
-    expect(screen.getByRole('region', { name: 'Elements' })).toBeTruthy();
+    expect(fnPanel('Elements')).toBeTruthy();
     expect(tiles()).toHaveLength(1);
     // rename
     act(() => openPanel(t.c, { kind: 'save', renameId: st.mine[0].id }));
-    const ren = screen.getByRole('dialog', { name: 'Rename element' });
+    const ren = fnPanel('Rename element');
     fireEvent.change(within(ren).getByRole('textbox', { name: 'Name' }), { target: { value: 'Badge' } });
     fireEvent.click(within(ren).getByRole('button', { name: 'Save' }));
     expect(elementsStore(t.c).getState().mine[0].name).toBe('Badge');
@@ -266,8 +271,7 @@ describe('tool bar buttons, preview outline, embedded fonts', () => {
         <AppContext.Provider value={{ controller: t.c, store: t.store, engine: t.engine }}>
           <Tooltip.Provider delayDuration={0}>
             <ToolBar />
-            <ElementsDock />
-            <ElementsHost />
+            <FunctionPanelHost />
           </Tooltip.Provider>
         </AppContext.Provider>
       </I18nextProvider>,
@@ -282,7 +286,7 @@ describe('tool bar buttons, preview outline, embedded fonts', () => {
     fireEvent.click(lib);
     expect(elementsStore(t.c).getState().open).toBe(true);
     expect(lib.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('region', { name: 'Elements' })).toBeTruthy();
+    expect(fnPanel('Elements')).toBeTruthy();
     fireEvent.click(mono);
     expect(elementsStore(t.c).getState().panel).toEqual({ kind: 'monogram', layout: 'classic' });
     await t.settle();
@@ -338,7 +342,7 @@ describe('tool bar buttons, preview outline, embedded fonts', () => {
     await t.settle();
     act(() => openPanel(t.c, { kind: 'monogram', layout: 'single' }));
     await t.settle();
-    const dlg = screen.getByRole('dialog', { name: 'Monogram' });
+    const dlg = fnPanel('Monogram');
     const select = within(dlg).getByRole('combobox', { name: 'Font' }) as HTMLSelectElement;
     const groups = [...select.querySelectorAll('optgroup')].map((g) => g.label);
     expect(groups.slice(0, 3)).toEqual(['In this design', 'My fonts', 'Kasnak fonts']);
@@ -353,7 +357,7 @@ describe('tool bar buttons, preview outline, embedded fonts', () => {
     // a my font is embedded when chosen
     act(() => openPanel(t.c, { kind: 'monogram', layout: 'single' }));
     await t.settle();
-    const dlg2 = screen.getByRole('dialog', { name: 'Monogram' });
+    const dlg2 = fnPanel('Monogram');
     fireEvent.change(within(dlg2).getByRole('combobox', { name: 'Font' }), { target: { value: 'm:f1' } });
     await t.settle();
     await waitFor(() => expect((within(dlg2).getByRole('combobox', { name: 'Font' }) as HTMLSelectElement).value).toMatch(/^e:/));
@@ -362,6 +366,91 @@ describe('tool bar buttons, preview outline, embedded fonts', () => {
     const mine = t.design().objects.filter((o) => o.shape.type === 'text').at(-1)!;
     expect(mine.shape.type === 'text' && mine.shape.font.source).toBe('embedded');
     expect(mine.shape.type === 'text' && mine.shape.font.source === 'embedded' && mine.shape.font.asset).not.toBe(asset);
+    await t.done();
+  });
+});
+
+// jsdom has no PointerEvent: the canvas handlers need button / pointerId on pointer events.
+if (typeof window.PointerEvent === 'undefined') {
+  class PointerEventStub extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+    }
+  }
+  (window as unknown as { PointerEvent: typeof PointerEventStub }).PointerEvent = PointerEventStub;
+}
+
+describe('function panel (owner rule: settings beside the canvas, never blocking it)', () => {
+  it('each element function opens in the function panel; one at a time', async () => {
+    const a = rect(0, 0, 10, 10, 'Logo');
+    const t = await setup([a]);
+    t.c.select([a.id]);
+    await t.settle();
+    act(() => openLibrary(t.c, true));
+    expect(isFunctionPanelOpen(t.c, LIBRARY_FN)).toBe(true);
+    expect(fnPanel('Elements').getAttribute('data-function')).toBe(LIBRARY_FN);
+    act(() => openFrame(t.c, 'oval'));
+    expect(isFunctionPanelOpen(t.c, FRAME_FN)).toBe(true);
+    expect(fnPanel('Add frame')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Elements' })).toBeNull();
+    expect(elementsStore(t.c).getState().open).toBe(false);
+    act(() => openPanel(t.c, { kind: 'monogram', layout: 'circle' }));
+    expect(isFunctionPanelOpen(t.c, MONOGRAM_FN)).toBe(true);
+    expect(fnPanel('Monogram')).toBeTruthy();
+    act(() => openPanel(t.c, { kind: 'save' }));
+    expect(isFunctionPanelOpen(t.c, SAVE_FN)).toBe(true);
+    expect(fnPanel('Save as element')).toBeTruthy();
+    expect(elementsStore(t.c).getState().panel).toEqual({ kind: 'save' });
+    // ✕ closes it
+    fireEvent.click(within(fnPanel('Save as element')).getByRole('button', { name: 'Close' }));
+    expect(isFunctionPanelOpen(t.c)).toBe(false);
+    expect(elementsStore(t.c).getState().panel).toBeNull();
+    // the library toggles (tool bar button / Alt+Shift+B)
+    act(() => openLibrary(t.c));
+    expect(isFunctionPanelOpen(t.c, LIBRARY_FN)).toBe(true);
+    act(() => openLibrary(t.c));
+    expect(isFunctionPanelOpen(t.c)).toBe(false);
+    await t.done();
+  });
+
+  it('the canvas beside the open library still takes clicks (select) while the panel stays open', async () => {
+    const box = rect(-10, -10, 10, 10, 'Box');
+    const t = await setup([box]);
+    cleanup();
+    render(
+      <I18nextProvider i18n={t.i18n}>
+        <AppContext.Provider value={{ controller: t.c, store: t.store, engine: t.engine }}>
+          <Tooltip.Provider>
+            <div className="k-canvas-wrap" style={{ width: 800, height: 600 }}>
+              <CanvasView />
+            </div>
+            <FunctionPanelHost />
+          </Tooltip.Provider>
+        </AppContext.Provider>
+      </I18nextProvider>,
+    );
+    await t.settle();
+    act(() => openLibrary(t.c, true));
+    await t.settle();
+    expect(fnPanel('Elements')).toBeTruthy();
+    const s = t.store.getState();
+    const sx = s.viewport.width / 2 + (0 - s.view.centerX) * s.view.zoom;
+    const sy = s.viewport.height / 2 + (0 - s.view.centerY) * s.view.zoom;
+    const canvas = screen.getByRole('application', { name: 'Design canvas' });
+    await act(async () => {
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, clientX: sx, clientY: sy, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { button: 0, clientX: sx, clientY: sy, pointerId: 1 });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    await t.settle();
+    await waitFor(() => expect(t.store.getState().selection).toEqual([box.id]));
+    expect(isFunctionPanelOpen(t.c, LIBRARY_FN)).toBe(true);
+    // and a click inside the drawer never reaches the canvas
+    const before = t.store.getState().selection;
+    fireEvent.pointerDown(fnPanel('Elements'), { button: 0, clientX: sx, clientY: sy, pointerId: 2 });
+    expect(t.store.getState().selection).toBe(before);
     await t.done();
   });
 });

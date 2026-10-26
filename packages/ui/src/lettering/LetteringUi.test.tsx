@@ -21,6 +21,9 @@ import { DialogHost } from '../components/dialogs/DialogHost';
 import { installLettering, loadLetteringPrefs } from './install';
 import { closeScratch } from './scratch';
 import { LETTERING_SETTINGS } from './state';
+// ui-fixes (owner report 2026-10-26): the envelope's options are in the function panel
+import { FunctionPanelHost } from '../functions/FunctionPanelHost';
+import { openEnvelopePanel } from './EnvelopePanel';
 
 afterEach(cleanup);
 
@@ -48,6 +51,7 @@ async function setup(objects: KObject[], opts: MockEngineOptions = {}, patch: Pa
         <Tooltip.Provider>
           <PropertiesPanel />
           <DialogHost />
+          <FunctionPanelHost />
         </Tooltip.Provider>
       </AppContext.Provider>
     </I18nextProvider>,
@@ -199,11 +203,15 @@ describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
   });
 });
 
-describe('object panel: envelope (LT-11, AR-21) and guide (OS-13)', () => {
-  it('a preset previews on hover, applies on click and opens the point editor; guide switch', async () => {
+// ui-fixes (owner report 2026-10-26): the envelope's options moved to the function panel (opened from
+// the selection bar or by the envelope tool), the guide switch to a toggle in the panel header.
+describe('envelope (LT-11, AR-21) in the function panel and the guide toggle (OS-13)', () => {
+  it('a preset previews on hover, applies on click and opens the point editor; guide toggle', async () => {
     const sq = makePathObject(rectanglePath({ x: 0, y: 0 }, { x: 20, y: 20 }), 0, 'Square');
-    const { store, obj, label, settle, done } = await setup([sq]);
-    const tiles = screen.getByRole('radiogroup', { name: 'Envelope shapes' });
+    const { c, store, obj, label, settle, done } = await setup([sq]);
+    act(() => openEnvelopePanel(c));
+    const panel = await screen.findByRole('complementary', { name: 'Envelope' });
+    const tiles = within(panel).getByRole('radiogroup', { name: 'Envelope shapes' });
     const arch = within(tiles).getByRole('radio', { name: 'Arch up' });
     fireEvent.mouseEnter(arch);
     await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
@@ -212,12 +220,15 @@ describe('object panel: envelope (LT-11, AR-21) and guide (OS-13)', () => {
     expect(obj().envelope?.preset).toBe('arch_up');
     expect(label()).toBe('Envelope');
     expect(store.getState().tool).toBe('envelope');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove envelope' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Remove envelope' }));
     await settle();
     expect(obj().envelope).toBeUndefined();
-    fireEvent.click(screen.getByRole('switch', { name: 'Guide (shown and printed, never stitched)' }));
+    const guide = screen.getByRole('button', { name: 'Guide' });
+    expect(guide.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(guide);
     await settle();
     expect(obj().guide).toBe(true);
+    expect(screen.getByRole('button', { name: 'Guide' }).getAttribute('aria-pressed')).toBe('true');
     expect(store.getState().stats!.stitch_count).toBe(0);
     await done();
   });

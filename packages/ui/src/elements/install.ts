@@ -1,6 +1,7 @@
 // ui-elements (K4) runtime glue, installed once per <KasnakApp/> (KasnakApp.tsx): loads my elements,
 // key assignments and monogram styles, reloads them after a library restore, takes element drops on
-// the canvas (LB-07 drag to insert), and closes the floating panel on Esc or when the tab changes.
+// the canvas (LB-07 drag to insert), and closes an open frame / monogram / save function when the tab
+// changes (the function panel itself handles ✕ / Esc).
 
 import type { Controller } from '../store/controller';
 import { screenToWorld } from '../lib/view';
@@ -9,7 +10,7 @@ import { ELEMENT_DRAG_TYPE } from './ElementsPanel';
 import { findItem, insertItem } from './insert';
 import { loadElementsPrefs } from './prefs';
 import { ELEMENTS_SETTINGS, elementsStore } from './state';
-import { openPanel } from './actions';
+import { openPanel } from './functions';
 
 export function installElements(c: Controller): () => void {
   const st = elementsStore(c);
@@ -20,20 +21,10 @@ export function installElements(c: Controller): () => void {
   const unTabs = c.store.subscribe((s, prev) => {
     if (s.activeTab === prev.activeTab) return;
     const e = st.getState();
-    if (e.panel || e.lastKey) {
-      if (e.panel) c.cancelPreview();
-      st.setState({ panel: null, lastKey: null });
-    }
+    // a frame / monogram / save function belongs to the document it was opened for
+    if (e.panel) openPanel(c, null);
+    if (e.lastKey) st.setState({ lastKey: null });
   });
-
-  // Esc closes the floating panel wherever the focus is (an open menu / popover closes first).
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !st.getState().panel || c.store.getState().dialog) return;
-    if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
-    e.preventDefault();
-    openPanel(c, null);
-  };
-  window.addEventListener('keydown', onKey, true);
 
   // ----- drop elements on the canvas -----
   const canvasOf = (e: DragEvent): HTMLElement | null => {
@@ -87,7 +78,6 @@ export function installElements(c: Controller): () => void {
     unRestore();
     unTabs();
     setHint(null);
-    window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('dragover', onDragOver);
     window.removeEventListener('dragleave', onDragLeave);
     window.removeEventListener('drop', onDrop);

@@ -93,6 +93,8 @@ import { Stamp as StampIcon, Waypoints as GuideIcon, Spline as SplitIcon } from 
 import { createDecorActions } from '../decor/actions';
 // ui-elements (K4): element library, add frame, monogram designer, save as element, elements on keys
 import { createElementsActions } from '../elements/actions';
+// ui-fixes (owner report 2026-10-26): hide / show the properties panel and the function panel
+import { createFunctionActions } from '../functions/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -456,6 +458,8 @@ export function createActions(c: Controller): Action[] {
   list.push(...createDecorActions(c));
   // ui-elements (K4): element library (LB-07), elements on keys (LB-08), add frame (AR-17), monogram designer (LT-20)
   list.push(...createElementsActions(c));
+  // ui-fixes (owner report 2026-10-26)
+  list.push(...createFunctionActions(c));
   return list.filter((a) => a.available !== false);
 }
 

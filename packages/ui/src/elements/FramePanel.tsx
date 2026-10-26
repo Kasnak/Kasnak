@@ -1,49 +1,22 @@
-// AR-17 "Add frame": a non-modal panel over the canvas; every change previews live on the design
-// (engine preview), "Add frame" applies one undo step, Esc / Cancel restore the design view.
+// AR-17 "Add frame": the body of the 'elements.frame' function in the function panel (over the
+// canvas, the canvas stays usable); every change previews live on the design (engine preview) with a
+// dashed box; "Add frame" applies one undo step; Cancel / ✕ / Esc drop the preview.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
 import { FRAMES, getFrame, type FrameStitch } from '@kasnak/elements';
 import type { Polyline, Thread } from '@kasnak/engine-api';
 import { useApp, useAppShallow, useController } from '../app/context';
-import { IconButton, Segmented } from '../components/common/controls';
+import { Segmented } from '../components/common/controls';
 import { NumberInput } from '../components/common/NumberInput';
 import { cmdLabel } from '../app/labels';
 import { contentPoints, frameCommands, frameTarget } from './frame';
 import { BUILTIN_ITEMS } from './insert';
 import { itemPreview } from './previews';
 import { elementsStore } from './state';
-import { openPanel } from './actions';
+import { closeElementsFn } from './functions';
+import { FnBody } from './FnBody';
 import { ThreadPicker } from './ThreadPicker';
-
-/** Floating panel frame shared by the frame, monogram and save panels. */
-export function FloatPanel({ title, onClose, children, footer, className }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; className?: string }) {
-  const { t } = useTranslation();
-  return (
-    <section
-      className={`k-el-float${className ? ` ${className}` : ''}`}
-      role="dialog"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <header className="k-el-float-head">
-        <h3>{title}</h3>
-        <IconButton label={t('common.close')} onClick={onClose}>
-          <X size={16} />
-        </IconButton>
-      </header>
-      <div className="k-el-float-body">{children}</div>
-      <footer className="k-el-float-foot">{footer}</footer>
-    </section>
-  );
-}
 
 const FRAME_ITEMS = BUILTIN_ITEMS.filter((i) => i.frame);
 
@@ -86,7 +59,7 @@ export function FramePanel({ frameId }: { frameId: string }) {
 
   // live preview of every change (and after the design changes underneath)
   useEffect(() => {
-    if (!target) return;
+    if (!target || applied.current) return;
     c.previewBuild((d) => {
       const plan = frameCommands(d, target, points, { frameId: frame, margin, border, stitch, thread: choiceThread(d) }, c.t);
       // the frame's box, dashed on the canvas overlay (elements/ElementsLayer.tsx)
@@ -103,7 +76,7 @@ export function FramePanel({ frameId }: { frameId: string }) {
     [c],
   );
 
-  const close = () => openPanel(c, null);
+  const close = () => closeElementsFn(c, 'frame');
   const apply = async () => {
     if (!target) return;
     const ids: string[] = [];
@@ -117,15 +90,14 @@ export function FramePanel({ frameId }: { frameId: string }) {
       },
       { select: ids },
     );
-    if (ok) elementsStore(c).setState({ panel: null });
+    if (ok) close();
     else applied.current = false;
   };
 
   return (
-    <FloatPanel
-      title={t('elements.frame.title')}
-      onClose={close}
-      footer={
+    <FnBody
+      className="k-el-frame-fn"
+      actions={
         <>
           <button type="button" className="k-btn ghost" onClick={close}>
             {t('elements.frame.cancel')}
@@ -176,6 +148,6 @@ export function FramePanel({ frameId }: { frameId: string }) {
       )}
       <ThreadPicker label={t('elements.frame.colour')} value={thread} onChange={setThread} />
       <p className="k-el-hint">{t('elements.frame.note')}</p>
-    </FloatPanel>
+    </FnBody>
   );
 }

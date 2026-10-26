@@ -29,7 +29,10 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ```
 
 CSS grid in `styles/index.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
-under the canvas). The **top bar** adapts by measurement rather than breakpoints (text widths
+under the canvas). Since the owner report of 2026-10-26 the properties panel keeps only stitch settings in
+fold-away groups; design functions start from a bar above the selection and open in the function panel
+over the canvas; position and size sit in the canvas options bar; sewing details in the sewing-order strip
+(§22). The **top bar** adapts by measurement rather than breakpoints (text widths
 differ per language): it renders at compact level 0 and, while its content overflows, steps up —
 1 desktop link → icon, 2 pickers lose their sub-line, 3 pickers icon-only, 4 menus fold into one
 ☰ menu (File/Edit/Arrange/View/Help submenus), 5 no logo text / desktop link (moves into ☰),
@@ -1979,61 +1982,75 @@ Spec: `docs/tools-catalogue.md` rows LB-07, LB-08, AR-17, LT-20, LT-21; decision
 Artwork, frames and layouts: `@kasnak/elements` (`packages/elements`, docs/elements.md). Code:
 `src/elements/**` — `state.ts` (own vanilla store `elementsStore(c)`), `prefs.ts` (sanitisers, host
 settings), `insert.ts` (items, `insertCommands`, `insertItem`), `userElements.ts` (my elements, keys),
-`frame.ts`, `monogram.ts` (form, letter measuring, commands), `actions.ts`, `previews.ts`,
-`install.ts`, components `ElementsPanel.tsx` (dock), `FramePanel.tsx` (+ shared `FloatPanel`),
-`MonogramPanel.tsx`, `SavePanel.tsx`, `ThreadPicker.tsx`, `ElementsHost.tsx`, strings `i18n.ts`
-(`elements.*`, EN + TR). Thin wiring marked "ui-elements (K4)": `KasnakApp.tsx` (`installElements`,
-`<ElementsDock/>` in the right column, `<ElementsHost/>`), `app/actions.ts` (`createElementsActions`),
+`frame.ts`, `monogram.ts` (form, letter measuring, commands), `actions.ts`, `functions.tsx` (the four
+function-panel functions), `previews.ts`, `install.ts`, components `ElementsPanel.tsx` (library body),
+`FramePanel.tsx`, `MonogramPanel.tsx`, `SavePanel.tsx` (bodies, shared layout `FnBody.tsx`),
+`ThreadPicker.tsx`, `ToolButtons.tsx`, `ElementsLayer.tsx`, strings `i18n.ts` (`elements.*`, EN + TR).
+Thin wiring marked "ui-elements (K4)" / "ui-elements (function panel)": `KasnakApp.tsx`
+(`installElements`), `app/actions.ts` (`createElementsActions`),
 `library/backup.ts` (three assets) + its asset-list test, `components/shell/ToolBar.tsx` (the two
 lettering-group buttons of `elements/ToolButtons.tsx`), `canvas/CanvasOverlay.tsx` (`<ElementsLayer/>`,
 the dashed preview box), `i18n/en.ts` + `tr.ts` (mount + palette keywords), a block at the end of
 `styles/index.css`. Tests: `elements/elements.test.ts` (logic, controller, keys, frames, monograms,
-prefs, backup), `elements/ElementsUi.test.tsx` (dock, frame panel, designer, save panel, tool bar
-buttons, preview box, embedded fonts).
+prefs, backup), `elements/ElementsUi.test.tsx` (library, frame, designer, save in the real function
+panel host, tool bar buttons, preview box, embedded fonts, the canvas taking clicks beside the open
+panel).
+
+**Function panel (owner rule 2026-10-26).** The element library and its three functions open in the
+function panel (`functions/functionPanel.ts`, docs on its host): a drawer over the canvas attached to the
+properties panel, never resizing or covering more than its own rectangle — the canvas beside it keeps
+selecting, moving, zooming and taking drops. One function at a time (opening another replaces it; the
+library closes when Add frame opens from a tile), ✕ / Esc (focus inside, not in a text field) close it,
+the collapse button hides it behind its tab with its values and live preview kept. Ids:
+`elements.library`, `elements.frame` (closes by itself when the design becomes empty),
+`elements.monogram`, `elements.saveElement`. Bodies use `k-fn-section` blocks with their buttons in
+`k-inline-actions`. The old dock in the right column and the floating panels are gone (no stored
+setting depended on them).
 
 ### Element library (LB-07)
 - **Open:** the **Elements** button in the tool bar's lettering group (tooltip with its shortcut,
-  `aria-keyshortcuts`), Arrange ▸ *Element library* (also palette, **Alt+Shift+B**); docked in the right column
-  under the properties (on phones it is part of the bottom sheet); Esc in it or × closes it.
+  `aria-keyshortcuts`; pressed while shown), Arrange ▸ *Element library* (also palette, **Alt+Shift+B**) —
+  each opens it in the function panel and closes it again; from behind its tab they bring it back.
 - **Browse:** category chips All · Ornaments · Nature · Symbols · Frames · Monograms · My elements
   (remembered, `ui.elementsPanel`), search over English and Turkish names and tags (accents and
   dotted / dotless i folded), vector previews on the light fabric colour (drawn from the objects —
   instant on desktop and web, no engine call), the element's key as a badge.
-- **Insert:** click = at the view centre; drag onto the canvas = at the drop point (dashed canvas
-  outline while dragging); "⋯" ▸ *Insert at the centre*. One undo step "Insert <name>": the threads are
+- **Insert:** click = at the view centre; drag a tile onto the canvas beside the panel = at the drop
+  point (dashed canvas outline while dragging); "⋯" ▸ *Insert at the centre*. One undo step "Insert <name>": the threads are
   merged into the palette (identical ones reused; element threads get Turkish names in Turkish), the
   objects are added with fresh ids and localised part names, grouped as one group named after the
   element (the saved groups of my elements are rebuilt inside it), and selected. **Use the active
   thread** inserts the whole element in the palette's active thread. Frame tiles with a selection
   open *Add frame* with that shape; monogram tiles open the designer.
-- **My elements:** *Save selection as element…* (Arrange menu, palette, dock button) asks for a name
-  and search words; the selected objects are kept centred with only the threads they use and their
+- **My elements:** *Save selection as element…* (Arrange menu, palette, the library's button; function
+  `elements.saveElement`, closes by itself when nothing is selected) asks for a name and search words
+  (after saving the library opens on My elements); the selected objects are kept centred with only the threads they use and their
   groups (host setting `ui.elements`, ≤ 200 elements, ≤ 2 MB each; same name = replace). ⋯ ▸ Rename /
   Delete (with Undo in the toast; its keys come back too).
 
 ### Elements on keys (LB-08)
 Ten registry actions `elements.key1 … key0` ("Insert element on key 1: Laurel branch"): **Alt+1 …
 Alt+0** on the desktop, **Alt+Shift+1 …** on the web (where Alt+digits switch tabs); every key can be
-changed in *Customise shortcuts* like any action. ⋯ ▸ *Put on a key* assigns an element; the dock's
+changed in *Customise shortcuts* like any action. ⋯ ▸ *Put on a key* assigns an element; the library's
 *Elements on keys* lists the slots with their current keys and clears them (`ui.elementKeys`). A key
 inserts at the pointer (else the view centre); pressed again while the last inserted element is
 still selected, the next lands right beside it — typing a row of motifs. An empty key explains how to
 assign one (toast with *Open the library*); a monogram layout on a key opens the designer.
 
 ### Add frame (AR-17)
-Arrange ▸ *Add frame…* (**Alt+Shift+F**, frame tiles, ⋯ ▸ *Around the selection…*): a panel over the
-canvas — "Around the selected objects" (else the whole design), the eight frames, gap (0–30 mm, user
+Arrange ▸ *Add frame…* (**Alt+Shift+F**, frame tiles, ⋯ ▸ *Around the selection…*): the function
+`elements.frame` — "Around the selected objects" (else the whole design), the eight frames, gap (0–30 mm, user
 units), stitch Satin · Triple run · Running, border width (satin), colour (palette, element colours or
 any colour). Every change previews live through the engine (`controller.preview`); round and diagonal
 frames hug the content's outlines (selection outlines from the store; for the whole design they are
 read once), not just its box; a thin dashed box outlines the frame while it previews (canvas overlay,
-`ElementsLayer`). *Add frame* = one undo step "Add frame", the parts grouped and selected;
-Cancel / Esc (anywhere, unless a menu is open) drop the preview. Width and stitch stay editable in the
+`ElementsLayer`). *Add frame* = one undo step "Add frame", the parts grouped and selected, and the
+function closes; Cancel / ✕ / Esc drop the preview. Width and stitch stay editable in the
 object panel (the border is a `centre_line` satin path).
 
 ### Monogram designer (LT-20)
-The **Monogram designer** button in the tool bar's lettering group (toggles it), Arrange ▸ *Monogram…*
-(**Alt+Shift+M**), monogram tiles: six layouts with pictures and a one-line hint; initials (upper case
+The function `elements.monogram`: the **Monogram designer** button in the tool bar's lettering group
+(toggles it; brings it back from its tab), Arrange ▸ *Monogram…* (**Alt+Shift+M**), monogram tiles. Six layouts with pictures and a one-line hint; initials (upper case
 in the UI language, at most the layout's count); font and the small letters' font, grouped: *In this
 design* (embedded fonts the design's text uses), *My fonts* (embedded into the design when chosen),
 *Kasnak fonts* and, on the desktop, *On this computer* (defaults per layout, e.g. Kasnak Serif for
@@ -2048,10 +2065,10 @@ envelopes in the circle layout) + ornament + frame, in one group "Monogram ABC",
 style* keeps every choice but the initials (`ui.monogramStyles`, chips at the top; × removes).
 
 ### Store, settings, backup
-`elementsStore(c)`: `open`, `query`, `category`, `mono`, `mine`, `keys`, `styles`, `panel` (the one
-floating panel: frame / monogram / save), `previewBox` (box of the frame / monogram being previewed,
-drawn by `ElementsLayer`), `lastKey` (typing position; reset on tab change, which also
-closes the panel). Host settings `ui.elements`, `ui.elementKeys`, `ui.monogramStyles` (all three in
+`elementsStore(c)`: `open` (mirrors the library function), `query`, `category`, `mono`, `mine`, `keys`,
+`styles`, `panel` (mirrors the open frame / monogram / save function), `previewBox` (box of the frame /
+monogram being previewed, drawn by `ElementsLayer`), `lastKey` (typing position; reset on tab change,
+which also closes an open frame / monogram / save function). Host settings `ui.elements`, `ui.elementKeys`, `ui.monogramStyles` (all three in
 the library backup, LB-09, merged by id / key; reloaded after a restore) and `ui.elementsPanel`.
 Actions: `arrange.elements`, `arrange.addFrame`, `arrange.monogram`, `arrange.saveElement`,
 `elements.key1 … key0` — all rebindable and pinnable; the four arrange actions appear in the Arrange
@@ -2061,11 +2078,13 @@ menu.
 - Real engine (`kasnak info`): every built-in element sews without a warning; veined leaves (one
   column out and back) cut the laurel wreath's trims from 10 to 5 and the heart wreath's from 11 to 5
   (docs/elements.md §1).
-- One visual check (own Vite server on 5204, own headless Chrome profile, 1440 × 900, Turkish UI):
-  dock with previews, laurel wreath inserted and grouped with Turkish part and thread names, shield
-  frame previewed around the 18 selected objects, circle monogram previewed with its double ring.
-- jsdom: inserting from the dock, frame and monogram panels end to end (live preview, apply, cancel),
-  save / rename, keys, backup round trip; the whole UI suite passes.
+- Visual checks (own Vite server on 5204, own headless Chrome profile, 1440 × 900, Turkish UI): the
+  library in the function panel (two columns of tiles at the default width) beside the canvas; laurel
+  wreath inserted, then a click on the empty canvas deselected it while the library stayed open; shield
+  frame previewed around the whole design with its dashed box; circle monogram previewed with its
+  double ring; Save as element with all 24 objects selected.
+- jsdom: library, frame, designer and save end to end in the real function panel host (live preview,
+  apply, cancel, ✕ / Esc), keys, backup round trip, canvas clicks while the panel is open.
 
 ### Known gaps (ui-elements)
 - The preview outline is the box of the new parts, not their exact outlines.
@@ -2074,3 +2093,143 @@ menu.
 - No MCP / AI tools for inserting elements, frames or monograms (AI-tools developer).
 - Very large saved elements (stitch-only imports) are refused above 2 MB; a backup of many large
   elements can exceed the 64 MB backup limit.
+
+## 22. Panel layout: function panel, selection bar, fold-away groups (owner report 2026-10-26)
+
+Owner report: the linked-copies buttons "didn't work properly" — Mirror / Wreath made the copies but
+showed no settings, the side panel jumped to the top, and a button row turned into tab-like
+buttons. Causes: `createLinks` selected the source **and** its copies, so the panel switched from the
+object view to the multi-selection view (a new scroll container, scrolled to the top) whose decor
+section offered the make buttons again; on a source the three make buttons were replaced by a
+`Segmented` kind control. The owner then chose a layout that moves decorating out of the panel.
+Files: `functions/` (new), `decor/{LinkPanel,StylesPanel,functions}.tsx`, `lettering/EnvelopePanel.tsx`,
+`canvas/TransformBar.tsx`, `components/panels/{PanelGroup,panelGroups}.tsx|ts`,
+`components/shell/SequenceDetails.tsx`; edits elsewhere are marked `ui-fixes (owner report 2026-10-26)`.
+Tests: `functions/Layout.test.tsx` (plus updated K2Panels, DecorUi, LetteringUi, Backdrop, …).
+
+```
+┌ TopBar ───────────────────────────────────────────────────────────────────────────────────────────────┐
+├ ToolBar ┬ Canvas                                                          ┊ function panel ┬ Properties ┤
+│         │   [Mirror|Wreath|Array|Motif|Envelope]  ← selection bar          ┊ (over the canvas,│ header:   │
+│         │          ▢ selection                                            ┊  attached to the │ name · 👁 · │
+│         │                                                                 ┊  panel, ~300 px) │ 🔒 · guide │
+│         │  [Scale|Skew] [Snap] X Y W 🔗 H ⟳ ⇋ ⇵  ← canvas options bar      ┊                  │ · Style ▾ │
+│         ├ Sewing order: header (folded: chip "↦ trim · ⇥ own start / end")                    │ · hide    │
+│         │   row: After this object [Auto|Trim|Travel|Stop] · ● Entry · ● Exit · functions · unit│ groups ▸  │
+│         │   colour blocks → object cards                                                      │           │
+├ StatusBar ──────────────────────────────────────────────────────────────────────────────────────┴───────────┤
+```
+
+### Function panel (`functions/functionPanel.ts`, host `functions/FunctionPanelHost.tsx`)
+The settings of **one** design function at a time, in a drawer that opens **over the canvas**,
+attached to the left edge of the properties panel (`aside.k-right`, `position: absolute;
+right: 100%`, full height of the work area, ~300 px, subtle shadow). The canvas never resizes or
+moves; only the drawer's own rectangle takes pointer and wheel events (stopped there), so selecting,
+moving, zooming and the canvas handles keep working beside it. App-level dialogs (settings, export,
+print, open, welcome, recovery, shortcuts) stay modal.
+
+```ts
+openFunctionPanel(c, { id, title, render, icon?, onClose?, appliesTo? })
+closeFunctionPanel(c, id?)                 // only when `id` is the open one, if given
+isFunctionPanelOpen(c, id?) · setFunctionPanelCollapsed(c, v) · toggleFunctionPanel(c)
+useFunctionPanel(selector) · functionPanelStore(c)   // { current, collapsed, width, openSeq }
+```
+- `title`: a string or `(t) => string` (follows the language); `render`: the body, rendered as its own
+  component keyed by `id` (hooks allowed). Opening another id replaces the function (its `onClose`
+  runs); opening the same id again keeps its state and shows it. `appliesTo(state)` is checked after
+  selection / document / tab changes and closes the function when false.
+- Header: icon, name, **collapse** (`ChevronsRight`, hides the drawer; the body stays mounted, so
+  typed values survive) and **✕** (closes). Esc closes it when the focus is inside (a text field takes
+  its own Esc first). Collapsed, a tab on the properties panel's edge (icon; name in the tooltip)
+  brings it back.
+- Width 260–520 px: drag the left edge or use ←/→ on it; stored in the host setting
+  `ui.functionPanel` (`{ width }`). The collapsed state lives for the session.
+- `--k-fn-inset` (set on `.kasnak-app` while the drawer is shown) moves the canvas overlays on the
+  right (view switch, minimap, help card, canvas options bar) clear of it; the selection bar is
+  clamped beside it. When the selection lies under the drawer a note offers **Move the view** (pans
+  just enough; never automatic).
+- Actions `view.toggleFunctionPanel` (Shift+Y) and `view.toggleProperties` (Shift+P): View group,
+  palette, rebindable.
+- Functions in it: linked copies (`decor.links`), motif from a line (`decor.motifFromLine`), the
+  envelope's options (`lettering.envelope`), the style manager (`decor.styles`); the element library,
+  add frame, monogram designer and save as element (`elements/**`, their developer).
+
+### Linked copies (`decor/LinkPanel.tsx`, `decor/functions.tsx`)
+- Mirror / Wreath / Array (selection bar, Arrange menu, Shift+M / W / A) make the copies in one undo
+  step; **only the sources stay selected** and the function opens with the new link's values (axis,
+  count, radius, kaleidoscope, centre, rows, columns, spacing; live preview while dragging a value).
+  The canvas handles show at once (one source selected).
+- The three kind buttons are always the same `k-btn small` buttons in the same place: none pressed on
+  an object without copies (a press makes them), the active kind pressed (`aria-pressed`) on a
+  source (another press switches the kind, one undo step — `buildSetLinkKind`). No tabs.
+- A copy shows "Linked copy of …" with Select the source / Unlink (buttons shown, disabled).
+  Several objects: the kind buttons act on all of them, and every link is listed with **Select**
+  (selects that source alone → its settings).
+- The panel follows the selection; it opens by itself when the source of a link gets selected while
+  no other function is open, and closes when nothing is selected.
+
+### Selection bar (`functions/SelectionBar.tsx`)
+A small toolbar above the selection's rotate knob (below the selection when there is no room above,
+at the top edge as the last resort, never under the drawer): Mirror · Wreath · Array (active kind
+pressed; a press on it shows the function), **Linked copy** on a copy, **Motif** (lines, when the engine
+offers `motifFromObject`), **Envelope** (starts the envelope tool and shows its options), and for
+several objects Branch, Redwork (with running lines), Remove branching (in a unit), Batch appliqués.
+Only what applies is shown. Hidden with other tools, while dragging (`dragTransform`, link handles),
+during a marquee or a point pick, in the simulator. It follows pan / zoom / edits by writing a CSS
+`transform` from a store subscription (no React render or layout per frame; its size is measured once
+per content change).
+
+### Properties panel
+- One scroll container for the design, object and multi-selection views (`PropertiesPanel`); the
+  position of each view kind is remembered and restored on a switch, the same object keeps its
+  position across commits (Chrome's scroll anchoring keeps the acting control in place).
+- Header: icon, name, eye, lock, **guide** toggle (`PencilRuler`, "shown, never stitched"; OS-13),
+  **Style** dropdown (styles that fit, favourites first — one click applies; Save as style…; Manage
+  styles… — both open the style manager in the function panel), **hide** (`PanelRightClose`).
+  Under it the object's actions (border, hole, duplicate, delete).
+- Fold-away groups (`PanelGroup`: `<button aria-expanded>` with a chevron; a folded group does not
+  render its body; open state per group id in `ui.panelGroups`, shared by the three views):
+  object / multi — **Lettering** (text, first), **Thread & stitch** (thread, stitch type tiles, the
+  main parameters, angle, angle lines, remove hidden stitching, patterns and direction, blend,
+  appliqué fabric, motif parameters; open by default), **Underlay** (folded: shows the mode),
+  **Pull & push** (fill / satin; other kinds: **Advanced**), **Effects** (fill / satin),
+  **Tie-in & tie-off**. Design panel — General, Machine and hoop (with hooping and needles), Fabric
+  (with jumps and trims, start / end point), Tracing image, New objects, Decorative, Threads, Thread
+  usage, Units (General, Machine and hoop, Threads open by default). A `Section` inside a group with
+  the group's title (or one listed in `flat`) renders without its own header (`SectionGroupContext`);
+  other titles become small sub-headings.
+- **Hide / show** (header button, Shift+P, View menu): the grid column shrinks to a 36 px strip with
+  the show button (`k-props-collapsed`); the function panel stays attached to the strip. On a phone
+  the same state folds the bottom sheet (selecting unfolds it there only).
+
+### Canvas options bar: position and size (`canvas/TransformBar.tsx`)
+With the select tool and a selection, after Scale / Skew and Snap: X, Y (centre), W, keep-proportions
+lock, H, rotation, flip left–right / top–bottom, and the skew angle while the Skew handles are
+chosen. Live preview (`previewTransform`), one undo step per commit. The bar wraps to a second line
+when narrow. The Transform section of the panel is gone.
+
+### Sewing-order strip (`components/shell/SequenceDetails.tsx`)
+A row under the strip's header, always there while the strip is open (no canvas jump when the
+selection changes): **After this object** (Auto · Trim · Travel · Stop, multi-selection aware), entry /
+exit (Automatic ↔ Pinned, one object), pinned machine functions with Remove / Remove all, the branch
+or redwork unit with Select the unit / Leave the unit. Folded, the header shows a chip of what is set
+for the selection ("↦ trim · ⇥ own start / end · ✂ 2 functions · ⑂ unit 1"); a click opens the strip.
+
+### Still modal or floating design functions (candidates for the function panel)
+- Make embroidery font wizard — `lettering/FontWizard.tsx` (modal).
+- Name list / team names — `lettering/RosterPanel.tsx` (floating over the canvas).
+- Hooping mode panel — `hooping/HoopingPanel.tsx` (floating, top left of the canvas).
+- Outline / offset, divide, simplify, fill a hole, step and repeat — `arrange/ArrangePanels.tsx`
+  (floating, top of the canvas).
+- Needle map — `production/NeedleMapDialog.tsx`; thread charts — `production/ChartsDialog.tsx`;
+  shopping list — `production/ShoppingListDialog.tsx` (modal).
+- Image to embroidery — `components/dialogs/AutoDigitizeDialog.tsx` (modal); product preview —
+  `components/preview/ProductPreview.tsx` (modal).
+- True size calibration — `canvas/K1Widgets.tsx` (TrueSizePanel, floating).
+- Non-modal popovers anchored to their control (fine as they are): font picker
+  (`lettering/FontPicker.tsx`), motif / fill pattern picker (`decor/MotifPicker.tsx`), symbol picker,
+  thread / colourway / Why? popovers.
+
+App-level dialogs stay modal: settings, AI providers / consent, export (machine file, PNG, vector),
+print / PDF, export history, open / import (EMB, SVG, image drop, library import options, batch
+conversion), templates, welcome, recovery, unsaved changes, shortcuts, command palette.

@@ -3,8 +3,8 @@
 // monograms".
 
 export { installElements } from './install';
-export { ElementsDock, ELEMENT_DRAG_TYPE, activateItem } from './ElementsPanel';
-export { ElementsHost } from './ElementsHost';
+export { ElementsLibrary, ELEMENT_DRAG_TYPE, activateItem } from './ElementsPanel';
+export { LIBRARY_FN, FRAME_FN, MONOGRAM_FN, SAVE_FN, closeElementsFn } from './functions';
 export { createElementsActions, insertFromKey, openFrame, openLibrary, openPanel, slotActionId, slotCombo } from './actions';
 export { elementsEn, elementsTr } from './i18n';
 export { elementsStore, ELEMENTS_SETTINGS, KEY_SLOTS, type ElementsState, type MonogramStyle, type UserElement } from './state';

@@ -1,45 +1,78 @@
-// ui-decor (K5): the "Linked copies" section of the properties panel (AR-18 … AR-20, D-59).
-//   not linked – Mirror · Wreath · Array: make copies linked to this object (one undo step)
-//   source     – the kind and its values (live preview while dragging a value), copies follow the
-//                thread, Select all, Unlink (the copies stay as independent objects), Remove copies
-//   copy       – "Linked copy of …": Select the source, Unlink; editing a copy unlinks it.
+// ui-decor (K5): the "Linked copies" function (AR-18 … AR-20, D-59) in the function panel
+// (ui-fixes, owner report 2026-10-26: it replaces the old section of the properties panel). It
+// follows the selection:
+//   - the three kind buttons (Mirror · Wreath · Array) always sit in the same place with the same
+//     shape: on an object without copies a press makes them (the source stays selected, one undo
+//     step); on a source the active kind is pressed and another press switches the kind (one step);
+//   - a source: its values (live preview while dragging a value), copies follow the thread, Select
+//     all, Unlink (the copies stay as independent objects), Remove copies;
+//   - a copy: "Linked copy of …", Select the source, Unlink;
+//   - several objects: the kind buttons act on all of them, and every link is listed with Select.
 
 import { useTranslation } from 'react-i18next';
 import { Link2, MousePointerClick, Trash2, Unlink2 } from 'lucide-react';
 import type { KObject, Link, LinkKind, Point } from '@kasnak/engine-api';
-import { useApp, useController } from '../app/context';
-import { NumberField, Section, Segmented, SwitchRow } from '../components/common/controls';
+import { useApp, useAppShallow, useController } from '../app/context';
+import { NumberField, Segmented, SwitchRow } from '../components/common/controls';
 import { LinkIcons } from './icons';
 import { linkOf, liveCopies, sourceAnchor } from './linkGeometry';
-import { ARRAY_MAX, canLink, createLinks, defaultLinkKind, previewLinkKind, removeCopies, selectLinked, setLinkKind, setSyncThread, unlinkLinks, WREATH_MAX, WREATH_MIN, commitLinkDrag, type LinkType } from './links';
+import { ARRAY_MAX, canLink, commitLinkDrag, createLinks, defaultLinkKind, previewLinkKind, removeCopies, selectLinked, setLinkKind, setSyncThread, unlinkLinks, WREATH_MAX, WREATH_MIN, type LinkType } from './links';
 
-const TYPES: LinkType[] = ['mirror', 'wreath', 'array'];
+export const LINK_TYPES: LinkType[] = ['mirror', 'wreath', 'array'];
 
-export function LinkSection({ obj }: { obj: KObject }) {
+/**
+ * The three kind buttons: same place and shape whatever the state; `active` is shown pressed.
+ * `onPick` gets the pressed kind; a press on the active one calls `onActive` (if given).
+ */
+export function LinkKindButtons({ active, disabled, onPick, onActive, compact }: { active: LinkType | null; disabled?: boolean; onPick: (ty: LinkType) => void; onActive?: () => void; compact?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div className={`k-decor-link-kinds${compact ? ' compact' : ''}`} role="group" aria-label={t('decor.link.kind')}>
+      {LINK_TYPES.map((ty) => (
+        <button
+          key={ty}
+          type="button"
+          className={`k-btn small${active === ty ? ' active' : ''}`}
+          aria-pressed={active === ty}
+          disabled={disabled}
+          title={t(`decor.link.${ty}Hint`)}
+          onClick={() => {
+            if (active !== ty) onPick(ty);
+            else onActive?.();
+          }}
+        >
+          {LinkIcons[ty]} <span className="k-btn-label">{t(`decor.link.${ty}`)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The function panel's body. */
+export function LinkPanelBody() {
   const { t } = useTranslation();
   const c = useController();
   const design = useApp((s) => s.design);
+  const objects = useAppShallow((s) => (s.design ? s.design.objects.filter((o) => s.selection.includes(o.id)) : []));
+  if (!design || objects.length === 0) return <p className="k-field-hint">{t('decor.link.selectFirst')}</p>;
+  if (objects.length > 1) return <MultiLinks objects={objects} />;
+  const obj = objects[0];
   const info = linkOf(design, obj.id);
   if (!info) {
-    if (!canLink(obj, design) || obj.guide) return null;
+    const ok = canLink(obj, design);
     return (
-      <Section title={t('decor.link.title')}>
-        <p className="k-field-hint">{t('decor.link.intro')}</p>
-        <div className="k-decor-link-make" role="group" aria-label={t('decor.link.make')}>
-          {TYPES.map((ty) => (
-            <button key={ty} type="button" className="k-btn small" title={t(`decor.link.${ty}Hint`)} onClick={() => void createLinks(c, ty)}>
-              {LinkIcons[ty]} {t(`decor.link.${ty}`)}
-            </button>
-          ))}
-        </div>
-      </Section>
+      <div className="k-fn-section">
+        <LinkKindButtons active={null} disabled={!ok} onPick={(ty) => void createLinks(c, ty)} />
+        <p className="k-field-hint">{ok ? t('decor.link.intro') : t('decor.link.cannot')}</p>
+      </div>
     );
   }
   const { link } = info;
-  const source = design?.objects.find((o) => o.id === link.source);
+  const source = design.objects.find((o) => o.id === link.source);
   if (info.role === 'copy') {
     return (
-      <Section title={t('decor.link.title')}>
+      <div className="k-fn-section">
+        <LinkKindButtons active={link.kind.type} disabled onPick={() => undefined} />
         <p className="k-banner info" role="note">
           <Link2 size={14} aria-hidden /> {t('decor.link.copyOf', { name: source?.name || t(`stitch.${source?.stitch.type ?? 'fill'}`), kind: t(`decor.link.${link.kind.type}`) })}
         </p>
@@ -52,22 +85,21 @@ export function LinkSection({ obj }: { obj: KObject }) {
             <Unlink2 size={14} aria-hidden /> {t('decor.link.unlink')}
           </button>
         </div>
-      </Section>
+      </div>
     );
   }
   return (
-    <Section title={t('decor.link.title')}>
-      <p className="k-field-hint">{t('decor.link.sourceOf', { count: liveCopies(link).length, kind: t(`decor.link.${link.kind.type}`) })}</p>
-      <Segmented<LinkType>
-        ariaLabel={t('decor.link.kind')}
-        value={link.kind.type}
-        options={TYPES.map((ty) => ({ value: ty, label: t(`decor.link.${ty}`), description: t(`decor.link.${ty}Hint`) }))}
-        onChange={(ty) => {
-          if (ty === link.kind.type) return;
+    <div className="k-fn-section">
+      <LinkKindButtons
+        active={link.kind.type}
+        onPick={(ty) => {
           const b = c.store.getState().bounds[obj.id] ?? null;
           void setLinkKind(c, link.id, defaultLinkKind(ty, b));
         }}
       />
+      <p className="k-field-hint" aria-live="polite">
+        {t('decor.link.sourceOf', { count: liveCopies(link).length, kind: t(`decor.link.${link.kind.type}`) })}
+      </p>
       {source && <LinkFields link={link} source={source} />}
       <SwitchRow label={t('decor.link.syncThread')} hint={t('decor.link.syncThreadHint')} checked={link.sync_thread !== false} onChange={(v) => void setSyncThread(c, link.id, v)} />
       <div className="k-inline-actions">
@@ -82,7 +114,50 @@ export function LinkSection({ obj }: { obj: KObject }) {
         </button>
       </div>
       <p className="k-field-hint">{t('decor.link.handlesHint')}</p>
-    </Section>
+    </div>
+  );
+}
+
+/** Several objects: one kind for all of them, and each link with Select. */
+function MultiLinks({ objects }: { objects: KObject[] }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const design = useApp((s) => s.design);
+  const links: Link[] = [];
+  for (const o of objects) {
+    const l = linkOf(design, o.id);
+    if (l && !links.some((x) => x.id === l.link.id)) links.push(l.link);
+  }
+  const linkable = objects.filter((o) => canLink(o, design));
+  const kinds = new Set(linkable.map((o) => linkOf(design, o.id)?.link.kind.type ?? null));
+  const active = kinds.size === 1 ? [...kinds][0] : null;
+  const name = (id: string) => {
+    const o = design?.objects.find((x) => x.id === id);
+    return o?.name || t(`stitch.${o?.stitch.type ?? 'fill'}`);
+  };
+  return (
+    <div className="k-fn-section">
+      <LinkKindButtons active={active} disabled={!linkable.length} onPick={(ty) => void createLinks(c, ty)} />
+      <p className="k-field-hint">{t(linkable.length ? 'decor.link.multiHint' : 'decor.link.notSource', { count: linkable.length })}</p>
+      {links.length > 0 && (
+        <ul className="k-decor-link-list" aria-label={t('decor.link.title')}>
+          {links.map((l) => (
+            <li key={l.id} className="k-decor-link-row">
+              <span className="k-decor-link-ico" aria-hidden>
+                {LinkIcons[l.kind.type]}
+              </span>
+              <span className="k-decor-link-name">
+                {name(l.source)}
+                <span className="k-muted"> · {t('decor.link.sourceOf', { count: liveCopies(l).length, kind: t(`decor.link.${l.kind.type}`) })}</span>
+              </span>
+              <button type="button" className="k-btn ghost small" aria-label={t('decor.link.selectNamed', { name: name(l.source) })} onClick={() => c.select([l.source], { exact: true })}>
+                <MousePointerClick size={14} aria-hidden /> {t('decor.link.select')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -112,20 +112,26 @@ describe('patterns and direction (FS-05 … FS-09, FS-18)', () => {
 });
 
 describe('linked copies (AR-18 … AR-20)', () => {
-  it('mirror from the panel: copy, film badges, canvas axis drag (one step), unlink', async () => {
+  // ui-fixes (owner report 2026-10-26): made from the selection bar; only the source stays selected
+  // and the function panel shows the link's settings at once (it used to select the copies too, so
+  // the panel switched to the multi-selection view with the make buttons again).
+  it('mirror from the selection bar: source stays selected, settings at once, film badges, canvas axis drag (one step), unlink', async () => {
     const { d } = await renderApp();
     await selectAll();
-    const section = (await screen.findByText('Linked copies')).closest('section')!;
-    fireEvent.click(within(section).getByRole('button', { name: /Mirror/ }));
+    const bar = await screen.findByRole('toolbar', { name: 'Selection actions' });
+    fireEvent.click(within(bar).getByRole('button', { name: /Mirror/ }));
     await waitFor(() => expect(d().objects).toHaveLength(2));
     expect(d().links?.[0].kind).toMatchObject({ type: 'mirror', axis: 'horizontal', centre: { x: 0 } });
+    const panel = await screen.findByRole('complementary', { name: 'Linked copies' });
+    expect(within(panel).getByRole('radiogroup', { name: 'Mirror' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: /Mirror/ }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Petal');
     // film badges
     const list = screen.getByRole('listbox', { name: 'Sewing order' });
     await waitFor(() => expect(within(list).getByRole('img', { name: /Source of 1 linked copy/ })).toBeTruthy());
     expect(within(list).getByRole('img', { name: 'Linked copy (Mirror)' })).toBeTruthy();
-    // two selected: select only the source again to see its handles
-    fireEvent.pointerDown(within(list).getAllByRole('option')[0], { button: 0 });
-    fireEvent.pointerUp(within(list).getAllByRole('option')[0], { button: 0 });
+    expect(within(list).getAllByRole('option').map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    // the source alone is selected: its handles are on the canvas at once
     const knob = await waitFor(() => {
       const k = document.querySelector('path.k-decor-knob');
       expect(k).not.toBeNull();
@@ -140,8 +146,8 @@ describe('linked copies (AR-18 … AR-20)', () => {
       expect(k?.type === 'mirror' && k.centre.x).toBeLessThan(0);
     });
     await waitFor(() => expect(undoTitle()).toMatch(/Move mirror axis/));
-    // the panel: axis choice, unlink
-    const sec = (await screen.findByText('Linked copies')).closest('section')!;
+    // the function panel: axis choice, unlink
+    const sec = await screen.findByRole('complementary', { name: 'Linked copies' });
     fireEvent.click(within(sec).getByRole('radio', { name: 'Both' }));
     await waitFor(() => expect(d().objects).toHaveLength(4));
     fireEvent.click(within(sec).getByRole('button', { name: 'Unlink' }));
@@ -181,19 +187,23 @@ describe('simulator: machine functions at the needle (SM-03, SM-04)', () => {
 
 describe('styles (CU-07)', () => {
   it('applies a starter style, saves one and lists it in the manager', async () => {
+    // ui-fixes (owner report 2026-10-26): the Style dropdown of the panel header; the manager is in
+    // the function panel (not a modal dialog)
     const { d } = await renderApp();
     await selectAll();
-    const section = (await screen.findByRole('group', { name: 'Apply a style' })).closest('section')!;
-    fireEvent.click(within(section).getByRole('button', { name: 'Towel fill' }));
+    const menu = () => fireEvent.keyDown(screen.getByRole('button', { name: 'Style: apply, save, manage' }), { key: 'Enter' });
+    menu();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Towel fill/ }));
     await waitFor(() => expect(d().objects[0].stitch).toMatchObject({ spacing: 0.36 }));
     expect(d().objects[0].underlay.mode).toBe('manual');
-    fireEvent.click(within(section).getByRole('button', { name: /Save as style/ }));
-    const name = within(section).getByRole('textbox', { name: 'Style name' });
+    menu();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Save as style/ }));
+    const dialog = await screen.findByRole('complementary', { name: 'Stitch styles' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const name = within(dialog).getByRole('textbox', { name: 'Style name' });
     fireEvent.change(name, { target: { value: 'Thick towel' } });
-    fireEvent.click(within(section).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await screen.findByText(/Style “Thick towel” saved/);
-    fireEvent.click(within(section).getByRole('button', { name: 'Manage styles…' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Stitch styles' });
     expect(within(dialog).getByText('Thick towel')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Share “Thick towel” with this design' }));
     await waitFor(() => expect(d().styles?.[0].name).toBe('Thick towel'));
@@ -203,6 +213,7 @@ describe('styles (CU-07)', () => {
 describe('lace mode and reports (SP-02, D-58)', () => {
   it('lace switch in the Design panel; lace warnings with Why?', async () => {
     const { d } = await renderApp([sq(10, -10, 30, 10, 'Petal'), sq(60, 30, 70, 40, 'Dot')]);
+    fireEvent.click(screen.getByRole('button', { name: 'Decorative' })); // ui-fixes (owner report 2026-10-26): a fold-away group
     fireEvent.click(await screen.findByRole('switch', { name: 'Free-standing lace' }));
     await waitFor(() => expect(d().settings.lace).toBe(true));
     await screen.findByText(/New fills are now a lace lattice/);
@@ -231,9 +242,14 @@ describe('Turkish', () => {
     await act(async () => {
       fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
     });
-    expect(await screen.findByText('Bağlı kopyalar')).toBeTruthy();
+    // ui-fixes (owner report 2026-10-26): linked copies start from the selection bar, styles from
+    // the panel header's Style dropdown
+    const bar = await screen.findByRole('toolbar', { name: 'Seçim işlemleri' });
+    expect(within(bar).getByRole('group', { name: 'Kopya türü' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /Çelenk/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Desenler ve yön' })).toBeTruthy();
-    expect(screen.getByText('Stiller')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stil: uygula, kaydet, yönet' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'İplik ve dikiş' }).getAttribute('aria-expanded')).toBe('true');
   });
 });
 

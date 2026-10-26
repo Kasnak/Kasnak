@@ -1,8 +1,9 @@
-// LB-07 / LB-08: the element library, docked in the right column. Categories, search (EN + TR,
-// accents folded), vector previews; click inserts at the view centre (frames: around the
-// selection; monogram layouts: the designer), drag onto the canvas inserts at the drop point;
-// "⋯" menu: insert, frame the selection, put on a key, rename / delete (my elements); my elements
-// are saved from the selection; the keys section lists what is on Alt+1 … Alt+0.
+// LB-07 / LB-08: the element library, the body of the 'elements.library' function in the function
+// panel (elements/functions.tsx): categories, search (EN + TR, accents folded), vector previews; a
+// click inserts at the view centre (frames: around the selection; monogram layouts: the designer),
+// dragging a tile onto the canvas beside the panel inserts at the drop point; "⋯" menu: insert, frame
+// the selection, put on a key, rename / delete (my elements); my elements are saved from the
+// selection; the keys section lists what is on Alt+1 … Alt+0.
 
 import { useDeferredValue, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,8 @@ import { IconButton, SwitchRow } from '../components/common/controls';
 import { allItems, findItem, insertItem, itemName, type ElementItem } from './insert';
 import { itemPreview } from './previews';
 import { elementsStore, KEY_SLOTS, useElements, useElementsShallow, type KeySlot, type LibraryCategory } from './state';
-import { openFrame, openLibrary, openPanel, slotKeyLabel } from './actions';
+import { slotKeyLabel } from './actions';
+import { openFrame, openPanel } from './functions';
 import { setPanelPrefs } from './prefs';
 import { assignKey, removeElement } from './userElements';
 import type { Controller } from '../store/controller';
@@ -35,12 +37,8 @@ export function activateItem(c: Controller, item: ElementItem): void {
   void insertItem(c, item);
 }
 
-export function ElementsDock() {
-  const open = useElements((s) => s.open);
-  return open ? <ElementsPanel /> : null;
-}
-
-function ElementsPanel() {
+/** The library's body in the function panel (the panel's header has its title and ✕). */
+export function ElementsLibrary() {
   const { t } = useTranslation();
   const c = useController();
   const lang = useApp((s) => s.language);
@@ -52,55 +50,46 @@ function ElementsPanel() {
   const cats: LibraryCategory[] = ['all', ...CATEGORIES, 'mine'];
   const catLabel = (k: LibraryCategory) => (k === 'all' ? t('elements.panel.all') : k === 'mine' ? t('elements.panel.mine') : CATEGORY_NAMES[k][lang === 'tr' ? 'tr' : 'en']);
   return (
-    <section
-      className="k-el-panel"
-      aria-label={t('elements.panel.title')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          openLibrary(c, false);
-        }
-      }}
-    >
-      <header className="k-el-head">
-        <h3>{t('elements.panel.title')}</h3>
-        <IconButton label={t('elements.panel.close')} onClick={() => openLibrary(c, false)}>
-          <X size={16} />
-        </IconButton>
-      </header>
-      <label className="k-el-search">
-        <Search size={14} aria-hidden />
-        <input
-          type="search"
-          className="k-input"
-          placeholder={t('elements.panel.search')}
-          aria-label={t('elements.panel.search')}
-          value={query}
-          onChange={(e) => elementsStore(c).setState({ query: e.target.value })}
-        />
-      </label>
-      <div className="k-el-cats" role="group" aria-label={t('elements.panel.title')}>
-        {cats.map((k) => (
-          <button key={k} type="button" className={`k-el-cat${category === k ? ' on' : ''}`} aria-pressed={category === k} onClick={() => setPanelPrefs(c, { category: k })}>
-            {catLabel(k)}
-          </button>
-        ))}
+    <div className="k-el-panel">
+      <div className="k-fn-section">
+        <label className="k-el-search">
+          <Search size={14} aria-hidden />
+          <input
+            type="search"
+            className="k-input"
+            placeholder={t('elements.panel.search')}
+            aria-label={t('elements.panel.search')}
+            value={query}
+            onChange={(e) => elementsStore(c).setState({ query: e.target.value })}
+          />
+        </label>
+        <div className="k-el-cats" role="group" aria-label={t('elements.panel.categories')}>
+          {cats.map((k) => (
+            <button key={k} type="button" className={`k-el-cat${category === k ? ' on' : ''}`} aria-pressed={category === k} onClick={() => setPanelPrefs(c, { category: k })}>
+              {catLabel(k)}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="k-el-grid" role="list">
-        {shown.map((item) => (
-          <Tile key={item.id} item={item} />
-        ))}
-        {!shown.length && <p className="k-el-empty">{category === 'mine' && !query ? t('elements.panel.mineEmpty') : t('elements.panel.empty', { query })}</p>}
+      <div className="k-fn-section">
+        <div className="k-el-grid" role="list" aria-label={t('elements.panel.title')}>
+          {shown.map((item) => (
+            <Tile key={item.id} item={item} />
+          ))}
+          {!shown.length && <p className="k-el-empty">{category === 'mine' && !query ? t('elements.panel.mineEmpty') : t('elements.panel.empty', { query })}</p>}
+        </div>
       </div>
-      <footer className="k-el-foot">
+      <div className="k-fn-section k-el-foot">
         <SwitchRow checked={mono} onChange={(v) => setPanelPrefs(c, { mono: v })} label={t('elements.panel.useActive')} hint={t('elements.panel.useActiveHint')} />
-        <button type="button" className="k-btn small block" disabled={!hasSel} onClick={() => openPanel(c, { kind: 'save' })}>
-          <BookmarkPlus size={14} aria-hidden />
-          {t('elements.panel.save')}
-        </button>
-      </footer>
+        <div className="k-inline-actions">
+          <button type="button" className="k-btn small" disabled={!hasSel} onClick={() => openPanel(c, { kind: 'save' })}>
+            <BookmarkPlus size={14} aria-hidden />
+            {t('elements.panel.save')}
+          </button>
+        </div>
+      </div>
       <KeysSection />
-    </section>
+    </div>
   );
 }
 

@@ -14,6 +14,8 @@ import { CanvasBackground } from './CanvasBackground';
 import { CanvasOverlay } from './CanvasOverlay';
 import { Rulers, RULER_SIZE } from './Rulers';
 import { ToolOptionsBar } from './ToolOptionsBar';
+// ui-fixes (owner report 2026-10-26): design functions start from a bar above the selection
+import { SelectionBar } from '../functions/SelectionBar';
 import { EmptyState } from './EmptyState';
 import { ViewModeSwitch } from './ViewModeSwitch';
 import { CanvasContextMenu } from './CanvasContextMenu';
@@ -423,6 +425,7 @@ export function CanvasView() {
         <CanvasOverlay />
         {showRulers && <Rulers />}
         <ToolOptionsBar tool={tool} />
+        <SelectionBar />
         <ViewModeSwitch />
         {/* ui-canvas (K1) */}
         <Minimap />

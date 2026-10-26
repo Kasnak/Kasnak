@@ -38,6 +38,7 @@ describe('closed / open shape tools', () => {
 
   it('the Design panel pickers are saved per user', async () => {
     const engine = await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'New objects' })); // ui-fixes (owner report 2026-10-26): a fold-away group
     const section = screen.getByRole('heading', { name: 'New objects' }).closest('section') as HTMLElement;
     fireEvent.change(within(section).getByRole('combobox', { name: 'New lines' }), { target: { value: 'satin' } });
     await waitFor(() => expect(engine.mock.settings.get(SETTINGS.newLine)).toBe('satin'));

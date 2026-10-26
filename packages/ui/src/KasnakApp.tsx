@@ -34,8 +34,11 @@ import { installLibrary, LibraryDialogHost, LibraryPane } from './library';
 import { installProduction } from './production/install';
 // ui-lettering (K4): lettering prefs and scratch document
 import { installLettering } from './lettering/install';
-// ui-elements (K4): element library dock, frame / monogram / save panels, element drops and keys
-import { ElementsDock, ElementsHost, installElements } from './elements';
+// ui-elements (K4): element drops and keys; the library and its functions open in the function panel (ui-elements (function panel))
+import { installElements } from './elements';
+// ui-fixes (owner report 2026-10-26): the function panel (over the canvas, attached to this
+// panel), the hidden properties panel's strip, function triggers (link sources, envelope tool)
+import { FunctionPanelHost, installFunctions, PropsStrip } from './functions';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -60,12 +63,15 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallLettering = installLettering(ctx.controller);
     // ui-elements (K4): my elements, keys, monogram styles; element drops on the canvas
     const uninstallElements = installElements(ctx.controller);
+    // ui-fixes (owner report 2026-10-26)
+    const uninstallFunctions = installFunctions(ctx.controller);
     void ctx.controller.init();
     return () => {
       uninstallLibrary();
       uninstallProduction();
       uninstallLettering();
       uninstallElements();
+      uninstallFunctions();
       uninstall();
       ctx.controller.dispose();
     };
@@ -171,11 +177,13 @@ function Shell() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [c]);
 
-  // Phone layout: selecting something unfolds the properties sheet.
+  // Phone layout: selecting something unfolds the properties sheet. ui-fixes (owner report
+  // 2026-10-26): only there — on a desktop the user hid the panel on purpose (more canvas).
   useEffect(
     () =>
       c.store.subscribe((s, prev) => {
-        if (s.selection.length > 0 && prev.selection.length === 0 && s.propsCollapsed) c.store.setState({ propsCollapsed: false });
+        const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+        if (phone && s.selection.length > 0 && prev.selection.length === 0 && s.propsCollapsed) c.store.setState({ propsCollapsed: false });
       }),
     [c],
   );
@@ -323,7 +331,7 @@ function Shell() {
 
   return (
     <div
-      className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}`}
+      className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}${propsCollapsed ? ' k-props-collapsed' : ''}`}
       data-platform={c.engine.platform}
       data-ui-scale={uiScale !== 1 ? uiScale : undefined}
       data-touch={touchMode ? '' : undefined}
@@ -355,18 +363,17 @@ function Shell() {
           <span className="k-sheet-grip" aria-hidden />
           {t('props.title')}
         </button>
+        {/* ui-fixes (owner report 2026-10-26): the strip of the hidden panel, the function panel */}
+        <PropsStrip />
+        <FunctionPanelHost />
         <PropertiesPanel />
         {historyOpen && <HistoryPanel />}
         {aiOpen && c.engine.ai && <AiPanel />}
-        {/* ui-elements (K4): element library (LB-07, LB-08) */}
-        <ElementsDock />
       </aside>
       <StatusBar />
       <DialogHost />
       {/* ui-library (K3) */}
       <LibraryDialogHost />
-      {/* ui-elements (K4): add frame, monogram designer, save as element */}
-      <ElementsHost />
       <Toasts />
       <BusyOverlay />
     </div>

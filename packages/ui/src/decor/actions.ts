@@ -15,7 +15,7 @@ import { linkOf } from './linkGeometry';
 import { canLink, createLinks, selectedLinkIds, selectLinked, unlinkLinks } from './links';
 import { canMakeMotif, makeMotifFromSelection } from './motifs';
 import { needleTarget, pinAtNeedle, splitAtNeedle } from './pins';
-import { decorStore } from './state';
+import { openStylesPanel } from './StylesPanel';
 import { canSaveStyle } from './styles';
 import { openPersonalise, personaliseAvailable } from './personalise';
 import { UsersRound } from 'lucide-react';
@@ -23,9 +23,9 @@ import { UsersRound } from 'lucide-react';
 const linkable = (s: AppState) => !!s.design && selectedObjects(s).some((o) => canLink(o, s.design));
 const one = (s: AppState) => (s.selection.length === 1 ? s.design?.objects.find((o) => o.id === s.selection[0]) : undefined);
 
-/** Ask the properties panel's style section to name a new style (focus field). */
+/** "Save as style": the style manager in the function panel, naming the selected object's style. */
 export function startSaveStyle(c: Controller): void {
-  c.store.setState({ focusField: 'decor:saveStyle' });
+  openStylesPanel(c, { saveAs: true });
 }
 
 export function createDecorActions(c: Controller): Action[] {
@@ -129,7 +129,7 @@ export function createDecorActions(c: Controller): Action[] {
     },
     // ----- styles (CU-07) -----
     { id: 'edit.saveStyle', group: 'edit', label: 'decor.actions.saveStyle', icon: Bookmark, keys: ['mod+alt+y'], enabled: (s) => canSaveStyle(one(s)), run: () => startSaveStyle(c) },
-    { id: 'edit.styles', group: 'edit', label: 'decor.actions.styles', icon: Settings2, keys: ['mod+shift+y'], run: () => decorStore(c).setState({ stylesOpen: true }) },
+    { id: 'edit.styles', group: 'edit', label: 'decor.actions.styles', icon: Settings2, keys: ['mod+shift+y'], run: () => openStylesPanel(c) },
     // ----- the hooping order sheet in Print / PDF (D-58, report kind 'hoopings') -----
     {
       id: 'file.hoopingSheet',

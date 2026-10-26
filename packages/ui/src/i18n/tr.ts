@@ -15,6 +15,8 @@ import { letteringTr } from '../lettering/i18n';
 import { decorTr } from '../decor/i18n';
 // ui-elements (K4): the element library / frame / monogram strings live in elements/i18n.ts
 import { elementsTr } from '../elements/i18n';
+// ui-fixes (owner report 2026-10-26): the panel layout strings live in functions/i18n.ts
+import { layoutTr } from '../functions/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -31,6 +33,8 @@ export const tr: Translation = {
   decor: decorTr,
   // ui-elements (K4)
   elements: elementsTr,
+  // ui-fixes (owner report 2026-10-26)
+  layout: layoutTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -541,6 +545,9 @@ export const tr: Translation = {
     edit_laceMode: 'fsl bağımsız dantel suda çözünen ızgara',
     edit_saveStyle: 'hazır ayar sık kullanılan stil',
     edit_styles: 'hazır ayarlar kitaplık stiller',
+    // ui-fixes (owner report 2026-10-26)
+    view_toggleProperties: 'yan panel özellikler gizle göster daralt daha fazla tuval',
+    view_toggleFunctionPanel: 'işlev paneli çekmece ayarlar gizle göster daralt',
     view_simTrim: 'kes kesme simülatör iğne ekle',
     view_simStop: 'durdur simülatör iğne ekle',
     view_simSplit: 'böl simülatör iğne',

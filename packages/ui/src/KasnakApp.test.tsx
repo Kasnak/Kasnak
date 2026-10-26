@@ -204,7 +204,7 @@ describe('<KasnakApp/>', () => {
       expect(screen.queryByRole('navigation', { name: 'Main menu' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Main menu' })).toBeTruthy(); // ☰
       expect(screen.getByRole('button', { name: 'Get the desktop app (free)' })).toBeTruthy(); // icon form
-      expect(screen.getByRole('button', { name: 'Fabric' })).toBeTruthy(); // icon-only picker keeps a name
+      expect(within(bar).getByRole('button', { name: 'Fabric' })).toBeTruthy(); // icon-only picker keeps a name (ui-fixes: the Design panel's Fabric group is a button too)
     } finally {
       if (sw) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', sw);
       if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw);

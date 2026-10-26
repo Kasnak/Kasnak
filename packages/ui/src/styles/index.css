@@ -9387,36 +9387,21 @@ rect.k-decor-knob:hover {
   }
 }
 /* ===== end ui-decor (K5) ===== */
-/* ===== ui-elements (K4): element library dock, frame / monogram / save panels (elements/**) ===== */
+/* ===== ui-elements (K4): element library, frame / monogram / save — bodies of the function panel (elements/**) ===== */
+/* ui-elements (function panel): the drawer (functions/) gives the frame, header and scrolling; these
+   rules only lay out the bodies inside its k-fn-section blocks. */
 .k-el-panel {
   display: flex;
   flex-direction: column;
-  flex: 1 1 52%;
-  min-height: 220px;
-  max-height: 64%;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
+  gap: 14px;
+  min-width: 0;
   color: var(--text);
-}
-.k-el-head,
-.k-el-float-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 8px 4px 12px;
-}
-.k-el-head h3,
-.k-el-float-head h3 {
-  flex: 1;
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
 }
 .k-el-search {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 10px 6px;
+  margin: 0 0 6px;
   color: var(--text-3);
 }
 .k-el-search input {
@@ -9426,7 +9411,6 @@ rect.k-decor-knob:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 0 10px 6px;
 }
 .k-el-cat {
   height: 24px;
@@ -9448,22 +9432,21 @@ rect.k-decor-knob:hover {
   font-weight: 600;
 }
 .k-el-grid {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 6px;
-  padding: 2px 10px 8px;
   align-content: start;
 }
 .k-el-tile {
   position: relative;
+  display: flex;
 }
 .k-el-tile-main {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
+  height: 100%;
   gap: 3px;
   width: 100%;
   padding: 4px 4px 5px;
@@ -9487,14 +9470,25 @@ rect.k-decor-knob:hover {
   border-radius: 4px;
   pointer-events: none;
 }
-.k-el-name {
+/* tile names wrap to two lines (never cut off mid-word in EN / TR); every tile keeps two lines of
+   room so a row stays even; the full name is the tile's tooltip */
+.k-el-name,
+.k-el-frame span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   max-width: 100%;
+  min-height: 2.5em;
   overflow: hidden;
-  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+  hyphens: auto;
   line-height: 1.25;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+}
+.k-el-name {
+  font-size: var(--fs-xs);
 }
 .k-el-slot {
   position: absolute;
@@ -9538,11 +9532,8 @@ rect.k-decor-knob:hover {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--border);
 }
 .k-el-keys {
-  padding: 0 10px 8px;
   font-size: var(--fs-sm);
 }
 .k-el-keys summary {
@@ -9554,8 +9545,6 @@ rect.k-decor-knob:hover {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 180px;
-  overflow-y: auto;
 }
 .k-el-keys li {
   display: flex;
@@ -9582,38 +9571,16 @@ rect.k-decor-knob:hover {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
 }
-/* floating panels over the canvas (frame, monogram designer, save as element) */
-.k-el-float {
-  position: fixed;
-  top: 108px;
-  left: 76px;
-  z-index: 40;
+/* frame / monogram / save bodies */
+.k-el-fn {
   display: flex;
   flex-direction: column;
-  width: min(360px, calc(100vw - 96px));
-  max-height: calc(100vh - 160px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
+  gap: 14px;
+  min-width: 0;
   font-size: var(--fs);
 }
-.k-el-float.k-el-mono {
-  width: min(400px, calc(100vw - 96px));
-}
-.k-el-float-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 4px 12px 8px;
-}
-.k-el-float-foot {
-  display: flex;
+.k-el-fn-actions .k-inline-actions {
   justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 12px 10px;
-  border-top: 1px solid var(--border);
 }
 .k-el-target {
   margin: 2px 0 8px;
@@ -9623,12 +9590,13 @@ rect.k-decor-knob:hover {
 .k-el-frames,
 .k-el-layouts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* wide enough for every frame name on two lines (EN / TR) */
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 5px;
   margin-bottom: 8px;
 }
 .k-el-layouts {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
 }
 .k-el-frame {
   display: flex;
@@ -9651,12 +9619,6 @@ rect.k-decor-knob:hover {
   background: var(--fabric);
   border-radius: 4px;
 }
-.k-el-frame span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .k-el-frame:hover {
   border-color: var(--text-3);
 }
@@ -9668,7 +9630,7 @@ rect.k-decor-knob:hover {
 }
 .k-el-row {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: minmax(84px, 38%) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 32px;
@@ -9687,7 +9649,7 @@ rect.k-decor-knob:hover {
 }
 .k-el-thread {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: minmax(84px, 38%) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 32px;
@@ -9698,6 +9660,7 @@ rect.k-decor-knob:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border-strong);
@@ -9792,20 +9755,6 @@ rect.k-decor-knob:hover {
   display: flex;
   gap: 6px;
 }
-@media (max-width: 760px) {
-  .k-el-float,
-  .k-el-float.k-el-mono {
-    left: 8px;
-    right: 8px;
-    top: auto;
-    bottom: 8px;
-    width: auto;
-    max-height: 62%;
-  }
-  .k-el-panel {
-    max-height: none;
-  }
-}
 .k-el-preview-box {
   fill: none;
   stroke: var(--accent);
@@ -9815,3 +9764,521 @@ rect.k-decor-knob:hover {
   pointer-events: none;
 }
 /* ===== end ui-elements (K4) ===== */
+
+/* ===== ui-fixes (owner report 2026-10-26): function panel, selection bar, fold-away groups, transform bar,
+   sewing-order details, hidden properties panel ===== */
+
+/* ----- function panel: a drawer over the canvas, attached to the left edge of the properties panel ----- */
+.k-right {
+  position: relative;
+}
+.k-fn-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  box-shadow: -10px 0 24px -12px rgba(16, 24, 40, 0.28), var(--shadow-sm);
+  user-select: text;
+}
+:root[data-theme="dark"] .k-fn-panel {
+  box-shadow: -12px 0 28px -10px rgba(0, 0, 0, 0.6), var(--shadow-sm);
+}
+.k-fn-panel[hidden] {
+  display: none;
+}
+.k-fn-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 1;
+}
+.k-fn-resize:hover,
+.k-fn-resize:focus-visible {
+  background: var(--accent-soft);
+}
+.k-fn-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.k-fn-icon {
+  display: inline-flex;
+  color: var(--accent-text);
+}
+.k-fn-icon .k-ico {
+  width: 16px;
+  height: 16px;
+}
+.k-fn-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-fn-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 24px;
+}
+.k-fn-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.k-fn-section > .k-field-hint {
+  margin: 0;
+}
+.k-fn-nudge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px 6px 14px;
+  background: var(--info-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  border-bottom: 1px solid var(--border);
+}
+.k-fn-nudge > span {
+  flex: 1;
+  min-width: 120px;
+}
+/* collapsed: a tab on the properties panel's edge brings it back */
+.k-fn-tab {
+  position: absolute;
+  right: 100%;
+  top: 38%; /* clear of the view switch / minimap at the top right of the canvas */
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: var(--panel);
+  color: var(--accent-text);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.k-fn-tab:hover {
+  background: var(--panel-2);
+}
+.k-fn-tab .k-ico {
+  width: 16px;
+  height: 16px;
+}
+.k-fn-tab-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ----- the properties panel hidden for more canvas (desktop): a thin strip with the show button ----- */
+@media (min-width: 761px) {
+  .kasnak-app.k-props-collapsed,
+  .kasnak-app.k-props-collapsed[data-ui-scale] {
+    grid-template-columns: calc(52px * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(36px * var(--k-ui-scale, 1));
+  }
+  .k-props-collapsed .k-right > :not(.k-props-strip):not(.k-fn-panel):not(.k-fn-tab) {
+    display: none;
+  }
+}
+.k-props-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+}
+@media (max-width: 760px) {
+  .k-props-strip {
+    display: none;
+  }
+  .k-fn-panel {
+    top: auto;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    width: auto !important;
+    height: min(60vh, 420px);
+    border-top: 1px solid var(--border);
+  }
+  .k-fn-tab {
+    top: auto;
+    bottom: 100%;
+    right: 12px;
+    border: 1px solid var(--border-strong);
+    border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
+.k-panel-intro-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.k-panel-intro-head h2 {
+  flex: 1;
+}
+.k-object-header .k-name-input {
+  min-width: 0;
+}
+
+/* ----- fold-away groups of the properties panel ----- */
+.k-group {
+  border-bottom: 1px solid var(--border);
+}
+.k-group-head {
+  margin: 0;
+}
+.k-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 14px 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.k-group-toggle:hover {
+  background: var(--hover);
+}
+.k-group-chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform 0.12s;
+}
+.k-group.open .k-group-chevron {
+  transform: rotate(90deg);
+}
+.k-group-title {
+  flex: 1;
+  min-width: 0;
+}
+.k-group-summary {
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.k-group-body {
+  padding: 0 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.k-group-part-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.k-subsection {
+  padding-top: 6px;
+}
+.k-subsection + .k-subsection,
+.k-group-part + .k-subsection {
+  margin-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.k-subsection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-bottom: 4px;
+}
+.k-subsection-header h4 {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+.k-style-trigger {
+  gap: 2px;
+  padding: 0 5px;
+  height: 26px;
+}
+.k-style-menu {
+  min-width: 220px;
+  max-width: 300px;
+}
+.k-menu-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* ----- selection bar above the selection (positioned by a transform) ----- */
+.k-selbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  will-change: transform;
+}
+.k-selbar .k-btn.small {
+  height: 26px;
+  padding: 0 7px;
+}
+.k-selbar .k-decor-link-kinds {
+  margin: 0;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.k-selbar > .k-decor-link-kinds + * {
+  margin-left: 3px;
+  position: relative;
+}
+.k-selbar > .k-decor-link-kinds + *::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+}
+.k-decor-link-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.k-decor-link-kinds .k-btn .k-ico,
+.k-selbar .k-ico {
+  width: 16px;
+  height: 16px;
+}
+.k-decor-link-kinds.compact .k-btn:not(.active) {
+  border-color: transparent;
+  background: transparent;
+}
+.k-decor-link-kinds.compact .k-btn:not(.active):hover {
+  background: var(--hover);
+}
+.k-decor-link-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.k-decor-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.k-decor-link-ico {
+  display: inline-flex;
+  color: var(--text-2);
+}
+.k-decor-link-ico .k-ico {
+  width: 16px;
+  height: 16px;
+}
+.k-decor-link-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-decor-made {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+/* ----- transform bar (canvas options bar) ----- */
+.k-tf-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.k-tf-field {
+  gap: 4px;
+}
+.k-tf-label {
+  min-width: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.k-tf-field .k-number {
+  width: 76px;
+}
+.k-tf-flips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* ----- sewing-order strip: details of the selection, the folded strip's chip ----- */
+.k-sequence:not(.collapsed) {
+  height: 162px;
+}
+.k-sequence.k-arr-has-groups:not(.collapsed) {
+  height: calc(162px + var(--arr-group-depth, 1) * 19px);
+}
+.k-seq-details {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 34px;
+  padding: 0 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  border-bottom: 1px dashed var(--border);
+}
+.k-seq-details.empty {
+  color: var(--text-3);
+}
+.k-seq-details-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.k-seq-details-item + .k-seq-details-item {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.k-seq-details-icon {
+  color: var(--text-3);
+}
+.k-seq-details-label {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.k-seq-details .k-segmented button {
+  height: 24px;
+  padding: 0 8px;
+}
+.k-pin-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.k-decor-pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 2px 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+}
+.k-seq-chip {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.k-seq-chip:hover {
+  border-color: var(--accent);
+}
+/* canvas overlays on the right keep clear of the open function panel (--k-fn-inset, set by the
+   function panel host; the canvas itself keeps its size) */
+.k-view-switch,
+.k-minimap {
+  right: calc(10px + var(--k-fn-inset, 0px));
+}
+.k-help-card {
+  right: calc(12px + var(--k-fn-inset, 0px));
+}
+.k-tool-options {
+  max-width: calc(100% - 56px - var(--k-fn-inset, 0px));
+}
+.k-tool-options.right {
+  right: calc(12px + var(--k-fn-inset, 0px));
+}
+@media (max-width: 760px) {
+  .kasnak-app {
+    --k-fn-inset: 0px !important;
+  }
+  .k-fn-nudge {
+    display: none;
+  }
+}
+/* the canvas options bar wraps to a second line instead of squeezing its controls */
+.k-tool-options {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.k-tool-options > .k-segmented,
+.k-tf-bar > * {
+  flex-shrink: 0;
+}
+.k-group-head .k-group-toggle {
+  font-size: var(--fs);
+  font-weight: 600;
+}
+.k-tool-options > .k-segmented,
+.k-seq-details .k-segmented {
+  width: auto;
+  flex-wrap: nowrap;
+}
+.k-tf-field .k-number {
+  width: 72px;
+  height: 28px;
+}
+/* controls scrolled or tabbed into view never end up under the sticky object header */
+.k-panel-scroll {
+  scroll-padding-top: 124px;
+  scroll-padding-bottom: 24px;
+}
+/* ===== end ui-fixes (owner report 2026-10-26) ===== */

@@ -9,7 +9,7 @@ import { Section, SwitchRow } from '../components/common/controls';
 import { setLace } from './lace';
 import { MotifPreview } from './MotifPicker';
 import { motifName, removeDesignMotif, usedMotifIds } from './motifs';
-import { decorStore } from './state';
+import { openStylesPanel } from './StylesPanel';
 
 export function DesignDecorSection() {
   const { t } = useTranslation();
@@ -52,7 +52,7 @@ export function DesignDecorSection() {
       )}
       <div className="k-field-row">
         <span className="k-field-hint">{styles ? t('decor.design.styles', { count: styles }) : t('decor.design.noStyles')}</span>
-        <button type="button" className="k-btn ghost small" onClick={() => decorStore(c).setState({ stylesOpen: true })}>
+        <button type="button" className="k-btn ghost small" onClick={() => openStylesPanel(c)}>
           <Settings2 size={14} aria-hidden /> {t('decor.styles.manage')}
         </button>
       </div>

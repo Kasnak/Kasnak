@@ -22,6 +22,8 @@ import { clearColorSolo, toggleColorSolo } from '../../arrange/threads';
 import { applyClickOrder, cancelClickOrder, startClickOrder } from '../../arrange/order';
 import { ArrangeHost } from '../../arrange/ArrangeHost';
 import { FilmBadges } from '../../decor/FilmBadges'; // ui-decor (K5)
+// ui-fixes (owner report 2026-10-26): how the selection is sewn (row), and the folded strip's chip
+import { SequenceChip, SequenceDetails } from './SequenceDetails';
 
 interface DragState {
   ids: ObjectId[];
@@ -407,6 +409,8 @@ ${t('sequence.appliqueHint')}` : o.name}
           <span className="k-badge">{objects.length}</span>
         </button>
         {open && objects.length > 0 && !clickOrder && !soloThread && <span className="k-sequence-hint">{t('sequence.hint')}</span>}
+        {/* ui-fixes (owner report 2026-10-26) */}
+        {!open && <SequenceChip />}
         {open && clickOrder && (
           <span className="k-sequence-hint k-arr-live" role="status">
             {t('arr.clickOrder.status', { count: clickOrder.length })}
@@ -442,6 +446,8 @@ ${t('sequence.appliqueHint')}` : o.name}
             </span>
           ))}
       </header>
+      {/* ui-fixes (owner report 2026-10-26): after the object, entry / exit, machine functions, unit */}
+      {open && <SequenceDetails />}
       {open && (
         <div className="k-sequence-strip" ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
           {objects.length === 0 && <div className="k-sequence-empty">{t('sequence.empty')}</div>}

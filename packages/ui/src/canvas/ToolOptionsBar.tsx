@@ -22,6 +22,7 @@ import { worldToScreen } from '../lib/view';
 import { RegionModeChip } from '../shell/RegionModeChip'; // ui-shell (IN-20)
 import { EnvelopeChip, LettersChip } from '../lettering/LetteringChip'; // ui-lettering (K4)
 import { DECOR_TOOLS, DecorToolChip } from '../decor/DecorToolChip'; // ui-decor (K5)
+import { TransformBar } from './TransformBar'; // ui-fixes (owner report 2026-10-26)
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -162,6 +163,8 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
       {tool === 'manual' && <ManualTripleChip />}
       {tool === 'knife' && <KnifeOverlapField />}
       {SNAP_TOOLS.has(tool) && <SnapChip />}
+      {/* ui-fixes (owner report 2026-10-26): position, size, rotation, flips (was the panel's Transform section) */}
+      {showSkew && <TransformBar />}
       {tool === 'nodes' && <ReshapeOptions />}
       {/* ui-lettering (K4): selected letters (LT-10), envelope presets (LT-11) */}
       {tool === 'letters' && <LettersChip />}

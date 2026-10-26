@@ -233,6 +233,7 @@ describe('click-to-digitize modes (IN-20)', () => {
     const store = createAppStore();
     void store;
     engine.mock.nextOpenFile = { name: 'trace.png', bytes: png(100, 100) };
+    fireEvent.click(screen.getByRole('button', { name: 'Tracing image' })); // ui-fixes (owner report 2026-10-26): a fold-away group
     fireEvent.click(screen.getAllByRole('button', { name: /Add tracing image/ })[0]);
     await waitFor(() => expect(engine.mock.getDesign().backdrop).toBeTruthy());
     const regionBtn = await within(screen.getByRole('toolbar', { name: 'Tools' })).findByRole('button', { name: 'Digitize region' });

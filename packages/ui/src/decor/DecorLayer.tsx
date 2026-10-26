@@ -22,7 +22,6 @@ import { ARRAY_MAX, commitLinkDrag, previewLinkKind, wreathCountAt, wreathPoint 
 import { movePin, previewPin } from './pins';
 import { decorStore, useDecor, type DecorDrag } from './state';
 import { cmdLabel } from '../app/labels';
-import { StylesDialog } from './StylesSection';
 
 type ToScreen = (p: Point) => Point;
 const SNAP_PX = 6;
@@ -51,7 +50,6 @@ export const DecorLayer = memo(function DecorLayer({ toScreen, viewport }: { toS
       {!sim && (tool === 'select' || tool === 'nodes') && sel && isDecorFill(sel) && <FillLines o={sel} toScreen={toScreen} />}
       {interactive && sel && isDecorFill(sel) && fillParams(sel)?.radial_centre && !sel.locked && <RadialHandle o={sel} toScreen={toScreen} />}
       <PinMarkers toScreen={toScreen} interactive={interactive} />
-      <StylesDialog />
     </g>
   );
 });

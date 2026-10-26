@@ -14,6 +14,8 @@ import { letteringEn } from '../lettering/i18n';
 import { decorEn } from '../decor/i18n';
 // ui-elements (K4): the element library / frame / monogram strings live in elements/i18n.ts
 import { elementsEn } from '../elements/i18n';
+// ui-fixes (owner report 2026-10-26): the panel layout strings live in functions/i18n.ts
+import { layoutEn } from '../functions/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -30,6 +32,8 @@ export const en = {
   decor: decorEn,
   // ui-elements (K4)
   elements: elementsEn,
+  // ui-fixes (owner report 2026-10-26)
+  layout: layoutEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -541,6 +545,9 @@ export const en = {
     edit_laceMode: 'fsl free-standing lace wash-away lattice',
     edit_saveStyle: 'preset favourite favorite settings style',
     edit_styles: 'presets library favourites styles',
+    // ui-fixes (owner report 2026-10-26)
+    view_toggleProperties: 'side panel properties hide show collapse more canvas',
+    view_toggleFunctionPanel: 'function panel drawer settings hide show collapse',
     view_simTrim: 'cut trim simulator needle insert',
     view_simStop: 'pause stop simulator needle insert',
     view_simSplit: 'cut split simulator needle',

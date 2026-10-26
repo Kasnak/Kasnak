@@ -1,5 +1,6 @@
 // Nothing selected: design-wide settings (name and info, machine, hoop, fabric + stabiliser,
 // jumps and trims, start / end point, tracing image, new objects, palette, units).
+// ui-fixes (owner report 2026-10-26): every section is a named fold-away group (PanelGroup).
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +27,9 @@ import { NeedleSummary } from '../../production/NeedleSummary';
 import { DesignHoopingSection } from '../../hooping/DesignHoopingSection';
 // ui-decor (K5): lace mode, motifs, styles
 import { DesignDecorSection } from '../../decor/DesignDecorSection';
+// ui-fixes (owner report 2026-10-26)
+import { PanelGroup } from './PanelGroup';
+import { PropsCollapseButton } from '../../functions/PropsToggle';
 
 export function DesignPanel() {
   const { t, i18n } = useTranslation();
@@ -47,12 +51,16 @@ export function DesignPanel() {
   const hasPoints = (st.start && st.start.type !== 'auto') || (st.end && st.end.type !== 'auto');
 
   return (
-    <div className="k-panel-scroll">
+    <div className="k-design-panel">
       <div className="k-panel-intro">
-        <h2>{t('design.title')}</h2>
+        <div className="k-panel-intro-head">
+          <h2>{t('design.title')}</h2>
+          <PropsCollapseButton />
+        </div>
         <p>{t('design.intro')}</p>
       </div>
       <DefaultsNotice />
+      <PanelGroup id="design.general" title={t('design.general')}>
       <Section title={t('design.general')}>
         <div className="k-field">
           <label className="k-field-label" htmlFor="k-design-name">
@@ -88,6 +96,8 @@ export function DesignPanel() {
           </dl>
         )}
       </Section>
+      </PanelGroup>
+      <PanelGroup id="design.machine" title={t('machine.title')}>
       <Section title={t('machine.title')}>
         <MachineSection />
         {machine && <HoopSection />}
@@ -105,6 +115,8 @@ export function DesignPanel() {
           </p>
         )}
       </Section>
+      </PanelGroup>
+      <PanelGroup id="design.fabric" title={t('fabric.title')}>
       <Section title={t('fabric.title')}>
         <FabricSection />
         <Disclosure title={t('design.connections')}>
@@ -145,16 +157,33 @@ export function DesignPanel() {
           <DesignPointsSection />
         </Disclosure>
       </Section>
-      <BackdropSection />
-      <NewStitchSection />
+      </PanelGroup>
+      {c.backdropSupported && (
+        <PanelGroup id="design.backdrop" title={t('backdrop.title')}>
+          <BackdropSection />
+        </PanelGroup>
+      )}
+      <PanelGroup id="design.newStitch" title={t('newStitch.title')}>
+        <NewStitchSection />
+      </PanelGroup>
       {/* ui-decor (K5): free-standing lace (SP-02), the design's motifs, shared styles */}
-      <DesignDecorSection />
-      <PaletteEditor />
+      <PanelGroup id="design.decor" title={t('decor.design.title')}>
+        <DesignDecorSection />
+      </PanelGroup>
+      <PanelGroup id="design.palette" title={t('palette.title')}>
+        <PaletteEditor />
+      </PanelGroup>
       {/* ui-production (K3, CO-13) */}
-      <ThreadUsageSection />
-      <Section title={t('unitsPref.section')}>
-        <UnitsPicker />
-      </Section>
+      {design.objects.length > 0 && (
+        <PanelGroup id="design.usage" title={t('prod.usage.title')}>
+          <ThreadUsageSection />
+        </PanelGroup>
+      )}
+      <PanelGroup id="design.units" title={t('unitsPref.section')}>
+        <Section title={t('unitsPref.section')}>
+          <UnitsPicker />
+        </Section>
+      </PanelGroup>
     </div>
   );
 }

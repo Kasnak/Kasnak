@@ -133,6 +133,12 @@ export const decorEn = {
     handlesHint: 'On the canvas: drag the axis, the centre, the radius or the count knob.',
     selectFirst: 'Select the object to copy first.',
     notSource: 'Linked copies follow their source: select the source instead.',
+    // ui-fixes (owner report 2026-10-26): the function panel
+    cannot: 'Locked objects can’t get linked copies: unlock it first.',
+    multiHint_one: 'Makes or changes linked copies of {{count}} object.',
+    multiHint_other: 'Makes or changes linked copies of each of the {{count}} objects.',
+    select: 'Select',
+    selectNamed: 'Select “{{name}}”',
     unlinkedEdit_one: 'That copy no longer follows its source (unlinked).',
     unlinkedEdit_other: '{{count}} copies no longer follow their source (unlinked).',
   },
@@ -163,6 +169,9 @@ export const decorEn = {
     madePattern: 'Fill pattern “{{name}}” made: choose it under Fill pattern.',
     makeFailed: 'Couldn’t make the motif: {{message}}',
     cannotMake: 'Motifs are made from lines and outlines (not text or guides).',
+    // ui-fixes (owner report 2026-10-26): the function panel
+    makeShort: 'Make motif',
+    madeList: 'Made from this line',
   },
   motifNames: {
     motif: {
@@ -365,6 +374,7 @@ export const decorEn = {
     saved: 'Style “{{name}}” saved in your styles.',
     full: 'You have {{count}} styles: delete some first.',
     manage: 'Manage styles…',
+    menu: 'Style: apply, save, manage', // ui-fixes (owner report 2026-10-26)
     manager: 'Stitch styles',
     managerHint: 'Named stitch settings: apply to the selection, star your favourites, share them with the design.',
     filter: 'Find a style',
@@ -558,6 +568,12 @@ export const decorTr: typeof decorEn = {
     handlesHint: 'Tuvalde: ekseni, merkezi, yarıçapı veya sayı düğmesini sürükleyin.',
     selectFirst: 'Önce kopyalanacak nesneyi seçin.',
     notSource: 'Bağlı kopyalar kaynaklarını izler: kaynağı seçin.',
+    // ui-fixes (owner report 2026-10-26): the function panel
+    cannot: 'Kilitli nesnelere bağlı kopya yapılamaz: önce kilidini açın.',
+    multiHint_one: '{{count}} nesnenin bağlı kopyalarını yapar ya da değiştirir.',
+    multiHint_other: '{{count}} nesnenin her birinin bağlı kopyalarını yapar ya da değiştirir.',
+    select: 'Seç',
+    selectNamed: '“{{name}}” nesnesini seç',
     unlinkedEdit_one: 'Bu kopya artık kaynağını izlemiyor (bağlantı kaldırıldı).',
     unlinkedEdit_other: '{{count}} kopya artık kaynağını izlemiyor (bağlantı kaldırıldı).',
   },
@@ -588,6 +604,9 @@ export const decorTr: typeof decorEn = {
     madePattern: '“{{name}}” dolgu deseni yapıldı: Dolgu deseni altında seçin.',
     makeFailed: 'Motif yapılamadı: {{message}}',
     cannotMake: 'Motifler çizgi ve dış hatlardan yapılır (yazı veya kılavuzlardan değil).',
+    // ui-fixes (owner report 2026-10-26): the function panel
+    makeShort: 'Motif yap',
+    madeList: 'Bu çizgiden yapılanlar',
   },
   motifNames: {
     motif: {
@@ -790,6 +809,7 @@ export const decorTr: typeof decorEn = {
     saved: '“{{name}}” stili stillerinize kaydedildi.',
     full: '{{count}} stiliniz var: önce bazılarını silin.',
     manage: 'Stilleri yönet…',
+    menu: 'Stil: uygula, kaydet, yönet', // ui-fixes (owner report 2026-10-26)
     manager: 'Dikiş stilleri',
     managerHint: 'Adlandırılmış dikiş ayarları: seçime uygulayın, sık kullanılanları yıldızlayın, tasarımla paylaşın.',
     filter: 'Stil ara',

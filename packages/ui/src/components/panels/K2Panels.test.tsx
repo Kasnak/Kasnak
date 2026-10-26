@@ -103,7 +103,8 @@ describe('satin (EF-07, EF-08, EF-09, EF-13, EF-14, OS-10, OS-12)', () => {
     await select(obj().id);
     const auto = await screen.findByRole('switch', { name: 'Automatic density' });
     expect(auto.getAttribute('aria-checked')).toBe('false');
-    open('Advanced');
+    // ui-fixes (owner report 2026-10-26): the Advanced disclosure is the "Pull & push" group
+    open('Pull & push');
     const push = screen.getByRole('radiogroup', { name: 'Push compensation' });
     expect(within(push).getByRole('radio', { name: 'Set' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(/made before push compensation/)).toBeTruthy();
@@ -117,7 +118,8 @@ describe('satin (EF-07, EF-08, EF-09, EF-13, EF-14, OS-10, OS-12)', () => {
   it('pull compensation per side, push compensation, corners, layers and along', async () => {
     const { obj, select } = await setup([line('Satin line', { ...defaultStitch('satin'), width: 4 } as StitchKind)]);
     await select(obj().id);
-    open('Advanced');
+    // ui-fixes (owner report 2026-10-26): the Advanced disclosure is the "Pull & push" group
+    open('Pull & push');
     fireEvent.click(screen.getByRole('button', { name: /Per side/ }));
     await waitFor(() => expect(obj().stitch).toMatchObject({ pull_comp_sides: [0.2, 0.2] }));
     type(await screen.findByRole('spinbutton', { name: 'Side A' }), '0.4');
@@ -172,7 +174,8 @@ describe('fill effects (FS-02, DE-01, FS-17)', () => {
   it('random offset, rough edge and gradient density with live editing', async () => {
     const { obj, select, store } = await setup([rect('Fill', defaultStitch('fill'))]);
     await select(obj().id);
-    open('Advanced');
+    // ui-fixes (owner report 2026-10-26): the Advanced disclosure is the "Pull & push" group
+    open('Pull & push');
     type(await screen.findByRole('spinbutton', { name: 'Random needle points' }), '30');
     await waitFor(() => expect(obj().stitch).toMatchObject({ random_offset: 0.3 }));
     open('Effects');
@@ -241,10 +244,8 @@ describe('object sewing options (SQ-06, EF-20, IN-09)', () => {
     expect(await screen.findByText('2 lines')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Clear angle lines/ }));
     await waitFor(() => expect('angle_lines' in obj()).toBe(false));
-    const after = screen.getByRole('radiogroup', { name: 'After this object' });
-    expect(within(after).getByRole('radio', { name: 'Auto' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(within(after).getByRole('radio', { name: 'Trim' }));
-    await waitFor(() => expect(obj().connector).toBe('trim'));
+    // ui-fixes (owner report 2026-10-26): "After this object" moved to the sewing-order strip (functions/Layout.test.tsx)
+    expect(screen.queryByRole('radiogroup', { name: 'After this object' })).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Remove hidden stitching' }));
     await waitFor(() => expect(obj().remove_overlaps).toBe(true));
   });
@@ -271,6 +272,8 @@ describe('multi-selection (SE-14)', () => {
     });
     expect(engine.mock.getDesign().objects.map((o) => (o.stitch as { spacing: number }).spacing)).toEqual([0.4, 0.6]);
     // common lock and underlay settings are editable too
+    // ui-fixes (owner report 2026-10-26): in the "Tie-in & tie-off" group
+    open('Tie-in & tie-off');
     fireEvent.click(screen.getByRole('switch', { name: 'Tie-in at the start' }));
     await waitFor(() => expect(engine.mock.getDesign().objects.every((o) => !o.locks.tie_in)).toBe(true));
   });
@@ -290,6 +293,8 @@ describe('design panel (SQ-07, SQ-11, LB-10, CV-07)', () => {
     fireEvent.blur(notes);
     await waitFor(() => expect(d().meta.notes).toBe('Order 42'));
 
+    // ui-fixes (owner report 2026-10-26): the Design panel's sections are fold-away groups
+    open('Fabric');
     open('Start and end point');
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Start' })).getByRole('radio', { name: 'Hoop centre' }));
     await waitFor(() => expect(d().settings.start).toEqual({ type: 'centre' }));
@@ -318,6 +323,7 @@ describe('design panel (SQ-07, SQ-11, LB-10, CV-07)', () => {
     type(travel, '2');
     await waitFor(() => expect(d().settings.travel_length).toBe(2));
 
+    open('Units');
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Lengths in' })).getByRole('radio', { name: 'inch' }));
     expect(store.getState().lengthUnit).toBe('in');
     await waitFor(() => expect(engine.mock.settings.get('ui.units')).toBe('in'));
@@ -351,6 +357,7 @@ describe('hoops and fabrics (HO-03, EF-18, EF-19)', () => {
 
   it('shows the stabiliser, saves my fabric, exports and imports .kasfabric', async () => {
     const { engine, store } = await setup([]);
+    open('Fabric'); // ui-fixes (owner report 2026-10-26): a fold-away group
     fireEvent.change(screen.getByRole('combobox', { name: 'Fabric' }), { target: { value: 'towel' } });
     await waitFor(() => expect(engine.mock.getDesign().settings.fabric).toBe('towel'));
     const note = await screen.findByRole('note', { name: 'Recommended stabiliser' });
@@ -435,7 +442,9 @@ describe('lock stitches and defaults (D-48)', () => {
     old.locks = { tie_in: true, tie_off: true, style: 'back_and_forth', length: 0.7, count: 3 };
     const { obj, select } = await setup([old]);
     await select(obj().id);
-    const locks = screen.getByRole('heading', { name: 'Lock stitches' }).closest('section') as HTMLElement;
+    // ui-fixes (owner report 2026-10-26): the "Tie-in & tie-off" group
+    open('Tie-in & tie-off');
+    const locks = screen.getByRole('heading', { name: 'Tie-in & tie-off' }).closest('section') as HTMLElement;
     fireEvent.click(within(locks).getByRole('button', { name: 'Advanced' }));
     const style = within(locks).getByRole('combobox', { name: 'Style' }) as HTMLSelectElement;
     expect([...style.options].map((o) => o.value)).toContain('run_back');

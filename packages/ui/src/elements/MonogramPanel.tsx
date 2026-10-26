@@ -13,12 +13,12 @@ import { NumberInput } from '../components/common/NumberInput';
 import { cmdLabel } from '../app/labels';
 import { embedMyFont, fontFromKey, fontKey, fontName, prettyFontName } from '../lettering/fonts';
 import type { Design, FontRef } from '@kasnak/engine-api';
-import { FloatPanel } from './FramePanel';
+import { FnBody } from './FnBody';
 import { ThreadPicker } from './ThreadPicker';
 import { layoutPreview } from './previews';
 import { buildForm, defaultForm, formFromStyle, measureLetters, monogramCommands, normaliseLetters, styleFromForm, unmeasured, type MonogramForm } from './monogram';
 import { elementsStore, useElements } from './state';
-import { openPanel } from './actions';
+import { closeElementsFn } from './functions';
 import { setStyles } from './prefs';
 
 export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
@@ -71,6 +71,7 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
 
   // live preview
   useEffect(() => {
+    if (applied.current) return;
     if (!form.letters) {
       elementsStore(c).setState({ previewBox: null });
       c.cancelPreview();
@@ -92,7 +93,7 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
     [c],
   );
 
-  const close = () => openPanel(c, null);
+  const close = () => closeElementsFn(c, 'monogram');
   const apply = async () => {
     if (!form.letters) return;
     applied.current = true;
@@ -105,7 +106,7 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
       },
       { select: ids },
     );
-    if (ok) elementsStore(c).setState({ panel: null });
+    if (ok) close();
     else applied.current = false;
   };
 
@@ -143,11 +144,9 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
   const frameDef = FRAMES.find((f) => f.id === form.frame);
 
   return (
-    <FloatPanel
-      title={t('elements.monogram.title')}
-      onClose={close}
+    <FnBody
       className="k-el-mono"
-      footer={
+      actions={
         <>
           <button type="button" className="k-btn ghost" onClick={close}>
             {t('elements.monogram.cancel')}
@@ -184,7 +183,7 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
       )}
       <div className="k-el-layouts" role="radiogroup" aria-label={t('elements.monogram.layout')}>
         {MONOGRAM_LAYOUTS.map((l) => (
-          <button key={l.id} type="button" role="radio" aria-checked={form.layout === l.id} className={`k-el-frame${form.layout === l.id ? ' on' : ''}`} title={L(l.hint)} onClick={() => chooseLayout(l.id)}>
+          <button key={l.id} type="button" role="radio" aria-checked={form.layout === l.id} className={`k-el-frame${form.layout === l.id ? ' on' : ''}`} title={`${L(l.name)} — ${L(l.hint)}`} onClick={() => chooseLayout(l.id)}>
             <img src={layoutPreview(l.id)} alt="" />
             <span>{L(l.name)}</span>
           </button>
@@ -294,7 +293,7 @@ export function MonogramPanel({ layout }: { layout: MonogramLayoutId }) {
         )}
       </div>
       <p className="k-el-hint">{t('elements.monogram.note')}</p>
-    </FloatPanel>
+    </FnBody>
   );
 }
 

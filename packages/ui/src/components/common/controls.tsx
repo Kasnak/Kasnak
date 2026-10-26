@@ -1,7 +1,7 @@
 // Small shared controls: icon buttons with tooltips, switches, selects, sliders, segmented
 // controls, disclosures and scrub labels. Plain CSS (styles/index.css), Radix where it helps.
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react'; // ui-fixes (owner report 2026-10-26): + context
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronRight } from 'lucide-react';
 import { clampStep, NumberInput } from './NumberInput';
@@ -367,7 +367,31 @@ export function SwitchRow({
   );
 }
 
+/**
+ * ui-fixes (owner report 2026-10-26): set by a fold-away panel group (components/panels/PanelGroup).
+ * Inside one, a Section with the group's own title shows only its body (the group header names
+ * it); another title becomes a small sub-heading.
+ */
+export const SectionGroupContext = createContext<{ title: string; flat: string[] } | null>(null);
+
 export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+  const group = useContext(SectionGroupContext); // ui-fixes (owner report 2026-10-26)
+  if (group) {
+    const same = group.flat.includes(title);
+    return (
+      <section className={same ? 'k-group-part' : 'k-subsection'} aria-label={same ? undefined : title}>
+        {same ? (
+          actions && <div className="k-group-part-actions">{actions}</div>
+        ) : (
+          <header className="k-subsection-header">
+            <h4>{title}</h4>
+            {actions}
+          </header>
+        )}
+        <div className="k-section-body">{children}</div>
+      </section>
+    );
+  }
   return (
     <section className="k-section">
       <header className="k-section-header">

@@ -139,7 +139,8 @@ describe('linked copies in the app (AR-18 … AR-20)', () => {
     expect(undo(c)).toBe('Mirror symmetry');
     const copy = d().objects[1];
     expect(linkOf(d(), copy.id)?.role).toBe('copy');
-    expect(c.store.getState().selection).toEqual([src.id, copy.id]);
+    // ui-fixes (owner report 2026-10-26): only the source stays selected (its settings show at once)
+    expect(c.store.getState().selection).toEqual([src.id]);
     // drawn right of the hoop centre: mirrored across x = 0
     expect(c.store.getState().bounds[copy.id]!.max.x).toBeLessThanOrEqual(-9.9);
     // edit the source: the copy follows in the same step

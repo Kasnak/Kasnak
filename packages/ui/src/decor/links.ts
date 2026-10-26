@@ -21,6 +21,7 @@ import { cmdLabel } from '../app/labels';
 import { applyAffine, IDENTITY_AFFINE, invert, multiply, unionRects } from '../lib/geometry';
 import type { Controller } from '../store/controller';
 import { copyCount, copyFrom, linkOf, linkPlacements, liveCopies, nearlyEqual, NIL_ID } from './linkGeometry';
+import { openLinksPanel } from './functions';
 
 export type LinkType = LinkKind['type'];
 
@@ -166,7 +167,12 @@ export function buildSetLinkKind(c: Controller, d: Design, linkId: string, kind:
   return c.batch(cmds, cmdLabel(label));
 }
 
-/** Make links of `type` for the selection (one undo step); the copies get selected with the sources. */
+/**
+ * Make links of `type` for the selection (one undo step). ui-fixes (owner report 2026-10-26): only
+ * the sources stay selected (selecting the copies too switched the panel to the multi-selection
+ * view, which showed the make buttons again instead of the link's settings), and the linked-copies
+ * function opens with the new link's values.
+ */
 export async function createLinks(c: Controller, type: LinkType, kind?: LinkKind): Promise<boolean> {
   const s = c.store.getState();
   const d = s.design;
@@ -177,14 +183,15 @@ export async function createLinks(c: Controller, type: LinkType, kind?: LinkKind
     return false;
   }
   const k = kind ?? defaultLinkKind(type, boundsOf(s.bounds, ids));
-  let made: ObjectId[] = [];
   const ok = await c.exec((design) => {
     const cmds = buildCreateLinks(c, design, ids, k);
     if (!cmds) return null;
-    made = cmds.flatMap((x) => (x.type === 'add_object' ? [x.object.id] : []));
     return c.batch(cmds, cmdLabel(`decor.cmd.${type}`));
   });
-  if (ok) c.select([...ids, ...made]);
+  if (ok) {
+    c.select(ids, { exact: true });
+    openLinksPanel(c);
+  }
   return ok;
 }
 
@@ -259,8 +266,13 @@ export function selectedLinkIds(d: Design | null, selection: ObjectId[]): string
   return [...out];
 }
 
-/** Remove the copies of a link (and the link). */
+/**
+ * Remove the copies of a link (and the link). ui-fixes (owner report 2026-10-26): the source stays
+ * selected (it used to clear the selection, closing the linked-copies function and switching the
+ * panel to the design view).
+ */
 export function removeCopies(c: Controller, linkId: string): Promise<boolean> {
+  const source = c.store.getState().design?.links?.find((l) => l.id === linkId)?.source;
   return c.exec((d) => {
     const link = d.links?.find((l) => l.id === linkId);
     if (!link) return null;
@@ -271,7 +283,7 @@ export function removeCopies(c: Controller, linkId: string): Promise<boolean> {
       ],
       cmdLabel('decor.cmd.removeCopies'),
     );
-  }, { select: [] });
+  }, { select: source ? [source] : [] });
 }
 
 /** Select the source and all copies of a link. */

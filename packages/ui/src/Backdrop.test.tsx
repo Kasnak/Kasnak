@@ -30,6 +30,8 @@ describe('tracing image (D-36)', () => {
   it('design panel: add, opacity, unlock, digitize region, remove', async () => {
     const { engine } = await renderApp();
     engine.mock.nextOpenFile = { name: 'logo.png', bytes: png(400, 200) };
+    // ui-fixes (owner report 2026-10-26): the Design panel's sections are fold-away groups
+    fireEvent.click(screen.getByRole('button', { name: 'Tracing image' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add tracing image…' }));
     await waitFor(() => expect(section().getByText('100 × 50 mm')).toBeTruthy());
     expect(engine.mock.getDesign().backdrop).toMatchObject({ width: 100, height: 50, locked: true, opacity: 0.5 });
@@ -73,6 +75,7 @@ describe('tracing image (D-36)', () => {
   it('web: tracing images work, no region digitizing', async () => {
     const { engine } = await renderApp({ platform: 'web' });
     engine.mock.nextOpenFile = { name: 'logo.png', bytes: png(100, 100) };
+    fireEvent.click(screen.getByRole('button', { name: 'Tracing image' })); // ui-fixes (owner report 2026-10-26): a fold-away group
     fireEvent.click(screen.getByRole('button', { name: 'Add tracing image…' }));
     await waitFor(() => expect(section().getByText('100 × 100 mm')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Digitize region' })).toBeNull();

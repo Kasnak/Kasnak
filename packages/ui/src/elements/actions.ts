@@ -11,7 +11,8 @@ import { effectiveKeys } from '../app/useActions';
 import type { Controller } from '../store/controller';
 import type { AppState } from '../store/store';
 import { findItem, insertItem, itemName } from './insert';
-import { elementsStore, KEY_SLOTS, type ElementsPanel, type KeySlot } from './state';
+import { openFrame, openLibrary, openPanel } from './functions';
+import { elementsStore, KEY_SLOTS, type KeySlot } from './state';
 
 export const slotActionId = (slot: KeySlot): string => `elements.key${slot}`;
 export const slotCombo = (slot: KeySlot, web: boolean): string => (web ? `alt+shift+${slot}` : `alt+${slot}`);
@@ -22,28 +23,8 @@ export function slotKeyLabel(c: Controller, slot: KeySlot): string {
   return k ? formatCombo(k) : `#${slot}`;
 }
 
-export function openLibrary(c: Controller, open?: boolean): void {
-  const st = elementsStore(c);
-  st.setState({ open: open ?? !st.getState().open });
-}
-
-/** Show a floating panel (frame, monogram, save); the previous one's preview ends. */
-export function openPanel(c: Controller, panel: ElementsPanel | null): void {
-  const st = elementsStore(c);
-  if (st.getState().panel) c.cancelPreview();
-  st.setState({ panel });
-}
-
-/** Frame tiles / "Add frame": around the selection when there is one, else around the whole design. */
-export function openFrame(c: Controller, frameId?: string): void {
-  const s = c.store.getState();
-  if (!s.design?.objects.length) {
-    c.toast('info', c.t('elements.frame.nothing'));
-    return;
-  }
-  const cur = elementsStore(c).getState().panel;
-  openPanel(c, { kind: 'frame', frameId: frameId ?? (cur?.kind === 'frame' ? cur.frameId : 'circle') });
-}
+// The element functions open in the function panel (elements/functions.tsx).
+export { openFrame, openLibrary, openPanel } from './functions';
 
 const insideView = (s: AppState, p: Point): boolean => {
   const hw = s.viewport.width / 2 / s.view.zoom;

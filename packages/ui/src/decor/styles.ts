@@ -142,7 +142,7 @@ export async function applyStyle(c: Controller, style: UserStyle, ids?: ObjectId
     c.toast('info', c.t('decor.styles.noFit'));
     return 0;
   }
-  const ok = await c.updateObjects(fits.map((o) => o.id), (o) => applyStyleTo(o, style, adv), cmdLabel('decor.cmd.applyStyle', { name: style.name }));
+  const ok = await c.updateObjects(fits.map((o) => o.id), (o) => applyStyleTo(o, style, adv), cmdLabel('decor.cmd.applyStyle', { name: isStarter(style.id) ? `$t:decor.styles.starter.${style.name}` : style.name }) /* ui-fixes (owner report 2026-10-26): starter styles showed their id in the undo label */);
   if (ok && fits.length < targets.length) c.toast('info', c.t('decor.styles.someSkipped', { count: targets.length - fits.length }));
   return ok ? fits.length : 0;
 }

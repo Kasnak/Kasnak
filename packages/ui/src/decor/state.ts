@@ -5,7 +5,8 @@
 //                  (host setting `ui.decor`, sanitised on load)
 //   drag         – the canvas handle being dragged (link, radial centre, pin) with its live value
 //   selectedPin  – the pin marker chosen on the canvas (Delete removes it)
-//   stylesOpen   – the style manager dialog
+//   styleNaming  – the name being typed for "Save as style" in the style manager (function panel;
+//                  ui-fixes, owner report 2026-10-26: the manager is no longer a modal dialog)
 
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { useStore } from 'zustand';
@@ -64,11 +65,11 @@ export interface DecorState {
   prefsLoaded: boolean;
   drag: DecorDrag | null;
   selectedPin: { tab: string; id: ObjectId; index: number } | null;
-  stylesOpen: boolean;
+  styleNaming: string | null;
 }
 
 export function initialDecorState(): DecorState {
-  return { prefs: DEFAULT_DECOR_PREFS, prefsLoaded: false, drag: null, selectedPin: null, stylesOpen: false };
+  return { prefs: DEFAULT_DECOR_PREFS, prefsLoaded: false, drag: null, selectedPin: null, styleNaming: null };
 }
 
 export type DecorStore = StoreApi<DecorState>;
