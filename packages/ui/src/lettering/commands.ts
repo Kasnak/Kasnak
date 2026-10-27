@@ -129,6 +129,21 @@ export function saveRoster(c: Controller, roster: Roster | null, label = 'letter
   });
 }
 
+/**
+ * ui-fn (arrange/digitize): the engine's roster export refusals (crates/kasnak-engine/src/roster.rs,
+ * English only) in the interface language; other messages are shown as they are.
+ */
+export const ROSTER_REFUSALS: [RegExp, 'noRows' | 'noPlaceholder' | 'noStitches'][] = [
+  [/has no roster rows to export/, 'noRows'],
+  [/no text object is a placeholder for a roster column/, 'noPlaceholder'],
+  [/the roster rows have no stitches/, 'noStitches'],
+];
+
+export function rosterRefusal(c: Pick<Controller, 't'>, message: string): string {
+  const hit = ROSTER_REFUSALS.find(([re]) => re.test(message));
+  return hit ? c.t(`lettering.roster.refusals.${hit[1]}`) : message;
+}
+
 /** Write the roster's machine files: into a folder (desktop), one file, or one ZIP download. */
 export async function exportRoster(c: Controller, format: Format, combined: boolean): Promise<boolean> {
   const e = c.engine;
@@ -139,7 +154,7 @@ export async function exportRoster(c: Controller, format: Format, combined: bool
   try {
     files = await e.exportRoster(format, colorway === null ? { combined } : { combined, colorway });
   } catch (err) {
-    c.toast('error', c.t('lettering.roster.exportFailed', { message: errorMessage(err) }));
+    c.toast('error', c.t('lettering.roster.exportFailed', { message: rosterRefusal(c, errorMessage(err)) }));
     return false;
   }
   c.store.setState({ lettering: { ...c.store.getState().lettering, rosterExport: { format, combined } } });

@@ -1,5 +1,6 @@
 // Left tool bar: tools grouped by purpose, image import, and the active thread swatch.
 
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
 import { ImagePlus, Plus } from 'lucide-react';
@@ -13,6 +14,7 @@ import { cmdLabel } from '../../app/labels';
 // ui-elements (K4): element library and monogram designer buttons in the lettering group
 import { ElementsToolButtons } from '../../elements/ToolButtons';
 import { openAutoDigitize } from '../panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
+import { DecorateToolButton } from './DecorateMenu'; // ui-fn (arrange/digitize)
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
@@ -79,18 +81,22 @@ export function ToolBar() {
         }}
       >
         {GROUPS.map((g) => (
-          <div className="k-tool-group" key={g.id} role="group" aria-label={t(`toolGroups.${g.id}`)}>
-            {g.tools.filter(shown).map((id) => {
-              return <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />;
-            })}
-            {/* ui-elements (K4) */}
-            {g.id === 'lettering' && <ElementsToolButtons />}
-            {g.id === 'fills' && c.engine.features.autoDigitize && (
-              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => openAutoDigitize(c)}>
-                <ImagePlus size={19} strokeWidth={1.8} />
-              </IconButton>
-            )}
-          </div>
+          <Fragment key={g.id}>
+            <div className="k-tool-group" role="group" aria-label={t(`toolGroups.${g.id}`)}>
+              {g.tools.filter(shown).map((id) => {
+                return <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />;
+              })}
+              {/* ui-elements (K4) */}
+              {g.id === 'lettering' && <ElementsToolButtons />}
+              {g.id === 'fills' && c.engine.features.autoDigitize && (
+                <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => openAutoDigitize(c)}>
+                  <ImagePlus size={19} strokeWidth={1.8} />
+                </IconButton>
+              )}
+            </div>
+            {/* ui-fn (arrange/digitize), owner report 2026-10-27: every decorating function, near the top */}
+            {g.id === 'select' && <DecorateToolButton />}
+          </Fragment>
         ))}
       </div>
       <ThreadSwatch />

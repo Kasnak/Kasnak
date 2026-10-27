@@ -40,17 +40,20 @@ function EnvelopePanelBody() {
   const env = obj.envelope && !isIdentityEnvelope(obj.envelope) ? obj.envelope : null;
   return (
     <div className="k-fn-section">
+      {/* ui-fn (arrange/digitize), owner report 2026-10-27: the way out, at the top */}
+      {env && (
+        <div className="k-inline-actions k-decor-backout">
+          <button type="button" className="k-btn small danger" onClick={() => void setEnvelope(c, [obj.id], null)}>
+            <X size={13} aria-hidden /> {t('lettering.envelope.remove')}
+          </button>
+        </div>
+      )}
       <EnvelopePresets obj={obj} preview={preview} cancel={cancel} onChosen={() => c.setTool('envelope')} />
       <p className="k-field-hint">{env ? t('lettering.envelope.editHint') : t('lettering.envelope.hint')}</p>
       <div className="k-inline-actions">
         {env && (
           <button type="button" className={`k-btn small${tool === 'envelope' ? ' active' : ''}`} aria-pressed={tool === 'envelope'} onClick={() => c.setTool(tool === 'envelope' ? 'select' : 'envelope')}>
             <Pencil size={13} aria-hidden /> {t('lettering.envelope.edit')}
-          </button>
-        )}
-        {env && (
-          <button type="button" className="k-btn ghost small" onClick={() => void setEnvelope(c, [obj.id], null)}>
-            <X size={13} aria-hidden /> {t('lettering.envelope.remove')}
           </button>
         )}
         <button type="button" className="k-btn ghost small" onClick={() => closeFunctionPanel(c, ENVELOPE_FN)}>

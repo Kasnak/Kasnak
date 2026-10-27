@@ -7,15 +7,15 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Blend, Eraser, ImagePlus, PenLine, Stamp, Trash2, Waypoints } from 'lucide-react';
+import { Blend, Eraser, ImagePlus, PenLine, Stamp, Trash2, Waypoints, X } from 'lucide-react';
 import type { FillTexture } from '@kasnak/engine-api';
-import { useController } from '../app/context';
+import { useApp, useController } from '../app/context';
 import { cmdLabel } from '../app/labels';
 import { Disclosure, FieldRow, NumberField, SwitchRow } from '../components/common/controls';
 import { editList, type EditProps } from '../components/panels/editProps';
 import { common } from '../components/panels/legacy';
 import { FABRIC_SWATCHES, fabricImageUrl, fabricOf, pickFabricImage, setFabric, withFabric } from './applique';
-import { blendTwoColours, canBlend, clearFillList, DEFAULT_TEXTURE, fillParams, isDecorFill, setRadial, shapeCentre, TEXTURE_SCALE_MAX, TEXTURE_SCALE_MIN, withFill } from './fills';
+import { blendPair, blendTwoColours, canBlend, clearFillList, DEFAULT_TEXTURE, fillParams, isDecorFill, removeBlendLayer, setRadial, shapeCentre, TEXTURE_SCALE_MAX, TEXTURE_SCALE_MIN, withFill } from './fills';
 import { MotifPicker } from './MotifPicker';
 import { ensureMotifInDesign } from './motifs';
 
@@ -25,20 +25,28 @@ export function DecorStitchExtras(p: EditProps) {
   return (
     <>
       {fills.length === list.length && fills.length > 0 && <FillDecorSection {...p} objs={fills} obj={fills[0]} />}
-      {list.length === 1 && canBlend(list[0]) && <BlendButton />}
+      {list.length === 1 && canBlend(list[0]) && <BlendButton id={list[0].id} />}
       {list.every((o) => o.stitch.type === 'applique') && <AppliqueFabricField {...p} />}
     </>
   );
 }
 
-function BlendButton() {
+function BlendButton({ id }: { id: string }) {
   const { t } = useTranslation();
   const c = useController();
+  // ui-fn (arrange/digitize), owner report 2026-10-27: a blend's base or layer offers the way out
+  const inBlend = useApp((s) => !!blendPair(s.design, id));
   return (
     <div className="k-decor-row">
-      <button type="button" className="k-btn ghost small" onClick={() => void blendTwoColours(c)} title={t('decor.fill.blendHint')}>
-        <Blend size={14} aria-hidden /> {t('decor.fill.blend')}
-      </button>
+      {inBlend ? (
+        <button type="button" className="k-btn small danger" onClick={() => void removeBlendLayer(c, id)} title={t('decor.backOut.removeBlendHint')}>
+          <X size={14} aria-hidden /> {t('decor.backOut.removeBlend')}
+        </button>
+      ) : (
+        <button type="button" className="k-btn ghost small" onClick={() => void blendTwoColours(c)} title={t('decor.fill.blendHint')}>
+          <Blend size={14} aria-hidden /> {t('decor.fill.blend')}
+        </button>
+      )}
     </div>
   );
 }

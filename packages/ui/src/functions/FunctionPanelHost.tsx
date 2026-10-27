@@ -44,6 +44,33 @@ export function FunctionPanelHost() {
     };
   }, [inset]);
 
+  // ui-fn (arrange/digitize), audit: the drawer (and its tab) end at the bottom of the canvas area,
+  // so the simulator controls and the sewing-order strip below it stay uncovered and usable. A
+  // percentage of the properties column (`--k-fn-bottom` on `.k-right`): independent of the UI
+  // scale's zoom; follows the strip folding, the simulator opening and window resizes.
+  const open = !!spec;
+  useLayoutEffect(() => {
+    const right = anchor.current?.closest<HTMLElement>('.k-right');
+    const wrap = anchor.current?.closest('.kasnak-app')?.querySelector<HTMLElement>('.k-canvas-wrap');
+    if (!open || !right || !wrap) return;
+    const place = () => {
+      const r = right.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      const below = r.height > 0 && w.height > 0 ? Math.max(0, r.bottom - w.bottom) : 0;
+      right.style.setProperty('--k-fn-bottom', `${r.height > 0 ? Math.round((below / r.height) * 100000) / 1000 : 0}%`);
+    };
+    place();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    ro?.observe(wrap);
+    ro?.observe(right);
+    window.addEventListener('resize', place);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', place);
+      right.style.removeProperty('--k-fn-bottom');
+    };
+  }, [open]);
+
   if (!spec) return <span ref={anchor} className="k-fn-anchor" hidden />;
   const title = typeof spec.title === 'function' ? spec.title(t) : spec.title;
   const icon = spec.icon ?? <SlidersHorizontal size={15} aria-hidden />;

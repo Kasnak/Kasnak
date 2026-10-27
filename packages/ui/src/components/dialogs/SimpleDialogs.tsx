@@ -14,6 +14,7 @@ import { documentName, type ConfirmChoice, type Language, type RecoveryItem, typ
 import { UnitsPicker } from '../panels/UnitsPicker';
 import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../shell/install';
 import { UI_SCALE_STEPS } from '../../shell/prefs';
+import { VersionFooter } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
 
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
@@ -26,7 +27,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
   const quickCount = useApp((s) => s.quickStrip.length);
   const customKeys = useApp((s) => Object.keys(s.shortcutOverrides).length);
   return (
-    <Modal open onClose={onClose} title={t('settings.title')} size="md">
+    <Modal open onClose={onClose} title={t('settings.title')} size="md" footer={<VersionFooter /> /* ui-fn (arrange/digitize), D-65 */}>
       <FieldRow label={t('settings.language')}>
         <Segmented<Language>
           ariaLabel={t('settings.language')}

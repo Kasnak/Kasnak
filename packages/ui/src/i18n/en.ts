@@ -130,6 +130,11 @@ export const en = {
     pasteInPlace: 'Paste in place',
     addBackdrop: 'Add tracing image…',
     reshape: 'Reshape',
+    // ui-fn (arrange/digitize), owner report 2026-10-27: the Decorate menu and tool button; D-65 About
+    decorate: 'Decorate',
+    decorateTip: 'Decorate: linked copies, motifs, envelope, blends, branching, elements, styles',
+    selectFirst: 'Select an object first.',
+    about: 'About Kasnak',
   },
   arrange: {
     left: 'Align left',
@@ -192,6 +197,22 @@ export const en = {
     shortcuts: 'Keyboard shortcuts',
     welcome: 'Welcome & templates',
     website: 'Kasnak website',
+  },
+  // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
+  about: {
+    title: 'About Kasnak',
+    tagline: 'Free, open-source machine embroidery design.',
+    version: 'Version',
+    built: 'Built',
+    commit: 'Commit',
+    uncommitted: 'built from uncommitted changes',
+    licence: 'Licence',
+    website: 'Website',
+    copy: 'Copy',
+    copyHint: 'Copy these details for a bug report',
+    dev: 'dev',
+    unknown: 'unknown',
+    footer: 'Kasnak {{version}}',
   },
   shortcuts: {
     canvas: 'Canvas',
@@ -385,6 +406,7 @@ export const en = {
     fills: 'Fills',
     lettering: 'Lettering',
     special: 'Special',
+    decorate: 'Decorate', // ui-fn (arrange/digitize)
   },
   manual: {
     tooLong: 'Longer than the machine allows ({{max}} mm)',
@@ -963,6 +985,34 @@ export const en = {
       // ui-decor (K5, SP-02)
       lace_island: 'Free-standing lace: a part is not joined to the rest and will fall out.',
       lace_one_direction: 'Free-standing lace: stitches in one direction only here; add a crossing layer.',
+      // ui-fn (arrange/digitize): every other code the engine sends (app/warningCodes.test.ts)
+      invalid_machine: 'The machine profile has unusable values; safe values are used instead.',
+      backdrop_missing: 'The tracing image is missing; add the image again or remove it.',
+      hooping_invalid: 'A hooping has no usable hoop size or position.',
+      hooping_layer_order: 'Part of an object lies on stitching sewn in a later hooping.',
+      hooping_split: 'Some objects are split between hoopings.',
+      hooping_uncovered: 'Some needle drops lie outside every hooping; add or move a hooping.',
+      hooping_empty: 'A hooping sews nothing.',
+      hooping_no_marks: 'A hooping does not overlap an earlier one enough for registration marks.',
+      hooping_marks_on_design: 'Registration marks lie on the design (no bare fabric in the overlap).',
+      web_object_limit: 'This design has more objects than Kasnak Web edits; you can view and export it. Get the free desktop app for larger designs.',
+      web_stitch_limit: 'This design has more stitches than Kasnak Web edits; you can view and export it. Get the free desktop app for larger designs.',
+    },
+    // ui-fn (arrange/digitize): the same codes with the values read from the engine's message (app/labels.ts WARNING_ARGS)
+    /** A hooping named in a message (an unnamed one is "Hooping n", hooping.nth). */
+    hoopingNamed: 'Hooping “{{name}}”',
+    detail: {
+      invalid_machine: 'Machine profile “{{name}}” has unusable values; safe values are used instead.',
+      backdrop_missing: 'The tracing image “{{name}}” is missing; add the image again or remove it.',
+      hooping_invalid: '{{hooping}} has no usable hoop size or position.',
+      hooping_layer_order: '“{{name}}” in hooping {{n}} lies on stitching sewn in a later hooping.',
+      hooping_split: '{{count}} object(s) are split between hoopings with {{overlap}} mm overlap.',
+      hooping_uncovered: '{{count}} needle drops lie outside every hooping; add or move a hooping.',
+      hooping_empty: '{{hooping}} sews nothing.',
+      hooping_no_marks: '{{hooping}} does not overlap an earlier hooping enough for registration marks.',
+      hooping_marks_on_design: 'The registration marks between hoopings {{a}} and {{b}} lie on the design (no bare fabric in the overlap).',
+      web_object_limit: 'This design has {{count}} objects; Kasnak Web edits designs with up to {{max}}. You can view and export it. Get the free desktop app for larger designs.',
+      web_stitch_limit: 'This design has {{count}} stitches; Kasnak Web edits designs with up to {{max}}. You can view and export it. Get the free desktop app for larger designs.',
     },
   },
   sim: {

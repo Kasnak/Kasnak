@@ -2202,6 +2202,35 @@ while paused, for the unlocked object being sewn: **Split here** (`splitAtNeedle
 offers `splitObjectAt`; not on text) and **Pins** (menu: Trim / Stop / Tie off here, `pinAtNeedle`) —
 the same commands as the simulator's "At the needle" row; hidden while it plays.
 
+### Ways out, the Decorate menu, About (ui-fn (arrange/digitize), owner report 2026-10-27, D-65)
+- **None** comes first in the kind buttons (selection bar and function panel): pressed on an object
+  without copies; on a source it removes the copies and the link (`removeDecoration`, one undo step
+  "Remove decoration", toast with Undo; the sources stay selected). A press on the active kind (None
+  included) only shows the function. The linked-copies function has **Remove decoration** right under
+  the kind buttons (also for several sources); action `arrange.removeDecoration`.
+- Other ways out: motif run / fill → **Back to plain running stitch / fill / satin** at the top of the
+  motif parameters; **Remove blend layer** replaces "Blend two colours" on either object of a blend
+  (recognised by shape, order and the complementary profile; the base's fade goes, its own profile
+  stays); **Remove envelope** at the top of the envelope function; **Remove branching** in the selection
+  bar for one object of a unit too (the unit is taken apart).
+- **Decorate** menu (`components/shell/DecorateMenu.tsx`) between Shape and View: linked copies (with
+  Remove decoration, Unlink, Select linked) · motif from a line, envelope, blend, guide curves, split
+  lines, stamp · branch, redwork, remove branching, batch appliqués · elements, add frame, monogram,
+  save as element · styles, lace. These entries left the Arrange menu; palette and shortcuts unchanged.
+  The tool bar's **Decorate** button (right after the select tools) opens the same list as a non-modal
+  menu. An item that needs a selection, picked with nothing selected, toasts "Select an object first".
+- **Help ▸ About Kasnak** (`components/dialogs/AboutDialog.tsx`, `app/buildInfo.ts`): version, build
+  time (local), commit ("+" = built from uncommitted changes), licence, website, **Copy** (plain text
+  for bug reports). The Settings footer shows "Kasnak 0.2.0 · commit" and a link to About. Without
+  `HostApi.buildInfo` the UI package's version and "dev".
+- The function panel ends at the top of the simulator / sewing-order strip (`--k-fn-bottom`, a
+  percentage of the properties column measured by the host), so the strip, its header buttons and the
+  simulator controls stay usable; its collapsed tab stays within the canvas height.
+- Every engine warning code has an EN / TR text (`warnings.codes`, plus `warnings.detail` with the
+  hooping names and counts read from the engine message, `app/labels.ts` `WARNING_ARGS`) and a Why?
+  text; `app/warningCodes.test.ts` reads the codes from the engine sources and fails on a code
+  without Turkish. The roster export refusals are translated too (`lettering/commands.ts`).
+
 ### Properties panel
 - One scroll container for the design, object and multi-selection views (`PropertiesPanel`); the
   position of each view kind is remembered and restored on a switch, the same object keeps its

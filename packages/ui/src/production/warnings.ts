@@ -30,6 +30,17 @@ export const WHY_CODES = [
   // ui-decor (K5, SP-02): free-standing lace checks
   'lace_island',
   'lace_one_direction',
+  // ui-fn (arrange/digitize): the other engine codes (machine profile, hoopings, web limits)
+  'invalid_machine',
+  'hooping_invalid',
+  'hooping_layer_order',
+  'hooping_split',
+  'hooping_uncovered',
+  'hooping_empty',
+  'hooping_no_marks',
+  'hooping_marks_on_design',
+  'web_object_limit',
+  'web_stitch_limit',
 ] as const;
 
 export type WhyCode = (typeof WHY_CODES)[number];

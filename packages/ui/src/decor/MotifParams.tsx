@@ -4,7 +4,9 @@
 // A motif from My motifs is copied into the design in the same step.
 
 import { useTranslation } from 'react-i18next';
-import type { Command, KObject } from '@kasnak/engine-api';
+import { Undo2 } from 'lucide-react';
+import type { Command, KObject, StitchKindName } from '@kasnak/engine-api';
+import { switchStitch } from '../lib/objects';
 import { useController } from '../app/context';
 import { cmdLabel } from '../app/labels';
 import { FieldRow, NumberField, Segmented, SwitchRow } from '../components/common/controls';
@@ -78,8 +80,17 @@ export function MotifParams(p: EditProps) {
     });
   };
   const repeats = get('repeats');
+  // ui-fn (arrange/digitize), owner report 2026-10-27: the way out — back to the plain stitch
+  const plain = (o: KObject): StitchKindName => (o.stitch.type === 'motif_run' ? 'run' : o.shape.type === 'column' ? 'satin' : 'fill');
+  const plainKind = plain(same[0]);
+  const toPlain = () => p.commit((o) => (o.stitch.type === 'motif_run' || o.stitch.type === 'motif_fill' ? switchStitch(o, plain(o)) : o), cmdLabel('cmd.stitchType', { type: `$t:stitch.${plainKind}` }));
   return (
     <div className="k-decor-motif-params">
+      <div className="k-inline-actions k-decor-backout">
+        <button type="button" className="k-btn small" title={t('decor.backOut.toPlainHint')} onClick={toPlain}>
+          <Undo2 size={14} aria-hidden /> {t(plainKind === 'run' ? 'decor.backOut.toPlainRun' : plainKind === 'satin' ? 'decor.backOut.toPlainSatin' : 'decor.backOut.toPlainFill')}
+        </button>
+      </div>
       <FieldRow label={t(type === 'motif_run' ? 'decor.motifParams.motif' : 'decor.motifParams.fillMotif')} stacked>
         <MotifPicker kind="motif" value={motif.mixed ? '' : String(motif.value)} onPick={pick} onPreview={preview} label={t('decor.motifParams.motif')} />
       </FieldRow>

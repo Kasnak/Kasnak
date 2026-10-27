@@ -3,6 +3,7 @@
 import { useApp, useController } from '../../app/context';
 import { AiConsentDialog, AiProvidersDialog } from '../ai/AiDialogs';
 import { CommandPalette } from './CommandPalette';
+import { AboutDialog } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
 import { ExportDialog } from './ExportDialog';
 import { EmbDialog } from './EmbDialog';
 import { ImageDropDialog } from './ImageDropDialog';
@@ -25,6 +26,8 @@ export function DialogHost() {
       return <ExportDialog onClose={close} />;
     case 'exportPng':
       return <ExportPngDialog onClose={close} />;
+    case 'about':
+      return <AboutDialog onClose={close} />;
     case 'svgImport':
       return <SvgImportDialog name={dialog.name} text={dialog.text} replace={dialog.replace} onClose={close} />;
     case 'settings':

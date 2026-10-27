@@ -219,6 +219,12 @@ export const letteringEn = {
     export: 'Export names',
     noExport: 'This engine cannot export name lists yet.',
     exportFailed: 'Couldn’t export the names: {{message}}',
+    // ui-fn (arrange/digitize): the engine's roster export refusals, in the interface language
+    refusals: {
+      noRows: 'the list has no names to export',
+      noPlaceholder: 'no text is a field of the list yet: choose a column for a text first',
+      noStitches: 'the names make no stitches',
+    },
     nothing: 'The list has no names to export.',
     pickFolder: 'Folder for the name files',
     written_one: '{{count}} file saved in {{folder}}.',
@@ -480,6 +486,12 @@ export const letteringTr: LetteringStrings = {
     export: 'İsimleri dışa aktar',
     noExport: 'Bu motor henüz isim listelerini dışa aktaramıyor.',
     exportFailed: 'İsimler dışa aktarılamadı: {{message}}',
+    // ui-fn (arrange/digitize): motorun isim listesi dışa aktarma retleri, arayüz dilinde
+    refusals: {
+      noRows: 'listede dışa aktarılacak isim yok',
+      noPlaceholder: 'henüz hiçbir yazı listenin bir alanı değil: önce bir yazı için sütun seçin',
+      noStitches: 'isimler hiç dikiş oluşturmuyor',
+    },
     nothing: 'Listede dışa aktarılacak isim yok.',
     pickFolder: 'İsim dosyaları için klasör',
     written_one: '{{count}} dosya {{folder}} klasörüne kaydedildi.',

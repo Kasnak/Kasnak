@@ -96,6 +96,7 @@ import { createElementsActions } from '../elements/actions';
 // ui-fixes (owner report 2026-10-26): hide / show the properties panel and the function panel
 import { createFunctionActions } from '../functions/actions';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
+import { Info } from 'lucide-react'; // ui-fn (arrange/digitize), D-65: About
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -439,6 +440,7 @@ export function createActions(c: Controller): Action[] {
       label: 'help.website',
       run: () => void c.engine.host.openUrl('https://kasnak.org').catch(() => undefined),
     },
+    { id: 'help.about', group: 'help', label: 'menu.about', icon: Info, run: () => c.openDialog({ kind: 'about' }) }, // ui-fn (arrange/digitize), D-65
   ];
   // ui-arrange (K1): groups, sewing order, shaping, selection, stitch settings, threads
   list.push(...createArrangeActions(c));

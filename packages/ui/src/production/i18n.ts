@@ -487,6 +487,47 @@ export const prodEn = {
       why: 'Stitches that all run one way only lie side by side: without the stabiliser they slide apart and the lace unravels.',
       cause: 'A fill or satin without a crossing layer in lace mode. Add a crossing underlay or make the area a lace lattice.',
     },
+    // ui-fn (arrange/digitize): every other engine warning code (app/warningCodes.test.ts)
+    invalid_machine: {
+      why: 'Some values of the machine profile cannot be used (a stitch length or hoop size the planner cannot work with), so safe values are used while planning.',
+      cause: 'A user machine profile was edited by hand or comes from an older version. Check its values in Settings ▸ Machines.',
+    },
+    hooping_invalid: {
+      why: 'This hooping has no usable sewing field, so nothing can be assigned to it and the design cannot be exported in parts.',
+      cause: 'Its hoop size is missing or zero, or its position is not a number. Choose a hoop for it again or remove it.',
+    },
+    hooping_layer_order: {
+      why: 'Hoopings are sewn one after the other: stitching meant to lie on top of a later hooping’s stitching ends up underneath it on the fabric.',
+      cause: 'An object overlaps parts sewn in a later hooping. Change the hooping order, move the object to the later hooping or let the hoopings overlap differently.',
+    },
+    hooping_split: {
+      why: 'An object cut between two hoopings is sewn in two parts; the overlap hides the join, but a large fill may show a faint line.',
+      cause: 'The object is larger than one hoop or crosses the edge of a hooping. Moving a hooping can keep small objects whole.',
+    },
+    hooping_uncovered: {
+      why: 'Stitches outside every hooping are not in any of the machine files: that part of the design would never be sewn.',
+      cause: 'The hoopings do not cover the whole design. Add a hooping or move one over the red area; Auto layout covers everything.',
+    },
+    hooping_empty: {
+      why: 'A hooping without stitches makes an empty machine file and costs a re-hooping for nothing.',
+      cause: 'It lies beside the design, or other hoopings already take everything it covers. Move it onto the design or remove it.',
+    },
+    hooping_no_marks: {
+      why: 'Registration marks line up the next hooping exactly; without them the parts may not meet.',
+      cause: 'The hooping overlaps the earlier ones too little. Let the hoops overlap more (at least a few millimetres of shared field).',
+    },
+    hooping_marks_on_design: {
+      why: 'The marks are sewn on the fabric to line up the next hooping; on the design they stay visible under the stitching.',
+      cause: 'The overlap of the two hoopings is completely filled with design. Move the hoopings so they share some bare fabric.',
+    },
+    web_object_limit: {
+      why: 'Kasnak Web edits designs up to a fixed number of objects so it stays fast in the browser; larger ones can be viewed and exported.',
+      cause: 'The design was made in the desktop app or imported. Edit it in the free desktop app, which has no limit.',
+    },
+    web_stitch_limit: {
+      why: 'Kasnak Web edits designs up to a fixed number of stitches so it stays fast in the browser; larger ones can be viewed and exported.',
+      cause: 'The design was made in the desktop app or imported. Edit it in the free desktop app, which has no limit.',
+    },
   },
 };
 
@@ -977,6 +1018,47 @@ export const prodTr: ProdStrings = {
     lace_one_direction: {
       why: 'Hepsi tek yöne giden dikişler yalnızca yan yana durur: tela olmadan kayarlar ve dantel sökülür.',
       cause: 'Dantel kipinde çapraz katmanı olmayan bir dolgu veya saten. Çapraz alt dikiş ekleyin veya alanı dantel ızgarası yapın.',
+    },
+    // ui-fn (arrange/digitize): motorun diğer tüm uyarı kodları (app/warningCodes.test.ts)
+    invalid_machine: {
+      why: 'Makine profilinin bazı değerleri kullanılamıyor (planlayıcının çalışamayacağı bir dikiş boyu veya kasnak ölçüsü); planlamada güvenli değerler kullanılır.',
+      cause: 'Bir kullanıcı makine profili elle değiştirilmiş ya da eski bir sürümden geliyor. Değerlerini Ayarlar ▸ Makineler’de kontrol edin.',
+    },
+    hooping_invalid: {
+      why: 'Bu kasnaklamanın kullanılabilir dikiş alanı yok; ona hiçbir şey atanamaz ve tasarım parçalar halinde dışa aktarılamaz.',
+      cause: 'Kasnak ölçüsü eksik ya da sıfır veya konumu geçersiz. Kasnağını yeniden seçin ya da kasnaklamayı kaldırın.',
+    },
+    hooping_layer_order: {
+      why: 'Kasnaklamalar sırayla dikilir: daha sonraki bir kasnaklamanın dikişinin üzerinde kalması gereken dikiş, kumaşta onun altında kalır.',
+      cause: 'Bir nesne daha sonra dikilen kasnaklamanın parçalarıyla üst üste geliyor. Kasnaklama sırasını değiştirin, nesneyi sonraki kasnaklamaya alın veya bindirmeyi değiştirin.',
+    },
+    hooping_split: {
+      why: 'İki kasnaklama arasında kesilen bir nesne iki parça halinde dikilir; bindirme birleşimi gizler ama geniş bir dolguda hafif bir çizgi görünebilir.',
+      cause: 'Nesne bir kasnaktan büyük ya da bir kasnaklamanın kenarından geçiyor. Kasnaklamayı kaydırmak küçük nesneleri bütün tutabilir.',
+    },
+    hooping_uncovered: {
+      why: 'Hiçbir kasnaklamanın içinde olmayan dikişler hiçbir makine dosyasına girmez: tasarımın o kısmı hiç dikilmez.',
+      cause: 'Kasnaklamalar tasarımın tamamını kapsamıyor. Bir kasnaklama ekleyin veya birini kırmızı alanın üzerine taşıyın; Otomatik yerleşim her yeri kapsar.',
+    },
+    hooping_empty: {
+      why: 'Dikişi olmayan bir kasnaklama boş bir makine dosyası üretir ve boşuna bir kasnak değişimine yol açar.',
+      cause: 'Tasarımın yanında duruyor ya da kapsadığı her şeyi başka kasnaklamalar alıyor. Tasarımın üzerine taşıyın veya kaldırın.',
+    },
+    hooping_no_marks: {
+      why: 'Hizalama işaretleri sonraki kasnaklamayı tam hizalar; onlar olmadan parçalar birbirine oturmayabilir.',
+      cause: 'Kasnaklama öncekilerle çok az bindiriyor. Kasnakların daha fazla bindirmesini sağlayın (en az birkaç milimetre ortak alan).',
+    },
+    hooping_marks_on_design: {
+      why: 'İşaretler sonraki kasnaklamayı hizalamak için kumaşa dikilir; tasarımın üzerinde kalırlarsa dikişin altında görünür kalırlar.',
+      cause: 'İki kasnaklamanın bindirmesi tamamen tasarımla dolu. Kasnaklamaları biraz boş kumaş paylaşacak şekilde kaydırın.',
+    },
+    web_object_limit: {
+      why: 'Kasnak Web tarayıcıda hızlı kalmak için belli sayıda nesneye kadar düzenler; daha büyük tasarımlar görüntülenip dışa aktarılabilir.',
+      cause: 'Tasarım masaüstü uygulamasında yapılmış ya da içe aktarılmış. Sınırı olmayan ücretsiz masaüstü uygulamasında düzenleyin.',
+    },
+    web_stitch_limit: {
+      why: 'Kasnak Web tarayıcıda hızlı kalmak için belli sayıda dikişe kadar düzenler; daha büyük tasarımlar görüntülenip dışa aktarılabilir.',
+      cause: 'Tasarım masaüstü uygulamasında yapılmış ya da içe aktarılmış. Sınırı olmayan ücretsiz masaüstü uygulamasında düzenleyin.',
     },
   },
 };

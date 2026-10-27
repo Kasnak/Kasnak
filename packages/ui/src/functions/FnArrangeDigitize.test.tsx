@@ -388,6 +388,35 @@ describe('audit leftovers (ui-fn arrange/digitize)', () => {
     expect(selected()).toEqual([false, false]);
   });
 
+  it('the function panel ends at the top of the strip (and the simulator), so both stay usable', async () => {
+    const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    // the properties column runs from 50 to 870; the canvas area ends at 742 (strip below it)
+    const canvasBottom = 742;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.classList.contains('k-right')) return box(1124, 50, 316, 820);
+      if (this.classList.contains('k-canvas-wrap')) return box(52, 82, 1070, canvasBottom - 82);
+      return box(0, 0, 0, 0);
+    };
+    try {
+      await renderApp([sq(0, 0, 10, 10, 'One'), sq(20, 0, 30, 10, 'Two')]);
+      const right = document.querySelector('.k-right') as HTMLElement;
+      expect(right.style.getPropertyValue('--k-fn-bottom')).toBe('');
+      pick(0);
+      await key('r', { code: 'KeyR', ctrlKey: true, altKey: true });
+      const panel = await fnPanel('Step and repeat');
+      // (870 − 742) / 820 of the column: the drawer and its tab stop above the strip
+      expect(right.style.getPropertyValue('--k-fn-bottom')).toBe('15.61%');
+      // the strip and its header buttons are not inside the drawer's area any more
+      expect(panel.parentElement).toBe(right);
+      expect(screen.getByRole('listbox', { name: 'Sewing order' }).closest('.k-right')).toBeNull();
+      // closed: nothing left behind
+      fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(right.style.getPropertyValue('--k-fn-bottom')).toBe(''));
+    } finally {
+      delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+    }
+  });
+
   it('toasts sit above the sewing-order strip and the canvas options bar, centred on the canvas', async () => {
     // jsdom has no layout: the canvas area and the canvas options bar get their boxes here
     const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;

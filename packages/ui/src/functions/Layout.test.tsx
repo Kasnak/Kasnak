@@ -83,7 +83,7 @@ describe('linked copies (owner report: settings at once, source stays selected, 
     const panel = await fnPanel('Linked copies');
     expect((within(panel).getByRole('spinbutton', { name: 'Copies in the circle' }) as HTMLInputElement).value).toBe('6');
     expect(within(panel).getByRole('spinbutton', { name: 'Radius' })).toBeTruthy();
-    expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'true', 'false']);
+    expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'false', 'true', 'false']);
     // one undo step for the source's copies
     await waitFor(() => expect(undoTitle()).toMatch(/Wreath/));
     await key('z', { ctrlKey: true });
@@ -98,12 +98,12 @@ describe('linked copies (owner report: settings at once, source stays selected, 
     const panel = await fnPanel('Linked copies');
     await waitFor(() => expect(d().objects).toHaveLength(3));
     const after = kindButtons(panel);
-    // the panel follows the selection: the other object has no copies yet — same buttons, none pressed
+    // the panel follows the selection: the other object has no copies yet — same buttons, None pressed
     pick(2);
-    await waitFor(() => expect(kindButtons(panel).every((b) => b.pressed === 'false')).toBe(true));
+    await waitFor(() => expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['true', 'false', 'false', 'false']));
     const before = kindButtons(panel);
     expect(before.map(({ text, cls }) => ({ text, cls }))).toEqual(after.map(({ text, cls }) => ({ text, cls })));
-    expect(before.map((b) => b.text)).toEqual(['Mirror', 'Wreath', 'Array']);
+    expect(before.map((b) => b.text)).toEqual(['None', 'Mirror', 'Wreath', 'Array']);
     // no control turns into tabs
     expect(within(panel).queryByRole('radiogroup', { name: 'Kind of copies' })).toBeNull();
     // Array from the panel: copies of this one, its settings at once
@@ -113,11 +113,11 @@ describe('linked copies (owner report: settings at once, source stays selected, 
     await waitFor(() => expect(d().links).toHaveLength(2));
     // back to the first source: Wreath switches its kind (one undo step)
     pick(0);
-    await waitFor(() => expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['true', 'false', 'false']));
+    await waitFor(() => expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'true', 'false', 'false']));
     const n = d().objects.length;
     fireEvent.click(within(panel).getByRole('button', { name: /Wreath/ }));
     await waitFor(() => expect(d().objects.length).toBe(n + 4));
-    await waitFor(() => expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'true', 'false']));
+    await waitFor(() => expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'false', 'true', 'false']));
     await waitFor(() => expect(undoTitle()).toMatch(/Change linked copies/));
     await key('z', { ctrlKey: true });
     await waitFor(() => expect(d().objects.length).toBe(n));
@@ -132,7 +132,7 @@ describe('linked copies (owner report: settings at once, source stays selected, 
     // both sources stay selected, no copies
     await waitFor(() => expect(selected().filter(Boolean)).toHaveLength(2));
     const panel = await fnPanel('Linked copies');
-    expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'false', 'true']);
+    expect(kindButtons(panel).map((b) => b.pressed)).toEqual(['false', 'false', 'false', 'true']);
     // never the make buttons of the old multi view: a list of the links
     const list = within(panel).getByRole('list', { name: 'Linked copies' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
@@ -152,7 +152,7 @@ describe('linked copies: remove copies (audit)', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /Remove copies/ }));
     await waitFor(() => expect(d().objects).toHaveLength(1));
     expect(selected()).toEqual([true]);
-    await waitFor(() => expect(kindButtons(screen.getByRole('complementary', { name: 'Linked copies' })).every((b) => b.pressed === 'false')).toBe(true));
+    await waitFor(() => expect(kindButtons(screen.getByRole('complementary', { name: 'Linked copies' })).map((b) => b.pressed)).toEqual(['true', 'false', 'false', 'false']));
   });
 });
 
@@ -250,15 +250,15 @@ describe('selection bar', () => {
     expect(bar()).toBeNull();
     pick(0);
     let b = within((await waitFor(() => bar()))!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['Mirror', 'Wreath', 'Array', 'Envelope']);
+    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Envelope']);
     pick(1);
     await waitFor(() => expect(within(bar()!).queryByRole('button', { name: 'Motif' })).not.toBeNull());
     b = within(bar()!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['Mirror', 'Wreath', 'Array', 'Motif', 'Envelope']);
+    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Motif', 'Envelope']);
     await key('a', { ctrlKey: true });
     await waitFor(() => expect(within(bar()!).queryByRole('button', { name: 'Branch' })).not.toBeNull());
     b = within(bar()!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['Mirror', 'Wreath', 'Array', 'Branch', 'Redwork']);
+    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Branch', 'Redwork']);
     // another tool: no bar
     await key('r');
     await waitFor(() => expect(bar()).toBeNull());

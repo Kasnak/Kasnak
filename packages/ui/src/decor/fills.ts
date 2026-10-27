@@ -237,6 +237,51 @@ export async function blendTwoColours(c: Controller): Promise<ObjectId | null> {
   return ok ? id : null;
 }
 
+// ui-fn (arrange/digitize), owner report 2026-10-27: an obvious way out of the blend — "Remove blend
+// layer" on either of its two objects. A blend is recognised by its shape: the layer comes right
+// after the base, has the same stitch kind, shape and transform, and the complementary profile.
+
+const sameProfile = (a: DensityProfile | null | undefined, b: DensityProfile | null | undefined) =>
+  JSON.stringify((a?.stops ?? []).map((s) => [round2(s.at), round2(s.factor)])) === JSON.stringify((b?.stops ?? []).map((s) => [round2(s.at), round2(s.factor)]));
+
+function isBlendPair(base: KObject | undefined, layer: KObject | undefined): boolean {
+  if (!base || !layer || base.id === layer.id) return false;
+  if ((base.stitch.type !== 'fill' && base.stitch.type !== 'satin') || layer.stitch.type !== base.stitch.type) return false;
+  if (JSON.stringify(base.shape) !== JSON.stringify(layer.shape) || JSON.stringify(base.transform ?? null) !== JSON.stringify(layer.transform ?? null)) return false;
+  const bp = base.stitch.density_profile;
+  return !!bp?.stops.length && sameProfile(layer.stitch.density_profile, blendProfiles(bp).top);
+}
+
+/** The two-colour blend `id` belongs to (as its base or its layer), or null. */
+export function blendPair(d: Design | null, id: ObjectId): { base: KObject; layer: KObject } | null {
+  const i = d?.objects.findIndex((o) => o.id === id) ?? -1;
+  if (!d || i < 0) return null;
+  if (isBlendPair(d.objects[i], d.objects[i + 1])) return { base: d.objects[i], layer: d.objects[i + 1] };
+  if (isBlendPair(d.objects[i - 1], d.objects[i])) return { base: d.objects[i - 1], layer: d.objects[i] };
+  return null;
+}
+
+/** Remove the blend layer of `id`'s blend: the base gets its full density back (one undo step, Undo in the toast). */
+export async function removeBlendLayer(c: Controller, id: ObjectId): Promise<boolean> {
+  const pair = blendPair(c.store.getState().design, id);
+  if (!pair) return false;
+  const ok = await c.exec(
+    (d) => {
+      const cur = blendPair(d, pair.base.id);
+      if (!cur || cur.layer.id !== pair.layer.id || cur.base.locked || cur.layer.locked) return null;
+      // the fade a blend gives a base without its own profile goes; a profile of its own stays
+      const fade = blendProfiles(null).base;
+      const prof = (cur.base.stitch as { density_profile?: DensityProfile | null }).density_profile;
+      const own = sameProfile(prof, fade) ? null : prof;
+      const base = { ...cur.base, stitch: { ...cur.base.stitch, density_profile: own } } as KObject;
+      return c.batch([{ type: 'update_object', object: base }, { type: 'remove_objects', ids: [cur.layer.id] }], cmdLabel('decor.backOut.removeBlendCmd'));
+    },
+    { select: [pair.base.id] },
+  );
+  if (ok) c.toast('success', c.t('decor.backOut.blendRemoved'), { label: c.t('menu.undo'), run: () => void c.undo() });
+  return ok;
+}
+
 // ui-fn (arrange/digitize), audit: undoing the blend removes its new layer, which was the
 // selection, so the selection used to end up empty. Undo selects the original object again.
 const blendLayers = new WeakMap<Controller, Map<ObjectId, ObjectId>>();

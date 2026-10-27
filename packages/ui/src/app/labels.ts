@@ -22,7 +22,55 @@ export function machineLabel(t: TFunction, m: MachineProfile): string {
  */
 export function warningText(t: TFunction, language: string, w: Warning): string {
   if (language.startsWith('en') && w.message) return w.message;
+  // ui-fn (arrange/digitize): codes whose message names a hooping, an object or a count get a
+  // translated text with those values (`warnings.detail.<code>`) when the message can be read
+  const args = warningArgs(w, language);
+  if (args && 'hooping' in args) {
+    // a numbered hooping reads "Hooping 2" (hooping.nth); a named one "Hooping “Left”"
+    args.hooping = /^\d+$/.test(args.hooping) ? t('hooping.nth', { n: args.hooping }) : t('warnings.hoopingNamed', { name: args.hooping });
+  }
+  if (args) return t(`warnings.detail.${w.code}`, { ...args, defaultValue: t(`warnings.codes.${w.code}`, { defaultValue: w.message }) });
   return t(`warnings.codes.${w.code}`, { defaultValue: w.message });
+}
+
+/**
+ * ui-fn (arrange/digitize): the values in the engine's (English) message of these codes, read with
+ * the engine's own wording (crates/kasnak-engine/src/{hooping,validate}.rs, kasnak-wasm core.rs).
+ * Every code listed here has `warnings.detail.<code>` texts; several patterns per code are tried in order.
+ */
+export const WARNING_ARGS: Record<string, RegExp[]> = {
+  // `hooping`: the hooping's name ("" = unnamed: the summary is used); also "Hooping 2" without quotes
+  hooping_invalid: [/^Hooping "(?<hooping>.*)" has no usable hoop size or position\./, /^Hooping (?<hooping>[^"]\S*) has no usable hoop/],
+  hooping_empty: [/^Hooping "(?<hooping>.*)" sews nothing\./, /^Hooping (?<hooping>[^"]\S*) sews nothing\./],
+  hooping_no_marks: [/^Hooping "(?<hooping>.*)" does not overlap an earlier hooping enough/, /^Hooping (?<hooping>[^"]\S*) does not overlap an earlier hooping/],
+  hooping_marks_on_design: [/between hoopings (?<a>\d+) and (?<b>\d+) lie on the design/],
+  hooping_layer_order: [/^"(?<name>.*)" is sewn in hooping (?<n>\d+) but lies on stitching/, /^A part of "(?<name>.*)" in hooping (?<n>\d+) lies under stitching/],
+  hooping_split: [/^(?<count>\d+) object\(s\) are split between hoopings with (?<overlap>[\d.]+) mm overlap/],
+  hooping_uncovered: [/^(?<count>\d+) needle drops lie outside every hooping/],
+  backdrop_missing: [/^The backdrop image "(?<name>.*)" is missing/],
+  invalid_machine: [/^Machine profile "(?<name>.*)" has unusable values/],
+  web_object_limit: [/has (?<count>[\d,.\s ]+) objects; Kasnak Web edits designs with up to (?<max>[\d,.\s ]+)\./],
+  web_stitch_limit: [/has (?<count>[\d,.\s ]+) stitches; Kasnak Web edits designs with up to (?<max>[\d,.\s ]+)\./],
+};
+
+/** The values of a warning's message (numbers in the reader's format), or null when it can't be read. */
+export function warningArgs(w: Pick<Warning, 'code' | 'message'>, language: string): Record<string, string> | null {
+  for (const re of WARNING_ARGS[w.code] ?? []) {
+    const m = re.exec(w.message ?? '');
+    if (!m?.groups) continue;
+    const out: Record<string, string> = {};
+    // an empty name (an unnamed hooping in the engine's message) says nothing: use the summary
+    if (Object.values(m.groups).some((v) => !(v ?? '').trim())) return null;
+    for (const [k, v] of Object.entries(m.groups)) {
+      const s = (v ?? '').trim();
+      // numbers follow the language: decimals ("1.5" → "1,5") and grouped counts ("12,345" → "12.345")
+      if (/^\d+\.\d+$/.test(s)) out[k] = Number(s).toLocaleString(language);
+      else if (/^\d{1,3}(,\d{3})+$/.test(s)) out[k] = Number(s.replace(/,/g, '')).toLocaleString(language);
+      else out[k] = s;
+    }
+    return out;
+  }
+  return null;
 }
 
 // ----- undo labels ------------------------------------------------------------------------------

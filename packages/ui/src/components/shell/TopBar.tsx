@@ -24,6 +24,8 @@ import { currentFabric, currentHoop, currentMachine, documentName, FABRIC_COLORS
 import { IconButton, Tip } from '../common/controls';
 import { Logo } from './Logo';
 import { cmdLabel, displayLabel, fabricLabel } from '../../app/labels';
+// ui-fn (arrange/digitize), owner report 2026-10-27: the Decorate menu (its entries leave Arrange)
+import { DECORATE_IDS, DecorateMenuItems } from './DecorateMenu';
 
 /**
  * Compact levels (each includes the previous ones):
@@ -87,7 +89,7 @@ const FILE_IDS = [
   'file.closeTab',
 ];
 const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
-const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website'];
+const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website', 'help.about'];
 
 /** Items of the View menu (also used inside the compact ☰ menu). */
 function ViewItems({ actions }: { actions: Action[] }) {
@@ -219,7 +221,7 @@ export function TopBar() {
   const c = useController();
   const actions = useActions();
   const group = (g: ActionGroup) => actions.filter((a) => a.group === g).map((a) => a.id);
-  const arrangeIds = [...group('arrange').slice(0, 6), '-', ...group('arrange').slice(6)];
+  const arrangeIds = [...group('arrange').slice(0, 6), '-', ...group('arrange').slice(6)].filter((id) => !DECORATE_IDS.has(id));
   // ui-shell (K1/K2): ui-arrange's shaping commands get their own menu (D-42)
   const shapeIds = group('shape');
   const quickCount = useApp((s) => s.quickStrip.length);
@@ -286,6 +288,9 @@ export function TopBar() {
                 <MenuItems actions={actions} ids={shapeIds} />
               </AppMenu>
             )}
+            <AppMenu label={t('menu.decorate')}>
+              <DecorateMenuItems actions={actions} />
+            </AppMenu>
             <AppMenu label={t('menu.view')}>
               <ViewItems actions={actions} />
             </AppMenu>
@@ -316,6 +321,9 @@ export function TopBar() {
                     <MenuItems actions={actions} ids={shapeIds} />
                   </SubMenu>
                 )}
+                <SubMenu label={t('menu.decorate')}>
+                  <DecorateMenuItems actions={actions} />
+                </SubMenu>
                 <SubMenu label={t('menu.view')}>
                   <ViewItems actions={actions} />
                 </SubMenu>

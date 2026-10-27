@@ -131,6 +131,11 @@ export const tr: Translation = {
     pasteInPlace: 'Yerinde yapıştır',
     addBackdrop: 'Referans görsel ekle…',
     reshape: 'Biçimlendir',
+    // ui-fn (arrange/digitize), sahip raporu 2026-10-27: Süsle menüsü ve araç düğmesi; D-65 Hakkında
+    decorate: 'Süsle',
+    decorateTip: 'Süsle: bağlı kopyalar, motifler, zarf, renk geçişi, dallandırma, öğeler, stiller',
+    selectFirst: 'Önce bir nesne seçin.',
+    about: 'Kasnak hakkında',
   },
   arrange: {
     left: 'Sola hizala',
@@ -193,6 +198,22 @@ export const tr: Translation = {
     shortcuts: 'Klavye kısayolları',
     welcome: 'Hoş geldiniz ve şablonlar',
     website: 'Kasnak web sitesi',
+  },
+  // ui-fn (arrange/digitize), D-65: Yardım ▸ Kasnak hakkında, Ayarlar'daki sürüm
+  about: {
+    title: 'Kasnak hakkında',
+    tagline: 'Ücretsiz, açık kaynaklı makine nakışı tasarım programı.',
+    version: 'Sürüm',
+    built: 'Derleme',
+    commit: 'Commit',
+    uncommitted: 'kaydedilmemiş değişikliklerle derlendi',
+    licence: 'Lisans',
+    website: 'Web sitesi',
+    copy: 'Kopyala',
+    copyHint: 'Hata bildirimi için bu bilgileri kopyala',
+    dev: 'geliştirme',
+    unknown: 'bilinmiyor',
+    footer: 'Kasnak {{version}}',
   },
   shortcuts: {
     canvas: 'Tuval',
@@ -386,6 +407,7 @@ export const tr: Translation = {
     fills: 'Dolgular',
     lettering: 'Yazı',
     special: 'Özel',
+    decorate: 'Süsle', // ui-fn (arrange/digitize)
   },
   manual: {
     tooLong: 'Makinenin izin verdiğinden uzun ({{max}} mm)',
@@ -962,6 +984,34 @@ export const tr: Translation = {
       // ui-decor (K5, SP-02)
       lace_island: 'Bağımsız dantel: bir parça geri kalana bağlı değil ve düşecek.',
       lace_one_direction: 'Bağımsız dantel: burada dikişler tek yönde; çapraz bir katman ekleyin.',
+      // ui-fn (arrange/digitize): motorun gönderdiği diğer tüm kodlar (app/warningCodes.test.ts)
+      invalid_machine: 'Makine profilinde kullanılamayan değerler var; yerine güvenli değerler kullanılıyor.',
+      backdrop_missing: 'Referans görsel bulunamadı; görseli yeniden ekleyin veya kaldırın.',
+      hooping_invalid: 'Bir kasnaklamanın kullanılabilir kasnak boyutu veya konumu yok.',
+      hooping_layer_order: 'Bir nesnenin bir kısmı, daha sonraki bir kasnaklamada dikilen dikişlerin üzerinde kalıyor.',
+      hooping_split: 'Bazı nesneler kasnaklamalar arasında bölünüyor.',
+      hooping_uncovered: 'Bazı iğne batışları hiçbir kasnaklamanın içinde değil; bir kasnaklama ekleyin veya taşıyın.',
+      hooping_empty: 'Bir kasnaklama hiçbir şey dikmiyor.',
+      hooping_no_marks: 'Bir kasnaklama, hizalama işaretleri için öncekiyle yeterince bindirmiyor.',
+      hooping_marks_on_design: 'Hizalama işaretleri tasarımın üzerine düşüyor (bindirmede boş kumaş yok).',
+      web_object_limit: 'Bu tasarımda Kasnak Web’in düzenleyebileceğinden fazla nesne var; görüntüleyip dışa aktarabilirsiniz. Daha büyük tasarımlar için ücretsiz masaüstü uygulamasını edinin.',
+      web_stitch_limit: 'Bu tasarımda Kasnak Web’in düzenleyebileceğinden fazla dikiş var; görüntüleyip dışa aktarabilirsiniz. Daha büyük tasarımlar için ücretsiz masaüstü uygulamasını edinin.',
+    },
+    // ui-fn (arrange/digitize): aynı kodlar, motor mesajından okunan değerlerle (app/labels.ts WARNING_ARGS)
+    /** Mesajda adı geçen bir kasnaklama (adsız olan "Kasnaklama n", hooping.nth). */
+    hoopingNamed: '“{{name}}” kasnaklaması',
+    detail: {
+      invalid_machine: '“{{name}}” makine profilinde kullanılamayan değerler var; yerine güvenli değerler kullanılıyor.',
+      backdrop_missing: '“{{name}}” referans görseli bulunamadı; görseli yeniden ekleyin veya kaldırın.',
+      hooping_invalid: '{{hooping}} için kullanılabilir bir kasnak boyutu veya konumu yok.',
+      hooping_layer_order: '{{n}}. kasnaklamadaki “{{name}}”, daha sonraki bir kasnaklamada dikilen dikişlerin üzerinde kalıyor.',
+      hooping_split: '{{count}} nesne kasnaklamalar arasında {{overlap}} mm bindirmeyle bölünüyor.',
+      hooping_uncovered: '{{count}} iğne batışı hiçbir kasnaklamanın içinde değil; bir kasnaklama ekleyin veya taşıyın.',
+      hooping_empty: '{{hooping}} hiçbir şey dikmiyor.',
+      hooping_no_marks: '{{hooping}}, hizalama işaretleri için önceki bir kasnaklamayla yeterince bindirmiyor.',
+      hooping_marks_on_design: '{{a}}. ve {{b}}. kasnaklama arasındaki hizalama işaretleri tasarımın üzerine düşüyor (bindirmede boş kumaş yok).',
+      web_object_limit: 'Bu tasarımda {{count}} nesne var; Kasnak Web en fazla {{max}} nesneli tasarımları düzenler. Görüntüleyip dışa aktarabilirsiniz. Daha büyük tasarımlar için ücretsiz masaüstü uygulamasını edinin.',
+      web_stitch_limit: 'Bu tasarımda {{count}} dikiş var; Kasnak Web en fazla {{max}} dikişli tasarımları düzenler. Görüntüleyip dışa aktarabilirsiniz. Daha büyük tasarımlar için ücretsiz masaüstü uygulamasını edinin.',
     },
   },
   sim: {

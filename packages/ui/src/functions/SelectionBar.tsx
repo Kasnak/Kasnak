@@ -3,6 +3,9 @@
 // Motif (from a line), Envelope; for several objects also Branch, Redwork, Unbranch and Batch
 // appliqués. Only what applies to the selection is shown; the bar hides while dragging, during a
 // marquee, in the simulator and with other tools.
+// ui-fn (arrange/digitize), owner report 2026-10-27: None comes before Mirror · Wreath · Array (pressed
+// on an object without copies; on a source it removes the decoration, one step), and Remove
+// branching shows for one object of a unit too (it takes the unit apart).
 //
 // It follows the selection on pan, zoom and edits by writing a CSS transform on its element from a
 // store subscription (no React render, no re-layout per frame): centred above the selection's
@@ -23,7 +26,7 @@ import { useApp, useAppShallow, useAppStore, useController } from '../app/contex
 import { ROTATE_OFFSET_PX, selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
 import { linkOf } from '../decor/linkGeometry';
-import { canLink, createLinks, defaultLinkKind, setLinkKind } from '../decor/links';
+import { canLink, createLinks, defaultLinkKind, removeDecoration, setLinkKind } from '../decor/links';
 import { LinkKindButtons } from '../decor/LinkPanel';
 import { canMakeMotifs, isMotifLine, openLinksPanel, openMotifPanel } from '../decor/functions';
 import { useDecor } from '../decor/state';
@@ -97,7 +100,8 @@ function ObjectBar() {
   const info = single ? linkOf(design, single.id) : null;
   const linkable = objects.filter((o) => canLink(o, design));
   const kinds = new Set(linkable.map((o) => linkOf(design, o.id)?.link.kind.type ?? null));
-  const activeKind = kinds.size === 1 ? [...kinds][0] : null;
+  // ui-fn (arrange/digitize): 'none' = no copies yet (the None button pressed); null = mixed
+  const activeKind = kinds.size === 1 ? ([...kinds][0] ?? 'none') : null;
   const runs = objects.filter(isRedworkLine).length;
 
   return (
@@ -116,6 +120,7 @@ function ObjectBar() {
           compact
           active={activeKind}
           onActive={() => openLinksPanel(c)}
+          onNone={() => void removeDecoration(c)}
           onPick={(ty) => {
             if (single && info?.role === 'source') {
               const b = c.store.getState().bounds[single.id] ?? null;
@@ -159,7 +164,7 @@ function ObjectBar() {
         </button>
       )}
       {items.includes('unbranch') && (
-        <button type="button" className="k-btn ghost small" title={t('decor.branch.remove')} onClick={() => void removeBranching(c)}>
+        <button type="button" className="k-btn ghost small" title={t('decor.branch.remove')} onClick={() => void removeBranching(c, unbranchIds(design, objects))}>
           <Unlink size={14} aria-hidden /> <span className="k-btn-label">{t('decor.branch.remove')}</span>
         </button>
       )}
@@ -285,6 +290,13 @@ function NeedleBar() {
   );
 }
 
+/** ui-fn (arrange/digitize): Remove branching for one object takes its whole unit apart; several objects leave their units. */
+export function unbranchIds(design: AppState['design'], objects: KObject[]): string[] {
+  if (objects.length !== 1) return objects.map((o) => o.id);
+  const unit = design?.branches?.find((u) => u.members.includes(objects[0].id));
+  return unit ? [...unit.members] : [objects[0].id];
+}
+
 export type BarItem = 'links' | 'copy' | 'motif' | 'envelope' | 'branch' | 'redwork' | 'unbranch' | 'batch';
 
 /** The buttons the bar shows for a selection. */
@@ -301,7 +313,8 @@ export function barItems(c: Parameters<typeof canBatch>[0], design: AppState['de
     out.push('branch');
     if (objects.some(isRedworkLine)) out.push('redwork');
   }
-  if (selectionInUnit(design, objects.map((o) => o.id)) && objects.length > 1) out.push('unbranch');
+  // ui-fn (arrange/digitize): also for one object of a unit (the way out of branching / redwork)
+  if (selectionInUnit(design, objects.map((o) => o.id))) out.push('unbranch');
   if (objects.length > 1 && canBatch(c, objects)) out.push('batch');
   return out;
 }

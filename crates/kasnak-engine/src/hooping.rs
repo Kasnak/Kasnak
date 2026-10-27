@@ -57,6 +57,15 @@ pub const FIELD_MARGIN: f64 = 0.5;
 pub const MIN_PART_MM: f64 = 0.5;
 /// Distance a registration mark keeps from needle drops when it can (mm).
 pub const MARK_CLEARANCE: f64 = 4.0;
+/// How warnings name a hooping: `Hooping "Left"` when named, `Hooping 2` (1-based) when not.
+fn hooping_label(h: &Hooping, index: usize) -> String {
+    if h.name.trim().is_empty() {
+        format!("Hooping {}", index + 1)
+    } else {
+        format!("Hooping \"{}\"", h.name)
+    }
+}
+
 /// Cell size of the layering test between hoopings (mm).
 const LAYER_CELL: f64 = 1.0;
 
@@ -360,13 +369,14 @@ fn split(view: &SewingView, design: &Design, hoopings: &[Hooping]) -> Split {
     let mut warnings = Vec::new();
     let fields: Vec<Option<Field>> = hoopings
         .iter()
-        .map(|h| {
+        .enumerate()
+        .map(|(i, h)| {
             let f = Field::new(&h.hoop, h.center, h.rotation_deg).map(|f| f.inset(FIELD_MARGIN));
             if f.is_none() {
                 warnings.push(warning(
                     Severity::Error,
                     "hooping_invalid",
-                    format!("Hooping \"{}\" has no usable hoop size or position.", h.name),
+                    format!("{} has no usable hoop size or position.", hooping_label(h, i)),
                     None,
                     None,
                 ));
@@ -477,7 +487,7 @@ fn split(view: &SewingView, design: &Design, hoopings: &[Hooping]) -> Split {
             warnings.push(warning(
                 Severity::Info,
                 "hooping_empty",
-                format!("Hooping \"{}\" sews nothing.", h.name),
+                format!("{} sews nothing.", hooping_label(h, i)),
                 None,
                 Some(h.center),
             ));
@@ -529,8 +539,8 @@ fn split(view: &SewingView, design: &Design, hoopings: &[Hooping]) -> Split {
                     Severity::Warning,
                     "hooping_no_marks",
                     format!(
-                        "Hooping \"{}\" does not overlap an earlier hooping enough for registration marks.",
-                        hoopings[i].name
+                        "{} does not overlap an earlier hooping enough for registration marks.",
+                        hooping_label(&hoopings[i], i)
                     ),
                     None,
                     Some(hoopings[i].center),

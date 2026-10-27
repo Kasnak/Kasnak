@@ -154,6 +154,7 @@ export type ConfirmChoice = 'save' | 'discard' | 'cancel';
 export type DialogState =
   | { kind: 'export' }
   | { kind: 'exportPng' }
+  | { kind: 'about' } // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak
   // ui-fn (arrange/digitize): image → embroidery is a function panel (components/panels/AutoDigitizePanel.tsx)
   | { kind: 'svgImport'; name: string; text: string; replace: boolean }
   | { kind: 'settings'; section?: 'mcp' }

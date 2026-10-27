@@ -10224,4 +10224,76 @@ rect.k-decor-knob:hover {
 .k-selbar-menu {
   min-width: 190px;
 }
+/* the function panel covers the canvas area only: it ends where the simulator controls and the
+   sewing-order strip begin (--k-fn-bottom, measured by FunctionPanelHost); its tab stays within */
+@media (min-width: 761px) {
+  .k-fn-panel {
+    bottom: var(--k-fn-bottom, 0%);
+    border-bottom: 1px solid var(--border);
+    border-bottom-left-radius: var(--radius);
+  }
+  .k-fn-tab {
+    top: calc((100% - var(--k-fn-bottom, 0%)) * 0.38);
+  }
+}
+/* the way out of a decoration (owner report 2026-10-27): None before the kinds, Remove … buttons */
+.k-decor-link-kinds .k-decor-link-none:not(.active) {
+  color: var(--text-2);
+}
+.k-decor-backout {
+  margin: 2px 0 6px;
+}
+/* the tool bar's Süsle / Decorate button */
+.k-decorate-btn[data-state='open'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.k-decorate-menu {
+  min-width: 250px;
+}
+/* Help ▸ About Kasnak, the Settings footer (D-65) */
+.k-about-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.k-about-head .k-logo-text {
+  font-size: 18px;
+}
+.k-about-tagline {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.k-about-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.k-about-facts > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.k-about-facts dt {
+  color: var(--text-3);
+}
+.k-about-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.k-about-facts code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 0.95em;
+}
+.k-settings-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  font-size: var(--fs-sm);
+}
 /* ===== end ui-fn (arrange/digitize) ===== */

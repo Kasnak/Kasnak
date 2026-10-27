@@ -2,7 +2,7 @@
 // pinnable to the quick strip, CU-05). Linked copies and branching sit in the Arrange menu (group
 // 'arrange'); fill tools and styles in Edit; the simulator's "at the needle" actions in View.
 
-import { Blend, GitBranch, Layers, Link2, Route, Scissors, Settings2, Spline, Split, Stamp, Sun, Unlink, Unlink2, Waypoints, Bookmark, OctagonPause } from 'lucide-react';
+import { Ban, Blend, GitBranch, Layers, Link2, Route, Scissors, Settings2, Spline, Split, Stamp, Sun, Unlink, Unlink2, Waypoints, Bookmark, OctagonPause } from 'lucide-react';
 import type { Action } from '../app/actions';
 import type { AppState } from '../store/store';
 import type { Controller } from '../store/controller';
@@ -12,7 +12,7 @@ import { branchSelection, isRedworkLine, removeBranching, selectionInUnit } from
 import { blendTwoColours, canBlend, isDecorFill, selectedFill, setRadial, stampSelection } from './fills';
 import { setLace } from './lace';
 import { linkOf } from './linkGeometry';
-import { canLink, createLinks, selectedLinkIds, selectLinked, unlinkLinks } from './links';
+import { canLink, createLinks, removeDecoration, selectedLinkIds, selectLinked, sourceLinks, unlinkLinks } from './links';
 import { canMakeMotif, makeMotifFromSelection } from './motifs';
 import { needleTarget, pinAtNeedle, splitAtNeedle } from './pins';
 import { openStylesPanel } from './StylesPanel';
@@ -37,6 +37,15 @@ export function createDecorActions(c: Controller): Action[] {
     { id: 'arrange.mirrorSymmetry', group: 'arrange', label: 'decor.actions.mirror', icon: Link2, keys: ['shift+m'], enabled: linkable, run: () => void createLinks(c, 'mirror') },
     { id: 'arrange.wreath', group: 'arrange', label: 'decor.actions.wreath', icon: Sun, keys: ['shift+w'], enabled: linkable, run: () => void createLinks(c, 'wreath') },
     { id: 'arrange.array', group: 'arrange', label: 'decor.actions.array', icon: Layers, keys: ['shift+a'], enabled: linkable, run: () => void createLinks(c, 'array') },
+    // ui-fn (arrange/digitize), owner report 2026-10-27: the way out of linked copies
+    {
+      id: 'arrange.removeDecoration',
+      group: 'arrange',
+      label: 'decor.backOut.removeDecoration',
+      icon: Ban,
+      enabled: (s) => sourceLinks(s.design, s.selection).length > 0,
+      run: () => void removeDecoration(c),
+    },
     {
       id: 'arrange.unlink',
       group: 'arrange',

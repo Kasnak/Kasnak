@@ -286,6 +286,35 @@ export function removeCopies(c: Controller, linkId: string): Promise<boolean> {
   }, { select: source ? [source] : [] });
 }
 
+/** ui-fn (arrange/digitize): links whose source is among `ids`. */
+export function sourceLinks(d: Design | null, ids: ObjectId[]): Link[] {
+  return (d?.links ?? []).filter((l) => ids.includes(l.source));
+}
+
+/**
+ * ui-fn (arrange/digitize), owner report 2026-10-27 ("how do I back out of Çelenk / Ayna?"): "None"
+ * in the kind buttons and "Remove decoration" — the copies and the links of the selected sources
+ * go, the sources stay selected; one undo step, a toast offers Undo.
+ */
+export async function removeDecoration(c: Controller, ids?: ObjectId[]): Promise<boolean> {
+  const sel = ids ?? c.store.getState().selection;
+  if (!sourceLinks(c.store.getState().design, sel).length) return false;
+  const ok = await c.exec(
+    (d) => {
+      const drop = sourceLinks(d, sel);
+      if (!drop.length) return null;
+      const dropIds = new Set(drop.map((l) => l.id));
+      const copies = drop.flatMap(liveCopies);
+      const cmds: Command[] = [{ type: 'set_links', links: (d.links ?? []).filter((l) => !dropIds.has(l.id)) }];
+      if (copies.length) cmds.push({ type: 'remove_objects', ids: copies });
+      return c.batch(cmds, cmdLabel('decor.backOut.cmd'));
+    },
+    { select: [...sel] },
+  );
+  if (ok) c.toast('success', c.t('decor.backOut.removed'), { label: c.t('menu.undo'), run: () => void c.undo() });
+  return ok;
+}
+
 /** Select the source and all copies of a link. */
 export function selectLinked(c: Controller, linkId: string): void {
   const link = c.store.getState().design?.links?.find((l) => l.id === linkId);

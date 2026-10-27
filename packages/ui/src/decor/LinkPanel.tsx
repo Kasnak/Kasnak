@@ -10,24 +10,53 @@
 //   - several objects: the kind buttons act on all of them, and every link is listed with Select.
 
 import { useTranslation } from 'react-i18next';
-import { Link2, MousePointerClick, Trash2, Unlink2 } from 'lucide-react';
+import { Ban, Link2, MousePointerClick, Trash2, Unlink2, X } from 'lucide-react';
 import type { KObject, Link, LinkKind, Point } from '@kasnak/engine-api';
 import { useApp, useAppShallow, useController } from '../app/context';
 import { NumberField, Segmented, SwitchRow } from '../components/common/controls';
 import { LinkIcons } from './icons';
 import { linkOf, liveCopies, sourceAnchor } from './linkGeometry';
-import { ARRAY_MAX, canLink, commitLinkDrag, createLinks, defaultLinkKind, previewLinkKind, removeCopies, selectLinked, setLinkKind, setSyncThread, unlinkLinks, WREATH_MAX, WREATH_MIN, type LinkType } from './links';
+import { ARRAY_MAX, canLink, commitLinkDrag, createLinks, defaultLinkKind, previewLinkKind, removeCopies, removeDecoration, selectLinked, setLinkKind, setSyncThread, unlinkLinks, WREATH_MAX, WREATH_MIN, type LinkType } from './links';
 
 export const LINK_TYPES: LinkType[] = ['mirror', 'wreath', 'array'];
 
 /**
- * The three kind buttons: same place and shape whatever the state; `active` is shown pressed.
- * `onPick` gets the pressed kind; a press on the active one calls `onActive` (if given).
+ * The kind buttons: None (ui-fn (arrange/digitize): the way out — no linked copies) · Mirror ·
+ * Wreath · Array, same place and shape whatever the state; `active` is shown pressed ('none' = an
+ * object without copies, null = mixed). `onPick` gets the pressed kind, `onNone` the press on None;
+ * a press on the active one calls `onActive` (if given) — it never removes anything.
  */
-export function LinkKindButtons({ active, disabled, onPick, onActive, compact }: { active: LinkType | null; disabled?: boolean; onPick: (ty: LinkType) => void; onActive?: () => void; compact?: boolean }) {
+export function LinkKindButtons({
+  active,
+  disabled,
+  onPick,
+  onActive,
+  onNone,
+  compact,
+}: {
+  active: LinkType | 'none' | null;
+  disabled?: boolean;
+  onPick: (ty: LinkType) => void;
+  onActive?: () => void;
+  onNone: () => void;
+  compact?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className={`k-decor-link-kinds${compact ? ' compact' : ''}`} role="group" aria-label={t('decor.link.kind')}>
+      <button
+        type="button"
+        className={`k-btn small k-decor-link-none${active === 'none' ? ' active' : ''}`}
+        aria-pressed={active === 'none'}
+        disabled={disabled}
+        title={t('decor.backOut.noneHint')}
+        onClick={() => {
+          if (active !== 'none') onNone();
+          else onActive?.();
+        }}
+      >
+        <Ban size={14} aria-hidden /> <span className="k-btn-label">{t('decor.backOut.none')}</span>
+      </button>
       {LINK_TYPES.map((ty) => (
         <button
           key={ty}
@@ -62,7 +91,7 @@ export function LinkPanelBody() {
     const ok = canLink(obj, design);
     return (
       <div className="k-fn-section">
-        <LinkKindButtons active={null} disabled={!ok} onPick={(ty) => void createLinks(c, ty)} />
+        <LinkKindButtons active="none" disabled={!ok} onPick={(ty) => void createLinks(c, ty)} onNone={() => undefined} />
         <p className="k-field-hint">{ok ? t('decor.link.intro') : t('decor.link.cannot')}</p>
       </div>
     );
@@ -72,7 +101,7 @@ export function LinkPanelBody() {
   if (info.role === 'copy') {
     return (
       <div className="k-fn-section">
-        <LinkKindButtons active={link.kind.type} disabled onPick={() => undefined} />
+        <LinkKindButtons active={link.kind.type} disabled onPick={() => undefined} onNone={() => undefined} />
         <p className="k-banner info" role="note">
           <Link2 size={14} aria-hidden /> {t('decor.link.copyOf', { name: source?.name || t(`stitch.${source?.stitch.type ?? 'fill'}`), kind: t(`decor.link.${link.kind.type}`) })}
         </p>
@@ -96,7 +125,14 @@ export function LinkPanelBody() {
           const b = c.store.getState().bounds[obj.id] ?? null;
           void setLinkKind(c, link.id, defaultLinkKind(ty, b));
         }}
+        onNone={() => void removeDecoration(c, [obj.id])}
       />
+      {/* ui-fn (arrange/digitize): the way out, at the top next to the kinds */}
+      <div className="k-inline-actions k-decor-backout">
+        <button type="button" className="k-btn small danger" title={t('decor.backOut.removeDecorationHint')} onClick={() => void removeDecoration(c, [obj.id])}>
+          <X size={14} aria-hidden /> {t('decor.backOut.removeDecoration')}
+        </button>
+      </div>
       <p className="k-field-hint" aria-live="polite">
         {t('decor.link.sourceOf', { count: liveCopies(link).length, kind: t(`decor.link.${link.kind.type}`) })}
       </p>
@@ -135,9 +171,22 @@ function MultiLinks({ objects }: { objects: KObject[] }) {
     const o = design?.objects.find((x) => x.id === id);
     return o?.name || t(`stitch.${o?.stitch.type ?? 'fill'}`);
   };
+  const decorated = objects.filter((o) => linkOf(design, o.id)?.role === 'source').map((o) => o.id);
   return (
     <div className="k-fn-section">
-      <LinkKindButtons active={active} disabled={!linkable.length} onPick={(ty) => void createLinks(c, ty)} />
+      <LinkKindButtons
+        active={kinds.size === 1 ? (active ?? 'none') : null}
+        disabled={!linkable.length}
+        onPick={(ty) => void createLinks(c, ty)}
+        onNone={() => void removeDecoration(c, decorated)}
+      />
+      {decorated.length > 0 && (
+        <div className="k-inline-actions k-decor-backout">
+          <button type="button" className="k-btn small danger" title={t('decor.backOut.removeDecorationHint')} onClick={() => void removeDecoration(c, decorated)}>
+            <X size={14} aria-hidden /> {t('decor.backOut.removeDecoration')}
+          </button>
+        </div>
+      )}
       <p className="k-field-hint">{t(linkable.length ? 'decor.link.multiHint' : 'decor.link.notSource', { count: linkable.length })}</p>
       {links.length > 0 && (
         <ul className="k-decor-link-list" aria-label={t('decor.link.title')}>
