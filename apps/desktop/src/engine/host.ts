@@ -35,6 +35,8 @@ async function readPath(path: string): Promise<PickedFile> {
 
 export function createDesktopHost(shared: DesktopShared): HostApi {
   return {
+    buildInfo: __KASNAK_BUILD__,
+
     async openFile({ title, filters }): Promise<PickedFile | null> {
       const path = await open({ title, filters, multiple: false, directory: false });
       if (path === null) return null;

@@ -102,8 +102,20 @@ export interface RecoveryInfo {
   bytes: Uint8Array;
 }
 
+/** Which build of Kasnak is running (D-65), shown in Help ▸ About and Settings. */
+export interface BuildInfo {
+  /** Product version, e.g. "0.2.0" (the same number as the installer and Settings ▸ Apps). */
+  version: string;
+  /** Short git commit of the build, e.g. "dd8fa8b"; "dev" for an unstamped build. */
+  commit: string;
+  /** Build time, ISO 8601. */
+  built: string;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
+  /** Optional (D-65): the running build. */
+  buildInfo?: BuildInfo;
   /** Show an open dialog and read the chosen file. null = cancelled. */
   openFile(options: { title?: string; filters: FileFilter[] }): Promise<PickedFile | null>;
   /**

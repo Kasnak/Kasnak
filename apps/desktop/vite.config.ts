@@ -1,11 +1,15 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+// @ts-expect-error plain .mjs helper without types
+import { buildInfo } from '../../scripts/build-info.mjs';
 
 // Tauri desktop front end. The dev server port must match `build.devUrl` in
 // src-tauri/tauri.conf.json.
 export default defineConfig({
   plugins: [react()],
+  // D-65: version, commit and build time, shown in Help ▸ About.
+  define: { __KASNAK_BUILD__: JSON.stringify(buildInfo(new URL('./package.json', import.meta.url))) },
   clearScreen: false,
   server: {
     port: 1420,

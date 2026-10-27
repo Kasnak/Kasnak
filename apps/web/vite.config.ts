@@ -1,4 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
+// @ts-expect-error plain .mjs helper without types
+import { buildInfo } from '../../scripts/build-info.mjs';
 import react from '@vitejs/plugin-react';
 
 /** Files copied from public/ that the service worker should precache (besides the bundle). */
@@ -107,6 +109,8 @@ export default defineConfig({
   // Relative asset URLs: the site can be hosted under any path (e.g. https://kasnak.org/app/).
   base: './',
   plugins: [react(), serviceWorker()],
+  // D-65: version, commit and build time, shown in Help ▸ About.
+  define: { __KASNAK_BUILD__: JSON.stringify(buildInfo(new URL('./package.json', import.meta.url))) },
   clearScreen: false,
   server: {
     port: 5173,

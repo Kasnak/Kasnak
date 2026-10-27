@@ -57,6 +57,7 @@ async function boot(): Promise<void> {
       window.__kasnak = engine;
       console.info(`[kasnak] wasm engine ${engine.version} ready`);
     }
+    engine.host.buildInfo = __KASNAK_BUILD__; // D-65
     root.render(<App engine={engine} />);
   } catch (error) {
     console.error('[kasnak] engine failed to start', error);

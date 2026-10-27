@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Document status | Living document. **Update it whenever a decision changes or we hit an issue.** |
-| Plan version | 0.7 |
-| Last updated | 2026-10-25 |
+| Plan version | 0.8 |
+| Last updated | 2026-10-27 |
 | Project folder | `D:\KasnakDev` |
 
 ---
@@ -123,6 +123,7 @@ A free embroidery design tool that is:
 | D-62 | Defaults version 3 | New designs use generation defaults version 3: TrueType / OpenType lettering sews as satin columns split along each letter's skeleton (LT-24) instead of fills. Designs made earlier keep their lettering until "Update to current defaults" (D-53). Wave K4/K5 phase A (lettering, fonts, envelopes, guides, team names, multi-hooping, links, branching, pins, motifs and patterned fills) is complete in the engine and the UI; connecting it to the desktop and web adapters and the AI tools, the decorative UI (phase B) and a benchmark are deferred at the owner's request. | 2026-10-19. |
 | D-63 | Web download budget | The < 3 MB budget counts the gzipped WASM. Kasnak Web keeps it with room for later waves: the built-in fonts are separate, cached files the worker loads while the WASM compiles (native builds keep them compiled in), and the WASM is size-optimised with wasm-opt `-Os` (speed within 5 %). After K4/K5: WASM 2.53 MB, fonts 0.22 MB, first load with JS 3.40 MB. | 2026-10-25, after the K4/K5 adapters reached 2.95 MB. |
 | D-64 | Defaults version 4: lettering to the reference | The K4/K5 benchmark (`docs/quality/reference-metrics.md` §13) found lettering below the D-47 bar. New designs use defaults version 4: running-stitch lettering retraces each letter and crosses to the next along the baseline (cut only over 10 mm), and outline fonts sew each letter as one piece. A new lettering stitch, *Outline* (`GlyphStitch::Outline`), sews hollow letters as both stroke edges, twice in the same holes, for every font. Glyph and font-info caches keep lettering edits under 50 ms; script joints were fixed in the converter. Older designs sew as before until "Update to current defaults" (D-53). | 2026-10-25, benchmark of waves K4 / K5. |
+| D-65 | Versions and the owner-approved layout | Every build handed to anyone gets a new product version (minor = new features, patch = fixes), the same number in the installer name, Windows' Settings ▸ Apps, Help ▸ About and Settings; About also shows the build date and git commit ("+" = uncommitted changes). `CHANGELOG.md` lists each version. 0.2.0 brings the owner-approved workspace layout: stitch settings in fold-away groups in the right panel; settings of design functions in a function panel that opens over the canvas, attached to the right panel, never moving the design area and never blocking clicks outside it (collapsible, reopenable); decorating from a bar above the selection and a Decorate menu; position and size under the canvas; trims, stops, entry / exit and pins in the sewing-order strip. The Windows installer installs per machine in Program Files. | 2026-10-26/27, owner feedback on 0.1.0. |
 
 ---
 
@@ -906,3 +907,4 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | 2026-10-19 | 0.5 | Waves K1, K2 and K3 of the tool catalogue shipped (210 of 293 tools available). Quality bar (D-47) with measured reference metrics; defaults v2 tuned to them (D-48) and verified by a benchmark (`docs/quality/reference-metrics.md` §11–12: new designs equal or better than the reference on production and sew-out measures); colorways (D-49), Rust PDF reports (D-50), user thread charts (D-51), desktop design library (D-52), full "update to current defaults" (D-53). |
 | 2026-10-19 | 0.6 | Waves K4/K5 phase A: lettering effects, 10 built-in fonts and a font converter, envelopes, guides, team names, multi-hooping with basting and registration marks, linked copies, branching / redwork, pins, motifs and patterned fills, lace lattice (D-54…D-62). Adapters, AI tools and phase B deferred. |
 | 2026-10-25 | 0.7 | Waves K4/K5 complete: desktop and web adapters, AI / MCP tools (35), decorative UI (phase B), original element library with frames and monogram designer, web personalisation mode, appliqué fabric in every render, hooping order sheet. Benchmark against the reference (§13 of the metrics) and fixes: defaults version 4 and Outline lettering (D-64). Web WASM back under budget (D-63). 257 of 293 catalogue tools available. |
+| 2026-10-27 | 0.8 | Owner feedback on the first installed build: product versions and build stamp (D-65, Kasnak 0.2.0), new workspace layout with the function panel, per-machine Windows installer. |
