@@ -8,6 +8,8 @@ import type { AppState } from '../store/store';
 import { canConvertText, canToggleGuide, convertTextToObjects, resetLetters, singleObject, singleText, toggleGuide } from './commands';
 import { canEnvelope } from './envelope';
 import { placeholders } from './roster';
+// ui-fn (hooping/roster/font): the name list and the font wizard open in the function panel
+import { openFontWizard, openRosterPanel } from './functions';
 import { selectedObjects } from '../store/store';
 
 const hasLetterOverrides = (s: AppState) => {
@@ -51,7 +53,7 @@ export function createLetteringActions(c: Controller): Action[] {
     // ----- fonts and characters (LT-02, LT-16, LT-04) -----
     { id: 'edit.chooseFont', group: 'edit', label: 'lettering.actions.chooseFont', icon: Type, keys: ['mod+shift+f'], enabled: (s) => !!singleText(s), run: () => openTextPicker(c, 'font') },
     { id: 'edit.insertSymbol', group: 'edit', label: 'lettering.actions.insertSymbol', icon: Omega, enabled: (s) => !!singleText(s), run: () => openTextPicker(c, 'symbols') },
-    { id: 'file.makeFont', group: 'file', label: 'lettering.actions.makeFont', icon: FileType, available: typeof e.convertFont === 'function', run: () => c.openDialog({ kind: 'lettering', view: { id: 'fontWizard' } }) },
+    { id: 'file.makeFont', group: 'file', label: 'lettering.actions.makeFont', icon: FileType, available: typeof e.convertFont === 'function', run: () => openFontWizard(c) },
     // ----- convert (LT-18) -----
     { id: 'edit.textToObjects', group: 'edit', label: 'lettering.actions.textToObjects', icon: Unlink, keys: ['mod+alt+t'], available: typeof e.textToObjects === 'function', enabled: (s) => canConvertText(c, s), run: () => void convertTextToObjects(c) },
     // ----- guides (OS-13) -----
@@ -76,7 +78,7 @@ export function createLetteringActions(c: Controller): Action[] {
       icon: UsersRound,
       keys: ['mod+alt+n'],
       enabled: (s) => !!s.design && (placeholders(s.design).length > 0 || !!singleText(s) || (s.design.roster?.rows.length ?? 0) > 0),
-      run: () => c.openDialog({ kind: 'lettering', view: { id: 'roster' } }),
+      run: () => openRosterPanel(c),
     },
   ];
 }

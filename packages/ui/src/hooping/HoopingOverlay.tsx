@@ -11,11 +11,12 @@
 //     marks (`marks_out` solid, `marks_in` outlined; also at rest from the committed plan), and until it
 //     answers (or without the call) the stitches outside every hooping turn red (UI estimate);
 //   - the hoop template grid (HO-06) and the repeat preview with match marks (HO-11).
+// ui-fn (hooping/roster/font): the mode's settings are in the function panel (functions.tsx), no
+// longer a panel portalled into the canvas; everything here keeps working while it is open.
 // Pointer events on the hoops stop at this layer (the canvas tool never sees them); a middle-button
 // or Space drag still pans the canvas.
 
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Hooping, Point, Polyline } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
@@ -32,7 +33,6 @@ import { uncoveredPath } from './coverage';
 import { hoopingColor, hoopingFrame, matchMarks, snapRotation, templateGrid, toWorld } from './geometry';
 import { installHooping } from './install';
 import { gestureActive, shownEnginePlan } from './plan';
-import { HoopingPanel } from './HoopingPanel';
 import { hoopingStore, useHooping, useHoopingDoc, type HoopingDrag } from './state';
 
 const worldMatrix = (zoom: number, tx: number, ty: number) => `matrix(${zoom} 0 0 ${zoom} ${tx} ${ty})`;
@@ -383,48 +383,9 @@ export const HoopingOverlay = memo(function HoopingOverlay() {
           )}
         </g>
       )}
-      <HoopingHost />
     </g>
   );
 });
-
-/**
- * The floating hooping panel, rendered into the canvas area (`.k-canvas-wrap`). The layer is a
- * portal child of the canvas in React's tree, so pointer, click and drag events are stopped at its
- * root: they never reach the canvas tool.
- */
-function HoopingHost() {
-  const tab = useApp((s) => s.activeTab);
-  const doc = useHoopingDoc(tab);
-  const anchor = useRef<SVGGElement>(null);
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setHost((anchor.current?.closest('.k-canvas-wrap') as HTMLElement | null) ?? null);
-  }, []);
-  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-  return (
-    <g ref={anchor} className="k-hooping-anchor">
-      {host &&
-        doc.mode &&
-        createPortal(
-          <div
-            className="k-hooping-layer"
-            onPointerDown={stop}
-            onPointerMove={stop}
-            onPointerUp={stop}
-            onPointerCancel={stop}
-            onDoubleClick={stop}
-            onContextMenu={stop}
-            onDragOver={stop}
-            onDrop={stop}
-          >
-            <HoopingPanel />
-          </div>,
-          host,
-        )}
-    </g>
-  );
-}
 
 /**
  * Fabric under each hooping (CanvasBackground; replaces the single hoop's fabric when the design

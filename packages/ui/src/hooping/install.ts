@@ -1,11 +1,13 @@
 // ui-hooping (K5) runtime glue, installed once per app by the canvas layer (HoopingOverlay) and
 // callable from tests: stored preferences, the plan sync and the live plan of drags / setting
 // previews (ui-k45), the "show only this hooping" view, the per-tab state kept valid, the "Split
-// over several hoopings" suggestion and the mode's keys (Esc, Delete, arrow-key nudge).
+// over several hoopings" suggestion, the mode's keys (Esc, Delete, arrow-key nudge) and (ui-fn
+// (hooping/roster/font)) the function panel that follows the mode (functions.tsx).
 
 import type { Controller } from '../store/controller';
 import { loadHoopPrefs } from '../lib/userHoops';
 import { designFitsHoop, designHoopings, exitHoopingMode, moveHoopingTo, removeHooping, selectHooping, splitOverHoopings } from './commands';
+import { installHoopingFunction } from './functions';
 import { installPlanSync, installPreviewPlan } from './plan';
 import { HOOPING_SETTING, hoopingDoc, hoopingStore, patchHoopingDoc, sanitizeHoopingPrefs } from './state';
 import { installHoopingView } from './view';
@@ -139,7 +141,7 @@ export function installHooping(c: Controller): () => void {
   }
   loadHoopPrefs(c);
   if (!hoopingStore(c).getState().prefsLoaded) void loadHoopingPrefs(c);
-  const parts = [installPlanSync(c), installPreviewPlan(c), installHoopingView(c), installDocSync(c), installSplitSuggestion(c), installHoopingKeys(c)];
+  const parts = [installPlanSync(c), installPreviewPlan(c), installHoopingView(c), installDocSync(c), installSplitSuggestion(c), installHoopingKeys(c), installHoopingFunction(c)];
   installed.set(c, { count: 1, uninstall: () => parts.forEach((u) => u()) });
   return () => release(c);
 }

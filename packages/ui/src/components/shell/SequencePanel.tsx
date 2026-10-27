@@ -408,7 +408,10 @@ ${t('sequence.appliqueHint')}` : o.name}
           <span>{t('sequence.title')}</span>
           <span className="k-badge">{objects.length}</span>
         </button>
-        {open && objects.length > 0 && !clickOrder && !soloThread && <span className="k-sequence-hint">{t('sequence.hint')}</span>}
+        {/* ui-fn (arrange/digitize), audit: how the selection is sewn sits in the header (it took a
+            row of canvas height); the hint shows while nothing is selected */}
+        {open && objects.length > 0 && !clickOrder && !soloThread && !selection.length && <span className="k-sequence-hint">{t('sequence.hint')}</span>}
+        {open && !clickOrder && selection.length > 0 && <SequenceDetails />}
         {/* ui-fixes (owner report 2026-10-26) */}
         {!open && <SequenceChip />}
         {open && clickOrder && (
@@ -446,8 +449,6 @@ ${t('sequence.appliqueHint')}` : o.name}
             </span>
           ))}
       </header>
-      {/* ui-fixes (owner report 2026-10-26): after the object, entry / exit, machine functions, unit */}
-      {open && <SequenceDetails />}
       {open && (
         <div className="k-sequence-strip" ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
           {objects.length === 0 && <div className="k-sequence-empty">{t('sequence.empty')}</div>}

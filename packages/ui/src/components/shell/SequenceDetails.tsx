@@ -3,8 +3,10 @@
 //   - after the object: Auto · Trim · Travel · Stop (SQ-06; multi-selection aware, one undo step);
 //   - entry / exit points: Automatic or Pinned (one object; pinned points drag on the canvas);
 //   - machine functions pinned to its stitching (SM-03) and the branch / redwork unit (SQ-09/10).
-// The row is always there while the strip is open (no canvas jump on selection). When the strip is
-// folded, `SequenceChip` shows in its header that something is set ("↦ trim") and opens it.
+// ui-fn (arrange/digitize), audit: it sits in the strip's header line while something is selected
+// (it used to be a row of its own, 34 px of canvas height); the header shows the strip's hint
+// otherwise, so the canvas never changes height on selection. When the strip is folded,
+// `SequenceChip` shows in its header that something is set ("↦ trim") and opens it.
 
 import { useTranslation } from 'react-i18next';
 import { CornerDownRight } from 'lucide-react';
@@ -29,13 +31,7 @@ export function SequenceDetails() {
   const { t } = useTranslation();
   const objects = useSelected();
   const { preview, commit, cancel } = useObjectEdit(objects.map((o) => o.id));
-  if (!objects.length) {
-    return (
-      <div className="k-seq-details empty" role="group" aria-label={t('layout.seq.details')}>
-        <span className="k-seq-details-text">{t('layout.seq.none')}</span>
-      </div>
-    );
-  }
+  if (!objects.length) return null;
   const editable = objects.filter((o) => !o.locked);
   const c = common(objects, connectorOf);
   const single = objects.length === 1 ? objects[0] : null;

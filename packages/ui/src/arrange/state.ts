@@ -13,7 +13,7 @@ export interface StitchSettings {
   connector?: KObject['connector'];
 }
 
-/** Floating panels of the parameterised commands (live preview, Apply / Cancel). */
+/** The parameterised shaping commands (function panel: live preview, Apply / Cancel; ArrangePanels.tsx). */
 export type ArrangePanel =
   | { kind: 'offset'; ids: ObjectId[] }
   | { kind: 'simplify'; id: ObjectId }
@@ -37,9 +37,8 @@ export interface ArrangeUiState {
   stitchClipboard: StitchSettings | null;
   /** The palette hides threads no object uses (CO-09). */
   hideUnusedThreads: boolean;
-  panel: ArrangePanel | null;
 }
 
 export const INITIAL_ARRANGE_DOC: ArrangeDocState = { enteredGroup: null, clickOrder: null, colorSolo: null, lastDuplicate: null };
 
-export const INITIAL_ARRANGE_UI: ArrangeUiState = { stitchClipboard: null, hideUnusedThreads: false, panel: null };
+export const INITIAL_ARRANGE_UI: ArrangeUiState = { stitchClipboard: null, hideUnusedThreads: false };

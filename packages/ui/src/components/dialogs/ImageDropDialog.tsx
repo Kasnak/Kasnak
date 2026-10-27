@@ -7,6 +7,7 @@ import { useController } from '../../app/context';
 import { Modal } from '../common/Modal';
 import { useObjectUrl } from '../common/useObjectUrl';
 import { imageMime } from '../../lib/image';
+import { openAutoDigitize } from '../panels/AutoDigitizePanel';
 
 export function ImageDropDialog({ name, bytes, onClose }: { name: string; bytes: Uint8Array; onClose: () => void }) {
   const { t } = useTranslation();
@@ -30,8 +31,9 @@ export function ImageDropDialog({ name, bytes, onClose }: { name: string; bytes:
               type="button"
               className="k-btn"
               onClick={() => {
-                c.pendingImage = { name, bytes };
-                c.openDialog({ kind: 'autoDigitize' });
+                // ui-fn (arrange/digitize): image → embroidery is a function panel now (this dialog closes)
+                onClose();
+                openAutoDigitize(c, { name, bytes });
               }}
             >
               <Wand2 size={15} aria-hidden /> {t('backdrop.useDigitize')}

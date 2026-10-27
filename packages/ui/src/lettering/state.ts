@@ -52,9 +52,6 @@ export const INITIAL_LETTERING: LetteringState = {
   rosterExport: { format: null, combined: false },
 };
 
-/** Dialogs of the lettering features (store `dialog` kind 'lettering'). */
-export type LetteringView = { id: 'roster' } | { id: 'fontWizard' };
-
 export const MAX_MY_FONTS = 40;
 /** Largest `.kasfont` kept in the settings (bytes). */
 export const MAX_FONT_BYTES = 6 * 1024 * 1024;

@@ -1101,7 +1101,8 @@ after an edit: 95–152 ms until the new map is shown (pattern refresh alone 84�
 
 ### Image track: crop, adjustments, live preview, thread chart, click modes (AD-03…05, IN-20; ui-shell)
 
-Code: `components/dialogs/{AutoDigitizeDialog, ImageCropView}.tsx`, `shell/imageTrack.ts`,
+Code: `components/panels/AutoDigitizePanel.tsx` (the function panel; ui-fn (arrange/digitize) — it
+was a modal dialog), `components/dialogs/ImageCropView.tsx`, `shell/imageTrack.ts`,
 `shell/RegionModeChip.tsx`; tests `ImageTrack.test.tsx`. Engine side: `docs/engine/auto-digitize.md`.
 
 - **Live colour preview (AD-04).** When the engine has `previewColors` (feature-detected), the
@@ -1526,7 +1527,7 @@ contract "Waves K4 / K5" (`Design.hoopings`, `DesignSettings.{basting, basting_m
 `geometry.ts` (hoop frames, rotation, template grid, match marks), `layout.ts` (auto layout, add,
 repeat), `coverage.ts` (UI estimate, uncovered stitches, part masks, view filter), `state.ts` (own
 vanilla store), `commands.ts`, `plan.ts`, `view.ts`, `install.ts`, `export.ts`, `actions.ts`,
-`HoopingOverlay.tsx`, `HoopingPanel.tsx`, `DesignHoopingSection.tsx`, `HoopingExportChoice.tsx`,
+`HoopingOverlay.tsx`, `HoopingPanel.tsx`, `functions.tsx` (ui-fn (hooping/roster/font)), `DesignHoopingSection.tsx`, `HoopingExportChoice.tsx`,
 `i18n.ts` (`hooping.*`, EN + TR). Thin wiring marked `ui-hooping (K5)`: `canvas/CanvasOverlay.tsx`
 (mounts `<HoopingOverlay/>`, hides the single hoop when the design has hoopings),
 `canvas/CanvasBackground.tsx` (fabric under each hooping), `components/panels/DesignPanel.tsx`,
@@ -1566,7 +1567,11 @@ sews `simPattern ?? pattern`), `components/shell/TopBar.tsx` (View menu).
   it matches the document (no second engine call, no flicker). Opening the panel warms the engine's
   planner once (`warmHoopingPlan`: `hoopingPlan()` in the background, one hoop on the design as a
   preview when it has none; skipped when the plan was already asked; the answer is not used).
-- **Panel** (floating card at the top left; the view is fitted to the right of it): hoop for new
+- **Panel** (ui-fn (hooping/roster/font): in the **function panel**, `hooping.panel` — it was a
+  floating card at the top left of the canvas; `hooping/functions.tsx` keeps it in step with the
+  mode of the tab on show: entering the mode opens it, leaving closes it, Done / ✕ / Esc inside or
+  another function leave the mode, hiding it behind its tab keeps the mode and the draggable hoops;
+  the view is fitted left of it, `panelReserve`): hoop for new
   hoopings (machine hoops, my hoops, the design's; with a selected hooping it changes that one's
   hoop), **Auto layout** (fewest hoopings: grid spread evenly over the design box with field overlap
   = split overlap + 10 mm, empty cells dropped, hoop straight or turned 90°, inscribed rectangles for
@@ -1655,10 +1660,10 @@ AD-06 (and AR-14 for text); decisions D-54 … D-56, quality bar D-47; contract 
 (`TextSpec` effects, `Object::{guide, envelope}`, `Design.roster`, optional `fontInfo`,
 `textToObjects`, `convertFont`, `exportRoster`). Code: `src/lettering/**`, `components/panels/TextSection.tsx`,
 `tools/lettersTool.ts`, `tools/envelopeTool.ts`, `testing/mockLettering.ts`. Thin wiring marked
-"ui-lettering (K4)": `store/store.ts` (ToolId `letters` / `envelope`, slice `lettering`, dialog kind
-`lettering`), `tools/index.ts`, `app/actions.ts` (TOOL_ICONS, `createLetteringActions`, `extendBreakApart`),
+"ui-lettering (K4)": `store/store.ts` (ToolId `letters` / `envelope`, slice `lettering`; the dialog kind
+`lettering` is gone — ui-fn (hooping/roster/font)), `tools/index.ts`, `app/actions.ts` (TOOL_ICONS, `createLetteringActions`, `extendBreakApart`),
 `canvas/CanvasOverlay.tsx` (`LetteringLayer`), `canvas/ToolOptionsBar.tsx` (chips), `canvas/CanvasContextMenu.tsx`,
-`components/panels/ObjectPanel.tsx` (`LetteringObjectExtras`), `components/dialogs/{DialogHost, AutoDigitizeDialog}.tsx`,
+`components/panels/ObjectPanel.tsx` (`LetteringObjectExtras`), `components/dialogs/DialogHost.tsx`, `components/panels/AutoDigitizePanel.tsx`,
 `KasnakApp.tsx` (`installLettering`), `i18n/en.ts` + `tr.ts` (`lettering.*` from `lettering/i18n.ts`, tool names,
 palette keywords), `testing/mockEngine.ts`, a block in `styles/index.css`.
 Tests: `lettering/lettering.test.ts` (logic, tools and commands against the mock engine),
@@ -1748,7 +1753,8 @@ threads) · **Name field** (LT-22) + list column + "Name list…" · **Convert t
   `outlines_only: true` (AD-06).
 
 ### Name list (LT-22) — Ctrl+Alt+N, "Name list…"
-A non-modal panel over the canvas (`RosterPanel`): one column per name field (placeholder) plus the roster's
+In the function panel (`lettering.roster`, `RosterPanelBody`; ui-fn (hooping/roster/font) — it was a
+floating panel over the canvas; Done / ✕ / Esc close it and end the row preview): one column per name field (placeholder) plus the roster's
 own columns (unused ones dimmed); type in the grid (Enter / ↓ / ↑ move, the last line adds a row), paste
 straight from a spreadsheet (tab / semicolon / comma, quotes, header row mapped by name), Import CSV,
 add / delete rows; every edit is one step ("Edit / Paste / Import names"). The focused row is **previewed on
@@ -1758,7 +1764,9 @@ folder (`host.pickFolder` + `writeFile`), one file through the save dialog, or *
 stored entries, CRC-32) where the host can't write folders; choices remembered (`ui.rosterExport`).
 
 ### Make embroidery font (LT-04, D-55)
-File ▸ Make embroidery font… (also in the font picker): the licence note and "I may use this font for
+Palette *Make embroidery font…* (also in the font picker), in the function panel (`lettering.fontWizard`,
+`FontWizardBody`; ui-fn (hooping/roster/font) — it was a modal; hidden without `convertFont`, the font
+file is still picked in the system's dialog): the licence note and "I may use this font for
 embroidery" come first; then `convertFont` → the converter's notes, a name field and the glyph grid (the
 converted font drawn in the scratch document) → *Save to My fonts* (`ui.myFonts`, base64, ≤ 6 MB each,
 ≤ 40) or *Save and use for the text*. A my font is embedded with `putAsset` when used (`FontRef::Embedded`);
@@ -1888,7 +1896,8 @@ stamps (violet, dotted) are drawn on the canvas.
 - **Blend two colours** (fill / satin panel, **Shift+B**): a second object right after it, same shape, the other
   thread (the active thread, else the next palette slot, else a new lighter / darker thread) and complementary
   `density_profile`s (base fades 100 % → 25 %, top rises 25 % → 100 %, 4 stops; coverage ≈ 1.25 everywhere); no
-  underlay on the top layer; one step; the new layer is selected to choose its colour.
+  underlay on the top layer; one step; the new layer is selected to choose its colour (its undo selects
+  the original object again — ui-fn (arrange/digitize), audit).
 
 ### Branching and redwork (SQ-09, SQ-10, D-61)
 Arrange menu / multi-selection panel / context menu: *Branch selected* (**Ctrl+Alt+B**, ≥ 2 objects), *Redwork
@@ -2152,7 +2161,18 @@ useFunctionPanel(selector) · functionPanelStore(c)   // { current, collapsed, w
   palette, rebindable.
 - Functions in it: linked copies (`decor.links`), motif from a line (`decor.motifFromLine`), the
   envelope's options (`lettering.envelope`), the style manager (`decor.styles`); the element library,
-  add frame, monogram designer and save as element (`elements/**`, their developer).
+  add frame, monogram designer and save as element (`elements/**`, their developer); ui-fn
+  (arrange/digitize): outline / offset, divide, simplify, fill holes, step and repeat
+  (`arrange.outline` … `arrange.stepRepeat`, `arrange/ArrangePanels.tsx`: live preview on the
+  canvas, Apply = one undo step, Cancel / ✕ / Esc — also on the canvas — drop the preview; closed
+  when their objects disappear) and image → embroidery (`digitize.image`,
+  `components/panels/AutoDigitizePanel.tsx`: the picture and its compact colour preview fit the
+  drawer, Make embroidery sticks to its bottom edge; `openAutoDigitize(c, image?)` from the menus,
+  palette, tool button, empty canvas, a dropped / pasted image and an EMB preview — an image passed
+  in replaces the one on show).
+- ui-fn (hooping/roster/font): the hooping mode's settings (`hooping.panel`, `hooping/functions.tsx`:
+  follows the mode — see "Hooping mode"), the name list (`lettering.roster`) and make embroidery font
+  (`lettering.fontWizard`, only with `convertFont`) — `lettering/functions.tsx`.
 
 ### Linked copies (`decor/LinkPanel.tsx`, `decor/functions.tsx`)
 - Mirror / Wreath / Array (selection bar, Arrange menu, Shift+M / W / A) make the copies in one undo
@@ -2177,7 +2197,10 @@ several objects Branch, Redwork (with running lines), Remove branching (in a uni
 Only what applies is shown. Hidden with other tools, while dragging (`dragTransform`, link handles),
 during a marquee or a point pick, in the simulator. It follows pan / zoom / edits by writing a CSS
 `transform` from a store subscription (no React render or layout per frame; its size is measured once
-per content change).
+per content change). In the simulator (ui-fn (arrange/digitize), audit) it shows above the needle
+while paused, for the unlocked object being sewn: **Split here** (`splitAtNeedle`, when the engine
+offers `splitObjectAt`; not on text) and **Pins** (menu: Trim / Stop / Tie off here, `pinAtNeedle`) —
+the same commands as the simulator's "At the needle" row; hidden while it plays.
 
 ### Properties panel
 - One scroll container for the design, object and multi-selection views (`PropertiesPanel`); the
@@ -2209,22 +2232,18 @@ chosen. Live preview (`previewTransform`), one undo step per commit. The bar wra
 when narrow. The Transform section of the panel is gone.
 
 ### Sewing-order strip (`components/shell/SequenceDetails.tsx`)
-A row under the strip's header, always there while the strip is open (no canvas jump when the
-selection changes): **After this object** (Auto · Trim · Travel · Stop, multi-selection aware), entry /
+In the strip's header line while something is selected (ui-fn (arrange/digitize), audit: it was a
+34 px row of its own; the strip is 128 px again and the header shows its hint when nothing is
+selected, so the canvas never changes height on selection): **After this object** (Auto · Trim · Travel · Stop, multi-selection aware), entry /
 exit (Automatic ↔ Pinned, one object), pinned machine functions with Remove / Remove all, the branch
 or redwork unit with Select the unit / Leave the unit. Folded, the header shows a chip of what is set
 for the selection ("↦ trim · ⇥ own start / end · ✂ 2 functions · ⑂ unit 1"); a click opens the strip.
 
 ### Still modal or floating design functions (candidates for the function panel)
-- Make embroidery font wizard — `lettering/FontWizard.tsx` (modal).
-- Name list / team names — `lettering/RosterPanel.tsx` (floating over the canvas).
-- Hooping mode panel — `hooping/HoopingPanel.tsx` (floating, top left of the canvas).
-- Outline / offset, divide, simplify, fill a hole, step and repeat — `arrange/ArrangePanels.tsx`
-  (floating, top of the canvas).
+(ui-fn (hooping/roster/font): the font wizard, the name list and the hooping mode panel moved in.)
 - Needle map — `production/NeedleMapDialog.tsx`; thread charts — `production/ChartsDialog.tsx`;
   shopping list — `production/ShoppingListDialog.tsx` (modal).
-- Image to embroidery — `components/dialogs/AutoDigitizeDialog.tsx` (modal); product preview —
-  `components/preview/ProductPreview.tsx` (modal).
+- Product preview — `components/preview/ProductPreview.tsx` (modal).
 - True size calibration — `canvas/K1Widgets.tsx` (TrueSizePanel, floating).
 - Non-modal popovers anchored to their control (fine as they are): font picker
   (`lettering/FontPicker.tsx`), motif / fill pattern picker (`decor/MotifPicker.tsx`), symbol picker,

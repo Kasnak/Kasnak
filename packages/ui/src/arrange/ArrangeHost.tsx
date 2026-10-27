@@ -3,9 +3,9 @@
 //   - store / window hooks: colour solo (CV-11), "rotate to fit" (HO-04) and knockdown (FS-16)
 //     suggestions, image paste (IO-10), Tab / Shift+Tab on the canvas (SE-05), click-order keys;
 //   - a layer over the canvas (portal into `.k-canvas-wrap`, pointer-events: none except its
-//     controls): click-order badges and bar (SQ-03), the entered-group chip (AR-08) and the
-//     floating shaping panels with live preview (offset, divide, simplify, fill hole, step and
-//     repeat).
+//     controls): click-order badges and bar (SQ-03) and the entered-group chip (AR-08).
+// The shaping commands with live preview (offset, divide, simplify, fill hole, step and repeat)
+// open in the function panel (ArrangePanels.tsx; ui-fn (arrange/digitize)).
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,7 +21,6 @@ import { installColorSolo } from './threads';
 import { installRotateSuggestion } from './hoop';
 import { installImagePaste } from './clipboardImage';
 import { addKnockdown, isPileFabric } from './shaping';
-import { ArrangePanelView } from './ArrangePanels';
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -175,7 +174,6 @@ export function ArrangeHost() {
           <div className="k-arr-layer">
             <ClickOrderLayer />
             <EnteredGroupChip />
-            <ArrangePanelView />
           </div>,
           host,
         )}

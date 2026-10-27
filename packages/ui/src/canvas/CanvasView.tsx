@@ -30,6 +30,7 @@ import { trackViewHistory } from './viewHistory';
 import { applySavedCalibration } from './trueSize';
 import { Minimap } from './Minimap';
 import { GuideEditor, StackChooser, TrueSizePanel } from './K1Widgets';
+import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 
 applySavedCalibration();
 
@@ -384,8 +385,7 @@ export function CanvasView() {
         return;
       }
       if (controller.engine.features.autoDigitize) {
-        controller.pendingImage = { name: file.name, bytes };
-        controller.openDialog({ kind: 'autoDigitize' });
+        openAutoDigitize(controller, { name: file.name, bytes }); // ui-fn (arrange/digitize)
       } else controller.toast('info', t('digitize.desktopOnly'));
       return;
     }

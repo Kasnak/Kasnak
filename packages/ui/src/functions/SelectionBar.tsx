@@ -7,10 +7,16 @@
 // It follows the selection on pan, zoom and edits by writing a CSS transform on its element from a
 // store subscription (no React render, no re-layout per frame): centred above the selection's
 // rotate knob, below the selection when there is no room above, never under the function panel.
+//
+// ui-fn (arrange/digitize), audit: in the sewing simulator the bar offers what applies at the needle
+// instead — **Split here** (engine `splitObjectAt`; not text) and **Pins** (trim / stop / tie-off
+// here, decor/pins.ts) for the unlocked object being sewn — above the needle while the simulator is
+// paused (hidden while it plays). Same commands as the simulator's "At the needle" row.
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent as RKeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GitBranch, Layers, Link2, Rainbow, Route, Spline, Unlink } from 'lucide-react';
+import * as Menu from '@radix-ui/react-dropdown-menu';
+import { GitBranch, Layers, Link2, MapPin, OctagonPause, Rainbow, Route, Scissors, Spline, Split, Unlink } from 'lucide-react';
 import type { KObject } from '@kasnak/engine-api';
 import type { AppState } from '../store/store';
 import { useApp, useAppShallow, useAppStore, useController } from '../app/context';
@@ -26,6 +32,8 @@ import { batchAppliques, canBatch } from '../decor/applique';
 import { canEnvelope } from '../lettering/envelope';
 import { openEnvelopePanel } from '../lettering/EnvelopePanel';
 import { useFunctionPanel } from './functionPanel';
+import { objectAt } from '../lib/sim';
+import { needleTarget, pinAtNeedle, splitAtNeedle, type PinKind } from '../decor/pins';
 
 /** Gap between the bar and the selection's handles (screen px). */
 const GAP = 10;
@@ -42,6 +50,11 @@ export function barPosition(a: { x: number; y: number }, z: { x: number; y: numb
 }
 
 export function SelectionBar() {
+  const sim = useApp((s) => s.simulator.open);
+  return sim ? <NeedleBar /> : <ObjectBar />;
+}
+
+function ObjectBar() {
   const { t } = useTranslation();
   const c = useController();
   const store = useAppStore();
@@ -96,16 +109,7 @@ export function SelectionBar() {
       style={{ visibility: 'hidden' }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        // toolbar keys: ← / → move between the buttons
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        const btns = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
-        const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-        if (i < 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        btns[(i + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length]?.focus();
-      }}
+      onKeyDown={(e) => barKeys(e, ref.current)}
     >
       {items.includes('links') && (
         <LinkKindButtons
@@ -163,6 +167,119 @@ export function SelectionBar() {
         <button type="button" className="k-btn ghost small" title={t('decor.applique.batchHint')} onClick={() => void batchAppliques(c)}>
           <Layers size={14} aria-hidden /> <span className="k-btn-label">{t('decor.applique.batch')}</span>
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Toolbar keys: ← / → move between the bar's buttons. */
+function barKeys(e: RKeyboardEvent, root: HTMLElement | null) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const btns = [...(root?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+  const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  btns[(i + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length]?.focus();
+}
+
+// ----- ui-fn (arrange/digitize): in the simulator, what applies at the needle -----
+
+export type NeedleItem = 'split' | 'pins';
+
+/** The buttons the simulator's bar shows for the object being sewn (none for locked objects). */
+export function needleItems(c: { engine: { splitObjectAt?: unknown } }, o: KObject | undefined): NeedleItem[] {
+  if (!o || o.locked) return [];
+  const out: NeedleItem[] = [];
+  if (typeof c.engine.splitObjectAt === 'function' && o.shape.type !== 'text') out.push('split');
+  out.push('pins');
+  return out;
+}
+
+const PIN_ITEMS: { kind: PinKind; label: string; hint: string; icon: ReactNode }[] = [
+  { kind: 'trim', label: 'decor.sim.trim', hint: 'decor.sim.trimHint', icon: <Scissors size={14} aria-hidden /> },
+  { kind: 'stop', label: 'decor.sim.stop', hint: 'decor.sim.stopHint', icon: <OctagonPause size={14} aria-hidden /> },
+  {
+    kind: 'tie_off',
+    label: 'decor.sim.tieOff',
+    hint: 'decor.sim.tieOffHint',
+    icon: (
+      <span className="k-decor-pin-glyph" aria-hidden>
+        ∩
+      </span>
+    ),
+  },
+];
+
+/** The simulator's bar: above the needle while paused, for the object being sewn. */
+function NeedleBar() {
+  const { t } = useTranslation();
+  const c = useController();
+  const store = useAppStore();
+  const targetId = useApp((s) => (s.simulator.open && !s.simulator.playing ? (objectAt(s.simObjectStarts, s.simulator.progress)?.id ?? null) : null));
+  const obj = useApp((s) => (targetId ? s.design?.objects.find((o) => o.id === targetId) : undefined));
+  const inset = useFunctionPanel((s) => (s.current && !s.collapsed ? s.width : 0));
+  const ref = useRef<HTMLDivElement>(null);
+  const size = useRef({ w: 0, h: 0 });
+  const items = needleItems(c, obj);
+  const show = items.length > 0;
+  const key = items.join(',');
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!show || !el) return;
+    size.current = { w: el.offsetWidth, h: el.offsetHeight };
+    const place = (s: AppState) => {
+      const n = s.simulator.open && !s.simulator.playing ? needleTarget(c) : null;
+      if (!n) {
+        el.style.visibility = 'hidden';
+        return;
+      }
+      const p = worldToScreen(s.view, s.viewport, n.at);
+      const at = barPosition(p, p, size.current, s.viewport, inset);
+      el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      el.style.visibility = '';
+    };
+    place(store.getState());
+    return store.subscribe((s, prev) => {
+      if (s.view !== prev.view || s.viewport !== prev.viewport || s.simulator !== prev.simulator || s.pattern !== prev.pattern || s.simPattern !== prev.simPattern) place(s);
+    });
+  }, [show, store, inset, key, t, c]);
+
+  if (!show || !obj) return null;
+  const name = obj.name || t(`stitch.${obj.stitch.type}`);
+  return (
+    <div
+      ref={ref}
+      className="k-selbar k-selbar-needle"
+      role="toolbar"
+      aria-label={t('layout.bar.needleLabel', { name })}
+      style={{ visibility: 'hidden' }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => barKeys(e, ref.current)}
+    >
+      {items.includes('split') && (
+        <button type="button" className="k-btn ghost small" title={t('decor.sim.splitHint')} onClick={() => void splitAtNeedle(c)}>
+          <Split size={14} aria-hidden /> <span className="k-btn-label">{t('layout.bar.split')}</span>
+        </button>
+      )}
+      {items.includes('pins') && (
+        <Menu.Root modal={false}>
+          <Menu.Trigger className="k-btn ghost small" title={t('layout.bar.pinsHint')}>
+            <MapPin size={14} aria-hidden /> <span className="k-btn-label">{t('layout.bar.pins')}</span>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content className="k-menu k-selbar-menu" align="start" sideOffset={4} collisionPadding={8}>
+              {PIN_ITEMS.map((p) => (
+                <Menu.Item key={p.kind} className="k-menu-item" title={t(p.hint)} onSelect={() => void pinAtNeedle(c, p.kind)}>
+                  <span className="k-menu-icon">{p.icon}</span>
+                  {t(p.label)}
+                </Menu.Item>
+              ))}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
       )}
     </div>
   );

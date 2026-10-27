@@ -73,18 +73,19 @@ import {
 import { clearColorSolo, removeUnusedThreads, toggleColorSolo, toggleHideUnused, unusedThreads } from './threads';
 import { fitsOnlyRotated, rotateToFit } from './hoop';
 import { pasteImageFromClipboard } from './clipboardImage';
+import { closeArrangeFunction, openArrangeFunction } from './ArrangePanels'; // ui-fn (arrange/digitize)
 
 const hasSel = (s: AppState) => s.selection.length > 0;
 const hasObjects = (s: AppState) => (s.design?.objects.length ?? 0) > 0;
 const twoOrMore = (s: AppState) => s.selection.length > 1;
 
-/** Open one of the floating shaping panels (live preview, Apply / Cancel). */
+/** Open one of the shaping commands in the function panel (live preview, Apply / Cancel). */
 export function openPanel(c: Controller, panel: ArrangePanel): void {
-  c.store.setState({ arrangeUi: { ...c.store.getState().arrangeUi, panel } });
+  openArrangeFunction(c, panel);
 }
 
 export function closePanel(c: Controller): void {
-  if (c.store.getState().arrangeUi.panel) c.store.setState({ arrangeUi: { ...c.store.getState().arrangeUi, panel: null } });
+  closeArrangeFunction(c);
 }
 
 function panelFor(c: Controller, kind: 'offset' | 'divide' | 'stepRepeat' | 'simplify' | 'fillHole'): void {

@@ -326,8 +326,10 @@ describe('sewing-order strip: how the selection is sewn', () => {
   it('after-object, entry / exit in the strip row; the folded strip shows a chip that opens it', async () => {
     const { d } = await renderApp();
     const row = () => screen.getByRole('group', { name: 'Sewing of the selection' });
-    expect(within(row()).getByText(/Select objects to set how they are sewn/)).toBeTruthy();
+    // ui-fn (arrange/digitize), audit: in the strip's header while something is selected (no row of its own)
+    expect(screen.queryByRole('group', { name: 'Sewing of the selection' })).toBeNull();
     pick(0);
+    await waitFor(() => expect(row().closest('.k-sequence-header')).not.toBeNull());
     const after = await within(row()).findByRole('radiogroup', { name: 'After this object' });
     fireEvent.click(within(after).getByRole('radio', { name: 'Trim' }));
     await waitFor(() => expect(d().objects[0].connector).toBe('trim'));

@@ -6,7 +6,7 @@ import { Frame as FrameIcon, Grid2x2, LayoutGrid, Repeat, Scissors } from 'lucid
 import type { Action } from '../app/actions';
 import type { AppState } from '../store/store';
 import type { Controller } from '../store/controller';
-import { autoLayoutHoopings, designHoopings, hoopingModeOn, setTemplateGrid, splitOverHoopings, toggleHoopingMode } from './commands';
+import { autoLayoutHoopings, designHoopings, enterHoopingMode, hoopingModeOn, setTemplateGrid, showHoopingPanel, splitOverHoopings, toggleHoopingMode } from './commands';
 import { hoopingStore } from './state';
 
 const hasObjects = (s: AppState) => (s.design?.objects.length ?? 0) > 0;
@@ -47,7 +47,9 @@ export function createHoopingActions(c: Controller): Action[] {
       icon: Repeat,
       enabled: hasObjects,
       run: () => {
-        if (!hoopingModeOn(c)) toggleHoopingMode(c);
+        // ui-fn (hooping/roster/font): the mode's settings (function panel) open, or show again when hidden
+        if (!hoopingModeOn(c)) enterHoopingMode(c);
+        else showHoopingPanel(c);
         hoopingStore(c).setState({ repeatOpen: true });
       },
     },

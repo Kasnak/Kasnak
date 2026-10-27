@@ -28,6 +28,9 @@ import { canConvertText, convertTextToObjects, exportRoster, resetLetters, saveR
 import { installLettering, loadLetteringPrefs } from './install';
 import { LETTERING_SETTINGS, fromBase64, sanitizeFavourites, sanitizeMyFonts, toBase64 } from './state';
 import { closeScratch, scratchOutlines } from './scratch';
+// ui-fn (hooping/roster/font): the name list and the font wizard open in the function panel
+import { FONT_WIZARD_FN, ROSTER_FN, openFontWizard } from './functions';
+import { closeFunctionPanel, isFunctionPanelOpen } from '../functions/functionPanel';
 
 const text = (s: string, patch: Partial<TextSpec> = {}, x = 0, y = 0): KObject => {
   const o = newObject({ type: 'text', ...defaultTextSpec(), text: s, ...patch }, defaultStitch('satin'), 0, 'Text');
@@ -684,9 +687,24 @@ describe('lettering actions', () => {
     get('edit.chooseFont').run();
     expect(store.getState().focusField).toBe('lettering:font');
     get('file.roster').run();
-    expect(store.getState().dialog).toEqual({ kind: 'lettering', view: { id: 'roster' } });
+    expect(isFunctionPanelOpen(c, ROSTER_FN)).toBe(true);
+    expect(store.getState().dialog).toBeNull();
+    // one function at a time: the font wizard replaces the name list
+    get('file.makeFont').run();
+    expect(isFunctionPanelOpen(c, FONT_WIZARD_FN)).toBe(true);
+    closeFunctionPanel(c);
     expect(get('edit.resetLetters').enabled!(store.getState())).toBe(false);
     await resetLetters(c, t.id, null);
+    await done();
+  });
+
+  // ui-fn (hooping/roster/font)
+  it('the font wizard is hidden when the engine cannot convert fonts (web edition)', async () => {
+    const { c, done } = await setup([text('Hi')], { convertFont: false });
+    // not in the menus or the palette
+    expect(createActions(c).some((a) => a.id === 'file.makeFont' && a.available !== false)).toBe(false);
+    openFontWizard(c);
+    expect(isFunctionPanelOpen(c)).toBe(false);
     await done();
   });
 });

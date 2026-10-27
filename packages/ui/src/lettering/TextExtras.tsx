@@ -17,6 +17,8 @@ import { convertTextToObjects, resetLetters, setPlaceholder, withSpec } from './
 import { sizeStatus, useFontInfo } from './fonts';
 import { ThreadSwatches } from './controls';
 import { placeholders } from './roster';
+// ui-fn (hooping/roster/font): the name list opens in the function panel
+import { openRosterPanel } from './functions';
 
 interface EditProps {
   obj: KObject;
@@ -221,7 +223,7 @@ export function PersonalisationRows({ obj }: Pick<EditProps, 'obj'>) {
               }}
             />
           </FieldRow>
-          <button type="button" className="k-btn small" onClick={() => c.openDialog({ kind: 'lettering', view: { id: 'roster' } })}>
+          <button type="button" className="k-btn small" onClick={() => openRosterPanel(c)}>
             <UsersRound size={14} aria-hidden /> {t('lettering.actions.roster')}
           </button>
         </>

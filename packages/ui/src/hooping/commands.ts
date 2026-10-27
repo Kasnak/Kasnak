@@ -10,7 +10,8 @@ import { currentHoop, type AppState } from '../store/store';
 import type { Controller } from '../store/controller';
 import { frameBox, hoopingFrame, normalizeRotation, roundPlacement } from './geometry';
 import { autoLayout, hoopingsFromCells, layoutOverlap, nextPlacement, repeatLayout, type PointSet, type RepeatParams } from './layout';
-import { HOOPING_SETTING, hoopingDoc, hoopingSettingsOf, hoopingStore, patchHoopingDoc, type HoopingPrefs } from './state';
+import { HOOPING_FN, HOOPING_SETTING, hoopingDoc, hoopingSettingsOf, hoopingStore, patchHoopingDoc, type HoopingPrefs } from './state';
+import { closeFunctionPanel, functionPanelStore, isFunctionPanelOpen, setFunctionPanelCollapsed } from '../functions/functionPanel';
 
 export const EMPTY_HOOPINGS: Hooping[] = [];
 
@@ -274,13 +275,19 @@ export function hoopingModeOn(c: Controller): boolean {
   return hoopingDoc(c).mode;
 }
 
-/** Width (px) the hooping panel takes at the left of the canvas while the mode is on. */
+/**
+ * ui-fn (hooping/roster/font): width (px) the function panel with the hooping settings covers at the
+ * right of the canvas while the mode is on (it lies over the canvas; nothing when hidden behind its tab).
+ */
 export function panelReserve(c: Controller): number {
   const w = c.store.getState().viewport.width;
-  return hoopingDoc(c).mode && w >= 760 ? Math.min(380, w * 0.4) : 0;
+  if (!hoopingDoc(c).mode || w < 760) return 0;
+  const fn = functionPanelStore(c).getState();
+  if (fn.current?.id === HOOPING_FN && fn.collapsed) return 0;
+  return Math.min(fn.width, w * 0.5);
 }
 
-/** Fit the view to the design and every hooping (right of the hooping panel while it is shown). */
+/** Fit the view to the design and every hooping (left of the function panel while it is shown). */
 export function fitHoopingsInView(c: Controller): void {
   const s = c.store.getState();
   const rects = designHoopings(s).map((h) => frameBox(hoopingFrame(h)));
@@ -289,19 +296,27 @@ export function fitHoopingsInView(c: Controller): void {
   if (!r) return;
   const reserve = panelReserve(c);
   const v = fitRect(r, { width: s.viewport.width - reserve, height: s.viewport.height }, 48);
-  c.setView({ ...v, centerX: v.centerX - reserve / 2 / v.zoom });
+  c.setView({ ...v, centerX: v.centerX + reserve / 2 / v.zoom });
 }
 
+/** ui-fn (hooping/roster/font): bring the hooping settings back when they are hidden behind their tab. */
+export function showHoopingPanel(c: Controller): void {
+  if (isFunctionPanelOpen(c, HOOPING_FN)) setFunctionPanelCollapsed(c, false);
+}
+
+/** Hooping mode on: its settings open in the function panel (functions.tsx follows the mode). */
 export function enterHoopingMode(c: Controller): void {
   if (!c.store.getState().design) return;
   if (c.store.getState().simulator.open) c.openSimulator(false);
   patchHoopingDoc(c, { mode: true });
+  showHoopingPanel(c);
   fitHoopingsInView(c);
 }
 
 export function exitHoopingMode(c: Controller): void {
   patchHoopingDoc(c, { mode: false, selected: null, view: null });
   hoopingStore(c).setState({ drag: null, repeatOpen: false, repeatPreview: null, settingsDraft: null });
+  closeFunctionPanel(c, HOOPING_FN);
 }
 
 export function toggleHoopingMode(c: Controller): void {

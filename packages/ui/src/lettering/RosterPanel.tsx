@@ -1,20 +1,25 @@
-// Team names / personalisation (LT-22, D-56): the name list as a small spreadsheet over the canvas
-// (not modal, so the canvas shows the row being previewed). Type or paste (from a spreadsheet:
-// tab / comma / semicolon separated), import CSV, step through rows with ↑ / ↓ (the canvas shows
-// each row live), export one machine file per row or one file with a stop between rows.
+// Team names / personalisation (LT-22, D-56): the name list as a small spreadsheet. ui-fn
+// (hooping/roster/font): the body of the function panel (lettering/functions.tsx) — a drawer over the
+// canvas, so the canvas beside it shows the row being previewed and keeps taking clicks. Type or paste
+// (from a spreadsheet: tab / comma / semicolon separated), import CSV, step through rows with ↑ / ↓
+// (the canvas shows each row live), export one machine file per row or one file with a stop between
+// rows. Closing the function (Done, ✕, Esc) ends the row preview.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileUp, Plus, Trash2, X } from 'lucide-react';
+import { Check, Download, FileUp, Plus, Trash2 } from 'lucide-react';
 import type { Format, Roster } from '@kasnak/engine-api';
 import { FORMATS } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
 import { Segmented, Select, Switch } from '../components/common/controls';
+import { closeFunctionPanel } from '../functions/functionPanel';
 import { errorMessage } from '../lib/format';
 import { exportRoster, saveRoster, setPlaceholder, singleText } from './commands';
 import { addRow, normalizedRoster, parseTable, pasteTable, placeholders, removeRows, rowPreviewCommand, setCell, storedRoster } from './roster';
 
-export function RosterPanel({ onClose }: { onClose: () => void }) {
+export const ROSTER_FN = 'lettering.roster';
+
+export function RosterPanelBody() {
   const { t } = useTranslation();
   const c = useController();
   const design = useApp((s) => s.design);
@@ -30,7 +35,6 @@ export function RosterPanel({ onClose }: { onClose: () => void }) {
   const [format, setFormat] = useState<Format>(() => (formats.find((f) => f === exportPrefs.format) ?? formats[0] ?? 'dst') as Format);
   const [combined, setCombined] = useState(exportPrefs.combined);
   const tableRef = useRef<HTMLTableElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const usedCols = new Set(fields.map((f) => f.column.toLowerCase()));
 
   const setRow = useCallback(
@@ -129,26 +133,8 @@ export function RosterPanel({ onClose }: { onClose: () => void }) {
   const canExport = typeof c.engine.exportRoster === 'function';
 
   return (
-    <div
-      ref={panelRef}
-      className="k-lt-roster"
-      role="dialog"
-      aria-modal="false"
-      aria-label={t('lettering.roster.title')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <header className="k-lt-roster-head">
-        <h2>{t('lettering.roster.title')}</h2>
-        <span className="k-muted">{t('lettering.roster.count', { count: roster.rows.length })}</span>
-        <button type="button" className="k-icon-btn small" aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>
-          <X size={15} aria-hidden />
-        </button>
-      </header>
+    <div className="k-fn-section k-lt-roster">
+      <p className="k-lt-roster-count k-muted">{t('lettering.roster.count', { count: roster.rows.length })}</p>
       {fields.length === 0 ? (
         <div className="k-lt-roster-empty">
           <p>{t('lettering.roster.noFields')}</p>
@@ -255,6 +241,11 @@ export function RosterPanel({ onClose }: { onClose: () => void }) {
           {!canExport && <p className="k-field-hint">{t('lettering.roster.noExport')}</p>}
         </>
       )}
+      <div className="k-inline-actions">
+        <button type="button" className="k-btn ghost small" onClick={() => closeFunctionPanel(c, ROSTER_FN)}>
+          <Check size={14} aria-hidden /> {t('lettering.letters.done')}
+        </button>
+      </div>
     </div>
   );
 }

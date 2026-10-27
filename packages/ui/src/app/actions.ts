@@ -95,6 +95,7 @@ import { createDecorActions } from '../decor/actions';
 import { createElementsActions } from '../elements/actions';
 // ui-fixes (owner report 2026-10-26): hide / show the properties panel and the function panel
 import { createFunctionActions } from '../functions/actions';
+import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -178,7 +179,7 @@ export function createActions(c: Controller): Action[] {
       label: 'menu.importImage',
       icon: ImagePlus,
       available: f.autoDigitize,
-      run: () => c.openDialog({ kind: 'autoDigitize' }),
+      run: () => openAutoDigitize(c), // ui-fn (arrange/digitize): the function panel
     },
     {
       id: 'file.addBackdrop',

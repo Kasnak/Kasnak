@@ -1,5 +1,5 @@
 // ui-arrange (K1): the sewing-order panel's group rows, colour solo and click order, the
-// keyboard shortcuts, and the floating shaping panels (live preview, Apply = one undo step).
+// keyboard shortcuts, and the shaping commands in the function panel (live preview, Apply = one undo step).
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -127,7 +127,7 @@ describe('shaping panels and shortcuts (ui-arrange)', () => {
     fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
     await screen.findByText('2 objects selected');
     fireEvent.keyDown(window, { key: 'o', code: 'KeyO', ctrlKey: true, altKey: true });
-    const panel = await screen.findByRole('dialog', { name: 'Outline / offset' });
+    const panel = await screen.findByRole('complementary', { name: 'Outline / offset' });
     await waitFor(() => expect(engine.mock.calls).toContain('previewPattern'));
     expect(engine.mock.getDesign().objects).toHaveLength(2); // preview only
     fireEvent.click(within(panel).getByRole('radio', { name: 'Filled ring' }));
@@ -137,7 +137,7 @@ describe('shaping panels and shortcuts (ui-arrange)', () => {
     expect(ring.stitch.type).toBe('fill');
     expect(ring.shape.type === 'path' && ringsArea(ringsOf(ring.shape.path))).toBeCloseTo(28 * 18 - 24 * 14, 3);
     await screen.findByRole('button', { name: 'Undo Outline' });
-    expect(screen.queryByRole('dialog', { name: 'Outline / offset' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Outline / offset' })).toBeNull();
   });
 
   it('Esc cancels a panel and drops its preview; nothing changes', async () => {
@@ -146,9 +146,9 @@ describe('shaping panels and shortcuts (ui-arrange)', () => {
     fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
     await screen.findByText('2 objects selected');
     fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true, altKey: true });
-    await screen.findByRole('dialog', { name: 'Divide overlaps' });
+    await screen.findByRole('complementary', { name: 'Divide overlaps' });
     fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Divide overlaps' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Divide overlaps' })).toBeNull());
     expect(engine.mock.getDesign().objects.map((o) => o.shape)).toEqual(objs.map((o) => o.shape));
   });
 

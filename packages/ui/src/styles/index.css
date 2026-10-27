@@ -2848,11 +2848,6 @@ p.k-field-hint {
   font-size: var(--fs-sm);
 }
 
-.k-digitize {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
 .k-digitize-preview {
   display: flex;
   flex-direction: column;
@@ -4649,50 +4644,8 @@ p.k-field-hint {
   top: auto;
   bottom: 12px;
 }
-.k-arr-panel {
-  position: absolute;
-  top: 34px;
-  left: 36px;
-  width: 300px;
-  max-width: calc(100% - 28px);
-  max-height: calc(100% - 48px);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  pointer-events: auto;
-}
-.k-arr-panel-title {
-  font-weight: 600;
-  font-size: var(--fs-sm);
-}
-.k-arr-panel-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.k-arr-panel-note {
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.k-arr-panel-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
+/* ui-fn (arrange/digitize): the shaping commands' floating panels moved into the function panel */
 @media (max-width: 760px) {
-  .k-arr-panel {
-    left: 8px;
-    right: 8px;
-    width: auto;
-    max-width: none;
-  }
   .k-arr-header-actions .k-btn svg + * {
     display: none;
   }
@@ -6052,7 +6005,6 @@ p.k-field-hint {
 }
 /* ===== end ui-shell (K1/K2) ===== */
 /* ui-arrange (K1): floating bars and panels follow the UI scale (CU-08) */
-.kasnak-app[data-ui-scale] .k-arr-panel,
 .kasnak-app[data-ui-scale] .k-arr-bar {
   zoom: var(--k-ui-scale, 1);
 }
@@ -8069,39 +8021,13 @@ p.k-field-hint {
   stroke-width: 1.5;
 }
 
-/* the panel (portal into .k-canvas-wrap) */
-.k-hooping-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 6;
-}
-.k-hooping-panel {
-  position: absolute;
-  top: 34px;
-  left: 36px;
-  width: 320px;
-  max-width: calc(100% - 28px);
-  max-height: calc(100% - 48px);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
+/* ui-fn (hooping/roster/font): the mode's settings are a function panel body (frame, header and
+   scrolling come from .k-fn-panel); these rules only lay out the body */
+.k-hooping-fn {
   gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  pointer-events: auto;
 }
-.kasnak-app[data-ui-scale] .k-hooping-panel {
-  zoom: var(--k-ui-scale, 1);
-}
-.k-hooping-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+.k-hooping-fn > .k-hooping-sub {
+  margin: 0;
 }
 .k-hooping-title {
   font-weight: 600;
@@ -8250,10 +8176,10 @@ p.k-field-hint {
   border-radius: var(--radius);
 }
 .k-hooping-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
+  margin-top: 4px;
+}
+.k-hooping-foot > .k-btn:last-child {
+  margin-left: auto;
 }
 
 /* Design panel and export dialog */
@@ -8285,15 +8211,6 @@ p.k-field-hint {
   align-items: center;
   justify-content: space-between;
   color: var(--warning);
-}
-@media (max-width: 760px) {
-  .k-hooping-panel {
-    left: 8px;
-    right: 8px;
-    width: auto;
-    max-width: none;
-    max-height: 55%;
-  }
 }
 /* ===== end ui-hooping (K5) ===== */
 
@@ -8737,36 +8654,16 @@ p.k-field-hint {
 .k-lt-chip .k-lt-env-tile span {
   display: none;
 }
-/* name list (LT-22) */
+/* name list (LT-22). ui-fn (hooping/roster/font): a function panel body (frame, header and
+   scrolling come from .k-fn-panel) */
 .k-lt-roster {
-  position: fixed;
-  top: 108px;
-  left: 76px;
-  z-index: 40;
-  width: min(560px, calc(100vw - 96px));
-  max-height: calc(100vh - 160px);
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
   color: var(--text);
   font-size: var(--fs);
 }
-.k-lt-roster-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.k-lt-roster-head h2 {
+.k-lt-roster-count {
   margin: 0;
-  font-size: 15px;
-}
-.k-lt-roster-head .k-icon-btn {
-  margin-left: auto;
+  font-size: var(--fs-xs);
 }
 .k-lt-roster-tools {
   display: flex;
@@ -8780,6 +8677,7 @@ p.k-field-hint {
 .k-lt-roster-grid {
   overflow: auto;
   min-height: 120px;
+  max-height: 45vh;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
@@ -8822,6 +8720,10 @@ p.k-field-hint {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.k-lt-roster > .k-inline-actions,
+.k-lt-wizard-actions {
+  justify-content: flex-end;
 }
 .k-lt-roster-empty {
   display: flex;
@@ -8874,16 +8776,6 @@ p.k-field-hint {
 .k-lt-glyph > span {
   font-size: var(--fs-xs);
   color: var(--text-3);
-}
-@media (max-width: 760px) {
-  .k-lt-roster {
-    left: 8px;
-    right: 8px;
-    top: auto;
-    bottom: 8px;
-    width: auto;
-    max-height: 60%;
-  }
 }
 /* ===== end ui-lettering (K4) ===== */
 
@@ -10157,27 +10049,21 @@ rect.k-decor-knob:hover {
 }
 
 /* ----- sewing-order strip: details of the selection, the folded strip's chip ----- */
-.k-sequence:not(.collapsed) {
-  height: 162px;
-}
-.k-sequence.k-arr-has-groups:not(.collapsed) {
-  height: calc(162px + var(--arr-group-depth, 1) * 19px);
-}
+/* ui-fn (arrange/digitize), audit: the details sit in the strip's header line (no row of their own,
+   the strip keeps its 128 px) */
 .k-seq-details {
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: 34px;
-  padding: 0 12px;
+  gap: 12px;
+  height: 100%;
+  padding: 0 4px;
   overflow-x: auto;
   overflow-y: hidden;
   white-space: nowrap;
   font-size: var(--fs-sm);
-  border-bottom: 1px dashed var(--border);
-}
-.k-seq-details.empty {
-  color: var(--text-3);
+  scrollbar-width: thin;
 }
 .k-seq-details-item {
   display: inline-flex;
@@ -10282,3 +10168,60 @@ rect.k-decor-knob:hover {
   scroll-padding-bottom: 24px;
 }
 /* ===== end ui-fixes (owner report 2026-10-26) ===== */
+
+/* ===== ui-fn (arrange/digitize): the shaping commands and image → embroidery in the function panel,
+   the simulator's bar at the needle, toasts above the sewing-order strip ===== */
+.k-toasts {
+  /* measured by <Toasts/>: the bottom of the canvas area, centred on it */
+  bottom: var(--k-toast-bottom, 44px);
+  left: var(--k-toast-x, 50%);
+}
+/* outline, divide, simplify, fill holes, step and repeat (arrange/ArrangePanels.tsx) */
+.k-arr-fn {
+  gap: 10px;
+}
+.k-arr-fn-note {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.k-arr-fn-actions {
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+/* image → embroidery (components/panels/AutoDigitizePanel.tsx): the picture fits the drawer */
+.k-digitize-fn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.k-digitize-fn .k-dropzone {
+  min-height: 150px;
+}
+.k-digitize-fn .k-digitize-preview img,
+.k-digitize-fn .k-digitize-preview .k-crop img {
+  max-height: 240px;
+}
+.k-digitize-fn .k-digitize-stage {
+  min-height: 96px;
+}
+.k-digitize-fn .k-digitize-file span {
+  min-width: 0;
+}
+/* Make embroidery stays on the drawer's bottom edge while the options scroll (.k-fn-body padding) */
+.k-digitize-fn-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  justify-content: flex-end;
+  margin: 0 -14px -24px;
+  padding: 10px 14px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+/* the simulator's bar: Pins menu */
+.k-selbar-menu {
+  min-width: 190px;
+}
+/* ===== end ui-fn (arrange/digitize) ===== */

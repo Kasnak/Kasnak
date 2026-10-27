@@ -132,7 +132,7 @@ describe('tool parity (T1)', () => {
     // the open document is untouched
     expect(engine.mock.getDesign().objects).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Digitize this preview' }));
-    const digitize = await screen.findByRole('dialog', { name: 'Image to embroidery' });
+    const digitize = await screen.findByRole('complementary', { name: 'Image to embroidery' }) // ui-fn (arrange/digitize): the function panel;
     expect(within(digitize).getByText(/small preview stored in the EMB file/)).toBeTruthy();
     expect(within(digitize).getByText('rose.jpg')).toBeTruthy();
   });

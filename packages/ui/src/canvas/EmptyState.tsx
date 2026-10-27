@@ -3,6 +3,7 @@
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, FolderOpen, ImagePlus, ImageUp, Square, Type, LayoutTemplate } from 'lucide-react';
 import { useApp, useController } from '../app/context';
+import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 
 export function EmptyState() {
   const { t } = useTranslation();
@@ -28,7 +29,7 @@ export function EmptyState() {
           <span className="k-empty-card-sub">{t('empty.shapeSub')}</span>
         </button>
         {c.engine.features.autoDigitize ? (
-          <button type="button" className="k-empty-card" onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
+          <button type="button" className="k-empty-card" onClick={() => openAutoDigitize(c)}>
             <ImagePlus size={22} aria-hidden />
             <span className="k-empty-card-title">{t('empty.image')}</span>
             <span className="k-empty-card-sub">{t('empty.imageSub')}</span>

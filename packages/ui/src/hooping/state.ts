@@ -19,6 +19,8 @@ import type { LocalPlan } from './coverage';
 import { REPEAT_MAX, REPEAT_MIN, type RepeatDirection, type RepeatParams } from './layout';
 
 export const HOOPING_SETTING = 'ui.hooping';
+/** ui-fn (hooping/roster/font): id of the hooping settings in the function panel (functions.tsx). */
+export const HOOPING_FN = 'hooping.panel';
 
 /** Default multi-hooping settings (same as Rust `HoopingSettings::default`). */
 export const DEFAULT_HOOPING_SETTINGS: HoopingSettings = { overlap: 2, prefer_edges: true, registration_marks: true, baste_each: true };

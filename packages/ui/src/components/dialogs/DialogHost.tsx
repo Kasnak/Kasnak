@@ -2,7 +2,6 @@
 
 import { useApp, useController } from '../../app/context';
 import { AiConsentDialog, AiProvidersDialog } from '../ai/AiDialogs';
-import { AutoDigitizeDialog } from './AutoDigitizeDialog';
 import { CommandPalette } from './CommandPalette';
 import { ExportDialog } from './ExportDialog';
 import { EmbDialog } from './EmbDialog';
@@ -14,8 +13,7 @@ import { SvgImportDialog } from './SvgImportDialog';
 import { WelcomeDialog } from './WelcomeDialog';
 // ui-production (K3): reports, vector export, charts, needle map, shopping list, recent exports
 import { ProductionDialog } from '../../production/ProductionDialogs';
-// ui-lettering (K4)
-import { LetteringDialog } from '../../lettering/LetteringDialogs';
+// ui-fn (hooping/roster/font): the name list and the font wizard moved to the function panel (lettering/functions.tsx)
 
 export function DialogHost() {
   const c = useController();
@@ -27,8 +25,6 @@ export function DialogHost() {
       return <ExportDialog onClose={close} />;
     case 'exportPng':
       return <ExportPngDialog onClose={close} />;
-    case 'autoDigitize':
-      return <AutoDigitizeDialog onClose={close} />;
     case 'svgImport':
       return <SvgImportDialog name={dialog.name} text={dialog.text} replace={dialog.replace} onClose={close} />;
     case 'settings':
@@ -55,8 +51,5 @@ export function DialogHost() {
       return <ImageDropDialog name={dialog.name} bytes={dialog.bytes} onClose={close} />;
     case 'production':
       return <ProductionDialog view={dialog.view} onClose={close} />;
-    // ui-lettering (K4): name list (LT-22), make embroidery font (LT-04)
-    case 'lettering':
-      return <LetteringDialog view={dialog.view} onClose={close} />;
   }
 }

@@ -4,6 +4,7 @@
 
 import { CLIPBOARD_PREFIX } from '../lib/clipboard';
 import type { Controller } from '../store/controller';
+import { openAutoDigitize } from '../components/panels/AutoDigitizePanel';
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/gif'];
 
@@ -17,8 +18,7 @@ export function offerImage(c: Controller, bytes: Uint8Array, mime: string): bool
     return true;
   }
   if (c.engine.features.autoDigitize) {
-    c.pendingImage = { name, bytes };
-    c.openDialog({ kind: 'autoDigitize' });
+    openAutoDigitize(c, { name, bytes }); // ui-fn (arrange/digitize): the function panel
     return true;
   }
   c.toast('info', c.t('digitize.desktopOnly'));

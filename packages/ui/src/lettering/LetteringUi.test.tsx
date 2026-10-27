@@ -1,6 +1,7 @@
 // ui-lettering (K4) components against the mock engine: text panel (font picker with previews and
 // live preview, symbols at the cursor, size range, effects, personalisation), object panel
 // (envelope presets, guide), the name list panel and the font wizard.
+// ui-fn (hooping/roster/font): the name list and the font wizard open in the function panel.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,6 +25,8 @@ import { LETTERING_SETTINGS } from './state';
 // ui-fixes (owner report 2026-10-26): the envelope's options are in the function panel
 import { FunctionPanelHost } from '../functions/FunctionPanelHost';
 import { openEnvelopePanel } from './EnvelopePanel';
+import { isFunctionPanelOpen } from '../functions/functionPanel';
+import { KasnakApp } from '../KasnakApp';
 
 afterEach(cleanup);
 
@@ -177,7 +180,7 @@ describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
     await settle();
     expect(spec().placeholder).toBe('Name');
     fireEvent.click(screen.getByRole('button', { name: 'Name list (team names)…' }));
-    const panel = await screen.findByRole('dialog', { name: 'Name list' });
+    const panel = await screen.findByRole('complementary', { name: 'Name list' });
     const first = within(panel).getByLabelText('Name, row 1') as HTMLInputElement;
     fireEvent.focus(first);
     fireEvent.paste(first, { clipboardData: { getData: () => 'Ece\nAli\nZeynep\n' } });
@@ -199,6 +202,7 @@ describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
     expect(engine.mock.rosterExports[0].options.combined).toBe(true);
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(store.getState().lettering.rosterRow).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Name list' })).toBeNull();
     await done();
   });
 });
@@ -237,8 +241,12 @@ describe('envelope (LT-11, AR-21) in the function panel and the guide toggle (OS
 describe('make embroidery font (LT-04)', () => {
   it('licence first, convert, review notes and glyphs, save to My fonts and use it', async () => {
     const { c, store, engine, spec, settle, done } = await setup([text('Ada')]);
-    act(() => c.openDialog({ kind: 'lettering', view: { id: 'fontWizard' } }));
-    const dlg = await screen.findByRole('dialog', { name: 'Make an embroidery font' });
+    // from the font list's button (also the File menu / palette action)
+    fireEvent.click(screen.getByRole('button', { name: /^Font: Kasnak Sans/ }));
+    await screen.findByRole('listbox', { name: 'Font' });
+    fireEvent.click(screen.getByRole('button', { name: /Make embroidery font/ }));
+    const dlg = await screen.findByRole('complementary', { name: 'Make an embroidery font' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     const choose = within(dlg).getByRole('button', { name: /Choose a font file/ });
     expect((choose as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dlg).getByRole('checkbox', { name: 'I may use this font for embroidery' }));
@@ -253,6 +261,103 @@ describe('make embroidery font (LT-04)', () => {
     await waitFor(() => expect(spec().font.source).toBe('embedded'));
     expect(store.getState().lettering.myFonts.map((f) => f.name)).toEqual(['Brush Hand']);
     expect(store.getState().dialog).toBeNull();
+    // saving closes the function
+    expect(isFunctionPanelOpen(c)).toBe(false);
     await done();
+  });
+});
+
+// ui-fn (hooping/roster/font): owner rule — a function's settings never block the design area. The
+// name list and the font wizard in the whole app: from their entry points into the function panel
+// (beside the canvas, no dialog), and the canvas keeps taking clicks while they are open.
+describe('name list and font wizard in the function panel', () => {
+  if (typeof window.PointerEvent === 'undefined') {
+    class PointerEventStub extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+      }
+    }
+    (window as unknown as { PointerEvent: typeof PointerEventStub }).PointerEvent = PointerEventStub;
+  }
+  /** Give the canvas a size (jsdom has no layout). */
+  function sizeCanvas() {
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('k-canvas') ? 1000 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('k-canvas') ? 700 : 0; } });
+    return () => {
+      if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw);
+      if (ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ch);
+    };
+  }
+  const film = () => within(screen.getByRole('listbox', { name: 'Sewing order' }));
+  const selected = () => film().getAllByRole('option').map((o) => o.getAttribute('aria-selected') === 'true');
+  const click = (el: Element, x: number, y: number) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: y, pointerId: 1 });
+    fireEvent.pointerUp(el, { button: 0, clientX: x, clientY: y, pointerId: 1 });
+  };
+
+  it('open from the shortcut and the palette beside the canvas, which keeps selecting', async () => {
+    const restore = sizeCanvas();
+    try {
+      const base = createMockEngine().mock.getDesign();
+      const square = makePathObject(rectanglePath({ x: 40, y: -10 }, { x: 60, y: 10 }), 0, 'Square');
+      const engine = createMockEngine({ design: { ...base, objects: [text('NAME', { placeholder: 'Name' }), square] }, settings: { [SETTINGS.firstRun]: true } });
+      render(<KasnakApp engine={engine} />);
+      await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+      await waitFor(() => expect(engine.mock.calls.filter((x) => x === 'objectBounds').length).toBeGreaterThan(0));
+      const app = document.querySelector('.kasnak-app') as HTMLElement;
+      const gridItems = app.children.length;
+      const canvas = screen.getByRole('application', { name: 'Design canvas' });
+      // the square's box on screen (from its selection handles)
+      const card = film().getAllByRole('option')[1];
+      fireEvent.pointerDown(card, { button: 0 });
+      fireEvent.pointerUp(card, { button: 0 });
+      const box = await waitFor(() => {
+        const r = document.querySelector('.k-selection-box .k-bbox');
+        expect(r).not.toBeNull();
+        return r!;
+      });
+      const cx = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2;
+      const cy = Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2;
+      click(canvas, 2, 2);
+      await waitFor(() => expect(selected()).toEqual([false, false]));
+
+      // Ctrl+Alt+N: the name list
+      fireEvent.keyDown(window, { key: 'n', code: 'KeyN', ctrlKey: true, altKey: true });
+      const roster = await screen.findByRole('complementary', { name: 'Name list' });
+      expect(roster.parentElement?.classList.contains('k-right')).toBe(true);
+      expect(canvas.contains(roster)).toBe(false);
+      expect(app.children.length).toBe(gridItems);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(within(roster).getByLabelText('Name, row 1')).toBeTruthy();
+      click(canvas, cx, cy);
+      await waitFor(() => expect(selected()).toEqual([false, true]));
+      expect(screen.getByRole('complementary', { name: 'Name list' })).toBe(roster);
+      // pointer events in the panel never reach the canvas
+      click(roster, 2, 2);
+      expect(selected()).toEqual([false, true]);
+
+      // command palette → Make embroidery font…: replaces the name list (one function at a time)
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'embroidery font' } });
+      fireEvent.click(await screen.findByRole('option', { name: /Make embroidery font/ }));
+      const wizard = await screen.findByRole('complementary', { name: 'Make an embroidery font' });
+      expect(screen.queryByRole('complementary', { name: 'Name list' })).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(within(wizard).getByRole('checkbox', { name: 'I may use this font for embroidery' })).toBeTruthy();
+      click(canvas, 2, 2);
+      await waitFor(() => expect(selected()).toEqual([false, false]));
+      click(canvas, cx, cy);
+      await waitFor(() => expect(selected()).toEqual([false, true]));
+      expect(screen.getByRole('complementary', { name: 'Make an embroidery font' })).toBe(wizard);
+      // Cancel closes it
+      fireEvent.click(within(wizard).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Make an embroidery font' })).toBeNull());
+    } finally {
+      restore();
+    }
   });
 });

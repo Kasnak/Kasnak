@@ -124,7 +124,7 @@ async function renderApp(opts: MockEngineOptions = {}) {
 async function openDialog(engine: ReturnType<typeof createMockEngine>) {
   engine.mock.nextOpenFile = { name: 'logo.png', bytes: png(240, 240) };
   fireEvent.click(screen.getAllByRole('button', { name: /Image to embroidery/ })[0]);
-  const dlg = await screen.findByRole('dialog', { name: 'Image to embroidery' });
+  const dlg = await screen.findByRole('complementary', { name: 'Image to embroidery' }) // ui-fn (arrange/digitize): the function panel;
   fireEvent.click(within(dlg).getByRole('button', { name: /Choose an image/ }));
   await within(dlg).findByText('logo.png');
   return dlg;

@@ -1,13 +1,14 @@
-// ui-hooping (K5): the hooping mode's floating panel (top left of the canvas, non-modal).
-// Hoop for new hoopings · Auto layout · Add · Repeat (HO-11) · the hoopings in sewing order with
-// stitches / colours (engine plan, else the UI's estimate "≈"), show-only and sew-out preview,
+// ui-hooping (K5): the hooping mode's settings. ui-fn (hooping/roster/font): the body of the
+// function panel (functions.tsx opens it with the mode; it used to float at the top left of the
+// canvas). Hoop for new hoopings · Auto layout · Add · Repeat (HO-11) · the hoopings in sewing order
+// with stitches / colours (engine plan, else the UI's estimate "≈"), show-only and sew-out preview,
 // order, remove · the selected hooping's place, angle, hoop and name · split settings (HO-08 overlap
-// and colour edges, HO-09 registration marks, HO-10 baste each hooping) · export. Every change is
-// one undo step and shows on the canvas at once.
+// and colour edges, HO-09 registration marks, HO-10 baste each hooping) · export · Done. Every
+// change is one undo step and shows on the canvas at once.
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, Download, Eye, EyeOff, LayoutGrid, Play, Plus, Repeat, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, LayoutGrid, Play, Plus, Repeat, RotateCw, Trash2, X } from 'lucide-react';
 import type { Hooping } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
 import { NumberField, Segmented, Select, SwitchRow } from '../components/common/controls';
@@ -25,7 +26,6 @@ import {
   clearHoopings,
   commitHoopingSettings,
   endHoopingSettingsPreview,
-  exitHoopingMode,
   hoopForNew,
   moveHoopingOrder,
   moveHoopingTo,
@@ -47,7 +47,8 @@ import { hoopingExportBlocker } from './export';
 import { hoopingColor } from './geometry';
 import { defaultRepeatStep, layoutOverlap, repeatLayout, REPEAT_MAX, REPEAT_MIN, type RepeatDirection } from './layout';
 import { shownEnginePlan, uncoveredCount, warmHoopingPlan } from './plan';
-import { OVERLAP_MAX, OVERLAP_MIN, hoopingSettingsOf, hoopingStore, useHooping, useHoopingDoc, useHoopingShallow } from './state';
+import { HOOPING_FN, OVERLAP_MAX, OVERLAP_MIN, hoopingSettingsOf, hoopingStore, useHooping, useHoopingDoc, useHoopingShallow } from './state';
+import { closeFunctionPanel } from '../functions/functionPanel';
 
 export function hoopingLabel(t: (k: string, o?: Record<string, unknown>) => string, h: Pick<Hooping, 'name'>, i: number): string {
   return h.name?.trim() || t('hooping.nth', { n: i + 1 });
@@ -62,7 +63,7 @@ function useHoopSize() {
   };
 }
 
-export function HoopingPanel() {
+export function HoopingPanelBody() {
   const { t, i18n } = useTranslation();
   const c = useController();
   const tab = useApp((s) => s.activeTab);
@@ -90,29 +91,10 @@ export function HoopingPanel() {
     return null;
   };
 
+  // (Esc while the mode is on: install.ts — cancel the drag, close Repeat, deselect, then leave.)
   return (
-    <div
-      className="k-hooping-panel"
-      role="dialog"
-      aria-modal="false"
-      aria-label={t('hooping.panel.title')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && (e.target as HTMLElement).tagName !== 'INPUT') {
-          e.preventDefault();
-          e.stopPropagation();
-          exitHoopingMode(c);
-        }
-      }}
-    >
-      <header className="k-hooping-head">
-        <div>
-          <div className="k-hooping-title">{t('hooping.panel.title')}</div>
-          <div className="k-hooping-sub">{hoopings.length ? t('hooping.panel.count', { count: hoopings.length }) : t('hooping.panel.none')}</div>
-        </div>
-        <button type="button" className="k-btn small primary" onClick={() => exitHoopingMode(c)}>
-          {t('hooping.panel.done')}
-        </button>
-      </header>
+    <div className="k-fn-section k-hooping-fn">
+      <p className="k-hooping-sub">{hoopings.length ? t('hooping.panel.count', { count: hoopings.length }) : t('hooping.panel.none')}</p>
 
       <HoopPicker />
 
@@ -220,8 +202,8 @@ export function HoopingPanel() {
         <SwitchRow label={t('hooping.settings.baste')} hint={t('hooping.settings.basteHint')} checked={hs.baste_each} onChange={(v) => void setHoopingSettings(c, { baste_each: v })} />
       </details>
 
-      <footer className="k-hooping-foot">
-        <button type="button" className="k-btn small primary" disabled={!!blocker} title={blocker ? t(blocker) : undefined} onClick={() => c.openDialog({ kind: 'export' })}>
+      <div className="k-inline-actions k-hooping-foot">
+        <button type="button" className="k-btn small" disabled={!!blocker} title={blocker ? t(blocker) : undefined} onClick={() => c.openDialog({ kind: 'export' })}>
           <Download size={14} aria-hidden /> {t('hooping.panel.export')}
         </button>
         {hoopings.length > 0 && (
@@ -229,7 +211,11 @@ export function HoopingPanel() {
             {t('hooping.panel.clear')}
           </button>
         )}
-      </footer>
+        {/* Done = close the function = leave hooping mode */}
+        <button type="button" className="k-btn small primary" onClick={() => closeFunctionPanel(c, HOOPING_FN)}>
+          <Check size={14} aria-hidden /> {t('hooping.panel.done')}
+        </button>
+      </div>
       {blocker && hoopings.length > 0 && <p className="k-field-hint">{t(blocker)}</p>}
     </div>
   );

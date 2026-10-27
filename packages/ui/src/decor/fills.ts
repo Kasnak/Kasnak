@@ -230,6 +230,33 @@ export async function blendTwoColours(c: Controller): Promise<ObjectId | null> {
     cmds.push({ type: 'update_object', object: base }, { type: 'add_object', object: top, index });
     return c.batch(cmds, label('blend'));
   }, { select: [id] });
-  if (ok) c.toast('success', c.t('decor.fill.blendDone'));
+  if (ok) {
+    reselectOnUndo(c, id, o.id);
+    c.toast('success', c.t('decor.fill.blendDone'));
+  }
   return ok ? id : null;
+}
+
+// ui-fn (arrange/digitize), audit: undoing the blend removes its new layer, which was the
+// selection, so the selection used to end up empty. Undo selects the original object again.
+const blendLayers = new WeakMap<Controller, Map<ObjectId, ObjectId>>();
+
+/** After an undo of the blend that made `layer` from `source`, select `source` (once per app). */
+function reselectOnUndo(c: Controller, layer: ObjectId, source: ObjectId): void {
+  let pairs = blendLayers.get(c);
+  if (!pairs) {
+    const map = new Map<ObjectId, ObjectId>();
+    pairs = map;
+    blendLayers.set(c, map);
+    c.store.subscribe((s, prev) => {
+      // an undo of the blend: its label moves to Redo, the layer disappears with the selection
+      if (s.design === prev.design || !s.design || !prev.design || s.selection.length || s.doc.redoLabel !== label('blend')) return;
+      for (const [top, base] of map) {
+        if (s.design.objects.some((o) => o.id === top) || !prev.design.objects.some((o) => o.id === top)) continue;
+        if (s.design.objects.some((o) => o.id === base)) c.select([base], { exact: true });
+        return;
+      }
+    });
+  }
+  pairs.set(layer, source);
 }

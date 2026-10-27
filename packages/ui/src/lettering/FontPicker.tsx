@@ -14,6 +14,8 @@ import { fontPreviews, previewText } from './probe';
 import { OutlinePreview } from './controls';
 import { scratchAvailable } from './scratch';
 import { formatNum } from '../lib/format';
+// ui-fn (hooping/roster/font): the font wizard opens in the function panel
+import { openFontWizard } from './functions';
 
 export interface FontRow {
   key: string;
@@ -289,7 +291,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
                 onClick={() => {
                   stopPreview();
                   setOpen(false);
-                  c.openDialog({ kind: 'lettering', view: { id: 'fontWizard' } });
+                  openFontWizard(c);
                 }}
               >
                 <FilePlus2 size={14} aria-hidden /> {t('lettering.actions.makeFont')}

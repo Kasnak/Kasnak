@@ -70,8 +70,8 @@ import { DEFAULT_IMAGE_PREFS, type ImagePrefs } from '../shell/imageTrack';
 import { INITIAL_PRODUCTION_DOC, INITIAL_PRODUCTION_UI, type ProductionDocState, type ProductionUiState, type ProductionView } from '../production/state';
 // ui-library (K3): dialogs of the library features (types only)
 import type { LibraryDialog } from '../library/types';
-// ui-lettering (K4): fonts, letter selection, roster preview, lettering dialogs
-import { INITIAL_LETTERING, type LetteringState, type LetteringView } from '../lettering/state';
+// ui-lettering (K4): fonts, letter selection, roster preview
+import { INITIAL_LETTERING, type LetteringState } from '../lettering/state';
 
 export type ToolId =
   | 'select'
@@ -154,7 +154,7 @@ export type ConfirmChoice = 'save' | 'discard' | 'cancel';
 export type DialogState =
   | { kind: 'export' }
   | { kind: 'exportPng' }
-  | { kind: 'autoDigitize' }
+  // ui-fn (arrange/digitize): image → embroidery is a function panel (components/panels/AutoDigitizePanel.tsx)
   | { kind: 'svgImport'; name: string; text: string; replace: boolean }
   | { kind: 'settings'; section?: 'mcp' }
   | { kind: 'aiProviders'; editId?: string }
@@ -170,9 +170,9 @@ export type DialogState =
   // ui-production (K3): reports, vector export, charts, needle map, shopping list, export history
   | { kind: 'production'; view: ProductionView }
   // ui-library (K3): batch convert, import options, PDF / AI import, USB stick, template, restore (library/LibraryDialogs.tsx)
-  | { kind: 'library'; dialog: LibraryDialog }
-  // ui-lettering (K4): roster editor (LT-22), make embroidery font (LT-04) — lettering/LetteringDialogs.tsx
-  | { kind: 'lettering'; view: LetteringView };
+  | { kind: 'library'; dialog: LibraryDialog };
+// ui-fn (hooping/roster/font): the name list (LT-22) and "Make embroidery font" (LT-04) are no
+// longer dialogs: they open in the function panel (lettering/functions.tsx).
 
 /** An autosave to restore; `docKey` identifies it with tabs (D-39). */
 export type RecoveryItem = RecoveryInfo & { docKey?: string };

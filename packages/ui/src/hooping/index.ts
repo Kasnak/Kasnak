@@ -2,7 +2,9 @@
 // See docs/ui.md "Multi-hooping (K5)".
 
 export { HoopingOverlay, HoopingFabric, useHasHoopings } from './HoopingOverlay';
-export { HoopingPanel } from './HoopingPanel';
+// ui-fn (hooping/roster/font): the settings are a function panel body
+export { HoopingPanelBody } from './HoopingPanel';
+export { HOOPING_FN, openHoopingPanel, installHoopingFunction } from './functions';
 export { DesignHoopingSection } from './DesignHoopingSection';
 export { useHoopingExportChoice } from './HoopingExportChoice';
 export { createHoopingActions } from './actions';

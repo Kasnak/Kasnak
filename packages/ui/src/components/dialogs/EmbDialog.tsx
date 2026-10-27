@@ -9,6 +9,7 @@ import type { EmbInfo } from '@kasnak/engine-api';
 import { useController } from '../../app/context';
 import { Modal } from '../common/Modal';
 import { useObjectUrl } from '../common/useObjectUrl';
+import { openAutoDigitize } from '../panels/AutoDigitizePanel';
 
 export function EmbDialog({ name, info, onClose }: { name: string; info: EmbInfo | null; onClose: () => void }) {
   const { t } = useTranslation();
@@ -20,8 +21,9 @@ export function EmbDialog({ name, info, onClose }: { name: string; info: EmbInfo
   const canTrace = !!preview && !canDigitize && c.backdropSupported;
   const digitize = () => {
     if (!preview) return;
-    c.pendingImage = { name: `${name.replace(/\.[^.]+$/, '')}.jpg`, bytes: preview, fromEmb: true };
-    c.openDialog({ kind: 'autoDigitize' });
+    // ui-fn (arrange/digitize): image → embroidery is a function panel now (this dialog closes)
+    onClose();
+    openAutoDigitize(c, { name: `${name.replace(/\.[^.]+$/, '')}.jpg`, bytes: preview, fromEmb: true });
   };
   const meta: [string, string][] = [];
   if (info?.title) meta.push([t('emb.titleLabel'), info.title]);

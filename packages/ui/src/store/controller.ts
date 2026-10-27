@@ -179,8 +179,6 @@ export class Controller {
   rendererCommandCount: (() => number) | null = null;
   /** Last pointer position over the canvas (world mm). */
   pointerWorld: Point | null = null;
-  /** Image dropped on the canvas, picked up by the auto-digitize dialog. */
-  pendingImage: { name: string; bytes: Uint8Array; fromEmb?: boolean } | null = null;
   /** ui-library (K3): machine-file import options (IO-07) and PDF / AI import (IO-02); set by installLibrary. */
   libraryHooks: LibraryHooks | null = null;
 

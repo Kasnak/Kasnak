@@ -38,6 +38,11 @@ export const layoutEn = {
     motif: 'Motif',
     envelope: 'Envelope',
     envelopeHint: 'Bend into a shape: arch, wave, bulge…',
+    // ui-fn (arrange/digitize): the simulator's bar at the needle
+    needleLabel: 'At the needle in “{{name}}”',
+    split: 'Split here',
+    pins: 'Pins',
+    pinsHint: 'Pin a trim, a stop or a tie-off where the needle is',
   },
   transform: {
     label: 'Position and size',
@@ -102,6 +107,11 @@ export const layoutTr: typeof layoutEn = {
     motif: 'Motif',
     envelope: 'Zarf',
     envelopeHint: 'Bir biçime bük: kemer, dalga, şişkinlik…',
+    // ui-fn (arrange/digitize): the simulator's bar at the needle
+    needleLabel: '“{{name}}” içinde iğnenin olduğu yerde',
+    split: 'Burada böl',
+    pins: 'Makine işlevi',
+    pinsHint: 'İğnenin olduğu yere kesme, durdurma veya düğüm ekle',
   },
   transform: {
     label: 'Konum ve boyut',

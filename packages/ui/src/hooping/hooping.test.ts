@@ -24,6 +24,7 @@ import {
   exitHoopingMode,
   moveHoopingOrder,
   moveHoopingTo,
+  panelReserve,
   removeHooping,
   rotateHoopingTo,
   selectHooping,
@@ -44,6 +45,11 @@ import { hoopingExportBlocker, hoopingFileNames, runHoopingExport } from './expo
 import { createHoopingActions } from './actions';
 import { createActions } from '../app/actions';
 import { mockHoopingPlan } from '../testing/mockHooping';
+// ui-fn (hooping/roster/font)
+import { installHoopingFunction } from './functions';
+import { HOOPING_FN } from './state';
+import { closeFunctionPanel, functionPanelStore, isFunctionPanelOpen, openFunctionPanel, setFunctionPanelCollapsed } from '../functions/functionPanel';
+import { worldToScreen } from '../lib/view';
 
 const hoop100: Hoop = { id: '100x100', name: '100 × 100 mm', width: 100, height: 100 };
 const H = (cx: number, cy: number, rot = 0, hoop = hoop100, id = `h${cx}-${cy}`): Hooping => ({ id, name: '', hoop: { ...hoop }, center: { x: cx, y: cy }, rotation_deg: rot });
@@ -519,5 +525,70 @@ describe('keys, suggestion and actions', () => {
     all.find((a) => a.id === 'view.hoopTemplate')!.run();
     expect(hoopingStore(c).getState().prefs.template).toBe(true);
     expect(all.find((a) => a.id === 'view.hoopTemplate')!.dynamicLabel!(c.store.getState())).toBe('Hide the hoop template grid');
+  });
+});
+
+// ui-fn (hooping/roster/font): the mode's settings are in the function panel (no longer a panel
+// floating on the canvas); the panel follows the mode of the tab on show.
+describe('hooping settings in the function panel', () => {
+  it('opens with the mode, per tab; closing it or another function leaves the mode; hiding keeps it', async () => {
+    const { c, store } = await setup();
+    const stop = installHoopingFunction(c);
+    enterHoopingMode(c);
+    expect(isFunctionPanelOpen(c, HOOPING_FN)).toBe(true);
+    // hidden behind its tab: still in the mode; entering again (Design panel "Edit", Repeat) shows it
+    setFunctionPanelCollapsed(c, true);
+    expect(hoopingDoc(c).mode).toBe(true);
+    enterHoopingMode(c);
+    expect(functionPanelStore(c).getState().collapsed).toBe(false);
+    // closing the function (Done, ✕, Esc inside it) leaves the mode
+    closeFunctionPanel(c, HOOPING_FN);
+    expect(hoopingDoc(c).mode).toBe(false);
+    // leaving the mode (Esc on the canvas, the menus) closes it
+    toggleHoopingMode(c);
+    expect(isFunctionPanelOpen(c, HOOPING_FN)).toBe(true);
+    toggleHoopingMode(c);
+    expect(isFunctionPanelOpen(c)).toBe(false);
+    // one function at a time: another one replaces it and the mode ends
+    enterHoopingMode(c);
+    openFunctionPanel(c, { id: 'test.other', title: 'Other', render: () => null });
+    expect(isFunctionPanelOpen(c, 'test.other')).toBe(true);
+    expect(hoopingDoc(c).mode).toBe(false);
+    closeFunctionPanel(c);
+    // per tab: a new tab is not in the mode; back on the first one the settings open again
+    enterHoopingMode(c);
+    const first = store.getState().activeTab;
+    await c.newTab();
+    expect(store.getState().activeTab).not.toBe(first);
+    expect(hoopingDoc(c).mode).toBe(false);
+    expect(isFunctionPanelOpen(c)).toBe(false);
+    await c.activateTab(first);
+    expect(hoopingDoc(c).mode).toBe(true);
+    expect(isFunctionPanelOpen(c, HOOPING_FN)).toBe(true);
+    stop();
+  });
+
+  it('fits the view beside the panel, which lies over the right of the canvas', async () => {
+    const { c, store, settle } = await setup();
+    store.setState({ viewport: { width: 1200, height: 800 } });
+    const stop = installHoopingFunction(c);
+    await autoLayoutHoopings(c);
+    await settle();
+    enterHoopingMode(c);
+    expect(panelReserve(c)).toBe(300);
+    const s = store.getState();
+    const boxes = s.design!.hoopings!.map((h) => frameBox(hoopingFrame(h)));
+    const left = worldToScreen(s.view, s.viewport, { x: Math.min(...boxes.map((b) => b.min.x)), y: 0 }).x;
+    const right = worldToScreen(s.view, s.viewport, { x: Math.max(...boxes.map((b) => b.max.x)), y: 0 }).x;
+    // centred in the free part left of the panel (0 … 900 px)
+    expect((left + right) / 2).toBeCloseTo(450, 0);
+    expect(right).toBeLessThan(900);
+    // hidden behind its tab, or on a narrow screen: nothing to keep clear
+    setFunctionPanelCollapsed(c, true);
+    expect(panelReserve(c)).toBe(0);
+    setFunctionPanelCollapsed(c, false);
+    store.setState({ viewport: { width: 700, height: 800 } });
+    expect(panelReserve(c)).toBe(0);
+    stop();
   });
 });

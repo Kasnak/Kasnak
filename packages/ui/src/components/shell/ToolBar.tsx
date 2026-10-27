@@ -12,6 +12,7 @@ import { contrastText } from '../../lib/color';
 import { cmdLabel } from '../../app/labels';
 // ui-elements (K4): element library and monogram designer buttons in the lettering group
 import { ElementsToolButtons } from '../../elements/ToolButtons';
+import { openAutoDigitize } from '../panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
@@ -85,7 +86,7 @@ export function ToolBar() {
             {/* ui-elements (K4) */}
             {g.id === 'lettering' && <ElementsToolButtons />}
             {g.id === 'fills' && c.engine.features.autoDigitize && (
-              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => c.openDialog({ kind: 'autoDigitize' })}>
+              <IconButton label={t('menu.importImage')} tipSide="right" className="k-tool-btn" tabIndex={-1} onClick={() => openAutoDigitize(c)}>
                 <ImagePlus size={19} strokeWidth={1.8} />
               </IconButton>
             )}

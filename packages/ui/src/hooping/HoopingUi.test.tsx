@@ -2,6 +2,8 @@
 // panel, auto layout, list with counts, show-only, order), dragging a hoop on the canvas (one undo
 // step, the canvas tool untouched), the turn knob, repeat preview with match marks, the template
 // grid, basting in the Design panel, the export dialog's "one file per hooping", Turkish strings.
+// ui-fn (hooping/roster/font): the mode's settings are in the function panel (role complementary,
+// beside the canvas), which keeps taking clicks while it is open.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -50,7 +52,7 @@ const hoopingShortcut = () => fireEvent.keyDown(window, { key: 'h', code: 'KeyH'
 
 async function openModeWithLayout() {
   hoopingShortcut();
-  const panel = await screen.findByRole('dialog', { name: 'Hooping' });
+  const panel = await screen.findByRole('complementary', { name: 'Hooping' });
   fireEvent.click(within(panel).getByRole('button', { name: /Auto layout/ }));
   await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(3));
   return panel;
@@ -76,7 +78,7 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     await waitFor(() => expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0));
     // Done leaves the mode; the hoops stay (passive, not draggable)
     fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hooping' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Hooping' })).toBeNull());
     expect(document.querySelectorAll('.k-hooping[data-hooping]')).toHaveLength(3);
     expect(document.querySelector('.k-hooping-hit')).toBeNull();
     // Design panel summary
@@ -119,11 +121,11 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
   it('shows the engine split live while a hoop is dragged; the View menu lists the hooping actions', async () => {
     const { engine, d } = await renderApp();
     hoopingShortcut();
-    await screen.findByRole('dialog', { name: 'Hooping' });
+    await screen.findByRole('complementary', { name: 'Hooping' });
     // opening the panel warmed the planner (one hoop on the design, nothing changed)
     await waitFor(() => expect(engine.mock.hoopingPlanPreviews.some((p) => p?.hoopings?.[0]?.id === 'warm-up')).toBe(true));
     expect(d().hoopings ?? []).toEqual([]);
-    const panel = screen.getByRole('dialog', { name: 'Hooping' });
+    const panel = screen.getByRole('complementary', { name: 'Hooping' });
     fireEvent.click(within(panel).getByRole('button', { name: /Auto layout/ }));
     await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(3));
     await waitFor(() => expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0));
@@ -143,6 +145,8 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     // live: the engine planned the dragged placement; its parts replace the red estimate
     await waitFor(() => expect(engine.mock.hoopingPlanPreviews.length).toBeGreaterThan(asked));
     expect(engine.mock.hoopingPlanPreviews.at(-1)!.hoopings![0].center.x).toBeLessThan(before.x);
+    // the settings stay open in the function panel during the drag
+    expect(screen.getByRole('complementary', { name: 'Hooping' })).toBe(panel);
     await waitFor(() => expect(document.querySelector('.k-hooping-out')).toBeNull());
     expect(document.querySelectorAll('.k-hooping-part').length).toBeGreaterThan(0);
     // the marks moved with the live answer
@@ -214,11 +218,90 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
   it('speaks Turkish', async () => {
     await renderApp({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'tr' } });
     hoopingShortcut();
-    const panel = await screen.findByRole('dialog', { name: 'Kasnaklama' });
+    const panel = await screen.findByRole('complementary', { name: 'Kasnaklama' });
     fireEvent.click(within(panel).getByRole('button', { name: /Otomatik yerleşim/ }));
     await waitFor(() => expect(within(panel).getByText('Kasnaklama 1')).toBeTruthy());
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Bitti' }));
     });
+  });
+});
+
+// ui-fn (hooping/roster/font): owner rule — a function's settings never block the design area.
+describe('hooping settings in the function panel', () => {
+  /** Give the canvas a size (jsdom has no layout). */
+  function sizeCanvas() {
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('k-canvas') ? 1000 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('k-canvas') ? 700 : 0; } });
+    return () => {
+      if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw);
+      if (ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ch);
+    };
+  }
+  const film = () => within(screen.getByRole('listbox', { name: 'Sewing order' }));
+  const selected = () => film().getAllByRole('option').map((o) => o.getAttribute('aria-selected') === 'true');
+  const click = (el: Element, x: number, y: number) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: y, pointerId: 1 });
+    fireEvent.pointerUp(el, { button: 0, clientX: x, clientY: y, pointerId: 1 });
+  };
+
+  it('opens beside the canvas, which keeps taking clicks; hiding keeps the mode, Done and ✕ leave it', async () => {
+    const restore = sizeCanvas();
+    try {
+      await renderApp();
+      const app = document.querySelector('.kasnak-app') as HTMLElement;
+      const gridItems = app.children.length;
+      const canvas = screen.getByRole('application', { name: 'Design canvas' });
+      hoopingShortcut();
+      const panel = await screen.findByRole('complementary', { name: 'Hooping' });
+      // attached to the properties panel, over the canvas but not part of it; no dialog, no layer on the canvas
+      expect(panel.parentElement?.classList.contains('k-right')).toBe(true);
+      expect(canvas.contains(panel)).toBe(false);
+      expect(app.children.length).toBe(gridItems);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.querySelector('.k-hooping-layer, .k-hooping-panel')).toBeNull();
+      expect(document.querySelector('.k-hoopings.mode')).not.toBeNull();
+      // the canvas still selects: read Right's box from its selection handles, then click it
+      const card = film().getAllByRole('option')[1];
+      fireEvent.pointerDown(card, { button: 0 });
+      fireEvent.pointerUp(card, { button: 0 });
+      const box = await waitFor(() => {
+        const r = document.querySelector('.k-selection-box .k-bbox');
+        expect(r).not.toBeNull();
+        return r!;
+      });
+      const cx = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2;
+      const cy = Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2;
+      click(canvas, 2, 2);
+      await waitFor(() => expect(selected()).toEqual([false, false]));
+      click(canvas, cx, cy);
+      await waitFor(() => expect(selected()).toEqual([false, true]));
+      // the settings stay open (the mode does not depend on the selection)
+      expect(screen.getByRole('complementary', { name: 'Hooping' })).toBe(panel);
+      // pointer events in the panel never reach the canvas
+      click(panel, cx, cy);
+      fireEvent.click(within(panel).getByRole('button', { name: /Auto layout/ }));
+      await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(3));
+      expect(selected()).toEqual([false, true]);
+      // hidden behind its tab: the mode stays on, the hoops can still be dragged
+      fireEvent.click(within(panel).getByRole('button', { name: 'Hide the function panel' }));
+      expect(screen.queryByRole('complementary', { name: 'Hooping' })).toBeNull();
+      expect(document.querySelector('.k-hooping-hit')).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Show “Hooping”' }));
+      const again = await screen.findByRole('complementary', { name: 'Hooping' });
+      // ✕ closes the function and leaves the mode
+      fireEvent.click(within(again).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(document.querySelector('.k-hoopings.mode')).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Show “Hooping”' })).toBeNull();
+      // the View menu opens it again
+      fireEvent.keyDown(screen.getByRole('button', { name: 'View' }), { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^Hooping mode/ }));
+      expect(await screen.findByRole('complementary', { name: 'Hooping' })).toBeTruthy();
+      expect(document.querySelector('.k-hoopings.mode')).not.toBeNull();
+    } finally {
+      restore();
+    }
   });
 });
