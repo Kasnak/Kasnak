@@ -18,6 +18,7 @@ import type {
   BoolOp,
   Command,
   ConversionRow,
+  CutInfo,
   DensityGrid,
   Design,
   DesignStats,
@@ -49,6 +50,10 @@ import type {
   Rect,
   RenderOptions,
   ReportRequest,
+  SimplifyOptions,
+  SimplifyResult,
+  StitchMetrics,
+  SwatchOptions,
   SvgImportOptions,
   ThreadChart,
   VectorExportOptions,
@@ -147,6 +152,14 @@ export interface WorkerMethods {
   batchApplique: { args: [ids: ObjectId[]]; result: DocState };
   builtinMotifs: { args: []; result: MotifInfo[] };
   motifFromObject: { args: [id: ObjectId]; result: Motif };
+  // ----- wave Z (D-66) -----
+  /** Pure: commands to apply as one `batch`, and the totals before / after. */
+  simplifyDesign: { args: [options: SimplifyOptions]; result: SimplifyResult };
+  /** Pure: the swatch commands to apply as one `batch`. */
+  makeSwatches: { args: [id: ObjectId, options: SwatchOptions]; result: Command[] };
+  /** Stitch-quality numbers and the trims of the planned stitches (kasnak-measure). */
+  measure: { args: []; result: StitchMetrics };
+  cuts: { args: []; result: CutInfo[] };
   /** Agent tools (kasnak-tools, D-32); never file tools on the web. */
   toolDefinitions: { args: [options: ToolOptions]; result: ToolDef[] };
   toolInstructions: { args: []; result: string };

@@ -195,6 +195,7 @@ fn rich_design() -> (Design, Vec<ObjectStitches>) {
     let near = no_locks(fill(3));
     push(near.clone(), square(&near, 106.5, 100.0, 5.0).stitches);
     let mut d = Design::new();
+    d.settings.defaults_version = 4; // a design saved before defaults v5 (D-67)
     d.objects = objects;
     (d, stitches)
 }

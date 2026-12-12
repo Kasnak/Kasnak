@@ -239,6 +239,7 @@ fn area_layer(
         min_stitch: env.min_stitch,
         travel_len: env.travel_len(),
         hidden: true,
+        v5: env.version >= 5,
     };
     match l.kind {
         UnderlayKind::CenterRun | UnderlayKind::EdgeRun => outline_run(&shape, l.stitch_length, entry, exit),

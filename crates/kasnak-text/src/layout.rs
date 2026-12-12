@@ -16,25 +16,9 @@ use std::f64::consts::PI;
 
 use kasnak_core::{Affine, Baseline, Error, Path, Point, Result, StitchKind, TextAlign, TextSpec, Underlay};
 
-/// Explicit satin column rails of a part (`Shape::Column`): outline-font satin columns
-/// (LT-24) and variable-width strokes of converted fonts.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ColumnRails {
-    pub rail_a: Path,
-    pub rail_b: Path,
-    pub rungs: Vec<[Point; 2]>,
-}
-
-impl ColumnRails {
-    /// The same rails mapped by `t`.
-    pub(crate) fn transform(&self, t: &Affine) -> ColumnRails {
-        ColumnRails {
-            rail_a: self.rail_a.transform(t),
-            rail_b: self.rail_b.transform(t),
-            rungs: self.rungs.iter().map(|[a, b]| [t.apply(*a), t.apply(*b)]).collect(),
-        }
-    }
-}
+// Explicit satin column rails of a part (`Shape::Column`): outline-font satin columns (LT-24)
+// and variable-width strokes of converted fonts.
+pub(crate) use kasnak_stitch::lettering::ColumnRails;
 
 /// One object-to-be of a glyph: a path in glyph-local millimetres and its stitch type.
 #[derive(Debug, Clone, PartialEq)]

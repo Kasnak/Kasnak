@@ -435,6 +435,8 @@ fn plan_core(
     let travel_thr = travel_threshold(design);
     let travel_len = travel_length(design, machine);
     let min_stitch = if machine.min_stitch.is_finite() { machine.min_stitch.max(0.0) } else { 0.0 };
+    // Defaults v5 (D-67): no thread left lying, travel only where later stitching hides it.
+    let v5 = design.settings.defaults_version >= 5;
 
     let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
         design.objects.iter().map(|o| (o.id, o)).collect();
@@ -484,9 +486,31 @@ fn plan_core(
     if let Some(extras) = extras {
         add_extras(&mut items, extras);
     }
-    // Coverage of area objects for hidden travel runs (indices = final sewing order); built on
-    // the first route attempt only.
+    // D-67: sewing position of each item's first needle drop (v5 travel hides only under
+    // stitching sewn after it).
+    let bases: Vec<usize> = if v5 {
+        items
+            .iter()
+            .scan(0usize, |n, it| {
+                let b = *n;
+                *n += it.stitches.chunks.iter().map(Vec::len).sum::<usize>();
+                Some(b)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // Coverage of area objects for hidden travel runs (indices = final sewing order, v5: sewing
+    // positions); built on the first route attempt only.
     let grid: std::cell::OnceCell<Option<CoverGrid>> = std::cell::OnceCell::new();
+    // Detour limits of hidden travel and how much of it may lie on stitching of the colour block
+    // already sewn (v5: twice the travel threshold; travel over bare cloth stays within the
+    // threshold itself, D-67).
+    let (route_mm, detour, exposed_max) = if v5 {
+        (crate::route::V5_ROUTE_MM, crate::route::V5_DETOUR, 2.0 * travel_thr)
+    } else {
+        (crate::route::MAX_ROUTE_MM, crate::route::MAX_DETOUR, 0.0)
+    };
     let routable = |gap: f64| options.route_travel && gap <= crate::route::MAX_STRAIGHT_MM;
 
     let mut em = Emitter::new(total + total / 8 + 16, min_stitch);
@@ -584,19 +608,20 @@ fn plan_core(
                     true
                 } else {
                     let gap = em.pos.dist(entry);
+                    // Hidden travel runs over areas of the current block or later (v4), or under
+                    // stitching sewn from now on, inside the block's stitched areas (v5, D-67).
+                    let from = (if v5 { bases[i] } else { block_start }, block_start);
                     if gap <= DIRECT_STITCH_MAX {
                         skip_entry = gap >= EPS && gap < min_stitch && s.chunks[0].len() > 1;
                         false
-                    } else if gap <= travel_thr {
+                    } else if !v5 && gap <= travel_thr {
                         straight_travel(&mut em, entry, travel_len);
                         false
                     } else if let Some(path) = routable(gap)
                         .then(|| {
-                            grid.get_or_init(|| build_grid(&items)).as_ref()?.route(
-                                em.pos,
-                                entry,
-                                block_start,
-                            )
+                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases)))
+                                .as_ref()?
+                                .route_within(em.pos, entry, from, route_mm, detour, exposed_max)
                         })
                         .flatten()
                     {
@@ -607,9 +632,9 @@ fn plan_core(
                         false
                     } else if let Some(path) = item.unit.filter(|u| prev_unit == Some(*u)).and_then(|u| {
                         let grid = (options.route_travel && gap <= crate::route::MAX_STRAIGHT_MM)
-                            .then(|| grid.get_or_init(|| build_grid(&items)).as_ref())
+                            .then(|| grid.get_or_init(|| build_grid(&items, v5.then_some(&bases))).as_ref())
                             .flatten();
-                        unit_route(grid, &mut unit_graphs, &items, u, em.pos, entry, block_start, snap)
+                        unit_route(grid, &mut unit_graphs, &items, u, em.pos, entry, from, exposed_max, snap)
                     }) {
                         // SQ-09: inside a branch unit, a longer hidden detour or travel along
                         // the unit's run lines (over their own needle holes).
@@ -621,6 +646,12 @@ fn plan_core(
                         // SQ-06: no hidden way, travel anyway (a visible run, no trim).
                         straight_travel(&mut em, entry, travel_len);
                         false
+                    } else if v5 && (gap <= travel_thr || gap < trim_thr) {
+                        // D-67: too short to cut and no hidden way: a short travel stitch,
+                        // locked on both sides (never a jump left lying on the fabric).
+                        em.tie_off(prev_locks, *prev_start);
+                        straight_travel(&mut em, entry, travel_len);
+                        true
                     } else {
                         // Jump; long jumps get locks and a trim. Without a trimmer the jump
                         // thread is cut by hand later, so the locks are still added.
@@ -644,11 +675,16 @@ fn plan_core(
 
         // ---- object body ----------------------------------------------------------------
         let start = em.out.len();
+        // v5: sewing position of the next needle drop (D-67).
+        let mut now = bases.get(i).copied().unwrap_or(0);
         for (ci, chunk) in s.chunks.iter().enumerate() {
             let mut skip_first = ci == 0 && skip_entry;
             if ci > 0 {
+                now += s.chunks[ci - 1].len();
                 let ops = &s.connectors[ci - 1];
                 let gap = em.pos.dist(chunk[0]);
+                // v5 sews every plain jump that is not cut (D-67).
+                let sew_jump = v5 && ops.is_empty() && !item.imported && em.live;
                 if ops.is_empty() && item.text && em.live && gap <= DIRECT_STITCH_MAX.max(travel_thr) {
                     // Joining glyph objects of one text: the connection lies over the just-sewn
                     // stitches, so sew it (direct stitch or travel run) instead of jumping.
@@ -657,15 +693,20 @@ fn plan_core(
                 } else if let Some(path) = (!item.imported
                     && em.live
                     && gap > DIRECT_STITCH_MAX
-                    && (ops.is_empty() && gap >= trim_thr || ops.as_slice() == [Op::Trim]))
+                    && (ops.is_empty() && (v5 || gap >= trim_thr) || ops.as_slice() == [Op::Trim]))
                 .then(|| {
                     routable(gap)
                         .then(|| {
-                            grid.get_or_init(|| build_grid(&items)).as_ref()?.route(
-                                em.pos,
-                                chunk[0],
-                                block_start,
-                            )
+                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases)))
+                                .as_ref()?
+                                .route_within(
+                                    em.pos,
+                                    chunk[0],
+                                    (if v5 { now } else { block_start }, block_start),
+                                    route_mm,
+                                    detour,
+                                    exposed_max,
+                                )
                         })
                         .flatten()
                 })
@@ -676,6 +717,14 @@ fn plan_core(
                     for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
                         em.stitch(p);
                     }
+                } else if sew_jump && gap <= DIRECT_STITCH_MAX {
+                    // D-67: a direct stitch instead of a short jump.
+                    skip_first = gap >= EPS && gap < min_stitch && chunk.len() > 1;
+                } else if sew_jump && (gap <= travel_thr || gap < trim_thr) {
+                    // D-67: too short to cut and no hidden way: a locked travel stitch.
+                    em.tie_off(&item.locks, start);
+                    straight_travel(&mut em, chunk[0], travel_len);
+                    pending_tie_in = true;
                 } else if ops.is_empty() {
                     // Plain jump inside the object: long jumps get a trim (except imported
                     // stitches, which are sewn as-is).
@@ -870,8 +919,9 @@ fn reorder_blocks(items: &mut Vec<Item>) {
     }
 }
 
-/// Coverage grid of the area objects (indices = sewing order), or `None` without area objects.
-fn build_grid(items: &[Item]) -> Option<CoverGrid> {
+/// Coverage grid of the area objects (indices = sewing order, or with `bases` the sewing
+/// position of every needle drop, D-67), or `None` without area objects.
+fn build_grid(items: &[Item], bases: Option<&Vec<usize>>) -> Option<CoverGrid> {
     if !items.iter().any(|it| it.area) {
         return None;
     }
@@ -885,7 +935,12 @@ fn build_grid(items: &[Item]) -> Option<CoverGrid> {
     }
     CoverGrid::new(
         b,
-        items.iter().enumerate().filter(|(_, it)| it.area).map(|(k, it)| (k, it.stitches.chunks.as_slice())),
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| it.area)
+            .map(|(k, it)| (bases.map_or(k, |b| b[k]), it.stitches.chunks.as_slice())),
+        bases.is_some(),
     )
 }
 
@@ -1309,10 +1364,13 @@ fn unit_route(
     unit: usize,
     from: Point,
     to: Point,
-    block_start: usize,
+    window: (usize, usize),
+    max_exposed: f64,
     snap: f64,
 ) -> Option<Vec<Point>> {
-    if let Some(path) = grid.and_then(|g| g.route_within(from, to, block_start, UNIT_ROUTE_MM, UNIT_DETOUR)) {
+    if let Some(path) =
+        grid.and_then(|g| g.route_within(from, to, window, UNIT_ROUTE_MM, UNIT_DETOUR, max_exposed))
+    {
         return Some(path);
     }
     let graph = graphs.entry(unit).or_insert_with(|| {

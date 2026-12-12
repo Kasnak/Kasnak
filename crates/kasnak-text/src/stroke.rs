@@ -3,9 +3,7 @@
 
 use std::borrow::Cow;
 
-use kasnak_core::{
-    GlyphStitch, Path, RunParams, SatinParams, StitchKind, TextSpec, Underlay, UnderlayKind, UnderlayLayer,
-};
+use kasnak_core::{GlyphStitch, Path, RunParams, SatinParams, StitchKind, TextSpec, Underlay};
 
 use crate::builtin::{self, Glyph, Parity, Piece, StrokeFont, StrokeScale};
 use crate::layout::{Part, ShapedGlyph, ShapedLine};
@@ -33,10 +31,7 @@ pub(crate) enum StrokeMode {
     Run { repeats: u8, length: f64 },
 }
 
-/// Running stitch length for lettering: short enough to follow small curves.
-pub(crate) fn run_length(height_mm: f64) -> f64 {
-    (height_mm * 0.15).clamp(1.0, 2.5)
-}
+pub(crate) use kasnak_stitch::lettering::run_length;
 
 pub(crate) fn stroke_mode(spec: &TextSpec) -> StrokeMode {
     let h = spec.height_mm;
@@ -141,38 +136,11 @@ fn merge_into(prev: &mut Path, next: &Path) -> bool {
     false
 }
 
-fn layer(kind: UnderlayKind, inset: f64) -> UnderlayLayer {
-    UnderlayLayer { kind, spacing: 2.0, stitch_length: 2.0, inset, angle_offset_deg: 90.0 }
-}
-
-/// Underlay of built-in satin columns and where their stitching ends.
-///
-/// `Underlay::Auto` is resolved here into lettering layers that start on the centre line and
-/// end back at the column start (centre run below 1.5 mm, centre run + edge run up to 4 mm,
-/// centre run + edge run + double zig-zag above), so the router knows where the needle is
-/// after each stroke. Explicit
-/// underlay is kept; its parity follows `kasnak-stitch`: every centre run / zig-zag /
-/// tatami layer travels to the far end and back-and-forth layers return, then the top
-/// stitches travel once more.
+/// Underlay of built-in satin columns and where their stitching ends
+/// ([`kasnak_stitch::lettering::lettering_underlay`], shared with outline-font columns).
 pub(crate) fn lettering_underlay(text: &Underlay, width: f64) -> (Option<Underlay>, Parity) {
-    use UnderlayKind::*;
-    match text {
-        Underlay::Auto => {
-            let layers = if width < 1.5 {
-                vec![layer(CenterRun, 0.0)]
-            } else if width <= 4.0 {
-                vec![layer(CenterRun, 0.0), layer(EdgeRun, 0.35)]
-            } else {
-                vec![layer(CenterRun, 0.0), layer(EdgeRun, 0.4), layer(DoubleZigZag, 0.4)]
-            };
-            (Some(Underlay::Manual { layers }), Parity::Return)
-        }
-        Underlay::None => (None, Parity::Far),
-        Underlay::Manual { layers } => {
-            let passes = layers.iter().filter(|l| matches!(l.kind, CenterRun | ZigZag | Tatami)).count();
-            (None, if (passes + 1) % 2 == 0 { Parity::Return } else { Parity::Far })
-        }
-    }
+    let (underlay, returns) = kasnak_stitch::lettering::lettering_underlay(text, width);
+    (underlay, if returns { Parity::Return } else { Parity::Far })
 }
 
 /// Objects of one glyph: strokes in routed order with hidden travel runs between them.

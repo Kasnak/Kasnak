@@ -82,7 +82,7 @@ struct HoopingPreview {
     settings: Option<HoopingSettings>,
 }
 
-fn options<T: for<'de> Deserialize<'de> + Default>(json: &str, what: &str) -> WebResult<T> {
+pub(crate) fn options<T: for<'de> Deserialize<'de> + Default>(json: &str, what: &str) -> WebResult<T> {
     let t = json.trim();
     if t.is_empty() || t == "null" || t == "undefined" {
         return Ok(T::default());

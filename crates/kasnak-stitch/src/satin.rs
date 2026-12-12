@@ -21,6 +21,16 @@
 //! [`trim_column`] does push compensation, [`centre_line_columns`] corner styles, and angle
 //! lines steer closed shapes through `common::Warp`. With the legacy values every path is
 //! the pre-wave code (bit-identical output).
+//!
+//! Wave Z (D-66): lean ([`leaned_column`]), the straight zig-zag ([`straight_positions`]) and
+//! the S-stitch / open zig-zag tops ([`s_stitch`], [`top_opts`]). At their defaults (lean 0,
+//! `SatinZigzag::Auto` or `Even`, `SatinTop::Plain`) none of them runs.
+//!
+//! Defaults v5 (wave Z, D-66): closed areas that automatic satin would sew as tatami or as
+//! several columns (branched letters, imported glyph outlines) are sewn like outline-font
+//! lettering ([`lettering_plan`], [`crate::lettering::lettering_columns`], LT-24): columns along the
+//! skeleton joined inside the area with hidden travel. Fill travel never reaches the inset
+//! outline across bare cloth (`fill::Router::strict_joins`).
 
 use crate::common::{
     ALONG_LENGTH, ALONG_STAGGER, CORNER_DEG, Env, INNER_MIN_SPACING, INNER_THIN_WIDTH, Link, MAX_POINTS,
@@ -30,7 +40,9 @@ use crate::common::{
 };
 use crate::shape::{Geo, Line, polygons_of};
 use crate::underlay;
-use kasnak_core::{CornerStyle, Point, SatinParams, Underlay, UnderlayKind, UnderlayLayer};
+use kasnak_core::{
+    CornerStyle, Point, SatinParams, SatinTop, SatinZigzag, Underlay, UnderlayKind, UnderlayLayer,
+};
 use kasnak_geom::polyline::{self, ArcPolyline, project, ring_start_near, sanitize, signed_area};
 use kasnak_geom::skeleton::{SkeletonOptions, skeleton};
 use kasnak_geom::{
@@ -1083,6 +1095,19 @@ pub(crate) struct SatinOpts {
     /// The pairs are already parallel lines (fixed-angle scan cells): progress is measured
     /// perpendicular to them; short stitches only in fans.
     pub parallel: bool,
+    /// Wave Z lean (radians, 0 = square): applied to automatic-angle columns by
+    /// [`leaned_column`] in [`column_sequence_fx`]; [`top_opts`] sets 0 for a fixed angle.
+    pub lean: f64,
+    /// Wave Z zig-zag stepping. `Auto` (Kasnak's pattern up to 0.2.0): the sample positions
+    /// are spread evenly along the column's progress and needle `k` lies on rail A (even `k`)
+    /// or B (odd `k`) at position `k` — so every leg, over and back, advances one step
+    /// (half the same-rail spacing) and both slant equally from the square line. That *is*
+    /// `Even`, so `Even` runs the same code (identical output). `Straight`: see
+    /// [`straight_positions`].
+    pub zigzag: SatinZigzag,
+    /// Wave Z top pattern: `SStitch` runs [`s_stitch`]; `Zigzag` only changes the spacing
+    /// (resolved in [`top_opts`]) and sews like `Plain` here.
+    pub top: SatinTop,
 }
 
 impl SatinOpts {
@@ -1099,6 +1124,9 @@ impl SatinOpts {
             phase: 0.0,
             angle: None,
             parallel: false,
+            lean: 0.0,
+            zigzag: SatinZigzag::Auto,
+            top: SatinTop::Plain,
         }
     }
 }
@@ -1555,6 +1583,7 @@ pub(crate) fn satin_stitches_fx(col: &Column, o: &SatinOpts, fx: &SatinFx) -> Ve
         }
         pos
     };
+    let pos = if o.zigzag == SatinZigzag::Straight { straight_positions(&pos, col.closed) } else { pos };
     let pairs: Vec<(Point, Point)> = pos.iter().map(|&s| pair_at(col, &cum, s)).collect();
     let np = pairs.len();
     let mut needles: Vec<Point> = Vec::with_capacity(np + 1);
@@ -1651,6 +1680,9 @@ pub(crate) fn satin_stitches_fx(col: &Column, o: &SatinOpts, fx: &SatinFx) -> Ve
     if col.closed && !needles.is_empty() {
         needles.push(needles[0]);
     }
+    if o.top == SatinTop::SStitch {
+        needles = s_stitch(&needles, col, &pos, o);
+    }
     // Split satin.
     if !o.split_len.is_finite() || o.split_len <= 0.0 {
         return needles;
@@ -1678,6 +1710,141 @@ pub(crate) fn satin_stitches_fx(col: &Column, o: &SatinOpts, fx: &SatinFx) -> Ve
                 for j in 1..=parts {
                     out.push(p.lerp(q, (j as f64 - 0.5) / parts as f64));
                 }
+            }
+        }
+        out.push(q);
+    }
+    out
+}
+
+/// Largest lean (degrees) a satin accepts.
+const LEAN_MAX_DEG: f64 = 60.0;
+/// S-stitch: the inner needle points shift this fraction of the stitch along the column…
+const S_SHIFT: f64 = 1.0 / 6.0;
+/// …but at most this far (mm).
+const S_MAX_SHIFT: f64 = 1.0;
+/// S-stitch: stitches narrower than this (mm, or 3 × the minimum stitch) stay plain.
+const S_MIN_WIDTH: f64 = 1.5;
+/// S-stitch: offsets of the inner points' fractions, cycled stitch by stitch.
+const S_STAGGER: [f64; 3] = [0.0, 0.05, -0.05];
+
+/// `SatinZigzag::Straight` (wave Z): the evenly spread positions `pos` paired up so needle
+/// `2j` (rail A) and needle `2j + 1` (rail B) share position `q_j = pos[2j]`. Each A → B
+/// stitch is square across the column; the B → A stitch takes the whole step (two
+/// positions, the same-rail spacing) to `q_{j+1}`. Needle points per rail stay the same-rail
+/// spacing apart. Open columns also get a square stitch at their very end (`total`), so both
+/// ends are square; closed columns keep their even count.
+fn straight_positions(pos: &[f64], closed: bool) -> Vec<f64> {
+    let mut q: Vec<f64> = pos.iter().step_by(2).copied().collect();
+    if !closed && pos.len().is_multiple_of(2) {
+        q.extend(pos.last());
+    }
+    q.iter().flat_map(|&s| [s, s]).collect()
+}
+
+/// Lean (wave Z, `SatinParams::lean_deg`): the column re-paired so each pair tilts `o.lean`
+/// from square, the end on the **left of the sewing direction** (on screen, y down) ahead for
+/// a positive lean — like italic writing on a column sewn left to right. Rail A's and rail B's
+/// ends move `±w/2 · tan(lean)` of centre-line progress along their own rail, so needle points
+/// stay on the rails (the spacing is still measured along the column). Which side is left is
+/// taken from the geometry, so swapped or reversed columns lean the same way on screen.
+///
+/// Clamps: the along-offset is limited so a stitch with pull compensation and one step stays
+/// within `max_len` (the machine maximum); open columns ramp from square at each end over a
+/// distance of twice the offset (square ends, no point outside the column); each rail's
+/// positions are kept in order, so stitches never cross.
+fn leaned_column(col: &Column, o: &SatinOpts, max_len: f64) -> Column {
+    let n = col.len();
+    let tan = o.lean.tan();
+    if n < 2 || !tan.is_finite() || tan == 0.0 {
+        return col.clone();
+    }
+    let cum = centre_cumulative(col, false);
+    let total = cum[cum.len() - 1];
+    if total.is_nan() || total <= 1e-9 {
+        return col.clone();
+    }
+    let c = col.centre();
+    let segs = if col.closed { n } else { n - 1 };
+    // Left of direction `d` on screen (y down) is `(d.y, -d.x)`.
+    let left: f64 = (0..segs)
+        .map(|i| {
+            let d = c[(i + 1) % n] - c[i];
+            (col.a[i] - col.b[i]).dot(Point::new(d.y, -d.x))
+        })
+        .sum();
+    let sign = if left >= 0.0 { 1.0 } else { -1.0 };
+    let mut sa = Vec::with_capacity(n);
+    let mut sb = Vec::with_capacity(n);
+    for ((a, b), &ci) in col.a.iter().zip(&col.b).zip(&cum).take(n) {
+        let w = a.dist(*b);
+        let wc = w + 2.0 * (o.pull_abs + o.pull_frac * w).max(0.0);
+        let room = ((max_len * max_len - wc * wc).max(0.0).sqrt() - 1.5 * o.spacing).max(0.0);
+        let mut t = 0.5 * (w * tan).clamp(-room, room);
+        if !col.closed {
+            let ramp = 0.5 * ci.min(total - ci).max(0.0);
+            t = t.clamp(-ramp, ramp);
+        }
+        sa.push(ci + sign * t);
+        sb.push(ci - sign * t);
+    }
+    for s in [&mut sa, &mut sb] {
+        for i in 1..n {
+            s[i] = s[i].max(s[i - 1]);
+        }
+    }
+    let at = |s: f64| if col.closed { s.rem_euclid(total) } else { s.clamp(0.0, total) };
+    Column {
+        a: sa.iter().map(|&s| pair_at(col, &cum, at(s)).0).collect(),
+        b: sb.iter().map(|&s| pair_at(col, &cum, at(s)).1).collect(),
+        closed: col.closed,
+    }
+}
+
+/// S-stitch (wave Z, `SatinTop::SStitch`). Every stitch across the column — ends `ea` on
+/// rail A and `eb` on rail B, after compensation and short stitches — is sewn as three
+/// stitches through two needle points inside the column: at `1/3 + e` and `2/3 + e` of the
+/// way from `ea` to `eb`, shifted `h` **back** and `h` **forward** along the column, with
+/// `h = min(|eb − ea| / 6, 1 mm)`. Each crossing is a flattened S; the stitch over and the
+/// stitch back trace the same S (in opposite directions), so consecutive S's are translates
+/// one step (`o.spacing`) apart and nest into each other: the column stays covered as densely
+/// as plain satin, with a textured, hand-sewn look. `e` cycles 0, +0.05, −0.05 so the inner
+/// needle points do not perforate one line. Open columns grow `h` from 0 at their ends (no
+/// point behind the start or past the end); stitches narrower than [`S_MIN_WIDTH`] (or three
+/// minimum stitches) stay plain. `needles` alternate A, B, … (`needles[k]` at progress
+/// `pos[k]`; a closed column's last needle repeats the first).
+fn s_stitch(needles: &[Point], col: &Column, pos: &[f64], o: &SatinOpts) -> Vec<Point> {
+    let n = col.len();
+    if needles.len() < 2 || n < 2 {
+        return needles.to_vec();
+    }
+    // Forward = `sign · (B − A).perp()` (the column's sides keep one orientation).
+    let c = col.centre();
+    let segs = if col.closed { n } else { n - 1 };
+    let fwd: f64 = (0..segs).map(|i| (col.b[i] - col.a[i]).perp().dot(c[(i + 1) % n] - c[i])).sum();
+    let sign = if fwd >= 0.0 { 1.0 } else { -1.0 };
+    let total = pos.last().copied().unwrap_or(0.0);
+    let min_w = S_MIN_WIDTH.max(3.0 * o.min_stitch);
+    let mut out = Vec::with_capacity(needles.len() * 3);
+    out.push(needles[0]);
+    for k in 1..needles.len() {
+        let (p, q) = (needles[k - 1], needles[k]);
+        // Needle `k` is on rail A for even `k`.
+        let (ea, eb) = if k % 2 == 1 { (p, q) } else { (q, p) };
+        let w = ea.dist(eb);
+        let mut h = (S_SHIFT * w).min(S_MAX_SHIFT);
+        if !col.closed && k < pos.len() {
+            h = h.min(pos[k - 1].min(pos[k])).min(total - pos[k - 1].max(pos[k]));
+        }
+        if w >= min_w && h > 1e-6 {
+            let v = (eb - ea).perp().normalized() * sign;
+            let e = S_STAGGER[k % S_STAGGER.len()];
+            let x1 = ea.lerp(eb, 1.0 / 3.0 + e) - v * h;
+            let x2 = ea.lerp(eb, 2.0 / 3.0 + e) + v * h;
+            if k % 2 == 1 {
+                out.extend([x1, x2]);
+            } else {
+                out.extend([x2, x1]);
             }
         }
         out.push(q);
@@ -1925,11 +2092,19 @@ pub(crate) fn auto_columns(poly: &Polygon, spacing: f64, allow_skeleton: bool) -
 // ---------------------------------------------------------------------------------------
 
 /// Top-stitch options from the parameters, fabric and machine.
+///
+/// `SatinTop::Zigzag` (wave Z) is an **open zig-zag at `spacing`**: consecutive stitches
+/// advance the full `spacing` (needle points on one rail `2 × spacing` apart, twice as open
+/// as the satin at the same value, D-33), and automatic spacing is off ([`satin_style`]),
+/// so the typed value is the zig-zag's; everything else (compensation, short stitches,
+/// split, underlay, lean) works as for the satin.
 pub(crate) fn top_opts(p: &SatinParams, env: &Env) -> SatinOpts {
+    let fixed = p.angle_deg.is_some_and(f64::is_finite);
+    let advance = if p.top == SatinTop::Zigzag { 1.0 } else { 0.5 };
     SatinOpts {
         // D-33: needle points on the same rail are `spacing` apart; consecutive stitches
         // advance half of it.
-        spacing: (num(p.spacing, 0.1, 10.0, 0.4) * env.spacing_factor / 2.0).max(0.05),
+        spacing: (num(p.spacing, 0.1, 10.0, 0.4) * env.spacing_factor * advance).max(0.05),
         pull_abs: num(p.pull_comp, -2.0, 5.0, 0.2) + env.pull_add,
         pull_frac: num(p.pull_comp_percent, 0.0, 2.0, 0.0) / 2.0,
         short_stitches: p.short_stitches,
@@ -1939,6 +2114,10 @@ pub(crate) fn top_opts(p: &SatinParams, env: &Env) -> SatinOpts {
         // Non-finite angles fall back to automatic.
         angle: p.angle_deg.filter(|a| a.is_finite()).map(|a| a.to_radians()),
         parallel: false,
+        // A fixed angle wins over the lean.
+        lean: if fixed { 0.0 } else { num(p.lean_deg, -LEAN_MAX_DEG, LEAN_MAX_DEG, 0.0).to_radians() },
+        zigzag: p.zigzag,
+        top: p.top,
     }
 }
 
@@ -1953,6 +2132,9 @@ pub(crate) struct SatinParts {
     /// Closed pieces sewn as fixed-angle scan satin.
     pub fixed: Vec<Polygon>,
     pub leftovers: Vec<Line>,
+    /// Defaults v5 (`lettering`): closed pieces automatic satin splits into several columns, with
+    /// those columns and their free-end flag (lettering may sew them instead).
+    pub multi: Vec<(Polygon, Vec<Column>, bool)>,
 }
 
 /// More pieces than this skip the (expensive) skeleton search.
@@ -1972,6 +2154,7 @@ pub(crate) fn columns_of(
     centre_line: bool,
     fixed_angle: bool,
     corner: CornerStyle,
+    lettering: bool,
 ) -> kasnak_core::Result<SatinParts> {
     let mut parts = SatinParts::default();
     match geo {
@@ -1993,6 +2176,9 @@ pub(crate) fn columns_of(
                 } else {
                     for poly in polys {
                         match auto_columns(&poly, spacing, allow_skeleton) {
+                            AutoSatin::Columns(c, free) if lettering && c.len() > 1 => {
+                                parts.multi.push((poly, c, free));
+                            }
                             AutoSatin::Columns(c, free) => {
                                 parts.ends.extend(c.iter().map(|c| [free && !c.closed; 2]));
                                 parts.cols.extend(c);
@@ -2067,7 +2253,13 @@ pub(crate) fn column_sequence_fx(
     }
     for j in 0..style.padding {
         let remaining = f64::from(style.padding - j);
-        let po = SatinOpts { spacing: o.spacing * RAISED_SPACING, pull_abs: 0.0, pull_frac: 0.0, ..*o };
+        let po = SatinOpts {
+            spacing: o.spacing * RAISED_SPACING,
+            pull_abs: 0.0,
+            pull_frac: 0.0,
+            top: SatinTop::Plain,
+            ..*o
+        };
         let pass = match top {
             Some(t) => {
                 let t = if reversed { t.reversed() } else { t.clone() };
@@ -2094,6 +2286,7 @@ pub(crate) fn column_sequence_fx(
             let t = if reversed { t.reversed() } else { t.clone() };
             satin_stitches_fx(&t, &SatinOpts { angle: None, parallel: true, ..*o }, fx)
         }
+        None if o.lean != 0.0 => satin_stitches_fx(&leaned_column(&c, o, env.max_stitch), o, fx),
         None => satin_stitches_fx(&c, o, fx),
     };
     push(stitches, &mut pts);
@@ -2337,6 +2530,7 @@ fn fixed_scan(
         travel_len: env.travel_len(),
         hidden,
         outside_tol: pull_max.max(o.pull_abs).max(0.0) + 0.15,
+        v5: env.version >= 5,
     };
     let entry_l = entry.map(|p| frame.to_local(p));
     let exit_l = exit.map(|p| frame.to_local(p));
@@ -2398,7 +2592,13 @@ fn fixed_area(
         let remaining = f64::from(style.padding - j);
         let d = (RAISED_INSET * remaining).min(RAISED_MAX_INSET * width);
         let shape = kasnak_geom::offset_valid(polys, -d, kasnak_geom::JoinStyle::Bevel);
-        let po = SatinOpts { spacing: o.spacing * RAISED_SPACING, pull_abs: 0.0, pull_frac: 0.0, ..*o };
+        let po = SatinOpts {
+            spacing: o.spacing * RAISED_SPACING,
+            pull_abs: 0.0,
+            pull_frac: 0.0,
+            top: SatinTop::Plain,
+            ..*o
+        };
         let p = scan(&shape, &po, true, None, next_start, None);
         if !p.is_empty() {
             next_start = p.start();
@@ -2456,7 +2656,8 @@ fn fixed_area(
 pub(crate) fn satin_style(p: &SatinParams, env: &Env, seed: u64) -> SatinStyle {
     let side = |v: f64| num(v, -2.0, 5.0, 0.2) + env.pull_add;
     SatinStyle {
-        auto_spacing: p.auto_spacing,
+        // Wave Z: the open zig-zag sews at the typed spacing.
+        auto_spacing: p.auto_spacing && p.top != SatinTop::Zigzag,
         pull_sides: p.pull_comp_sides.map(|s| [side(s[0]), side(s[1])]),
         rough: Rough::new(p.rough_edge.as_ref(), seed),
         profile: Profile::new(p.density_profile.as_ref()),
@@ -2507,7 +2708,29 @@ pub(crate) fn generate(
         _ => Some(crate::common::mean_line_angle(lines)),
     };
     let width = num(p.width, 0.1, 50.0, 3.0);
-    let mut parts = columns_of(geo, width, o.spacing, p.centre_line, area_angle.is_some(), p.corner)?;
+    let v5 = env.version >= 5;
+    let mut parts = columns_of(geo, width, o.spacing, p.centre_line, area_angle.is_some(), p.corner, v5)?;
+    // Defaults v5 (wave Z, D-66): closed areas automatic satin cannot follow in one column
+    // (branched letters, imported glyph outlines) sew like outline-font lettering.
+    let mut lettered: Vec<Plan> = Vec::new();
+    if v5 {
+        let mut lettering = |poly: &Polygon| match lettering_plan(poly, p, u, env, ofx) {
+            Some(pl) if !pl.is_empty() => {
+                lettered.push(pl);
+                true
+            }
+            _ => false,
+        };
+        for (poly, cols, free) in std::mem::take(&mut parts.multi) {
+            if !lettering(&poly) {
+                for c in cols.into_iter().filter(|c| c.len() > 0) {
+                    parts.ends.push([free && !c.closed; 2]);
+                    parts.cols.push(c);
+                }
+            }
+        }
+        parts.fills.retain(|poly| !lettering(poly));
+    }
     for (c, ends) in parts.cols.iter_mut().zip(&parts.ends) {
         if ends[0] || ends[1] {
             let d = push_of(p, c, env);
@@ -2533,6 +2756,19 @@ pub(crate) fn generate(
         };
         plan.append(area, link);
     }
+    // Lettered areas, nearest first.
+    while !lettered.is_empty() {
+        let at = plan.end().or(entry);
+        let i = (0..lettered.len())
+            .min_by(|&i, &j| {
+                let d = |k: usize| at.zip(lettered[k].start()).map_or(0.0, |(a, b)| a.dist(b));
+                d(i).total_cmp(&d(j))
+            })
+            .unwrap_or(0);
+        let next = lettered.swap_remove(i);
+        let link = next.start().map_or(Link::Jump, |b| crate::common::gap_link(plan.end(), b));
+        plan.append(next, link);
+    }
     if !parts.fills.is_empty() {
         let fill = fill_fallback(&parts.fills, &o, style.pull_sides, u, plan.end().or(entry), exit, env);
         let link = match (plan.end(), fill.start()) {
@@ -2548,6 +2784,67 @@ pub(crate) fn generate(
         plan.append(run, Link::Jump);
     }
     Ok(plan)
+}
+
+/// Longest direct stitch between two parts of a lettered area (mm), if it stays inside the area…
+const LETTERING_JOIN_MM: f64 = 3.0;
+/// …or within this distance of its outline (mm).
+const LETTERING_JOIN_TOL: f64 = 0.5;
+
+/// Defaults v5 (wave Z, D-66): one closed area that automatic satin cannot follow, sewn the way
+/// outline-font lettering sews a glyph ([`crate::lettering::lettering_columns`], LT-24): satin columns
+/// along its skeleton joined inside the area, in the lettering's order, with hidden travel
+/// runs between them. Columns use the object's satin settings; the route's lettering
+/// underlay replaces automatic underlay (explicit underlay is kept). `None` if the area does
+/// not decompose (the caller keeps the old tatami fallback).
+fn lettering_plan(
+    poly: &Polygon,
+    p: &SatinParams,
+    u: &Underlay,
+    env: &Env,
+    ofx: &crate::common::ObjFx,
+) -> Option<Plan> {
+    use kasnak_core::{Object, StitchKind};
+    let parts = crate::lettering::lettering_columns(poly, num(p.pull_comp, -2.0, 5.0, 0.2), u)?;
+    // A join stays inside the letter (row ends lie up to the pull compensation outside).
+    let inside = |a: Point, b: Point| {
+        let n = (a.dist(b) / 0.2).ceil() as usize;
+        (1..n).all(|k| {
+            let q = a.lerp(b, k as f64 / n as f64);
+            poly.contains(q) || poly.boundary_distance(q) <= LETTERING_JOIN_TOL
+        })
+    };
+    let mut plan = Plan::new();
+    for part in parts {
+        let underlay = match (u, &part.underlay) {
+            (Underlay::Auto, Some(lu)) => lu.clone(),
+            _ => u.clone(),
+        };
+        let geo = crate::shape::prepare(&Object::new(part.shape(), part.stitch.clone(), 0)).ok()?;
+        let at = plan.end();
+        let sub = match (&geo, &part.stitch) {
+            // No entry: the column starts where the route expects (as lettering glyphs do).
+            (Geo::Column { .. }, StitchKind::Satin(_)) => {
+                generate(&geo, p, &underlay, None, None, env, ofx).ok()?
+            }
+            (Geo::Lines(lines), StitchKind::Run(r)) => {
+                crate::run::generate(lines, r, at, None, env, ofx.seed)
+            }
+            (Geo::Lines(lines), StitchKind::Fill(_)) => {
+                let polys = polygons_of(lines).ok()?;
+                let o = top_opts(p, env);
+                fill_fallback(&polys, &o, None, &underlay, at, None, env)
+            }
+            _ => return None,
+        };
+        let Some(start) = sub.start() else { continue };
+        let link = match at {
+            Some(a) if a.dist(start) <= LETTERING_JOIN_MM && inside(a, start) => Link::Stitch,
+            _ => crate::common::gap_link(at, start),
+        };
+        plan.append(sub, link);
+    }
+    Some(plan)
 }
 
 /// Tatami fill for closed pieces that cannot be sewn as satin without lengthwise stitches
@@ -2572,6 +2869,7 @@ fn fill_fallback(
         min_stitch: env.min_stitch,
         travel_len: env.travel_len(),
         hidden: false,
+        v5: env.version >= 5,
     };
     let spec = match pull_sides {
         Some(s) => crate::fill::FillSpec { pull_comp: 0.5 * (s[0] + s[1]), ..spec },
@@ -2628,6 +2926,9 @@ mod tests {
             phase: 0.0,
             angle: None,
             parallel: false,
+            lean: 0.0,
+            zigzag: SatinZigzag::Auto,
+            top: SatinTop::Plain,
         }
     }
 

@@ -486,6 +486,8 @@ impl EngineCore {
             message,
             object: None,
             position: None,
+            stitches: None,
+            hidden: false,
         };
         let mut out = Vec::new();
         let objects = self.engine.design().objects.len();

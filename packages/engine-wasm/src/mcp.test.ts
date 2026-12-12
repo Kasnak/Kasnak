@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentChangedEvent, HostApi } from '@kasnak/engine-api';
 import { createWasmEngine } from './client';
-import { GUIDE_TOOL, MCP_ENABLED_SETTING, type ModelContextLike, type WebMcpTool } from './mcp';
+import { GUIDE_TOOL, MCP_ENABLED_SETTING, toolResultContent, type ModelContextLike, type WebMcpTool } from './mcp';
 import type { MainToWorker, ToolDef, WorkerToMain } from './protocol';
 
 const DEFS: ToolDef[] = [
@@ -210,6 +210,12 @@ describe('WebMCP', () => {
     expect((await add.execute({ kind: 'circle' })).isError).toBe(true);
     expect(await engine.mcp.regenerateToken()).toMatchObject({ token: null });
     engine.dispose();
+  });
+
+  it('a terse call gets only its own answer, without the change lines', () => {
+    const out = { text: '{"ok":true}', changes: ['+ Circle 1'], changed: true, label: 'Add shape', revision: 2 };
+    expect(toolResultContent(out).content[0]).toMatchObject({ text: expect.stringContaining('Changes:') });
+    expect(toolResultContent(out, true)).toEqual({ content: [{ type: 'text', text: '{"ok":true}' }] });
   });
 
   it('restores the saved choice at startup and works with unregister() handles', async () => {

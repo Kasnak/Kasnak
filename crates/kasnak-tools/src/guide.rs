@@ -95,6 +95,19 @@ from_object makes your own), fill radial_centre, guide_curves, texture, stamps, 
 edit_styles save / apply named settings. Free-standing lace: set_design_settings lace true, areas \
 with set_stitch_type lattice; run_validation reports lace_island / lace_one_direction with positions.
 
+## Fewer round trips, checks before sewing
+- Arguments are strict: a tool refuses an argument it does not take and lists those it takes.
+- terse: true on an editing tool answers only ok, the ids (and names) of added objects and the \
+validation problems that are new since the call.
+- batch: several tool calls as one undo step, all or nothing (steps [{tool, args}]); a string \
+argument that is exactly \"$N\" or \"$N.path\" is step N's result, e.g. \"$0.added.0\" = the first \
+object step 0 added.
+- review_design before sewing (problems, stats, stitch metrics, time savers); measure_stitching \
+(pass the earlier result as `before` to see whether a change made it better), get_cuts (every \
+trim and why); simplify_design (dry_run first), \
+make_swatches (test a setting), set_check_limits (the shop's limits). Problems the user hid \
+(hide_issue) are listed as hidden: leave them alone.
+
 ## Working with the tools
 1. Look first: list_objects (or get_design for the full JSON); list_catalog for machines, hoops, \
 fabrics, fonts, thread charts and export formats.

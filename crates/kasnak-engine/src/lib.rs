@@ -46,8 +46,10 @@ mod profiles;
 mod roster;
 mod sewing;
 pub mod shaping;
+mod simplify;
 mod split;
 mod stats;
+mod swatches;
 mod text_ops;
 mod usage;
 mod validate;
@@ -85,7 +87,9 @@ pub use motifs::MOTIF_ID_PREFIX;
 pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
 pub use profiles::{find_chart, sanitize_machine};
 pub use roster::{NamedFile, sanitize_file_stem};
+pub use simplify::{SimplifyOptions, SimplifyResult, SimplifyTotals, Unite};
 pub use stats::TimeModel;
+pub use swatches::{SwatchOptions, SwatchParam};
 pub use text_ops::{FONT_ASSET_PREFIX, GlyphPlacement, TEXT_TO_OBJECTS_LABEL};
 pub use usage::{BlockUsage, ThreadUsage, UsageModel};
 pub use validate::{DENSITY_LIMIT, LACE_CELL_MM, TINY_OBJECT_MM};
@@ -139,6 +143,13 @@ pub struct Warning {
     pub object: Option<ObjectId>,
     #[serde(default)]
     pub position: Option<Point>,
+    /// Stitches at fault, as a half-open range of indices into the design's stitch pattern
+    /// (`pattern().stitches`), for highlighting (wave Z, D-66). `None` = not stitch-specific.
+    #[serde(default)]
+    pub stitches: Option<[usize; 2]>,
+    /// The user hid this issue (`Design::hidden_issues`); still listed, greyed (wave Z).
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone)]
@@ -198,6 +209,9 @@ struct CacheEntry {
     runs: Option<Arc<Vec<generation::ThreadRun>>>,
     /// The design motifs the object refers to (D-60); `None` for objects that use none.
     motifs: Option<Vec<kasnak_core::Motif>>,
+    /// `fill_too_narrow` result for the limit with these bits (wave Z): an opening of the outline,
+    /// too slow to redo on every validation.
+    narrow: Option<(u64, validate::Narrow)>,
 }
 
 impl CacheEntry {
@@ -538,6 +552,7 @@ impl Engine {
                     result: result.clone(),
                     runs: runs.clone(),
                     motifs: motifs[i].clone(),
+                    narrow: None,
                 };
                 if preview {
                     self.preview_cache.insert(objects[i].id, entry);
@@ -682,6 +697,27 @@ impl Engine {
             .filter(|(o, _)| !o.guide)
             .map(|(o, r)| (*o, envelope::effective(o).unwrap_or(std::borrow::Cow::Borrowed(*o)), r))
             .collect();
+        // Narrow parts of fills (`fill_too_narrow`), kept with the object's cached stitches.
+        let limit = validate::Limits::of(&machine).narrowest_fill;
+        let narrow: Vec<validate::Narrow> = checked
+            .iter()
+            .map(|(o, sewn, _)| {
+                if !validate::is_fill(sewn) {
+                    return None;
+                }
+                let entry = self.cache.get_mut(&o.id);
+                match entry.as_ref().and_then(|e| e.narrow).filter(|(bits, _)| *bits == limit.to_bits()) {
+                    Some((_, n)) => n,
+                    None => {
+                        let n = validate::narrow_parts(sewn, limit);
+                        if let Some(e) = entry {
+                            e.narrow = Some((limit.to_bits(), n));
+                        }
+                        n
+                    }
+                }
+            })
+            .collect();
         let input = validate::ValidateInput {
             design: &design,
             machine: &machine,
@@ -691,9 +727,11 @@ impl Engine {
             pattern: &pattern,
             objects: checked
                 .iter()
-                .map(|(_, sewn, r)| validate::ObjectResult {
+                .zip(narrow)
+                .map(|((_, sewn, r), narrow)| validate::ObjectResult {
                     object: sewn.as_ref(),
                     stitches: r.0.clone().map_err(|e| e.message()),
+                    narrow,
                 })
                 .collect(),
             resequenced,
@@ -1421,6 +1459,7 @@ fn apply_inner(design: &mut Design, cmd: Command) -> Result<()> {
         Command::SetLinks { links } => design.links = links,
         Command::SetBranches { branches } => design.branches = branches,
         Command::SetStyles { styles } => design.styles = styles,
+        Command::SetHiddenIssues { hidden } => design.hidden_issues = hidden,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_inner(design, c)?;
@@ -1535,3 +1574,7 @@ mod tests_k5;
 mod tests_plan;
 #[cfg(test)]
 mod tests_shaping;
+#[cfg(test)]
+mod tests_z_checks;
+#[cfg(test)]
+mod tests_z_swatches;

@@ -1148,3 +1148,63 @@ fn builtin_fonts_native_build() {
     assert_eq!(crate::missing_builtin_fonts(), "[]");
     assert!(crate::register_builtin_font(&files[0].0, b"ignored: compiled in").is_ok());
 }
+
+mod z {
+    use super::*;
+    use crate::core::Limits;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn simplify_and_swatches_are_pure_and_ts_shaped() {
+        let mut core = EngineCore::new();
+        let o = fill_square(0.0, 0.0, 10.0);
+        let id = o.id.to_string();
+        core.apply_json(&add(o)).unwrap();
+        let rev = core.state().revision;
+        let r: Value = serde_json::from_str(
+            &core.simplify_design_json(r#"{"group_threads": true, "threads": null}"#).unwrap(),
+        )
+        .unwrap();
+        assert!(r["before"]["stitches"].as_u64().unwrap() > 0 && r["after"]["time_s"].is_number(), "{r}");
+        assert!(r["commands"].is_array());
+        assert!(core.simplify_design_json("").is_ok());
+        assert_eq!(core.simplify_design_json("{oops").unwrap_err().name, "ParseError");
+        let cmds: Vec<Command> = serde_json::from_str(
+            &core
+                .make_swatches_json(
+                    &id,
+                    r#"{"param": "angle", "from": 0, "to": 90, "steps": 3, "labels": false}"#,
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cmds.len(), 3);
+        assert_eq!(core.make_swatches_json(&id, r#"{"param": "colour"}"#).unwrap_err().name, "ParseError");
+        assert!(
+            core.make_swatches_json(&id, r#"{"param": "spacing", "from": 0.3, "to": 0.5, "steps": 99}"#)
+                .is_err()
+        );
+        assert_eq!(core.state().revision, rev, "nothing applied");
+        let m: Value = serde_json::from_str(&core.measure_json().unwrap()).unwrap();
+        assert!(m["needle_drops"].as_u64().unwrap() > 0 && m["shape"].is_object(), "{m}");
+        let cuts: Value = serde_json::from_str(&core.cuts_json().unwrap()).unwrap();
+        assert!(cuts.is_array());
+    }
+
+    #[test]
+    fn a_batch_tool_call_is_one_step_and_respects_the_web_limits() {
+        let mut core = EngineCore::new();
+        core.set_limits(Limits { max_stitches: None, max_objects: Some(2) });
+        let steps = |n: usize| json!({"steps": vec![json!({"tool": "add_shape", "args": {"shape": "rect", "width": 5}}); n]});
+        let e = core.call_tool_json("batch", &steps(3).to_string(), "[]", "").unwrap_err();
+        assert_eq!(e.name, WebError::LIMIT);
+        assert!(!core.state().can_undo, "nothing applied");
+        let out: crate::tools::WebToolOutput =
+            serde_json::from_str(&core.call_tool_json("batch", &steps(2).to_string(), "[]", "").unwrap())
+                .unwrap();
+        assert!(out.changed);
+        assert_eq!(core.engine.design().objects.len(), 2);
+        core.undo().unwrap();
+        assert!(core.engine.design().objects.is_empty() && !core.state().can_undo);
+    }
+}

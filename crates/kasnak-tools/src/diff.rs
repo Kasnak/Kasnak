@@ -76,6 +76,9 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     if before.branches != after.branches {
         out.push(Command::SetBranches { branches: after.branches.clone() });
     }
+    if before.hidden_issues != after.hidden_issues {
+        out.push(Command::SetHiddenIssues { hidden: after.hidden_issues.clone() });
+    }
     out
 }
 
@@ -121,6 +124,7 @@ mod tests {
             members: vec![b.objects[0].id, b.objects[1].id],
             redwork: false,
         });
+        b.hidden_issues.push(kasnak_core::HiddenIssue { code: "hoop_too_small".into(), object: None });
         let cmds = diff_commands(&a, &b);
         let mut replay = a.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands: cmds, label: String::new() })

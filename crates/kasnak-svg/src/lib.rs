@@ -25,9 +25,16 @@
 //!      narrower than 5 mm and at least 3× longer than wide becomes an auto satin
 //!      (closed path); everything else becomes a tatami fill with rows 45° off the shape's
 //!      long axis (45° for round shapes).
+//!    - *Lettering* (wave Z, D-66): a filled path whose islands look like one line of text
+//!      (at least 3 letters of similar height on a common baseline, uniform stroke-like
+//!      strokes 0.4–6 mm, no more marks than letters) becomes one auto satin object per letter,
+//!      left to right; from defaults version 5 the generator splits branched letters into
+//!      columns joined inside the letter, as lettering does.
 //!    - *Strokes* (open or closed paths): width < 0.6 mm → run, 0.6–1 mm → bean
-//!      (`repeats: 3`), 1–7 mm → satin centre line with `SatinParams::width` = stroke width,
-//!      wider → satin clamped to 7 mm with a note in the name. Closed strokes (and open ones
+//!      (`repeats: 3`), 1–12 mm → satin centre line with `SatinParams::width` = stroke width
+//!      (split satin above the split width; before wave Z strokes were clamped to 7 mm); wider,
+//!      or folding on tight bends (outline area < 90 % of length × width) → fill of the
+//!      stroke outline. Closed strokes (and open ones
 //!      whose ends meet) stay closed paths for runs and for satin, where
 //!      `SatinParams::centre_line` is set so they are sewn as border loops of the stroke
 //!      width (Bézier curves kept). If a closed stroke is so wide that no hole would remain,

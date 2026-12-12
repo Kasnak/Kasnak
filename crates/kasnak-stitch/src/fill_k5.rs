@@ -1335,6 +1335,7 @@ pub(crate) fn radial(
         travel_len: spec.travel_len,
         hidden: spec.hidden,
         outside_tol: spec.pull_comp.max(0.0) + 0.15,
+        v5: spec.v5,
     };
     // Spokes of different lengths lie side by side: travel counts as hidden where any of the
     // eight rows on either side covers it. Towards the centre one spacing spans r_out / x

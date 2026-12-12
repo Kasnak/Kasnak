@@ -68,6 +68,9 @@ pub(crate) struct FillSpec {
     pub travel_len: f64,
     /// Travel is hidden under later layers (underlay): no visibility penalty or limit.
     pub hidden: bool,
+    /// Defaults v5 (wave Z, D-66): travel reaches the inset outline only inside the shape
+    /// ([`Router::strict_joins`]), and a top fill ends next to its exit ([`split_for_exit`]).
+    pub v5: bool,
 }
 
 impl FillSpec {
@@ -86,6 +89,7 @@ impl FillSpec {
             min_stitch: env.min_stitch,
             travel_len: env.travel_len(),
             hidden: false,
+            v5: env.version >= 5,
         }
     }
 }
@@ -162,6 +166,41 @@ pub(crate) struct RowSpan {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Cell {
     pub spans: Vec<RowSpan>,
+}
+
+/// A cell end must be at least this much nearer the exit than every cell's first and last row
+/// for [`split_for_exit`] to split (mm).
+const EXIT_SPLIT_GAIN: f64 = 1.5;
+
+/// Defaults v5 (wave Z, D-66): a fill with an exit (the next object's start) ends where its
+/// routing ends, and the travel from there to the exit was sewn on top of finished rows. When a
+/// row inside a cell ends much nearer the exit than any cell's first or last row, that cell is
+/// split there: the halves meet at the exit, so one of them can end next to it, and the move
+/// between the halves runs under rows sewn afterwards (the router prefers hidden travel).
+fn split_for_exit(cells: &mut Vec<Cell>, x: Point) {
+    let end_dist = |s: &RowSpan| Point::new(s.x0, s.y).dist(x).min(Point::new(s.x1, s.y).dist(x));
+    let ends = cells
+        .iter()
+        .flat_map(|c| [c.spans.first(), c.spans.last()])
+        .flatten()
+        .map(end_dist)
+        .fold(f64::INFINITY, f64::min);
+    // (distance, cell, split after row k): the halves end at rows k and k + 1.
+    let mut best: Option<(f64, usize, usize)> = None;
+    for (ci, c) in cells.iter().enumerate() {
+        for k in 0..c.spans.len().saturating_sub(1) {
+            let d = end_dist(&c.spans[k]).min(end_dist(&c.spans[k + 1]));
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, ci, k));
+            }
+        }
+    }
+    if let Some((d, ci, k)) = best
+        && d + EXIT_SPLIT_GAIN < ends
+    {
+        let tail = cells[ci].spans.split_off(k + 1);
+        cells.push(Cell { spans: tail });
+    }
 }
 
 /// Decompose scan rows into monotone cells.
@@ -458,6 +497,9 @@ type RouteProfiles = std::rc::Rc<Vec<(Vec<Point>, f64, Vec<(f64, Option<usize>, 
 /// Route candidates already evaluated in one routing pass, keyed by the end points' bits.
 type RouteCache = std::cell::RefCell<std::collections::HashMap<[u64; 4], RouteProfiles>>;
 
+/// Join tolerance of [`Router::strict_joins`] (mm): pull compensation and travel inset.
+const JOIN_TOL: f64 = 0.5;
+
 /// Travel routing inside the (local) shape.
 pub(crate) struct Router {
     index: SegmentIndex,
@@ -474,6 +516,12 @@ pub(crate) struct Router {
     raw_rings: Vec<ArcPolyline>,
     /// Segment of `index` → (raw ring, segment in ring).
     raw_owner: Vec<(usize, usize)>,
+    /// Defaults v5 (wave Z, D-66): a route along the inset outline must reach it, and leave
+    /// it, inside the shape. A point in a part too thin for the inset can be nearest to the
+    /// inset ring of another island (a neighbouring letter); the straight join to it then
+    /// crossed bare cloth, up to 3 mm outside the shape (outline lettering, wave Z
+    /// benchmark). Such routes fall back to walks along the outline itself, or a jump.
+    pub(crate) strict_joins: bool,
 }
 
 impl Router {
@@ -525,11 +573,22 @@ impl Router {
                 .enumerate()
                 .flat_map(|(ri, r)| (0..r.len()).map(move |i| (ri, i)))
                 .collect(),
+            strict_joins: false,
         }
     }
 
     pub(crate) fn inside(&self, a: Point, b: Point) -> bool {
         !self.index.crosses(a, b, self.end_tol) && self.index.point_inside(a.lerp(b, 0.5))
+    }
+
+    /// The straight join a–b stays inside the shape or within [`JOIN_TOL`] of its outline
+    /// (row ends lie up to the pull compensation outside), sampled every 0.2 mm.
+    fn join_inside(&self, a: Point, b: Point) -> bool {
+        let n = (a.dist(b) / 0.2).ceil().min(10_000.0) as usize;
+        (1..n).all(|k| {
+            let p = a.lerp(b, k as f64 / n as f64);
+            self.index.point_inside(p) || self.index.nearest(p, JOIN_TOL).is_some()
+        })
     }
 
     fn ring_proj(&self, p: Point) -> Option<(usize, f64, Point)> {
@@ -622,7 +681,10 @@ impl Router {
             return out;
         };
         let ends = a.dist(qa) + b.dist(qb);
-        if ra == rb {
+        let joined = !self.strict_joins || (self.join_inside(a, qa) && self.join_inside(qb, b));
+        if !joined {
+            // The nearest inset ring is reached across bare cloth: no ring route.
+        } else if ra == rb {
             let ring = &self.rings[ra];
             let l = ring.length();
             let fwd_len = (sb - sa).rem_euclid(l);
@@ -859,6 +921,12 @@ pub(crate) fn tatami_fx(
     if cells.is_empty() {
         return Plan::new();
     }
+    if spec.v5
+        && !spec.hidden
+        && let Some(x) = exit
+    {
+        split_for_exit(&mut cells, frame.to_local(x));
+    }
     if let Some(r) = &fx.rough {
         // DE-01: shorten row ends inward (side A = left ends, B = right ends).
         for span in cells.iter_mut().flat_map(|c| c.spans.iter_mut()) {
@@ -878,6 +946,7 @@ pub(crate) fn tatami_fx(
         travel_len: spec.travel_len,
         hidden: spec.hidden,
         outside_tol: spec.pull_comp.max(0.0) + 0.15,
+        v5: spec.v5,
     };
     let entry_l = entry.map(|p| frame.to_local(p));
     let exit_l = exit.map(|p| frame.to_local(p));
@@ -896,6 +965,9 @@ pub(crate) struct RouteSpec {
     /// Connections inside a cell that leave the shape by more than this (mm) are rerouted
     /// along the inset outline (row ends lie up to the pull compensation outside).
     pub outside_tol: f64,
+    /// Defaults v5 (wave Z, D-66): [`Router::strict_joins`], and the travel to the exit counts
+    /// like any other travel (it is sewn only when hidden; the route prefers ending at the exit).
+    pub v5: bool,
 }
 
 /// The needle points of a cell for each orientation of [`ORIENTS`] (local coordinates).
@@ -956,6 +1028,7 @@ pub(crate) fn route_cells_in(
     cov.around = ex.rows_around.clamp(0, 64);
     cov.around_x = ex.rows_around_x;
     let mut router = Router::new(local, rs.travel_inset);
+    router.strict_joins = rs.v5;
     // Work budget: many cells (e.g. self-intersecting scribbles) get a cheaper search so the
     // total effort stays near-linear: fewer candidates, shallower lookahead, no bridges.
     let (route_k, look_k) = if n > 1000 {
@@ -1009,6 +1082,16 @@ pub(crate) fn route_cells_in(
             _ => (JUMP_COST + 3.0 * from.dist(en), None),
         }
     };
+    // Cost of ending at `ex`: the travel to the exit. From v5 it is costed like any travel on
+    // top of finished rows (a jump when more than MAX_VISIBLE of it would show).
+    let all_sewn = vec![true; n];
+    let exit_cost = |ex: Point| -> f64 {
+        match exit_l {
+            None => 0.0,
+            Some(x) if !rs.v5 || ex.dist(x) <= 1.0 => ex.dist(x),
+            Some(x) => route_cost(ex, x, &all_sewn).0,
+        }
+    };
     // One-step lookahead: cheapest connection from `from` to one of the next cells
     // (`skip` is the candidate cell itself; `left` = unsewn cells after it).
     let lookahead =
@@ -1051,7 +1134,7 @@ pub(crate) fn route_cells_in(
                     let Some((en, ex)) = ends(c, v) else { continue };
                     let mut cost = st.cost + st.cur.map_or(0.0, |p| route_cost(p, en, &st.sewn).0);
                     if last_step {
-                        cost += exit_l.map_or(0.0, |x| ex.dist(x));
+                        cost += exit_cost(ex);
                     }
                     let mut ns = st.clone();
                     ns.cost = cost;
@@ -1106,7 +1189,7 @@ pub(crate) fn route_cells_in(
             };
             if planned.is_none() {
                 if last_step {
-                    cost += exit_l.map_or(0.0, |x| ex.dist(x));
+                    cost += exit_cost(ex);
                 } else {
                     sewn[c] = true;
                     cost += LOOKAHEAD_WEIGHT * lookahead(&grid, ex, &sewn, c, unsewn - 1);
@@ -1141,7 +1224,9 @@ pub(crate) fn route_cells_in(
     }
     if let (Some(x), Some(p)) = (exit_l, cur)
         && p.dist(x) > 1.0
-        && let Some((path, _, _)) = router.best(p, x, &cov, &sewn, rs.hidden)
+        && let Some((path, _, vis)) = router.best(p, x, &cov, &sewn, rs.hidden)
+        // v5: no travel on top of finished rows; the fill ends here instead.
+        && (!rs.v5 || vis <= MAX_VISIBLE)
     {
         plan.push(Link::Stitch, travel_stitches(p, &path, rs.travel_len));
     }
@@ -1492,6 +1577,7 @@ mod tests {
             min_stitch: 0.3,
             travel_len: 3.0,
             hidden: false,
+            v5: false,
         }
     }
 
@@ -1588,5 +1674,30 @@ mod tests {
         let plan = tatami(&polys, &spec(0.0), Some(entry), Some(exit));
         assert!(plan.start().unwrap().dist(entry) < 0.5);
         assert!(plan.end().unwrap().dist(exit) < 1.5, "{:?}", plan.end());
+    }
+
+    #[test]
+    fn v5_ends_next_to_the_exit_without_travel_on_finished_rows() {
+        // Rows top to bottom; the exit halfway down the right edge. v4 travels there on top of
+        // the finished rows; v5 splits the cell at the exit row and ends next to it.
+        let polys = polygons_from_rings(&[vec![p(0., 0.), p(20., 0.), p(20., 10.), p(0., 10.)]]);
+        let (entry, exit) = (p(0.0, 0.0), p(20.0, 5.0));
+        let old = tatami(&polys, &spec(0.0), Some(entry), Some(exit));
+        assert!(old.end().unwrap().dist(exit) < 1.0, "v4 reaches the exit by travel");
+        let new = tatami(&polys, &FillSpec { v5: true, ..spec(0.0) }, Some(entry), Some(exit));
+        assert!(new.end().unwrap().dist(exit) < 1.0, "{:?}", new.end());
+        // No stitch of the last 4 mm runs along the rows' direction across finished rows: the
+        // fill ends on a row end.
+        let pts: Vec<Point> = new
+            .pieces
+            .iter()
+            .flat_map(|pc| match pc {
+                crate::common::Piece::Path { points, .. } => points.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let last = pts[pts.len() - 1];
+        assert!((last.x - 20.0).abs() < 0.6, "ends on the right edge: {last:?}");
+        assert_ne!(old.pieces, new.pieces);
     }
 }

@@ -257,7 +257,18 @@ export interface SatinParams {
   keep_long?: boolean;
   rough_edge?: RoughEdge | null;
   density_profile?: DensityProfile | null;
+  /** Lean from square across the column, degrees; + = forward (wave Z, D-66). Missing = 0. */
+  lean_deg?: number;
+  /** Zig-zag stepping (wave Z). Missing = 'auto' (old pattern). */
+  zigzag?: SatinZigzag;
+  /** Top-stitch pattern (wave Z). Missing = 'plain'. */
+  top?: SatinTop;
 }
+
+/** auto = the pattern up to 0.2.0; even = both legs slant the same; straight = one leg square across. */
+export type SatinZigzag = 'auto' | 'even' | 'straight';
+/** plain satin; s_stitch = textured S-shaped crossings; zigzag = open zig-zag top. */
+export type SatinTop = 'plain' | 's_stitch' | 'zigzag';
 
 export interface FillParams {
   angle_deg: number;
@@ -677,6 +688,14 @@ export interface Design {
   branches?: BranchUnit[];
   /** Named stitch styles shared with the design (CU-07, D-61). */
   styles?: NamedStyle[];
+  /** Issues the user decided to leave (wave Z, D-66). */
+  hidden_issues?: HiddenIssue[];
+}
+
+/** A hidden validation issue: warning code + object (null = design-wide). */
+export interface HiddenIssue {
+  code: string;
+  object?: ObjectId | null;
 }
 
 /** Tracing image placed under the design; bytes are an engine asset (D-36). */
@@ -714,6 +733,7 @@ export type Command =
   | { type: 'set_links'; links: Link[] }
   | { type: 'set_branches'; branches: BranchUnit[] }
   | { type: 'set_styles'; styles: NamedStyle[] }
+  | { type: 'set_hidden_issues'; hidden: HiddenIssue[] }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------
@@ -746,6 +766,22 @@ export interface MachineProfile {
   trim_threshold: number;
   hoops: Hoop[];
   notes: string;
+  /** Where design checks draw the line (wave Z, D-66). Missing = built-in limits. */
+  check_limits?: CheckLimits | null;
+}
+
+/** Design-check thresholds in mm (density: mm of thread per mm²). null / missing = built in. */
+export interface CheckLimits {
+  narrowest_satin?: number | null;
+  widest_satin?: number | null;
+  smallest_fill?: number | null;
+  narrowest_fill?: number | null;
+  smallest_letters?: number | null;
+  narrowest_gap?: number | null;
+  longest_uncut_jump?: number | null;
+  shortest_piece_between_cuts?: number | null;
+  density?: number | null;
+  hoop_margin?: number | null;
 }
 
 export type UnderlayStrength = 'light' | 'standard' | 'strong';
@@ -801,6 +837,10 @@ export interface Warning {
   message: string;
   object: ObjectId | null;
   position: Point | null;
+  /** Stitches at fault: half-open index range into pattern().stitches (wave Z). */
+  stitches?: [number, number] | null;
+  /** Hidden by the user (Design.hidden_issues): listed greyed (wave Z). */
+  hidden?: boolean;
 }
 
 export interface FontList {

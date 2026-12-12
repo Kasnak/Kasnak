@@ -119,10 +119,10 @@ export async function registerTools(mc: ModelContextLike, tools: WebMcpTool[]): 
   };
 }
 
-/** MCP content for a tool result. */
-export function toolResultContent(out: ToolResult): McpToolResult {
+/** MCP content for a tool result; a `terse` call (wave Z) gets only its own short answer. */
+export function toolResultContent(out: ToolResult, terse = false): McpToolResult {
   const lines = [out.text];
-  if (out.changes.length > 0) lines.push('', 'Changes:', ...out.changes.map((c) => `- ${c}`));
+  if (!terse && out.changes.length > 0) lines.push('', 'Changes:', ...out.changes.map((c) => `- ${c}`));
   const content: McpContent[] = [{ type: 'text', text: lines.join('\n') }];
   if (out.image_png_base64) content.push({ type: 'image', data: out.image_png_base64, mimeType: 'image/png' });
   return { content };
@@ -286,7 +286,7 @@ export class WebMcp implements McpApi {
           if (out.changed) {
             this.deps.documentChanged({ revision: out.revision, source: 'mcp', label: out.label ?? def.title ?? def.name });
           }
-          return toolResultContent(out);
+          return toolResultContent(out, (args as { terse?: unknown } | null)?.terse === true);
         } catch (e) {
           this.record(def.name, false, null);
           return errorResult(e instanceof Error ? e.message : String(e));

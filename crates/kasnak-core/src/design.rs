@@ -400,6 +400,19 @@ pub struct Design {
     /// Named stitch styles shared with the design (CU-07, D-61).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub styles: Vec<NamedStyle>,
+    /// Issues the user decided to leave (wave Z, D-66): still reported by validation with
+    /// `hidden: true`, but neither "Fix all" nor an AI agent touches them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_issues: Vec<HiddenIssue>,
+}
+
+/// One hidden validation issue: its warning code and the object it is about (`None` for a
+/// design-wide issue such as the hoop fit).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HiddenIssue {
+    pub code: String,
+    #[serde(default)]
+    pub object: Option<ObjectId>,
 }
 
 /// An alternative colour version of a design (CO-08, D-49).
@@ -474,6 +487,7 @@ impl Design {
             links: Vec::new(),
             branches: Vec::new(),
             styles: Vec::new(),
+            hidden_issues: Vec::new(),
         }
     }
 

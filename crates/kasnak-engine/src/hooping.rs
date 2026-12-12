@@ -127,7 +127,7 @@ fn warning(
     object: Option<ObjectId>,
     position: Option<Point>,
 ) -> Warning {
-    Warning { severity, code: code.into(), message, object, position }
+    Warning { severity, code: code.into(), message, object, position, stitches: None, hidden: false }
 }
 
 /// Which hooping a point belongs to, and with which overlap.

@@ -1,0 +1,13 @@
+[package]
+name = "kasnak-measure"
+description = "Kasnak stitch-stream measurement: production totals, connectors, locks, stitch lengths, density and coverage, measured the same way for files from any program (docs/quality/benchmark-method.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kasnak-core.workspace = true
+kasnak-text.workspace = true
+serde = { version = "1", features = ["derive"] }

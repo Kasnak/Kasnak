@@ -11,6 +11,7 @@ import type {
   ColorPreview,
   Command,
   ConversionRow,
+  CutInfo,
   DensityGrid,
   Design,
   DesignStats,
@@ -49,7 +50,11 @@ import type {
   Rect,
   RenderOptions,
   ReportRequest,
+  SimplifyOptions,
+  SimplifyResult,
+  StitchMetrics,
   SvgImportOptions,
+  SwatchOptions,
   ThreadChart,
   VectorExportOptions,
   Warning,
@@ -302,6 +307,12 @@ function documentEngine(doc: string, common: Common): EngineApi {
       throw e;
     })),
     motifFromObject: (id: ObjectId) => call<Motif>('motif_from_object', withDoc({ id })),
+
+    // wave Z (D-66)
+    simplifyDesign: (options: SimplifyOptions) => call<SimplifyResult>('simplify_design', withDoc({ options })),
+    makeSwatches: (id: ObjectId, options: SwatchOptions) => call<Command[]>('make_swatches', withDoc({ id, options })),
+    measure: () => call<StitchMetrics>('measure', withDoc()),
+    cuts: () => call<CutInfo[]>('cuts', withDoc()),
   };
 }
 

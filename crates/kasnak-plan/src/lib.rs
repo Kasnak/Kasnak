@@ -51,6 +51,27 @@
 //!   redwork units become one closed route (`units.rs`). A unit plan is kept only when it has
 //!   no more trims than planning the members separately.
 //! - Designs without these features plan bit for bit as before (D-45).
+//!
+//! ## Defaults v5 (D-67): no thread left lying, travel out of sight
+//! Designs with `settings.defaults_version` ≥ 5 (all new designs); older designs plan bit for
+//! bit as before. Every same-thread connection without an explicit connector — between objects
+//! and every plain jump inside an object (imported stitches excepted) — is one of:
+//! 1. a **direct stitch** when the gap is at most [`DIRECT_STITCH_MAX`];
+//! 2. **hidden travel**: a path under stitching sewn *after* it — inside the part or object about
+//!    to be sewn, or under later stitching (any thread) — staying a cell (0.5 mm) inside the colour
+//!    block's stitched area. Coverage is tracked per needle drop, not per object, so travel never
+//!    counts stitching already sewn as cover; at most 2 × `travel_threshold` mm of the path may lie
+//!    on stitching of the block already sewn (the least exposed path is preferred). Detours up to
+//!    [`V5_ROUTE_MM`] mm and [`V5_DETOUR`] × the straight distance;
+//! 3. a **locked travel stitch** (tie-off, straight travel, tie-in) when there is no hidden way and
+//!    the gap is at most `travel_threshold` or shorter than the trim threshold (too short to cut);
+//! 4. otherwise a **locked cut** (tie-off, trim, jump, tie-in; without a trimmer the locked jump is
+//!    cut by hand).
+//!
+//! So no jump is ever left uncut and unlocked on the fabric. `travel_threshold` keeps its meaning
+//! (the longest connection sewn across the cloth instead of cut); what changes is that such a
+//! travel is tried hidden first and, when it shows, is locked on both sides, and that short
+//! generator jumps inside objects follow the same rules instead of staying uncut.
 
 mod extras;
 mod field;
@@ -74,7 +95,7 @@ pub use planner::{
     trim_threshold,
 };
 pub use planner::{UNIT_DETOUR, UNIT_ROUTE_MM};
-pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM};
+pub use route::{MAX_DETOUR, MAX_ROUTE_MM, MAX_STRAIGHT_MM, V5_DETOUR, V5_ROUTE_MM};
 pub use units::{JOIN_MM, RUN_ROUTE_DETOUR, RUN_ROUTE_MAX_MM};
 
 /// Inputs for planning besides the design.
@@ -130,3 +151,5 @@ mod tests;
 mod tests_k2;
 #[cfg(test)]
 mod tests_k5;
+#[cfg(test)]
+mod tests_v5;

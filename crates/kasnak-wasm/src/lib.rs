@@ -32,6 +32,7 @@
 //!   `textToObjects`, `glyphLayout`, `exportRoster`, `hoopingPlan`, `hoopingPattern`,
 //!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
 //!   (see `k45.rs`; file lists as [`frame_files`]).
+//! - Wave Z (D-66): `simplifyDesign`, `makeSwatches` (both pure), `measure`, `cuts` (see `z.rs`).
 //! - Built-in fonts (D-63): the wasm32 build does not compile the converted built-in fonts in
 //!   (kasnak-text `external-fonts`); the worker registers the `.kasfont` files with
 //!   `registerBuiltinFont` before it reports ready (`builtinFontFiles`, `missingBuiltinFonts`).
@@ -47,6 +48,7 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod z;
 
 pub use crate::core::{
     DocState, EngineCore, Limits, PATTERN_FRAME_VERSION, PATTERN_HEADER_LEN, PATTERN_MAGIC, WebError,
@@ -516,6 +518,30 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = motifFromObject)]
     pub fn motif_from_object(&self, id: &str) -> JsResult<String> {
         js(self.core.motif_from_object_json(id))
+    }
+
+    // ----- wave Z (D-66) --------------------------------------------------------------------
+
+    /// `SimplifyResult` JSON (`SimplifyOptions` JSON); nothing is applied.
+    #[wasm_bindgen(js_name = simplifyDesign)]
+    pub fn simplify_design(&mut self, options: &str) -> JsResult<String> {
+        js(self.core.simplify_design_json(options))
+    }
+
+    /// `Command[]` JSON of test swatches (`SwatchOptions` JSON); nothing is applied.
+    #[wasm_bindgen(js_name = makeSwatches)]
+    pub fn make_swatches(&self, id: &str, options: &str) -> JsResult<String> {
+        js(self.core.make_swatches_json(id, options))
+    }
+
+    /// `StitchMetrics` JSON of the planned stitches (kasnak-measure).
+    pub fn measure(&mut self) -> JsResult<String> {
+        js(self.core.measure_json())
+    }
+
+    /// `CutInfo[]` JSON: every trim with where and why.
+    pub fn cuts(&mut self) -> JsResult<String> {
+        js(self.core.cuts_json())
     }
 
     // ----- agent tools (WebMCP, PLAN.md D-32) -----------------------------------------------

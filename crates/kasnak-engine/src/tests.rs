@@ -717,7 +717,7 @@ fn validate_stitch_lengths_directly() {
         machine_adjusted: Vec::new(),
         fabric_known: true,
         pattern: &pattern,
-        objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s) }],
+        objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None }],
         resequenced: None,
         backdrop_missing: None,
         lace: Vec::new(),
@@ -741,6 +741,7 @@ fn validate_stitch_lengths_directly() {
         objects: vec![validate::ObjectResult {
             object: &empty,
             stitches: Ok(Arc::new(ObjectStitches::new(empty.id, vec![]))),
+            narrow: None,
         }],
         resequenced: None,
         backdrop_missing: None,
@@ -894,7 +895,7 @@ fn validate_checks_the_planned_stream() {
     // The same stitches reported for their object are not repeated.
     let o = imported(vec![], 0);
     let s = Arc::new(ObjectStitches::new(o.id, cmds[..4].to_vec()));
-    let w = run(vec![validate::ObjectResult { object: &o, stitches: Ok(s) }]);
+    let w = run(vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None }]);
     assert_eq!(w.iter().filter(|w| w.code == "stitch_too_short").count(), 1);
     assert_eq!(w.iter().filter(|w| w.code == "stitch_too_long").count(), 1);
     assert!(w.iter().all(|w| w.object == Some(o.id) || !w.code.starts_with("stitch_too")));

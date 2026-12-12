@@ -144,7 +144,8 @@ fn file_tools_cannot_be_called_without_files_option() {
         assert!(err.to_string().contains("unknown tool"), "{err}");
     }
     let err = run(&mut e, &[], "export_design", json!({"format": "kas", "path": "x.kas"})).unwrap_err();
-    assert!(err.to_string().contains("not available"), "{err}");
+    // Strict arguments (wave Z): without file tools export_design has no `path`.
+    assert!(err.to_string().contains("does not take `path`"), "{err}");
 }
 
 #[test]

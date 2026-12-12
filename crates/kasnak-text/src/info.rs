@@ -31,8 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::outline::{AUTO_SATIN_MAX_WIDTH_MM, TINY_OUTLINE_TEXT_MM};
 use crate::stroke::{MAX_SATIN_WIDTH_MM, SATIN_WIDTH_RATIO, TINY_STROKE_TEXT_MM};
 
-/// Narrowest satin column (mm) the size-range rule allows (D-47 quality bar).
-pub const MIN_COLUMN_MM: f64 = 0.8;
+pub use kasnak_stitch::lettering::MIN_COLUMN_MM;
 
 /// Cap height (mm) at which outline fonts are measured.
 const MEASURE_CAP_MM: f64 = 100.0;

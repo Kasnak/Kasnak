@@ -12,10 +12,57 @@ use serde_json::{Map, Value, json};
 pub(crate) fn is_read_only(name: &str, options: &ToolOptions) -> bool {
     match name {
         "list_objects" | "get_object" | "get_design" | "get_stats" | "run_validation" | "list_catalog"
-        | "render_preview" => true,
+        | "render_preview" | "review_design" | "measure_stitching" | "get_cuts" => true,
         "export_design" => !files_enabled(options),
         _ => false,
     }
+}
+
+/// Tools that change the design take `terse` (wave Z); file writers do not.
+pub(crate) fn takes_terse(name: &str, options: &ToolOptions) -> bool {
+    !is_read_only(name, options) && !matches!(name, "export_design" | "save_design")
+}
+
+/// Other names the tools accept for an argument: (tool or "*", alias, argument).
+const ALIASES: &[(&str, &str, &str)] = &[
+    ("*", "id", "ids"),
+    ("*", "object_ids", "ids"),
+    ("*", "operation", "op"),
+    ("set_stitch_type", "copy_from", "from"),
+    ("set_stitch_type", "like", "from"),
+    ("set_stitch_type", "stitch_type", "type"),
+    ("transform", "centre", "center"),
+    ("add_text", "angle", "angle_deg"),
+    ("edit_palette", "index", "palette_index"),
+    ("edit_links", "center", "centre"),
+    ("edit_links", "sync_thread", "on"),
+    ("shape_objects", "at", "point"),
+];
+
+/// Strict arguments (wave Z): refuse an argument the tool does not take (a misspelt `widht_mm`
+/// must not be silently ignored), listing the arguments it takes. Unknown tools pass (the
+/// dispatcher reports them).
+pub(crate) fn check_args(tool: &str, args: &Map<String, Value>, options: &ToolOptions) -> Result<(), String> {
+    // set_params also takes its parameters flat next to `ids`; it checks those keys itself.
+    if tool == "set_params" && args.get("params").is_none_or(Value::is_null) {
+        return Ok(());
+    }
+    let Some(def) = definitions(options).into_iter().find(|d| d.name == tool) else { return Ok(()) };
+    let Some(props) = def.input_schema["properties"].as_object() else { return Ok(()) };
+    let takes = |k: &str| {
+        props.contains_key(k)
+            || ALIASES.iter().any(|(t, a, c)| (*t == "*" || *t == tool) && *a == k && props.contains_key(*c))
+    };
+    let unknown: Vec<&str> = args.keys().map(String::as_str).filter(|k| !takes(k)).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let known: Vec<&str> = props.keys().map(String::as_str).collect();
+    Err(format!(
+        "{tool} does not take {}; it takes: {}",
+        unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "),
+        if known.is_empty() { "no arguments".to_string() } else { known.join(", ") }
+    ))
 }
 
 /// File tools are offered only on native targets and when enabled.
@@ -783,6 +830,123 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                 &[],
             ),
         ),
+        // ----- wave Z (D-66)
+        def(
+            "review_design",
+            "Review before sewing",
+            "Everything to look at before sewing, in one call: problems by severity (hidden ones only counted), stitches, colours, trims, sewing time, the stitch metrics of measure_stitching and the biggest time savers simplify_design would make.",
+            obj(json!({}), &[]),
+        ),
+        def(
+            "measure_stitching",
+            "Measure stitching",
+            "Stitch-quality numbers of the planned stitches: needle drops, trims, jumps, connectors and locks, visible travel, short / long stitches, density, satin piles, needle points outside the shapes, bare cloth, sewing time. With `before` (an earlier result) also what changed and whether it is better.",
+            obj(
+                json!({"before": {"type": "object", "properties": {}, "description": "an earlier measure_stitching result to compare with"}}),
+                &[],
+            ),
+        ),
+        def(
+            "get_cuts",
+            "List trims",
+            "Every trim of the planned stitches: where (x, y mm; `at` = stitch index), why (colour_change, end, forced_by_object, between_letters, gap, or short_gap = could have been travelled), the gap length and whether it is locked.",
+            obj(json!({}), &[]),
+        ),
+        destructive(def(
+            "simplify_design",
+            "Simplify design",
+            "Make the design quicker to sew: keep only `threads` threads (the most alike merge), remove details smaller than `min_detail_mm`, sew same-colour gaps up to `connect_mm` instead of trimming, sew each thread together, unite touching shapes of one thread. Answers the totals before and after; `dry_run` changes nothing.",
+            obj(
+                json!({
+                    "threads": {"type": "integer", "description": "threads to keep (at least 1)"},
+                    "min_detail_mm": {"type": "number", "description": "remove objects smaller than this both ways, mm"},
+                    "connect_mm": {"type": "number", "description": "travel instead of trimming across same-colour gaps up to this, mm (0–10)"},
+                    "group_threads": {"type": "boolean", "description": "sew each thread together (layering kept)"},
+                    "unite": {"type": "string", "enum": ["none", "same_type", "all"], "description": "unite touching shapes of one thread"},
+                    "dry_run": {"type": "boolean", "description": "only report the totals"}
+                }),
+                &[],
+            ),
+        )),
+        def(
+            "make_swatches",
+            "Test swatches",
+            "Test swatches of one object: copies in a grid beside the design with one setting stepped from `from` to `to`, each labelled with its value.",
+            obj(
+                json!({
+                    "id": {"type": "string", "description": "the object (default: the selection)"},
+                    "param": {"type": "string", "enum": ["spacing", "stitch_length", "pull_comp", "width", "angle", "lean"]},
+                    "from": {"type": "number"},
+                    "to": {"type": "number"},
+                    "steps": {"type": "integer", "description": "number of swatches 2–25"},
+                    "columns": {"type": "integer", "description": "swatches per row (default: about square)"},
+                    "gap_mm": {"type": "number", "description": "gap between swatches mm (default 5)"},
+                    "labels": {"type": "boolean", "description": "label each swatch with its value (default true)"}
+                }),
+                &["param", "from", "to", "steps"],
+            ),
+        ),
+        def(
+            "hide_issue",
+            "Hide issue",
+            "Leave a validation problem as it is: it stays listed as hidden and nobody fixes it. Only when the user says so.",
+            obj(
+                json!({
+                    "code": {"type": "string", "description": "the problem's code (run_validation)"},
+                    "object": {"type": "string", "description": "the object it is about (omit for design-wide problems)"}
+                }),
+                &["code"],
+            ),
+        ),
+        def(
+            "unhide_issue",
+            "Show issue again",
+            "Show a hidden validation problem again.",
+            obj(
+                json!({
+                    "code": {"type": "string"},
+                    "object": {"type": "string", "description": "the object it is about (omit for design-wide problems)"}
+                }),
+                &["code"],
+            ),
+        ),
+        def(
+            "set_check_limits",
+            "Check limits",
+            "Where the design checks draw the line for the design's machine, mm (null = built-in value). Changes only what run_validation reports, never a stitch. A built-in machine becomes a custom copy kept in the design.",
+            obj(
+                {
+                    let n = |d: &str| json!({"type": "number", "nullable": true, "description": d});
+                    json!({
+                        "narrowest_satin": n("warn about satin narrower than this"),
+                        "widest_satin": n("warn about satin wider than this (built in: its split width)"),
+                        "smallest_fill": n("warn about fills smaller than this both ways"),
+                        "narrowest_fill": n("warn about fills narrower than this somewhere"),
+                        "smallest_letters": n("warn about lettering lower than this"),
+                        "narrowest_gap": n("warn about gaps between stitched areas narrower than this"),
+                        "longest_uncut_jump": n("warn about jumps longer than this without a trim"),
+                        "shortest_piece_between_cuts": n("warn about stitching between two trims shorter than this"),
+                        "density": n("thread coverage limit, mm of thread per mm² (built in 20)"),
+                        "hoop_margin": n("room kept free at the hoop edge")
+                    })
+                },
+                &[],
+            ),
+        ),
+        destructive(def(
+            "batch",
+            "Several steps at once",
+            "Run several tool calls as one: all or nothing, one undo step. steps: [{tool, args}]. A string argument that is exactly \"$N\" or \"$N.path\" becomes step N's result (0 = first step; path of keys and list positions, e.g. \"$0.added.0\" = the first object step 0 added); \"$$…\" is a literal text starting with $. Not inside: batch, undo, redo, open_file, save_design.",
+            obj(
+                json!({
+                    "steps": {"type": "array", "items": {"type": "object", "properties": {
+                        "tool": {"type": "string"},
+                        "args": {"type": "object", "properties": {}, "description": "the tool's arguments"}
+                    }}}
+                }),
+                &["steps"],
+            ),
+        )),
     ];
     let mut export_props = json!({
         "format": {"type": "string", "enum": ["dst", "pes", "jef", "exp", "vp3", "kas", "svg", "dxf", "pdf"],
@@ -860,13 +1024,19 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         )));
     }
     defs.into_iter()
-        .map(|d| ToolDef {
-            read_only: is_read_only(d.name, options),
-            name: d.name.into(),
-            title: d.title.into(),
-            description: d.description.into(),
-            input_schema: d.schema,
-            destructive: d.destructive,
+        .map(|mut d| {
+            if takes_terse(d.name, options) {
+                d.schema["properties"]["terse"] = json!({"type": "boolean",
+                    "description": "answer only ok, the added object ids and the new validation problems"});
+            }
+            ToolDef {
+                read_only: is_read_only(d.name, options),
+                name: d.name.into(),
+                title: d.title.into(),
+                description: d.description.into(),
+                input_schema: d.schema,
+                destructive: d.destructive,
+            }
         })
         .collect()
 }

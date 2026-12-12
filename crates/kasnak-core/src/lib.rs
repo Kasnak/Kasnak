@@ -27,8 +27,8 @@ pub mod thread;
 pub use command::Command;
 pub use design::{
     Anchor, Backdrop, Basting, BranchUnit, Colorway, DESIGN_FORMAT_VERSION, Design, DesignMeta,
-    DesignSettings, Group, GroupId, Guide, GuideOrientation, Hooping, HoopingSettings, Link, LinkKind,
-    MirrorAxis, Motif, MotifKind, NamedStyle, Roster,
+    DesignSettings, Group, GroupId, Guide, GuideOrientation, HiddenIssue, Hooping, HoopingSettings, Link,
+    LinkKind, MirrorAxis, Motif, MotifKind, NamedStyle, Roster,
 };
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
@@ -40,12 +40,12 @@ pub use object::{
 pub use params::{
     AppliqueCover, AppliqueFabric, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile,
     DensityStop, EdgeSides, FillParams, FillTexture, LockSettings, LockStyle, MotifFillParams,
-    MotifRunParams, OpenFillParams, OpenPattern, RoughEdge, RunParams, RunStyle, SatinParams, StippleParams,
-    StitchKind, Underlay, UnderlayKind, UnderlayLayer,
+    MotifRunParams, OpenFillParams, OpenPattern, RoughEdge, RunParams, RunStyle, SatinParams, SatinTop,
+    SatinZigzag, StippleParams, StitchKind, Underlay, UnderlayKind, UnderlayLayer,
 };
 pub use path::{NodeKind, Path, PathNode, Polyline, SubPath};
 pub use profile::{
-    ColorChangeMode, FabricProfile, Hoop, HoopShape, MachineProfile, TrimMode, UnderlayStrength,
+    CheckLimits, ColorChangeMode, FabricProfile, Hoop, HoopShape, MachineProfile, TrimMode, UnderlayStrength,
 };
 pub use stitch::{CmdKind, ObjectStitches, StitchCmd, StitchPattern};
 pub use thread::{Rgb, Thread};

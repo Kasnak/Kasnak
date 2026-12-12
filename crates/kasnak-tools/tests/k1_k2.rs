@@ -120,8 +120,8 @@ fn new_tools_are_defined_for_every_client() {
     for t in ["stipple", "cross", "open_fill", "knockdown", "blanket", "open_zigzag"] {
         assert!(types.as_array().unwrap().contains(&json!(t)), "{t}");
     }
-    // The tool list stays small: related operations share a tool.
-    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 35);
+    // The tool list stays small: related operations share a tool (wave Z, D-66, added nine).
+    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 44);
 }
 
 #[test]

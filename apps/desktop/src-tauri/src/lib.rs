@@ -33,6 +33,7 @@ pub mod ai;
 pub mod engine_cmds;
 pub mod engine_k3;
 pub mod engine_k45;
+pub mod engine_z;
 pub mod framing;
 pub mod host;
 pub mod library;
@@ -155,6 +156,10 @@ pub fn run() {
             engine_k45::batch_applique,
             engine_k45::builtin_motifs,
             engine_k45::motif_from_object,
+            engine_z::simplify_design,
+            engine_z::make_swatches,
+            engine_z::measure,
+            engine_z::cuts,
             library::library_folders,
             library::library_add_folder,
             library::library_remove_folder,

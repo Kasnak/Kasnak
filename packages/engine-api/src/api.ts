@@ -446,6 +446,108 @@ export interface EngineApi {
   parseThreadChart?(fileName: string, bytes: Uint8Array): Promise<ImportedChart>;
   /** Optional: nearest thread of chart `toId` for every thread of chart `fromId` (CO-06; user charts included). */
   conversionTable?(fromId: string, toId: string): Promise<ConversionRow[]>;
+
+  // ----- wave Z (D-66) -----
+  /**
+   * Optional: make the design quicker to sew (fewer threads, no tiny details, fewer trims).
+   * Pure: returns the commands (apply them as one `batch`) and the totals before / after.
+   */
+  simplifyDesign?(options: SimplifyOptions): Promise<SimplifyResult>;
+  /**
+   * Optional: test swatches of object `id`: copies in a grid with one setting stepped from
+   * `from` to `to`, each labelled with its value. Pure: returns the commands to apply as one `batch`.
+   */
+  makeSwatches?(id: ObjectId, options: SwatchOptions): Promise<Command[]>;
+  /** Optional: stitch-quality measurement of the current design's stitches. */
+  measure?(): Promise<StitchMetrics>;
+  /** Optional: every trim of the current pattern with where and why. */
+  cuts?(): Promise<CutInfo[]>;
+}
+
+/** Options of `simplifyDesign`; a missing / null field leaves that aspect alone. */
+export interface SimplifyOptions {
+  /** Merge the most alike threads until this many remain (each pair keeps the thread that sews more). */
+  threads?: number | null;
+  /** Remove details (objects) smaller than this in both directions (mm). */
+  min_detail_mm?: number | null;
+  /** Sew same-colour gaps up to this length instead of trimming (sets `travel_threshold`, mm). */
+  connect_mm?: number | null;
+  /** Sew each thread together (auto-sequence by colour, keeping layering). */
+  group_threads?: boolean;
+  /** Unite touching shapes of one thread: none, only those sewn the same way, or all. */
+  unite?: 'none' | 'same_type' | 'all';
+}
+
+export interface SimplifyTotals {
+  threads: number;
+  color_changes: number;
+  trims: number;
+  stitches: number;
+  /** Sewing time (s), the stats time model. */
+  time_s: number;
+}
+
+export interface SimplifyResult {
+  before: SimplifyTotals;
+  after: SimplifyTotals;
+  /** Apply as one `batch`; empty when nothing would change. */
+  commands: Command[];
+}
+
+/** Options of `makeSwatches`. */
+export interface SwatchOptions {
+  /** The setting stepped across the swatches. */
+  param: 'spacing' | 'stitch_length' | 'pull_comp' | 'width' | 'angle' | 'lean';
+  from: number;
+  to: number;
+  /** Number of swatches (2–25). */
+  steps: number;
+  /** Swatches per row; default: as square as possible. */
+  columns?: number;
+  /** Gap between swatches (mm); default 5. */
+  gap_mm?: number;
+  /** Label each swatch with its value as running-stitch text; default true. */
+  labels?: boolean;
+}
+
+/**
+ * Stitch-quality measurement (wave Z; the same definitions as `kasnak measure`,
+ * docs/quality/benchmark-method.md). Lengths in mm, areas in mm², time in s. The engine
+ * fills what it measures; the authoritative field list is the kasnak-measure crate.
+ */
+export interface StitchMetrics {
+  needle_drops: number;
+  /** British spelling, as the crate serialises it. */
+  colour_changes: number;
+  stops: number;
+  trims: number;
+  trims_at_block_end: number;
+  jumps: number;
+  /** Running stitches between parts that no later stitching covers. */
+  visible_travel_mm: number;
+  /** Stitches under 0.4 mm. */
+  short_stitches: number;
+  /** Stitches over 12 mm. */
+  long_stitches: number;
+  /** §1 home-machine time model. */
+  sewing_time_s: number;
+  width_mm: number;
+  height_mm: number;
+  /** connectors, locks, stitch_length, density, satin_pile, satin_spacing, fill, shape, …: see the crate. */
+  [key: string]: unknown;
+}
+
+/** One trim: where it is in the pattern and why it is there. */
+export interface CutInfo {
+  /** Index into pattern().stitches. */
+  at: number;
+  x: number;
+  y: number;
+  reason: 'colour_change' | 'end' | 'forced_by_object' | 'between_letters' | 'gap' | 'short_gap';
+  /** Length of the gap the cut bridges (mm). */
+  gap_mm: number;
+  /** Locked on both sides. */
+  locked: boolean;
 }
 
 // ----- design library (desktop host, LB-01…LB-11, D-52) -------------------------------------

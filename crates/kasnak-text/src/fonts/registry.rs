@@ -51,6 +51,13 @@ pub(crate) const FONTS: &[Builtin] = &[
     font!("kasnak-condensed", "kasnak-condensed.kasfont"),
     font!("kasnak-rounded", "kasnak-rounded.kasfont"),
     font!("kasnak-small", "kasnak-small.kasfont"),
+    font!("kasnak-hand", "kasnak-hand.kasfont"),
+    font!("kasnak-bubble", "kasnak-bubble.kasfont"),
+    font!("kasnak-round-display", "kasnak-round-display.kasfont"),
+    font!("kasnak-line", "kasnak-line.kasfont"),
+    font!("kasnak-line-geometric", "kasnak-line-geometric.kasfont"),
+    font!("kasnak-line-hand", "kasnak-line-hand.kasfont"),
+    font!("kasnak-line-script", "kasnak-line-script.kasfont"),
 ];
 
 /// Whether the font files are compiled in.

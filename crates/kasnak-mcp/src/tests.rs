@@ -199,12 +199,13 @@ fn tool_results_carry_text_changes_and_images() {
         changes: vec!["'Box': fill → satin".into()],
         ..Default::default()
     };
-    let r = tool_result(&out);
+    let r = tool_result(&out, false);
     assert_eq!(r["isError"], false);
     let text = text_of(&r);
     assert!(text.starts_with("{\"ok\":true}") && text.contains("- 'Box': fill → satin"), "{text}");
+    assert_eq!(text_of(&tool_result(&out, true)), "{\"ok\":true}", "terse: no change lines");
     let out = ToolOutput { text: String::new(), image_png: Some(vec![1, 2, 3]), ..Default::default() };
-    let r = tool_result(&out);
+    let r = tool_result(&out, false);
     assert_eq!(r["content"].as_array().unwrap().len(), 1);
     assert_eq!(r["content"][0]["type"], "image");
     assert_eq!(r["content"][0]["mimeType"], "image/png");
@@ -243,6 +244,27 @@ async fn unknown_tools_and_bad_arguments_are_protocol_errors() {
     assert_eq!(r["error"]["code"], code::INVALID_PARAMS);
     let r = rpc(&core, 3, "tools/call", json!({"name": "list_objects", "arguments": [1]})).await;
     assert_eq!(r["error"]["code"], code::INVALID_PARAMS);
+}
+
+#[tokio::test]
+async fn a_terse_batch_is_one_change_with_a_short_answer() {
+    let access = Arc::new(FakeAccess::default());
+    let core = Core::new(access.clone(), false);
+    let steps = json!([
+        {"tool": "add_shape", "args": {"shape": "rect", "width": 20}},
+        {"tool": "set_thread", "args": {"ids": ["$0.added.0"], "color": "#123456"}}
+    ]);
+    let r = call_tool(&core, 1, "batch", json!({"steps": steps, "terse": true})).await;
+    assert_eq!(r["isError"], false, "{r}");
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    assert_eq!(v["added"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(access.changes().len(), 1, "one host notification");
+    let label = access.engine.lock().unwrap().undo_label().map(str::to_string);
+    assert!(label.as_deref().is_some_and(|l| l.starts_with("Batch")), "{label:?}");
+    // A misspelt argument is refused, not ignored.
+    let r = call_tool(&core, 2, "add_shape", json!({"shape": "rect", "widht": 20})).await;
+    assert_eq!(r["isError"], true);
+    assert!(text_of(&r).contains("`widht`"), "{r}");
 }
 
 #[tokio::test]

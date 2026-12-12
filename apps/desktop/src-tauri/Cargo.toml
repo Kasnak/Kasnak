@@ -30,6 +30,7 @@ kasnak-formats.workspace = true
 kasnak-image.workspace = true
 kasnak-report.workspace = true
 kasnak-mcp.workspace = true
+kasnak-measure = { path = "../../../crates/kasnak-measure" }
 kasnak-ai = { path = "../../../crates/kasnak-ai" }
 # Keep major.minor in step with @tauri-apps/api 2.12 and @tauri-apps/plugin-dialog 2.8.
 tauri = { version = "2.12", features = [] }

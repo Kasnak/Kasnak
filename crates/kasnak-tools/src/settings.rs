@@ -31,7 +31,7 @@ fn opt_str(args: &Map<String, Value>, k: &str) -> Result<Option<String>, String>
 }
 
 /// A user id like the app's (`user-<uuid>`), or the given one.
-fn user_id(given: Option<&Value>) -> Result<String, String> {
+pub(crate) fn user_id(given: Option<&Value>) -> Result<String, String> {
     match given {
         None | Some(Value::Null) => Ok(format!("user-{}", ObjectId::new_v4())),
         Some(Value::String(s)) if !s.trim().is_empty() && s.trim().chars().count() <= 80 => {

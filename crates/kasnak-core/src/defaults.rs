@@ -9,7 +9,7 @@ use crate::thread::{Rgb, Thread};
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 4;
+pub const DEFAULTS_VERSION: u32 = 5;
 
 // Version history:
 // 1 — first defaults (D-31).
@@ -24,6 +24,10 @@ pub const DEFAULTS_VERSION: u32 = 4;
 //     its strokes instead of jumping between letters, hollow-outline (double-pass) lettering for
 //     every font, fewer cuts inside script letters. Older designs keep their lettering until the
 //     user updates them (D-53).
+// 5 — Wave Z connectors (D-67): no thread left lying and travel out of sight. Every jump that
+//     is not cut is sewn: a direct stitch up to 1 mm, hidden travel under stitching sewn after it
+//     (inside the part about to be sewn or under later stitching), else a travel stitch locked on
+//     both sides when the gap is too short to cut, else a locked cut. Older designs plan as before.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {
@@ -72,6 +76,7 @@ fn machine(
         trim_threshold: 2.0,
         hoops,
         notes: notes.into(),
+        check_limits: None,
     }
 }
 
@@ -109,6 +114,24 @@ pub fn builtin_machines() -> Vec<MachineProfile> {
                 Hoop::new("creative-240x150", "creative 240 × 150", 240.0, 150.0),
             ],
             "Hoop sizes not yet confirmed for this machine; check your machine manual.",
+        ),
+        // Hoops as included with the machine per the PFAFF / Singer product listing (2026-12).
+        machine(
+            "pfaff-creative-icon-2",
+            "Pfaff",
+            "creative icon 2",
+            &["vp3"],
+            1,
+            ColorChangeMode::Stop,
+            TrimMode::Command,
+            60.0,
+            vec![
+                Hoop::new("creative-120x120", "creative 120 Square Hoop 120 × 120", 120.0, 120.0),
+                Hoop::new("creative-260x200", "creative Elite Hoop 260 × 200", 260.0, 200.0),
+                Hoop::new("creative-360x260", "creative Supreme Hoop 360 × 260", 360.0, 260.0),
+                Hoop::new("creative-360x350", "creative Grand Dream Hoop 360 × 350", 360.0, 350.0),
+            ],
+            "",
         ),
         machine(
             "generic-dst",

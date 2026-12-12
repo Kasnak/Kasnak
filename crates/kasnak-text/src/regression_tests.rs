@@ -75,7 +75,8 @@ fn fingerprint(objects: &[Object]) -> (u64, u64) {
     for o in objects {
         let mut o = o.clone();
         o.id = ObjectId::nil();
-        text.push_str(&format!("{o:?}\n"));
+        // wave Z (D-66) satin fields at their defaults sew as before; keep the recorded text.
+        text.push_str(&format!("{o:?}\n").replace(", lean_deg: 0.0, zigzag: Auto, top: Plain", ""));
     }
     (fnv(&text), fnv(&rounded(&text)))
 }

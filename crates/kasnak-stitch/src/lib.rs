@@ -45,6 +45,7 @@ mod cross;
 mod fill;
 mod fill_k5;
 mod lace;
+pub mod lettering;
 mod motif;
 mod motif_fill;
 mod motif_run;
@@ -240,3 +241,5 @@ mod tests;
 mod tests_k2;
 #[cfg(test)]
 mod tests_k5;
+#[cfg(test)]
+mod tests_z;

@@ -187,6 +187,7 @@ fn trim_threshold_setting_overrides_machine() {
         fill(0),
         line(p(10.0, 0.0), p(20.0, 0.0), 2.5),
     );
+    d.settings.defaults_version = 4; // v5 sews jumps it does not cut (D-67, tests_v5.rs)
     d.settings.trim_threshold = Some(10.0);
     let pat = run_plan(&d, &s, &machine());
     check_invariants(&pat);
@@ -777,8 +778,9 @@ fn text_glyphs_join_without_jumps_when_close() {
     let pat = run_plan(&d, &s, &machine());
     assert_eq!(pat.jump_count(), 1);
     assert_eq!(pat.trim_count(), 2);
-    // Other objects keep generator jumps.
+    // Other objects keep generator jumps (before defaults v5, D-67).
     let mut d = Design::new();
+    d.settings.defaults_version = 4;
     let o = fill(0);
     let (_, cmds) = text_obj(1.8);
     let s = vec![ObjectStitches::new(o.id, cmds)];

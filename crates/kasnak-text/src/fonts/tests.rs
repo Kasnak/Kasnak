@@ -28,6 +28,8 @@ fn no_assets(_: &str) -> Option<Arc<Vec<u8>>> {
 fn allowed_missing(name: &str) -> &'static str {
     match name {
         "kasnak-small" => "ŊŋŦŧ",
+        "kasnak-line-script" => "¤¦²³µ¹¼½¾",
+        "kasnak-bubble" => "ďĐđģĦħľŊŋťŦŧ",
         _ => "",
     }
 }

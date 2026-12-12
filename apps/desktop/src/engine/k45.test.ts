@@ -1,5 +1,5 @@
-// Waves K4 / K5 wiring of the desktop adapter: every new call, its IPC command and arguments,
-// and the binary results (converted fonts, roster / hooping files, hooping patterns).
+// Waves K4 / K5 (and wave Z) wiring of the desktop adapter: every new call, its IPC command and
+// arguments, and the binary results (converted fonts, roster / hooping files, hooping patterns).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeFrame } from './frame';
 
@@ -105,6 +105,25 @@ describe('K4 / K5 engine calls (desktop)', () => {
     invoke.mockResolvedValueOnce({ id: 'motif-1', name: 'Wave', kind: 'motif', path: { subpaths: [] } });
     expect((await e.motifFromObject!('r1')).id).toBe('motif-1');
     expect(invoke).toHaveBeenLastCalledWith('motif_from_object', { doc: 'd1', id: 'r1' }, undefined);
+  });
+
+  it('wave Z: simplify design and swatches return the engine results', async () => {
+    const e = await engine();
+    const totals = { threads: 2, color_changes: 1, trims: 3, stitches: 900, time_s: 120 };
+    const result = { before: totals, after: { ...totals, trims: 1 }, commands: [] };
+    invoke.mockResolvedValueOnce(result);
+    expect(await e.simplifyDesign!({ group_threads: true, connect_mm: 3 })).toEqual(result);
+    expect(invoke).toHaveBeenLastCalledWith('simplify_design', { doc: 'd1', options: { group_threads: true, connect_mm: 3 } }, undefined);
+    invoke.mockResolvedValueOnce([]);
+    const options = { param: 'spacing' as const, from: 0.3, to: 0.6, steps: 4 };
+    expect(await e.makeSwatches!('o1', options)).toEqual([]);
+    expect(invoke).toHaveBeenLastCalledWith('make_swatches', { doc: 'd1', id: 'o1', options }, undefined);
+    invoke.mockResolvedValueOnce({ needle_drops: 900 });
+    expect(await e.measure!()).toEqual({ needle_drops: 900 });
+    expect(invoke).toHaveBeenLastCalledWith('measure', { doc: 'd1' }, undefined);
+    invoke.mockResolvedValueOnce([]);
+    expect(await e.cuts!()).toEqual([]);
+    expect(invoke).toHaveBeenLastCalledWith('cuts', { doc: 'd1' }, undefined);
   });
 
   it('lace warnings pass through validate unchanged', async () => {

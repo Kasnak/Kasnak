@@ -19,4 +19,7 @@ kasnak-core.workspace = true
 kasnak-engine.workspace = true
 kasnak-file.workspace = true
 kasnak-formats.workspace = true
+kasnak-measure = { path = "../kasnak-measure" }
+kasnak-text.workspace = true
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"

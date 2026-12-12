@@ -170,10 +170,10 @@ pub(crate) fn tool_error_result(message: impl Into<String>) -> Value {
     json!({"content": [{"type": "text", "text": message.into()}], "isError": true})
 }
 
-/// `CallToolResult` of a successful tool.
-pub(crate) fn tool_result(out: &ToolOutput) -> Value {
+/// `CallToolResult` of a successful tool; a `terse` call (wave Z) gets only its own short answer.
+pub(crate) fn tool_result(out: &ToolOutput, terse: bool) -> Value {
     let mut text = out.text.clone();
-    let missing: Vec<&String> = out.changes.iter().filter(|c| !text.contains(c.as_str())).collect();
+    let missing: Vec<&String> = out.changes.iter().filter(|c| !terse && !text.contains(c.as_str())).collect();
     if !missing.is_empty() {
         if !text.is_empty() {
             text.push_str("\n\n");
@@ -249,7 +249,8 @@ fn run_tool(
         Err(message) => ToolRun { ok: false, change: None, result: tool_error_result(message) },
         Ok(o) => {
             let change = changed.then(|| label.unwrap_or_else(|| title.to_string()));
-            ToolRun { ok: true, change, result: tool_result(&o) }
+            let terse = args.get("terse").and_then(Value::as_bool).unwrap_or(false);
+            ToolRun { ok: true, change, result: tool_result(&o, terse) }
         }
     }
 }

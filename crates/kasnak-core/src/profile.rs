@@ -87,6 +87,39 @@ pub struct MachineProfile {
     /// Free-form notes (e.g. "hoop sizes unverified").
     #[serde(default)]
     pub notes: String,
+    /// Where design checks draw the line for this machine or shop (wave Z, D-66). `None` =
+    /// Kasnak's built-in limits. Travels with the profile (`.kasmachine` import / export), so a
+    /// shop can hand its limits to whoever digitizes for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_limits: Option<CheckLimits>,
+}
+
+/// Thresholds of the design checks (wave Z, D-66), all in mm unless noted. Every field `None`
+/// = the built-in value. Limits only decide what validation reports and what "Fix" offers;
+/// they never change a stitch.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckLimits {
+    /// Satin columns narrower than this are warned about.
+    pub narrowest_satin: Option<f64>,
+    /// Satin columns wider than this are warned about (built in: the object's split width).
+    pub widest_satin: Option<f64>,
+    /// Fills smaller than this in both directions are warned about.
+    pub smallest_fill: Option<f64>,
+    /// Fills narrower than this somewhere are warned about.
+    pub narrowest_fill: Option<f64>,
+    /// Lettering with a cap height below this is warned about.
+    pub smallest_letters: Option<f64>,
+    /// Gaps between stitched areas narrower than this are warned about.
+    pub narrowest_gap: Option<f64>,
+    /// Jumps longer than this without a trim are warned about.
+    pub longest_uncut_jump: Option<f64>,
+    /// Stitching between two trims shorter than this (too short for a trimmer to catch).
+    pub shortest_piece_between_cuts: Option<f64>,
+    /// Thread coverage limit (mm of thread per mm², see `DENSITY_LIMIT` in validation).
+    pub density: Option<f64>,
+    /// Room kept free at the hoop's edge.
+    pub hoop_margin: Option<f64>,
 }
 
 /// How much underlay a fabric needs.

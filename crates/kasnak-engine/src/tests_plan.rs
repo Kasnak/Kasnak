@@ -782,8 +782,8 @@ fn keep_long_satins_are_not_flagged_for_long_stitches() {
         fabric_known: true,
         pattern: &pattern,
         objects: vec![
-            validate::ObjectResult { object: &kept, stitches: Ok(sk) },
-            validate::ObjectResult { object: &other, stitches: Ok(so) },
+            validate::ObjectResult { object: &kept, stitches: Ok(sk), narrow: None },
+            validate::ObjectResult { object: &other, stitches: Ok(so), narrow: None },
         ],
         resequenced: None,
         backdrop_missing: None,

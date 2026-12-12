@@ -6,7 +6,7 @@
 //! [`Ctx::applied`] together with human-readable change lines.
 
 use crate::ToolOptions;
-use crate::defs::{definitions, files_enabled};
+use crate::defs::{check_args, definitions, files_enabled};
 use crate::diff::diff_commands;
 use crate::params::{
     PKind, apply_params, boolean, check_shape, coerce, connector_name, line_arg, new_stitch_kind, number,
@@ -44,8 +44,23 @@ pub(crate) fn error_text(e: &Error) -> String {
     }
 }
 
+/// One validation problem for the model; `hidden` (wave Z) = the user left it on purpose.
+pub(crate) fn issue_json(w: &kasnak_engine::Warning, id_len: usize) -> Value {
+    let mut v = json!({"severity": w.severity, "code": w.code, "message": w.message});
+    if let Some(id) = w.object {
+        v["object"] = json!(short_id(id, id_len));
+    }
+    if let Some(p) = w.position {
+        v["position"] = json!([round1(p.x), round1(p.y)]);
+    }
+    if w.hidden {
+        v["hidden"] = json!(true);
+    }
+    v
+}
+
 /// Undo label for one tool call: the single change line, or "<Tool> (n changes)".
-fn step_label(tool: &str, changes: &[String]) -> String {
+pub(crate) fn step_label(tool: &str, changes: &[String]) -> String {
     if changes.len() == 1 {
         return truncate(&changes[0], 80);
     }
@@ -101,6 +116,7 @@ impl<'a> Ctx<'a> {
             },
             _ => return Err("arguments must be a JSON object".into()),
         };
+        check_args(&self.tool, args, &self.options)?;
         let files = files_enabled(&self.options);
         match self.tool.clone().as_str() {
             "list_objects" => self.list_objects(args),
@@ -135,6 +151,15 @@ impl<'a> Ctx<'a> {
             "run_validation" => self.run_validation(),
             "get_stats" => self.get_stats(args),
             "export_design" => self.export_design(args),
+            "review_design" => self.review_design(),
+            "measure_stitching" => self.measure_stitching(args),
+            "get_cuts" => self.get_cuts(),
+            "simplify_design" => self.simplify_design(args),
+            "make_swatches" => self.make_swatches(args),
+            "hide_issue" => self.hide_issue(args, true),
+            "unhide_issue" => self.hide_issue(args, false),
+            "set_check_limits" => self.set_check_limits(args),
+            "batch" => self.batch(args),
             "render_preview" if self.options.vision => self.render_preview(args),
             "open_file" if files => self.open_file(args),
             "save_design" if files => self.save_design(args),
@@ -501,26 +526,22 @@ impl<'a> Ctx<'a> {
             .iter()
             .take(50)
             .map(|w| {
-                let mut v = json!({"severity": w.severity, "code": w.code, "message": w.message});
-                if let Some(id) = w.object {
-                    v["object"] = json!(short_id(id, len));
-                }
-                if let Some(p) = w.position {
-                    v["position"] = json!([round1(p.x), round1(p.y)]);
-                    if w.object.is_none() {
-                        // Objects whose box holds the spot, topmost (sewn last) first.
-                        let near: Vec<String> = self
-                            .design()
-                            .objects
-                            .iter()
-                            .rev()
-                            .filter(|o| o.visible && !o.guide && object_bounds(o).contains(p))
-                            .take(3)
-                            .map(|o| short_id(o.id, len))
-                            .collect();
-                        if !near.is_empty() {
-                            v["near_objects"] = json!(near);
-                        }
+                let mut v = issue_json(w, len);
+                if let Some(p) = w.position
+                    && w.object.is_none()
+                {
+                    // Objects whose box holds the spot, topmost (sewn last) first.
+                    let near: Vec<String> = self
+                        .design()
+                        .objects
+                        .iter()
+                        .rev()
+                        .filter(|o| o.visible && !o.guide && object_bounds(o).contains(p))
+                        .take(3)
+                        .map(|o| short_id(o.id, len))
+                        .collect();
+                    if !near.is_empty() {
+                        v["near_objects"] = json!(near);
                     }
                 }
                 if w.code.starts_with("lace_") {
@@ -529,7 +550,8 @@ impl<'a> Ctx<'a> {
                 v
             })
             .collect();
-        Ok((json!({"count": warnings.len(), "warnings": list}), None))
+        let hidden = warnings.iter().filter(|w| w.hidden).count();
+        Ok((json!({"count": warnings.len(), "hidden": hidden, "warnings": list}), None))
     }
 
     fn get_stats(&mut self, args: &Map<String, Value>) -> Outcome {

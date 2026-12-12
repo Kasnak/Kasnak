@@ -31,15 +31,24 @@ pub(crate) fn stitch_text(
     spec: TextSpec,
     assets: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>,
 ) -> (StitchPattern, Vec<Object>) {
+    stitch_text_v(spec, assets, 2)
+}
+
+/// [`stitch_text`] with generation defaults `version`.
+pub(crate) fn stitch_text_v(
+    spec: TextSpec,
+    assets: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>,
+    version: u32,
+) -> (StitchPattern, Vec<Object>) {
     let object = Object::new(Shape::Text(spec), StitchKind::default(), 0);
     let design = Design::new();
     let machine = machine_by_id(&design.settings.machine).expect("machine");
     let fabric = fabric_by_id(&design.settings.fabric).expect("fabric");
     let ctx = kasnak_stitch::GenContext { fabric: &fabric, machine: &machine };
-    let glyphs = expand_text_with_assets(&object, 2, assets).expect("expand");
+    let glyphs = expand_text_with_assets(&object, version, assets).expect("expand");
     let mut all: Vec<StitchCmd> = Vec::new();
     for g in &glyphs {
-        let s = match kasnak_stitch::generate_with(g, &ctx, 2) {
+        let s = match kasnak_stitch::generate_with(g, &ctx, version) {
             Ok(s) => s,
             Err(e) => {
                 println!("  generate failed for {}: {e}", g.name);
@@ -646,4 +655,195 @@ fn kasfont_first_use_parts() {
     let _ = expand_text_with_assets(&object, 4, &|_| None).expect("expand");
     let rest = t.elapsed().as_secs_f64() * 1e3;
     println!("{name}: decode {decode:.1} ms, routes {routes:.1} ms, rest of expand {rest:.1} ms");
+}
+
+/// Font triage: convert every `KASNAK_TTFS` font (`;`-separated paths) with the built-in
+/// settings (`KASNAK_P` overrides) and print the converter's notes (size range, letters built or
+/// missing, parts filled instead of satin).
+#[test]
+#[ignore]
+fn kasfont_triage() {
+    let paths = std::env::var("KASNAK_TTFS").expect("KASNAK_TTFS");
+    for path in paths.split(';').filter(|s| !s.is_empty()) {
+        let bytes = std::fs::read(path).expect("read font");
+        let mut opts = crate::convert::Options::user(path);
+        opts.chars = super::recipes::builtin_chars();
+        opts.params =
+            params_from_env(crate::convert::strokify::Params { width_scale: 0.92, ..Default::default() });
+        let t = std::time::Instant::now();
+        match crate::convert::convert_with(&bytes, &opts) {
+            Ok((data, notes)) => {
+                println!("{path}: {} ({:.1} s)", data.name, t.elapsed().as_secs_f64());
+                for n in notes.iter().skip(1) {
+                    println!("  - {n}");
+                }
+            }
+            Err(e) => println!("{path}: {e}"),
+        }
+    }
+}
+
+/// Letters, digits and the Turkish letters checked by [`kasfont_gate`].
+const GATE_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÇĞİÖŞÜçğıöşü";
+
+/// Separate pieces of a glyph (strokes and areas that touch, within `tol` font units).
+fn glyph_pieces(kg: &super::model::KGlyph, tol: f64) -> usize {
+    let mut lines: Vec<Vec<Point>> = kg.glyph.strokes.iter().map(|s| s.flatten(1.0)).collect();
+    lines.extend(kg.areas.iter().filter_map(|a| a.first().cloned()));
+    let near = |a: &[Point], b: &[Point]| {
+        a.iter().any(|&p| {
+            b.windows(2)
+                .any(|w| kasnak_geom::polyline::closest_point_on_segment(p, w[0], w[1]).0.dist(p) < tol)
+        })
+    };
+    let mut group: Vec<usize> = (0..lines.len()).collect();
+    fn root(g: &mut [usize], i: usize) -> usize {
+        let mut r = i;
+        while g[r] != r {
+            r = g[r];
+        }
+        g[i] = r;
+        r
+    }
+    for i in 0..lines.len() {
+        for j in i + 1..lines.len() {
+            if near(&lines[i], &lines[j]) || near(&lines[j], &lines[i]) {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[a] = b;
+            }
+        }
+    }
+    (0..lines.len()).filter(|&i| root(&mut group, i) == i).count()
+}
+
+/// Quality gate of the converted built-in fonts (`KASNAK_FONT` = comma-separated names, else
+/// all): every letter, digit and Turkish letter at 8 and 15 mm with the current defaults —
+/// glyph present, no filled parts, cuts beyond one per detached piece, needle points outside
+/// the source outline (needs `KASNAK_FONT_PKGS`, as `build_builtin_fonts`), satin widths — and
+/// sample sheets `gate-<font>-<h>.png` in `$CARGO_TARGET_DIR/font-sheets/`.
+#[test]
+#[ignore]
+fn kasfont_gate() {
+    use kasnak_core::CmdKind;
+    let only = std::env::var("KASNAK_FONT").ok();
+    let pkgs = std::env::var("KASNAK_FONT_PKGS").ok().map(PathBuf::from);
+    let wanted = |n: &str| only.as_deref().is_none_or(|o| o.split(',').any(|x| x.trim() == n));
+    for f in super::registry::FONTS.iter().filter(|f| wanted(f.name)) {
+        let font = super::registry::font(f.name).expect("font");
+        let recipe = super::recipes::RECIPES.iter().find(|r| r.name == f.name);
+        let source = match (recipe, &pkgs) {
+            (Some(r), Some(p)) if !r.file.ends_with(".svg") => {
+                std::fs::read(p.join(r.package).join(r.file)).ok()
+            }
+            _ => None,
+        };
+        let outline = source.as_deref().map(crate::convert::debug_source);
+        let s = font.style;
+        println!(
+            "{}: {:.1}-{:.0} mm, running stitch below {:.1} mm, min width {:.2} mm",
+            f.name, s.min_height_mm, s.max_height_mm, s.run_below_mm, s.min_width_mm
+        );
+        let tol = font.median_width;
+        for h in [8.0, 15.0] {
+            let scale = h / f64::from(super::kasfont::CAP);
+            let (mut missing, mut fills, mut extra) = (String::new(), String::new(), Vec::new());
+            let (mut out_n, mut out_max, mut out_where) = (0usize, 0.0f64, String::new());
+            let mut widths: Vec<f64> = Vec::new();
+            for c in GATE_CHARS.chars() {
+                let Some(kg) = font.glyph(c) else {
+                    missing.push(c);
+                    continue;
+                };
+                if !kg.areas.is_empty() {
+                    fills.push(c);
+                }
+                let pieces = glyph_pieces(kg, (tol * 0.6).max(8.0));
+                let (cuts, _) = letter_cuts(&c.to_string(), f.name, h);
+                if cuts + 1 > pieces {
+                    extra.push(format!("{c}:{cuts}/{pieces}"));
+                }
+                let spec = TextSpec {
+                    text: c.to_string(),
+                    font: FontRef::Builtin { name: f.name.into() },
+                    height_mm: h,
+                    align: TextAlign::Left,
+                    ..TextSpec::default()
+                };
+                let (pat, glyphs) = stitch_text_v(spec, &|_| None, Design::new().settings.defaults_version);
+                for g in &glyphs {
+                    if let Shape::Column { rail_a, rail_b, .. } = &g.shape {
+                        let a: Vec<Point> = rail_a.flatten(0.05).into_iter().flat_map(|p| p.points).collect();
+                        let b: Vec<Point> = rail_b.flatten(0.05).into_iter().flat_map(|p| p.points).collect();
+                        for (p, q) in a.iter().zip(&b) {
+                            widths.push(p.dist(*q));
+                        }
+                    }
+                }
+                let Some(src) = &outline else { continue };
+                let polys = src(c);
+                if polys.is_empty() {
+                    continue;
+                }
+                let mut worst = 0.0f64;
+                for cmd in pat.commands.iter().filter(|c| c.kind == CmdKind::Stitch) {
+                    let q = Point::new(cmd.x / scale, -cmd.y / scale);
+                    if kasnak_geom::polygon::contains(&polys, q) {
+                        continue;
+                    }
+                    let d = polys
+                        .iter()
+                        .flat_map(|p| std::iter::once(&p.outer).chain(&p.holes))
+                        .flat_map(|r| {
+                            r.iter().zip(r.iter().cycle().skip(1)).map(|(&a, &b)| {
+                                kasnak_geom::polyline::closest_point_on_segment(q, a, b).0.dist(q)
+                            })
+                        })
+                        .fold(f64::INFINITY, f64::min)
+                        * scale;
+                    worst = worst.max(d);
+                    if d > 0.5 {
+                        out_n += 1;
+                    }
+                }
+                if worst > out_max {
+                    out_max = worst;
+                }
+                if worst > 0.5 {
+                    out_where.push_str(&format!("{c}({worst:.2}) "));
+                }
+            }
+            println!(
+                "  {h:>4} mm: missing [{missing}] filled [{fills}] extra cuts {:?} | satin widths {} | outside: {}",
+                extra,
+                satin_widths(widths),
+                if outline.is_some() {
+                    format!("max {out_max:.2} mm, {out_n} points > 0.5 mm {out_where}")
+                } else {
+                    "n/a".into()
+                }
+            );
+            let lines =
+                "ABCDEFGHIJKLM\nNOPQRSTUVWXYZ\nabcdefghijklm\nnopqrstuvwxyz\n0123456789 ÇĞİÖŞÜ çğıöşü";
+            let spec = TextSpec {
+                text: lines.into(),
+                font: FontRef::Builtin { name: f.name.into() },
+                height_mm: h,
+                align: TextAlign::Left,
+                ..TextSpec::default()
+            };
+            let (pat, _) = stitch_text_v(spec, &|_| None, Design::new().settings.defaults_version);
+            let png = render(&pat, if h < 10.0 { 14.0 } else { 9.0 });
+            std::fs::write(out_dir().join(format!("gate-{}-{h:.0}.png", f.name)), png).unwrap();
+        }
+    }
+}
+
+/// 5th percentile, median and largest satin width (column tips taper to nothing).
+fn satin_widths(mut w: Vec<f64>) -> String {
+    if w.is_empty() {
+        return "none (running stitch)".into();
+    }
+    w.sort_by(f64::total_cmp);
+    let at = |q: f64| w[((w.len() - 1) as f64 * q).round() as usize];
+    format!("p5 {:.2} / median {:.2} / max {:.2} mm", at(0.05), at(0.5), at(1.0))
 }

@@ -8,10 +8,15 @@ use crate::regression_k4_tests::{fingerprint, fnv};
 use kasnak_core::{FontRef, GlyphStitch, TextAlign};
 
 const GOLDEN: &str = "src/golden/outline_ad8ecab.txt";
+/// Built-in fonts recorded at ad8ecab (the first ones of the list); fonts added later have no golden.
+const RECORDED_FONTS: usize = 10;
 
 fn fonts() -> Vec<(String, FontRef)> {
-    let mut out: Vec<(String, FontRef)> =
-        builtin_font_names().into_iter().map(|n| (n.clone(), FontRef::Builtin { name: n })).collect();
+    let mut out: Vec<(String, FontRef)> = builtin_font_names()
+        .into_iter()
+        .take(RECORDED_FONTS)
+        .map(|n| (n.clone(), FontRef::Builtin { name: n }))
+        .collect();
     #[cfg(not(target_arch = "wasm32"))]
     if let Ok(face) = system::load("Arial", false, false) {
         let key = format!("sys:Arial:{:016x}", fnv(&face.bytes));

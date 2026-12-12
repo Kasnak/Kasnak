@@ -15,11 +15,7 @@ use crate::stroke::run_length;
 
 /// Below this cap height (mm) `GlyphStitch::Auto` sews outline glyphs as a running stitch.
 pub const TINY_OUTLINE_TEXT_MM: f64 = 4.0;
-/// `GlyphStitch::Auto` uses satin for glyphs whose estimated stroke width is at most this
-/// (mm) and tatami fill above it.
-pub const AUTO_SATIN_MAX_WIDTH_MM: f64 = 6.0;
-/// Default fill angle of glyph fills relative to the glyph (degrees).
-pub const GLYPH_FILL_ANGLE_DEG: f64 = 45.0;
+pub use kasnak_stitch::lettering::{AUTO_SATIN_MAX_WIDTH_MM, GLYPH_FILL_ANGLE_DEG};
 /// Slant of synthetic italics (tan 12°).
 const SYNTHETIC_ITALIC_SHEAR: f64 = 0.212_556_56;
 

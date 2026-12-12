@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 kasnak-core.workspace = true
 kasnak-engine.workspace = true
+kasnak-measure = { path = "../kasnak-measure" }
 kasnak-text.workspace = true
 kasnak-tools.workspace = true
 serde = { version = "1", features = ["derive"] }

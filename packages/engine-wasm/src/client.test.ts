@@ -362,6 +362,15 @@ describe('waves K4 / K5 (D-54…D-61)', () => {
     expect(last()).toMatchObject({ method: 'batchApplique', args: [['a', 'b']] });
     await a.motifFromObject!('r1');
     expect(last()).toMatchObject({ method: 'motifFromObject', args: ['r1'] });
+    // wave Z (D-66)
+    await a.simplifyDesign!({ threads: 3, unite: 'same_type' });
+    expect(last()).toMatchObject({ method: 'simplifyDesign', args: [{ threads: 3, unite: 'same_type' }] });
+    await a.makeSwatches!('o1', { param: 'angle', from: 0, to: 90, steps: 3 });
+    expect(last()).toMatchObject({ method: 'makeSwatches', args: ['o1', { param: 'angle', from: 0, to: 90, steps: 3 }] });
+    await a.measure!();
+    expect(last()).toMatchObject({ method: 'measure', args: [] });
+    await a.cuts!();
+    expect(last()).toMatchObject({ method: 'cuts', args: [] });
     // Built-in motifs are asked once per session.
     await a.builtinMotifs!();
     const b = await a.createDocument();

@@ -216,6 +216,53 @@ pub struct SatinParams {
     /// Gradient density along the column (FS-17). `None` = even density.
     #[serde(default)]
     pub density_profile: Option<DensityProfile>,
+    // ----- wave Z (D-66). Missing = old behaviour; the defaults are the old behaviour too. -----
+    /// Lean (degrees): top stitches tilt this far from square across the column, positive =
+    /// leaning forward in the sewing direction. A few degrees keeps stitches from sinking
+    /// between a knit's rows; more shows a deliberate slant. 0 = square (old behaviour).
+    /// Ignored when `angle_deg` fixes the angle.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lean_deg: f64,
+    /// How the zig-zag steps along the column (see `SatinZigzag`). Default `Auto` = old.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub zigzag: SatinZigzag,
+    /// Top-stitch pattern (see `SatinTop`). Default `Plain` = old.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub top: SatinTop,
+}
+
+/// Wave Z fields at their default are not written, so unchanged designs save as before.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// How a satin's zig-zag advances along the column (wave Z, D-66).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinZigzag {
+    /// Kasnak's pattern up to 0.2.0, byte-identical.
+    #[default]
+    Auto,
+    /// Each step is shared between the stitch over and the stitch back, so both slant the
+    /// same: clean edges on narrow stems and small lettering.
+    Even,
+    /// One stitch straight across, the next takes the whole step.
+    Straight,
+}
+
+/// Top-stitch pattern of a satin (wave Z, D-66).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SatinTop {
+    /// Plain satin (old behaviour).
+    #[default]
+    Plain,
+    /// S-stitch: the needle crosses in short overlapping S-shaped steps (a textured,
+    /// hand-sewn look; the column stays covered).
+    SStitch,
+    /// Open zig-zag top: the satin is sewn as an open zig-zag at `spacing` (light, decorative;
+    /// cloth shows through).
+    Zigzag,
 }
 
 fn legacy_push_comp() -> Option<f64> {
@@ -245,6 +292,9 @@ impl Default for SatinParams {
             keep_long: false,
             rough_edge: None,
             density_profile: None,
+            lean_deg: 0.0,
+            zigzag: SatinZigzag::Auto,
+            top: SatinTop::Plain,
         }
     }
 }

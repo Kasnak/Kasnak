@@ -57,6 +57,8 @@ pub enum Command {
     SetBranches { branches: Vec<crate::design::BranchUnit> },
     /// Replace the named styles shared with the design (D-61).
     SetStyles { styles: Vec<crate::design::NamedStyle> },
+    /// Replace the hidden validation issues (wave Z, D-66).
+    SetHiddenIssues { hidden: Vec<crate::design::HiddenIssue> },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -92,6 +94,7 @@ impl Command {
             Command::SetLinks { .. } => "Change linked copies".into(),
             Command::SetBranches { .. } => "Change branching".into(),
             Command::SetStyles { .. } => "Change styles".into(),
+            Command::SetHiddenIssues { .. } => "Hide or show issues".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

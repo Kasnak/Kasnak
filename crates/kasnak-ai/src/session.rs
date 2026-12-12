@@ -130,6 +130,21 @@ impl ToolSession {
             is_error: true,
             image: None,
         };
+        // A batch (wave Z) may not reach the tools the assistant is not offered either.
+        let batched = (call.name == "batch")
+            .then(|| call.arguments.get("steps").and_then(Value::as_array))
+            .flatten()
+            .and_then(|steps| {
+                steps
+                    .iter()
+                    .filter_map(|s| s.get("tool").and_then(Value::as_str))
+                    .find(|t| NOT_FOR_ASSISTANT.contains(t))
+            });
+        if let Some(tool) = batched {
+            return error(format!(
+                "the tool '{tool}' is not available in the assistant, also not inside batch"
+            ));
+        }
         if NOT_FOR_ASSISTANT.contains(&call.name.as_str()) {
             let names: Vec<String> = tool_specs(self.vision).into_iter().map(|t| t.name).collect();
             return error(format!(
@@ -212,6 +227,9 @@ mod tests {
         }
         let err = s.execute(&call("undo", json!({})));
         assert!(err.is_error && err.content["error"].as_str().unwrap().contains("not available"));
+        let steps = json!({"steps": [{"tool": "get_design", "args": {}}]});
+        let err = s.execute(&call("batch", steps));
+        assert!(err.is_error && err.content["error"].as_str().unwrap().contains("inside batch"));
         let err = s.execute(&call("set_params", json!({"params": {"bogus": 1}})));
         assert!(err.is_error && err.content["error"].as_str().unwrap().contains("unknown parameter"));
         assert!(matches!(s.design().object(id).unwrap().stitch, StitchKind::Satin(_)));

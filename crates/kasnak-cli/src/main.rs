@@ -12,6 +12,9 @@ use kasnak_engine::{AutoDigitizeOptions, Engine, Format, RenderOptions, Severity
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod check;
+mod measure;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "kasnak",
@@ -306,6 +309,41 @@ enum Cmd {
         #[arg(value_enum)]
         what: ListWhat,
     },
+    /// Measure the stitch stream of a machine file or design the same way for any program:
+    /// cuts, connectors, locks, stitch lengths, density, travel, piles, sewing time
+    /// (docs/quality/benchmark-method.md).
+    Measure {
+        /// Machine file (.vp3 .dst .pes .jef .exp …), .kas design or .svg drawing.
+        file: PathBuf,
+        /// Machine profile id (see `kasnak list machines`): also counts stitches over its
+        /// longest stitch. Default for designs: the design's machine.
+        #[arg(long, value_name = "ID")]
+        machine: Option<String>,
+        /// The design a machine file was sewn from (.kas or .svg), for needle points outside
+        /// the outlines and bare cloth. The stream is moved so its needle drops are centred
+        /// on Kasnak's own stitching of that design.
+        #[arg(long, value_name = "FILE")]
+        design: Option<PathBuf>,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Lettering census: set every letter and digit of built-in fonts as lettering with the
+    /// default settings and count the faults per font (outside points, cuts inside letters,
+    /// visible travel, bare cloth, short stitches, piled satin).
+    Census {
+        /// `all` or built-in font names separated by commas (see `kasnak list fonts`).
+        #[arg(long, default_value = "all", value_name = "all|NAME")]
+        fonts: String,
+        /// Cap heights in mm, separated by commas.
+        #[arg(long, value_delimiter = ',', default_value = "8,15", value_name = "MM")]
+        sizes: Vec<f64>,
+        /// Print JSON (every letter) instead of the table.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check a design for problems before sewing (exit status 1 when errors or warnings remain).
+    Check(check::CheckArgs),
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -521,6 +559,15 @@ fn run(cli: Cli) -> Result<()> {
             list(what);
             Ok(())
         }
+        Cmd::Measure { file, machine, design, json } => {
+            measure::measure(&out, &file, machine.as_deref(), design.as_deref(), json)
+        }
+        Cmd::Census { fonts, sizes, json } => measure::census(&out, &fonts, &sizes, json),
+        Cmd::Check(args) => check::run(args).map(|code| {
+            if code != 0 {
+                std::process::exit(code)
+            }
+        }),
     }
 }
 
@@ -1181,5 +1228,9 @@ mod tests {
         assert!(Cli::try_parse_from(["kasnak", "list", "nothing"]).is_err());
         let cli = Cli::try_parse_from(["kasnak", "text", "Hi", "-o", "x.pes", "--stitch", "run"]).unwrap();
         assert!(matches!(cli.command, Cmd::Text { stitch: StitchArg::Run, .. }));
+        let cli = Cli::try_parse_from(["kasnak", "census", "--sizes", "8,15"]).unwrap();
+        assert!(matches!(cli.command, Cmd::Census { ref sizes, .. } if sizes == &[8.0, 15.0]));
+        let cli = Cli::try_parse_from(["kasnak", "measure", "a.vp3", "--design", "a.svg", "--json"]).unwrap();
+        assert!(matches!(cli.command, Cmd::Measure { json: true, design: Some(_), .. }));
     }
 }

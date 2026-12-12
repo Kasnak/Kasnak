@@ -81,6 +81,10 @@ interface WasmEngineHandle {
   batchApplique(ids: string): string;
   builtinMotifs(): string;
   motifFromObject(id: string): string;
+  simplifyDesign(options: string): string;
+  makeSwatches(id: string, options: string): string;
+  measure(): string;
+  cuts(): string;
 }
 
 /** The built-in font files next to the .wasm (D-63), emitted by the bundler as separate assets. */
@@ -189,6 +193,11 @@ const handlers: Handlers = {
   batchApplique: (e, ids) => json(e.batchApplique(JSON.stringify(ids ?? []))),
   builtinMotifs: (e) => json(e.builtinMotifs()),
   motifFromObject: (e, id) => json(e.motifFromObject(id)),
+  // wave Z
+  simplifyDesign: (e, options) => json(e.simplifyDesign(JSON.stringify(options ?? {}))),
+  makeSwatches: (e, id, options) => json(e.makeSwatches(id, JSON.stringify(options))),
+  measure: (e) => json(e.measure()),
+  cuts: (e) => json(e.cuts()),
   toolDefinitions: (e, options) => json(e.toolDefinitions(JSON.stringify(options))),
   toolInstructions: (e) => e.toolInstructions(),
   callTool: (e, name, args, selection, options) =>

@@ -124,9 +124,9 @@ fn strokes_by_width() {
         other => panic!("{other:?}"),
     }
 
-    let wide = objects.iter().find(|o| o.name.starts_with("wide")).unwrap();
-    assert_eq!(satin_width(wide), 7.0);
-    assert!(wide.name.contains("10.0 mm"), "{}", wide.name);
+    // Wave Z (D-66): the 10 mm stroke keeps its width (split satin), no longer clamped to 7 mm.
+    let wide = by_name(&objects, "wide");
+    assert_eq!(satin_width(wide), 10.0);
 
     let frame = by_name(&objects, "frame");
     assert_eq!(run_repeats(frame), 1);

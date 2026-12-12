@@ -31,6 +31,8 @@ import type {
   Rect,
   RenderOptions,
   ReportRequest,
+  SimplifyOptions,
+  SwatchOptions,
   SvgImportOptions,
   ThreadChart,
   VectorExportOptions,
@@ -650,6 +652,12 @@ class WebSession {
       batchApplique: (ids: ObjectId[]) => rpc.call(doc, 'batchApplique', ids),
       builtinMotifs: () => this.motifs(doc),
       motifFromObject: (id: ObjectId) => rpc.call(doc, 'motifFromObject', id),
+
+      // wave Z (D-66)
+      simplifyDesign: (options: SimplifyOptions) => rpc.call(doc, 'simplifyDesign', options),
+      makeSwatches: (id: ObjectId, options: SwatchOptions) => rpc.call(doc, 'makeSwatches', id, options),
+      measure: () => rpc.call(doc, 'measure'),
+      cuts: () => rpc.call(doc, 'cuts'),
       autoDigitize: () =>
         Promise.reject(
           namedError(

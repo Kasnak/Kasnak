@@ -53,6 +53,15 @@
 //! the app's link followers on every commit, branching / redwork, styles and motifs (`decor.rs`);
 //! basting / hooping / lace settings and lace warnings with positions.
 //!
+//! Wave Z (D-66): **strict arguments** (an argument a tool does not take is refused, with the list
+//! of those it takes; [`ToolDef::read_only`] says which tools only read); **`terse: true`** on every
+//! tool that changes the design (the answer is only ok, the added objects and the validation
+//! problems new since before the call); **`batch`** (several calls, all or nothing, one undo step,
+//! `"$0.added.0"` references to earlier results, see `batch.rs`); `review_design`,
+//! `measure_stitching` (`before` = compare), `get_cuts` (kasnak-measure),
+//! `simplify_design` (`dry_run`), `make_swatches`, `hide_issue` / `unhide_issue` and
+//! `set_check_limits` (`review.rs`).
+//!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
 //! [`design_context`].
@@ -61,6 +70,7 @@
 //! `kasnak-ai`.
 
 mod arrange;
+mod batch;
 mod decor;
 mod defs;
 mod diff;
@@ -72,6 +82,7 @@ mod lettering;
 mod params;
 mod params_k45;
 mod production;
+mod review;
 mod settings;
 mod shaping;
 pub mod summary;
@@ -137,15 +148,24 @@ pub fn call(
     args: &Value,
     options: &ToolOptions,
 ) -> Result<ToolOutput> {
+    let (args, terse) = batch::take_terse(name, args, options).map_err(Error::Invalid)?;
+    let snapshot = terse.then(|| batch::Snapshot::take(engine));
     let mut ctx = exec::Ctx::new(engine, selection, *options, name);
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.dispatch(args)));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.dispatch(&args)));
+    let (command, changes) = (ctx.applied, ctx.changes);
     match outcome {
-        Ok(Ok((value, image_png))) => Ok(ToolOutput {
-            text: serde_json::to_string(&value).unwrap_or_else(|_| "{}".into()),
-            image_png,
-            command: ctx.applied,
-            changes: ctx.changes,
-        }),
+        Ok(Ok((value, image_png))) => {
+            let value = match snapshot {
+                Some(s) => s.terse(engine),
+                None => value,
+            };
+            Ok(ToolOutput {
+                text: serde_json::to_string(&value).unwrap_or_else(|_| "{}".into()),
+                image_png,
+                command,
+                changes,
+            })
+        }
         Ok(Err(message)) => Err(Error::Invalid(message)),
         Err(_) => Err(Error::Invalid(format!("internal error while running {name}; try something else"))),
     }
