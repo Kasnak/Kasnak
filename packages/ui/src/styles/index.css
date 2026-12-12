@@ -4641,13 +4641,40 @@ p.k-field-hint {
 }
 .k-density-readout {
   position: absolute;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(17, 21, 28, 0.86);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: var(--radius);
+  background: rgba(17, 21, 28, 0.88);
   color: #fff;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  pointer-events: none;
+}
+/* the threads stitched across the hovered spot, in sewing order (CV-23) */
+.k-density-threads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  max-width: 260px;
+  font-size: var(--fs-xs);
+  color: rgba(255, 255, 255, 0.85);
+}
+.k-density-thread {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.k-density-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+.k-density-more {
+  color: rgba(255, 255, 255, 0.6);
 }
 .k-density-legend {
   position: absolute;
@@ -5746,6 +5773,32 @@ p.k-field-hint {
   font-variant-numeric: tabular-nums;
 }
 
+/* D-73: one-click offer to watch the folder of the newest recent design */
+.k-lib-offer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 2px 10px 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.k-lib-offer > svg {
+  flex: none;
+  color: var(--accent-text);
+}
+.k-lib-offer p {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+}
+.k-lib-offer strong {
+  color: var(--text);
+}
 .k-lib-empty {
   display: flex;
   flex: 1;

@@ -38,6 +38,7 @@ import {
   ArchiveRestore,
   FileInput,
   SquareArrowOutUpRight,
+  Clock,
 } from 'lucide-react';
 import type { Hoop, LibraryEntry } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
@@ -66,7 +67,7 @@ import {
   type StitchFilter,
 } from './model';
 import { libraryApi, libraryStore, setFilters, setLibraryPrefs, SIDE_MAX, SIDE_MIN, useLibrary, type PaneMode, type TileSize } from './state';
-import { addFolder, closeLibrary, insertEntries, openEntries, removeFolder, rescan, reveal, saveContactSheet, saveCsv, setPane } from './ops';
+import { addFolder, addRecentFolder, closeLibrary, insertEntries, loadRecent, openEntries, RECENT_FOLDER, removeFolder, rescan, reveal, saveContactSheet, saveCsv, setPane } from './ops';
 import { useThumbnail } from './thumbs';
 import { LIBRARY_DRAG_TYPE } from './install';
 import { editImportOptions } from './importOptions';
@@ -133,6 +134,11 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
   const scanning = useLibrary((s) => s.scanning);
   const loaded = useLibrary((s) => s.loaded);
   const folders = useLibrary((s) => s.folders);
+  // D-73: the recent designs show under "Recent", and by themselves while no folder is watched
+  const recent = useLibrary((s) => s.recent);
+  const showRecent = prefs.filters.folder === RECENT_FOLDER || folders.length === 0;
+  const base = showRecent ? recent : entries;
+  const viewFilters = prefs.filters.folder === RECENT_FOLDER ? { ...prefs.filters, folder: '' } : prefs.filters;
   const selectionCount = useLibrary((s) => s.selection.length);
   const dragging = useLibrary((s) => s.dragging);
   const { choices, current } = useHoopChoices();
@@ -140,9 +146,9 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
 
   const deferredQuery = useDeferredValue(query);
   const hoop = resolveHoop(prefs.filters.hoop, choices, current);
-  const sorted = useMemo(() => sortEntries(entries, prefs.sort, prefs.desc), [entries, prefs.sort, prefs.desc]);
-  const shown = useMemo(() => filterEntries(sorted, deferredQuery, prefs.filters, hoop), [sorted, deferredQuery, prefs.filters, hoop]);
-  const filtered = shown.length !== entries.length;
+  const sorted = useMemo(() => sortEntries(base, prefs.sort, prefs.desc), [base, prefs.sort, prefs.desc]);
+  const shown = useMemo(() => filterEntries(sorted, deferredQuery, viewFilters, hoop), [sorted, deferredQuery, viewFilters, hoop]);
+  const filtered = shown.length !== base.length;
   const tile: TileSize = prefs.tile;
   const layout = mode === 'side' ? 'grid' : prefs.layout;
 
@@ -165,8 +171,8 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
   };
 
   const countText = filtered
-    ? t('library.countOf', { shown: formatInt(shown.length, locale), total: formatInt(entries.length, locale) })
-    : t('library.count', { count: entries.length, n: formatInt(entries.length, locale) });
+    ? t('library.countOf', { shown: formatInt(shown.length, locale), total: formatInt(base.length, locale) })
+    : t('library.count', { count: base.length, n: formatInt(base.length, locale) });
 
   return (
     <section
@@ -181,10 +187,17 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
       <header className="k-lib-head">
         <LibraryBig size={16} aria-hidden className="k-lib-head-icon" />
         <h2 className="k-lib-title">{t('library.title')}</h2>
-        {mode === 'full' && loaded && entries.length > 0 && <span className="k-lib-count">{countText}</span>}
+        {mode === 'full' && loaded && base.length > 0 && <span className="k-lib-count">{countText}</span>}
         <div className="k-lib-head-actions">
           <FoldersMenu folders={folders} current={prefs.filters.folder} />
-          <IconButton label={t('library.rescan')} onClick={() => void rescan(c)} disabled={!!scanning}>
+          <IconButton
+            label={t('library.rescan')}
+            onClick={() => {
+              void rescan(c);
+              void loadRecent(c);
+            }}
+            disabled={!!scanning}
+          >
             <RefreshCw size={15} aria-hidden className={scanning ? 'k-spin' : undefined} />
           </IconButton>
           <MoreMenu shown={shown} />
@@ -198,9 +211,9 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
       </header>
       <div className="k-lib-toolbar">
         <SearchBox />
-        <FiltersPopover entries={entries} choices={choices} current={current} folders={folders} />
+        <FiltersPopover entries={base} choices={choices} current={current} folders={folders} />
         <SortControl />
-        {mode === 'side' && loaded && entries.length > 0 && <span className="k-lib-count side">{countText}</span>}
+        {mode === 'side' && loaded && base.length > 0 && <span className="k-lib-count side">{countText}</span>}
         {mode === 'full' && (
           <>
             <Segmented
@@ -232,10 +245,16 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
           <span>{scanning.total ? t('library.scanning', { done: formatInt(scanning.done, locale), total: formatInt(scanning.total, locale) }) : t('library.scanningStart')}</span>
         </div>
       )}
+      {loaded && folders.length === 0 && recent.length > 0 && <RecentFolderOffer path={recent[0].path} />}
       <div className="k-lib-body">
-        {!loaded ? null : folders.length === 0 ? (
+        {!loaded ? null : folders.length === 0 && recent.length === 0 ? (
           <NoFolders />
-        ) : entries.length === 0 && !scanning ? (
+        ) : showRecent && base.length === 0 ? (
+          <div className="k-lib-empty">
+            <Clock size={32} aria-hidden />
+            <p>{t('library.recentEmpty')}</p>
+          </div>
+        ) : entries.length === 0 && !scanning && !showRecent ? (
           <div className="k-lib-empty">
             <LibraryBig size={36} aria-hidden />
             <p>{t('library.noDesigns')}</p>
@@ -243,7 +262,7 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
               <FolderPlus size={15} aria-hidden /> {t('library.addFolder')}
             </button>
           </div>
-        ) : shown.length === 0 && entries.length > 0 ? (
+        ) : shown.length === 0 && base.length > 0 ? (
           <div className="k-lib-empty">
             <Search size={32} aria-hidden />
             <p>{t('library.noMatch')}</p>
@@ -284,6 +303,13 @@ function FoldersMenu({ folders, current }: { folders: string[]; current: string 
         <Menu.Content className="k-menu k-lib-menu" align="end" sideOffset={4} collisionPadding={8}>
           <Menu.Label className="k-menu-heading">{t('library.watched')}</Menu.Label>
           <Menu.RadioGroup value={current} onValueChange={(v) => setFilters(c, { folder: v })}>
+            {/* D-73: designs opened or saved in Kasnak */}
+            {libraryApi(c)?.recent && (
+              <Menu.RadioItem className="k-menu-item" value={RECENT_FOLDER} onSelect={(e) => e.preventDefault()}>
+                <span className="k-menu-icon">{current === RECENT_FOLDER ? <Check size={15} aria-hidden /> : <Clock size={15} aria-hidden />}</span>
+                <span className="k-menu-label">{t('library.recent')}</span>
+              </Menu.RadioItem>
+            )}
             <Menu.RadioItem className="k-menu-item" value="" onSelect={(e) => e.preventDefault()}>
               <span className="k-menu-icon">{current === '' && <Check size={15} aria-hidden />}</span>
               <span className="k-menu-label">{t('library.allFolders')}</span>
@@ -976,6 +1002,25 @@ function SelectionBar({ mode }: { mode: 'side' | 'full' }) {
         </IconButton>
       </div>
     </footer>
+  );
+}
+
+/** D-73: offer to watch the folder of the newest recent design, in one click. */
+function RecentFolderOffer({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const folder = path.replace(/[\\/][^\\/]*$/, '');
+  if (!folder || !libraryApi(c)?.addRecentFolder) return null;
+  return (
+    <div className="k-lib-offer" role="note">
+      <FolderPlus size={16} aria-hidden />
+      <p title={folder}>
+        <strong>{shortFolder(folder)}</strong> · {t('library.addRecentFolderHint')}
+      </p>
+      <button type="button" className="k-btn small primary" onClick={() => void addRecentFolder(c, folder)}>
+        {t('library.addRecentFolder', { folder: shortFolder(folder) })}
+      </button>
+    </div>
   );
 }
 

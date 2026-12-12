@@ -10,7 +10,7 @@ native speaker can correct a term once here and then in the language's files.
 - A test (`packages/ui/src/i18n/i18n.test.ts`) checks that every language has exactly the English
   keys and the same `{{placeholders}}`. A key missing at runtime shows the English text.
 - Kept as they are in every language: the name **Kasnak** (and Kasnak Web), file formats (DST, PES,
-  VP3, JEF, EXP, SVG, PNG, CSV, TTF, OTF), MCP / WebMCP, Claude Desktop, GPL-3.0, units (mm, in, %),
+  VP3, JEF, EXP, SVG, PNG, CSV, TTF, OTF), MCP / WebMCP, Claude Desktop, AGPL-3.0, units (mm, in, %),
   key names in shortcuts (Ctrl, Shift, Alt, Cmd, Enter, Esc, Space, Tab, Delete, Backspace) and the
   symbols `…`, `·`, `→`, `↔`, `×`.
 - Corrections: open an issue or a pull request that changes this page and the strings together.

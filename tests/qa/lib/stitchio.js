@@ -1,4 +1,4 @@
-// Kasnak QA helpers (GPL-3.0-or-later): independent machine-file decoders and stitch analysis.
+// Kasnak QA helpers (AGPL-3.0-or-later): independent machine-file decoders and stitch analysis.
 // Written from the public format descriptions in docs/formats/*.md; deliberately NOT sharing
 // code with kasnak-formats so it can act as a second opinion.
 //

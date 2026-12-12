@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): sweep concave shapes x stitch types x angles and report needle
+// Kasnak QA (AGPL-3.0-or-later): sweep concave shapes x stitch types x angles and report needle
 // drops outside the shape (tolerance = pull compensation + 0.25 mm). Designs go to
 // target-qa/out/sweep/; failing ones are reported with their parameters.
 //   node tests/qa/sweep_outside.js

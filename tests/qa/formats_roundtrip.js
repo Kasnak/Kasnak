@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): machine-format round trips through the CLI.
+// Kasnak QA (AGPL-3.0-or-later): machine-format round trips through the CLI.
 // For each source design: stitch -> every format, `info --json` on the result, then convert every
 // format to every other format and compare counts / size / centre / colours.
 //   node tests/qa/formats_roundtrip.js        (outputs: target-qa/out/formats/)

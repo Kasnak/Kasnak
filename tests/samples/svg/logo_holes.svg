@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Kasnak test sample (original work, GPL-3.0-or-later): filled shapes with holes.
+<!-- Kasnak test sample (original work, AGPL-3.0-or-later): filled shapes with holes.
      1 user unit = 1 mm. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="80mm" viewBox="0 0 160 80">
   <title>Logo with holes</title>

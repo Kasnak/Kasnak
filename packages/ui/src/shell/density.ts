@@ -8,7 +8,7 @@
 // rounded, at least 1 where a thread covers a sixth of the cell, saturating at 255.
 
 import type { DensityGrid } from '@kasnak/engine-api';
-import { buildSegments, decodeStitchBuffer } from '@kasnak/renderer';
+import { buildSegments, decodeStitchBuffer, type SegmentList } from '@kasnak/renderer';
 
 /** Visual thread diameter used for coverage (40 wt). */
 export const COVERAGE_THREAD_MM = 0.4;
@@ -78,6 +78,60 @@ export function layersAt(grid: DensityGrid, x: number, y: number): number | null
   const row = Math.floor((y - grid.origin.y) / grid.cell);
   if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return null;
   return grid.layers[row * grid.cols + col] ?? null;
+}
+
+/**
+ * Colour blocks whose stitches cross the grid cell under a design point, in sewing order, each
+ * once (CV-23 hover: which threads make up the layers). A stitch counts when its thread
+ * (`threadMm` wide) touches the cell. Empty outside the grid.
+ */
+export function blocksAt(segs: SegmentList, grid: DensityGrid, x: number, y: number, threadMm = COVERAGE_THREAD_MM): number[] {
+  const col = Math.floor((x - grid.origin.x) / grid.cell);
+  const row = Math.floor((y - grid.origin.y) / grid.cell);
+  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return [];
+  const pad = threadMm / 2;
+  const x0 = grid.origin.x + col * grid.cell - pad;
+  const y0 = grid.origin.y + row * grid.cell - pad;
+  const x1 = x0 + grid.cell + 2 * pad;
+  const y1 = y0 + grid.cell + 2 * pad;
+  const out: number[] = [];
+  const xy = segs.coords;
+  for (let i = 0; i < segs.count; i++) {
+    const b = segs.block[i];
+    if (out.includes(b)) continue;
+    if (segmentHitsRect(xy[i * 4], xy[i * 4 + 1], xy[i * 4 + 2], xy[i * 4 + 3], x0, y0, x1, y1)) out.push(b);
+  }
+  return out;
+}
+
+/** Does segment a→b touch the axis-aligned rectangle (Liang–Barsky clipping)? */
+function segmentHitsRect(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) return false;
+  const dx = bx - ax;
+  const dy = by - ay;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, ax - x0],
+    [dx, x1 - ax],
+    [-dy, ay - y0],
+    [dy, y1 - ay],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) t0 = Math.max(t0, r);
+      else t1 = Math.min(t1, r);
+      if (t0 > t1) return false;
+    }
+  }
+  return true;
+}
+
+/** Stitch segments of a pattern buffer (for `blocksAt`). */
+export function stitchSegments(buffer: ArrayBuffer): SegmentList {
+  return buildSegments(decodeStitchBuffer(buffer)).stitches;
 }
 
 /**

@@ -1,4 +1,4 @@
-# cargo-deny policy: every dependency must be GPL-3.0-compatible (PLAN.md §5.8, docs/TEAM.md §2.7).
+# cargo-deny policy: every dependency must be AGPL-3.0-compatible (Kasnak is AGPL-3.0-or-later, D-02) (PLAN.md §5.8, docs/TEAM.md §2.7).
 
 [graph]
 all-features = false
@@ -26,6 +26,8 @@ allow = [
   "BSL-1.0",
   "0BSD",
   "CDLA-Permissive-2.0",
+  "AGPL-3.0-or-later",
+  "AGPL-3.0-only",
   "GPL-3.0-or-later",
   "GPL-3.0-only",
   "LGPL-3.0-or-later",

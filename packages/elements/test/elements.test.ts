@@ -42,7 +42,7 @@ describe('catalogue', () => {
     expect(ELEMENTS.filter((e) => e.category === 'monograms')).toHaveLength(6);
   });
 
-  it('names in English and Turkish, lower-case tags, known categories, GPL licence', () => {
+  it('names in English and Turkish, lower-case tags, known categories, AGPL licence', () => {
     for (const c of CATEGORIES) {
       expect(CATEGORY_NAMES[c].en).toBeTruthy();
       expect(CATEGORY_NAMES[c].tr).toBeTruthy();
@@ -54,7 +54,7 @@ describe('catalogue', () => {
       expect(e.tags.length, e.id).toBeGreaterThan(2);
       for (const t of e.tags) expect(t, e.id).toBe(t.toLocaleLowerCase('tr'));
       expect(e.license).toBe(LICENSE);
-      expect(LICENSE).toBe('GPL-3.0-or-later');
+      expect(LICENSE).toBe('AGPL-3.0-or-later');
     }
   });
 });
@@ -135,7 +135,7 @@ describe('element data (.kas-compatible fragments)', () => {
     const el = getElement('kasnak.laurel-wreath')!;
     const d = elementDesign(el, 'tr');
     expect(d.meta.name).toBe('Defne çelengi');
-    expect(d.meta.notes).toContain('GPL-3.0-or-later');
+    expect(d.meta.notes).toContain('AGPL-3.0-or-later');
     expect(d.settings.defaults_version).toBeGreaterThanOrEqual(3);
     expect(d.palette).toEqual(el.threads);
     expect(d.objects).toHaveLength(el.objects.length);

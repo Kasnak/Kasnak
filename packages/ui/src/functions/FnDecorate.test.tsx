@@ -230,7 +230,7 @@ describe('version (D-65): Help ▸ About Kasnak and the Settings footer', () => 
     const dlg = await screen.findByRole('dialog', { name: 'About Kasnak' });
     expect(within(dlg).getByTestId('about-version').textContent).toBe(uiPackage.version);
     expect(within(dlg).getByText('dev')).toBeTruthy();
-    expect(within(dlg).getByText('GPL-3.0-or-later')).toBeTruthy();
+    expect(within(dlg).getByText('AGPL-3.0-or-later')).toBeTruthy();
     fireEvent.click(within(dlg).getAllByRole('button', { name: 'Close' }).at(-1)!);
     // Settings footer
     fireEvent.keyDown(window, { key: ',', ctrlKey: true });
@@ -259,7 +259,7 @@ describe('version (D-65): Help ▸ About Kasnak and the Settings footer', () => 
       expect(within(dlg).getByText(builtText(info.built, 'tr')!)).toBeTruthy();
       fireEvent.click(within(dlg).getByRole('button', { name: /Kopyala/ }));
       await waitFor(() => expect(copied).toHaveLength(1));
-      expect(copied[0]).toMatch(/^Kasnak 0\.2\.0 \(desktop\)\nCommit: dd8fa8b\+ \(uncommitted changes\)\nBuilt: 2026-10-27T11:03:00Z\nLicence: GPL-3\.0-or-later/);
+      expect(copied[0]).toMatch(/^Kasnak 0\.2\.0 \(desktop\)\nCommit: dd8fa8b\+ \(uncommitted changes\)\nBuilt: 2026-10-27T11:03:00Z\nLicence: AGPL-3\.0-or-later/);
     } finally {
       if (clip) Object.defineProperty(navigator, 'clipboard', clip);
       else delete (navigator as { clipboard?: unknown }).clipboard;

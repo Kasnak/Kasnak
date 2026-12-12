@@ -54,7 +54,7 @@ describe('design library view (LB-01, LB-02)', () => {
     const { lib } = await renderApp({ entries });
     const { pane, list } = await openLibrary();
     expect(pane.dataset.mode).toBe('side');
-    expect(lib.fake.calls).toEqual(['folders', 'scan']);
+    expect(lib.fake.calls).toEqual(['folders', 'recent', 'scan']);
     await waitFor(() => expect(within(pane).getByText('2,000 designs')).toBeTruthy());
     // only the tiles on screen are in the DOM
     const shown = within(list).getAllByRole('option');
@@ -480,5 +480,43 @@ describe('performance (D-47)', () => {
     // generous bounds for jsdom on a busy machine; the real numbers are in docs/ui.md §17
     expect(openMs).toBeLessThan(3000);
     expect(searchMs).toBeLessThan(1500);
+  });
+});
+
+describe('recent designs (D-73)', () => {
+  const DOCS = 'C:\\Users\\me\\Documents\\Kasnak';
+  async function renderRecent(folders: string[]) {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    const lib = createFakeLibrary({
+      folders,
+      entries: [...fakeEntries(5, DOCS), ...fakeEntries(3, 'C:\\Designs')],
+      recent: [fakeEntry(`${DOCS}\\Elric brothers.kas`), fakeEntry('C:\\Users\\me\\Desktop\\edward.kas')],
+    });
+    attachDesktopServices(engine, lib);
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    return lib;
+  }
+
+  it('shows the designs opened or saved in Kasnak while no folder is watched, and adds their folder in one click', async () => {
+    const lib = await renderRecent([]);
+    const { pane, list } = await openLibrary();
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2));
+    expect(within(pane).getByRole('note').textContent).toMatch(/Kasnak/);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Add Kasnak' }));
+    await waitFor(() => expect(lib.fake.calls).toContain(`addRecentFolder:${DOCS}`));
+    expect(lib.fake.folders).toEqual([DOCS]);
+    // now the folder's designs are listed, and the offer is gone
+    await waitFor(() => expect(within(within(pane).getByRole('listbox', { name: 'Designs' })).getAllByRole('option')).toHaveLength(5));
+    expect(within(pane).queryByRole('note')).toBeNull();
+  });
+
+  it('keeps the recent designs one choice away in the folders menu', async () => {
+    await renderRecent(['C:\\Designs']);
+    const { pane, list } = await openLibrary();
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(3));
+    fireEvent.keyDown(within(pane).getByRole('button', { name: 'Folders' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Recent designs' }));
+    await waitFor(() => expect(within(within(pane).getByRole('listbox', { name: 'Designs' })).getAllByRole('option')).toHaveLength(2));
   });
 });

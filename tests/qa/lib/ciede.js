@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): independent sRGB -> Lab and CIEDE2000 (Sharma et al. 2005) for
+// Kasnak QA (AGPL-3.0-or-later): independent sRGB -> Lab and CIEDE2000 (Sharma et al. 2005) for
 // cross-checking palette matching. Usage: node tests/qa/lib/ciede.js '#c8102e' (prints ranking).
 'use strict';
 function lab(hex) {

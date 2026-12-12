@@ -11,7 +11,7 @@ import { centringDelta, makeClipboard, pasteCommands } from '../lib/clipboard';
 import { cloneObjects } from '../lib/objects';
 import { clipboardGroups, copyGroupsCommand } from '../arrange/groups';
 import { csvSeparator, CSV_COLUMNS, defaultPage, isUnder, libraryCsv, VECTOR_EXTS, type CsvColumn } from './model';
-import { libraryApi, libraryStore, withBusy, type PaneMode } from './state';
+import { libraryApi, libraryStore, setFilters, withBusy, type PaneMode } from './state';
 import { thumbnailCache } from './thumbs';
 import { askImportOptions, explainUnsupported, showImportReport } from './importOptions';
 
@@ -29,6 +29,7 @@ export function openLibrary(c: Controller, mode?: 'side' | 'full'): void {
   const pane = mode ?? st.getState().lastOpen;
   st.setState({ pane, lastOpen: pane });
   void ensureLoaded(c);
+  void loadRecent(c);
 }
 
 export function closeLibrary(c: Controller): void {
@@ -48,6 +49,39 @@ export function setPane(c: Controller, pane: PaneMode): void {
 // ----- folders and scanning --------------------------------------------------------------------------
 
 let scanSeq = 0;
+
+/** D-73: the folder filter value that shows the recent designs instead of the watched folders. */
+export const RECENT_FOLDER = '\u0000recent';
+
+/** D-73: refresh the designs opened or saved in Kasnak (where the host keeps them). */
+export async function loadRecent(c: Controller): Promise<void> {
+  const lib = libraryApi(c);
+  if (!lib?.recent) return;
+  try {
+    const recent = await lib.recent();
+    libraryStore(c).setState({ recent });
+  } catch {
+    /* the recent list is a convenience; the folders still work */
+  }
+}
+
+/** D-73: watch the folder of a recent design (no folder dialog: the user saved or opened there). */
+export async function addRecentFolder(c: Controller, folder: string): Promise<void> {
+  const lib = libraryApi(c);
+  if (!lib?.addRecentFolder) return;
+  let path: string | null;
+  try {
+    path = await lib.addRecentFolder(folder);
+  } catch (e) {
+    c.toast('error', c.t('library.errors.folder', { message: errorMessage(e) }));
+    return;
+  }
+  if (!path) return;
+  const st = libraryStore(c);
+  if (!st.getState().folders.includes(path)) st.setState((s) => ({ folders: [...s.folders, path] }));
+  if (st.getState().prefs.filters.folder === RECENT_FOLDER) setFilters(c, { folder: '' });
+  await rescan(c, path);
+}
 
 /** Read the folders and scan once (first time the library is shown). */
 export async function ensureLoaded(c: Controller): Promise<void> {

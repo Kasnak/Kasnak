@@ -30,7 +30,7 @@ A free embroidery design tool that is:
 - **Modern:** fast, clean UI, live preview, undo everything, autosave, cross-platform.
 - **AI-assisted:** turn images into embroidery, ask for changes in plain language, get suggestions and warnings. Works with cloud AI (the user's API key) or local AI (Ollama, LM Studio and similar).
 - **Easy stitch creation:** good stitches out of the box through sensible defaults, fabric profiles and automatic underlay and compensation.
-- **Open:** GPL-3.0, open file format, no accounts, no telemetry by default.
+- **Open:** AGPL-3.0 (D-02), open file format, no accounts, no telemetry by default.
 
 ### 1.2 Target users
 1. **Primary: home hobbyists** with single-needle home machines (Pfaff, Brother, Baby Lock, Janome, Husqvarna Viking, Bernina, Singer).
@@ -49,9 +49,11 @@ A free embroidery design tool that is:
 - Industrial Schiffli, sequins and bling/rhinestones, chenille, cutwork and borer tools, bead
   devices and cording / coiling attachments (all need special machine hardware, D-42).
 - Combined print + embroidery production (D-42).
-- Multi-head production management, machine networking and live machine connection.
-- Cloud accounts, sync or collaboration (maybe after 1.0).
-- Mobile apps (Tauri supports mobile; we revisit after 1.0).
+- Multi-head production management and live machine monitoring. (Sending designs to Brother /
+  Baby Lock machines is open to contributors, D-75.)
+- Real-time collaboration on one design. (Optional accounts with sync and share links are
+  planned, D-74.)
+- Native phone apps. (Linux now, Mac and iPad on a Mac, D-76; the web edition covers the rest.)
 
 ---
 
@@ -60,7 +62,7 @@ A free embroidery design tool that is:
 | ID | Topic | Decision | Notes / History |
 |---|---|---|---|
 | D-01 | Name | **Kasnak** | crates.io, npm and the GitHub org name were free on 2026-10-17. `kasnak.com` is taken; `.org/.app/.dev/.io` appeared free. |
-| D-02 | License | **GPL-3.0-or-later** | Keeps every fork open, so nobody can turn it into a paywalled product. "Or later" settled 2026-10-17 (Q-01). |
+| D-02 | License | **AGPL-3.0-or-later** | Keeps every fork open, including versions run as a service on a server (the Kasnak accounts and cloud, D-74, are server software), so nobody can turn Kasnak into a paywalled or closed product. | GPL-3.0-or-later from 2026-10-17 (Q-01) to 2026-12-12; owner, 2026-12-12: "We are changing the licencing, its open source fully now. We will continue with AGL" (AGPL). The owner holds the copyright of all of Kasnak's own code; dependencies stay AGPL-compatible (deny.toml); fonts and third-party assets keep their own licences. |
 | D-03 | Engine language | **Rust** | Speed, safety, parallelism, compiles to WebAssembly. |
 | D-04 | Desktop shell | **Tauri 2** | Real installable desktop app (Windows, macOS, Linux) with a web-technology UI. |
 | D-05 | Frontend | **TypeScript + React + Vite** | Confirmed 2026-10-17 (Q-02, D-24). |
@@ -131,6 +133,10 @@ A free embroidery design tool that is:
 | D-70 | The installer updates an installed Kasnak in place | Running the installer of the same or a newer version over an installed Kasnak is an update, the way the in-app updater (D-68) installs: one Windows permission prompt and a progress bar, no Welcome, License, "uninstall first", folder or finish pages, no uninstall, the existing folder and shortcuts kept; Kasnak opens again afterwards. A running Kasnak is still closed only after the user agrees (unsaved work). A first install keeps every page; a downgrade keeps Tauri's choice page. Done with Tauri's own NSIS template, patched at build time (`apps/desktop/scripts/nsis-template.mjs`, taken from the Tauri CLI that builds the bundle; the build stops if Tauri's template changes under a patch). | 2026-12-12, owner: "I want an update only (one that wouldn't need a deletion first)". |
 | D-71 | Kasnak's own title bar with the tabs (desktop, Windows) | The system title bar is gone (`decorations(false)`, shadow and edge resizing kept); Kasnak draws the window's top row like a browser: the design tabs (Library, designs, +), an empty part that moves the window (double-click maximizes) and Windows-style minimize / maximize-restore / close (close red on hover). The toolbar row stays below; every style keeps its tab look. Close goes through the usual unsaved-changes question. `HostApi.window` (optional) gates it, so the web edition and other systems keep their tabs and the system title bar. Right-click on a design tab adds "Open containing folder" (Explorer with the file selected; greyed out until the design is saved; not on the web). Windows 11's snap-layout popup on the maximize button is lost (Win+Z still works). | 2026-12-12, owner: "remove the title bar of the app. Build a custom one. Place tabs there (like chrome)", "when I right click to tab ... open the containing folder". |
 | D-72 | Interface polish from the owner's first use of 0.4 | The current thread swatch stays visible at the bottom of the tool bar (the tools scroll above it, without a visible scrollbar; a 3 px line shows while the pointer is over them). One slim scrollbar style everywhere: a 4 px rounded thumb on a clear track, no arrow buttons (Firefox: its thin scrollbar in the theme colours). The sewing order grows to fit its cards instead of a fixed 128 px, so cards no longer stick out of their colour blocks under the scrollbar (one row of cards is the minimum). The design library floats like the other panels in the canvas-first style (rounded, shadow, gap). | 2026-12-12, owner: "Make this visible at the bottom of the left side bar at all times", "Hide the scroll ... or make it sooo slim", "Is this overflow intentional? Also edit the scrolls overall the app", "this doesn't have the style of the other popups". |
+| D-73 | The library remembers recent designs | Every design opened in Kasnak and every .kas saved is remembered (30, newest first; kept by the desktop itself from its own file reads and writes, never from the page) and shown under "Recent designs" in the library; with no watched folder the library shows them by itself and offers to watch the folder of the newest one in one click (only a folder that holds a recent design can be added without the folder dialog). | 2026-12-12, owner: "I don't see my previous work on the library" (the library had no folder; designs were in Documents\\Kasnak and on the desktop). |
+| D-74 | Optional Kasnak accounts with sync and share links | Owner chose accounts and a Kasnak server over "your own cloud folder". Proposal in `docs/cloud.md`: optional account; desktop syncs a "Kasnak Cloud" folder the library watches (offline first, conflicts kept as copies); web edition opens and saves cloud designs; share links with server-rendered previews; Rust (axum) server, PostgreSQL + S3-compatible storage, magic-link sign-in, EU hosting, no tracking, export and deletion. Phases C1–C4. Waits for the owner's choices (hosting, domain, email sender, operations, legal). | 2026-12-12, owner: "Kasnak accounts and server". |
+| D-75 | Sending to Brother / Baby Lock machines: community | Bluetooth (Skitch PP1) and Wireless LAN sending are open to contributors who own those machines; the core team has none to test on. Clean-room rules, own machine only, no firmware changes, fail safe; todo list in `docs/contributing/machine-sending.md`. MC-01 moves from non-goal to community. | 2026-12-12, owner: "Let other people with brother machines do it". |
+| D-76 | More platforms | Linux desktop builds (.deb, AppImage) are made in a container on the Windows build machine. Mac and iPad (Tauri 2 iOS) are built on a Mac the owner provides; signing and notarization need an Apple Developer account, and the iPad app goes through App Store review. Until then the web edition is the answer on Mac and iPad. | 2026-12-12, owner: "I can provide a Mac". |
 
 ---
 
@@ -312,7 +318,7 @@ kasnak/
 ├─ docs/                      # architecture, formats, algorithms, contributor guides
 ├─ tests/                     # golden files, sample SVGs/images, cross-check scripts
 ├─ PLAN.md                    # this file
-├─ LICENSE                    # GPL-3.0
+├─ LICENSE                    # AGPL-3.0
 ├─ README.md · CONTRIBUTING.md · CODE_OF_CONDUCT.md · CHANGELOG.md
 ```
 
@@ -393,7 +399,7 @@ Steps 1–6 are **cached per object** by a hash of its inputs, so editing one ob
 
 Frontend: React, Vite, TypeScript, Zustand (state), Radix UI primitives + Tailwind (styling), i18next (translations), Vitest + Playwright (tests).
 
-Every dependency must have a **GPL-3.0-compatible license**; this is enforced in CI.
+Every dependency must have an **AGPL-3.0-compatible license** (the GPL-3.0 family, LGPL and permissive licences); this is enforced in CI.
 
 ---
 
@@ -525,7 +531,7 @@ Every dependency must have a **GPL-3.0-compatible license**; this is enforced in
 6. **Layering and order:** background regions first, details last; outlines after fills.
 7. **Assign threads:** nearest thread in the chosen chart (CIEDE2000).
 8. Output is **normal editable objects**: auto-digitize is a starting point, not a black box.
-- Optional ML improvements (desktop, downloadable): segmentation model via `ort` (model license must be GPL-compatible), and a vision LLM for per-region suggestions (§11).
+- Optional ML improvements (desktop, downloadable): segmentation model via `ort` (model license must be AGPL-compatible), and a vision LLM for per-region suggestions (§11).
 
 ### 6.14 Validation rules (warnings shown in UI)
 - Design larger than the selected hoop.
@@ -675,7 +681,7 @@ Every dependency must have a **GPL-3.0-compatible license**; this is enforced in
   - fabric profiles editing.
 - **Limits** (tunable): design ≤ 30,000 stitches, ≤ 50 objects.
 - A clear **"Get the desktop app (free)"** call to action.
-- Honest note: because the code is GPL, anyone could build a web version without the limits. The limits are a product choice to keep the web edition light and point people to the desktop app. They are not copy protection.
+- Honest note: because the code is AGPL, anyone could build a web version without the limits. The limits are a product choice to keep the web edition light and point people to the desktop app. They are not copy protection.
 
 ---
 
@@ -817,7 +823,7 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 - GitHub organisation **`kasnak`**, main repo `kasnak/kasnak`.
 - Trunk-based development: short-lived branches, PR review, squash merge.
 - Conventional Commits; Semantic Versioning; `CHANGELOG.md` generated from commits.
-- **DCO sign-off** (`Signed-off-by`) on commits: the usual lightweight way for GPL projects to confirm contributors have the right to submit code.
+- **DCO sign-off** (`Signed-off-by`) on commits: the usual lightweight way for GPL-family projects to confirm contributors have the right to submit code.
 - GitHub Projects board per phase; issue labels: `engine`, `formats`, `ui`, `ai`, `web`, `good first issue`, `needs-sewout`.
 
 ### 15.2 Documentation
@@ -853,7 +859,7 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 | Clean-room contamination | Legal and ethical issues | §15.4 rules, PR checklist, review |
 | AI provider changes / costs | Broken features | Provider abstraction, OpenAI-compatible baseline, local-first option |
 | Maintainer bandwidth | Slow progress | Good docs, `good first issue` labels, modular crates |
-| Web lite limits easily removed (GPL) | None really | Accepted by design; limits are a product choice, not protection |
+| Web lite limits easily removed (AGPL) | None really | Accepted by design; limits are a product choice, not protection |
 
 ---
 
@@ -861,13 +867,13 @@ Each phase ends when its **exit criteria** are met. Phases can overlap slightly,
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q-01 | ~~License text~~ **Closed 2026-10-17: GPL-3.0-or-later** (as in Cargo.toml, package.json, README). | Phase 0 |
+| Q-01 | ~~License text~~ **Closed 2026-10-17: GPL-3.0-or-later**; changed 2026-12-12 to **AGPL-3.0-or-later** (D-02; Cargo.toml, package.json, README). | Phase 0 |
 | Q-02 | ~~Confirm React~~ **Closed 2026-10-17: React** (D-24). | Phase 4 |
 | Q-03 | Register `kasnak.org` (and/or `.app`) and create the GitHub org `kasnak` | Soon (names can be taken) |
 | Q-04 | Code signing for Windows/macOS: which route and budget? | Phase 11 |
 | Q-05 | Pfaff Creative 1.5: exact hoop list/sizes and confirmation that VP3 is accepted (from its manual) | Phase 1 |
 | Q-06 | Opt-in crash reporting: yes/no, and which service (self-hosted?) | Phase 11 |
-| Q-07 | Which open ML segmentation model (license must be GPL-compatible), and how it is downloaded | Phase 7 |
+| Q-07 | Which open ML segmentation model (license must be AGPL-compatible), and how it is downloaded | Phase 7 |
 | Q-08 | ~~Web lite limits~~ **Closed 2026-10-17** (D-23). | Phase 10 |
 | Q-09 | Logo and visual identity | Phase 4 |
 | Q-10 | Optional trademark check for "Kasnak" (TÜRKPATENT / EUIPO) | Before 1.0 |

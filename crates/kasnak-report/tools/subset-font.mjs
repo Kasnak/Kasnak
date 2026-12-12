@@ -9,7 +9,7 @@
 // the report writer measures advance widths only. The result keeps its cmap, so the crate can
 // look glyphs up at run time; `subsetter` then subsets it again per PDF.
 //
-// Licence of this script: GPL-3.0-or-later (part of Kasnak). The fonts it processes keep their
+// Licence of this script: AGPL-3.0-or-later (part of Kasnak). The fonts it processes keep their
 // own licence (SIL OFL 1.1 for the bundled Noto Sans).
 
 import { readFileSync, writeFileSync } from 'node:fs';

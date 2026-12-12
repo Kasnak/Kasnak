@@ -2,6 +2,11 @@
 import type { LibraryStrings } from '../../library/i18n';
 
 export const libraryEs: LibraryStrings = {
+  // D-73: recent designs
+  recent: 'Diseños recientes',
+  recentEmpty: 'Los diseños que abras o guardes en Kasnak aparecen aquí.',
+  addRecentFolder: 'Añadir {{folder}}',
+  addRecentFolderHint: 'tu diseño más reciente está en esta carpeta. Añádela para ver todos sus diseños.',
   title: 'Biblioteca de diseños',
   tabButton: 'Biblioteca',
   designs: 'Diseños',

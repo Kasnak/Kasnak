@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): hostile / odd inputs to the CLI. Every case must finish within its
+// Kasnak QA (AGPL-3.0-or-later): hostile / odd inputs to the CLI. Every case must finish within its
 // timeout with exit code 0, 1 or 2 and without "panicked" in the output.
 //   node tests/qa/robustness.js            (scratch files: target-qa/out/robust/)
 'use strict';

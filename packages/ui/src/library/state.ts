@@ -52,6 +52,8 @@ export interface LibraryState {
   lastOpen: 'side' | 'full';
   folders: string[];
   entries: LibraryEntry[];
+  /** D-73: designs opened or saved in Kasnak (host `recent`), newest first. */
+  recent: LibraryEntry[];
   /** Scanned at least once. */
   loaded: boolean;
   scanning: { done: number; total: number } | null;
@@ -78,6 +80,7 @@ export function initialLibraryState(): LibraryState {
     lastOpen: 'side',
     folders: [],
     entries: [],
+    recent: [],
     loaded: false,
     scanning: null,
     query: '',

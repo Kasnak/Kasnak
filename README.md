@@ -48,5 +48,5 @@ pnpm web:dev                               # web edition
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). Kasnak is written from scratch; see
+AGPL-3.0-or-later. See [LICENSE](LICENSE). Kasnak is written from scratch; see
 [CONTRIBUTING.md](CONTRIBUTING.md) for the clean-room rules.

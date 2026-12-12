@@ -1266,7 +1266,7 @@ export const es: Translation = {
       guided: { name: 'Guiado', desc: 'Una pestaña con nombre para cada tipo de herramienta, controles más grandes y un aspecto cálido.' },
       studio: { name: 'Estudio', desc: 'Paneles acoplados, la barra de menús completa y controles compactos para sesiones largas. Mejor en oscuro.' },
     },
-    about: 'Kasnak es software libre y de código abierto (GPL-3.0). Sin cuentas ni seguimiento.',
+    about: 'Kasnak es software libre y de código abierto (AGPL-3.0). Sin cuentas ni seguimiento.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'beta',
     betaNote: 'Los idiomas marcados como beta se tradujeron automáticamente. Las correcciones son bienvenidas.',

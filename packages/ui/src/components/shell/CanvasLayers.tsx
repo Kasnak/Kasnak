@@ -11,7 +11,7 @@ import { useApp, useAppStore, useController } from '../../app/context';
 import { createStitchRenderer, type KasnakStitchRenderer, type OutlineLine } from '@kasnak/renderer';
 import { screenToWorld } from '../../lib/view';
 import { RULER_SIZE } from '../../canvas/Rulers';
-import { DENSITY_BINS, densityPixels, densitySummary, layersAt } from '../../shell/density';
+import { blocksAt, DENSITY_BINS, densityPixels, densitySummary, layersAt, stitchSegments } from '../../shell/density';
 import { setDisplay } from '../../shell/install';
 
 export function CanvasLayers() {
@@ -31,6 +31,9 @@ export function CanvasLayers() {
 
 // ----- density map --------------------------------------------------------------------------------
 
+/** Threads listed in the hover readout before "+n". */
+const MAX_READOUT_THREADS = 5;
+
 const DensityLayer = memo(function DensityLayer() {
   const { t } = useTranslation();
   const data = useApp((s) => s.densityGrid);
@@ -38,8 +41,12 @@ const DensityLayer = memo(function DensityLayer() {
   const viewport = useApp((s) => s.viewport);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ x: number; y: number; layers: number | null } | null>(null);
+  const [hover, setHover] = useState<{ x: number; y: number; layers: number | null; blocks: number[] } | null>(null);
   const grid = data?.grid ?? null;
+  // The threads under the pointer: colour blocks of the stitches crossing the hovered cell.
+  const pattern = useApp((s) => s.pattern);
+  const segs = useMemo(() => (pattern ? stitchSegments(pattern.buffer) : null), [pattern]);
+  const threads = pattern?.threads;
   const viewRef = useRef({ view, viewport });
   viewRef.current = { view, viewport };
 
@@ -58,12 +65,21 @@ const DensityLayer = memo(function DensityLayer() {
   useEffect(() => {
     const host = rootRef.current?.closest('.k-canvas-wrap');
     if (!host || !grid) return;
+    let lastCell = -1;
+    let lastBlocks: number[] = [];
     const onMove = (e: PointerEvent) => {
       const r = host.getBoundingClientRect();
       const sp = { x: e.clientX - r.left, y: e.clientY - r.top };
       const s = viewRef.current;
       const w = screenToWorld(s.view, s.viewport, sp);
-      setHover({ x: sp.x, y: sp.y, layers: layersAt(grid, w.x, w.y) });
+      const layers = layersAt(grid, w.x, w.y);
+      // the cell's threads are worked out once per cell, not on every move
+      const cell = Math.floor((w.y - grid.origin.y) / grid.cell) * grid.cols + Math.floor((w.x - grid.origin.x) / grid.cell);
+      if (cell !== lastCell) {
+        lastCell = cell;
+        lastBlocks = layers && segs ? blocksAt(segs, grid, w.x, w.y) : [];
+      }
+      setHover({ x: sp.x, y: sp.y, layers, blocks: lastBlocks });
     };
     const onLeave = () => setHover(null);
     host.addEventListener('pointermove', onMove as EventListener);
@@ -72,7 +88,7 @@ const DensityLayer = memo(function DensityLayer() {
       host.removeEventListener('pointermove', onMove as EventListener);
       host.removeEventListener('pointerleave', onLeave);
     };
-  }, [grid]);
+  }, [grid, segs]);
 
   const k = grid ? grid.cell * view.zoom : 1;
   const tx = grid ? (grid.origin.x - view.centerX) * view.zoom + viewport.width / 2 : 0;
@@ -84,7 +100,18 @@ const DensityLayer = memo(function DensityLayer() {
       )}
       {hover && hover.layers !== null && hover.layers > 0 && (
         <div className="k-density-readout" style={{ left: hover.x + 14, top: hover.y + 14 }}>
-          {t('shell.density.layers', { count: hover.layers })}
+          <span className="k-density-count">{t('shell.density.layers', { count: hover.layers })}</span>
+          {threads && hover.blocks.length > 0 && (
+            <span className="k-density-threads">
+              {hover.blocks.slice(0, MAX_READOUT_THREADS).map((b) => (
+                <span key={b} className="k-density-thread">
+                  <span className="k-density-dot" style={{ background: threads[b]?.color }} aria-hidden />
+                  {threads[b]?.name ?? '?'}
+                </span>
+              ))}
+              {hover.blocks.length > MAX_READOUT_THREADS && <span className="k-density-more">+{hover.blocks.length - MAX_READOUT_THREADS}</span>}
+            </span>
+          )}
         </div>
       )}
       <DensityLegend />

@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): end-to-end timing of a ~100k-stitch design through the CLI.
+// Kasnak QA (AGPL-3.0-or-later): end-to-end timing of a ~100k-stitch design through the CLI.
 // Writes tests/qa/designs/perf_100k.kas (12 x 12 grid of filled discs with satin border loops,
 // 5 colours) and times info / stitch to every format / preview / convert.
 //   node tests/qa/perf.js

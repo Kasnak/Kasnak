@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Kasnak test sample (original work, GPL-3.0-or-later): strokes of various widths.
+<!-- Kasnak test sample (original work, AGPL-3.0-or-later): strokes of various widths.
      1 user unit = 1 mm. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="120mm" viewBox="0 0 100 120"
      fill="none" stroke="#1b1b1b">

@@ -623,7 +623,7 @@ fn write_svg(groups: &[Group], bounds: Rect, title: &str) -> String {
     let (w, h) = (bounds.width(), bounds.height());
     let mut s = String::new();
     s.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-    s.push_str("<!-- Created with Kasnak (GPL-3.0-or-later embroidery software). Units: mm. -->\n");
+    s.push_str("<!-- Created with Kasnak (AGPL-3.0-or-later embroidery software). Units: mm. -->\n");
     let _ = writeln!(
         s,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" \

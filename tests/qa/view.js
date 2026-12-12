@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): render a region of a JEF/DST/EXP file with tests/qa/lib/raster.js.
+// Kasnak QA (AGPL-3.0-or-later): render a region of a JEF/DST/EXP file with tests/qa/lib/raster.js.
 //   node tests/qa/view.js file.jef out.png x0 y0 x1 y1 [ppm] [seq|block] [i0 i1]
 'use strict';
 const io = require('./lib/stitchio');

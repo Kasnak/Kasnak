@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): tiny dependency-free rasteriser for decoded stitch streams.
+// Kasnak QA (AGPL-3.0-or-later): tiny dependency-free rasteriser for decoded stitch streams.
 // Draws stitches in sewing order (later on top) so travel sewn over earlier stitches stays visible,
 // colouring by sequence (hue) or by colour block. Writes PNG with node's zlib.
 'use strict';

@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): objective regression checks for the QA bug list (docs/qa.md).
+// Kasnak QA (AGPL-3.0-or-later): objective regression checks for the QA bug list (docs/qa.md).
 // Each check runs the CLI on a saved input and compares a measured value with the expectation.
 // FAIL = the defect is still present. Scratch output: target-qa/out/checks/.
 //   node tests/qa/checks.js [filter]

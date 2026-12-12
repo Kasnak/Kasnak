@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Self-made Kasnak test artwork (GPL-3.0-or-later). Same drawing as vector_logo.pdf / .ai. -->
+<!-- Self-made Kasnak test artwork (AGPL-3.0-or-later). Same drawing as vector_logo.pdf / .ai. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="80mm" viewBox="0 0 100 80">
   <defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs>
   <path fill="#c8102e" fill-rule="evenodd" d="M80 40 C80 56.5685 66.5685 70 50 70 C33.4315 70 20 56.5685 20 40 C20 23.4315 33.4315 10 50 10 C66.5685 10 80 23.4315 80 40 Z M72 40 C72 52.1503 62.1503 62 50 62 C37.8497 62 28 52.1503 28 40 C28 27.8497 37.8497 18 50 18 C62.1503 18 72 27.8497 72 40 Z"/>

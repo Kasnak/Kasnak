@@ -28,7 +28,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>10.15</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Kasnak contributors. GPL-3.0-or-later.</string>
+	<string>Copyright © 2026 Kasnak contributors. AGPL-3.0-or-later.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

@@ -227,7 +227,7 @@ pub const DEFAULT_BUILTIN_FONT: &str = "kasnak-sans";
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum FontRef {
     /// A font shipped inside Kasnak (`kasnak-text` built-in stroke fonts, original work,
-    /// GPL). Available on every platform including the web edition.
+    /// AGPL). Available on every platform including the web edition.
     Builtin { name: String },
     /// A font installed on the user's system, resolved by family name.
     System {

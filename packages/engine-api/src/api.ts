@@ -630,6 +630,13 @@ export interface LibraryApi {
   /** Ask the user for a folder and add it; null = cancelled. */
   addFolder(): Promise<string | null>;
   removeFolder(path: string): Promise<void>;
+  /** Optional (D-73): designs opened or saved in Kasnak, newest first (those that still exist). */
+  recent?(): Promise<LibraryEntry[]>;
+  /**
+   * Optional (D-73): watch the folder of a recent design without the folder dialog (the user chose
+   * it by opening or saving there). Any other folder is refused. Returns the folder.
+   */
+  addRecentFolder?(path: string): Promise<string | null>;
   /** Scan watched folders (or one folder), recursively; progress via the optional callback. */
   scan(folder?: string, onProgress?: (done: number, total: number) => void): Promise<LibraryEntry[]>;
   /** JPEG/PNG thumbnail of a design file (from the .kas thumbnail or rendered), or null. */

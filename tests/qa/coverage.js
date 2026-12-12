@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): coverage check for auto-digitized designs. Maps the source image's
+// Kasnak QA (AGPL-3.0-or-later): coverage check for auto-digitized designs. Maps the source image's
 // foreground (pixels differing from the border/background colour, or opaque for transparent PNGs)
 // onto the stitched design and reports foreground area that no stitch covers (gaps where fabric
 // would show) and stitched area outside the foreground.

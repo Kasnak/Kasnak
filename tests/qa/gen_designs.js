@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): generates the QA test designs as legacy (v0, bare JSON) .kas
+// Kasnak QA (AGPL-3.0-or-later): generates the QA test designs as legacy (v0, bare JSON) .kas
 // files under tests/qa/designs/. Every design is self-contained; shapes are polygons (corner
 // nodes) unless the name says "bez" so the analyser can test needle points against them.
 //

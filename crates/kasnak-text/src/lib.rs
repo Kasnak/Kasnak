@@ -6,7 +6,7 @@
 //!
 //! ## Fonts
 //! - **Built-in stroke fonts** (`FontRef::Builtin`: `kasnak-sans` (default, geometric) and
-//!   `kasnak-block` (squared)): original single-line designs shipped in the binary (GPL,
+//!   `kasnak-block` (squared)): original single-line designs shipped in the binary (AGPL,
 //!   no third-party font data; ASCII, Turkish, Latin-1 and most Latin Extended-A). Every
 //!   stroke becomes an **open** `Shape::Path` (the satin centre line) sewn as
 //!   `StitchKind::Satin` with `SatinParams::width` derived from the height and weight, or

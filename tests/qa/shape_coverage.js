@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): area coverage of single-object area designs (fill / contour / auto
+// Kasnak QA (AGPL-3.0-or-later): area coverage of single-object area designs (fill / contour / auto
 // satin) from tests/qa/designs: samples the shape (inset 0.3 mm) every 0.1 mm and reports area that
 // no sewn segment covers within 0.25 mm (thread half-width), i.e. where fabric would show.
 //   node tests/qa/shape_coverage.js [regex]     (needs run_designs.js outputs)

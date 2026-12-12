@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): designs that must trigger (or not) validation findings.
+// Kasnak QA (AGPL-3.0-or-later): designs that must trigger (or not) validation findings.
 //   node tests/qa/gen_validation.js && kasnak info tests/qa/designs/val_*.kas --json
 'use strict';
 const fs = require('fs'); const path = require('path'); const crypto = require('crypto');

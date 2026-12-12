@@ -2,6 +2,11 @@
 // English is en-GB (colour, centre). Plurals use `_one` / `_other`.
 
 export const libraryEn = {
+  // D-73: recent designs
+  recent: 'Recent designs',
+  recentEmpty: 'Designs you open or save in Kasnak appear here.',
+  addRecentFolder: 'Add {{folder}}',
+  addRecentFolderHint: 'your latest design is in this folder. Add it to see every design in it.',
   title: 'Design library',
   tabButton: 'Library',
   designs: 'Designs',
@@ -322,6 +327,11 @@ export const libraryEn = {
 export type LibraryStrings = typeof libraryEn;
 
 export const libraryTr: LibraryStrings = {
+  // D-73: recent designs
+  recent: 'Son tasarımlar',
+  recentEmpty: 'Kasnak’ta açtığınız ya da kaydettiğiniz tasarımlar burada görünür.',
+  addRecentFolder: '{{folder}} klasörünü ekle',
+  addRecentFolderHint: 'son tasarımınız bu klasörde. İçindeki bütün tasarımları görmek için ekleyin.',
   title: 'Tasarım kütüphanesi',
   tabButton: 'Kütüphane',
   designs: 'Tasarımlar',

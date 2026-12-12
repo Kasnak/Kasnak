@@ -9,6 +9,22 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [Unreleased]
+
+### Changed
+- Kasnak is now licensed under the GNU Affero General Public License, version 3 or later
+  (AGPL-3.0-or-later; PLAN.md D-02). It was GPL-3.0-or-later.
+- The density map's readout lists the threads stitched at the spot under the pointer, in sewing
+  order, next to the layer count.
+
+### Added
+- The design library remembers the designs you open or save ("Recent designs", D-73). With no
+  folder added, the library shows them by itself and offers to add the folder of the newest one in
+  one click.
+- Plans: optional Kasnak accounts with sync and share links (docs/cloud.md, D-74), a contributor
+  todo list for sending designs to Brother / Baby Lock machines
+  (docs/contributing/machine-sending.md, D-75), Linux, Mac and iPad builds (D-76).
+
 ## [0.4.3] — 2026-12-12
 
 ### Changed

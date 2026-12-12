@@ -6,7 +6,7 @@
 import type { BuildInfo, HostApi } from '@kasnak/engine-api';
 import { version as packageVersion } from '../../package.json';
 
-export const LICENCE = 'GPL-3.0-or-later';
+export const LICENCE = 'AGPL-3.0-or-later';
 export const WEBSITE = 'https://kasnak.org';
 export { packageVersion };
 

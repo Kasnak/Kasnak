@@ -49,6 +49,9 @@ export function createDesktopLibrary(): LibraryApi {
     folders: () => call<string[]>('library_folders'),
     addFolder: () => call<string | null>('library_add_folder', { title: null }),
     removeFolder: (path: string) => call<void>('library_remove_folder', { path }),
+    // D-73: designs opened or saved here, and adding the folder of one of them
+    recent: () => call<LibraryEntry[]>('library_recent'),
+    addRecentFolder: (path: string) => call<string | null>('library_add_recent_folder', { path }),
     scan: (folder?: string, onProgress?: (done: number, total: number) => void) =>
       withProgress('scan', onProgress, (task) => call<LibraryEntry[]>('library_scan', { folder: folder ?? null, task })),
     async thumbnail(path: string, sizePx: number): Promise<Uint8Array | null> {

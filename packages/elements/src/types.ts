@@ -38,7 +38,7 @@ export interface ElementDef {
   frame?: string;
   /** Monogram layouts: the layout id (`MONOGRAM_LAYOUTS`). */
   layout?: MonogramLayoutId;
-  /** SPDX licence of the artwork. Built-ins: GPL-3.0-or-later (original Kasnak work). */
+  /** SPDX licence of the artwork. Built-ins: AGPL-3.0-or-later (original Kasnak work). */
   license: string;
 }
 

@@ -1,4 +1,4 @@
-//! Built-in single-line ("stroke") fonts: original work of the Kasnak project (GPL).
+//! Built-in single-line ("stroke") fonts: original work of the Kasnak project (AGPL).
 //!
 //! A stroke font stores the **centre line** of every pen stroke. Each stroke becomes one
 //! open-path satin column (or a running stitch for tiny text), which is the classic way of

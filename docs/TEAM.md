@@ -55,7 +55,7 @@ Exception: the **desktop** team may add `"apps/desktop/src-tauri"` to `members` 
    (`--no-deps` so other teams' mid-edit crates don't fail your lint run; the PM runs the full
    workspace clippy at integration).
 7. Adding dependencies: use `cargo add -p <your-crate> <dep>`. Allowed licenses: MIT, Apache-2.0,
-   BSD, Zlib, ISC, MPL-2.0, Unicode, CC0, GPL-3.0-compatible. No GPL-incompatible or proprietary
+   BSD, Zlib, ISC, MPL-2.0, Unicode, CC0, AGPL-3.0-compatible (the GPL-3.0 family and LGPL included). No AGPL-incompatible or proprietary
    dependencies. Prefer few, well-maintained crates.
 8. **WebAssembly compatibility:** everything in the engine chain (`kasnak-core`, `geom`, `stitch`,
    `plan`, `formats`, `threads`, `file`, `svg`, `render`, `text`, `image`, `engine`) must compile

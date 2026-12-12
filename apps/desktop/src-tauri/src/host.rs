@@ -436,10 +436,13 @@ pub fn forget_autosave(app: &AppHandle, doc_key: &str) {
 
 /// Read a file chosen in an open dialog.
 #[tauri::command]
-pub async fn read_file(path: String) -> CmdResult<Response> {
+pub async fn read_file(app: AppHandle, path: String) -> CmdResult<Response> {
     blocking("read_file", move || {
         let p = absolute_path(&path)?;
-        read_limited(&p).map(Response::new)
+        let bytes = read_limited(&p)?;
+        // D-73: designs the user opens show in the library's recent list.
+        crate::library::note_recent(&app, &p);
+        Ok(Response::new(bytes))
     })
     .await
 }
@@ -448,7 +451,7 @@ pub async fn read_file(path: String) -> CmdResult<Response> {
 /// its dialog, and `HostApi.writeFile` for paths the user chose earlier: files next to an
 /// export, a folder on a USB stick). Missing parent folders are created.
 #[tauri::command]
-pub async fn write_file(request: Request<'_>) -> CmdResult<()> {
+pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
     let path = name_header(&request)?;
     let bytes = raw_body(&request)?;
     blocking("write_file", move || {
@@ -461,7 +464,12 @@ pub async fn write_file(request: Request<'_>) -> CmdResult<()> {
         {
             fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         }
-        write_atomic(&p, &bytes).map_err(|e| format!("cannot save {}: {e}", base_name(&path)))
+        write_atomic(&p, &bytes).map_err(|e| format!("cannot save {}: {e}", base_name(&path)))?;
+        // D-73: saved designs show in the library's recent list (exports are not designs here).
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("kas")) {
+            crate::library::note_recent(&app, &p);
+        }
+        Ok(())
     })
     .await
 }

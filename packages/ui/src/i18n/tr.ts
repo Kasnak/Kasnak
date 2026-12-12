@@ -1282,7 +1282,7 @@ export const tr: Translation = {
       guided: { name: 'Rehberli', desc: 'Her araç türü için etiketli bir sekme, daha büyük düğmeler ve sıcak bir görünüm.' },
       studio: { name: 'Stüdyo', desc: 'Sabit paneller, tam menü çubuğu ve uzun çalışmalar için sık düzen. En iyisi koyu temada.' },
     },
-    about: 'Kasnak özgür ve açık kaynaklı bir yazılımdır (GPL-3.0). Hesap yok, izleme yok.',
+    about: 'Kasnak özgür ve açık kaynaklı bir yazılımdır (AGPL-3.0). Hesap yok, izleme yok.',
     beta: 'beta',
     betaNote: 'Beta olarak işaretli diller makineyle çevrildi. Düzeltmelerinizi bekliyoruz.',
   },

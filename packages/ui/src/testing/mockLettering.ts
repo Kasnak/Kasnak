@@ -179,7 +179,7 @@ export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): Fo
   if (font.source === 'builtin') {
     const r = BUILTIN_RANGES[font.name];
     if (!r) throw new Error(`unknown built-in font ${font.name}`);
-    return { name: font.name, min_height_mm: r[0], max_height_mm: r[1], chars, kind: 'stroke', license: 'GPL-3.0-or-later (Kasnak original)' };
+    return { name: font.name, min_height_mm: r[0], max_height_mm: r[1], chars, kind: 'stroke', license: 'AGPL-3.0-or-later (Kasnak original)' };
   }
   if (font.source === 'system') return { name: font.family, min_height_mm: 7, max_height_mm: 100, chars, kind: 'outline', license: null };
   const k = readKasfont(assets.get(font.asset));

@@ -1,6 +1,11 @@
 // French (beta, machine-translated) strings of library/i18n.ts; same keys as libraryEn, terms in docs/i18n-glossary.md.
 import type { LibraryStrings } from '../../library/i18n';
 export const libraryFr: LibraryStrings = {
+  // D-73: recent designs
+  recent: 'Dessins récents',
+  recentEmpty: 'Les dessins que vous ouvrez ou enregistrez dans Kasnak apparaissent ici.',
+  addRecentFolder: 'Ajouter {{folder}}',
+  addRecentFolderHint: 'votre dessin le plus récent est dans ce dossier. Ajoutez-le pour voir tous ses dessins.',
   title: 'Bibliothèque de dessins',
   tabButton: 'Bibliothèque',
   designs: 'Dessins',

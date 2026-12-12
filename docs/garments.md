@@ -175,6 +175,6 @@ All artwork in this package is **original work drawn for Kasnak** by the visual 
 mock-up library, stock photo, product photo or other software's artwork was copied, traced or used
 as a template. Garment features (collars, plackets, cuffs, kangaroo pockets, dobby borders…) are
 generic construction elements, drawn from scratch with our own proportions. No brand marks or
-labels appear. The package is licensed like the rest of Kasnak, **GPL-3.0-or-later**; the artwork
+labels appear. The package is licensed like the rest of Kasnak, **AGPL-3.0-or-later**; the artwork
 may be used and modified under that licence. Contributions must follow the same rule: draw new
 items yourself; never trace or derive from third-party mock-ups or photos.

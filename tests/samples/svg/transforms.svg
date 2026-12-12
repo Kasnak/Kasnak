@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Kasnak test sample (original work, GPL-3.0-or-later): transforms, viewBox and <use>.
+<!-- Kasnak test sample (original work, AGPL-3.0-or-later): transforms, viewBox and <use>.
      400 x 200 px canvas showing a 200 x 100 viewBox: 1 user unit = 2 px = 0.5291667 mm. -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="400" height="200" viewBox="0 0 200 100">

@@ -2,7 +2,7 @@
   "name": "@kasnak/desktop",
   "version": "0.4.3",
   "private": true,
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-or-later",
   "description": "Kasnak desktop app (Tauri 2).",
   "type": "module",
   "scripts": {

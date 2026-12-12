@@ -24,4 +24,4 @@ Kasnak is written from scratch. By contributing you confirm that:
 
 ## Licensing
 
-All contributions are licensed under GPL-3.0-or-later.
+All contributions are licensed under AGPL-3.0-or-later.

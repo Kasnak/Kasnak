@@ -1283,7 +1283,7 @@ export const en = {
       guided: { name: 'Guided', desc: 'A labelled tab for each kind of tool, larger controls and a warm look.' },
       studio: { name: 'Studio', desc: 'Docked panels, the full menu bar and dense controls for long sessions. Best in dark.' },
     },
-    about: 'Kasnak is free and open-source software (GPL-3.0). No accounts, no tracking.',
+    about: 'Kasnak is free and open-source software (AGPL-3.0). No accounts, no tracking.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'beta',
     betaNote: 'Languages marked beta were translated by machine. Corrections are welcome.',

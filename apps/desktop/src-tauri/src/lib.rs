@@ -167,6 +167,8 @@ pub fn run() {
             library::library_folders,
             library::library_add_folder,
             library::library_remove_folder,
+            library::library_recent,
+            library::library_add_recent_folder,
             library::library_scan,
             library::library_thumbnail,
             library::library_open,

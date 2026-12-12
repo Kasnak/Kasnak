@@ -61,7 +61,7 @@ pub struct LetterPlacement { index, centre: Point, base: Point, angle_deg: f64, 
 
 ## Built-in stroke font `kasnak-sans`
 
-Original design (GPL like the rest of Kasnak; no third-party font data). A single-line
+Original design (AGPL like the rest of Kasnak; no third-party font data). A single-line
 ("centre-line") geometric sans in the spirit of classic embroidery satin lettering.
 
 ### Grid and metrics (font units, Y up, baseline 0)
@@ -383,7 +383,7 @@ fraction of the cap height (weight 1) and `MIN_COLUMN_MM` = 0.8:
 | outline | `max(4 mm, 0.8 / thin)` rounded up to 0.5 | `6 mm / thick` rounded down to 1 |
 
 max ≥ min + 1. Built-in `kasnak-sans` / `kasnak-block`: one width (0.13) → 6.5–53 mm, licence
-`GPL-3.0-or-later`. Outline fonts: widths measured on the skeletons of `H I O o n l e i` at a
+`AGPL-3.0-or-later`. Outline fonts: widths measured on the skeletons of `H I O o n l e i` at a
 100 mm cap height (radii along the middle 60 % of each branch, length weighted; 10th / 90th
 percentiles); chars from the Unicode cmap; name from the font's name table. Hairline serif
 fonts get a larger minimum (measured: Arial 8.5–47 mm, Times New Roman 20–44 mm, ~25 ms per call). Converted built-ins and embedded fonts are

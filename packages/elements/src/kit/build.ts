@@ -11,7 +11,7 @@ import { polyPath, smoothPath } from './path';
 import type { ColumnRails } from './shapes';
 import { boxCentre, boxHeight, boxWidth, r3 } from './vec';
 
-export const LICENSE = 'GPL-3.0-or-later';
+export const LICENSE = 'AGPL-3.0-or-later';
 
 export interface Builder {
   /** Satin column between rails. */

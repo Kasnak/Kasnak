@@ -405,7 +405,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
-| MC-01 | Send to machine over Wi-Fi / network | — | Sends designs without a USB stick. | ⛔ §1.4 | — | — | M | — |
+| MC-01 | Send to machine over Wi-Fi / network | — | Sends designs without a USB stick. | 🤝 community (D-75): Brother Skitch over Bluetooth, Brother / Baby Lock over Wireless LAN | `docs/contributing/machine-sending.md` | — | M | desktop |
 | MC-02 | Machine connection manager and job queue | — | Manages designs queued on machines. | ⛔ §1.4 | — | — | L | — |
 | MC-03 | Legacy disks and serial links | — | Supports very old machines. | ⛔ §1.4 | — | — | L | — |
 | MC-04 | Multi-head production monitoring | — | Watches production machines. | ⛔ §1.4 | — | — | L | — |

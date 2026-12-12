@@ -113,7 +113,7 @@ pub fn font_info_with_assets(
             max_height_mm: max,
             chars: f.chars(),
             kind: FontKind::Stroke,
-            license: Some("GPL-3.0-or-later".into()),
+            license: Some("AGPL-3.0-or-later".into()),
             category: Some(category),
         });
     }

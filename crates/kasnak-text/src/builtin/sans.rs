@@ -1,5 +1,5 @@
 //! **kasnak-sans** — the default built-in font: a geometric single-line sans serif designed
-//! from scratch for satin lettering (original work, GPL-3.0-or-later like the rest of Kasnak).
+//! from scratch for satin lettering (original work, AGPL-3.0-or-later like the rest of Kasnak).
 //!
 //! Design grid (font units, Y up): cap height 700, x-height 500, ascender 740,
 //! descender −220, round overshoot 10. Strokes are authored as centre lines; at the default

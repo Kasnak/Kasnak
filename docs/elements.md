@@ -73,7 +73,7 @@ interface ElementDef {
   role?: 'around' | 'above' | 'below' | 'sides';   // monogram placement
   inner?: { width; height; dy? };     // 'around': free area inside
   frame?: string; layout?: MonogramLayoutId;
-  license: 'GPL-3.0-or-later';
+  license: 'AGPL-3.0-or-later';
 }
 ```
 
@@ -192,6 +192,6 @@ monogram font, element library or other software's artwork was copied, traced or
 and no installed embroidery software was consulted (D-12). Generic motifs (laurel, crown, stars,
 hearts, scrolls) are common decorative ideas drawn from scratch. Monogram letters come from Kasnak's
 own built-in fonts (D-17, D-55) at run time; no letter shapes are stored here. The package is
-licensed like the rest of Kasnak, **GPL-3.0-or-later**; every element carries
-`license: 'GPL-3.0-or-later'` and its `.kas` form says so in its notes. Contributions must follow the
+licensed like the rest of Kasnak, **AGPL-3.0-or-later**; every element carries
+`license: 'AGPL-3.0-or-later'` and its `.kas` form says so in its notes. Contributions must follow the
 same rule.

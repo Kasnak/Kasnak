@@ -2,7 +2,7 @@
   "name": "@kasnak/ui",
   "version": "0.4.3",
   "private": true,
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-or-later",
   "description": "Shared Kasnak React UI (desktop and web).",
   "type": "module",
   "main": "src/index.ts",

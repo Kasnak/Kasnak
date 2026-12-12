@@ -33,6 +33,11 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// Settings key of the watched folders (JSON array of paths, as the dialog returned them).
 pub const FOLDERS_SETTING: &str = "host.libraryFolders";
+
+/// Settings key of the recent designs (D-73): designs opened or saved here, newest first. Kept by
+/// this side only (read_file / write_file / library_open), never taken from the page.
+pub const RECENT_SETTING: &str = "library.recent";
+const MAX_RECENT: usize = 30;
 /// Event carrying `{ task, done, total }` of a scan or conversion.
 pub const PROGRESS_EVENT: &str = "kasnak://progress";
 /// Largest number of files one scan lists.
@@ -168,17 +173,28 @@ fn read_design(path: &Path) -> CmdResult<Vec<u8>> {
 /// Watched folders, canonicalised, for the "only inside watched folders" checks.
 pub struct LibraryRoots {
     roots: Vec<PathBuf>,
+    /// Single files allowed besides the folders: the recent designs (D-73).
+    files: Vec<PathBuf>,
 }
 
 impl LibraryRoots {
     pub fn new(folders: &[String]) -> Self {
-        LibraryRoots { roots: folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).collect() }
+        LibraryRoots {
+            roots: folders.iter().filter_map(|f| std::fs::canonicalize(f).ok()).collect(),
+            files: Vec::new(),
+        }
+    }
+
+    /// Also allow these files (the recent designs).
+    pub fn with_files(mut self, files: &[String]) -> Self {
+        self.files = files.iter().filter_map(|f| std::fs::canonicalize(f).ok()).collect();
+        self
     }
 
     /// `path` (an existing file or folder) lies inside a watched folder.
     pub fn check(&self, path: &str) -> CmdResult<PathBuf> {
         let p = std::fs::canonicalize(path).map_err(|e| format!("cannot open {}: {e}", base_name(path)))?;
-        if self.roots.iter().any(|r| p.starts_with(r)) {
+        if self.roots.iter().any(|r| p.starts_with(r)) || self.files.contains(&p) {
             Ok(PathBuf::from(path))
         } else {
             Err(format!("{} is not in a library folder", base_name(path)))
@@ -405,6 +421,37 @@ pub fn folders(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What the library may read: the watched folders and the recent designs.
+fn library_roots(app: &AppHandle) -> LibraryRoots {
+    LibraryRoots::new(&folders(app)).with_files(&recent(app))
+}
+
+/// The recent designs (D-73), newest first.
+pub fn recent(app: &AppHandle) -> Vec<String> {
+    setting(app, RECENT_SETTING)
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+        .unwrap_or_default()
+}
+
+/// `list` with `path` first: no duplicate, at most [`MAX_RECENT`] entries.
+pub fn push_recent(mut list: Vec<String>, path: &str) -> Vec<String> {
+    list.retain(|p| !same_folder(p, path));
+    list.insert(0, path.to_string());
+    list.truncate(MAX_RECENT);
+    list
+}
+
+/// Remember a design the user opened or saved (other files are ignored); never fails the caller.
+pub fn note_recent(app: &AppHandle, path: &Path) {
+    let s = path.display().to_string();
+    if !is_design_file(base_name(&s)) {
+        return;
+    }
+    if let Ok(v) = serde_json::to_value(push_recent(recent(app), &s)) {
+        let _ = set_setting(app, RECENT_SETTING, v);
+    }
+}
+
 fn save_folders(app: &AppHandle, list: &[String]) -> CmdResult<()> {
     set_setting(app, FOLDERS_SETTING, serde_json::to_value(list).map_err(err)?)
 }
@@ -442,6 +489,39 @@ pub async fn library_add_folder(app: AppHandle, title: Option<String>) -> CmdRes
     blocking("library_add_folder", move || {
         let Some(path) = pick_folder_dialog(&app, title) else { return Ok(None) };
         let path = path.display().to_string();
+        let mut list = folders(&app);
+        if !list.iter().any(|f| same_folder(f, &path)) {
+            list.push(path.clone());
+            save_folders(&app, &list)?;
+        }
+        Ok(Some(path))
+    })
+    .await
+}
+
+/// The recent designs that still exist, as `LibraryEntry[]` JSON (D-73).
+#[tauri::command]
+pub async fn library_recent(app: AppHandle) -> CmdResult<Response> {
+    blocking("library_recent", move || {
+        let files: Vec<PathBuf> =
+            recent(&app).into_iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+        let entries = parallel(files.len(), |_, _| {}, |i| read_entry(&files[i]));
+        serde_json::to_string(&entries).map(Response::new).map_err(err)
+    })
+    .await
+}
+
+/// Watch the folder of a recent design without the folder dialog (D-73): the user chose that
+/// folder when they opened or saved the design there. Any other folder is refused.
+#[tauri::command]
+pub async fn library_add_recent_folder(app: AppHandle, path: String) -> CmdResult<Option<String>> {
+    blocking("library_add_recent_folder", move || {
+        let of_recent = recent(&app)
+            .iter()
+            .any(|r| Path::new(r).parent().is_some_and(|d| same_folder(&d.display().to_string(), &path)));
+        if !of_recent || !Path::new(&path).is_dir() {
+            return Err(format!("{} is not the folder of a recent design", base_name(&path)));
+        }
         let mut list = folders(&app);
         if !list.iter().any(|f| same_folder(f, &path)) {
             list.push(path.clone());
@@ -498,7 +578,7 @@ pub async fn library_scan(
 #[tauri::command]
 pub async fn library_thumbnail(app: AppHandle, path: String, size_px: Option<u32>) -> CmdResult<Response> {
     blocking("library_thumbnail", move || {
-        let p = LibraryRoots::new(&folders(&app)).check(&path)?;
+        let p = library_roots(&app).check(&path)?;
         let bytes = read_design(&p)?;
         Ok(Response::new(thumbnail(base_name(&path), &bytes, size_px.unwrap_or(256)).unwrap_or_default()))
     })
@@ -509,8 +589,9 @@ pub async fn library_thumbnail(app: AppHandle, path: String, size_px: Option<u32
 #[tauri::command]
 pub async fn library_open(app: AppHandle, path: String) -> CmdResult<Response> {
     blocking("library_open", move || {
-        let p = LibraryRoots::new(&folders(&app)).check(&path)?;
+        let p = library_roots(&app).check(&path)?;
         let bytes = read_design(&p)?;
+        note_recent(&app, &p);
         let header = serde_json::json!({ "name": base_name(&path), "path": path });
         frame(&header, &bytes).map(Response::new)
     })
@@ -566,7 +647,7 @@ pub async fn library_convert(
         {
             return Err(format!("not an absolute folder: {}", d.display()));
         }
-        let roots = LibraryRoots::new(&folders(&app));
+        let roots = library_roots(&app);
         Ok(parallel(paths.len(), emitter(&app, task), |i| match roots.check(&paths[i]) {
             Ok(p) => convert_path(&p, format, &machine, &import, &charts, out_dir.as_deref()),
             Err(e) => ConvertResult { path: paths[i].clone(), output: None, error: Some(e) },
@@ -588,7 +669,7 @@ pub async fn library_contact_sheet(
     }
     let options = contact_options(options.unwrap_or(Value::Null))?;
     blocking("library_contact_sheet", move || {
-        let roots = LibraryRoots::new(&folders(&app));
+        let roots = library_roots(&app);
         let entries = parallel(paths.len(), |_, _| {}, |i| contact_entry(&roots, &paths[i]));
         kasnak_report::contact_sheet(&entries, &options).map(Response::new).map_err(err)
     })
@@ -948,6 +1029,36 @@ mod tests {
         assert!(roots.check(&dst.display().to_string()).is_ok());
         assert!(roots.check(&kas.display().to_string()).unwrap_err().contains("not in a library folder"));
         assert!(roots.check("Z:\\definitely\\missing.dst").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn recent_list_is_newest_first_without_duplicates() {
+        let mut list = Vec::new();
+        for p in ["C:\\d\\a.kas", "C:\\d\\b.vp3", "c:/d/a.kas"] {
+            list = push_recent(list, p);
+        }
+        // the same file under another spelling moves to the front instead of repeating
+        assert_eq!(list, vec!["c:/d/a.kas".to_string(), "C:\\d\\b.vp3".to_string()]);
+        let many = (0..40).fold(Vec::new(), |l, i| push_recent(l, &format!("C:/d/{i}.kas")));
+        assert_eq!(many.len(), MAX_RECENT);
+        assert_eq!(many[0], "C:/d/39.kas");
+    }
+
+    #[test]
+    fn recent_files_are_readable_but_not_their_neighbours() {
+        let d = std::env::temp_dir().join(format!("kasnak-lib-recent-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mine = d.join("mine.kas");
+        let other = d.join("other.kas");
+        std::fs::write(&mine, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        let roots = LibraryRoots::new(&[]).with_files(&[mine.display().to_string()]);
+        assert!(roots.check(&mine.display().to_string()).is_ok());
+        assert!(
+            roots.check(&other.display().to_string()).is_err(),
+            "only the recent file itself, not its folder"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

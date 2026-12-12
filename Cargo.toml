@@ -5,7 +5,7 @@ members = ["crates/*", "apps/desktop/src-tauri", "apps/desktop/shell/windows"]
 [workspace.package]
 version = "0.4.3"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/kasnak/kasnak"
 authors = ["Kasnak contributors"]
 rust-version = "1.88"

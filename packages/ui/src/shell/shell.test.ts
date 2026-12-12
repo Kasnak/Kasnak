@@ -2,7 +2,9 @@
 // garment underlay geometry, one-click fixes, display filters → renderer options.
 
 import { describe, expect, it } from 'vitest';
-import type { DocState, Warning } from '@kasnak/engine-api';
+import type { DensityGrid, DocState, Warning } from '@kasnak/engine-api';
+import type { SegmentList } from '@kasnak/renderer';
+import { blocksAt } from './density';
 import { getGarment } from '@kasnak/garments';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
@@ -504,5 +506,31 @@ describe('context help', () => {
     expect(topicFor(host.querySelector('#t'), st, (l) => (l === 'Pen' ? 'pen' : null))).toBe('tool.pen');
     expect(topicFor(null, st)).toBe('tool.select');
     host.remove();
+  });
+});
+
+describe('density map hover: threads under the pointer (CV-23)', () => {
+  it('lists the colour blocks whose stitches cross the hovered cell, in sewing order, each once', () => {
+    const grid: DensityGrid = { origin: { x: 0, y: 0 }, cell: 1, cols: 10, rows: 10, layers: new Uint8Array(100).fill(1) };
+    // block 2 crosses cell (5, 5) first, then block 0 twice, block 1 stays far away
+    const lines: [number, number, number, number, number][] = [
+      [0, 5.5, 9, 5.5, 2],
+      [8, 1, 9, 1, 1],
+      [5.5, 0, 5.5, 9, 0],
+      [5.25, 0, 5.25, 9, 0],
+    ];
+    const segs: SegmentList = {
+      count: lines.length,
+      coords: Float32Array.from(lines.flatMap(([a, b, c, d]) => [a, b, c, d])),
+      block: Uint32Array.from(lines.map((l) => l[4])),
+      cmd: Uint32Array.from(lines.map((_, i) => i)),
+      run: new Uint32Array(lines.length),
+    };
+    expect(blocksAt(segs, grid, 5.4, 5.4)).toEqual([2, 0]);
+    expect(blocksAt(segs, grid, 8.5, 1.2)).toEqual([1]);
+    // a stitch just outside the cell still counts when its thread (0.4 mm) touches it
+    expect(blocksAt(segs, grid, 4.9, 1.5)).toEqual([]);
+    expect(blocksAt(segs, grid, 4.9, 5.0)).toEqual([2]);
+    expect(blocksAt(segs, grid, 20, 20)).toEqual([]);
   });
 });

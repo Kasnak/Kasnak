@@ -43,6 +43,8 @@ export interface FakeLibrary extends LibraryApi {
   fake: {
     folders: string[];
     entries: LibraryEntry[];
+    /** D-73: what `recent()` returns. */
+    recent: LibraryEntry[];
     /** Bytes returned by `open(path)`; default: a few bytes (machine files in the mock engine don't care). */
     files: Map<string, PickedFile>;
     /** Result of the next `addFolder()` (null = cancelled). */
@@ -60,9 +62,10 @@ export interface FakeLibrary extends LibraryApi {
 /** A 1×1 PNG. */
 const PNG_1PX = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
 
-export function createFakeLibrary(init: { folders?: string[]; entries?: LibraryEntry[]; thumbnails?: boolean } = {}): FakeLibrary {
+export function createFakeLibrary(init: { folders?: string[]; entries?: LibraryEntry[]; thumbnails?: boolean; recent?: LibraryEntry[] } = {}): FakeLibrary {
   const fake: FakeLibrary['fake'] = {
     folders: init.folders ?? ['C:\\Designs'],
+    recent: init.recent ?? [],
     entries: init.entries ?? [],
     files: new Map(),
     nextFolder: null,
@@ -85,6 +88,17 @@ export function createFakeLibrary(init: { folders?: string[]; entries?: LibraryE
       const f = fake.nextFolder;
       if (f && !fake.folders.includes(f)) fake.folders.push(f);
       return f;
+    },
+    // D-73
+    async recent() {
+      fake.calls.push('recent');
+      return fake.recent.map((e) => ({ ...e, threads: e.threads.map((t) => ({ ...t })) }));
+    },
+    async addRecentFolder(path) {
+      fake.calls.push(`addRecentFolder:${path}`);
+      if (!fake.recent.some((e) => under(e.path, path))) throw new Error(`${path} is not the folder of a recent design`);
+      if (!fake.folders.includes(path)) fake.folders.push(path);
+      return path;
     },
     async removeFolder(path) {
       fake.calls.push(`removeFolder:${path}`);

@@ -1,4 +1,4 @@
-// Kasnak QA (GPL-3.0-or-later): stitches every design in tests/qa/designs, exports JEF (decoded by
+// Kasnak QA (AGPL-3.0-or-later): stitches every design in tests/qa/designs, exports JEF (decoded by
 // tests/qa/lib/stitchio.js), renders PNG previews and runs objective checks.
 //
 //   node tests/qa/run_designs.js [filter]        (outputs: target-qa/out/designs/)
