@@ -9,6 +9,17 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.4.3] — 2026-12-12
+
+### Changed
+- The current thread swatch stays visible at the bottom of the tool bar; the tools scroll above it
+  without a visible scrollbar (PLAN.md D-72).
+- Slim scrollbars everywhere, without arrow buttons.
+- The design library looks like the other floating panels in the canvas-first style.
+
+### Fixed
+- Cards in the sewing order stuck out of their colour blocks when the strip scrolled sideways.
+
 ## [0.4.2] — 2026-12-12
 
 ### Changed

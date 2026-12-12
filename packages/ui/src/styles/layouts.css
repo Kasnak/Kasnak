@@ -396,8 +396,37 @@
 
 /* ===== details shared by every style ===== */
 
-.k-toolbar {
-  scrollbar-width: thin;
+/* The tools scroll on their own when they don't fit; the current thread stays visible at the
+   bottom of the bar. The scrollbar is a 3 px line that shows only while the pointer is over the
+   tools (hidden where it cannot be made that thin). */
+.kasnak-app > .k-toolbar {
+  overflow: hidden;
+}
+.k-toolbar-tools {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.k-toolbar > .k-thread-swatch {
+  flex: none;
+}
+.k-toolbar-tools::-webkit-scrollbar {
+  width: 3px;
+}
+.k-toolbar-tools::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+.k-toolbar-tools:hover::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .k-toolbar-tools {
+    scrollbar-width: none;
+  }
 }
 /* the object header keeps room for the name next to its actions */
 .k-object-header .k-icon-btn {
@@ -505,4 +534,67 @@
 .k-window-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* ===== Scrollbars (D-72): one slim style everywhere =====
+   A 4 px rounded thumb on a clear track, no arrow buttons; it widens a little under the pointer.
+   Firefox cannot draw this shape and gets its own thin scrollbar in the theme's colours. */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+}
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-3) 45%, transparent) padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  border-width: 1px;
+  background-color: color-mix(in srgb, var(--text-3) 75%, transparent);
+}
+@supports selector(::-webkit-scrollbar) {
+  /* elements that asked for the browser's thin bar get the slim one instead */
+  .k-toolbar,
+  .k-seq-details {
+    scrollbar-width: auto;
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent;
+  }
+  .k-tabs,
+  .k-toolbar-tools {
+    scrollbar-width: none;
+  }
+}
+
+/* The sewing order grows to fit its cards (and the scrollbar under them) instead of a fixed
+   height, so cards never stick out of their colour block; one row of cards is the minimum. */
+.k-sequence:not(.collapsed),
+.k-sequence.k-arr-has-groups:not(.collapsed) {
+  height: auto;
+}
+.k-sequence:not(.collapsed) > .k-sequence-strip {
+  flex: none;
+  min-height: 97px;
+}
+
+/* The design library floats like the other panels in the canvas-first style. */
+.kasnak-app[data-ui-style='canvas'] .k-lib-pane {
+  border: 0;
+  border-radius: var(--float-radius);
+  box-shadow: var(--float-shadow);
+  overflow: hidden;
+}
+.kasnak-app[data-ui-style='canvas'] .k-lib-pane[data-mode='side'] {
+  margin-right: var(--panel-gap);
 }
