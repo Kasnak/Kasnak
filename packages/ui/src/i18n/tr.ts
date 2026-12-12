@@ -423,6 +423,7 @@ export const tr: Translation = {
     designInfo: 'Tasarım bilgisi',
     connector: 'Bu nesneden sonra',
     removeOverlaps: 'Gizli dikişleri kaldır',
+    skipHiddenEdgeRun: 'Gizli kenar alt dikişini atla',
     clearAngleLines: 'Açı çizgilerini temizle',
     travelLength: 'Geçiş dikişi uzunluğu',
     updateDefaults: 'Güncel dikiş varsayılanlarına güncelle',
@@ -1594,6 +1595,11 @@ export const tr: Translation = {
     action: 'Gizli dikişleri kaldır aç/kapat (seçim)',
     title: 'Gizli dikişleri kaldır',
     hint: 'Bu nesnenin sonra dikilen nesnelerin altında kalan kısımlarını dikmez — daha yumuşak, hafif ve hızlı nakış. Hiçbir şey silinmez; kapatınca geri gelir.',
+  },
+  edgeRun: {
+    action: 'Gizli kenar alt dikişini atla aç/kapat (seçim)',
+    title: 'Gizli kenar alt dikişini atla',
+    hint: 'Dolgular: sonra dikilen nesnelerin örttüğü kenarlarda kenar alt dikişi yapılmaz — şekillerin birleştiği yerlerde daha az iplik katı. Üst dikiş aynı kalır.',
   },
   unitsPref: {
     section: 'Birimler',

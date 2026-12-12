@@ -90,6 +90,7 @@ impl Engine {
             version: design.settings.defaults_version,
             assets: Some(&self.assets),
             motifs: &design.motifs,
+            hidden: None,
         };
 
         let values: Vec<f64> =

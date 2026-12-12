@@ -65,10 +65,13 @@ pub(crate) fn fingerprint(objects: &[Object]) -> (u64, u64) {
     for o in objects {
         let mut o = o.clone();
         o.id = ObjectId::nil();
-        // wave Z (D-66) satin fields and satin lanes (OS-15) at their defaults sew as before; keep the
+        // wave Z (D-66) satin fields, satin lanes (OS-15) and skip_hidden_edge_run (D-80) at their
+        // defaults sew as before; keep the
         // recorded text.
         text.push_str(
-            &format!("{o:?}\n").replace(", lean_deg: 0.0, zigzag: Auto, top: Plain, lanes: []", ""),
+            &format!("{o:?}\n")
+                .replace(", lean_deg: 0.0, zigzag: Auto, top: Plain, lanes: []", "")
+                .replace(", skip_hidden_edge_run: false", ""),
         );
     }
     (fnv(text.as_bytes()), fnv(rounded(&text).as_bytes()))

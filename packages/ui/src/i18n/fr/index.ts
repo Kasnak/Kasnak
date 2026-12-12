@@ -405,6 +405,7 @@ export const fr: Translation = {
     designInfo: 'Infos du dessin',
     connector: 'Après cet objet',
     removeOverlaps: 'Supprimer les points cachés',
+    skipHiddenEdgeRun: 'Omettre les contours cachés de la sous-couche',
     clearAngleLines: 'Effacer les lignes d’angle',
     travelLength: 'Longueur du point de déplacement',
     updateDefaults: 'Mettre à jour selon les réglages de points actuels',
@@ -1579,6 +1580,11 @@ export const fr: Translation = {
     action: 'Supprimer la broderie cachée activé/désactivé (sélection)',
     title: 'Supprimer la broderie cachée',
     hint: 'Omet les parties de cet objet recouvertes par des objets brodés plus tard — une broderie plus souple et plus légère, qui se brode plus vite. Rien n’est supprimé ; désactivez pour les récupérer.',
+  },
+  edgeRun: {
+    action: 'Omettre les contours cachés de la sous-couche activé/désactivé (sélection)',
+    title: 'Omettre les contours cachés de la sous-couche',
+    hint: 'Remplissages : pas de contour de sous-couche le long des bords recouverts par des objets brodés plus tard — moins de couches de fil là où les formes se rejoignent. Les points de dessus restent.',
   },
   unitsPref: {
     section: 'Unités',

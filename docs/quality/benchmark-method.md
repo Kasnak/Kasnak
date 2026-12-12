@@ -81,6 +81,32 @@ Needle drops counted in 1 × 1 mm cells of a fixed grid (cell edges on whole mil
 the largest count (per mm²) and the area of cells with more than 2.5 and more than 4 drops.
 For orientation: a full-density fill gives 1.2–1.5 per mm², a satin rail 2–3.
 
+### 2.6a Thread layers (added 2026-12-12)
+
+How many layers of thread lie on the cloth, on the same grid the density map shows (CV-23,
+`kasnak_engine::density_of`): every stitch between two needle drops is a strip 0.4 mm wide; a
+cell's value is the thread area deposited on it divided by the cell area, rounded (jumps are
+not thread; locks and travel are). Cells are 1 × 1 mm on whole millimetres. With the D-33
+density one fill reads about 2, a fill with its underlay about 3, and a 1 mm cell on the seam
+of two fills about 4–5 (both edges, their row turns and edge runs fall into it).
+
+Reported (`layers` in the JSON): the sewn area (cells with at least one layer), the area at
+exactly 1, 2, … 7 layers and at 8 or more (mm²), and over the sewn cells the 95th and 99th
+percentile (nearest rank) and the maximum. The text adds the share of the sewn area at 5 or
+more and 6 or more layers. Machine files and designs are measured the same way (a design is
+planned first).
+
+Professional envelope (the three reference designs of `reference-metrics.md`, measured
+2026-12-12):
+
+| | A goat | B Halloween | C 18 × 20 cm |
+|---|---|---|---|
+| Sewn area (mm²) | 7 068 | 17 234 | 23 888 |
+| 5 or more layers | 9.9 % | 1.9 % | 3.3 % |
+| 6 or more | 2.8 % | 0.3 % | 0.9 % |
+| 7 or more | 0.6 % | 0.05 % | 0.2 % |
+| p95 / p99 / max | 5 / 6 / 8 | 4 / 5 / 8 | 4 / 5 / 9 |
+
 ### 2.7 Visible travel
 
 1. A stitch is **patterned** when another stitch of the same chain lies parallel to it
@@ -243,7 +269,8 @@ Unit tests (`crates/kasnak-measure/src/tests.rs`) check hand-built streams with 
 a satin column (and the same column three deep), a tatami fill with and without a gap and with
 points outside its square, a cut with and without locks, uncut and locked jumps and a 15 mm
 plain stitch, tiny and zero-length stitches, the time model, travel between two satins (visible,
-then sewn over), cut reasons, and an empty stream.
+then sewn over), cut reasons, an empty stream, and the layer histogram (§2.6a: areas per layer
+count, nearest-rank percentiles, cell size).
 
 ## 5. Known limits
 

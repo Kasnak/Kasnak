@@ -248,6 +248,19 @@ describe('object sewing options (SQ-06, EF-20, IN-09)', () => {
     expect(screen.queryByRole('radiogroup', { name: 'After this object' })).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Remove hidden stitching' }));
     await waitFor(() => expect(obj().remove_overlaps).toBe(true));
+    fireEvent.click(screen.getByRole('switch', { name: 'Skip hidden edge runs' }));
+    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(true));
+  });
+
+  it('skip hidden edge runs: fills only, Mixed on a mixed selection, all set at once', async () => {
+    const a = rect('A', defaultStitch('fill'));
+    const b = { ...rect('B', defaultStitch('fill'), 30), skip_hidden_edge_run: true };
+    const { engine, select } = await setup([a, b]);
+    await select(a.id, b.id);
+    const sw = await screen.findByRole('switch', { name: 'Skip hidden edge runs' });
+    expect(sw.parentElement?.textContent).toContain('Mixed');
+    fireEvent.click(sw);
+    await waitFor(() => expect(engine.mock.getDesign().objects.map((o) => o.skip_hidden_edge_run)).toEqual([true, true]));
   });
 });
 
@@ -430,6 +443,8 @@ describe('palette actions (ui-panels)', () => {
     await waitFor(() => expect(obj().connector).toBe('stop'));
     await run('edit.removeHiddenStitching');
     await waitFor(() => expect(obj().remove_overlaps).toBe(true));
+    await run('edit.skipHiddenEdgeRun');
+    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(true));
     await run('edit.clearAngleLines');
     await waitFor(() => expect('angle_lines' in obj()).toBe(false));
     expect(actions.find((a) => a.id === 'edit.clearAngleLines')!.enabled!(store.getState())).toBe(false);

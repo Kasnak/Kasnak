@@ -495,6 +495,8 @@ export interface KObject {
   angle_lines?: [Point, Point][];
   /** Remove stitching hidden under objects sewn later (EF-20). */
   remove_overlaps?: boolean;
+  /** Fills: no edge-run underlay around outlines that objects sewn later mostly cover (set by auto-digitize). */
+  skip_hidden_edge_run?: boolean;
   /** Connection to the next object (SQ-06). Missing = 'auto'. */
   connector?: Connector;
   /** Guide object: shown and printed, never stitched (OS-13, D-54). */

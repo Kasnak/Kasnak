@@ -38,6 +38,7 @@ mod generation;
 mod geometry;
 mod hooping;
 mod imaging;
+mod layer_cap;
 pub mod links;
 mod motifs;
 mod outline;
@@ -68,7 +69,7 @@ use std::sync::Arc;
 pub use applique_batch::APPLIQUE_OVERLAP_MM;
 pub use assets::MAX_ASSET_BYTES;
 pub use colorway::ExportOptions;
-pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH};
+pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH, density_of};
 pub use envelope::{FRAME_TOLERANCE, shape_frame};
 pub use forward::{ImportReport, MachineImportOptions, VectorExportOptions, convert_file, convert_file_with};
 pub use hooping::{FIELD_MARGIN, HoopingPlan, HoopingSummary, MARK_CLEARANCE, MIN_PART_MM};
@@ -533,6 +534,7 @@ impl Engine {
                 version,
                 assets: Some(&self.assets),
                 motifs: &design.motifs,
+                hidden: None,
             };
             let generated = generate_batch(&todo, &env);
             if preview && self.preview_cache.len() + misses.len() > MAX_PREVIEW_CACHE {
@@ -880,9 +882,21 @@ impl Engine {
         options: &AutoDigitizeOptions,
     ) -> Result<Vec<ObjectId>> {
         // `thread_chart` may name a user chart of this session (D-51).
-        let (objects, threads) =
+        let (mut objects, threads) =
             kasnak_image::auto_digitize_with_chart(image_bytes, options, self.digitize_chart(options))?;
-        self.add_imported(objects, &threads, "Auto-digitize image")
+        if options.outlines_only {
+            return self.add_imported(objects, &threads, "Auto-digitize image");
+        }
+        // Owner rule: no 1 mm cell over 7 thread layers (`layer_cap`).
+        let mut scratch = self.cap_layers(&mut objects, &threads)?;
+        let ids = self.add_imported(objects, &threads, "Auto-digitize image")?;
+        // The scratch engine planned exactly this design: keep its stitches and pattern.
+        if *scratch.design == *self.design {
+            let pattern = scratch.stitch_pattern()?;
+            self.cache.extend(scratch.cache.drain().filter(|(id, _)| ids.contains(id)));
+            self.pattern = Some((self.revision, pattern));
+        }
+        Ok(ids)
     }
 
     /// Add objects whose `thread` indexes into `threads`, merging threads into the palette.
@@ -1494,7 +1508,14 @@ pub fn generate_object_with(
     fabric: &FabricProfile,
     defaults_version: u32,
 ) -> Result<ObjectStitches> {
-    let env = generation::GenEnv { machine, fabric, version: defaults_version, assets: None, motifs: &[] };
+    let env = generation::GenEnv {
+        machine,
+        fabric,
+        version: defaults_version,
+        assets: None,
+        motifs: &[],
+        hidden: None,
+    };
     generation::generate(object, &env).map(|g| g.stitches)
 }
 

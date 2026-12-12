@@ -1,5 +1,6 @@
 // ui-panels (K1/K2) command palette actions: length units (CV-07), "After this object" (SQ-06),
-// remove hidden stitching (EF-20) and clear angle lines (IN-09) for the selection.
+// remove hidden stitching (EF-20), skip hidden edge runs and clear angle lines (IN-09) for the
+// selection.
 
 import { Eraser, Layers, Ruler, Scissors, Sparkles } from 'lucide-react';
 import { hasOlderDefaults, updateToCurrentDefaults } from './DefaultsNotice';
@@ -10,8 +11,8 @@ import type { Controller } from '../../store/controller';
 import type { AppState } from '../../store/store';
 import type { LengthUnit } from '../../lib/units';
 import { setLengthUnit } from '../common/useLengthUnit';
-import { angleLinesOf, connectorOf, removeOverlapsOf } from './legacy';
-import { takesOverlapRemoval } from './K2Params';
+import { angleLinesOf, connectorOf, removeOverlapsOf, skipHiddenEdgeRunOf } from './legacy';
+import { takesHiddenEdgeRun, takesOverlapRemoval } from './K2Params';
 
 const selected = (s: AppState) => {
   if (!s.design || !s.selection.length) return [];
@@ -68,6 +69,22 @@ export function createPanelActions(c: Controller): Action[] {
           objs.map((o) => o.id),
           (o) => (removeOverlapsOf(o) === on ? o : { ...o, remove_overlaps: on }),
           cmdLabel('cmd.removeOverlaps'),
+        );
+      },
+    },
+    {
+      id: 'edit.skipHiddenEdgeRun',
+      group: 'edit',
+      label: 'edgeRun.action',
+      icon: Layers,
+      enabled: (s) => selected(s).some(takesHiddenEdgeRun),
+      run: () => {
+        const objs = selected(c.store.getState()).filter(takesHiddenEdgeRun);
+        const on = objs.some((o) => !skipHiddenEdgeRunOf(o));
+        void c.updateObjects(
+          objs.map((o) => o.id),
+          (o) => (skipHiddenEdgeRunOf(o) === on ? o : { ...o, skip_hidden_edge_run: on }),
+          cmdLabel('cmd.skipHiddenEdgeRun'),
         );
       },
     },

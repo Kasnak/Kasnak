@@ -418,6 +418,52 @@ fn remove_overlaps_only_cuts_area_kinds_under_covering_kinds() {
 }
 
 #[test]
+fn hidden_edge_runs_are_left_out() {
+    // As auto-digitize makes them: a face fill tucked under a satin border, a cheek fill on top
+    // of it. With `skip_hidden_edge_run` the face's edge run under the border is left out.
+    let face = rect_fill(-20.0, -20.0, 40.0, 40.0, 0);
+    let cheek = rect_fill(-12.0, 2.0, 24.0, 8.0, 1);
+    let border = Object::new(
+        Shape::Path { path: Path::rect(-19.5, -19.5, 39.0, 39.0) },
+        StitchKind::Satin(SatinParams { width: 1.6, centre_line: true, ..Default::default() }),
+        2,
+    );
+    let run = |skip: bool| {
+        let (mut face, mut cheek) = (face.clone(), cheek.clone());
+        face.skip_hidden_edge_run = skip;
+        cheek.skip_hidden_edge_run = skip;
+        let mut e = engine_with(vec![face.clone(), cheek.clone(), border.clone()]);
+        let grid = e.density_grid(1.0).unwrap();
+        let deep = grid.layers.iter().filter(|&&l| l >= 5).count();
+        let stitches = (e.object_stitches(face.id).unwrap(), e.object_stitches(cheek.id).unwrap());
+        assert_covered(&mut e, -20.0, 20.0);
+        (deep, stitches, grid)
+    };
+    let (deep_a, (face_a, cheek_a), grid_a) = run(false);
+    let (deep_b, (face_b, cheek_b), grid_b) = run(true);
+    eprintln!(
+        "face {} → {} stitches, 5 or more layers {deep_a} → {deep_b} mm²",
+        face_a.stitch_count(),
+        face_b.stitch_count()
+    );
+    // The face's outer ring (≈ 160 mm under the border) loses its edge run (2 mm stitches)...
+    assert!(face_a.stitch_count() - face_b.stitch_count() > 60);
+    assert!(deep_b < deep_a, "{deep_a} → {deep_b}");
+    // ... and nothing else: its rows still run under the cheek (no cut without
+    // `remove_overlaps`), and the cheek, sewn on top with a free outline, keeps its edge run.
+    assert_eq!(inside(&face_a, -8.0, 8.0), inside(&face_b, -8.0, 8.0));
+    assert_eq!(cheek_a.stitches, cheek_b.stitches);
+    // Nothing that was sewn becomes bare.
+    for (a, b) in grid_a.layers.iter().zip(&grid_b.layers) {
+        assert!(*a == 0 || *b > 0);
+    }
+    // Files without the field load with it off.
+    let json = serde_json::to_string(&face).unwrap();
+    assert!(!json.contains("skip_hidden_edge_run"));
+    assert!(!serde_json::from_str::<Object>(&json).unwrap().skip_hidden_edge_run);
+}
+
+#[test]
 fn remove_overlaps_with_transforms_satin_bands_and_text() {
     // A rotated, scaled background (cut in design space, generated in its own frame).
     let mut bg = Object::new(

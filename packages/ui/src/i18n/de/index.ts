@@ -405,6 +405,7 @@ export const de: Translation = {
     designInfo: 'Design-Info',
     connector: 'Nach diesem Objekt',
     removeOverlaps: 'Verdeckte Stiche entfernen',
+    skipHiddenEdgeRun: 'Verdeckte Kantenläufe weglassen',
     clearAngleLines: 'Winkellinien löschen',
     travelLength: 'Länge der Verbindungsstiche',
     updateDefaults: 'Auf aktuelle Stich-Standardwerte aktualisieren',
@@ -1579,6 +1580,11 @@ export const de: Translation = {
     action: 'Verdeckte Stiche entfernen ein/aus (Auswahl)',
     title: 'Verdeckte Stiche entfernen',
     hint: 'Lässt die Teile dieses Objekts weg, die von später gestickten Objekten bedeckt werden — weichere, leichtere Stickerei, die schneller stickt. Nichts wird gelöscht; schalten Sie aus, um sie zurückzubekommen.',
+  },
+  edgeRun: {
+    action: 'Verdeckte Kantenläufe weglassen ein/aus (Auswahl)',
+    title: 'Verdeckte Kantenläufe weglassen',
+    hint: 'Füllungen: kein Kantenlauf-Unterstich an Umrissen, die später gestickte Objekte bedecken — weniger Fadenlagen, wo Formen aneinanderstoßen. Die Deckstiche bleiben.',
   },
   unitsPref: {
     section: 'Einheiten',

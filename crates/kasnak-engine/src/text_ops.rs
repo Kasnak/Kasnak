@@ -171,6 +171,7 @@ impl Engine {
                 version: design.settings.defaults_version,
                 assets: Some(&self.assets),
                 motifs: &design.motifs,
+                hidden: None,
             };
             let drops: Vec<Vec<kasnak_core::Point>> = glyphs
                 .iter()

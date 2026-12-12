@@ -12,7 +12,7 @@
 //! the stream's (Y down); a design must be in the same coordinates (the engine's planned
 //! stream is; for a machine file from another program align it first).
 //!
-//! API (keep it small and stable): [`measure`] and [`cuts`].
+//! API (keep it small and stable): [`measure`], [`cuts`] and [`layer_histogram`].
 
 mod raster;
 mod regions;
@@ -203,6 +203,61 @@ pub struct ShapeMetrics {
     pub filled_area_mm2: f64,
     /// Cloth no thread covers inside the filled shapes, 0.2 mm in from their edges (mm²).
     pub bare_cloth_mm2: f64,
+}
+
+/// Thread layers (benchmark-method §2.6a): how much of the sewn area lies under how many layers
+/// of thread, from a layer grid such as `kasnak_engine::density_of` gives (the CV-23 map).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Layers {
+    /// Cell size of the grid (mm).
+    pub cell_mm: f64,
+    /// Area under at least one layer (mm²).
+    pub sewn_mm2: f64,
+    /// Area under exactly 1, 2, … 7 layers, then 8 or more (mm², 8 entries).
+    pub area_mm2: Vec<f64>,
+    /// Layers that 95 % / 99 % of the sewn area stays at or under, and the most on one cell.
+    pub p95: u8,
+    pub p99: u8,
+    pub max: u8,
+}
+
+impl Layers {
+    /// Area under at least `k` layers (mm²).
+    pub fn area_at_least(&self, k: usize) -> f64 {
+        self.area_mm2.iter().skip(k.max(1) - 1).sum()
+    }
+}
+
+/// Histogram of a thread-layer grid: `layers` holds one value per cell of `cell` mm.
+pub fn layer_histogram(layers: &[u8], cell: f64) -> Layers {
+    let mut count = [0usize; 256];
+    for &l in layers {
+        count[l as usize] += 1;
+    }
+    let sewn: usize = count[1..].iter().sum();
+    let cell_area = cell * cell;
+    let mut area_mm2: Vec<f64> = count[1..8].iter().map(|&n| n as f64 * cell_area).collect();
+    area_mm2.push(count[8..].iter().sum::<usize>() as f64 * cell_area);
+    // Nearest rank over the sewn cells.
+    let rank = |q: f64| -> u8 {
+        let need = (q * sewn as f64).ceil() as usize;
+        let mut seen = 0;
+        for (l, &n) in count.iter().enumerate().skip(1) {
+            seen += n;
+            if seen >= need.max(1) {
+                return l as u8;
+            }
+        }
+        0
+    };
+    Layers {
+        cell_mm: cell,
+        sewn_mm2: sewn as f64 * cell_area,
+        area_mm2,
+        p95: rank(0.95),
+        p99: rank(0.99),
+        max: (1..256).rev().find(|&l| count[l] > 0).unwrap_or(0) as u8,
+    }
 }
 
 /// One thread cut.

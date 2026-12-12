@@ -128,6 +128,7 @@ export function hideUnselected(c: Controller): Promise<boolean> {
 export function stitchSettingsOf(o: KObject): StitchSettings {
   const out: StitchSettings = { stitch: structuredClone(o.stitch), underlay: structuredClone(o.underlay), locks: structuredClone(o.locks) };
   if (o.remove_overlaps !== undefined) out.remove_overlaps = o.remove_overlaps;
+  if (o.skip_hidden_edge_run !== undefined) out.skip_hidden_edge_run = o.skip_hidden_edge_run;
   if (o.connector !== undefined) out.connector = o.connector;
   return out;
 }
@@ -144,6 +145,8 @@ export function applySettings(o: KObject, st: StitchSettings): KObject {
   const out: KObject = { ...o, stitch: structuredClone(st.stitch), underlay: structuredClone(st.underlay), locks: structuredClone(st.locks) };
   if (st.remove_overlaps !== undefined) out.remove_overlaps = st.remove_overlaps;
   else delete out.remove_overlaps;
+  if (st.skip_hidden_edge_run !== undefined) out.skip_hidden_edge_run = st.skip_hidden_edge_run;
+  else delete out.skip_hidden_edge_run;
   if (st.connector !== undefined) out.connector = st.connector;
   else delete out.connector;
   return out;

@@ -51,7 +51,7 @@ knockdown (open grid that flattens towel / fleece pile, sewn first), tartan (wov
 plain/back/stem/blanket/alternating/handmade, passes. Satin: auto_spacing, pull_comp_sides, push_comp \
 (null = auto), corner, layers (raised), along, keep_long, lanes (2–4 colours across the column). Fill: random_offset. Fill and satin: \
 rough_edge, density_profile (gradient). Applique: cover, cut_line. Every object: connector (after it: \
-auto/trim/travel/stop), remove_overlaps, angle_lines, lock stitches (lock_style …, tie_off_*), \
+auto/trim/travel/stop), remove_overlaps, skip_hidden_edge_run (fills), angle_lines, lock stitches (lock_style …, tie_off_*), \
 visible, locked (unlock only when asked). All via set_params / set_stitch_type.
 
 ## Arranging and shaping (each call one undo step, like the app's menus)

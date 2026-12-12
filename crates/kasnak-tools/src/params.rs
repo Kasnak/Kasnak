@@ -8,7 +8,8 @@
 //! Besides the stitch parameters of the object's type, [`apply_params`] takes:
 //! - run styles as flat keys (`style`, `stem_width`, `tooth_length`, `tooth_spacing`, `flip`,
 //!   `every`, `randomness`), so schemas stay in the subset every provider accepts;
-//! - object keys (`name`, `visible`, `locked`, `connector`, `remove_overlaps`, `angle_lines`);
+//! - object keys (`name`, `visible`, `locked`, `connector`, `remove_overlaps`, `skip_hidden_edge_run`,
+//!   `angle_lines`);
 //! - lock-stitch keys (`tie_in`, `tie_off`, `lock_style`, `lock_length`, `lock_count`,
 //!   `tie_off_style`, `tie_off_length`, `tie_off_count`, or a nested `locks` object);
 //! - text keys on text objects and `underlay`.
@@ -201,7 +202,8 @@ const LOCK_SPEC: &[(&str, &str, PKind)] = &[
 ];
 
 /// Object keys valid for every object.
-const OBJECT_KEYS: &[&str] = &["name", "visible", "locked", "connector", "remove_overlaps", "angle_lines"];
+const OBJECT_KEYS: &[&str] =
+    &["name", "visible", "locked", "connector", "remove_overlaps", "skip_hidden_edge_run", "angle_lines"];
 
 /// Most angle lines per object.
 const MAX_ANGLE_LINES: usize = 32;
@@ -252,6 +254,7 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
         "fill_pattern" | "open_pattern" => "pattern",
         "after" | "after_object" | "connection" | "connect" => "connector",
         "remove_overlap" | "cut_away" | "remove_hidden_stitching" | "overlap_removal" => "remove_overlaps",
+        "hidden_edge_run" | "skip_edge_run" | "skip_hidden_edge_runs" => "skip_hidden_edge_run",
         "angle_line" | "direction_lines" | "stitch_direction_lines" => "angle_lines",
         "show" => "visible",
         "lock" => "locked",
@@ -1041,6 +1044,12 @@ fn apply_object_key(
             o.remove_overlaps = new;
             d
         }
+        "skip_hidden_edge_run" => {
+            let new = coerce(key, PKind::Bool, v, notes)?.as_bool().unwrap_or(false);
+            let d = flag("skip_hidden_edge_run", o.skip_hidden_edge_run, new);
+            o.skip_hidden_edge_run = new;
+            d
+        }
         "connector" => {
             let s = coerce(key, PKind::Enum(CONNECTORS), v, notes)?;
             let new = match s.as_str() {
@@ -1342,7 +1351,7 @@ mod tests {
         let mut notes = Vec::new();
         apply_params(
             &mut o,
-            &params(json!({"random_offset": 30, "connector": "stop", "remove_overlaps": true})),
+            &params(json!({"random_offset": 30, "connector": "stop", "remove_overlaps": true, "skip_hidden_edge_run": true})),
             &mut notes,
         )
         .unwrap();
@@ -1350,6 +1359,7 @@ mod tests {
         assert_eq!(p.random_offset, 0.3);
         assert_eq!(o.connector, Connector::Stop);
         assert!(o.remove_overlaps);
+        assert!(o.skip_hidden_edge_run);
         // Angle lines are given in design mm and stored in shape coordinates.
         o.transform = Affine::translate(100.0, 0.0);
         apply_params(&mut o, &params(json!({"angle_lines": [[100, 0, 120, 10]]})), &mut notes).unwrap();

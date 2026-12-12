@@ -881,3 +881,16 @@ fn wide_tight_turns_of_line_art_are_filled_not_satin() {
         assert!(widest < 7.2, "column {} reaches {widest:.2} mm", o.name);
     }
 }
+
+#[test]
+fn fills_leave_out_hidden_edge_runs() {
+    // Fills grow under the objects sewn after them; their edge-run underlay stays off that
+    // hidden outline. Nothing is cut away (`remove_overlaps` stays off).
+    let bytes = complex_logo(500).png();
+    let (objects, _) = digitize(&bytes, &AutoDigitizeOptions { outlines: true, ..opts(90.0) });
+    assert!(objects.iter().any(|o| matches!(o.stitch, StitchKind::Fill(_))));
+    for o in &objects {
+        assert_eq!(o.skip_hidden_edge_run, matches!(o.stitch, StitchKind::Fill(_)), "{}", o.name);
+        assert!(!o.remove_overlaps);
+    }
+}

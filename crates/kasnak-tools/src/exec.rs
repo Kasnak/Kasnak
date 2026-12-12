@@ -479,6 +479,9 @@ impl<'a> Ctx<'a> {
         v["locks"] = json!(o.locks);
         v["connector"] = json!(connector_name(o.connector));
         v["remove_overlaps"] = json!(o.remove_overlaps);
+        if matches!(o.stitch, StitchKind::Fill(_)) {
+            v["skip_hidden_edge_run"] = json!(o.skip_hidden_edge_run);
+        }
         if !o.angle_lines.is_empty() {
             // Design mm, like every other coordinate the tools show.
             let lines: Vec<Value> = o
@@ -807,6 +810,7 @@ impl<'a> Ctx<'a> {
             o.underlay = source.underlay.clone();
             o.locks = source.locks.clone();
             o.remove_overlaps = source.remove_overlaps;
+            o.skip_hidden_edge_run = source.skip_hidden_edge_run;
             o.connector = source.connector;
             if let Some(p) = params {
                 apply_params(&mut o, p, &mut notes).map_err(|e| format!("{lbl}: {e}"))?;

@@ -422,6 +422,7 @@ export const en = {
     designInfo: 'Design info',
     connector: 'After this object',
     removeOverlaps: 'Remove hidden stitching',
+    skipHiddenEdgeRun: 'Skip hidden edge runs',
     clearAngleLines: 'Clear angle lines',
     travelLength: 'Travel stitch length',
     updateDefaults: 'Update to current stitch defaults',
@@ -1596,6 +1597,11 @@ export const en = {
     action: 'Remove hidden stitching on/off (selection)',
     title: 'Remove hidden stitching',
     hint: 'Leaves out the parts of this object covered by objects sewn later — softer, lighter embroidery that sews faster. Nothing is deleted; switch off to get them back.',
+  },
+  edgeRun: {
+    action: 'Skip hidden edge runs on/off (selection)',
+    title: 'Skip hidden edge runs',
+    hint: 'Fills: no edge-run underlay around outlines that objects sewn later cover — fewer thread layers where shapes meet. The top stitching stays.',
   },
   unitsPref: {
     section: 'Units',

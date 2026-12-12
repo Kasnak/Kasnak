@@ -405,6 +405,7 @@ export const es: Translation = {
     designInfo: 'Información del diseño',
     connector: 'Después de este objeto',
     removeOverlaps: 'Quitar puntadas ocultas',
+    skipHiddenEdgeRun: 'Omitir pespuntes de borde ocultos',
     clearAngleLines: 'Borrar líneas de ángulo',
     travelLength: 'Largo de puntada de recorrido',
     updateDefaults: 'Actualizar a los valores actuales de puntada',
@@ -1579,6 +1580,11 @@ export const es: Translation = {
     action: 'Quitar bordado oculto sí/no (selección)',
     title: 'Quitar bordado oculto',
     hint: 'Omite las partes de este objeto cubiertas por objetos bordados después: un bordado más suave y ligero que se borda más rápido. No se elimina nada; desactívalo para recuperarlas.',
+  },
+  edgeRun: {
+    action: 'Omitir pespuntes de borde ocultos sí/no (selección)',
+    title: 'Omitir pespuntes de borde ocultos',
+    hint: 'Rellenos: sin pespunte de borde como base en los contornos que cubren objetos bordados después — menos capas de hilo donde se juntan las formas. Las puntadas de encima no cambian.',
   },
   unitsPref: {
     section: 'Unidades',

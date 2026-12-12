@@ -1411,7 +1411,18 @@ impl Drop for FastRouting {
 /// edge-run underlay). Rings start near the current position; the last ring starts near
 /// `exit` when given.
 pub(crate) fn outline_run(polys: &[Polygon], length: f64, entry: Option<Point>, exit: Option<Point>) -> Plan {
-    let rings: Vec<&[Point]> = all_rings(polys).into_iter().filter(|r| r.len() >= 2).collect();
+    outline_run_where(polys, length, entry, exit, &|_| true)
+}
+
+/// [`outline_run`] around the rings for which `keep` is true.
+pub(crate) fn outline_run_where(
+    polys: &[Polygon],
+    length: f64,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    keep: &dyn Fn(&[Point]) -> bool,
+) -> Plan {
+    let rings: Vec<&[Point]> = all_rings(polys).into_iter().filter(|r| r.len() >= 2 && keep(r)).collect();
     let linker = Linker::new(polys);
     let mut plan = Plan::new();
     let mut cur = entry;
@@ -1531,11 +1542,13 @@ pub(crate) fn generate_resolved(
         // D-48: light fills (open rows) get at most an edge run.
         let light = num(p.spacing, 0.1, 20.0, 0.4) >= crate::common::LIGHT_FILL_SPACING;
         let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), light));
+        // No edge run along outlines that objects sewn later cover (`skip_hidden_edge_run`).
+        let hidden = k5.hidden.as_deref();
         let mut ul = if k5.radial.is_some() {
             let _fast = FastRouting::on();
-            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env)
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden)
         } else {
-            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env)
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden)
         };
         if k5.radial.is_some() {
             // Radial fills (D-60): the top covers all of the underlay, so its pieces (edge runs

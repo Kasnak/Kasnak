@@ -288,7 +288,7 @@ impl Engine {
             .copied()
             .filter(|&i| {
                 let o = &design.objects[i];
-                o.remove_overlaps && crate::overlaps::cuttable(o) && placeholders.iter().any(|p| p.index > i)
+                crate::overlaps::keyed(o) && placeholders.iter().any(|p| p.index > i)
             })
             .collect();
         let mut todo_index: Vec<(usize, usize)> = Vec::new(); // (row, object index)
@@ -317,6 +317,7 @@ impl Engine {
             version: design.settings.defaults_version,
             assets: Some(&self.assets),
             motifs: &design.motifs,
+            hidden: None,
         };
         let generated = crate::generate_batch(&todo, &env);
         let mut fresh: Vec<Vec<(usize, Resolved)>> = vec![Vec::new(); rows.len()];

@@ -9,12 +9,24 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-12
 
 ### Added
 - Right click places a curve point in the Line, Satin line, Pen and Column tools, as it already did
   in Closed shape and Open shape (PLAN.md D-79): left click = corner, right click = curve, drag =
   pull a curve handle. While drawing, a right click no longer opens the canvas menu.
+- "Skip hidden edge runs" in the fill settings (PLAN.md D-80): a fill leaves out its edge-run
+  underlay along outlines that objects sewn later cover. Select all fills and switch it on to thin
+  out the stacks of an existing design; it is also available to AI tools.
+- `kasnak measure` reports a thread-layer histogram (area at 1–7 and 8+ layers, p95 / p99 / max)
+  for designs and machine files.
+
+### Changed
+- Image to design keeps thread stacks thin (PLAN.md D-80): no 1 mm spot over 7 thread layers on
+  the test designs (one spot of 3 mm² at 8 on a 12-colour illustration), down from peaks of 8–12.
+  Fills skip the edge run under later objects; where layers still pile up, thin satins sew without
+  underlay, tight satin turns are split, and fills get a lighter underlay (large fills always keep
+  their underlay rows). Sewing time drops by 1–4 %. Existing designs are not changed.
 
 ## [0.5.0] — 2026-12-12
 

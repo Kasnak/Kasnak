@@ -248,3 +248,26 @@ fn empty_stream() {
     assert!(cuts(&pattern(vec![cmd(CmdKind::Trim)]), None, None).len() == 1);
     let _ = Point::ZERO;
 }
+
+#[test]
+fn layer_histogram_counts_area_and_percentiles() {
+    // 200 cells of 1 mm: 10 bare, 160 at 2 layers, 25 at 3, 3 at 5, 1 at 7, 1 at 9.
+    let mut grid = vec![0u8; 10];
+    grid.extend([2u8; 160]);
+    grid.extend([3u8; 25]);
+    grid.extend([5u8; 3]);
+    grid.extend([7u8, 9]);
+    let h = layer_histogram(&grid, 1.0);
+    assert_eq!(h.sewn_mm2, 190.0);
+    assert_eq!(h.area_mm2, [0.0, 160.0, 25.0, 0.0, 3.0, 0.0, 1.0, 1.0]);
+    // Nearest rank: 95 % of 190 cells → the 181st (2 and 3 layers cover 185); 99 % → the 189th.
+    assert_eq!((h.p95, h.p99, h.max), (3, 7, 9));
+    assert_eq!(h.area_at_least(5), 5.0);
+    assert_eq!(h.area_at_least(8), 1.0);
+    // Half-millimetre cells count a quarter of the area each.
+    assert_eq!(layer_histogram(&grid, 0.5).sewn_mm2, 47.5);
+    // Nothing sewn.
+    let h = layer_histogram(&[0, 0], 1.0);
+    assert_eq!((h.sewn_mm2, h.p95, h.p99, h.max), (0.0, 0, 0, 0));
+    assert_eq!(h.area_mm2.len(), 8);
+}

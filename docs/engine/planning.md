@@ -307,6 +307,19 @@ Measured (tests `tests_plan::remove_overlaps_*`, defaults v1 / v2): a 40 × 40 m
 −9.7 %), no bare 0.5 mm cell anywhere in the background; 120 × 50 mm fill under 40 mm bold satin
 lettering: 8,910 → 7,869 stitches (v2); under 20 mm regular lettering: unchanged (guard).
 
+**Hidden edge runs** (`Object::skip_hidden_edge_run`, fills only; auto-digitize sets it on every
+fill). The same covers, but nothing is cut: the fill's **edge-run underlay** leaves out every
+outline ring (outer ring or hole, inset like the run) of which more than half, sampled every
+0.5 mm, lies inside the later covers (every cover counts, narrow satin lines too; not shrunk;
+`overlaps::hidden_by`, passed to the generator as `GenExtras::hidden`; no polygon booleans).
+That edge is under a later object, whose own underlay holds it; the run only piled thread on
+thread there. The tatami underlay and the top stitching are unchanged. The flag joins the
+cover key like `remove_overlaps`; designs without it sew exactly as before. Measured
+2026-12-12 (`benchmark-method.md` §2.6a): auto-digitized Elric (122 × 140 mm) 11.7 % → 8.8 % of
+the sewn area at 5 or more layers, 4.3 % → 2.8 % at 6 or more, −4.4 % stitches; the goat at
+92.5 mm 9.1 % → 6.4 %, one cut less; travel and bare cloth unchanged. Auto-digitize then caps
+every 1 mm cell at 7 layers (`layer_cap`, see `auto-digitize.md`).
+
 ## 10. Density grid (CV-23, `kasnak-engine/src/density.rs`)
 
 `Engine::density_grid(cell)` → `DensityGrid { origin, cell, cols, rows, layers }` (row-major,

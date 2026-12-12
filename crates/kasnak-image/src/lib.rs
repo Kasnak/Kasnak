@@ -611,6 +611,11 @@ pub fn auto_digitize_with_chart(
     if objects.is_empty() {
         return Err(no_content());
     }
+    // Fills grow under the objects sewn after them: an edge-run underlay along that hidden
+    // outline only piles thread on thread (the main source of deep thread stacks, 2026-12-12).
+    for o in objects.iter_mut().filter(|o| matches!(o.stitch, StitchKind::Fill(_))) {
+        o.skip_hidden_edge_run = true;
+    }
     Ok(assign_threads(objects, &centers, chart.as_ref()))
 }
 

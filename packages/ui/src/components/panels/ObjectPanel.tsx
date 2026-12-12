@@ -16,7 +16,7 @@ import { angleKind, availableStitchKinds, canAddBorder, canAddHole, IMPORTED_SCA
 import { AngleControl } from './AngleControl';
 import { Section, TileChoice } from '../common/controls';
 import { LocksSection, StitchParams, stitchParts, takesUnderlay, UnderlaySection } from './StitchParams';
-import { RemoveOverlapsRow } from './K2Params';
+import { HiddenEdgeRunRow, RemoveOverlapsRow } from './K2Params';
 import { STITCH_ICONS } from './icons';
 import { TextSection } from './TextSection';
 import { useObjectEdit } from './useObjectEdit';
@@ -273,6 +273,7 @@ export function MultiPanel({ objects }: { objects: KObject[] }) {
             {!curType && <p className="k-field-hint">{t('props.mixedTypes')}</p>}
             {curType && <StitchParams {...edit} advancedFeature={adv} hideAngle part="main" />}
             {!curType && <RemoveOverlapsRow {...edit} />}
+            {!curType && <HiddenEdgeRunRow {...edit} />}
           </Section>
         )}
         {common.length <= 1 && curType && (

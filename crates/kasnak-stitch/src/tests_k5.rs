@@ -479,7 +479,12 @@ const K2_SNAPSHOT: &[(&str, usize, u64)] = &[
 
 /// Generate with defaults v2 and the given design motifs.
 pub(crate) fn gen_k5(obj: &Object, motifs: &[kasnak_core::Motif]) -> Result<ObjectStitches> {
-    generate_full(obj, &GenContext { fabric: &fabric(), machine: &machine() }, 2, &GenExtras { motifs })
+    generate_full(
+        obj,
+        &GenContext { fabric: &fabric(), machine: &machine() },
+        2,
+        &GenExtras { motifs, ..Default::default() },
+    )
 }
 
 fn obj_k5(shape: Shape, kind: StitchKind) -> Object {
@@ -1823,4 +1828,35 @@ fn timing_tatami() {
             );
         }
     }
+}
+
+#[test]
+fn hidden_outline_rings_get_no_edge_run() {
+    // `GenExtras::hidden` (later covers): the edge-run underlay leaves out outline rings that lie
+    // mostly under them; the rows and the top stitching stay.
+    let o = obj_k5(Shape::Path { path: rect_with_hole() }, StitchKind::Fill(FillParams::default()));
+    let ctx = GenContext { fabric: &fabric(), machine: &machine() };
+    let sew = |hidden: Option<&[kasnak_geom::Polygon]>| {
+        generate_full(&o, &ctx, 6, &GenExtras { hidden, ..Default::default() }).unwrap()
+    };
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        kasnak_geom::polygons_from_rings(&[vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)]])
+    };
+    let plain = sew(None);
+    assert_eq!(plain, generate_with(&o, &ctx, 6).unwrap(), "no covers: as before");
+    assert_eq!(sew(Some(&rect(40.0, 25.0, 60.0, 35.0))), plain, "a cover off the outline: as before");
+    assert_eq!(sew(Some(&[])), plain);
+    // A later object hides the hole (an eye on a face): its ring (≈ 96 mm) loses its edge run.
+    let a = sew(Some(&rect(26.0, 14.0, 74.0, 46.0)));
+    let saved = plain.stitch_count() - a.stitch_count();
+    assert!((30..=80).contains(&saved), "hole ring: {saved} stitches saved");
+    // Later objects hide the outer edge all round (a border, in overlapping pieces): the outer
+    // ring (320 mm) goes.
+    let mut border = rect(-1.0, -1.0, 101.0, 10.0);
+    border.extend(rect(-1.0, 50.0, 101.0, 61.0));
+    border.extend(rect(-1.0, -1.0, 10.0, 61.0));
+    border.extend(rect(90.0, -1.0, 101.0, 61.0));
+    let b = sew(Some(&border));
+    let saved = plain.stitch_count() - b.stitch_count();
+    assert!((130..=200).contains(&saved), "outer ring: {saved} stitches saved");
 }

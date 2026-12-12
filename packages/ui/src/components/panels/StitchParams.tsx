@@ -29,6 +29,7 @@ import {
   AppliqueCoverField,
   CornerField,
   GradientSection,
+  HiddenEdgeRunRow,
   OpenPatternField,
   RemoveOverlapsRow,
   RoughEdgeSection,
@@ -226,6 +227,7 @@ export function StitchParams(
       )}
       {(type === 'fill' || type === 'satin' || type === 'contour') && <AngleLinesField {...props} canDraw />}
       <RemoveOverlapsRow {...props} />
+      <HiddenEdgeRunRow {...props} />
       {/* ui-decor (K5): radial / guides / texture / stamps / split lines (FS-05…09), blend (FS-18), appliqué fabric (AP-07) */}
       <DecorStitchExtras {...props} />
       {!part && (advanced.length > 0 || type === 'satin') && <Disclosure title={t('props.advanced')}>{advancedPart}</Disclosure>}

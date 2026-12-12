@@ -10,6 +10,7 @@ export interface StitchSettings {
   underlay: KObject['underlay'];
   locks: KObject['locks'];
   remove_overlaps?: boolean;
+  skip_hidden_edge_run?: boolean;
   connector?: KObject['connector'];
 }
 

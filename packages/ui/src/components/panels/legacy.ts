@@ -50,6 +50,10 @@ export function removeOverlapsOf(o: KObject): boolean {
   return o.remove_overlaps ?? false;
 }
 
+export function skipHiddenEdgeRunOf(o: KObject): boolean {
+  return o.skip_hidden_edge_run ?? false;
+}
+
 export function angleLinesOf(o: KObject): [Point, Point][] {
   return o.angle_lines ?? [];
 }

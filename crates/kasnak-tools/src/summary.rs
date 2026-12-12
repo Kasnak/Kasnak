@@ -520,6 +520,9 @@ pub fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -
     if o.remove_overlaps {
         v["remove_overlaps"] = json!(true);
     }
+    if o.skip_hidden_edge_run {
+        v["skip_hidden_edge_run"] = json!(true);
+    }
     if !o.angle_lines.is_empty() {
         v["angle_lines"] = json!(o.angle_lines.len());
     }

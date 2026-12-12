@@ -27,7 +27,18 @@ import { FieldRow, NumberField, Section, Segmented, SwitchRow, TileChoice } from
 import { DensityProfileEditor, DENSITY_PRESETS } from './DensityProfileEditor';
 import { editList, type EditProps } from './editProps';
 import { CORNER_ICONS, COVER_ICONS, OPEN_PATTERN_ICONS, RUN_STYLE_ICONS } from './icons';
-import { angleLinesOf, common, connectorOf, densityProfileOf, removeOverlapsOf, roughEdgeOf, runStyleOf, stitchParam, withStitchField } from './legacy';
+import {
+  angleLinesOf,
+  common,
+  connectorOf,
+  densityProfileOf,
+  removeOverlapsOf,
+  roughEdgeOf,
+  runStyleOf,
+  skipHiddenEdgeRunOf,
+  stitchParam,
+  withStitchField,
+} from './legacy';
 import type { Mutator } from './useObjectEdit';
 
 const paramLabel = (key: string) => cmdLabel('cmd.param', { name: `$t:${key}` });
@@ -530,6 +541,33 @@ export function RemoveOverlapsRow(p: EditProps) {
       mixedLabel={t('props.mixed')}
       onChange={(on) =>
         p.commit((o) => (!takesOverlapRemoval(o) || removeOverlapsOf(o) === on ? o : { ...o, remove_overlaps: on }), cmdLabel('cmd.removeOverlaps'))
+      }
+    />
+  );
+}
+
+/** Fills whose edge-run underlay can skip the outlines that later objects cover. */
+export function takesHiddenEdgeRun(o: KObject): boolean {
+  return o.stitch.type === 'fill' && o.shape.type !== 'text';
+}
+
+export function HiddenEdgeRunRow(p: EditProps) {
+  const { t } = useTranslation();
+  const list = editList(p).filter(takesHiddenEdgeRun);
+  if (!list.length) return null;
+  const v = common(list, skipHiddenEdgeRunOf);
+  return (
+    <SwitchRow
+      label={t('edgeRun.title')}
+      hint={t('edgeRun.hint')}
+      checked={v.value}
+      mixed={v.mixed}
+      mixedLabel={t('props.mixed')}
+      onChange={(on) =>
+        p.commit(
+          (o) => (!takesHiddenEdgeRun(o) || skipHiddenEdgeRunOf(o) === on ? o : { ...o, skip_hidden_edge_run: on }),
+          cmdLabel('cmd.skipHiddenEdgeRun'),
+        )
       }
     />
   );

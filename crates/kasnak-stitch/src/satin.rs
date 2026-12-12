@@ -2992,7 +2992,7 @@ fn fill_fallback(
     let top = crate::fill::tatami(polys, &spec, entry, exit);
     let top = if top.is_empty() { crate::fill::outline_run(polys, 2.5, entry, exit) } else { top };
     let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), false));
-    let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env);
+    let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, None);
     if ul.is_empty() {
         return top;
     }

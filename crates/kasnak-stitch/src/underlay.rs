@@ -20,11 +20,11 @@
 
 use crate::common::{Env, Plan, num};
 use crate::common::{FILL_EDGE_V2, FILL_ROW_LENGTH_V2, FILL_ROWS_V2, ZIGZAG_INSET_V2, ZIGZAG_SPACING_V2};
-use crate::fill::{FillSpec, outline_run, tatami};
+use crate::fill::{FillSpec, outline_run, outline_run_where, tatami};
 use crate::run::run_points;
 use crate::satin::{Column, SatinFx, SatinOpts, satin_stitches_fx};
 use kasnak_core::{Point, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength};
-use kasnak_geom::{JoinStyle, Polygon, offset_valid};
+use kasnak_geom::{JoinStyle, Polygon, PolygonIndex, offset_valid};
 
 /// Maximum number of manual layers honoured.
 const MAX_LAYERS: usize = 8;
@@ -214,6 +214,18 @@ pub(crate) fn column_layer(
     }
 }
 
+/// Share of an outline ring under later covers above which the ring gets no edge run.
+const HIDDEN_EDGE_SHARE: f64 = 0.5;
+
+/// Does most of `ring` lie inside `covers` (sampled every 0.5 mm)?
+fn mostly_hidden(ring: &[Point], covers: &[Polygon], index: &PolygonIndex) -> bool {
+    let pts = kasnak_geom::densify(ring, true, 0.5);
+    let hidden = pts.iter().filter(|&&p| index.contains(covers, p)).count();
+    hidden as f64 > HIDDEN_EDGE_SHARE * pts.len() as f64
+}
+
+/// One layer. `hidden` (later covers): runs around the outline leave out rings that lie mostly
+/// inside them.
 fn area_layer(
     polys: &[Polygon],
     l: &UnderlayLayer,
@@ -221,6 +233,7 @@ fn area_layer(
     entry: Option<Point>,
     exit: Option<Point>,
     env: &Env,
+    hidden: Option<&[Polygon]>,
 ) -> Plan {
     // Input polygons are valid (resolved by the overlay): fast offset path.
     let shape =
@@ -242,7 +255,13 @@ fn area_layer(
         v5: env.version >= 5,
     };
     match l.kind {
-        UnderlayKind::CenterRun | UnderlayKind::EdgeRun => outline_run(&shape, l.stitch_length, entry, exit),
+        UnderlayKind::CenterRun | UnderlayKind::EdgeRun => match hidden {
+            Some(v) => {
+                let index = PolygonIndex::new(v);
+                outline_run_where(&shape, l.stitch_length, entry, exit, &|r| !mostly_hidden(r, v, &index))
+            }
+            None => outline_run(&shape, l.stitch_length, entry, exit),
+        },
         UnderlayKind::ZigZag | UnderlayKind::Tatami => tatami(&shape, &spec(l.angle_offset_deg), entry, exit),
         UnderlayKind::DoubleZigZag => {
             let second = tatami(&shape, &spec(l.angle_offset_deg + 90.0), None, exit);
@@ -254,7 +273,8 @@ fn area_layer(
 }
 
 /// Underlay layers on an area. The first layer starts near `entry`, every layer ends near
-/// the start of the next, and the last ends near `exit` (the top stitches' start).
+/// the start of the next, and the last ends near `exit` (the top stitches' start). `hidden`: see
+/// [`area_layer`] (`None` everywhere but fills with `Object::skip_hidden_edge_run`).
 pub(crate) fn area_layers(
     polys: &[Polygon],
     layers: &[UnderlayLayer],
@@ -262,13 +282,14 @@ pub(crate) fn area_layers(
     entry: Option<Point>,
     exit: Option<Point>,
     env: &Env,
+    hidden: Option<&[Polygon]>,
 ) -> Plan {
     let mut plans: Vec<Plan> = Vec::new();
     let mut next_start = exit;
     for (i, layer) in layers.iter().enumerate().rev() {
         let l = sanitize(layer, env);
         let e = if i == 0 { entry } else { None };
-        let p = area_layer(polys, &l, top_angle, e, next_start, env);
+        let p = area_layer(polys, &l, top_angle, e, next_start, env, hidden);
         if !p.is_empty() {
             next_start = p.start();
             plans.push(p);

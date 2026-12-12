@@ -7,7 +7,7 @@ use kasnak_engine::core::{
     CmdKind, Command, Design, FontRef, GlyphStitch, MachineProfile, Object, ObjectId, Rect, SatinParams,
     Shape, StitchKind, StitchPattern, TextSpec,
 };
-use kasnak_measure::{CutInfo, CutReason, StitchMetrics};
+use kasnak_measure::{CutInfo, CutReason, Layers, StitchMetrics};
 use serde::Serialize;
 use std::path::Path;
 
@@ -67,6 +67,9 @@ pub fn measure(
     };
     let m = kasnak_measure::measure(&pattern, design.as_ref(), profile.as_ref());
     let cuts = kasnak_measure::cuts(&pattern, design.as_ref(), profile.as_ref());
+    // Thread layers on the engine's own CV-23 grid (benchmark-method §2.6a).
+    let grid = kasnak_engine::density_of(&pattern.commands, 1.0);
+    let layers = kasnak_measure::layer_histogram(&grid.layers, grid.cell);
     if json {
         let v = serde_json::json!({
             "file": file.display().to_string(),
@@ -76,6 +79,7 @@ pub fn measure(
             "design_shift_mm": shift,
             "metrics": m,
             "cuts": cuts,
+            "layers": layers,
         });
         println!("{}", serde_json::to_string_pretty(&v)?);
         return Ok(());
@@ -85,11 +89,32 @@ pub fn measure(
         out.line(format!("  Aligned with the design: moved by {dx:+.2}, {dy:+.2} mm"));
     }
     print_metrics(out, &m, &cuts);
+    print_layers(out, &layers);
     Ok(())
 }
 
 fn range(r: kasnak_measure::Range) -> String {
     format!("{:.1}–{:.1} mm", r.min, r.max)
+}
+
+fn print_layers(out: &Out, l: &Layers) {
+    let bins: Vec<String> = l
+        .area_mm2
+        .iter()
+        .enumerate()
+        .map(|(i, a)| format!("{}{}: {a:.0}", if i == 7 { "≥" } else { "" }, i + 1))
+        .collect();
+    out.line(format!("  Thread layers:     {} mm² ({} mm cells)", bins.join(" · "), l.cell_mm));
+    let share = |k: usize| if l.sewn_mm2 > 0.0 { 100.0 * l.area_at_least(k) / l.sewn_mm2 } else { 0.0 };
+    out.line(format!(
+        "                     p95 {}, p99 {}, max {}; 5 or more {:.2} %, 6 or more {:.2} % of {:.0} mm² sewn",
+        l.p95,
+        l.p99,
+        l.max,
+        share(5),
+        share(6),
+        l.sewn_mm2
+    ));
 }
 
 fn print_metrics(out: &Out, m: &StitchMetrics, cuts: &[CutInfo]) {

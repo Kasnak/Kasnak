@@ -81,8 +81,9 @@ fn segments(cmds: &[StitchCmd]) -> impl Iterator<Item = (Point, Point)> + '_ {
     })
 }
 
-/// Density grid of a command stream (see the module docs).
-pub(crate) fn density_of(cmds: &[StitchCmd], cell: f64) -> DensityGrid {
+/// Density grid of a command stream (see the module docs): the CV-23 map of [`Engine::density_grid`]
+/// for any stream, such as a machine file read with `kasnak-formats` (`kasnak measure`).
+pub fn density_of(cmds: &[StitchCmd], cell: f64) -> DensityGrid {
     let (lo, hi) = DENSITY_CELL_RANGE;
     let mut cell = if cell.is_finite() { cell.clamp(lo, hi) } else { 1.0 };
     let half = THREAD_WIDTH / 2.0;
@@ -120,6 +121,19 @@ pub(crate) fn density_of(cmds: &[StitchCmd], cell: f64) -> DensityGrid {
     // One padding column and row, so the 2 × 2 cells of every box are always in the buffer.
     let stride = cols + 1;
     let mut acc = vec![0f32; stride * (rows + 1)];
+    deposit(cmds, origin, cell, stride, &mut acc);
+    let cell_area = (cell * cell) as f32;
+    let mut layers = Vec::with_capacity(cols * rows);
+    for row in acc.chunks_exact(stride).take(rows) {
+        layers.extend(row[..cols].iter().map(|&a| (a / cell_area).round().clamp(0.0, 255.0) as u8));
+    }
+    DensityGrid { origin, cell, cols: cols as u32, rows: rows as u32, layers }
+}
+
+/// Add the thread area of every segment of `cmds` to `acc` (`stride` cells per row, one padding
+/// column and row) on the grid of `origin` and `cell`.
+fn deposit(cmds: &[StitchCmd], origin: Point, cell: f64, stride: usize, acc: &mut [f32]) {
+    let half = THREAD_WIDTH / 2.0;
     // Sample spacing: half a cell (every sample deposits its exact thread area; the spacing only
     // decides how finely it is split between neighbouring cells).
     let step = cell / 2.0;
@@ -152,10 +166,18 @@ pub(crate) fn density_of(cmds: &[StitchCmd], cell: f64) -> DensityGrid {
             }
         }
     }
-    let cell_area = (cell * cell) as f32;
-    let mut layers = Vec::with_capacity(cols * rows);
-    for row in acc.chunks_exact(stride).take(rows) {
-        layers.extend(row[..cols].iter().map(|&a| (a / cell_area).round().clamp(0.0, 255.0) as u8));
-    }
-    DensityGrid { origin, cell, cols: cols as u32, rows: rows as u32, layers }
+}
+
+/// Unrounded thread layers of `cmds` on the cells of `grid` (row-major, `grid.cols` per row):
+/// one object's share of the map (the auto-digitize layer cap).
+pub(crate) fn layers_on(grid: &DensityGrid, cmds: &[StitchCmd]) -> Vec<f32> {
+    let (cols, rows) = (grid.cols as usize, grid.rows as usize);
+    let stride = cols + 1;
+    let mut acc = vec![0f32; stride * (rows + 1)];
+    deposit(cmds, grid.origin, grid.cell, stride, &mut acc);
+    let cell_area = (grid.cell * grid.cell) as f32;
+    acc.chunks_exact(stride)
+        .take(rows)
+        .flat_map(|row| row[..cols].iter().map(move |&a| a / cell_area))
+        .collect()
 }

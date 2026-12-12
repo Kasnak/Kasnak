@@ -331,6 +331,11 @@ pub struct Object {
     /// destructive: the shape is kept and the cut is redone on every regeneration.
     #[serde(default, skip_serializing_if = "is_false")]
     pub remove_overlaps: bool,
+    /// Fills: leave the edge-run underlay out around outline rings that objects sewn **later**
+    /// mostly cover (the edge is hidden and the later object brings its own foundation, so the
+    /// run only piles thread on thread). Set by auto-digitize; computed on every regeneration.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip_hidden_edge_run: bool,
     /// How the machine gets from this object to the next one (SQ-06). `Auto` = the planner
     /// decides from the design thresholds (D-40).
     #[serde(default, skip_serializing_if = "Connector::is_auto")]
@@ -438,6 +443,7 @@ impl Object {
             locked: false,
             angle_lines: Vec::new(),
             remove_overlaps: false,
+            skip_hidden_edge_run: false,
             connector: Connector::Auto,
             guide: false,
             envelope: None,

@@ -98,6 +98,8 @@ pub(crate) struct FillK5 {
     pub lines: Vec<Vec<Point>>,
     /// The object's transform (texture tiles are laid out in shape coordinates).
     pub transform: Affine,
+    /// The areas of the objects sewn later over the fill (`GenExtras::hidden`).
+    pub hidden: Option<Vec<Polygon>>,
 }
 
 fn flatten(paths: &[Path], t: &Affine) -> Vec<Vec<Point>> {
@@ -141,7 +143,7 @@ impl FillK5 {
         };
         let mut lines = flatten(&p.stamps, transform);
         lines.extend(flatten(&p.split_lines, transform));
-        Ok(FillK5 { radial, guides, texture, lines, transform: *transform })
+        Ok(FillK5 { radial, guides, texture, lines, transform: *transform, hidden: None })
     }
 
     /// True when no K5 effect is set (the fill sews exactly as before wave K5).

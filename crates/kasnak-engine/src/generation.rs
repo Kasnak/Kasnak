@@ -37,6 +37,9 @@ pub(crate) struct GenEnv<'a> {
     pub assets: Option<&'a Assets>,
     /// The design's embedded motifs and fill patterns (D-60, `Design::motifs`).
     pub motifs: &'a [Motif],
+    /// Fills: the later covers over the object (hidden edge runs, set by
+    /// `overlaps::generate_cut`); `None` = nothing hides it.
+    pub hidden: Option<&'a [kasnak_geom::Polygon]>,
 }
 
 /// A generated object: its stitches and, for objects sewn in other threads than the object's
@@ -55,7 +58,7 @@ pub(crate) fn generate(object: &Object, env: &GenEnv) -> Result<Gen> {
         return Ok(Gen { stitches: ObjectStitches::new(object.id, Vec::new()), runs: None });
     }
     let ctx = kasnak_stitch::GenContext { fabric: env.fabric, machine: env.machine };
-    let extras = kasnak_stitch::GenExtras { motifs: env.motifs };
+    let extras = kasnak_stitch::GenExtras { motifs: env.motifs, hidden: env.hidden };
     if let Shape::Text(_) = &object.shape {
         // Glyph parameters follow the design's defaults version too (old lettering stays as is).
         let glyphs = text_ops::expand(object, env.version, env.assets)?;

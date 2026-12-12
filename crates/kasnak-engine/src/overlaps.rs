@@ -24,6 +24,12 @@
 //! Only area kinds are cut: fill, contour, open fill, stipple and cross on closed paths or
 //! columns, and satin on closed paths (auto columns). Runs, column satins, appliqués, text and
 //! stitch-only objects keep all their stitches.
+//!
+//! **Hidden edge runs** (`Object::skip_hidden_edge_run`, set by auto-digitize). A fill leaves
+//! the edge-run underlay out around the outline rings that lie mostly under later covers
+//! ([`hidden_by`]: every cover counts, narrow ones too). That edge is hidden and the later
+//! object brings its own foundation, so the run only piles thread on thread there; the tatami
+//! underlay and the top stitching are unchanged (no cut unless `remove_overlaps` is set too).
 
 use crate::generation::{Gen, GenEnv};
 use crate::text_ops::Assets;
@@ -55,11 +61,16 @@ pub(crate) enum CoverSource {
     Text(Box<Object>),
 }
 
-/// The later covers of one object with `remove_overlaps`, in sewing order. Part of the
+/// The later covers of one [`keyed`] object, in sewing order. Part of the
 /// object's cache key: the object is regenerated when this changes.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CoverKey {
     sources: Vec<Arc<CoverSource>>,
+}
+
+/// Does `o` depend on the objects sewn after it (overlap removal or hidden edge runs)?
+pub(crate) fn keyed(o: &Object) -> bool {
+    (o.remove_overlaps || (o.skip_hidden_edge_run && matches!(o.stitch, StitchKind::Fill(_)))) && cuttable(o)
 }
 
 /// Is `o` cut by later objects when it has `remove_overlaps`?
@@ -110,6 +121,7 @@ fn cover_source(o: &Object) -> Option<CoverSource> {
             t.exit = None;
             t.locked = false;
             t.remove_overlaps = false;
+            t.skip_hidden_edge_run = false;
             t.connector = kasnak_core::Connector::Auto;
             CoverSource::Text(Box::new(t))
         }),
@@ -180,11 +192,11 @@ fn touches(a: &Rect, b: &Rect) -> bool {
 /// `None` = not computed yet, `Some(None)` = the object covers nothing.
 type LazyCover = Option<Option<(Option<Rect>, Arc<CoverSource>)>>;
 
-/// Cover keys for `objects` (all from `design`): `Some` for objects with `remove_overlaps`
-/// that later objects may cover, `None` otherwise. Designs without the option pay one scan.
+/// Cover keys for `objects` (all from `design`): `Some` for [`keyed`] objects that later objects
+/// may cover, `None` otherwise. Designs without such objects pay one scan.
 pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> Vec<Option<CoverKey>> {
     let mut keys: Vec<Option<CoverKey>> = vec![None; objects.len()];
-    if !objects.iter().any(|o| o.remove_overlaps && cuttable(o)) {
+    if !objects.iter().any(|o| keyed(o)) {
         return keys;
     }
     let index: HashMap<kasnak_core::ObjectId, usize> =
@@ -192,7 +204,7 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
     // Covers of the design objects, built once and shared between keys.
     let mut covers: Vec<LazyCover> = vec![None; design.objects.len()];
     for (k, o) in objects.iter().enumerate() {
-        if !(o.remove_overlaps && cuttable(o)) {
+        if !keyed(o) {
             continue;
         }
         let Some(&at) = index.get(&o.id) else { continue };
@@ -222,7 +234,7 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
 }
 
 /// Closed rings of a filled shape in design coordinates.
-fn area_rings(shape: &Shape, t: &Affine) -> Vec<Vec<Point>> {
+pub(crate) fn area_rings(shape: &Shape, t: &Affine) -> Vec<Vec<Point>> {
     let flat = |p: &Path| p.transform(t).flatten(FLATTEN_MM);
     match shape {
         Shape::Path { path } => flat(path).into_iter().filter(|l| l.closed).map(|l| l.points).collect(),
@@ -322,6 +334,18 @@ fn source_polygons(s: &CoverSource, assets: Option<&Assets>, out: &mut Vec<Polyg
     Ok(())
 }
 
+/// The later covers whose bounds touch `own` (design coordinates, not merged).
+fn cover_polygons(own: &[Polygon], key: &CoverKey, assets: Option<&Assets>) -> Result<Vec<Polygon>> {
+    let own_bounds = kasnak_geom::polygon::bounds(own).inflate(OVERLAP_MM);
+    let mut cover: Vec<Polygon> = Vec::new();
+    for s in &key.sources {
+        let mut polys = Vec::new();
+        source_polygons(s, assets, &mut polys)?;
+        cover.extend(polys.into_iter().filter(|p| touches(&p.bounds(), &own_bounds)));
+    }
+    Ok(cover)
+}
+
 /// The object's area minus the later covers (shrunk by [`OVERLAP_MM`]), in design
 /// coordinates. `None` when nothing is removed. `object` is the sewn (warped) object.
 pub(crate) fn cut_area(
@@ -333,13 +357,7 @@ pub(crate) fn cut_area(
     if own.is_empty() {
         return Ok(None);
     }
-    let own_bounds = kasnak_geom::polygon::bounds(&own).inflate(OVERLAP_MM);
-    let mut cover: Vec<Polygon> = Vec::new();
-    for s in &key.sources {
-        let mut polys = Vec::new();
-        source_polygons(s, assets, &mut polys)?;
-        cover.extend(polys.into_iter().filter(|p| touches(&p.bounds(), &own_bounds)));
-    }
+    let cover = cover_polygons(&own, key, assets)?;
     if cover.is_empty() {
         return Ok(None);
     }
@@ -362,13 +380,39 @@ pub(crate) fn cut_area(
     Ok(Some(left))
 }
 
-/// Generate an object, cut by its later covers when it has a cover key (see the module docs).
+/// The later covers over the object (design coordinates, not merged, not shrunk; narrow ones
+/// included). `None` when none touches it. `object` is the sewn object.
+pub(crate) fn hidden_by(
+    object: &Object,
+    key: &CoverKey,
+    assets: Option<&Assets>,
+) -> Result<Option<Vec<Polygon>>> {
+    let own = kasnak_geom::polygons_from_rings(&area_rings(&object.shape, &object.transform));
+    if own.is_empty() {
+        return Ok(None);
+    }
+    let cover = cover_polygons(&own, key, assets)?;
+    Ok((!cover.is_empty()).then_some(cover))
+}
+
+/// Generate a [`keyed`] object: cut by its later covers (`remove_overlaps`) and / or without the
+/// edge run they hide (`skip_hidden_edge_run`); see the module docs.
 pub(crate) fn generate_cut(object: &Object, key: Option<&CoverKey>, env: &GenEnv) -> Result<Gen> {
+    let Some(key) = key else { return crate::generation::generate(object, env) };
+    // Hidden edge runs: the fill learns what the later covers hide.
+    let hidden = if object.skip_hidden_edge_run && matches!(object.stitch, StitchKind::Fill(_)) {
+        hidden_by(&*crate::envelope::effective(object)?, key, env.assets)?
+    } else {
+        None
+    };
+    let env = &GenEnv { hidden: hidden.as_deref(), ..*env };
     let generate = |o: &Object| crate::generation::generate(o, env);
-    let Some(key) = key else { return generate(object) };
     let Some(inverse) = object.transform.inverse().filter(|t| t.0.iter().all(|v| v.is_finite())) else {
         return generate(object);
     };
+    if !object.remove_overlaps {
+        return generate(object);
+    }
     // The cut works on the sewn shape (envelope applied, D-54).
     let sewn = crate::envelope::effective(object)?;
     let object: &Object = &sewn;

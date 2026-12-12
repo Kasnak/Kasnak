@@ -9,7 +9,8 @@
 //! - [`GenContext`]
 //! - [`generate`]
 //!
-//! Additive: [`generate_with`] (D-48), [`generate_full`] / [`GenExtras`] (D-60: design motifs),
+//! Additive: [`generate_with`] (D-48), [`generate_full`] / [`GenExtras`] (D-60: design motifs;
+//! hidden edge runs: the later covers over a fill),
 //! [`generate_blocks`] / [`ThreadBlocks`] (colour blocks of tartan and multicolour satin),
 //! the motif library ([`builtin_motifs`], [`motif_from_object`], [`motif_from_paths`],
 //! [`motif_refs`]) and the free-standing lace check ([`lace_unsupported_areas`]).
@@ -114,6 +115,11 @@ pub struct GenExtras<'a> {
     /// The design's embedded motifs and fill patterns (`Design::motifs`), looked up by the
     /// motif run / fill kinds and textured fills. Built-in ids (`"builtin:…"`) need nothing.
     pub motifs: &'a [Motif],
+    /// Fills only (`Object::skip_hidden_edge_run`): the areas of the objects sewn later over the
+    /// fill, in design coordinates (they may overlap). Outline rings of the fill that lie mostly
+    /// inside them get no edge-run underlay (the edge is hidden; the later object brings its own
+    /// foundation). `None` = nothing hides the fill.
+    pub hidden: Option<&'a [kasnak_geom::Polygon]>,
 }
 
 /// [`generate_with`] with design data (D-60): motif runs, motif fills and textured fills
@@ -170,7 +176,8 @@ pub fn generate_blocks(
         }
         StitchKind::Fill(p) => {
             let ofx = common::ObjFx::of(object);
-            let k5 = fill_k5::FillK5::of(p, &object.transform, extras.motifs)?;
+            let mut k5 = fill_k5::FillK5::of(p, &object.transform, extras.motifs)?;
+            k5.hidden = extras.hidden.map(<[_]>::to_vec);
             (fill::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx, &k5)?, PostMode::Generated)
         }
         StitchKind::Contour(p) => {

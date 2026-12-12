@@ -37,7 +37,7 @@ pub(crate) fn generate(
         let ul = if layers.is_empty() {
             Plan::new()
         } else {
-            crate::underlay::area_layers(&polys, &layers, angle, entry, t.start(), env)
+            crate::underlay::area_layers(&polys, &layers, angle, entry, t.start(), env, None)
         };
         if ul.is_empty() {
             plan = t;

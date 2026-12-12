@@ -158,6 +158,7 @@ pub(crate) fn params_schema() -> Value {
             "locked": flag("lock / unlock the object (false unlocks a locked object; only when the user asks)"),
             "connector": {"type": "string", "enum": ["auto", "trim", "travel", "stop"], "description": "after this object: auto, always trim, always travel (no trim), or stop the machine"},
             "remove_overlaps": flag("cut away this object's stitching where objects sewn later cover it"),
+            "skip_hidden_edge_run": flag("fills: no edge-run underlay around outlines that objects sewn later cover (fewer thread layers where shapes meet)"),
             "angle_lines": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "stitch-direction lines across a closed fill / satin / contour shape: [[x1, y1, x2, y2], …] in design mm, each from side to side (1 = fixed angle, 2+ = blended); [] clears"},
             "tie_in": flag("lock stitches when starting after a trim / colour change"),
             "tie_off": flag("lock stitches before a trim / colour change / end"),
@@ -186,7 +187,7 @@ pub(crate) fn params_schema() -> Value {
             motif_run: motif, size, spacing, flip, alternate, repeats. motif_fill: motif, size, spacing_x, spacing_y, row_offset, angle_deg, repeats. \
             fill extras: radial_centre, guide_curves, texture, stamps, split_lines. applique: fabric. \
             text objects also: text, height_mm, letter_spacing, line_spacing, weight, align, glyph_stitch, angle_deg (glyph angle), vertical, letter_order, placeholder, alternate_threads, border, shadow, glyph_overrides. \
-            Every object: underlay, name, visible, locked, connector, remove_overlaps, angle_lines, guide, envelope, pins, lock stitches (tie_in, tie_off, lock_style, lock_length, lock_count, tie_off_style, tie_off_length, tie_off_count).",
+            Every object: underlay, name, visible, locked, connector, remove_overlaps, skip_hidden_edge_run (fills), angle_lines, guide, envelope, pins, lock stitches (tie_in, tie_off, lock_style, lock_length, lock_count, tie_off_style, tie_off_length, tie_off_count).",
         "properties": props
     })
 }
@@ -367,7 +368,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_params",
             "Set stitch parameters",
-            "Change some parameters of objects' current stitch type (and text properties and effects of text objects: border, shadow, vertical, letters …), plus object settings every object has: name, visible, locked, connector, remove_overlaps, angle_lines, guide, envelope, pins, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
+            "Change some parameters of objects' current stitch type (and text properties and effects of text objects: border, shadow, vertical, letters …), plus object settings every object has: name, visible, locked, connector, remove_overlaps, skip_hidden_edge_run (fills), angle_lines, guide, envelope, pins, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
             obj(json!({"ids": ids_schema(), "params": params_schema()}), &["params"]),
         ),
         def(
