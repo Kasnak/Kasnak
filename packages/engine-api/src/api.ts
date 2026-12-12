@@ -112,6 +112,31 @@ export interface BuildInfo {
   built: string;
 }
 
+/** A newer build offered by the update feed (D-68). */
+export interface UpdateInfo {
+  /** e.g. "0.3.1" */
+  version: string;
+  /** Release notes, when the feed has them. */
+  notes?: string;
+  /** Release date, when the feed has one. */
+  date?: string;
+}
+
+/**
+ * In-app updates (desktop, D-68). Updates are signed with Kasnak's update key; anything else is
+ * refused before it runs.
+ */
+export interface UpdatesApi {
+  /** Ask the update feed. null = this is the newest version. Rejects when the feed can't be reached. */
+  check(): Promise<UpdateInfo | null>;
+  /**
+   * Download the update found by the last `check`, verify its signature and install it: Kasnak
+   * closes, the installer shows only a progress bar and opens Kasnak again. `onProgress` gets the
+   * bytes so far and the total when known. Rejects on a failed download or signature.
+   */
+  install(onProgress?: (done: number, total: number | null) => void): Promise<void>;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
   /** Optional (D-65): the running build. */
@@ -171,6 +196,8 @@ export interface HostApi {
    * design given as .kas bytes; the editor keeps its document.
    */
   openPersonalise?(kas: Uint8Array, name: string): Promise<void>;
+  /** Optional (desktop, D-68): signed in-app updates. The web edition updates through its service worker. */
+  updates?: UpdatesApi;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------

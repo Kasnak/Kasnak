@@ -97,6 +97,8 @@ import { createElementsActions } from '../elements/actions';
 import { createFunctionActions } from '../functions/actions';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 import { Info } from 'lucide-react'; // ui-fn (arrange/digitize), D-65: About
+import { RefreshCw } from 'lucide-react'; // D-68: Check for updates
+import { checkForUpdates } from './updates';
 // wave Z (D-66): go through the issues, quicker to sew, test swatches
 import { createIssueActions } from '../issues/actions';
 import { createDrawActions } from '../draw/actions';
@@ -443,6 +445,8 @@ export function createActions(c: Controller): Action[] {
       label: 'help.website',
       run: () => void c.engine.host.openUrl('https://kasnak.org').catch(() => undefined),
     },
+    // D-68: desktop only (the web edition updates through its service worker)
+    { id: 'help.updates', group: 'help', label: 'menu.checkUpdates', icon: RefreshCw, available: !!c.root.host.updates, run: () => void checkForUpdates(c, true) },
     { id: 'help.about', group: 'help', label: 'menu.about', icon: Info, run: () => c.openDialog({ kind: 'about' }) }, // ui-fn (arrange/digitize), D-65
   ];
   // ui-arrange (K1): groups, sewing order, shaping, selection, stitch settings, threads

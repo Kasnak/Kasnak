@@ -436,3 +436,12 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
   "<model> (custom)" (a design holds one custom machine, so an unused one is replaced).
   `run_validation` marks hidden issues `hidden: true` and counts them.
 - `diff_commands` (open / new / batch) now carries `hidden_issues` (`SetHiddenIssues`).
+
+## In-app updates (D-68)
+
+- **@kasnak/engine-api:** `HostApi.updates?: UpdatesApi` (desktop): `check()` → `UpdateInfo | null`
+  (`version`, `notes?`, `date?`; rejects when the feed can't be reached) and
+  `install(onProgress?)` (download, signature check, passive installer; Kasnak closes). The web
+  edition has none.
+- **kasnak-desktop:** commands `update_check` and `update_install` (progress through a channel of
+  `{ done, total }`), `src-tauri/src/updates.rs`.

@@ -24,6 +24,7 @@ import { AiPanel } from './components/ai/AiPanel';
 import { DialogHost } from './components/dialogs/DialogHost';
 // ui-shell (K1/K2)
 import { installShell } from './shell/install';
+import { scheduleUpdateCheck } from './app/updates';
 import { effectiveKeys } from './app/useActions';
 import { HistoryPanel } from './components/shell/HistoryPanel';
 import { HelpCard } from './components/shell/HelpCard';
@@ -67,8 +68,11 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallElements = installElements(ctx.controller);
     // ui-fixes (owner report 2026-10-26)
     const uninstallFunctions = installFunctions(ctx.controller);
+    // D-68: the quiet daily update check (desktop)
+    const stopUpdateCheck = scheduleUpdateCheck(ctx.controller);
     void ctx.controller.init();
     return () => {
+      stopUpdateCheck();
       uninstallLibrary();
       uninstallProduction();
       uninstallLettering();

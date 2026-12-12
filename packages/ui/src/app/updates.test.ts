@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HostApi, UpdateInfo, UpdatesApi } from '@kasnak/engine-api';
+import { createI18n } from '../i18n';
+import { createMockEngine } from '../testing/mockEngine';
+import { rectanglePath } from '../lib/shapes';
+import { makePathObject } from '../lib/objects';
+import { Controller, SETTINGS } from '../store/controller';
+import { createAppStore } from '../store/store';
+import { createActions } from './actions';
+import { checkForUpdates, scheduleUpdateCheck, STARTUP_CHECK_DELAY_MS, UPDATE_SETTINGS } from './updates';
+
+function fakeUpdates(found: UpdateInfo | null | Error) {
+  const calls: string[] = [];
+  const updates: UpdatesApi = {
+    async check() {
+      calls.push('check');
+      if (found instanceof Error) throw found;
+      return found;
+    },
+    async install(onProgress) {
+      calls.push('install');
+      onProgress?.(50, 200);
+      onProgress?.(200, 200);
+    },
+  };
+  return { updates, calls };
+}
+
+async function setup(updates: UpdatesApi | undefined, settings: Record<string, unknown> = {}) {
+  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, ...settings } });
+  (engine.host as HostApi).updates = updates;
+  const store = createAppStore();
+  const c = new Controller(engine, store, createI18n('en'));
+  await c.init();
+  await c.settled();
+  return { engine, store, c };
+}
+
+const toasts = (c: Controller) => c.store.getState().toasts;
+
+afterEach(() => vi.useRealTimers());
+
+describe('in-app updates (D-68)', () => {
+  it('offers a found update and installs it with progress', async () => {
+    const f = fakeUpdates({ version: '9.9.9' });
+    const { c, store } = await setup(f.updates);
+    const seen: (string | null)[] = [];
+    const unsub = store.subscribe((s) => seen.push(s.busy));
+    await checkForUpdates(c, false);
+    const notice = toasts(c).at(-1);
+    expect(notice?.message).toBe('Kasnak 9.9.9 is ready to install.');
+    expect(notice?.action?.label).toBe('Update now');
+    notice!.action!.run();
+    await vi.waitFor(() => expect(f.calls).toEqual(['check', 'install']));
+    expect(seen).toContain('Downloading the update… 25 %');
+    expect(seen).toContain('Installing the update: Kasnak opens again by itself.');
+    unsub();
+    c.dispose();
+  });
+
+  it('refuses to install over unsaved changes', async () => {
+    const f = fakeUpdates({ version: '9.9.9' });
+    const { c } = await setup(f.updates);
+    await c.addObjects([makePathObject(rectanglePath({ x: 0, y: 0 }, { x: 20, y: 20 }), 0, 'Square')], 'Add');
+    await checkForUpdates(c, true);
+    toasts(c).at(-1)!.action!.run();
+    await vi.waitFor(() => expect(toasts(c).at(-1)?.message).toMatch(/^Save or close your unsaved designs first/));
+    expect(f.calls).toEqual(['check']);
+    c.dispose();
+  });
+
+  it('reports "up to date" and failures only when asked from the menu', async () => {
+    const none = await setup(fakeUpdates(null).updates);
+    await checkForUpdates(none.c, false);
+    expect(toasts(none.c)).toHaveLength(0);
+    await checkForUpdates(none.c, true);
+    expect(toasts(none.c).at(-1)?.message).toMatch(/^Kasnak .+ is up to date\.$/);
+    none.c.dispose();
+
+    const offline = await setup(fakeUpdates(new Error('offline')).updates);
+    await checkForUpdates(offline.c, false);
+    expect(toasts(offline.c)).toHaveLength(0);
+    await checkForUpdates(offline.c, true);
+    expect(toasts(offline.c).at(-1)?.message).toBe('Could not check for updates: offline');
+    offline.c.dispose();
+  });
+
+  it('checks at start once a day unless turned off', async () => {
+    const run = async (settings: Record<string, unknown>) => {
+      const f = fakeUpdates(null);
+      const { c, engine } = await setup(f.updates, settings);
+      vi.useFakeTimers();
+      const stop = scheduleUpdateCheck(c);
+      await vi.advanceTimersByTimeAsync(STARTUP_CHECK_DELAY_MS + 10);
+      stop();
+      vi.useRealTimers();
+      const last = await engine.host.loadSetting<number>(UPDATE_SETTINGS.lastCheck);
+      c.dispose();
+      return { checked: f.calls.includes('check'), last };
+    };
+    const first = await run({});
+    expect(first.checked).toBe(true);
+    expect(typeof first.last).toBe('number');
+    expect((await run({ [UPDATE_SETTINGS.lastCheck]: Date.now() - 60_000 })).checked).toBe(false);
+    expect((await run({ [UPDATE_SETTINGS.lastCheck]: Date.now() - 25 * 3600_000 })).checked).toBe(true);
+    expect((await run({ [UPDATE_SETTINGS.auto]: false })).checked).toBe(false);
+  });
+
+  it('shows Help ▸ Check for updates only where the host can update', async () => {
+    const desktop = await setup(fakeUpdates(null).updates);
+    expect(createActions(desktop.c).some((a) => a.id === 'help.updates')).toBe(true);
+    desktop.c.dispose();
+    const web = await setup(undefined);
+    expect(createActions(web.c).some((a) => a.id === 'help.updates')).toBe(false);
+    web.c.dispose();
+  });
+});

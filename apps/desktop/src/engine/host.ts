@@ -1,8 +1,9 @@
 // HostApi for the desktop: native dialogs (plugin-dialog) + Rust file/settings/autosave commands.
 
+import { Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { HostApi, PickedFile, RecoveryInfo, SavedFile } from '@kasnak/engine-api';
+import type { HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo } from '@kasnak/engine-api';
 import { call, callBinary } from './ipc';
 import { createDesktopLibrary, desktopHostK3 } from './library';
 import {
@@ -139,6 +140,16 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
       if (buffer.byteLength === 0) return null;
       const frame = decodeFrame<{ name: string; path: string }>(buffer);
       return { name: frame.header.name, path: frame.header.path, bytes: framePayload(buffer, frame) };
+    },
+
+    // D-68: signed in-app updates (src-tauri/src/updates.rs)
+    updates: {
+      check: () => call<UpdateInfo | null>('update_check'),
+      async install(onProgress): Promise<void> {
+        const progress = new Channel<{ done: number; total: number | null }>();
+        progress.onmessage = (p) => onProgress?.(p.done, p.total ?? null);
+        await call<void>('update_install', { progress });
+      },
     },
 
     // wave K3 (D-52, MC-05, OU-14)

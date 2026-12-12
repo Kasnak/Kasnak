@@ -89,7 +89,7 @@ const FILE_IDS = [
   'file.closeTab',
 ];
 const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
-const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website', 'help.about'];
+const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website', 'help.updates', 'help.about'];
 
 /** Items of the View menu (also used inside the compact ☰ menu). */
 function ViewItems({ actions }: { actions: Action[] }) {

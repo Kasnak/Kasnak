@@ -129,6 +129,7 @@ export const fr: Translation = {
     decorateTip: 'Décorer : copies liées, motifs, enveloppe, dégradés, embranchement, éléments, styles',
     selectFirst: 'Sélectionnez d’abord un objet.',
     about: 'À propos de Kasnak',
+    checkUpdates: 'Rechercher des mises à jour…',
   },
   arrange: {
     left: 'Aligner à gauche',
@@ -191,6 +192,20 @@ export const fr: Translation = {
     shortcuts: 'Raccourcis clavier',
     welcome: 'Bienvenue et modèles',
     website: 'Site web de Kasnak',
+  },
+  // D-68: in-app updates (desktop)
+  updates: {
+    available: 'Kasnak {{version}} est prêt à être installé.',
+    install: 'Mettre à jour',
+    upToDate: 'Kasnak {{version}} est à jour.',
+    checkFailed: 'Impossible de rechercher des mises à jour : {{message}}',
+    saveFirst: 'Enregistrez ou fermez d’abord vos dessins non enregistrés : Kasnak se ferme pour se mettre à jour.',
+    downloading: 'Téléchargement de la mise à jour…',
+    downloadingPct: 'Téléchargement de la mise à jour… {{pct}} %',
+    installing: 'Installation de la mise à jour : Kasnak se rouvrira tout seul.',
+    failed: 'La mise à jour ne s’est pas installée : {{message}}',
+    auto: 'Rechercher des mises à jour',
+    autoHint: 'Une fois par jour au démarrage de Kasnak. Les mises à jour sont signées : Kasnak n’installe que les siennes.',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

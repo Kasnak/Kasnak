@@ -146,6 +146,7 @@ export const en = {
     decorateTip: 'Decorate: linked copies, motifs, envelope, blends, branching, elements, styles',
     selectFirst: 'Select an object first.',
     about: 'About Kasnak',
+    checkUpdates: 'Check for updates…',
   },
   arrange: {
     left: 'Align left',
@@ -208,6 +209,20 @@ export const en = {
     shortcuts: 'Keyboard shortcuts',
     welcome: 'Welcome & templates',
     website: 'Kasnak website',
+  },
+  // D-68: in-app updates (desktop)
+  updates: {
+    available: 'Kasnak {{version}} is ready to install.',
+    install: 'Update now',
+    upToDate: 'Kasnak {{version}} is up to date.',
+    checkFailed: 'Could not check for updates: {{message}}',
+    saveFirst: 'Save or close your unsaved designs first: Kasnak closes to update.',
+    downloading: 'Downloading the update…',
+    downloadingPct: 'Downloading the update… {{pct}} %',
+    installing: 'Installing the update: Kasnak opens again by itself.',
+    failed: 'The update did not install: {{message}}',
+    auto: 'Check for updates',
+    autoHint: 'Once a day when Kasnak starts. Updates are signed: Kasnak installs only its own.',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

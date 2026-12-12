@@ -147,6 +147,7 @@ export const tr: Translation = {
     decorateTip: 'Süsle: bağlı kopyalar, motifler, zarf, renk geçişi, dallandırma, öğeler, stiller',
     selectFirst: 'Önce bir nesne seçin.',
     about: 'Kasnak hakkında',
+    checkUpdates: 'Güncellemeleri denetle…',
   },
   arrange: {
     left: 'Sola hizala',
@@ -209,6 +210,20 @@ export const tr: Translation = {
     shortcuts: 'Klavye kısayolları',
     welcome: 'Hoş geldiniz ve şablonlar',
     website: 'Kasnak web sitesi',
+  },
+  // D-68: in-app updates (desktop)
+  updates: {
+    available: 'Kasnak {{version}} yüklenmeye hazır.',
+    install: 'Şimdi güncelle',
+    upToDate: 'Kasnak {{version}} güncel.',
+    checkFailed: 'Güncellemeler denetlenemedi: {{message}}',
+    saveFirst: 'Önce kaydedilmemiş tasarımlarınızı kaydedin ya da kapatın: Kasnak güncellemek için kapanır.',
+    downloading: 'Güncelleme indiriliyor…',
+    downloadingPct: 'Güncelleme indiriliyor… %{{pct}}',
+    installing: 'Güncelleme yükleniyor: Kasnak kendiliğinden yeniden açılır.',
+    failed: 'Güncelleme yüklenemedi: {{message}}',
+    auto: 'Güncellemeleri denetle',
+    autoHint: 'Kasnak açılırken günde bir kez. Güncellemeler imzalıdır: Kasnak yalnızca kendi güncellemelerini yükler.',
   },
   // ui-fn (arrange/digitize), D-65: Yardım ▸ Kasnak hakkında, Ayarlar'daki sürüm
   about: {

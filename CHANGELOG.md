@@ -9,6 +9,14 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.3.1] — 2026-12-12
+
+### Added
+- Updates without the setup wizard (PLAN.md D-68): Help ▸ Check for updates, and a quiet check
+  once a day when Kasnak starts (Settings can turn it off). "Update now" downloads the new
+  version, checks that it is signed by Kasnak, closes Kasnak, shows a progress bar and opens
+  Kasnak again. Windows asks for permission once. It waits until your designs are saved.
+
 ## [0.3.0] — 2026-12-12
 
 Wave Z (PLAN.md D-66, D-67): lessons from comparing Kasnak with the new open-source app Zigzag,

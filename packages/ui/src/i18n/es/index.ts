@@ -129,6 +129,7 @@ export const es: Translation = {
     decorateTip: 'Decorar: copias vinculadas, motivos, envolvente, mezclas, ramificación, elementos, estilos',
     selectFirst: 'Selecciona primero un objeto.',
     about: 'Acerca de Kasnak',
+    checkUpdates: 'Buscar actualizaciones…',
   },
   arrange: {
     left: 'Alinear a la izquierda',
@@ -191,6 +192,20 @@ export const es: Translation = {
     shortcuts: 'Atajos de teclado',
     welcome: 'Bienvenida y plantillas',
     website: 'Sitio web de Kasnak',
+  },
+  // D-68: in-app updates (desktop)
+  updates: {
+    available: 'Kasnak {{version}} está listo para instalarse.',
+    install: 'Actualizar ahora',
+    upToDate: 'Kasnak {{version}} está actualizado.',
+    checkFailed: 'No se pudieron buscar actualizaciones: {{message}}',
+    saveFirst: 'Guarda o cierra primero tus diseños sin guardar: Kasnak se cierra para actualizarse.',
+    downloading: 'Descargando la actualización…',
+    downloadingPct: 'Descargando la actualización… {{pct}} %',
+    installing: 'Instalando la actualización: Kasnak se abrirá de nuevo solo.',
+    failed: 'La actualización no se instaló: {{message}}',
+    auto: 'Buscar actualizaciones',
+    autoHint: 'Una vez al día al iniciar Kasnak. Las actualizaciones están firmadas: Kasnak solo instala las suyas.',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

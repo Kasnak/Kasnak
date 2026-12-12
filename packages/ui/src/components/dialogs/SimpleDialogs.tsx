@@ -1,6 +1,6 @@
 // Settings, unsaved-changes guard, crash recovery, keyboard shortcuts.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import type { RecoveryInfo } from '@kasnak/engine-api';
@@ -15,6 +15,7 @@ import { UnitsPicker } from '../panels/UnitsPicker';
 import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../shell/install';
 import { UI_SCALE_STEPS } from '../../shell/prefs';
 import { VersionFooter } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
+import { UPDATE_SETTINGS } from '../../app/updates';
 
 /** The interface language (Settings, welcome dialog): each language in its own name, machine-translated ones marked beta. */
 export function LanguageSelect() {
@@ -29,6 +30,21 @@ export function LanguageSelect() {
       onChange={(v) => void c.setLanguage(v)}
     />
   );
+}
+
+/** D-68: the daily update check at start (desktop). */
+function UpdatesSwitch() {
+  const { t } = useTranslation();
+  const c = useController();
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    void c.root.host.loadSetting<boolean>(UPDATE_SETTINGS.auto).then((v) => setOn(v !== false), () => undefined);
+  }, [c]);
+  const change = (v: boolean) => {
+    setOn(v);
+    void c.root.host.saveSetting(UPDATE_SETTINGS.auto, v).catch(() => undefined);
+  };
+  return <SwitchRow label={t('updates.auto')} checked={on} hint={t('updates.autoHint')} onChange={change} />;
 }
 
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
@@ -114,6 +130,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
         </FieldRow>
       )}
       <McpSection focus={section === 'mcp'} />
+      {c.root.host.updates && <UpdatesSwitch />}
       <p className="k-muted k-settings-about">{t('settings.about')}</p>
     </Modal>
   );

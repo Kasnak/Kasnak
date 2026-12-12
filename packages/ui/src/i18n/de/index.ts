@@ -129,6 +129,7 @@ export const de: Translation = {
     decorateTip: 'Verzieren: verknüpfte Kopien, Motive, Hülle, Verläufe, Verzweigung, Elemente, Stile',
     selectFirst: 'Wählen Sie zuerst ein Objekt aus.',
     about: 'Über Kasnak',
+    checkUpdates: 'Nach Updates suchen…',
   },
   arrange: {
     left: 'Links ausrichten',
@@ -191,6 +192,20 @@ export const de: Translation = {
     shortcuts: 'Tastenkürzel',
     welcome: 'Willkommen und Vorlagen',
     website: 'Kasnak-Website',
+  },
+  // D-68: in-app updates (desktop)
+  updates: {
+    available: 'Kasnak {{version}} kann installiert werden.',
+    install: 'Jetzt aktualisieren',
+    upToDate: 'Kasnak {{version}} ist aktuell.',
+    checkFailed: 'Die Suche nach Updates ist fehlgeschlagen: {{message}}',
+    saveFirst: 'Speichern oder schließen Sie zuerst Ihre ungespeicherten Designs: Kasnak wird für das Update geschlossen.',
+    downloading: 'Das Update wird heruntergeladen…',
+    downloadingPct: 'Das Update wird heruntergeladen… {{pct}} %',
+    installing: 'Das Update wird installiert: Kasnak öffnet sich danach von selbst.',
+    failed: 'Das Update wurde nicht installiert: {{message}}',
+    auto: 'Nach Updates suchen',
+    autoHint: 'Einmal täglich beim Start von Kasnak. Updates sind signiert: Kasnak installiert nur seine eigenen.',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

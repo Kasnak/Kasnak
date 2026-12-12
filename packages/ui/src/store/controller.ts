@@ -1284,10 +1284,11 @@ export class Controller {
     this.set({ dialog: null });
   }
 
-  toast(kind: Toast['kind'], message: string, action?: Toast['action']): void {
+  /** `ms`: how long it stays (default 4 s, errors 8 s). */
+  toast(kind: Toast['kind'], message: string, action?: Toast['action'], ms?: number): void {
     const id = ++this.toastId;
     this.set({ toasts: [...this.s.toasts, { id, kind, message, action }].slice(-4) });
-    const ms = kind === 'error' ? 8000 : 4000;
+    ms ??= kind === 'error' ? 8000 : 4000;
     setTimeout(() => this.dismissToast(id), ms);
   }
 

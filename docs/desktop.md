@@ -536,7 +536,37 @@ ratio.
   `kasnak` binary still has to be shipped in the Linux packages (like `kasnak-mcp`). Not built or
   tested here.
 
+## Updates (D-68)
+
+The app updates itself through `tauri-plugin-updater` (`src-tauri/src/updates.rs`, host
+`updates` in `src/engine/host.ts`, UI in `packages/ui/src/app/updates.ts`): Help ▸ Check for
+updates, and a quiet check once a day, 8 s after start (Settings ▸ "Check for updates" turns it
+off; settings `updates.auto`, `updates.lastCheck`). "Update now" is refused while a document has
+unsaved changes; otherwise the installer is downloaded, its signature checked against
+`plugins.updater.pubkey` in `tauri.conf.json`, and run as `setup.exe /P /UPDATE /R` (passive:
+one UAC prompt, a progress bar, no pages; Kasnak opens again). The plugin exits the app as the
+installer starts; the next start finds the old session marker with no autosaves in it.
+
+**Signing key.** `C:\Users\<release user>\.kasnak-release\kasnak-updater.key` (no password; never
+in the repository; keep a backup offline). `bundle.createUpdaterArtifacts` is on, so
+`tauri build` needs the key and writes `Kasnak_<version>_x64-setup.exe.sig` next to the
+installer. A local test build without the key:
+`--config {bundle:{createUpdaterArtifacts:false}}`.
+
+**Release.**
+```bash
+TAURI_SIGNING_PRIVATE_KEY=C:/Users/<release user>/.kasnak-release/kasnak-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= \
+  CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-final CARGO_BUILD_JOBS=4 pnpm --filter @kasnak/desktop tauri build
+node apps/desktop/scripts/updater-feed.mjs D:/KasnakDev/target-desktop-final   # checks the signature, writes latest.json
+```
+Then create the GitHub release `v<version>` with the installer and `latest.json` as assets
+(`latest.json` last): the app reads
+`https://github.com/kasnak/kasnak/releases/latest/download/latest.json`. `--base-url` points the
+feed at another host. Without a published feed, install a new build on a PC with
+`Kasnak_<version>_x64-setup.exe /P /UPDATE /R` (no wizard pages).
+
 ## Known gaps
 
 - macOS/Linux bundles (sidecar, thumbnailer, Quick Look) are written but not built or tested.
-- Auto-update (Tauri updater with signed releases, PLAN.md §9.4) is not configured.
+- In-app updates are Windows-only so far (no macOS/Linux update bundles), and the feed only
+  goes live once releases are published on GitHub (`kasnak/kasnak`).

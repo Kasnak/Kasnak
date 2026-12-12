@@ -39,6 +39,7 @@ pub mod host;
 pub mod library;
 pub mod mcp;
 pub mod session;
+pub mod updates;
 pub mod window;
 
 use session::Documents;
@@ -70,6 +71,8 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // D-68: in-app updates (feed and public key in tauri.conf.json).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
@@ -78,6 +81,7 @@ pub fn run() {
         .manage(Documents::new())
         .manage(window::CloseState::default())
         .manage(mcp::McpState::default())
+        .manage(updates::PendingUpdate::default())
         .setup(|app| {
             let host = host::HostState::init(app.handle())?;
             app.manage(host);
@@ -195,6 +199,8 @@ pub fn run() {
             mcp::mcp_set_enabled,
             mcp::mcp_regenerate_token,
             mcp::mcp_set_selection,
+            updates::update_check,
+            updates::update_install,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Kasnak");
