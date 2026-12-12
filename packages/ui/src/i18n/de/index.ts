@@ -89,6 +89,7 @@ export const de: Translation = {
     addText: 'Text hinzufügen',
     addShape: 'Form in der Mitte hinzufügen',
     menubar: 'Hauptmenü',
+    short: 'Menü', // D-69: the guided style's menu button
     file: 'Datei',
     edit: 'Bearbeiten',
     arrange: 'Anordnen',
@@ -416,6 +417,15 @@ export const de: Translation = {
     lettering: 'Beschriftung',
     special: 'Spezial',
     decorate: 'Verzieren', // ui-fn (arrange/digitize)
+  },
+  // D-69: short labels of the guided style's tool tabs
+  toolGroupsShort: {
+    select: 'Auswahl',
+    shapes: 'Formen',
+    lines: 'Linien',
+    fills: 'Füllungen',
+    lettering: 'Text',
+    special: 'Spezial',
   },
   manual: {
     tooLong: 'Länger als die Maschine erlaubt ({{max}} mm)',
@@ -1239,6 +1249,13 @@ export const de: Translation = {
     themeSystem: 'System folgen',
     themeLight: 'Hell',
     themeDark: 'Dunkel',
+    // D-69: interface style
+    style: 'Stil',
+    styles: {
+      canvas: { name: 'Leinwand zuerst', desc: 'Schwebende Bereiche und der meiste Platz für Ihr Design. Die Menüs liegen hinter der Kasnak-Schaltfläche.' },
+      guided: { name: 'Geführt', desc: 'Ein beschrifteter Reiter für jede Werkzeugart, größere Bedienelemente und ein warmer Look.' },
+      studio: { name: 'Studio', desc: 'Angedockte Bereiche, die volle Menüleiste und dichte Bedienelemente für lange Sitzungen. Am besten dunkel.' },
+    },
     about: 'Kasnak ist freie Open-Source-Software (GPL-3.0). Keine Konten, kein Tracking.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'Beta',

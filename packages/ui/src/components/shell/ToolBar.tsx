@@ -1,6 +1,6 @@
 // Left tool bar: tools grouped by purpose, image import, and the active thread swatch.
 
-import { Fragment } from 'react';
+import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
 import { ImagePlus, Plus } from 'lucide-react';
@@ -26,6 +26,22 @@ const GROUPS: { id: string; tools: ToolId[] }[] = [
   { id: 'lettering', tools: ['text'] },
   { id: 'special', tools: ['manual', 'applique'] },
 ];
+
+/** One Tab stop; arrows / Home / End move between the buttons (UX F29). */
+function roveButtons(e: KeyboardEvent<HTMLElement>, selector: string) {
+  const keys = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  if (!keys.includes(e.key)) return;
+  const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(selector)];
+  const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const n = btns.length;
+  const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + step + n) % n;
+  btns.forEach((b, j) => (b.tabIndex = j === next ? 0 : -1));
+  btns[next].focus();
+}
 
 /** One tool button: its tooltip shows the effective (user-rebindable) shortcut (CU-03). */
 function ToolButton({ id, active, onClick }: { id: ToolId; active: boolean; onClick: () => void }) {
@@ -53,6 +69,7 @@ export function ToolBar() {
   const { t } = useTranslation();
   const c = useController();
   const tool = useApp((s) => s.tool);
+  const uiStyle = useApp((s) => s.uiStyle);
   const hasBackdrop = useApp((s) => !!s.design?.backdrop);
   const shown = (id: ToolId) =>
     (id !== 'applique' || c.engine.features.advancedStitches) &&
@@ -66,25 +83,13 @@ export function ToolBar() {
         role="toolbar"
         aria-orientation="vertical"
         aria-label={t('tools.title')}
-        onKeyDown={(e) => {
-          // One Tab stop; arrows / Home / End move between the tools (UX F29).
-          const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
-          if (!keys.includes(e.key)) return;
-          const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.k-tool-btn')];
-          const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-          if (i < 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const n = btns.length;
-          const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
-          btns.forEach((b, j) => (b.tabIndex = j === next ? 0 : -1));
-          btns[next].focus();
-        }}
+        onKeyDown={(e) => roveButtons(e, uiStyle === 'guided' ? 'button.k-gtab, button.k-decorate-btn' : 'button.k-tool-btn')}
       >
-        {GROUPS.map((g) => (
-          <Fragment key={g.id}>
-            <div className="k-tool-group" role="group" aria-label={t(`toolGroups.${g.id}`)}>
-              {g.tools.filter(shown).map((id) =>
+        {GROUPS.map((g, i) => {
+          const tools = g.tools.filter(shown);
+          const buttons = (
+            <>
+              {tools.map((id) =>
                 // wave Z: the pen button carries the point tools (long-press / right-click)
                 id === 'pen' ? <PenToolButton key={id} /> : <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />,
               )}
@@ -95,14 +100,80 @@ export function ToolBar() {
                   <ImagePlus size={19} strokeWidth={1.8} />
                 </IconButton>
               )}
-            </div>
-            {/* ui-fn (arrange/digitize), owner report 2026-10-27: every decorating function, near the top */}
-            {g.id === 'select' && <DecorateToolButton />}
-          </Fragment>
-        ))}
+            </>
+          );
+          return (
+            <Fragment key={g.id}>
+              {/* D-69: the guided style shows one labelled tab per group; its tools open beside it */}
+              {uiStyle === 'guided' ? (
+                <GroupTab id={g.id} tools={tools} first={i === 0 && !GROUPS.some((x) => x.tools.includes(tool))}>
+                  {buttons}
+                </GroupTab>
+              ) : (
+                <div className="k-tool-group" role="group" aria-label={t(`toolGroups.${g.id}`)}>
+                  {buttons}
+                </div>
+              )}
+              {/* ui-fn (arrange/digitize), owner report 2026-10-27: every decorating function, near the top */}
+              {g.id === 'select' && <DecorateToolButton />}
+            </Fragment>
+          );
+        })}
       </div>
       <ThreadSwatch />
     </aside>
+  );
+}
+
+/** D-69 guided style: a labelled tab for one tool group; its tools open in a non-modal popover beside it. */
+function GroupTab({ id, tools, first, children }: { id: string; tools: ToolId[]; first: boolean; children: ReactNode }) {
+  const { t } = useTranslation();
+  const tool = useApp((s) => s.tool);
+  const [open, setOpen] = useState(false);
+  const activeIn = tools.includes(tool);
+  const Icon = TOOL_ICONS[activeIn ? tool : (tools[0] ?? 'select')];
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger className={`k-gtab${activeIn ? ' active' : ''}`} aria-label={t(`toolGroups.${id}`)} tabIndex={activeIn || first ? 0 : -1} data-group={id}>
+        <Icon size={22} strokeWidth={1.8} aria-hidden />
+        <span className="k-gtab-label" aria-hidden>
+          {t(`toolGroupsShort.${id}`)}
+        </span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="k-popover k-gtab-pop"
+          side="right"
+          align="start"
+          sideOffset={10}
+          collisionPadding={8}
+          onOpenAutoFocus={(e) => {
+            // focus the group's current tool, else its first
+            e.preventDefault();
+            const box = e.currentTarget as HTMLElement;
+            const btn = box.querySelector<HTMLButtonElement>('button.k-tool-btn[aria-pressed="true"]') ?? box.querySelector<HTMLButtonElement>('button.k-tool-btn');
+            if (btn) {
+              btn.tabIndex = 0;
+              btn.focus();
+            }
+          }}
+        >
+          <h4 className="k-popover-title">{t(`toolGroups.${id}`)}</h4>
+          <div
+            className="k-gtab-tools"
+            role="group"
+            aria-label={t(`toolGroups.${id}`)}
+            onKeyDown={(e) => roveButtons(e, 'button.k-tool-btn')}
+            // a picked tool closes the popover (buttons that open their own menu keep it open)
+            onClick={(e) => {
+              if ((e.target as Element).closest('button.k-tool-btn:not([aria-haspopup])')) setOpen(false);
+            }}
+          >
+            {children}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

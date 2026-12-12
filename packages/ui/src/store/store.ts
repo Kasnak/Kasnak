@@ -109,6 +109,9 @@ export type ToolId =
   | 'stamp';
 
 export type ThemePref = 'system' | 'light' | 'dark';
+/** Interface style (D-69): canvas first (floating panels), guided (labelled tool tabs), studio (dense, docked). */
+export type UiStyle = 'canvas' | 'guided' | 'studio';
+export const UI_STYLES: readonly UiStyle[] = ['canvas', 'guided', 'studio'];
 import type { Language } from '../i18n';
 export type { Language }; // the ids of i18n LANGUAGES
 
@@ -324,6 +327,7 @@ export interface AppState {
   // ui
   language: Language;
   theme: ThemePref;
+  uiStyle: UiStyle;
   aiOpen: boolean;
   aiProviderId: string | null;
   aiProviders: AiProvider[];
@@ -544,6 +548,7 @@ export function initialState(): AppState {
     fabricColor: FABRIC_COLORS[0].color,
     language: 'en',
     theme: 'system',
+    uiStyle: 'canvas',
     aiOpen: false,
     aiProviderId: null,
     aiProviders: [],

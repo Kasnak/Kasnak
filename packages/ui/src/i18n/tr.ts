@@ -107,6 +107,7 @@ export const tr: Translation = {
     addText: 'Yazı ekle',
     addShape: 'Ortaya şekil ekle',
     menubar: 'Ana menü',
+    short: 'Menü', // D-69: the guided style's menu button
     file: 'Dosya',
     edit: 'Düzen',
     arrange: 'Hizala',
@@ -434,6 +435,15 @@ export const tr: Translation = {
     lettering: 'Yazı',
     special: 'Özel',
     decorate: 'Süsle', // ui-fn (arrange/digitize)
+  },
+  // D-69: short labels of the guided style's tool tabs
+  toolGroupsShort: {
+    select: 'Seç',
+    shapes: 'Şekiller',
+    lines: 'Çizgiler',
+    fills: 'Dolgular',
+    lettering: 'Yazı',
+    special: 'Özel',
   },
   manual: {
     tooLong: 'Makinenin izin verdiğinden uzun ({{max}} mm)',
@@ -1255,6 +1265,13 @@ export const tr: Translation = {
     themeSystem: 'Sistemi izle',
     themeLight: 'Açık',
     themeDark: 'Koyu',
+    // D-69: interface style
+    style: 'Stil',
+    styles: {
+      canvas: { name: 'Önce tuval', desc: 'Yüzen paneller ve tasarımınıza en geniş alan. Menüler Kasnak düğmesinin arkasında.' },
+      guided: { name: 'Rehberli', desc: 'Her araç türü için etiketli bir sekme, daha büyük düğmeler ve sıcak bir görünüm.' },
+      studio: { name: 'Stüdyo', desc: 'Sabit paneller, tam menü çubuğu ve uzun çalışmalar için sık düzen. En iyisi koyu temada.' },
+    },
     about: 'Kasnak özgür ve açık kaynaklı bir yazılımdır (GPL-3.0). Hesap yok, izleme yok.',
     beta: 'beta',
     betaNote: 'Beta olarak işaretli diller makineyle çevrildi. Düzeltmelerinizi bekliyoruz.',

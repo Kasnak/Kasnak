@@ -9,6 +9,17 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.4.0] — 2026-12-12
+
+### Changed
+- A new look for the whole interface (PLAN.md D-69), in three styles you choose in Settings ▸
+  Style: **Canvas first** (the default: floating panels and the most room for your design, the
+  menus behind the Kasnak button), **Guided** (a labelled tab for each kind of tool, larger
+  controls, a warm look) and **Studio** (docked panels, the full menu bar and dense controls for
+  long sessions; best in dark). Light and dark work with every style. Every function is in every
+  style; the function panel still opens beside the properties panel, over the canvas.
+- Large touch targets are 44 px now. The marks for stitch angles and envelopes are teal.
+
 ## [0.3.1] — 2026-12-12
 
 ### Added

@@ -249,7 +249,10 @@ export function TopBar() {
   const barRef = useRef<HTMLElement>(null);
   const [level, setLevel] = useState(0);
   const [width, setWidth] = useState(0);
-  const measureKey = `${width}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}`;
+  // D-69: canvas first and guided keep the menus behind one button (the logo, or a labelled Menu button)
+  const uiStyle = useApp((s) => s.uiStyle);
+  const folded = level >= 4 || uiStyle !== 'studio';
+  const measureKey = `${width}|${uiStyle}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}`;
   const lastKey = useRef('');
   useLayoutEffect(() => {
     const el = barRef.current;
@@ -275,8 +278,8 @@ export function TopBar() {
   return (
     <header className="k-topbar" ref={barRef} data-compact={level}>
       <div className="k-topbar-left">
-        <Logo compact={level >= 5} />
-        {level < 4 ? (
+        {uiStyle !== 'canvas' && <Logo compact={level >= 5} />}
+        {!folded ? (
           <nav className="k-menubar" aria-label={t('menu.menubar')}>
             <AppMenu label={t('menu.file')}>
               <MenuItems actions={actions} ids={FILE_IDS} />
@@ -305,9 +308,21 @@ export function TopBar() {
         ) : (
           <Menu.Root modal={false}>
             <Tip label={t('menu.menubar')}>
-              <Menu.Trigger className="k-icon-btn k-hamburger" aria-label={t('menu.menubar')}>
-                <MenuIcon size={18} />
-              </Menu.Trigger>
+              {uiStyle === 'canvas' ? (
+                <Menu.Trigger className="k-logo-menu" aria-label={t('menu.menubar')}>
+                  <Logo compact={level >= 5} />
+                  <ChevronDown size={14} aria-hidden />
+                </Menu.Trigger>
+              ) : uiStyle === 'guided' && level < 5 ? (
+                <Menu.Trigger className="k-btn ghost k-menu-btn" aria-label={t('menu.menubar')}>
+                  <MenuIcon size={18} aria-hidden />
+                  {t('menu.short')}
+                </Menu.Trigger>
+              ) : (
+                <Menu.Trigger className="k-icon-btn k-hamburger" aria-label={t('menu.menubar')}>
+                  <MenuIcon size={18} />
+                </Menu.Trigger>
+              )}
             </Tip>
             <Menu.Portal>
               <Menu.Content className="k-menu" align="start" sideOffset={4} collisionPadding={8}>

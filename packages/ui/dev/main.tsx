@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { KasnakApp } from '../src';
 import { createMockEngine } from '../src/testing/mockEngine';
 import { buildDemoDesign } from './demo';
-import '../src/styles/index.css';
+import '../src/styles/kasnak.css';
 
 const q = new URLSearchParams(location.search);
 const web = q.has('web');

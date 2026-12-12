@@ -38,7 +38,8 @@ const sq = (x0: number, y0: number, x1: number, y1: number, name: string, stitch
 async function renderApp(objects: KObject[], opts: MockEngineOptions = {}, setup?: (e: MockEngine) => void) {
   const base = createMockEngine().mock.getDesign();
   const design: Design = { ...base, objects };
-  const engine = createMockEngine({ ...opts, design, settings: { [SETTINGS.firstRun]: true, ...(opts.settings ?? {}) } });
+  // D-69: the studio style shows the full menu bar these tests open
+  const engine = createMockEngine({ ...opts, design, settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio', ...(opts.settings ?? {}) } });
   setup?.(engine);
   render(<KasnakApp engine={engine} />);
   await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());

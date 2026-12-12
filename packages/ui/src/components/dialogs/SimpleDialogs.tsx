@@ -9,7 +9,7 @@ import { LANGUAGES } from '../../i18n';
 import { Modal } from '../common/Modal';
 import { FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
 import { McpSection } from './McpSection';
-import { documentName, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
+import { documentName, UI_STYLES, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
 // ui-shell (K1/K2): interface size / touch (CU-09), grid (CV-04), shortcuts (CU-03), quick strip (CU-05)
 import { UnitsPicker } from '../panels/UnitsPicker';
 import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../shell/install';
@@ -47,6 +47,55 @@ function UpdatesSwitch() {
   return <SwitchRow label={t('updates.auto')} checked={on} hint={t('updates.autoHint')} onChange={change} />;
 }
 
+/** D-69: the interface style, three cards with a sketch of each layout. */
+export function StylePicker() {
+  const { t } = useTranslation();
+  const c = useController();
+  const uiStyle = useApp((s) => s.uiStyle);
+  return (
+    <div className="k-style-picker">
+      <span className="k-field-label" id="k-style-label">
+        {t('settings.style')}
+      </span>
+      <div
+        className="k-style-cards"
+        role="radiogroup"
+        aria-labelledby="k-style-label"
+        onKeyDown={(e) => {
+          const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          const next = UI_STYLES[(UI_STYLES.indexOf(uiStyle) + d + UI_STYLES.length) % UI_STYLES.length];
+          c.setUiStyle(next);
+          e.currentTarget.querySelector<HTMLElement>(`[data-style="${next}"]`)?.focus();
+        }}
+      >
+        {UI_STYLES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            role="radio"
+            aria-checked={uiStyle === s}
+            tabIndex={uiStyle === s ? 0 : -1}
+            className={`k-style-card${uiStyle === s ? ' on' : ''}`}
+            data-style={s}
+            onClick={() => c.setUiStyle(s)}
+          >
+            <span className="k-style-sketch" aria-hidden>
+              <i className="k-sk-top" />
+              <i className="k-sk-tools" />
+              <i className="k-sk-canvas" />
+              <i className="k-sk-right" />
+            </span>
+            <span className="k-style-name">{t(`settings.styles.${s}.name`)}</span>
+            <span className="k-style-desc">{t(`settings.styles.${s}.desc`)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
   const c = useController();
@@ -74,6 +123,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
           onChange={(v) => c.setTheme(v)}
         />
       </FieldRow>
+      <StylePicker />
       <h4 className="k-settings-heading">{t('shell.ui.title')}</h4>
       <FieldRow label={t('shell.ui.scale')} stacked>
         <Segmented<string>

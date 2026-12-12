@@ -28,8 +28,14 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ├ StatusBar: hint · size · stitches · colors · trims · time · warnings (+ fixes) · Show ·· zoom ───────┴─────────────┤
 ```
 
-CSS grid in `styles/index.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
-under the canvas). Since the owner report of 2026-10-26 the properties panel keeps only stitch settings in
+CSS grid in `styles/layouts.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
+under the canvas). **Interface styles (D-69)**, picked in Settings ▸ Style (`ui.style`, store `uiStyle`,
+`html[data-ui-style]`): `canvas` (default) floats the top bar, tool bar and full-height right panel as
+rounded cards on the canvas ground and keeps the menus behind the Kasnak button; `guided` shows one
+labelled tab per tool group (`ToolBar` › `GroupTab`, its tools in a non-modal popover) and a labelled
+Menu button; `studio` keeps the menu bar and docks everything densely. The diagram above is the
+studio arrangement; the others move the same components. The function panel is attached to the right
+panel's left edge in every style. Since the owner report of 2026-10-26 the properties panel keeps only stitch settings in
 fold-away groups; design functions start from a bar above the selection and open in the function panel
 over the canvas; position and size sit in the canvas options bar; sewing details in the sewing-order strip
 (§22). The **top bar** adapts by measurement rather than breakpoints (text widths
@@ -62,7 +68,9 @@ src/
                        math, stitch buffer, objects, format) — unit tested
   i18n/                en.ts (source of keys), tr.ts (typed as the same shape)
   testing/             mock engine (+ tiny stroke font), Vitest setup
-  styles/index.css     all styles (plain CSS, custom properties, light/dark)
+  styles/kasnak.css    the stylesheet (`@kasnak/ui/styles.css`): index.css (feature styles), then
+                       system.css (tokens per style × theme, core components), then layouts.css
+                       (the window layout of each interface style, D-69)
 dev/                   dev harness (mock engine) — `vite.config.ts` points Vite here
 ```
 
@@ -651,8 +659,12 @@ threads (`defaultThreads.*`).
 
 ## 10. Styling and accessibility
 
-Plain CSS with custom properties on `:root` (light) and `:root[data-theme='dark']`; the theme
-follows the system unless chosen in Settings. The hoop fabric is the design's fabric colour (View ▸ Fabric colour sets
+Plain CSS with custom properties: `styles/system.css` holds one token set per interface style and
+theme (`:root`, `[data-theme='dark']`, `[data-ui-style='guided'|'studio']` and their dark variants):
+colour roles, the radius scale (`--radius-xs/-sm/--radius/-lg/-pill`), control and tool sizes, type
+scale, depth and motion; the core components (buttons, fields, menus, popovers, tooltips, dialogs,
+toasts) are built on them there. Feature styles use the tokens, never fixed colours or radii (the
+edit marks use `--k-mark`). The theme follows the system unless chosen in Settings. The hoop fabric is the design's fabric colour (View ▸ Fabric colour sets
 `settings.fabric_color` or the colourway's, §16; the old app preference `ui.fabricColor` is the default for designs without one) with a light natural default in both themes, so the default black thread is
 clearly visible (≈ 15:1); darker fabrics are for light threads. All classes are `k-` prefixed. Radix provides
 dialogs, menus, context menu, popovers and tooltips (focus management, Esc, aria). Every icon

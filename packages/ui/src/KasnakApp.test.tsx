@@ -18,7 +18,8 @@ function demoDesign(): Design {
 }
 
 async function renderApp(opts: MockEngineOptions = {}) {
-  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true }, ...opts });
+  // D-69: the studio style shows the full menu bar these tests open
+  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio' }, ...opts });
   const utils = render(<KasnakApp engine={engine} />);
   // properties panel ready (language independent)
   await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
@@ -141,7 +142,7 @@ describe('<KasnakApp/>', () => {
   });
 
   it('switches the whole UI to Turkish', async () => {
-    const { engine } = await renderApp({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'tr' } });
+    const { engine } = await renderApp({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio', [SETTINGS.language]: 'tr' } });
     await screen.findByRole('button', { name: 'Dosya' });
     expect(screen.getByText('Dikiş sırası')).toBeTruthy();
     expect(engine.mock.settings.get(SETTINGS.language)).toBe('tr');

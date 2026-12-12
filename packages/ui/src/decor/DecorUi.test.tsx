@@ -35,7 +35,8 @@ function designWith(objects: KObject[], extra: Partial<Design> = {}): Design {
 }
 
 async function renderApp(objects: KObject[] = [sq(10, -10, 30, 10, 'Petal')], opts: MockEngineOptions = {}, extra: Partial<Design> = {}) {
-  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, ...(opts.settings ?? {}) }, design: designWith(objects, extra), ...opts });
+  // D-69: the studio style shows the full menu bar these tests open
+  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio', ...(opts.settings ?? {}) }, design: designWith(objects, extra), ...opts });
   const utils = render(<KasnakApp engine={engine} />);
   await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
   await waitFor(() => expect(engine.mock.calls.filter((x) => x === 'objectBounds').length).toBeGreaterThan(0));
@@ -286,7 +287,7 @@ describe('lace warnings in the warnings panel (SP-02, HL-02)', () => {
 describe('File ▸ Personalise names… (LT-23)', () => {
   it('only with the host call; hands the .kas bytes and the name to the host; found as "team" in the palette', async () => {
     const calls: { kas: Uint8Array; name: string }[] = [];
-    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true }, design: designWith([sq(10, -10, 30, 10, 'Name')], { meta: { name: 'Team shirts', author: '', notes: '', created: null, modified: null } }) });
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio' }, design: designWith([sq(10, -10, 30, 10, 'Name')], { meta: { name: 'Team shirts', author: '', notes: '', created: null, modified: null } }) });
     engine.host.openPersonalise = async (kas: Uint8Array, name: string) => {
       calls.push({ kas, name });
     };

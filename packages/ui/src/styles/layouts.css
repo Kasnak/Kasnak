@@ -1,0 +1,406 @@
+/* The window layout of each interface style (D-69). Every style shows the same components; only
+   where they sit and how they are framed changes. Track sizes follow the UI scale (CU-09).
+
+   canvas  floating rounded panels on the canvas ground; the right panel runs the full height
+   guided  docked, roomy: a labelled tab per tool group, 44 px targets, pill buttons
+   studio  docked, dense: full menu bar, thin lines, small radii, monospaced numbers */
+
+.kasnak-app {
+  --k-top-h: 50px;
+  --k-tools-w: 52px;
+  --k-right-w: 316px;
+  --k-status-h: 30px;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: calc(var(--k-tools-w) * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(var(--k-right-w) * var(--k-ui-scale, 1));
+  grid-template-rows: calc(var(--k-top-h) * var(--k-ui-scale, 1)) minmax(0, 1fr) calc(var(--k-status-h) * var(--k-ui-scale, 1));
+  grid-template-areas:
+    'top top top'
+    'tools main right'
+    'status status status';
+  background: var(--bg);
+  overflow: hidden;
+  user-select: none;
+}
+.k-tool-btn {
+  width: calc(var(--tool-size) - 2px);
+  height: calc(var(--tool-size) - 4px);
+  border-radius: var(--radius-sm);
+}
+
+/* ===== canvas first ===== */
+
+.kasnak-app[data-ui-style='canvas'] {
+  --k-top-h: 52px;
+  --k-tools-w: 52px;
+  --k-right-w: 316px;
+  --k-status-h: 24px;
+  gap: var(--panel-gap);
+  padding: var(--panel-gap);
+  grid-template-areas:
+    'top top right'
+    'tools main right'
+    'status status right';
+  background: var(--canvas-bg);
+}
+.kasnak-app[data-ui-style='canvas'] > .k-topbar,
+.kasnak-app[data-ui-style='canvas'] > .k-toolbar,
+.kasnak-app[data-ui-style='canvas'] > .k-right {
+  background: var(--panel);
+  border: 0;
+  border-radius: var(--float-radius);
+  box-shadow: var(--float-shadow);
+}
+.kasnak-app[data-ui-style='canvas'] > .k-topbar {
+  padding: 0 8px 0 6px;
+}
+.kasnak-app[data-ui-style='canvas'] > .k-toolbar {
+  align-self: start;
+  max-height: 100%;
+  padding: 6px 0 8px;
+}
+.kasnak-app[data-ui-style='canvas'] .k-main {
+  border: 0;
+}
+.kasnak-app[data-ui-style='canvas'] .k-tabbar {
+  height: 40px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 6px;
+  background: transparent;
+  border-bottom: 0;
+}
+.kasnak-app[data-ui-style='canvas'] .k-tabs {
+  align-items: center;
+  gap: 4px;
+}
+.kasnak-app[data-ui-style='canvas'] .k-tab,
+.kasnak-app[data-ui-style='guided'] .k-tab {
+  height: 32px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.kasnak-app[data-ui-style='canvas'] .k-tab:hover {
+  background: var(--hover);
+}
+.kasnak-app[data-ui-style='canvas'] .k-tab.active {
+  height: 32px;
+  margin: 0;
+  background: var(--panel);
+  box-shadow: var(--float-shadow);
+  color: var(--text);
+}
+.kasnak-app[data-ui-style='canvas'] .k-tab.active::before,
+.kasnak-app[data-ui-style='guided'] .k-tab.active::before {
+  display: none;
+}
+.kasnak-app[data-ui-style='canvas'] .k-main > .k-sequence,
+.kasnak-app[data-ui-style='canvas'] .k-main > .k-sim-panel {
+  margin-top: var(--panel-gap);
+  border: 0;
+  border-radius: var(--float-radius);
+  box-shadow: var(--float-shadow);
+}
+.kasnak-app[data-ui-style='canvas'] > .k-statusbar {
+  padding: 0 4px;
+  background: transparent;
+  border-top: 0;
+}
+/* the function panel: attached to the right panel's left edge, below the top bar, over the canvas */
+.kasnak-app[data-ui-style='canvas'] .k-fn-panel {
+  top: calc(var(--k-top-h) * var(--k-ui-scale, 1) + var(--panel-gap));
+  bottom: calc(var(--k-status-h) * var(--k-ui-scale, 1) + var(--panel-gap));
+  border: 0;
+  border-radius: var(--float-radius) 0 0 var(--float-radius);
+  box-shadow: var(--float-shadow);
+}
+.k-logo-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 40px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+.k-logo-menu:hover,
+.k-logo-menu[data-state='open'] {
+  background: var(--hover);
+  color: var(--text);
+}
+.k-logo-menu .k-logo {
+  margin-right: 2px;
+}
+
+/* ===== guided ===== */
+
+.kasnak-app[data-ui-style='guided'] {
+  --k-top-h: 60px;
+  --k-tools-w: 88px;
+  --k-right-w: 320px;
+  --k-status-h: 34px;
+}
+.kasnak-app[data-ui-style='guided'] > .k-topbar {
+  gap: 12px;
+  padding: 0 12px 0 14px;
+}
+.kasnak-app[data-ui-style='guided'] .k-topbar .k-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.kasnak-app[data-ui-style='guided'] .k-topbar .k-btn {
+  height: 44px;
+  padding: 0 18px;
+}
+.kasnak-app[data-ui-style='guided'] .k-topbar .k-btn.icon {
+  width: 44px;
+  padding: 0;
+}
+.kasnak-app[data-ui-style='guided'] .k-picker {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+}
+.k-menu-btn {
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+}
+.kasnak-app[data-ui-style='guided'] > .k-toolbar {
+  align-items: stretch;
+  padding: 8px 6px 12px;
+}
+.kasnak-app[data-ui-style='guided'] .k-toolbar-tools {
+  align-items: stretch;
+  gap: 2px;
+}
+.k-gtab,
+.kasnak-app[data-ui-style='guided'] .k-decorate-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.15;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    transform 0.08s var(--ease);
+}
+.k-gtab:hover,
+.kasnak-app[data-ui-style='guided'] .k-decorate-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.k-gtab[data-state='open'],
+.kasnak-app[data-ui-style='guided'] .k-decorate-btn[data-state='open'] {
+  background: var(--active);
+  color: var(--text);
+}
+.k-gtab.active,
+.k-gtab.active:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.k-gtab-label {
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.kasnak-app[data-ui-style='guided'] .k-decorate-group {
+  padding: 0;
+  border: 0;
+}
+/* Decorate shows its accessible name as the tab label */
+.kasnak-app[data-ui-style='guided'] .k-decorate-btn::after {
+  content: attr(aria-label);
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.kasnak-app[data-ui-style='guided'] .k-thread-swatch {
+  align-self: center;
+}
+.k-gtab-pop {
+  width: 300px;
+}
+.k-gtab-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.k-gtab-tools .k-tool-btn {
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  min-height: 76px;
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+/* a tool's name under its icon, from its accessible name */
+.k-gtab-tools .k-tool-btn::after {
+  content: attr(aria-label);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.k-gtab-tools .k-tool-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.k-gtab-tools .k-tool-btn.active,
+.k-gtab-tools .k-tool-btn.active:hover {
+  border-color: var(--accent);
+}
+.kasnak-app[data-ui-style='guided'] .k-group-toggle {
+  min-height: 44px;
+  font-size: var(--fs);
+}
+.kasnak-app[data-ui-style='guided'] .k-field-row {
+  min-height: 40px;
+}
+.kasnak-app[data-ui-style='guided'] .k-tabbar {
+  height: 42px;
+  align-items: center;
+}
+.kasnak-app[data-ui-style='guided'] .k-tabs {
+  align-items: center;
+  gap: 4px;
+}
+.kasnak-app[data-ui-style='guided'] .k-tab.active {
+  height: 32px;
+  margin: 0;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* ===== studio ===== */
+
+.kasnak-app[data-ui-style='studio'] {
+  --k-top-h: 40px;
+  --k-tools-w: 44px;
+  --k-right-w: 300px;
+  --k-status-h: 26px;
+}
+.kasnak-app[data-ui-style='studio'] > .k-topbar {
+  gap: 8px;
+  padding: 0 6px 0 8px;
+}
+.kasnak-app[data-ui-style='studio'] .k-menubar-trigger {
+  height: 28px;
+  padding: 0 8px;
+}
+.kasnak-app[data-ui-style='studio'] .k-picker {
+  height: 30px;
+}
+.kasnak-app[data-ui-style='studio'] .k-picker-sub {
+  display: none;
+}
+.kasnak-app[data-ui-style='studio'] > .k-toolbar {
+  padding: 4px 0 8px;
+}
+.kasnak-app[data-ui-style='studio'] .k-tool-group {
+  padding: 4px 0;
+}
+.kasnak-app[data-ui-style='studio'] .k-group-toggle {
+  min-height: 30px;
+  padding: 5px 12px 5px 10px;
+}
+.kasnak-app[data-ui-style='studio'] .k-field-row {
+  min-height: 28px;
+}
+.kasnak-app[data-ui-style='studio'] .k-section {
+  padding: 10px 14px 4px;
+}
+.kasnak-app[data-ui-style='studio'] > .k-statusbar {
+  font-family: var(--font-num);
+  font-size: var(--fs-xs);
+}
+.kasnak-app[data-ui-style='studio'] .k-tabbar {
+  height: 30px;
+}
+.kasnak-app[data-ui-style='studio'] .k-tab {
+  height: 26px;
+}
+.kasnak-app[data-ui-style='studio'] .k-tab.active {
+  height: 27px;
+}
+
+/* ===== sizes shared by every style ===== */
+
+@media (max-width: 1180px) {
+  .kasnak-app.kasnak-app {
+    --k-right-w: 288px;
+  }
+}
+@media (min-width: 761px) {
+  .kasnak-app.kasnak-app.k-props-collapsed {
+    --k-right-w: 36px;
+  }
+}
+
+/* Phones: one layout for every style (top bar, tools, canvas, the properties sheet, status). */
+@media (max-width: 760px) {
+  .kasnak-app.kasnak-app {
+    gap: 0;
+    padding: 0;
+    grid-template-columns: calc(48px * var(--k-ui-scale, 1)) minmax(0, 1fr);
+    grid-template-rows: calc(50px * var(--k-ui-scale, 1)) minmax(0, 1fr) auto calc(30px * var(--k-ui-scale, 1));
+    grid-template-areas:
+      'top top'
+      'tools main'
+      'right right'
+      'status status';
+    background: var(--bg);
+  }
+  .kasnak-app.kasnak-app > .k-topbar,
+  .kasnak-app.kasnak-app > .k-toolbar,
+  .kasnak-app.kasnak-app > .k-right {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .kasnak-app.kasnak-app > .k-toolbar {
+    align-self: stretch;
+  }
+  .k-gtab,
+  .kasnak-app[data-ui-style='guided'] .k-decorate-btn {
+    min-height: 44px;
+  }
+  .k-gtab-label,
+  .kasnak-app[data-ui-style='guided'] .k-decorate-btn::after {
+    display: none;
+  }
+}
+
+/* ===== details shared by every style ===== */
+
+.k-toolbar {
+  scrollbar-width: thin;
+}
+/* the object header keeps room for the name next to its actions */
+.k-object-header .k-icon-btn {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}

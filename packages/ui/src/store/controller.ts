@@ -80,6 +80,8 @@ import {
   type Language,
   type ThemePref,
   type Toast,
+  type UiStyle,
+  UI_STYLES,
   type ToolId,
   FABRIC_COLORS,
   pickHoop,
@@ -88,6 +90,7 @@ import {
 export const SETTINGS = {
   language: 'ui.language',
   theme: 'ui.theme',
+  uiStyle: 'ui.style',
   firstRun: 'ui.firstRunDone',
   machine: 'ui.defaultMachine',
   grid: 'ui.showGrid',
@@ -261,7 +264,7 @@ export class Controller {
       load<number>(SETTINGS.newLineWidth),
       load<unknown>(SETTINGS.digitize),
     ]);
-    const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen, defaultMachine, fabricColor] = await Promise.all([
+    const [language, theme, grid, rulers, jumps, renderMode, firstRun, aiProvider, seqOpen, defaultMachine, fabricColor, uiStyle] = await Promise.all([
       load<Language>(SETTINGS.language),
       load<ThemePref>(SETTINGS.theme),
       load<boolean>(SETTINGS.grid),
@@ -273,6 +276,7 @@ export class Controller {
       load<boolean>(SETTINGS.sequenceOpen),
       load<string>(SETTINGS.machine),
       load<string>(SETTINGS.fabricColor),
+      load<UiStyle>(SETTINGS.uiStyle),
     ]);
     if (stale()) return;
     // the stored choice, else (first run) the system / browser language when it is one of ours
@@ -281,6 +285,7 @@ export class Controller {
     this.set({
       language: lang,
       theme: theme ?? 'system',
+      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'canvas',
       showGrid: grid ?? true,
       showRulers: rulers ?? true,
       showJumps: jumps ?? false,
@@ -1230,6 +1235,12 @@ export class Controller {
   setTheme(theme: ThemePref): void {
     this.set({ theme });
     void this.engine.host.saveSetting(SETTINGS.theme, theme).catch(() => undefined);
+  }
+
+  /** D-69: the interface style (canvas first, guided, studio). */
+  setUiStyle(uiStyle: UiStyle): void {
+    this.set({ uiStyle });
+    void this.engine.host.saveSetting(SETTINGS.uiStyle, uiStyle).catch(() => undefined);
   }
 
   setPref(key: 'showGrid' | 'showRulers' | 'showJumps' | 'sequenceOpen', value: boolean): void {

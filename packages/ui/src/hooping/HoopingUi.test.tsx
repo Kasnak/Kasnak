@@ -36,7 +36,8 @@ function wideDesign(): Design {
 }
 
 async function renderApp(opts: MockEngineOptions = {}) {
-  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true }, design: wideDesign(), ...opts });
+  // D-69: the studio style shows the full menu bar these tests open
+  const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio' }, design: wideDesign(), ...opts });
   const utils = render(<KasnakApp engine={engine} />);
   await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
   // the design's stitches and boxes have arrived (any language)

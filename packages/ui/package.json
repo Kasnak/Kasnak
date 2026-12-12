@@ -1,6 +1,6 @@
 {
   "name": "@kasnak/ui",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "description": "Shared Kasnak React UI (desktop and web).",
@@ -9,7 +9,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./styles.css": "./src/styles/index.css"
+    "./styles.css": "./src/styles/kasnak.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

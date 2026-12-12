@@ -106,6 +106,7 @@ export const en = {
     addText: 'Add text',
     addShape: 'Add shape at centre',
     menubar: 'Main menu',
+    short: 'Menu', // D-69: the guided style's menu button
     file: 'File',
     edit: 'Edit',
     arrange: 'Arrange',
@@ -433,6 +434,15 @@ export const en = {
     lettering: 'Lettering',
     special: 'Special',
     decorate: 'Decorate', // ui-fn (arrange/digitize)
+  },
+  // D-69: short labels of the guided style's tool tabs
+  toolGroupsShort: {
+    select: 'Select',
+    shapes: 'Shapes',
+    lines: 'Lines',
+    fills: 'Fills',
+    lettering: 'Text',
+    special: 'Special',
   },
   manual: {
     tooLong: 'Longer than the machine allows ({{max}} mm)',
@@ -1256,6 +1266,13 @@ export const en = {
     themeSystem: 'Follow system',
     themeLight: 'Light',
     themeDark: 'Dark',
+    // D-69: interface style
+    style: 'Style',
+    styles: {
+      canvas: { name: 'Canvas first', desc: 'Floating panels and the most room for your design. The menus are behind the Kasnak button.' },
+      guided: { name: 'Guided', desc: 'A labelled tab for each kind of tool, larger controls and a warm look.' },
+      studio: { name: 'Studio', desc: 'Docked panels, the full menu bar and dense controls for long sessions. Best in dark.' },
+    },
     about: 'Kasnak is free and open-source software (GPL-3.0). No accounts, no tracking.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'beta',

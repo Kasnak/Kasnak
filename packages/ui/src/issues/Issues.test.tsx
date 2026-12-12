@@ -27,7 +27,8 @@ const issue = (code: string, object: string | null, extra: Partial<Warning> = {}
 
 async function renderApp(objects: KObject[], setup?: (e: MockEngine) => void, design: Partial<Design> = {}) {
   const base = createMockEngine().mock.getDesign();
-  const engine = createMockEngine({ design: { ...base, ...design, objects }, settings: { [SETTINGS.firstRun]: true } });
+  // D-69: the studio style shows the full menu bar these tests open
+  const engine = createMockEngine({ design: { ...base, ...design, objects }, settings: { [SETTINGS.firstRun]: true, [SETTINGS.uiStyle]: 'studio' } });
   setup?.(engine);
   render(<KasnakApp engine={engine} />);
   await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());

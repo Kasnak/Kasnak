@@ -127,6 +127,7 @@ function Shell() {
   const c = useController();
   const actions = useActions();
   const theme = useApp((s) => s.theme);
+  const uiStyle = useApp((s) => s.uiStyle);
   const language = useApp((s) => s.language);
   const aiOpen = useApp((s) => s.aiOpen);
   const propsCollapsed = useApp((s) => s.propsCollapsed);
@@ -152,6 +153,11 @@ function Shell() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  // D-69: the interface style's tokens apply to portals (menus, dialogs, tooltips) too.
+  useEffect(() => {
+    document.documentElement.dataset.uiStyle = uiStyle;
+  }, [uiStyle]);
 
   // UI scale and large-touch mode (CU-09): a CSS variable / attribute on the root, so dialogs,
   // menus and tooltips (portals outside the app element) follow too. The canvas is not scaled.
@@ -339,6 +345,7 @@ function Shell() {
     <div
       className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}${propsCollapsed ? ' k-props-collapsed' : ''}`}
       data-platform={c.engine.platform}
+      data-ui-style={uiStyle}
       data-ui-scale={uiScale !== 1 ? uiScale : undefined}
       data-touch={touchMode ? '' : undefined}
     >
