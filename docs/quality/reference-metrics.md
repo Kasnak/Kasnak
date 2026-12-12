@@ -1241,3 +1241,13 @@ fonts are unchanged):
 | kasnak-line-geometric | 89 % | 89 % | visible travel to dots and accents, Ç / ç extra cut |
 | kasnak-line-hand | 82 % | 82 % | visible travel to dots and accents, Ç / ç extra cut |
 | kasnak-line-script | 61 % | 38 % | visible travel to dots at 8 mm; **in 40 letters at 15 mm**; short stitches |
+
+### 14.9 Kasnak 0.4.3 against the same Zigzag (re-check)
+
+Re-checked 2026-12-12 with Kasnak 0.4.3 (`847ef95`, release build of `kasnak-cli`). Nothing under
+`crates/` changed between the §14.8 run and 0.4.3: 0.3.1–0.4.3 changed the desktop app, the
+installer and the interface (D-68 to D-72), not the engine. All 76 Kasnak outputs of the §14.8
+lists (`convert_k5`: 72 corpus conversions in both configurations, `goat_k5`: 4 auto-digitized
+goats) were made again and are **byte-for-byte identical** to the §14.8 files
+(`scripts/rerun_compare.js` in the private benchmark folder). Zigzag's latest release is still
+0.1.21. Every number in §14.8 therefore holds for Kasnak 0.4.3 against Zigzag 0.1.21.
