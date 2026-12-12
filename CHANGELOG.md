@@ -11,6 +11,14 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- Final look ("Son hali", PLAN.md D-82): a labelled button next to Export (Alt+Shift+P) opens the
+  finished embroidery full-window, without the hoop, grid or editing marks: close up on fabric in
+  the design's fabric colour, on every garment (T-shirt, polo, hoodie, cap, tote and more, with
+  colours, front / back and placements) or on your own photo. Zoom from fit to true size and up
+  to 16× for sharp close-ups of the stitches; export the scene as a PNG. It replaces the
+  unlabelled "Preview on product" icon, and the Fabric button has its own icon now.
+
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md
   D-81; it was 7). Where a spot is still too thick, fills drop the stitches hidden under later

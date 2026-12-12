@@ -1024,6 +1024,19 @@
 .k-modal-lg {
   width: min(760px, calc(100vw - 32px));
 }
+/* a view that covers the window (Final look); the UI scale zooms its content, not its size */
+.k-modal.k-modal-full,
+:root[style*='--k-ui-scale'] .k-modal.k-modal-full {
+  left: 0;
+  top: 0;
+  transform: none;
+  width: calc(100vw / var(--k-ui-scale, 1));
+  height: calc(100vh / var(--k-ui-scale, 1));
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  animation: k-fade 0.15s ease-out;
+}
 @keyframes k-modal-in {
   from {
     opacity: 0;

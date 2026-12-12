@@ -59,6 +59,7 @@ import {
   Pipette,
   ImageUp,
   ScanEye,
+  Shirt,
   Lasso,
   Activity,
 } from 'lucide-react';
@@ -342,12 +343,21 @@ export function createActions(c: Controller): Action[] {
     },
     // view
     {
+      id: 'view.finalLook',
+      group: 'view',
+      label: 'finalLook.button',
+      icon: Shirt,
+      keys: ['alt+shift+p'],
+      enabled: hasObjects,
+      run: () => c.openDialog({ kind: 'finalLook' }),
+    },
+    {
       id: 'view.productPreview',
       group: 'view',
       label: 'preview.open',
       icon: ScanEye,
       enabled: hasObjects,
-      run: () => c.openDialog({ kind: 'productPreview' }),
+      run: () => c.openDialog({ kind: 'finalLook', scene: 'garment' }),
     },
     { id: 'view.nextTab', group: 'view', label: 'tabs.next', keys: [tabs.next], available: c.tabsSupported, run: () => void c.nextTab(1) },
     { id: 'view.prevTab', group: 'view', label: 'tabs.prev', keys: [tabs.prev], available: c.tabsSupported, run: () => void c.nextTab(-1) },

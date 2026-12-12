@@ -413,7 +413,7 @@ Ctrl+1…9 (tabs; on the web Alt+T / Alt+W / Alt+← → / Alt+1…9 because bro
 view centre), Esc (cancel gesture → leave tool → deselect), V R E P L T S F H N M, + / − / 0
 (fit) / 1 (100 %), C O U A (column, holes, manual, appliqué), Shift+2 (selection), Ctrl+' grid, Ctrl+Shift+J jumps, Ctrl+Shift+R simulator,
 Ctrl+Shift+T realistic, Ctrl+Shift+A AI, Ctrl+, settings, ? shortcuts, F1 context help,
-Ctrl+Shift+H history panel.
+Ctrl+Shift+H history panel, Alt+Shift+P Final look.
 
 ## 6. Panels and dialogs
 
@@ -550,12 +550,40 @@ engine has `putAsset` / `getAsset` (`controller.backdropSupported`).
   button appears in the Fills group while the design has a tracing image.
 - All drawing tools work on top of the image for manual tracing.
 
-## 7b. Product preview (D-37)
+## 7b. Final look ("Son hali"), with the product preview (D-37) as its garment scene
 
-View → "Preview on product" (also a top-bar button, enabled when the design has objects) opens a
-large dialog (`components/preview/ProductPreview.tsx`) built on `@kasnak/garments`:
+**Final look** shows the finished embroidery with no editing marks (no hoop, grid, rulers, centre
+cross, selection, issue marks or jumps) in a view that covers the window (`Modal size="full"`,
+`components/preview/FinalLook.tsx`). It opens from the labelled top-bar button before Export (icon +
+text in every interface style; only the text folds away at compact level 6, like Export's), View →
+Final look, the palette and **Alt+Shift+P** (`view.finalLook`); disabled while the design has
+nothing to sew. View → "Preview on product" (`view.productPreview`) opens the same view on the
+garment scene. Esc or ✕ returns to editing and focus goes back to the button. The fabric picker in
+the top bar has a woven-swatch icon of its own; the T-shirt icon means garments / Final look.
 
-- **On a product:** item (grouped by category; product name = view name without "(front)"), view
+- **Scenes** (a strip of labelled thumbnails, one tab stop, arrow keys / Home / End move the
+  choice): *On fabric* (default: the design's `fabricColor` with a plain-weave texture drawn in code,
+  fixed to the design so it zooms with the stitches and fades out below ~2 px per thread, a soft
+  light, a small shadow under the stitches), every product of `@kasnak/garments` (thumbnail = its
+  own SVG) and *My photo*.
+- **Zoom and pan in every scene:** wheel / Ctrl+wheel / touchpad pinch zoom at the pointer,
+  two-finger scroll pans, two-finger touch pinch, drag the background (or the middle button) to
+  look around; on garments and the photo a drag that starts on the design moves the design.
+  Buttons: Fit, True size (1:1 on screen with the true-size calibration, else 96 dpi), 2× and 4×
+  close-ups (centred on the design) and a readout (100 % = real size); +, − and 0 on the picture.
+  Zoom stops at 16 × real size.
+- **Stitches** (`components/preview/raster.ts`): one offscreen `@kasnak/renderer` draws the design
+  into cached rasters (realistic on the desktop, with appliqué fabric; flat with thread shading on
+  the web): the whole design once (≤ 16 px/mm, ≤ 2048 px, a spinner until it exists; it is made
+  30 ms after opening so the view appears at once), then, when the view is closer than that, the
+  visible part (+15 % around) at screen resolution 150 ms after zooming / panning stops. Nothing is
+  rendered while the wheel turns: the last rasters are drawn scaled.
+- **Web edition:** no realistic render there; a one-line note says the realistic thread view is in
+  the desktop app.
+
+The garment scene is the former product preview:
+
+- **On a product:** item (picked in the scene strip; product name = view name without "(front)"), view
   (front / back when the product has both), fabric colour (the item's default colours, the 18
   generic fabric colours, or a custom colour), placement presets with their maximum size (the
   first placement the design fits is preselected; sizes the design exceeds are shown in red), and a
@@ -563,17 +591,16 @@ large dialog (`components/preview/ProductPreview.tsx`) built on `@kasnak/garment
   (`placementTransform().fits / fitScale`). Drag the design or use the arrow keys (Shift = 10 mm)
   to fine-tune its position; "Back to the placement centre" resets it.
 - **Drawing** (2D canvas, re-drawn on every change): the garment SVG (`svg(colour)`, blob URL image)
-  fitted into the stage → the stitch layer: the design rendered by `@kasnak/renderer` into an
-  offscreen canvas at the on-screen resolution (realistic when `features.realisticRender`, cached per
-  pattern / scale, capped at 4096 px), drawn with `fit × placement matrix (+ drag offset)` at true
-  size, then `shadingMask(colour)` composited `source-atop` at 85 % so folds show on the stitches
+  fitted into the stage (× the zoom / pan) → the stitch layer (rasters above) drawn with
+  `fit × placement matrix (+ drag offset)` at true size, then `shadingMask(colour)` composited `source-atop` at 85 % so folds show on the stitches
   only → the placement outline (green / red, screen only).
 - **On my photo:** choose a photo; "Set scale": draw a line over something of known length and enter
   it (mm) → photo px per mm (until then the photo is assumed ~40 cm wide); "Move design": drag to
   position; rotation field.
-- **Export mock-up PNG:** the same scene without the outline into an offscreen canvas — the item at
-  up to 4 px/mm (≤ 4000 px, white background) or the photo at its own resolution (≤ 4000 px) —
-  saved with `host.saveFile` as `<design>-<item>.png`.
+- **Export mock-up PNG** (every scene, 1600 or 4000 px): the whole scene (not the zoomed view)
+  without the outline into an offscreen canvas — the fabric scene, the item (white background) or
+  the photo at its own resolution — saved with `host.saveFile` as `<design>-<fabric | item | photo>.png`;
+  "Use on the approval sheet" sends the same picture at 1600 px.
 
 ## 7c. AI apps (MCP, D-32)
 
@@ -1167,7 +1194,7 @@ quality bar D-47. Code: `src/production/**` (logic modules unit tested, componen
 `prod.*` in `production/i18n.ts`, EN + TR), `components/panels/PaletteEditor.tsx`,
 `components/dialogs/ExportDialog.tsx`, `testing/mockEngine.ts`. Thin, commented wiring
 ("ui-production (K3)") in `store/store.ts`, `store/controller.ts`, `app/actions.ts`, `KasnakApp.tsx`
-(`installProduction`), `DialogHost.tsx`, `DesignPanel.tsx`, `StatusBar.tsx` (Why?), `ProductPreview.tsx`
+(`installProduction`), `DialogHost.tsx`, `DesignPanel.tsx`, `StatusBar.tsx` (Why?), `FinalLook.tsx`
 ("Use on the approval sheet"), `CanvasContextMenu.tsx`, `TopBar.tsx` (File menu ids),
 `SequencePanel.tsx` / `ThreadPicker.tsx` / `arrange/threads.ts` (viewed colourway), i18n, styles.
 Tests: `production/production.test.ts` (logic + controller against the mock engine),
@@ -2284,7 +2311,7 @@ for the selection ("↦ trim · ⇥ own start / end · ✂ 2 functions · ⑂ un
 (ui-fn (hooping/roster/font): the font wizard, the name list and the hooping mode panel moved in.)
 - Needle map — `production/NeedleMapDialog.tsx`; thread charts — `production/ChartsDialog.tsx`;
   shopping list — `production/ShoppingListDialog.tsx` (modal).
-- Product preview — `components/preview/ProductPreview.tsx` (modal).
+- Final look / product preview — `components/preview/FinalLook.tsx` (covers the window).
 - True size calibration — `canvas/K1Widgets.tsx` (TrueSizePanel, floating).
 - Non-modal popovers anchored to their control (fine as they are): font picker
   (`lettering/FontPicker.tsx`), motif / fill pattern picker (`decor/MotifPicker.tsx`), symbol picker,

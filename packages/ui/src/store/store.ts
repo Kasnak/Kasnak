@@ -171,7 +171,8 @@ export type DialogState =
   | { kind: 'shortcuts'; /** ui-shell (CU-03): open in edit mode */ edit?: boolean }
   | { kind: 'emb'; name: string; info: EmbInfo | null }
   | { kind: 'imageDrop'; name: string; bytes: Uint8Array }
-  | { kind: 'productPreview' }
+  // Final look (the product preview of D-37 is its garment scene)
+  | { kind: 'finalLook'; scene?: 'fabric' | 'garment' }
   // ui-production (K3): reports, vector export, charts, needle map, shopping list, export history
   | { kind: 'production'; view: ProductionView }
   // ui-library (K3): batch convert, import options, PDF / AI import, USB stick, template, restore (library/LibraryDialogs.tsx)

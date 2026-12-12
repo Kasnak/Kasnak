@@ -7,7 +7,7 @@ import { AboutDialog } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
 import { ExportDialog } from './ExportDialog';
 import { EmbDialog } from './EmbDialog';
 import { ImageDropDialog } from './ImageDropDialog';
-import { ProductPreview } from '../preview/ProductPreview';
+import { FinalLook } from '../preview/FinalLook';
 import { ExportPngDialog } from './ExportPngDialog';
 import { RecoveryDialog, SettingsDialog, ShortcutsDialog, UnsavedDialog } from './SimpleDialogs';
 import { SvgImportDialog } from './SvgImportDialog';
@@ -48,8 +48,8 @@ export function DialogHost() {
       return <ShortcutsDialog onClose={close} edit={dialog.edit} />;
     case 'emb':
       return <EmbDialog name={dialog.name} info={dialog.info} onClose={close} />;
-    case 'productPreview':
-      return <ProductPreview onClose={close} />;
+    case 'finalLook':
+      return <FinalLook onClose={close} scene={dialog.scene} />;
     case 'imageDrop':
       return <ImageDropDialog name={dialog.name} bytes={dialog.bytes} onClose={close} />;
     case 'production':

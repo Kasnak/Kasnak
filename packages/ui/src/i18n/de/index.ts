@@ -537,6 +537,23 @@ export const de: Translation = {
     exportFailed: 'Das Bild konnte in diesem Browser nicht erstellt werden.',
     note: 'Echte Größe: Die Stiche werden in ihrer wahren Größe auf dem Artikel gezeichnet.',
   },
+  finalLook: {
+    button: 'Endergebnis',
+    tip: 'Die fertige Stickerei auf Stoff, auf einem Kleidungsstück oder auf Ihrem Foto ansehen',
+    title: 'Endergebnis',
+    onFabric: 'Auf Stoff',
+    canvasLabel: 'Das fertige Design auf Stoff',
+    fabricHint: 'Die fertigen Stiche aus der Nähe, in der Stofffarbe des Designs.',
+    panHint: 'Scrollen oder mit zwei Fingern zoomen; den Hintergrund ziehen, um sich umzusehen.',
+    zoom: 'Zoom',
+    fit: 'Einpassen',
+    trueSize: 'Originalgröße',
+    trueSizeTip: 'Echte Millimeter auf diesem Bildschirm (einrichten unter Ansicht ▸ Originalgröße kalibrieren)',
+    closeUp: '{{n}}× Nahansicht',
+    percentTip: '100 % ist die echte Größe',
+    rendering: 'Stiche werden gezeichnet…',
+    webNote: 'Flache Ansicht: Die realistische Garnansicht gibt es in der Desktop-App.',
+  },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {
     // ui-arrange (K1)
@@ -565,6 +582,7 @@ export const de: Translation = {
     file_export: 'speichern maschine dst pes vp3 jef exp sew',
     file_addBackdrop: 'nachzeichnen vorlagenbild bild foto hintergrund',
     view_productPreview: 'mockup mock-up hemd t-shirt kleidung produkt',
+    view_finalLook: 'endergebnis fertig realistisch vorschau mockup kleidung hemd stoff',
     help_welcome: 'vorlagen start beispiele',
     // ui-lettering (K4)
     edit_adjustLetters: 'unterschneidung buchstabe verschieben drehen einzeln zeichen',

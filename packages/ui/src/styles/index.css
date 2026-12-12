@@ -2786,14 +2786,9 @@ p.k-field-hint {
   width: 110px;
 }
 
-/* ----- product preview (D-37) ------------------------------------------------------------------ */
+/* ----- Final look, with the product preview (D-37) as its garment scene -------------------------- */
 
-.k-modal.k-preview-modal {
-  width: calc(100vw - 48px);
-  height: calc(100vh - 48px);
-  max-width: 1500px;
-}
-.k-preview-modal .k-modal-body {
+.k-final-modal .k-modal-body {
   flex: 1;
   padding: 10px 16px 16px;
   overflow: hidden;
@@ -2949,6 +2944,127 @@ p.k-field-hint {
   .k-preview-side {
     width: auto;
   }
+}
+.k-final-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.k-final-main .k-preview-stage {
+  flex: 1;
+}
+.k-final-scenes {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px;
+}
+.k-final-scene {
+  flex: none;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.k-final-scene:hover {
+  border-color: var(--border-strong);
+}
+.k-final-scene[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.k-final-scene:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.k-final-thumb {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  color: var(--text-2);
+}
+.k-final-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* a woven swatch: two crossing sets of soft threads over the fabric colour */
+.k-final-thumb-fabric {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background-image:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px 3px);
+}
+.k-final-scene-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-final-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--float-radius);
+  box-shadow: var(--float-shadow);
+}
+.k-final-zoom-value {
+  min-width: 52px;
+  padding: 0 6px;
+  text-align: right;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.k-final-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.k-final-busy > span,
+.k-final-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.k-final-note {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  margin: 0;
 }
 
 /* ----- UX review 1 ------------------------------------------------------------------------------ */

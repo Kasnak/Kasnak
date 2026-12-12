@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, ScanEye, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
 import { useActions, useShortcut } from '../../app/useActions';
@@ -30,7 +30,7 @@ import { DECORATE_IDS, DecorateMenuItems } from './DecorateMenu';
 /**
  * Compact levels (each includes the previous ones):
  * 1 desktop link as icon · 2 pickers without sub-line · 3 pickers icon-only · 4 menus in one ☰ ·
- * 5 no logo text, no desktop link · 6 icon-only Export · 7 no fabric picker / settings button ·
+ * 5 no logo text, no desktop link · 6 icon-only Export and Final look · 7 no fabric picker / settings button ·
  * 8 no machine picker (both stay reachable in the Design panel and the ☰ menu).
  */
 export const MAX_COMPACT = 8;
@@ -169,7 +169,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
         </Menu.Portal>
       </Menu.Sub>
       <Menu.Separator className="k-menu-sep" />
-      <MenuItems actions={actions} ids={['view.productPreview']} />
+      <MenuItems actions={actions} ids={['view.finalLook', 'view.productPreview']} />
       <Menu.Separator className="k-menu-sep" />
       <MenuItems actions={actions} ids={['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.zoom100', 'view.zoomSelection', 'view.zoomHoop', 'view.previous']} />
       {/* ui-k45 (glyphLayout / hooping preview): hooping mode and the hoop template grid (HO-07, HO-06) */}
@@ -234,6 +234,7 @@ export function TopBar() {
   const aiKey = useShortcut('view.ai');
   const settingsKey = useShortcut('help.settings');
   const exportKey = useShortcut('file.export');
+  const finalKey = useShortcut('view.finalLook');
   const doc = useApp((s) => s.doc);
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
@@ -401,11 +402,6 @@ export function TopBar() {
         )}
         {level < 8 && <MachinePicker sub={level < 2} text={level < 3} />}
         {level < 7 && <FabricPicker text={level < 3} />}
-        {level < 7 && (
-          <IconButton label={t('preview.open')} disabled={!hasObjects} onClick={() => c.openDialog({ kind: 'productPreview' })}>
-            <ScanEye size={17} />
-          </IconButton>
-        )}
         {c.engine.ai && (
           <IconButton label={t('ai.title')} shortcut={aiKey} active={aiOpen} onClick={() => c.store.setState({ aiOpen: !aiOpen })}>
             <Sparkles size={17} />
@@ -416,6 +412,19 @@ export function TopBar() {
             <Settings size={17} />
           </IconButton>
         )}
+        {/* Final look: labelled in every style and at every width (only its text folds away, like Export's) */}
+        <Tip label={t('finalLook.tip')} shortcut={finalKey}>
+          <button
+            type="button"
+            className={`k-btn${level >= 6 ? ' icon' : ''}`}
+            disabled={!hasObjects}
+            aria-label={t('finalLook.button')}
+            onClick={() => c.openDialog({ kind: 'finalLook' })}
+          >
+            <Shirt size={16} aria-hidden />
+            {level < 6 && t('finalLook.button')}
+          </button>
+        </Tip>
         <Tip label={t('menu.export')} shortcut={exportKey}>
           <button
             type="button"
@@ -567,7 +576,7 @@ function FabricPicker({ text }: { text: boolean }) {
     <Menu.Root modal={false}>
       <Tip label={`${t('fabric.pickerTip')}: ${name}`}>
         <Menu.Trigger className={`k-picker${text ? '' : ' icon-only'}`} aria-label={t('fabric.title')}>
-          <Shirt size={15} aria-hidden />
+          <FabricIcon />
           {text && (
             <span className="k-picker-text">
               <span className="k-picker-main">{name}</span>
@@ -594,5 +603,15 @@ function FabricPicker({ text }: { text: boolean }) {
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/** Fabric: a woven swatch with a pinked edge (our own drawing, lucide line style). The T-shirt means garments (Final look). */
+function FabricIcon() {
+  return (
+    <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 3h16v14l-2 2.5-2-2.5-2 2.5-2-2.5-2 2.5-2-2.5-2 2.5-2-2.5z" />
+      <path d="M9.5 3v14M14.5 3v14M4 8h16M4 12.5h16" strokeWidth={1.2} opacity={0.6} />
+    </svg>
   );
 }

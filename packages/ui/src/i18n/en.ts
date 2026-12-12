@@ -554,6 +554,23 @@ export const en = {
     exportFailed: 'Couldn’t create the picture in this browser.',
     note: 'Real size: the stitches are drawn at their true size on the item.',
   },
+  finalLook: {
+    button: 'Final look',
+    tip: 'See the finished embroidery on fabric, on a garment or on your photo',
+    title: 'Final look',
+    onFabric: 'On fabric',
+    canvasLabel: 'The finished design on fabric',
+    fabricHint: 'The finished stitches close up, on the design’s fabric colour.',
+    panHint: 'Scroll or pinch to zoom; drag the background to look around.',
+    zoom: 'Zoom',
+    fit: 'Fit',
+    trueSize: 'True size',
+    trueSizeTip: 'Real millimetres on this screen (set it up under View ▸ Calibrate true size)',
+    closeUp: '{{n}}× close-up',
+    percentTip: '100 % is the real size',
+    rendering: 'Drawing the stitches…',
+    webNote: 'Flat view: the realistic thread view is in the desktop app.',
+  },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {
     // ui-arrange (K1)
@@ -582,6 +599,7 @@ export const en = {
     file_export: 'save machine dst pes vp3 jef exp sew',
     file_addBackdrop: 'trace tracing picture photo background image',
     view_productPreview: 'mockup mock-up shirt t-shirt garment product',
+    view_finalLook: 'final finished result realistic preview mockup garment shirt fabric',
     help_welcome: 'templates start examples',
     // ui-lettering (K4)
     edit_adjustLetters: 'kerning letter move rotate per-letter character',

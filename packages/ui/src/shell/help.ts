@@ -77,7 +77,7 @@ const PANEL_ACTIONS: Record<string, string[]> = {
   sequence: ['edit.autoSequence', 'view.sequence'],
   ai: ['view.ai'],
   object: ['edit.duplicate', 'edit.delete', 'edit.reshape', 'view.zoomSelection'],
-  design: ['file.export', 'view.productPreview'],
+  design: ['file.export', 'view.finalLook'],
   canvas: ['view.fit', 'view.zoom100', 'view.zoomIn', 'view.zoomOut', 'view.grid'],
 };
 

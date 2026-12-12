@@ -450,6 +450,19 @@ in the catalogue and also shipped by Zigzag: single-colour line photo (AD-09), s
 machines (MC-01, D-75), panel layout (CU-06). Kasnak's versions are written by us (owner rule:
 read, never copy).
 
+**Owner's choices (2026-12-13).**
+- **Do:**
+  - MA-01: brand → model, researched from makers' pages, industrial machines included, plus custom hoop sizes;
+  - MA-02: the installer offers "just me" or "everyone";
+  - MA-03: Kasnak's own look, not a copy of Zigzag's bar;
+  - MA-04: Export already writes every format one at a time, so the Export dialog gets a multi-select of file types;
+  - MA-07: the fill brush;
+  - MA-15: the crash log;
+  - pinned comments as canvas objects that never sew (MA-14, the owner's own idea of "comment" objects).
+- **Skip for now:** MA-05 (thread box), MA-06 (the pencil already covers it).
+- **Left to the PM:** MA-08 to MA-13 and MA-16. "More tools are more useful", so all of them except MA-13 (distort, low value) go in.
+- **To think over:** MA-17. The web edition already opens designs in the browser; the planned cloud stores settings, not shared designs.
+
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | MA-01 | Machine list by brand and model | — | Pick your own machine and get its hoops, file format, shortest stitch and locks without guessing. | 🟡 7 profiles (generic VP3 / PES / JEF / EXP / DST, Pfaff creative 1.5 and icon 2) and `.kasmachine` import | Brand → model menus (Brother, Baby Lock, Bernina, Janome, Husqvarna Viking, Pfaff, Singer, Melco, Tajima / ZSK…) with each model's hoops, from public manuals | M | H | formats, ui |

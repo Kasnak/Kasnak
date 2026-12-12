@@ -12,7 +12,8 @@ export interface ModalProps {
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  /** full: covers the window (Final look). */
+  size?: 'sm' | 'md' | 'lg' | 'full';
   /** Prevent closing by Esc / outside click (e.g. while busy). */
   locked?: boolean;
   hideClose?: boolean;

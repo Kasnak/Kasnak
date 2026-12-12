@@ -555,6 +555,23 @@ export const tr: Translation = {
     exportFailed: 'Bu tarayıcıda resim oluşturulamadı.',
     note: 'Gerçek boyut: dikişler ürün üzerinde gerçek boyutlarıyla çizilir.',
   },
+  finalLook: {
+    button: 'Son hali',
+    tip: 'Bitmiş nakışı kumaşta, bir giysinin üzerinde veya kendi fotoğrafınızda görün',
+    title: 'Son hali',
+    onFabric: 'Kumaşta',
+    canvasLabel: 'Bitmiş tasarım kumaşın üzerinde',
+    fabricHint: 'Bitmiş dikişler yakından, tasarımın kumaş renginde.',
+    panHint: 'Yakınlaştırmak için kaydırın veya iki parmakla açın; etrafa bakmak için arka planı sürükleyin.',
+    zoom: 'Yakınlaştırma',
+    fit: 'Sığdır',
+    trueSize: 'Gerçek boyut',
+    trueSizeTip: 'Bu ekranda gerçek milimetre (Görünüm ▸ Gerçek boyutu ayarla ile ayarlanır)',
+    closeUp: '{{n}}× yakın plan',
+    percentTip: '%100 gerçek boyuttur',
+    rendering: 'Dikişler çiziliyor…',
+    webNote: 'Düz görünüm: gerçekçi iplik görünümü masaüstü uygulamasında.',
+  },
   keywords: {
     // ui-arrange (K1)
     shape_weld: 'birleşim birleştir kaynak şekiller',
@@ -582,6 +599,7 @@ export const tr: Translation = {
     file_export: 'kaydet makine dst pes vp3 jef exp dik',
     file_addBackdrop: 'referans resim fotoğraf arka plan görsel',
     view_productPreview: 'önizleme tişört giysi ürün mockup',
+    view_finalLook: 'son hali bitmiş sonuç gerçekçi önizleme tişört giysi kumaş',
     help_welcome: 'şablon başla örnek',
     // ui-lettering (K4)
     edit_adjustLetters: 'harf aralığı taşı döndür tek harf karakter',

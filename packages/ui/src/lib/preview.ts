@@ -47,6 +47,14 @@ export function applyMatrix(m: Matrix, p: Point): Point {
   return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
 }
 
+/** The point that `m` maps onto `p` (inverse of `applyMatrix`); `m` must not be degenerate. */
+export function invertPoint(m: Matrix, p: Point): Point {
+  const det = m[0] * m[3] - m[1] * m[2];
+  const x = p.x - m[4];
+  const y = p.y - m[5];
+  return { x: (m[3] * x - m[2] * y) / det, y: (m[0] * y - m[1] * x) / det };
+}
+
 /** Move a design → item matrix by an extra offset (item mm), e.g. after dragging the design. */
 export function withOffset(m: Matrix, dx: number, dy: number): Matrix {
   return [m[0], m[1], m[2], m[3], m[4] + dx, m[5] + dy];

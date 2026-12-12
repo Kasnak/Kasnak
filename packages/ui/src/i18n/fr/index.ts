@@ -537,6 +537,23 @@ export const fr: Translation = {
     exportFailed: 'Impossible de créer l’image dans ce navigateur.',
     note: 'Taille réelle : les points sont dessinés à leur taille exacte sur l’article.',
   },
+  finalLook: {
+    button: 'Rendu final',
+    tip: 'Voir la broderie terminée sur tissu, sur un vêtement ou sur votre photo',
+    title: 'Rendu final',
+    onFabric: 'Sur tissu',
+    canvasLabel: 'Le dessin terminé sur tissu',
+    fabricHint: 'Les points terminés de près, dans la couleur de tissu du dessin.',
+    panHint: 'Faites défiler ou pincez pour zoomer ; faites glisser le fond pour vous déplacer.',
+    zoom: 'Zoom',
+    fit: 'Ajuster',
+    trueSize: 'Taille réelle',
+    trueSizeTip: 'De vrais millimètres sur cet écran (réglage : Affichage ▸ Étalonner la taille réelle)',
+    closeUp: 'Gros plan {{n}}×',
+    percentTip: '100 % correspond à la taille réelle',
+    rendering: 'Dessin des points…',
+    webNote: 'Vue à plat : la vue réaliste du fil se trouve dans l’application de bureau.',
+  },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {
     // ui-arrange (K1)
@@ -565,6 +582,7 @@ export const fr: Translation = {
     file_export: 'enregistrer machine dst pes vp3 jef exp sew',
     file_addBackdrop: 'calque décalquer image photo arrière-plan',
     view_productPreview: 'maquette t-shirt vêtement produit',
+    view_finalLook: 'rendu final terminé réaliste maquette t-shirt vêtement tissu',
     help_welcome: 'modèles démarrer exemples',
     // ui-lettering (K4)
     edit_adjustLetters: 'crénage lettre déplacer pivoter par-lettre caractère',

@@ -228,7 +228,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
                   {mockupMode === 'auto' && (
                     <Select id="k-report-garment" ariaLabel={t('prod.report.garment')} value={garmentId} options={garmentOptions} onChange={setGarmentId} />
                   )}
-                  <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'productPreview' })}>
+                  <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'finalLook', scene: 'garment' })}>
                     {t('prod.report.mockupChoose')}
                   </button>
                 </div>

@@ -537,6 +537,23 @@ export const es: Translation = {
     exportFailed: 'No se pudo crear la imagen en este navegador.',
     note: 'Tamaño real: las puntadas se dibujan a su tamaño verdadero sobre el artículo.',
   },
+  finalLook: {
+    button: 'Resultado final',
+    tip: 'Ver el bordado terminado sobre tela, en una prenda o en tu foto',
+    title: 'Resultado final',
+    onFabric: 'Sobre tela',
+    canvasLabel: 'El diseño terminado sobre tela',
+    fabricHint: 'Las puntadas terminadas de cerca, en el color de tela del diseño.',
+    panHint: 'Desplaza o pellizca para hacer zoom; arrastra el fondo para moverte.',
+    zoom: 'Zoom',
+    fit: 'Ajustar',
+    trueSize: 'Tamaño real',
+    trueSizeTip: 'Milímetros reales en esta pantalla (configúralo en Ver ▸ Calibrar tamaño real)',
+    closeUp: 'Primer plano {{n}}×',
+    percentTip: '100 % es el tamaño real',
+    rendering: 'Dibujando las puntadas…',
+    webNote: 'Vista plana: la vista realista del hilo está en la aplicación de escritorio.',
+  },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {
     // ui-arrange (K1)
@@ -565,6 +582,7 @@ export const es: Translation = {
     file_export: 'guardar máquina dst pes vp3 jef exp sew',
     file_addBackdrop: 'calcar referencia imagen foto fondo',
     view_productPreview: 'maqueta camiseta prenda producto',
+    view_finalLook: 'resultado final terminado realista maqueta camiseta prenda tela',
     help_welcome: 'plantillas inicio ejemplos',
     // ui-lettering (K4)
     edit_adjustLetters: 'interletraje letra mover girar por letra carácter',
