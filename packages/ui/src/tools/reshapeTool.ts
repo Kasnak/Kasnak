@@ -14,12 +14,14 @@
 // Drags preview live (controller.preview, throttled) and commit on release as one undo step
 // "Reshape". Esc or Enter leaves.
 
-import type { Affine, KObject, Path, Point, StitchCmd } from '@kasnak/engine-api';
+import type { Affine, KObject, ObjectId, Path, Point, StitchCmd } from '@kasnak/engine-api';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import { cmdLabel } from '../app/labels';
 import { segmentCubic, transformPath } from '../lib/bezier';
 import { applyAffine, dist, IDENTITY_AFFINE, invert, rectContainsPoint, rectFromPoints, snapAngle } from '../lib/geometry';
 import { deepClone, normalizeStitchAngle, objectAngle, withAngle } from '../lib/objects';
-import { CMD_JUMP, CMD_STITCH, decodeBuffer } from '../lib/stitchBuffer';
+import { CMD_JUMP, CMD_STITCH, decodeBuffer, type DecodedStitches } from '../lib/stitchBuffer';
+import type { Controller } from '../store/controller';
 import { createAutoScroller } from './autoScroll';
 import { snapWorldToEdge } from './edgeSnap';
 import { angleObject, HANDLE_HIT_PX, stateAngleHandle } from './handles';
@@ -28,7 +30,7 @@ import type { ReshapePreview } from './reshapeModel';
 import { tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import type { CanvasPointer, Tool, ToolContext, ToolMenuItem } from './types';
-import { showSnapHint, snapPoint } from './snap';
+import { isWeakSnap, showSnapHint, snapPoint } from './snap';
 
 const HIT_PX = 8;
 const SEG_PX = 6;
@@ -69,6 +71,76 @@ function parseKey(k: string): { t: 'n'; sp: number; i: number } | { t: 'r'; r: n
 const isPositional = (c: StitchCmd) => c.kind === 'stitch' || c.kind === 'jump';
 const near = (a: Point, b: Point) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 
+// ----- Fix by hand (Issues panel): Edit points with given needle points selected -----------------
+
+interface SelRequest {
+  id: ObjectId | null;
+  /** Indices into the object's stitch list. */
+  stitches: number[];
+}
+const requests = new WeakMap<Controller, StoreApi<SelRequest>>();
+function requestsOf(c: Controller): StoreApi<SelRequest> {
+  let st = requests.get(c);
+  if (!st) requests.set(c, (st = createStore<SelRequest>()(() => ({ id: null, stitches: [] }))));
+  return st;
+}
+
+/** Needle points of a stitch-only object (world) with their index in its stitch list. */
+function needlePoints(o: KObject): { i: number; p: Point }[] {
+  const m = o.transform ?? IDENTITY_AFFINE;
+  const sh = o.shape;
+  if (sh.type === 'stitches') return sh.stitches.flatMap((c, i) => (isPositional(c) ? [{ i, p: applyAffine(m, c) }] : []));
+  if (sh.type === 'points') return sh.points.map((p, i) => ({ i, p: applyAffine(m, p) }));
+  return [];
+}
+
+/**
+ * The object's needle points (indices into its stitch list) sewn at pattern indices [a, b) of the
+ * whole design: matched by position, in order, from the object point that starts the longest run
+ * of matches (the planner adds jumps, trims and locks around an object's own stitches).
+ */
+export function patternToObjectStitches(d: DecodedStitches, range: [number, number], own: { i: number; p: Point }[], tol = 0.06): number[] {
+  const hit = (i: number, j: number) => Math.abs(d.x[i] - own[j].p.x) <= tol && Math.abs(d.y[i] - own[j].p.y) <= tol;
+  const idx: number[] = [];
+  for (let i = Math.max(0, range[0]); i < Math.min(range[1], d.count); i++) if (d.kind[i] === CMD_STITCH || d.kind[i] === CMD_JUMP) idx.push(i);
+  let start = -1;
+  let best = 0;
+  for (let j = 0; idx.length && j < own.length; j++) {
+    let run = 0;
+    while (run < idx.length && j + run < own.length && hit(idx[run], j + run)) run++;
+    if (run > best) {
+      best = run;
+      start = j;
+    }
+  }
+  if (start < 0) return [];
+  const out: number[] = [];
+  let j = start;
+  for (const i of idx)
+    for (let k = j; k < Math.min(own.length, j + 8); k++)
+      if (hit(i, k)) {
+        out.push(own[k].i);
+        j = k + 1;
+        break;
+      }
+  return out;
+}
+
+/**
+ * Open Edit points on object `id` with the needle points sewn at `range` selected (`Warning.stitches`:
+ * half-open, indices into the whole design's pattern()). Objects without needle points (all but
+ * imported / manual stitches) just open in Edit points.
+ */
+export function editStitchesAt(c: Controller, id: ObjectId, range: [number, number] | null): void {
+  const s = c.store.getState();
+  const o = s.design?.objects.find((x) => x.id === id);
+  const own = o ? needlePoints(o) : [];
+  const stitches = range && s.pattern && own.length ? patternToObjectStitches(decodeBuffer(s.pattern.buffer), range, own) : [];
+  requestsOf(c).setState({ id, stitches });
+  c.select([id], { exact: true });
+  c.setTool('nodes');
+}
+
 /** Which shapes Reshape edits (text only on a path baseline; the others show a note). */
 export function reshapeKind(o: KObject): Kind | null {
   switch (o.shape.type) {
@@ -106,6 +178,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
   let smoothTimer: ReturnType<typeof setTimeout> | null = null;
   let worldPathCache: Path | null = null;
   let unsub: (() => void) | null = null;
+  let unsubRequests: (() => void) | null = null;
 
   const W = (p: Point) => applyAffine(transform, p);
   const L = (p: Point) => applyAffine(inv, p);
@@ -160,6 +233,11 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     geo.lines = deepClone(o.angle_lines ?? []);
     if (!same) sel.clear();
     else sel = new Set([...sel].filter(valid));
+    const req = requestsOf(ctx.controller).getState();
+    if (req.id === o.id) {
+      sel = new Set(req.stitches.map(stitchKey).filter(valid));
+      requestsOf(ctx.controller).setState({ id: null, stitches: [] });
+    }
     invalidate();
     publish();
   };
@@ -436,12 +514,19 @@ export function createReshapeTool(ctx: ToolContext): Tool {
 
   /**
    * Snap the grabbed point (world): other points of this object (magnet) > other objects' points,
-   * centres / edges and guides (CV-06) > tracing-image edges > grid > free. Alt = free.
+   * centres / edges and guides (CV-06) > tracing-image edges > grid > free. Alt = free. Smart
+   * guides add rays from where the point was (`from`, world); Shift keeps to them.
    */
-  const snapGrab = (world: Point, screen: Point, alt: boolean, grab: string): Point => {
+  const snapGrab = (world: Point, screen: Point, alt: boolean, grab: string, from?: Point, shift = false): Point => {
     snapMark = null;
     showSnapHint(ctx, null);
     if (alt) return world;
+    const exclude = objId ? new Set([objId]) : undefined;
+    if (shift && from) {
+      const r = snapPoint(ctx, world, { exclude, from, shift });
+      showSnapHint(ctx, r.hint);
+      return r.p;
+    }
     let best: Point | null = null;
     let bd = MAGNET_PX;
     geo.path?.subpaths.forEach((sp, s) =>
@@ -460,9 +545,8 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       snapMark = { p: best, kind: 'node' };
       return best;
     }
-    const sn = snapPoint(ctx, world, { exclude: objId ? new Set([objId]) : undefined });
-    const gridOnly = !!sn.hint && !sn.hint.point && (sn.hint.x?.kind ?? 'grid') === 'grid' && (sn.hint.y?.kind ?? 'grid') === 'grid';
-    if (sn.hint && !gridOnly) {
+    const sn = snapPoint(ctx, world, { exclude, from });
+    if (sn.hint && !isWeakSnap(sn.hint)) {
       showSnapHint(ctx, sn.hint);
       return sn.p;
     }
@@ -803,7 +887,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
           const h = nearestOnPath(d.orig.path ?? geo.path, L(e.world), Infinity, (sp) => (r.e === 0 ? sp < railSplit : sp >= railSplit));
           targetLocal = h ? h.p : L(e.world);
           snapMark = null;
-        } else targetLocal = L(snapGrab(e.world, e.screen, e.alt, d.grab));
+        } else targetLocal = L(snapGrab(e.world, e.screen, e.alt, d.grab, W(d.grabOrig), e.shift));
         const delta = { x: targetLocal.x - d.grabOrig.x, y: targetLocal.y - d.grabOrig.y };
         // Dragging one end of a selected rung turns that rung (its other end stays).
         let keys: Set<string> = sel;
@@ -830,7 +914,10 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         const g = deepClone(d.orig);
         const n = g.path?.subpaths[d.sp]?.nodes[d.i];
         if (!n) return;
-        n[d.which] = L(e.world);
+        // the handle snaps (smart guides: rays from its point, Shift keeps to them; Ctrl = free)
+        const r = snapPoint(ctx, e.world, { bypass: e.mod, from: W(n.p), shift: e.shift, exclude: objId ? new Set([objId]) : undefined });
+        showSnapHint(ctx, r.hint);
+        n[d.which] = L(r.p);
         if (e.alt) n.kind = 'corner';
         else mirrorHandle(n, d.which);
         geo = { ...geo, path: g.path };
@@ -911,6 +998,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       case 'handle':
       case 'segment':
+        showSnapHint(ctx, null);
         if (d.moved) commit('cmd.reshape');
         else if (d.k === 'segment' && geo.path) {
           // a click on the outline adds a point there (Alt: a curve point)
@@ -1072,6 +1160,8 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     activate() {
       loadTracePrefs(ctx.controller);
       load();
+      // Fix by hand while already editing: take the new selection
+      unsubRequests = requestsOf(ctx.controller).subscribe((r) => r.id && !drag && load());
       unsub = ctx.store.subscribe((s, prev) => {
         if (s.design !== prev.design || s.selection !== prev.selection) {
           if (!drag && nudgeTimer === null && smoothTimer === null) load();
@@ -1131,6 +1221,8 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       flushSmooth();
       unsub?.();
       unsub = null;
+      unsubRequests?.();
+      unsubRequests = null;
       scroller.stop();
       ctx.store.setState({ toolPreview: null });
     },

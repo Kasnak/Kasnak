@@ -51,6 +51,19 @@ export const WARNING_ARGS: Record<string, RegExp[]> = {
   invalid_machine: [/^Machine profile "(?<name>.*)" has unusable values/],
   web_object_limit: [/has (?<count>[\d,.\s ]+) objects; Kasnak Web edits designs with up to (?<max>[\d,.\s ]+)\./],
   web_stitch_limit: [/has (?<count>[\d,.\s ]+) stitches; Kasnak Web edits designs with up to (?<max>[\d,.\s ]+)\./],
+  // wave Z (D-66): the new checks (crates/kasnak-engine/src/validate.rs)
+  satin_too_narrow: [/is at most (?<width>[\d.]+) mm wide; satin narrower than (?<min>[\d.]+) mm/],
+  fill_too_small: [/is only (?<w>[\d.]+) × (?<h>[\d.]+) mm; fills smaller than (?<min>[\d.]+) mm/],
+  fill_too_narrow: [/is narrower than (?<min>[\d.]+) mm in (?<count>\d+) places? \(about (?<width>[\d.]+) mm\)/],
+  letters_too_small: [/has (?<cap>[\d.]+) mm capitals; letters lower than (?<min>[\d.]+) mm/],
+  near_hoop_edge: [/comes within (?<gap>[\d.]+) mm of the edge.*?keep at\s+least (?<min>[\d.]+) mm free/],
+  jump_not_trimmed: [/^(?<count>\d+) jumps? longer than (?<min>[\d.]+) mm (?:is|are) not trimmed \(longest (?<longest>[\d.]+) mm\)/],
+  stitch_too_short: [/(?<count>\d+) stitch(?:es)? (?:added while planning .*?)?shorter than\s+(?<min>[\d.]+) mm \(shortest (?<shortest>[\d.]+) mm\)/],
+  stitch_too_long: [/(?<count>\d+) stitch(?:es)? (?:added while planning .*?)?longer than (?<max>[\d.]+) mm \(longest (?<longest>[\d.]+) mm\)/],
+  piece_too_short: [/(?<count>\d+) pieces? of stitching between two cuts spanning less than (?<min>[\d.]+) mm/],
+  needle_pile: [/pile up in (?<count>\d+) spots? \(up to (?<most>\d+) in/],
+  // the objects' names are left out: an unnamed one reads "Fill object" in the engine's English
+  gap_too_narrow: [/is only (?<gap>[\d.]+) mm from .*?; cloth narrower than (?<min>[\d.]+) mm/],
 };
 
 /** The values of a warning's message (numbers in the reader's format), or null when it can't be read. */

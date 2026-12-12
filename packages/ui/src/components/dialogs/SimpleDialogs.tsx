@@ -7,7 +7,7 @@ import type { RecoveryInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { LANGUAGES } from '../../i18n';
 import { Modal } from '../common/Modal';
-import { FieldRow, NumberField, Segmented, SwitchRow } from '../common/controls';
+import { FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
 import { McpSection } from './McpSection';
 import { documentName, type ConfirmChoice, type Language, type RecoveryItem, type ThemePref } from '../../store/store';
 // ui-shell (K1/K2): interface size / touch (CU-09), grid (CV-04), shortcuts (CU-03), quick strip (CU-05)
@@ -16,10 +16,24 @@ import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../she
 import { UI_SCALE_STEPS } from '../../shell/prefs';
 import { VersionFooter } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
 
-export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
+/** The interface language (Settings, welcome dialog): each language in its own name, machine-translated ones marked beta. */
+export function LanguageSelect() {
   const { t } = useTranslation();
   const c = useController();
   const language = useApp((s) => s.language);
+  return (
+    <Select<Language>
+      ariaLabel={t('settings.language')}
+      value={language}
+      options={LANGUAGES.map((l) => ({ value: l.id, label: 'beta' in l ? `${l.name} · ${t('settings.beta')}` : l.name }))}
+      onChange={(v) => void c.setLanguage(v)}
+    />
+  );
+}
+
+export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
+  const { t } = useTranslation();
+  const c = useController();
   const theme = useApp((s) => s.theme);
   const uiScale = useApp((s) => s.uiScale);
   const touchMode = useApp((s) => s.touchMode);
@@ -29,13 +43,9 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
   return (
     <Modal open onClose={onClose} title={t('settings.title')} size="md" footer={<VersionFooter /> /* ui-fn (arrange/digitize), D-65 */}>
       <FieldRow label={t('settings.language')}>
-        <Segmented<Language>
-          ariaLabel={t('settings.language')}
-          value={language}
-          options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))}
-          onChange={(v) => void c.setLanguage(v)}
-        />
+        <LanguageSelect />
       </FieldRow>
+      <p className="k-field-hint">{t('settings.betaNote')}</p>
       <FieldRow label={t('settings.theme')}>
         <Segmented<ThemePref>
           ariaLabel={t('settings.theme')}

@@ -7,7 +7,7 @@
 // (kasnak-engine `sanitize_machine`): max stitch 1–50 mm, min stitch 0 – max / 4, trim threshold
 // 0.1–1000 mm, max jump 1–1000 mm, needles ≥ 1.
 
-import { FORMATS, type DesignSettings, type Hoop, type MachineProfile, type TrimMode } from '@kasnak/engine-api';
+import { FORMATS, type CheckLimits, type DesignSettings, type Hoop, type MachineProfile, type TrimMode } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { cmdLabel } from '../app/labels';
 import { unionRects } from './geometry';
@@ -36,6 +36,31 @@ function sanitizeTrimMode(v: unknown): TrimMode {
   return { type: 'command' };
 }
 
+/** wave Z (D-66): the design-check limits a machine can carry (mm; density in mm of thread per mm²). */
+export const CHECK_LIMIT_KEYS = [
+  'narrowest_satin',
+  'widest_satin',
+  'smallest_fill',
+  'narrowest_fill',
+  'smallest_letters',
+  'narrowest_gap',
+  'longest_uncut_jump',
+  'shortest_piece_between_cuts',
+  'density',
+  'hoop_margin',
+] as const satisfies readonly (keyof CheckLimits)[];
+
+/** Check limits made safe (0–1000, two decimals); null when none is set (= built in). */
+export function sanitizeCheckLimits(v: unknown): CheckLimits | null {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const out: CheckLimits = {};
+  for (const k of CHECK_LIMIT_KEYS) {
+    const n = o[k];
+    if (finite(n) && n >= 0) out[k] = r2(clamp(n, 0, 1000));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** A stored / imported machine made safe; null when unusable (no id / name, no format, no hoop). */
 export function sanitizeMachine(v: unknown): MachineProfile | null {
   if (!v || typeof v !== 'object') return null;
@@ -54,6 +79,7 @@ export function sanitizeMachine(v: unknown): MachineProfile | null {
     if (s && !hoops.some((x) => x.id === s.id)) hoops.push(s);
   }
   if (!hoops.length) return null;
+  const limits = sanitizeCheckLimits(o.check_limits); // wave Z (D-66)
   const maxStitch = r2(finite(o.max_stitch) ? clamp(o.max_stitch, ...MAX_STITCH_RANGE) : 7);
   return {
     id: o.id.slice(0, 80),
@@ -70,6 +96,7 @@ export function sanitizeMachine(v: unknown): MachineProfile | null {
     trim_threshold: r2(finite(o.trim_threshold) ? clamp(o.trim_threshold, ...TRIM_THRESHOLD_RANGE) : 2),
     hoops: hoops.slice(0, 40),
     notes: typeof o.notes === 'string' ? o.notes.slice(0, 1000) : '',
+    ...(limits ? { check_limits: limits } : {}),
   };
 }
 

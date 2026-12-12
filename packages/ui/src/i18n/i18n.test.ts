@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { en } from './en';
 import { tr } from './tr';
-import { createI18n } from '.';
+import { de } from './de';
+import { es } from './es';
+import { fr } from './fr';
+import { createI18n, LANGUAGES, matchLanguage } from '.';
 
 type Tree = { [k: string]: string | Tree };
 
@@ -24,6 +27,8 @@ const SOURCES = import.meta.glob(['../**/*.{ts,tsx}', '!../**/*.test.*', '!../te
 
 const enKeys = flatten(en as unknown as Tree);
 const trKeys = flatten(tr as unknown as Tree);
+// every language but English, with its strings (the beta ones are loaded on demand in the app)
+const OTHERS = { tr, de, es, fr } as const;
 
 /** Does `key` resolve (directly or as a plural form)? */
 function has(map: Map<string, string>, key: string) {
@@ -31,17 +36,29 @@ function has(map: Map<string, string>, key: string) {
 }
 
 describe('translations', () => {
-  it('English and Turkish have exactly the same keys', () => {
-    expect([...trKeys.keys()].sort()).toEqual([...enKeys.keys()].sort());
+  it('lists exactly the languages that have strings', () => {
+    expect(LANGUAGES.map((l) => l.id).sort()).toEqual(['en', ...Object.keys(OTHERS)].sort());
   });
 
-  it('keeps the same interpolation variables', () => {
-    const vars = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
-    for (const [k, v] of enKeys) expect(vars(trKeys.get(k) ?? ''), k).toEqual(vars(v));
-  });
+  describe.each(Object.entries(OTHERS))('%s', (lang, strings) => {
+    const keys = flatten(strings as unknown as Tree);
 
-  it('has no empty strings', () => {
-    for (const [k, v] of trKeys) expect(v.trim().length, k).toBeGreaterThan(0);
+    it('has exactly the English keys', () => {
+      expect([...keys.keys()].sort()).toEqual([...enKeys.keys()].sort());
+    });
+
+    it('keeps the same interpolation variables', () => {
+      const vars = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+      for (const [k, v] of enKeys) expect(vars(keys.get(k) ?? ''), `${lang}: ${k}`).toEqual(vars(v));
+    });
+
+    it('has no empty strings', () => {
+      for (const [k, v] of keys) expect(v.trim().length, `${lang}: ${k}`).toBeGreaterThan(0);
+    });
+
+    it('translates every engine warning summary', () => {
+      for (const [k, v] of enKeys) if (k.startsWith('warnings.codes.')) expect(keys.get(k), `${lang}: ${k}`).not.toBe(v);
+    });
   });
 
   it('every literal key used in the source exists', () => {
@@ -93,5 +110,35 @@ describe('translations', () => {
     await i18n.changeLanguage('tr');
     expect(i18n.t('menu.file')).toBe('Dosya');
     expect(i18n.t('props.multi', { count: 3 })).toBe('3 nesne seçili');
+  });
+
+  it('loads a beta language when it is picked, English filling a missing key', async () => {
+    const i18n = createI18n('en');
+    expect(i18n.hasResourceBundle('de', 'translation')).toBe(false); // not bundled: its own chunk
+    await i18n.changeLanguage('de');
+    expect(i18n.language).toBe('de');
+    expect(i18n.t('menu.file')).toBe('Datei');
+    expect(i18n.t('props.multi', { count: 3 })).toBe('3 Objekte ausgewählt');
+    expect(i18n.t('props.multi', { count: 1 })).toBe('1 Objekt ausgewählt');
+    // a key the German strings lack shows the English text (a copy: the module's object stays whole)
+    const bundle = structuredClone(i18n.getResourceBundle('de', 'translation')) as { menu: Record<string, string> };
+    delete bundle.menu.undo;
+    i18n.addResourceBundle('de', 'translation', bundle, false, true);
+    expect(i18n.t('menu.undo')).toBe('Undo');
+    expect(i18n.t('menu.redo')).toBe(de.menu.redo);
+    await i18n.changeLanguage('fr');
+    expect(i18n.t('props.multi', { count: 0 })).toBe('0 objet sélectionné'); // French: 0 is singular
+    await i18n.changeLanguage('es');
+    expect(i18n.t('menu.file')).toBe('Archivo');
+  });
+
+  it('picks our language from a stored choice or a system language tag', () => {
+    expect(matchLanguage('de-AT')).toBe('de');
+    expect(matchLanguage('fr_CA')).toBe('fr');
+    expect(matchLanguage('ES')).toBe('es');
+    expect(matchLanguage('tr')).toBe('tr');
+    expect(matchLanguage('pt-BR')).toBeNull();
+    expect(matchLanguage(undefined)).toBeNull();
+    expect(matchLanguage(42)).toBeNull();
   });
 });

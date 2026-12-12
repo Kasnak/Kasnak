@@ -487,6 +487,43 @@ export const prodEn = {
       why: 'Stitches that all run one way only lie side by side: without the stabiliser they slide apart and the lace unravels.',
       cause: 'A fill or satin without a crossing layer in lace mode. Add a crossing underlay or make the area a lace lattice.',
     },
+    // wave Z (D-66): the new checks
+    satin_too_narrow: {
+      why: 'A very narrow satin puts its needle holes almost on top of each other: it sews as a ridge of holes instead of a smooth column.',
+      cause: 'A thin line or a small part digitized as satin. Widen it or sew it as a running or triple stitch.',
+    },
+    fill_too_small: {
+      why: 'A fill this small has only a few short rows: they pile into a knot instead of lying flat.',
+      cause: 'A tiny shape (a dot, a small leaf) digitized as fill. Use satin or a running stitch, or remove it.',
+    },
+    fill_too_narrow: {
+      why: 'Where a fill is very thin its rows are only a few stitches long and pull apart from the rest.',
+      cause: 'A narrow neck or tail in a filled shape. Widen it there or sew that part as satin.',
+    },
+    letters_too_small: {
+      why: 'Below a certain height the strokes of the letters run together and the counters (inside of a, e, o) close up.',
+      cause: 'Small lettering. Make it larger or use a font made for small text.',
+    },
+    near_hoop_edge: {
+      why: 'Close to the hoop the presser foot can hit the frame and the fabric is held less firmly, so stitches shift.',
+      cause: 'The design is placed off centre or fills the hoop. Move it towards the centre or make it a little smaller.',
+    },
+    jump_not_trimmed: {
+      why: 'An untrimmed jump leaves a loose thread across the fabric that snags and must be cut by hand.',
+      cause: 'The trim threshold is longer than these jumps. Lower it in the design settings.',
+    },
+    piece_too_short: {
+      why: 'A trimmer needs some stitching to hold the thread; a very short piece between two cuts can be pulled out.',
+      cause: 'A tiny part sewn on its own between trims. Make it larger, remove it or sew on to the next part without a cut.',
+    },
+    needle_pile: {
+      why: 'Many needle drops in one spot fray the thread and can cut a hole in the fabric.',
+      cause: 'Stacked tie-ins and tie-offs, satin points or repeated runs over the same place.',
+    },
+    gap_too_narrow: {
+      why: 'Stitches pull the fabric towards them: a thin strip of bare fabric between two stitched areas is pulled shut, so the gap disappears or puckers.',
+      cause: 'Two shapes placed very close, such as letters or details next to a fill. Move them apart, or let them overlap if no gap should show.',
+    },
     // ui-fn (arrange/digitize): every other engine warning code (app/warningCodes.test.ts)
     invalid_machine: {
       why: 'Some values of the machine profile cannot be used (a stitch length or hoop size the planner cannot work with), so safe values are used while planning.',
@@ -1018,6 +1055,43 @@ export const prodTr: ProdStrings = {
     lace_one_direction: {
       why: 'Hepsi tek yöne giden dikişler yalnızca yan yana durur: tela olmadan kayarlar ve dantel sökülür.',
       cause: 'Dantel kipinde çapraz katmanı olmayan bir dolgu veya saten. Çapraz alt dikiş ekleyin veya alanı dantel ızgarası yapın.',
+    },
+    // wave Z (D-66): yeni denetimler
+    satin_too_narrow: {
+      why: 'Çok dar bir satende iğne delikleri neredeyse üst üste gelir: düzgün bir sütun yerine delik sırası gibi dikilir.',
+      cause: 'Saten olarak sayısallaştırılmış ince bir çizgi veya küçük bir parça. Genişletin ya da düz veya üçlü dikişle dikin.',
+    },
+    fill_too_small: {
+      why: 'Bu kadar küçük bir dolguda yalnızca birkaç kısa sıra olur: düz yatmak yerine düğüm gibi toplanır.',
+      cause: 'Dolgu olarak sayısallaştırılmış minik bir şekil (nokta, küçük yaprak). Saten veya düz dikiş kullanın ya da kaldırın.',
+    },
+    fill_too_narrow: {
+      why: 'Dolgunun çok ince olduğu yerde sıralar birkaç dikiş uzunluğundadır ve geri kalandan ayrılır.',
+      cause: 'Dolgulu bir şekilde dar bir boyun veya kuyruk. Orayı genişletin veya o kısmı saten olarak dikin.',
+    },
+    letters_too_small: {
+      why: 'Belli bir yüksekliğin altında harflerin çizgileri birbirine karışır ve iç boşlukları (a, e, o) kapanır.',
+      cause: 'Küçük yazı. Büyütün veya küçük yazı için yapılmış bir yazı tipi kullanın.',
+    },
+    near_hoop_edge: {
+      why: 'Kasnağa yakın yerde baskı ayağı çerçeveye çarpabilir ve kumaş daha az sıkı tutulur, dikişler kayar.',
+      cause: 'Tasarım ortada değil ya da kasnağı dolduruyor. Ortaya doğru taşıyın veya biraz küçültün.',
+    },
+    jump_not_trimmed: {
+      why: 'Kesilmeyen bir atlama kumaşın üstünde boşta bir iplik bırakır; takılır ve elle kesilmesi gerekir.',
+      cause: 'Kesme eşiği bu atlamalardan uzun. Tasarım ayarlarından düşürün.',
+    },
+    piece_too_short: {
+      why: 'Kesicinin ipliği tutması için biraz dikiş gerekir; iki kesim arasındaki çok kısa bir parça çekilip çıkabilir.',
+      cause: 'Kesimler arasında tek başına dikilen minik bir parça. Büyütün, kaldırın veya kesmeden sonraki parçaya dikerek geçin.',
+    },
+    needle_pile: {
+      why: 'Aynı noktaya çok sayıda iğne batışı ipliği yıpratır ve kumaşta delik açabilir.',
+      cause: 'Üst üste gelen düğümlemeler, saten uçları veya aynı yerden tekrar geçen dikişler.',
+    },
+    gap_too_narrow: {
+      why: 'Dikişler kumaşı kendilerine doğru çeker: iki dikişli alan arasındaki ince çıplak kumaş şeridi çekilip kapanır, boşluk kaybolur veya büzülür.',
+      cause: 'Çok yakın yerleştirilmiş iki şekil, örneğin bir dolgunun yanındaki harfler veya ayrıntılar. Onları uzaklaştırın ya da boşluk görünmeyecekse üst üste bindirin.',
     },
     // ui-fn (arrange/digitize): motorun diğer tüm uyarı kodları (app/warningCodes.test.ts)
     invalid_machine: {

@@ -308,7 +308,7 @@ describe('manual stitch tool', () => {
     expect(p.points[1].x).toBeCloseTo(p.points[1].y);
     tool.down!(at(8, 4));
     tool.key!(key('Backspace'));
-    tool.down!(at(8, 5));
+    tool.down!(at(8, 5, { alt: true })); // Alt: exactly here (no smart-guide ray from the last stitch)
     tool.key!(key('Enter'));
     await c.settled();
     const o = store.getState().design!.objects[0];

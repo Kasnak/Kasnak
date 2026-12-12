@@ -1,5 +1,6 @@
-// Status bar: size, stitches, colors, trims, estimated time, warnings (popover), zoom.
+// Status bar: size, stitches, colors, trims, estimated time, issues (popover, issues/IssuesList.tsx), zoom.
 
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
 import { Info, Maximize, Minus, OctagonAlert, Plug, Plus, TriangleAlert, CheckCircle2 } from 'lucide-react';
@@ -8,14 +9,13 @@ import { useApp, useController } from '../../app/context';
 import { formatInt } from '../../lib/format';
 import { zoomPercent } from '../../lib/view';
 import { durationText } from '../../app/time';
-import { warningText } from '../../app/labels';
-// ui-shell (K1/K2): one-click fixes (CV-22), Show popover (CV-10), lengths in the user's unit (CV-07)
-import { fixesFor } from '../../shell/fixes';
+// ui-shell (K1/K2): Show popover (CV-10), lengths in the user's unit (CV-07)
 import { ShowButton } from './ShowPopover';
 import { formatLength } from '../../lib/units';
 import { useLengthUnit } from '../common/useLengthUnit';
-// ui-production (K3, HL-02): "Why?" on every warning
-import { WhyButton } from '../../production/WhyButton';
+// wave Z (D-66): the issues list (fixes, Fix all, hide, going through them)
+import { IssuesList } from '../../issues/IssuesList';
+import { useIssues } from '../../issues/issues';
 
 export function SeverityIcon({ severity, size = 14 }: { severity: Warning['severity']; size?: number }) {
   const { t } = useTranslation();
@@ -25,41 +25,13 @@ export function SeverityIcon({ severity, size = 14 }: { severity: Warning['sever
   return <Info size={size} className="sev-info" aria-label={label} role="img" />;
 }
 
-/** Fix buttons of one warning (CV-22). Fixes that select or show keep the popover's own behaviour. */
-export function WarningFixes({ index, inDialog }: { index: number; inDialog?: boolean }) {
-  const { t } = useTranslation();
-  const c = useController();
-  const warnings = useApp((s) => s.warnings);
-  const w = warnings[index];
-  if (!w) return null;
-  // "Select" / "Show" duplicate the row's own click in the popover.
-  const fixes = fixesFor(c, w, warnings).filter((f) => inDialog || (f.id !== 'select' && f.id !== 'show'));
-  if (!fixes.length) return null;
-  return (
-    <div className="k-warning-fixes">
-      {fixes.map((f) => {
-        const button = (
-          <button key={f.id} type="button" className="k-btn small k-fix-btn" title={f.hint ? t(f.hint) : undefined} onClick={() => void f.run()}>
-            {t(f.label)}
-          </button>
-        );
-        return inDialog ? (
-          button
-        ) : (
-          <Popover.Close key={f.id} asChild>
-            {button}
-          </Popover.Close>
-        );
-      })}
-    </div>
-  );
-}
-
 export function StatusBar() {
   const { t, i18n } = useTranslation();
   const c = useController();
   const stats = useApp((s) => s.stats);
-  const warnings = useApp((s) => s.warnings);
+  // wave Z: hidden issues are listed greyed, not counted
+  const warnings = useIssues().visible;
+  const [listOpen, setListOpen] = useState(false);
   const view = useApp((s) => s.view);
   const lang = i18n.language;
   const max = c.engine.features.maxStitches;
@@ -119,42 +91,14 @@ export function StatusBar() {
           <span className="k-status-item k-muted">{t('status.empty')}</span>
         )}
       </div>
-      <Popover.Root>
+      <Popover.Root open={listOpen} onOpenChange={setListOpen}>
           <Popover.Trigger className={`k-status-warnings ${worst ?? 'ok'}`} aria-label={t('warnings.button', { count: warnings.length })}>
             {worst ? <SeverityIcon severity={worst} size={14} /> : <CheckCircle2 size={14} className="sev-ok" aria-hidden />}
             {warnings.length ? t('warnings.count', { count: warnings.length }) : t('warnings.none')}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content className="k-popover k-warnings-popover" side="top" align="start" sideOffset={6} collisionPadding={8}>
-              <h4 className="k-popover-title">{t('warnings.title')}</h4>
-              {warnings.length === 0 && <p className="k-muted">{t('warnings.allGood')}</p>}
-              <ul className="k-warning-list">
-                {warnings.map((w, i) => (
-                  <li key={i}>
-                    <Popover.Close asChild>
-                      <button
-                        type="button"
-                        className="k-warning-item"
-                        disabled={!w.object && !w.position}
-                        onClick={() => {
-                          if (w.object) {
-                            c.select([w.object]);
-                            const b = c.store.getState().bounds[w.object];
-                            if (b) c.centerOn(b);
-                          } else if (w.position) c.centerOn({ min: w.position, max: w.position });
-                        }}
-                      >
-                        <SeverityIcon severity={w.severity} />
-                        <span>{warningText(t, i18n.language, w)}</span>
-                      </button>
-                    </Popover.Close>
-                    {/* ui-shell (CV-22): one-click fixes, each one undo step */}
-                    <WarningFixes index={i} />
-                    {/* ui-production (K3, HL-02) */}
-                    <WhyButton warning={w} />
-                  </li>
-                ))}
-              </ul>
+              <IssuesList onStep={() => setListOpen(false)} />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>

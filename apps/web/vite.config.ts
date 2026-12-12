@@ -34,8 +34,13 @@ function serviceWorker(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
+        // Beta UI languages (D-66) load on demand and are cached at runtime when first picked.
+        const onDemand = (f: string): boolean => {
+          const chunk = bundle[f];
+          return chunk.type === 'chunk' && /[\\/]i18n[\\/](de|es|fr)[\\/]/.test(chunk.facadeModuleId ?? '');
+        };
         const files = Object.keys(bundle)
-          .filter((f) => !f.endsWith('.map') && f !== 'sw.js')
+          .filter((f) => !f.endsWith('.map') && f !== 'sw.js' && !onDemand(f))
           .concat(PUBLIC_PRECACHE)
           .sort();
         const version = fnv1a(files.join('\n'));

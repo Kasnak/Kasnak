@@ -24,6 +24,7 @@ import { ElementsLayer } from '../elements/ElementsLayer'; // ui-elements (K4)
 import { formatLength } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
+import { useMarkerIssues } from '../issues/issues'; // wave Z (D-66)
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
 
@@ -50,7 +51,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
   const lockedSel = useAppShallow((s) => s.design?.objects.filter((o) => o.locked && s.selection.includes(o.id)).map((o) => o.id) ?? []);
   const dragAngle = useApp((s) => s.dragAngle);
   const angleObj = useApp((s) => (s.tool === 'select' || s.tool === 'nodes' ? angleObject(s) : null));
-  const warnings = useApp((s) => s.warnings);
+  const warnings = useMarkerIssues(); // wave Z (D-66): hidden issues only while "Show hidden" is on, greyed
   const handleMode = useApp((s) => s.handleMode);
   const pinObj = useApp((s) => (s.tool === 'select' ? pinnedObject(s) : null));
   const dragPin = useApp((s) => s.dragPin);
@@ -292,7 +293,7 @@ function WarningMarkers({
   warnings,
   toScreen,
 }: {
-  warnings: { position: Point | null; severity: string; object: string | null }[];
+  warnings: { position: Point | null; severity: string; object: string | null; hidden?: boolean }[];
   toScreen: (p: Point) => Point;
 }) {
   // One marker per object (the first, most important one) keeps the canvas readable.
@@ -312,7 +313,7 @@ function WarningMarkers({
       {pts.map((w, i) => {
         const p = toScreen(w.position!);
         return (
-          <g key={i} transform={`translate(${p.x} ${p.y})`} className={`k-warning-marker ${w.severity}`}>
+          <g key={i} transform={`translate(${p.x} ${p.y})`} className={`k-warning-marker ${w.severity}${w.hidden ? ' hidden' : ''}`}>
             <path d="M0 -9 L8 5 L-8 5 Z" />
             <text y={3.5} textAnchor="middle">
               !

@@ -858,6 +858,8 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           return 'Change branching';
         case 'set_styles':
           return 'Change styles';
+        case 'set_hidden_issues':
+          return 'Hide or show issues';
       }
     };
 
@@ -943,6 +945,9 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           break;
         case 'set_styles':
           d.styles = clone(c.styles);
+          break;
+        case 'set_hidden_issues':
+          d.hidden_issues = clone(c.hidden);
           break;
         case 'batch':
           for (const sub of c.commands) applyTo(d, sub);

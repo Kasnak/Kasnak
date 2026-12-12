@@ -24,6 +24,7 @@ import { ArrangeHost } from '../../arrange/ArrangeHost';
 import { FilmBadges } from '../../decor/FilmBadges'; // ui-decor (K5)
 // ui-fixes (owner report 2026-10-26): how the selection is sewn (row), and the folded strip's chip
 import { SequenceChip, SequenceDetails } from './SequenceDetails';
+import { ConnectGaps } from '../../issues/ConnectGaps'; // wave Z (D-66)
 
 interface DragState {
   ids: ObjectId[];
@@ -440,6 +441,8 @@ ${t('sequence.appliqueHint')}` : o.name}
             </span>
           ) : (
             <span className="k-arr-header-actions">
+              {/* wave Z (D-66): connect gaps instead of trimming */}
+              {objects.length > 1 && <ConnectGaps />}
               <button type="button" className="k-btn ghost small" disabled={objects.length < 2} onClick={() => startClickOrder(c)} title={t('arr.clickOrder.hint')}>
                 <MousePointerClick size={14} aria-hidden /> {t('arr.clickOrder.start')}
               </button>

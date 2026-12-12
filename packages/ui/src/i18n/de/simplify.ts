@@ -1,0 +1,36 @@
+// German (beta, machine-translated) strings of simplify/i18n.ts; same keys as simplifyEn, terms in docs/i18n-glossary.md.
+import type { simplifyEn } from '../../simplify/i18n';
+
+export const simplifyDe: typeof simplifyEn = {
+  action: 'Schneller stickbar machen…',
+  title: 'Schneller stickbar',
+  intro: 'Weniger Garne, keine winzigen Details, weniger Fadenschnitte. Die Summen zeigen, was sich ändert, bevor Sie es anwenden.',
+  threads: 'Garne zusammenführen',
+  threadsHint: 'Die ähnlichsten Garne werden zusammengeführt, bis nur noch so viele übrig sind.',
+  threadsLeft: 'Verbleibende Garne',
+  details: 'Kleine Details entfernen',
+  detailsHint: 'Formen, die in beiden Richtungen kleiner als dieser Wert sind, werden weggelassen.',
+  detailsSize: 'Kleiner als',
+  connect: 'Lücken überstechen',
+  connectHint: 'Lücken eines Garns bis zu dieser Länge werden überstochen statt getrennt.',
+  connectSize: 'Lücken bis',
+  group: 'Jedes Garn in einem Zug sticken',
+  groupHint: 'Stickt alles eines Garns zusammen und lässt oben Liegendes oben.',
+  unite: 'Sich berührende Formen eines Garns verbinden',
+  uniteNone: 'Nein',
+  uniteSame: 'Gleicher Stich',
+  uniteAll: 'Alle',
+  totals: 'Vorher → nachher',
+  rows: {
+    threads: 'Garne',
+    colorChanges: 'Farbwechsel',
+    trims: 'Fadenschnitte',
+    stitches: 'Stiche',
+    time: 'Stickzeit',
+  },
+  working: 'Summen werden berechnet…',
+  nothing: 'Mit diesen Einstellungen ändert sich nichts.',
+  failed: 'Die Summen konnten nicht berechnet werden: {{message}}',
+  apply: 'Anwenden',
+  cmd: 'Schneller stickbar machen',
+};

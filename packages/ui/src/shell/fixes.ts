@@ -2,8 +2,11 @@
 // pick a hoop that fits, shrink or centre the design in the hoop, auto-sequence, remove tiny or
 // empty objects, change a too-wide satin to fill, reset a resized stitch-only object, remove a
 // missing tracing image, or select the object and show it. Every fix is one undo step.
+// wave Z (D-66): fixes for the new checks (narrow satin → run, small / narrow fill → satin, trim or
+// sew on after an object, bigger letters, hoop margin); command fixes carry `build` for "Fix all"
+// (issues/issues.ts), which also takes a fix back when it did not help.
 
-import type { KObject, ObjectId, Rect, Warning } from '@kasnak/engine-api';
+import type { Command, Connector, Design, KObject, ObjectId, Rect, StitchKindName, Warning } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { currentHoop, currentMachine, pickHoop } from '../store/store';
 import { cmdLabel } from '../app/labels';
@@ -20,9 +23,23 @@ export interface Fix {
   /** i18n key of a one-line explanation (tooltip). */
   hint?: string;
   run(): void | Promise<unknown>;
+  /** wave Z: the fix as a command on `d` (null = nothing to do); "Fix all" batches these. */
+  build?(d: Design): Command | null;
 }
 
 const designRect = (c: Controller): Rect | null => unionRects(Object.values(c.store.getState().bounds));
+
+/** wave Z: a fix that is one command (run = apply it as one undo step; "Fix all" batches `build`). */
+function cmdFix(c: Controller, id: string, label: string, build: (d: Design) => Command | null, hint?: string): Fix {
+  return { id, label, hint, build, run: () => c.exec(build) };
+}
+
+/** wave Z: change object `id` with `mutate` (one undo step). */
+const objFix = (c: Controller, id: string, label: string, obj: ObjectId, mutate: (o: KObject, d: Design) => KObject, undo: string, hint?: string): Fix =>
+  cmdFix(c, id, label, (d) => c.buildUpdate(d, [obj], mutate, cmdLabel(undo)), hint);
+
+const toStitch = (kind: StitchKindName) => (o: KObject) => (o.locked ? o : switchStitch(o, kind));
+const withConnector = (connector: Connector) => (o: KObject) => ({ ...o, connector });
 
 /** Ids of the objects flagged with `code`. */
 export function flaggedIds(warnings: readonly Warning[], code: string): ObjectId[] {
@@ -31,16 +48,21 @@ export function flaggedIds(warnings: readonly Warning[], code: string): ObjectId
 
 /** Move (and if needed shrink) the whole design so it sits centred inside the hoop. One undo step. */
 export function fitDesignToHoop(c: Controller, shrink: boolean): Promise<boolean> {
+  return c.exec((d) => fitHoopCommand(c, d, shrink));
+}
+
+/** The command of `fitDesignToHoop` on `d` (null when there is nothing to move). */
+function fitHoopCommand(c: Controller, d: Design, shrink: boolean): Command | null {
   const s = c.store.getState();
   const hoop = currentHoop(s);
   const r = designRect(c);
-  if (!hoop || !r || !s.design) return Promise.resolve(false);
+  if (!hoop || !r) return null;
   const ctr = rectCenter(r);
   const k = shrink ? fitScaleFor(hoop, r.max.x - r.min.x, r.max.y - r.min.y, 1) : 1;
   // Scale around the design centre, then move that centre onto the hoop centre.
   const m = multiply(translation(-ctr.x, -ctr.y), scaling(k, k, ctr));
-  const ids = s.design.objects.filter((o) => !o.locked).map((o) => o.id);
-  return c.updateObjects(ids, (o) => withWorldTransform(o, m), cmdLabel(shrink && k < 1 ? 'shell.cmd.fitHoop' : 'shell.cmd.centreHoop'));
+  const ids = d.objects.filter((o) => !o.locked).map((o) => o.id);
+  return c.buildUpdate(d, ids, (o) => withWorldTransform(o, m), cmdLabel(shrink && k < 1 ? 'shell.cmd.fitHoop' : 'shell.cmd.centreHoop'));
 }
 
 /** A stitch-only object back at 100 % (rotation kept, centre kept). */
@@ -95,16 +117,26 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
             const id = pickHoop(machine, size);
             return id && id !== s.design?.settings.hoop ? c.setSettings({ hoop: id }, cmdLabel('cmd.hoop')) : undefined;
           },
+          build: (d) => {
+            const id = pickHoop(machine, size);
+            return id && id !== d.settings.hoop ? c.batch([{ type: 'set_settings', settings: { ...d.settings, hoop: id } }], cmdLabel('cmd.hoop')) : null;
+          },
         }
       : null;
-  const fit: Fix = { id: 'fitHoop', label: 'shell.fix.fitHoop', hint: 'shell.fix.fitHoopHint', run: () => fitDesignToHoop(c, true) };
-  const centre: Fix = { id: 'centreHoop', label: 'shell.fix.centreHoop', run: () => fitDesignToHoop(c, false) };
+  const fit: Fix = { id: 'fitHoop', label: 'shell.fix.fitHoop', hint: 'shell.fix.fitHoopHint', run: () => fitDesignToHoop(c, true), build: (d) => fitHoopCommand(c, d, true) };
+  const centre: Fix = { id: 'centreHoop', label: 'shell.fix.centreHoop', run: () => fitDesignToHoop(c, false), build: (d) => fitHoopCommand(c, d, false) };
+  // (only ids still in `d`: "Fix all" may have removed some already)
+  const remove = (ids: ObjectId[]) => (d: Design): Command | null => {
+    const live = ids.filter((id) => d.objects.some((o) => o.id === id));
+    return live.length ? c.batch([{ type: 'remove_objects', ids: live }], cmdLabel('cmd.delete')) : null;
+  };
   switch (w.code) {
     case 'hoop_too_small':
       if (useFittingHoop) out.push(useFittingHoop);
       out.push(fit);
       break;
-    case 'outside_hoop': {
+    case 'outside_hoop':
+    case 'near_hoop_edge': {
       const fitsCentred = hoop && size ? fitScaleFor(hoop, size.width, size.height, 0, 2) >= 1 : false;
       out.push(fitsCentred ? centre : fit);
       if (!fitsCentred && useFittingHoop) out.push(useFittingHoop);
@@ -125,16 +157,16 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
       });
       break;
     case 'backdrop_missing':
-      out.push({ id: 'removeBackdrop', label: 'shell.fix.removeBackdrop', run: () => c.removeBackdrop() });
+      out.push({ id: 'removeBackdrop', label: 'shell.fix.removeBackdrop', run: () => c.removeBackdrop(), build: (d) => (d.backdrop ? c.batch([{ type: 'set_backdrop', backdrop: null }], cmdLabel('cmd.removeBackdrop')) : null) });
       break;
     case 'tiny_object': {
       const ids = flaggedIds(all, 'tiny_object');
-      out.push({ id: 'removeTiny', label: ids.length > 1 ? 'shell.fix.removeTinyAll' : 'shell.fix.removeTiny', run: () => c.deleteObjects(ids) });
+      out.push({ id: 'removeTiny', label: ids.length > 1 ? 'shell.fix.removeTinyAll' : 'shell.fix.removeTiny', run: () => c.deleteObjects(ids), build: remove(ids) });
       break;
     }
     case 'empty_object': {
       const ids = flaggedIds(all, 'empty_object');
-      out.push({ id: 'removeEmpty', label: 'shell.fix.removeEmpty', run: () => c.deleteObjects(ids) });
+      out.push({ id: 'removeEmpty', label: 'shell.fix.removeEmpty', run: () => c.deleteObjects(ids), build: remove(ids) });
       break;
     }
     case 'too_many_color_changes':
@@ -144,13 +176,45 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
     case 'satin_too_wide':
       if (w.object) {
         const id = w.object;
-        out.push({ id: 'toFill', label: 'shell.fix.toFill', hint: 'shell.fix.toFillHint', run: () => c.updateObjects([id], (o) => switchStitch(o, 'fill'), cmdLabel('shell.cmd.toFill')) });
+        out.push(objFix(c, 'toFill', 'shell.fix.toFill', id, (o) => switchStitch(o, 'fill'), 'shell.cmd.toFill', 'shell.fix.toFillHint'));
       }
       break;
+    // ----- wave Z (D-66): the new checks -----
+    case 'satin_too_narrow':
+      if (w.object) out.push(objFix(c, 'toRun', 'issues.fix.toRun', w.object, toStitch('run'), 'issues.cmd.toRun', 'issues.fix.toRunHint'));
+      break;
+    case 'fill_too_small':
+    case 'fill_too_narrow':
+      if (w.object) {
+        out.push(objFix(c, 'toSatin', 'issues.fix.toSatin', w.object, toStitch('satin'), 'issues.cmd.toSatin', 'issues.fix.toSatinHint'));
+        if (w.code === 'fill_too_small') out.push(cmdFix(c, 'remove', 'issues.fix.remove', remove([w.object])));
+      }
+      break;
+    case 'jump_not_trimmed': {
+      // trim every jump longer than the limit the engine names in its message ("longer than 4.0 mm")
+      const limit = Number(/longer than ([\d.]+) mm/.exec(w.message)?.[1] ?? machine?.check_limits?.longest_uncut_jump ?? NaN);
+      const now = s.design ? (s.design.settings.trim_threshold ?? machine?.trim_threshold ?? Infinity) : Infinity;
+      if (Number.isFinite(limit) && limit > 0 && now > limit)
+        out.push(cmdFix(c, 'trimJumps', 'issues.fix.trimJumps', (d) => c.batch([{ type: 'set_settings', settings: { ...d.settings, trim_threshold: limit } }], cmdLabel('cmd.settings')), 'issues.fix.trimJumpsHint'));
+      break;
+    }
+    case 'piece_too_short':
+      if (w.object) out.push(objFix(c, 'travelAfter', 'issues.fix.travelAfter', w.object, withConnector('travel'), 'issues.cmd.connector', 'issues.fix.travelAfterHint'));
+      break;
+    case 'text_too_small':
+    case 'letters_too_small': {
+      // the engine names the capital height and the limit ("has 3.2 mm capitals; letters lower than 5.0 mm"): scale by their ratio
+      const m = /([\d.]+) mm capitals; letters lower than ([\d.]+) mm/.exec(w.message);
+      const k = m ? (Number(m[2]) / Number(m[1])) * 1.02 : 0;
+      const min = machine?.check_limits?.smallest_letters ?? 4;
+      const bigger = (h: number) => (k > 1 && Number.isFinite(k) ? Math.round(h * k * 10) / 10 : Math.max(h, min));
+      if (w.object) out.push(objFix(c, 'biggerText', 'issues.fix.biggerText', w.object, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, height_mm: bigger(o.shape.height_mm) } } : o), 'issues.cmd.textSize'));
+      break;
+    }
     case 'imported_scaled':
       if (w.object) {
         const id = w.object;
-        out.push({ id: 'unscale', label: 'shell.fix.unscale', run: () => c.updateObjects([id], (o) => unscaled(o, c.store.getState().bounds[o.id]), cmdLabel('shell.cmd.unscale')) });
+        out.push(objFix(c, 'unscale', 'shell.fix.unscale', id, (o) => unscaled(o, c.store.getState().bounds[o.id]), 'shell.cmd.unscale'));
       }
       break;
     // ui-decor (K5, SP-02): a crossing layer / the lace lattice for the area the lace check found
@@ -160,11 +224,7 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
     case 'thread_out_of_range':
       if (w.object) {
         const id = w.object;
-        out.push({
-          id: 'firstThread',
-          label: 'shell.fix.firstThread',
-          run: () => c.updateObjects([id], (o, d) => (o.thread >= d.palette.length ? { ...o, thread: 0 } : o), cmdLabel('shell.cmd.thread')),
-        });
+        out.push(objFix(c, 'firstThread', 'shell.fix.firstThread', id, (o, d) => (o.thread >= d.palette.length ? { ...o, thread: 0 } : o), 'shell.cmd.thread'));
       }
       break;
     default:
@@ -173,16 +233,6 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
   const sh = show();
   if (sh && !out.some((f) => f.id === sh.id)) out.push(sh);
   return out;
-}
-
-/** Fix applied to every warning of the list at once ("Fix all"), when it is safe and the same for all. */
-export function fixAllFor(c: Controller, warnings: readonly Warning[]): Fix | null {
-  const codes = new Set(warnings.map((w) => w.code));
-  if (codes.has('tiny_object')) {
-    const ids = flaggedIds(warnings, 'tiny_object');
-    if (ids.length > 1) return { id: 'removeTinyAll', label: 'shell.fix.removeTinyAll', run: () => c.deleteObjects(ids) };
-  }
-  return null;
 }
 
 /** Is the design inside the hoop now (for the fix hints)? */

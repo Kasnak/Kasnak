@@ -1,0 +1,36 @@
+// Spanish (beta, machine-translated) strings of simplify/i18n.ts; same keys as simplifyEn, terms in docs/i18n-glossary.md.
+import type { simplifyEn } from '../../simplify/i18n';
+
+export const simplifyEs: typeof simplifyEn = {
+  action: 'Hacerlo más rápido de bordar…',
+  title: 'Más rápido de bordar',
+  intro: 'Menos hilos, sin detalles diminutos, menos cortes. Los totales muestran qué cambia antes de aplicarlo.',
+  threads: 'Fusionar hilos',
+  threadsHint: 'Se fusionan los hilos más parecidos hasta que queden tantos como indicas.',
+  threadsLeft: 'Hilos restantes',
+  details: 'Quitar detalles pequeños',
+  detailsHint: 'Se omiten las formas más pequeñas que esto en ambas direcciones.',
+  detailsSize: 'Más pequeño que',
+  connect: 'Bordar sobre los huecos',
+  connectHint: 'Los huecos de un mismo hilo de hasta esta longitud se bordan por encima en lugar de cortarse.',
+  connectSize: 'Huecos de hasta',
+  group: 'Bordar cada hilo de una vez',
+  groupHint: 'Borda juntas todas las partes de un hilo, manteniendo encima lo que va encima.',
+  unite: 'Unir formas contiguas de un hilo',
+  uniteNone: 'No',
+  uniteSame: 'Misma puntada',
+  uniteAll: 'Todas',
+  totals: 'Antes → después',
+  rows: {
+    threads: 'Hilos',
+    colorChanges: 'Cambios de color',
+    trims: 'Cortes',
+    stitches: 'Puntadas',
+    time: 'Tiempo de bordado',
+  },
+  working: 'Calculando los totales…',
+  nothing: 'No cambia nada con estos ajustes.',
+  failed: 'No se pudieron calcular los totales: {{message}}',
+  apply: 'Aplicar',
+  cmd: 'Hacerlo más rápido de bordar',
+};

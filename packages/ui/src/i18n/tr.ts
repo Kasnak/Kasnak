@@ -17,6 +17,12 @@ import { decorTr } from '../decor/i18n';
 import { elementsTr } from '../elements/i18n';
 // ui-fixes (owner report 2026-10-26): the panel layout strings live in functions/i18n.ts
 import { layoutTr } from '../functions/i18n';
+// wave Z (D-66): issues / check limits / connect gaps, quicker to sew, test swatches
+import { issuesTr } from '../issues/i18n';
+import { simplifyTr } from '../simplify/i18n';
+import { swatchesTr } from '../swatches/i18n';
+// draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
+import { drawTr } from '../draw/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -35,6 +41,11 @@ export const tr: Translation = {
   elements: elementsTr,
   // ui-fixes (owner report 2026-10-26)
   layout: layoutTr,
+  // wave Z (D-66)
+  issues: issuesTr,
+  simplify: simplifyTr,
+  swatches: swatchesTr,
+  draw: drawTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -754,6 +765,25 @@ export const tr: Translation = {
     multiHint_one: 'Dikiş açısı olan {{count}} nesneye uygulanır (dolgu, saten veya yazı).',
     multiHint_other: 'Dikiş açısı olan {{count}} nesneye uygulanır (dolgu, saten veya yazı).',
   },
+  // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
+  satinOpts: {
+    lean: 'Eğim',
+    leanHint: 'Dikişleri sütuna dik açıdan eğer; birkaç derece, dikişlerin örme kumaşa gömülmesini önler.',
+    zigzag: 'Zikzak',
+    auto: 'Otomatik',
+    even: 'Eşit',
+    straight: 'Düz',
+    autoHint: 'Kasnak’ın olağan adımlaması.',
+    evenHint: 'İki dikiş de aynı eğimde: ince saplarda ve küçük harflerde temiz kenarlar.',
+    straightHint: 'Bir dikiş dümdüz karşıya, sonraki tüm adımı alır.',
+    top: 'Üst desen',
+    plain: 'Düz',
+    sStitch: 'S dikiş',
+    openZigzag: 'Açık zikzak',
+    plainHint: 'Pürüzsüz saten.',
+    sStitchHint: 'Kısa, üst üste binen S biçimli adımlar: dokulu, el işi görünüm.',
+    openZigzagHint: 'Açık bir zikzak: hafif ve süsleyici, kumaş arasından görünür.',
+  },
   satinMode: {
     label: 'Bu şekilde saten',
     border: 'Kenar boyunca bordür',
@@ -976,6 +1006,16 @@ export const tr: Translation = {
       satin_too_wide: 'Saten çok geniş ve takılabilir; dolgu veya bölünmüş saten kullanın.',
       stitch_too_short: 'Bazı dikişler çok kısa ve ipliği koparabilir.',
       stitch_too_long: 'Bazı dikişler çok uzun ve takılabilir.',
+      // wave Z (D-66): the new checks
+      piece_too_short: 'İki kesim arasındaki dikiş, kesicinin yakalayamayacağı kadar kısa.',
+      jump_not_trimmed: 'Uzun atlamalar kesilmiyor: boşta kalan iplikler takılır ve elle kesilmeleri gerekir.',
+      needle_pile: 'Çok sayıda iğne aynı noktaya batıyor: iğne kumaşı kesebilir veya kırılabilir.',
+      satin_too_narrow: 'Saten düzgün dikilemeyecek kadar dar; düz dikiş kullanın.',
+      fill_too_small: 'Bir dolgu düzgün dikilemeyecek kadar küçük; saten kullanın veya kaldırın.',
+      fill_too_narrow: 'Bir dolgu yer yer çok dar; dar şekilleri saten daha iyi kaplar.',
+      letters_too_small: 'Bu kadar küçük harfler düzgün dikilmeyebilir.',
+      near_hoop_edge: 'Tasarım kasnak kenarına çok yaklaşıyor.',
+      gap_too_narrow: 'İki dikişli alan birbirine çok yakın: aradaki dar kumaş şeridi kapanır.',
       density_too_high: 'Burada dikişler çok sık: üst üste binen katmanları kaldırın veya aralığı artırın.',
       too_dense: 'Çok sık dikiş: büzülme ve iplik kopması riski.',
       too_many_color_changes: 'Çok fazla iplik değişimi: otomatik sıralama azaltabilir.',
@@ -1001,6 +1041,18 @@ export const tr: Translation = {
     /** Mesajda adı geçen bir kasnaklama (adsız olan "Kasnaklama n", hooping.nth). */
     hoopingNamed: '“{{name}}” kasnaklaması',
     detail: {
+      // wave Z (D-66): yeni denetimler, sayılarıyla
+      satin_too_narrow: 'Saten en fazla {{width}} mm genişlikte; {{min}} mm’den dar saten iğne deliklerinden bir sırt gibi dikilir. Genişletin veya düz dikiş kullanın.',
+      fill_too_small: 'Dolgu yalnızca {{w}} × {{h}} mm; {{min}} mm’den küçük dolgular düğüm gibi dikilir. Saten veya düz dikiş kullanın ya da kaldırın.',
+      fill_too_narrow: 'Dolgu {{count}} yerde {{min}} mm’den dar (yaklaşık {{width}} mm); orayı genişletin veya saten olarak dikin.',
+      letters_too_small: 'Büyük harfler {{cap}} mm yüksekliğinde; {{min}} mm’den alçak harfler kapanır. Büyütün.',
+      near_hoop_edge: 'Tasarım kasnak kenarına {{gap}} mm yaklaşıyor; en az {{min}} mm boş bırakın.',
+      gap_too_narrow: 'İki dikişli alan arasında yalnızca {{gap}} mm var; dikişli alanlar arasında {{min}} mm’den dar kumaş, dikişler çektikçe kapanır. Onları birbirinden uzaklaştırın veya üst üste bindirin.',
+      jump_not_trimmed: '{{min}} mm’den uzun {{count}} atlama kesilmiyor (en uzunu {{longest}} mm).',
+      stitch_too_short: '{{count}} dikiş {{min}} mm’den kısa (en kısası {{shortest}} mm); çok kısa dikişler ipliği koparabilir.',
+      stitch_too_long: '{{count}} dikiş {{max}} mm’den uzun (en uzunu {{longest}} mm); uzun dikişler gevşek kalır ve takılabilir.',
+      piece_too_short: 'İki kesim arasındaki {{count}} dikiş parçası {{min}} mm’den kısa; kesici bunları çekip çıkarabilir.',
+      needle_pile: 'İğne batışları {{count}} noktada üst üste biniyor, bir yerde {{most}} taneye kadar.',
       invalid_machine: '“{{name}}” makine profilinde kullanılamayan değerler var; yerine güvenli değerler kullanılıyor.',
       backdrop_missing: '“{{name}}” referans görseli bulunamadı; görseli yeniden ekleyin veya kaldırın.',
       hooping_invalid: '{{hooping}} için kullanılabilir bir kasnak boyutu veya konumu yok.',
@@ -1189,6 +1241,8 @@ export const tr: Translation = {
     themeLight: 'Açık',
     themeDark: 'Koyu',
     about: 'Kasnak özgür ve açık kaynaklı bir yazılımdır (GPL-3.0). Hesap yok, izleme yok.',
+    beta: 'beta',
+    betaNote: 'Beta olarak işaretli diller makineyle çevrildi. Düzeltmelerinizi bekliyoruz.',
   },
   welcome: {
     skip: 'Atla',

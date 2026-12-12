@@ -64,6 +64,7 @@ export function SnapChip() {
             {row('bounds', t('canvasK1.snapBounds'))}
             {row('guides', t('canvasK1.snapGuides'))}
             {row('grid', t('canvasK1.snapGrid'))}
+            {row('smart', t('draw.actions.smartGuides'))}
             <p className="k-field-hint">{t('canvasK1.snapAltHint')}</p>
           </Popover.Content>
         </Popover.Portal>

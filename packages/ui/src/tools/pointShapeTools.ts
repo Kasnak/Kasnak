@@ -20,7 +20,7 @@
 
 import { newId, newObject, type KObject, type Path, type PathNode, type Point } from '@kasnak/engine-api';
 import { cmdLabel } from '../app/labels';
-import { constrain45, dist } from '../lib/geometry';
+import { dist } from '../lib/geometry';
 import { nextName } from '../lib/objects';
 import { screenToWorld } from '../lib/view';
 import { createAutoScroller } from './autoScroll';
@@ -28,7 +28,7 @@ import { EDGE_SNAP_PX, snapWorldToEdge } from './edgeSnap';
 import { movePoint, placePoint, removeLastPoint, setHandle, snapHandleAngle, tensionFor, traceNodes, type TracePoint } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 // ui-canvas (K1): magnetic snapping (CV-06) and continuing a line (IN-13)
-import { showSnapHint, snapPoint } from './snap';
+import { isWeakSnap, showSnapHint, snapPoint } from './snap';
 import { commitContinued, hitContinueEnd, joinContinued, type ContinueBase } from './continuePath';
 import type { PathNode as KPathNode } from '@kasnak/engine-api';
 import type { TracePreview, TraceSnapKind } from './traceModel';
@@ -127,9 +127,10 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
    */
   const freePosition = (world: Point, m: Mods, dragged = -1): { p: Point; snap: TraceSnapKind | null } => {
     if (!m.alt && !m.mod) {
-      const sn = snapPoint(ctx, world, { extraPoints: points.filter((_, i) => i !== dragged).map((pt) => pt.p) });
-      const gridOnly = !!sn.hint && !sn.hint.point && (sn.hint.x?.kind ?? 'grid') === 'grid' && (sn.hint.y?.kind ?? 'grid') === 'grid';
-      if (sn.hint && !gridOnly) {
+      // smart guides: rays from the last point while placing a new one
+      const from = dragged < 0 ? points[points.length - 1]?.p : undefined;
+      const sn = snapPoint(ctx, world, { extraPoints: points.filter((_, i) => i !== dragged).map((pt) => pt.p), from });
+      if (sn.hint && !isWeakSnap(sn.hint)) {
         showSnapHint(ctx, sn.hint);
         return { p: sn.p, snap: null };
       }
@@ -153,8 +154,9 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     }
     const last = points[points.length - 1];
     if (m.shift && last) {
-      showSnapHint(ctx, null);
-      return { p: constrain45(last.p, world), snap: null };
+      const sn = snapPoint(ctx, world, { bypass: m.alt || m.mod, from: last.p, shift: true, extraPoints: points.map((pt) => pt.p) });
+      showSnapHint(ctx, sn.hint);
+      return { p: sn.p, snap: null };
     }
     return freePosition(world, m);
   };

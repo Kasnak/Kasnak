@@ -15,6 +15,7 @@ import { cmdLabel } from '../../app/labels';
 import { ElementsToolButtons } from '../../elements/ToolButtons';
 import { openAutoDigitize } from '../panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 import { DecorateToolButton } from './DecorateMenu'; // ui-fn (arrange/digitize)
+import { PenToolButton } from '../../draw/PenToolButton';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
@@ -83,9 +84,10 @@ export function ToolBar() {
         {GROUPS.map((g) => (
           <Fragment key={g.id}>
             <div className="k-tool-group" role="group" aria-label={t(`toolGroups.${g.id}`)}>
-              {g.tools.filter(shown).map((id) => {
-                return <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />;
-              })}
+              {g.tools.filter(shown).map((id) =>
+                // wave Z: the pen button carries the point tools (long-press / right-click)
+                id === 'pen' ? <PenToolButton key={id} /> : <ToolButton key={id} id={id} active={tool === id} onClick={() => c.setTool(id)} />,
+              )}
               {/* ui-elements (K4) */}
               {g.id === 'lettering' && <ElementsToolButtons />}
               {g.id === 'fills' && c.engine.features.autoDigitize && (

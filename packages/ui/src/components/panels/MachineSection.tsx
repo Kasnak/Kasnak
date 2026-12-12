@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Save, Trash2, Upload } from 'lucide-react';
-import type { ColorChangeMode, Hoop, MachineProfile, TrimMode } from '@kasnak/engine-api';
+import type { CheckLimits, ColorChangeMode, Hoop, MachineProfile, TrimMode } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { machineLabel } from '../../app/labels';
 import { currentMachine } from '../../store/store';
@@ -27,6 +27,7 @@ import {
   TRIM_THRESHOLD_RANGE,
 } from '../../lib/userMachines';
 import { Disclosure, FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
+import { CheckLimitsGroup } from '../../issues/CheckLimits'; // wave Z (D-66)
 
 /** Display name of a machine (user machines: brand + model). */
 export function machineName(t: Parameters<typeof machineLabel>[0], m: MachineProfile): string {
@@ -167,6 +168,7 @@ function MachineForm({ base, update, onSave, onCancel }: { base: MachineProfile;
   const allHoops: Hoop[] = [...base.hoops, ...myHoops.filter((h) => !base.hoops.some((b) => b.id === h.id))];
   const [hoopIds, setHoopIds] = useState<string[]>(base.hoops.map((h) => h.id));
   const [notes, setNotes] = useState(base.notes);
+  const [limits, setLimits] = useState<CheckLimits | null>(base.check_limits ?? null);
   const [tried, setTried] = useState(false);
   const hoops = allHoops.filter((h) => hoopIds.includes(h.id));
   const errors = machineInputErrors({ brand, model, formats, hoops });
@@ -200,6 +202,7 @@ function MachineForm({ base, update, onSave, onCancel }: { base: MachineProfile;
             trim_threshold: trimThreshold,
             hoops,
             notes,
+            check_limits: limits,
           },
           update ? base.id : undefined,
         );
@@ -338,6 +341,7 @@ function MachineForm({ base, update, onSave, onCancel }: { base: MachineProfile;
           <textarea id="k-my-machine-notes" className="k-input k-textarea" rows={2} value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} />
         </div>
       </Disclosure>
+      <CheckLimitsGroup value={limits} onChange={setLimits} />
       {tried && errors.length > 0 && (
         <p className="k-field-error" role="alert">
           {errors.map((e) => t(e)).join(' ')}

@@ -18,6 +18,8 @@ import { columnFromClicks } from './digitizeTools';
 import { clearEdgeMaps, computeEdgeMap, primeEdgeMap } from './edgeSnap';
 import { synthImage } from './testImages';
 import type { ReshapePreview } from './reshapeModel';
+import { editStitchesAt } from './reshapeTool';
+import { CMD_STITCH, decodeBuffer } from '../lib/stitchBuffer';
 
 async function setup() {
   const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
@@ -185,6 +187,8 @@ describe('Reshape tool: paths', () => {
 
   it('box-select and Shift+click several points and move them together; arrows nudge (one step per burst); Delete; C', async () => {
     const { store, c, at, key, applies, reshape, obj, preview, drag } = await setup();
+    // exact drag targets: smart-guide rays from the old position are tested in draw/draw.test.ts
+    store.setState({ snapPrefs: { ...store.getState().snapPrefs, smart: false } });
     const sq = square();
     const tool = await reshape(sq);
     // box around the two top corners
@@ -332,7 +336,8 @@ describe('Reshape tool: satin columns', () => {
   });
 
   it('moving a rail point carries the rungs attached to it', async () => {
-    const { c, reshape, obj, drag } = await setup();
+    const { store, c, reshape, obj, drag } = await setup();
+    store.setState({ snapPrefs: { ...store.getState().snapPrefs, smart: false } });
     const col = column();
     const tool = await reshape(col);
     drag(tool, [40, 0], [44, -3]);
@@ -428,6 +433,33 @@ describe('Reshape tool: text and stitch-only objects', () => {
     if (s.type !== 'stitches') throw new Error();
     expect(s.stitches[0]).toMatchObject({ x: 1, y: -2 });
     expect(displayLabel(c.t, store.getState().doc.undoLabel)).toBe('Reshape');
+    c.dispose();
+  });
+
+  it('Fix by hand: a warning’s pattern range opens Edit points with those needle points of its object selected', async () => {
+    const { store, c, ctx, preview } = await setup();
+    const run = (n: number, y: number, kinds: (i: number) => StitchCmd['kind'] = () => 'stitch'): StitchCmd[] =>
+      Array.from({ length: n }, (_, i) => ({ x: i * 2, y, kind: kinds(i) }));
+    // A sews first, so pattern indices are not B's own; B is moved and has a trim among its stitches
+    const a = newObject({ type: 'stitches', stitches: run(6, -20) }, { type: 'imported' }, 0, 'A');
+    const b = { ...newObject({ type: 'stitches', stitches: run(12, 0, (i) => (i === 2 ? 'trim' : 'stitch')) }, { type: 'imported' }, 0, 'B'), transform: translation(5, 7) as KObject['transform'] };
+    await c.addObjects([a, b], 'Add');
+    await c.settled();
+    const d = decodeBuffer(store.getState().pattern!.buffer);
+    // the pattern index of B's needle point 4, (8, 0) moved to (13, 7)
+    const k = Array.from({ length: d.count }, (_, i) => i).find((i) => d.kind[i] === CMD_STITCH && Math.abs(d.x[i] - 13) < 1e-3 && Math.abs(d.y[i] - 7) < 1e-3)!;
+    expect(k).toBeGreaterThan(4);
+    editStitchesAt(c, b.id, [k, k + 3]);
+    expect(store.getState().tool).toBe('nodes');
+    expect(store.getState().selection).toEqual([b.id]);
+    const tool = createTool('nodes', ctx);
+    tool.activate?.();
+    // needle points 4, 5, 6 of B (its list positions 3, 4, 5: the trim is not a needle point)
+    expect(preview().stitchSel).toEqual([3, 4, 5]);
+    // again while editing: the new range is selected
+    editStitchesAt(c, b.id, [k + 5, k + 6]);
+    expect(preview().stitchSel).toEqual([8]);
+    tool.dispose?.();
     c.dispose();
   });
 });

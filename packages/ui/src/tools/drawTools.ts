@@ -12,7 +12,7 @@ import {
   type StitchKind,
 } from '@kasnak/engine-api';
 import { polylinePath, isClosedPath } from '../lib/bezier';
-import { constrain45, dist, translation } from '../lib/geometry';
+import { dist, translation } from '../lib/geometry';
 import { makePathObject, nextName } from '../lib/objects';
 import { dragBox, ellipsePath, polygonPath, rectanglePath, starPath } from '../lib/shapes';
 import { freehandToPath } from '../lib/simplify';
@@ -23,11 +23,15 @@ import { cmdLabel } from '../app/labels';
 // ui-canvas (K1): snapping (CV-06), rounded rectangles (IN-02), continue a line (IN-13)
 import { showSnapHint, snapPoint } from './snap';
 import { roundedRectPath } from './roundedRect';
-import { commitContinued, continuedPreview, hitContinueEnd, joinContinued, type ContinueBase } from './continuePath';
+import { closeNodes, commitContinued, continuedPreview, hitContinueEnd, hitJoinEnd, joinContinued, reverseNodes, type ContinueBase } from './continuePath';
 
-/** Snap a pointer for drawing (`bypass`: the held modifier that places freely). */
-function snapped(ctx: ToolContext, e: CanvasPointer, bypass: boolean): Point {
-  const r = snapPoint(ctx, e.world, { bypass });
+/**
+ * Snap a pointer for drawing (`bypass`: the held modifier that places freely). With `from` (the
+ * last placed point) smart guides add 0 / 45 / 90° rays and Shift keeps to them; `extraPoints`: the
+ * points drawn so far (snap and line up with them too).
+ */
+function snapped(ctx: ToolContext, e: CanvasPointer, bypass: boolean, from?: Point, extraPoints?: Point[]): Point {
+  const r = snapPoint(ctx, e.world, { bypass, from, shift: e.shift, extraPoints });
   showSnapHint(ctx, r.hint);
   return r.p;
 }
@@ -161,13 +165,7 @@ export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Too
     } else void commitPath(ctx, polylinePath(points, closed), closed ? 'shapes.polygonShape' : 'shapes.line');
   };
 
-  const pointOf = (e: CanvasPointer): Point => {
-    if (e.shift && pts.length) {
-      showSnapHint(ctx, null);
-      return constrain45(pts[pts.length - 1], e.world);
-    }
-    return snapped(ctx, e, e.alt || e.mod);
-  };
+  const pointOf = (e: CanvasPointer): Point => snapped(ctx, e, e.alt || e.mod, pts[pts.length - 1], pts);
 
   return {
     id: variant,
@@ -251,33 +249,61 @@ export function createPenTool(ctx: ToolContext): Tool {
     });
   };
 
-  const finish = (closed: boolean) => {
-    const list = nodes;
-    const b = base;
+  const reset = () => {
     nodes = [];
     dragging = false;
     cursor = null;
     base = null;
     showSnapHint(ctx, null);
     ctx.store.setState({ toolPreview: null });
+  };
+  const tooSmall = (list: PathNode[]) => list.length < 3 && !list.some((n) => n.h_out || n.h_in);
+  const done = (ok: boolean) => ok && ctx.controller.setTool('select');
+
+  const finish = (closed: boolean) => {
+    const list = nodes;
+    const b = base;
+    reset();
     if (b) {
-      if (list.length >= 2) void commitContinued(ctx, b, joinContinued(b, list)).then((ok) => ok && ctx.controller.setTool('select'));
+      if (list.length >= 2) void commitContinued(ctx, b, joinContinued(b, list)).then(done);
       return;
     }
-    if (list.length < 2 || (closed && list.length < 3 && !list.some((n) => n.h_out || n.h_in))) return;
+    if (list.length < 2 || (closed && tooSmall(list))) return;
     void commitPath(ctx, pathOf(list, closed), closed ? 'shapes.shape' : 'shapes.curve');
   };
+
+  /** The line ends on an open end of a selected line: one line (the line it continues: closed). */
+  const join = (j: ContinueBase): boolean => {
+    const end = j.nodes[j.nodes.length - 1];
+    const drawn: PathNode[] = [...nodes, { p: { ...end.p }, kind: 'corner' }];
+    const b = base;
+    if (b) {
+      const loop = closeNodes(joinContinued(b, drawn));
+      if (tooSmall(loop)) return false;
+      reset();
+      void commitContinued(ctx, b, loop, true, 'draw.cmd.close').then(done);
+      return true;
+    }
+    reset();
+    void commitContinued(ctx, j, joinContinued(j, reverseNodes(drawn)), false, 'draw.cmd.join').then(done);
+    return true;
+  };
+
+  /** Where the next point goes: snapped, with smart-guide rays from the last point (Shift keeps to them). */
+  const place = (e: CanvasPointer): Point => snapped(ctx, e, e.alt || e.mod, nodes[nodes.length - 1]?.p, nodes.map((n) => n.p));
 
   return {
     id: 'pen',
     cursor: 'crosshair',
-    hint: () => 'hints.pen',
+    hint: () => 'draw.hints.pen',
     down(e) {
       if (e.button !== 0) return;
       if (!base && nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= CLOSE_PX) {
         finish(true);
         return;
       }
+      const j = nodes.length ? hitJoinEnd(ctx, e.screen, base) : null;
+      if (j && join(j)) return;
       if (!nodes.length) {
         base = hitContinueEnd(ctx, e.screen);
         if (base) {
@@ -287,7 +313,7 @@ export function createPenTool(ctx: ToolContext): Tool {
           return;
         }
       }
-      nodes.push({ p: snapped(ctx, e, e.alt || e.mod), kind: 'corner' });
+      nodes.push({ p: place(e), kind: 'corner' });
       dragging = true;
       update();
     },
@@ -296,15 +322,20 @@ export function createPenTool(ctx: ToolContext): Tool {
       if (dragging) {
         const n = nodes[nodes.length - 1];
         if (dist(ctx.toScreen(n.p), e.screen) > 3) {
-          n.h_out = e.world;
-          n.h_in = { x: 2 * n.p.x - e.world.x, y: 2 * n.p.y - e.world.y };
-          n.kind = 'symmetric';
+          // The handle snaps too (rays from its point; Ctrl = free). Alt: this handle alone (a corner).
+          const h = snapped(ctx, e, e.mod, n.p);
+          n.h_out = h;
+          if (e.alt) n.kind = 'corner';
+          else {
+            n.h_in = { x: 2 * n.p.x - h.x, y: 2 * n.p.y - h.y };
+            n.kind = 'symmetric';
+          }
         } else {
           delete n.h_out;
           delete n.h_in;
           n.kind = 'corner';
         }
-      } else cursor = e.shift ? constrain45(nodes[nodes.length - 1].p, e.world) : snapped(ctx, e, e.alt || e.mod);
+      } else cursor = place(e);
       update();
     },
     up() {
@@ -441,7 +472,7 @@ export function createMeasureTool(ctx: ToolContext): Tool {
     },
     move(e) {
       if (!a) return;
-      const b = e.shift ? constrain45(a, e.world) : snapped(ctx, e, e.alt || e.mod);
+      const b = snapped(ctx, e, e.alt || e.mod, a);
       ctx.store.setState({ toolPreview: { kind: 'measure', a, b } });
     },
     up() {

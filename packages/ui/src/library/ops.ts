@@ -263,7 +263,7 @@ function locale(c: Controller): string {
 export async function saveContactSheet(c: Controller, paths: string[]): Promise<boolean> {
   const lib = libraryApi(c);
   if (!lib || !paths.length) return false;
-  const language = c.store.getState().language;
+  const language = c.store.getState().language === 'tr' ? 'tr' : 'en'; // the PDF speaks English or Turkish
   try {
     const pdf = await withBusy(c, c.t('library.busy.contactSheet', { count: paths.length }), () => lib.contactSheet(paths, { page: defaultPage(locale(c)), language }));
     const saved = await c.root.host.saveFile({

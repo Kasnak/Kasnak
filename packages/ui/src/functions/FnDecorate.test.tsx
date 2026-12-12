@@ -222,19 +222,19 @@ describe('the Decorate menu and tool button (owner report 2026-10-27)', () => {
 describe('version (D-65): Help ▸ About Kasnak and the Settings footer', () => {
   it('without build info: the package version and dev', async () => {
     expect(packageVersion).toBe(uiPackage.version);
-    expect(packageVersion).toBe('0.2.0');
+    expect(packageVersion).toMatch(/^\d+\.\d+\.\d+$/);
     await renderApp([]);
     fireEvent.keyDown(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Help' }), { key: 'Enter' });
     fireEvent.click(await screen.findByRole('menuitem', { name: /About Kasnak/ }));
     const dlg = await screen.findByRole('dialog', { name: 'About Kasnak' });
-    expect(within(dlg).getByTestId('about-version').textContent).toBe('0.2.0');
+    expect(within(dlg).getByTestId('about-version').textContent).toBe(uiPackage.version);
     expect(within(dlg).getByText('dev')).toBeTruthy();
     expect(within(dlg).getByText('GPL-3.0-or-later')).toBeTruthy();
     fireEvent.click(within(dlg).getAllByRole('button', { name: 'Close' }).at(-1)!);
     // Settings footer
     fireEvent.keyDown(window, { key: ',', ctrlKey: true });
     const settings = await screen.findByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByText('Kasnak 0.2.0 (dev)')).toBeTruthy();
+    expect(within(settings).getByText(`Kasnak ${uiPackage.version} (dev)`)).toBeTruthy();
     fireEvent.click(within(settings).getByRole('button', { name: 'About Kasnak' }));
     expect(await screen.findByRole('dialog', { name: 'About Kasnak' })).toBeTruthy();
   });

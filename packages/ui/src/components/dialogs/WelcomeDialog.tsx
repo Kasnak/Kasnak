@@ -5,13 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, CircleHelp, FilePlus } from 'lucide-react';
 import type { KObject, Thread } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
-import { LANGUAGES } from '../../i18n';
 import { Modal } from '../common/Modal';
-import { Segmented } from '../common/controls';
+import { LanguageSelect } from './SimpleDialogs';
 import { buildTemplates, type Template } from '../../app/templates';
 import { pathToSvg } from '../../lib/bezier';
 import { machineLabel } from '../../app/labels';
-import type { Language } from '../../store/store';
 // ui-library (K3, LB-11): the user's own templates next to the starters
 import { TemplateGallery } from '../../library';
 
@@ -113,13 +111,9 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
         <>
           <div className="k-welcome-row">
             <span className="k-field-label">{t('settings.language')}</span>
-            <Segmented<Language>
-              ariaLabel={t('settings.language')}
-              value={language}
-              options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))}
-              onChange={(v) => void c.setLanguage(v)}
-            />
+            <LanguageSelect />
           </div>
+          <p className="k-field-hint">{t('settings.betaNote')}</p>
           <h4 className="k-welcome-h">{t('welcome.machineQuestion')}</h4>
           <div className="k-machine-grid" role="radiogroup" aria-label={t('machine.machine')}>
             {machines.map((m) => (

@@ -4,6 +4,7 @@
 // the store; they never call the engine directly for document changes.
 
 import type { i18n as I18n, TFunction } from 'i18next';
+import { matchLanguage } from '../i18n';
 import {
   FORMATS,
   defaultStitch,
@@ -274,7 +275,8 @@ export class Controller {
       load<string>(SETTINGS.fabricColor),
     ]);
     if (stale()) return;
-    const lang: Language = language ?? (navigatorLanguage().startsWith('tr') ? 'tr' : 'en');
+    // the stored choice, else (first run) the system / browser language when it is one of ours
+    const lang: Language = matchLanguage(language) ?? matchLanguage(navigatorLanguage()) ?? 'en';
     await this.i18n.changeLanguage(lang);
     this.set({
       language: lang,

@@ -107,6 +107,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
   // Shown keys follow custom shortcuts (CU-03).
   const keyOf = (id: string) => find(id)?.keys?.[0];
   const snapOn = useApp((s) => s.snapPrefs.enabled);
+  const smartOn = useApp((s) => s.snapPrefs.smart);
   return (
     <>
       {c.engine.features.realisticRender && (
@@ -179,6 +180,9 @@ function ViewItems({ actions }: { actions: Action[] }) {
         <>
           <Menu.Separator className="k-menu-sep" />
           <CheckItem checked={snapOn} label={t(find('view.snap')!.label)} shortcut={keyOf('view.snap')} onChange={() => find('view.snap')?.run()} />
+          {find('view.smartGuides') && (
+            <CheckItem checked={smartOn} label={t(find('view.smartGuides')!.label)} shortcut={keyOf('view.smartGuides')} onChange={() => find('view.smartGuides')?.run()} />
+          )}
         </>
       )}
       <MenuItems actions={actions} ids={['view.centreGuides', 'view.clearGuides', 'view.trueSize']} />

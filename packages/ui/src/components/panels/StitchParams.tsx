@@ -8,6 +8,9 @@ import {
   defaultUnderlayLayer,
   type KObject,
   type LockSettings,
+  type SatinParams,
+  type SatinTop,
+  type SatinZigzag,
   type Underlay,
   type UnderlayKind,
   type UnderlayLayer,
@@ -195,6 +198,8 @@ export function StitchParams(
         </FieldRow>
       )}
       {satinMode && <p className="k-field-hint">{t(satinMode === 'border' ? 'satinMode.borderHint' : 'satinMode.fillHint')}</p>}
+      {/* wave Z (D-66): lean, zig-zag stepping, top pattern */}
+      {type === 'satin' && <SatinOptions {...props} />}
       {hasAngle && (
         <AngleControl
           angle={angle ?? null}
@@ -221,6 +226,71 @@ export function StitchParams(
       <DecorStitchExtras {...props} />
       {!part && (advanced.length > 0 || type === 'satin') && <Disclosure title={t('props.advanced')}>{advancedPart}</Disclosure>}
       {!part && effectsKind && <Disclosure title={t('props.effects')}>{effectsPart}</Disclosure>}
+    </>
+  );
+}
+
+// ----- satin options (wave Z, D-66) ------------------------------------------------------------
+// Missing fields sew as before: lean 0, zig-zag auto, plain top.
+
+function SatinOptions(p: EditProps) {
+  const { t } = useTranslation();
+  const list = editList(p).filter((o) => o.stitch.type === 'satin');
+  if (!list.length) return null;
+  const get = <K extends 'lean_deg' | 'zigzag' | 'top'>(key: K, missing: NonNullable<SatinParams[K]>) => common(list, (o) => (o.stitch.type === 'satin' ? (o.stitch[key] ?? missing) : missing));
+  const lean = get('lean_deg', 0);
+  const zigzag = get('zigzag', 'auto');
+  const top = get('top', 'plain');
+  const set = (key: string, v: unknown) => (o: KObject) => withStitchField(o, 'satin', key, v);
+  const label = (key: string) => cmdLabel('cmd.param', { name: `$t:satinOpts.${key}` });
+  const zz: { value: SatinZigzag; key: string }[] = [
+    { value: 'auto', key: 'auto' },
+    { value: 'even', key: 'even' },
+    { value: 'straight', key: 'straight' },
+  ];
+  const tops: { value: SatinTop; key: string }[] = [
+    { value: 'plain', key: 'plain' },
+    { value: 's_stitch', key: 'sStitch' },
+    { value: 'zigzag', key: 'openZigzag' },
+  ];
+  const zzKey = zz.find((x) => x.value === zigzag.value)?.key ?? 'auto';
+  const topKey = tops.find((x) => x.value === top.value)?.key ?? 'plain';
+  return (
+    <>
+      <NumberField
+        label={t('satinOpts.lean')}
+        hint={t('satinOpts.leanHint')}
+        value={lean.value}
+        mixed={lean.mixed}
+        min={-30}
+        max={30}
+        hardMin={-60}
+        hardMax={60}
+        step={1}
+        decimals={0}
+        unit="°"
+        onPreview={(v) => p.preview(set('lean_deg', v))}
+        onCommit={(v) => p.commit(set('lean_deg', v), label('lean'))}
+        onCancel={p.cancel}
+      />
+      <FieldRow label={t('satinOpts.zigzag')} stacked>
+        <Segmented<SatinZigzag>
+          ariaLabel={t('satinOpts.zigzag')}
+          value={zigzag.mixed ? ('' as SatinZigzag) : zigzag.value}
+          options={zz.map((x) => ({ value: x.value, label: t(`satinOpts.${x.key}`), description: t(`satinOpts.${x.key}Hint`) }))}
+          onChange={(v) => p.commit(set('zigzag', v), label('zigzag'))}
+        />
+      </FieldRow>
+      {!zigzag.mixed && <p className="k-field-hint">{t(`satinOpts.${zzKey}Hint`)}</p>}
+      <FieldRow label={t('satinOpts.top')} stacked>
+        <Segmented<SatinTop>
+          ariaLabel={t('satinOpts.top')}
+          value={top.mixed ? ('' as SatinTop) : top.value}
+          options={tops.map((x) => ({ value: x.value, label: t(`satinOpts.${x.key}`), description: t(`satinOpts.${x.key}Hint`) }))}
+          onChange={(v) => p.commit(set('top', v), label('top'))}
+        />
+      </FieldRow>
+      {!top.mixed && <p className="k-field-hint">{t(`satinOpts.${topKey}Hint`)}</p>}
     </>
   );
 }

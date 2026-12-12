@@ -7,7 +7,6 @@ import {
   createHandTool,
   createLineTool,
   createMeasureTool,
-  createPenTool,
   createTextTool,
 } from './drawTools';
 import { createReshapeTool } from './reshapeTool';
@@ -27,6 +26,8 @@ import { createEnvelopeTool } from './envelopeTool';
 // ui-decor (K5): guide curves, split lines, stamp
 import { createDecorLinesTool } from './decorLinesTool';
 import { createStampTool } from './stampTool';
+// IN-04 / IN-17: the pen and its point tools (add, delete, convert point) share the pen id
+import { createPenGroupTool } from '../draw/pointTools';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -44,7 +45,7 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
     case 'satin':
       return createLineTool(ctx, 'satin');
     case 'pen':
-      return createPenTool(ctx);
+      return createPenGroupTool(ctx);
     case 'freehand':
       return createFreehandTool(ctx);
     case 'text':

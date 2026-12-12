@@ -97,6 +97,9 @@ import { createElementsActions } from '../elements/actions';
 import { createFunctionActions } from '../functions/actions';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 import { Info } from 'lucide-react'; // ui-fn (arrange/digitize), D-65: About
+// wave Z (D-66): go through the issues, quicker to sew, test swatches
+import { createIssueActions } from '../issues/actions';
+import { createDrawActions } from '../draw/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -463,6 +466,9 @@ export function createActions(c: Controller): Action[] {
   list.push(...createElementsActions(c));
   // ui-fixes (owner report 2026-10-26)
   list.push(...createFunctionActions(c));
+  // wave Z (D-66)
+  list.push(...createIssueActions(c));
+  list.push(...createDrawActions(c));
   return list.filter((a) => a.available !== false);
 }
 

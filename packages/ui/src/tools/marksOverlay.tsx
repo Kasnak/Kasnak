@@ -14,6 +14,7 @@ import type { MarksPreview } from './marks';
 import { continuableEnds } from './continuePath';
 import { radiusHandles, selectedRoundedRect } from './roundedRect';
 import { angleLinesOf } from './angleLines';
+import { SmartGuides } from '../draw/SmartGuides';
 
 type ToScreen = (p: Point) => Point;
 
@@ -124,6 +125,7 @@ export const K1Layer = memo(function K1Layer({ toScreen, viewport }: { toScreen:
         })()}
       {hint?.x && vline(hint.x.at, `k-snap-line ${hint.x.kind}`, 'sx')}
       {hint?.y && hline(hint.y.at, `k-snap-line ${hint.y.kind}`, 'sy')}
+      {hint?.smart && <SmartGuides hint={hint.smart} toScreen={toScreen} />}
       {hint?.point &&
         (() => {
           const s = toScreen(hint.point.p);

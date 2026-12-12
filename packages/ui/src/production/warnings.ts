@@ -41,6 +41,16 @@ export const WHY_CODES = [
   'hooping_marks_on_design',
   'web_object_limit',
   'web_stitch_limit',
+  // wave Z (D-66): the new checks
+  'satin_too_narrow',
+  'fill_too_small',
+  'fill_too_narrow',
+  'letters_too_small',
+  'near_hoop_edge',
+  'jump_not_trimmed',
+  'piece_too_short',
+  'needle_pile',
+  'gap_too_narrow',
 ] as const;
 
 export type WhyCode = (typeof WHY_CODES)[number];

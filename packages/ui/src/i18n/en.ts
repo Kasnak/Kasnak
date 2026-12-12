@@ -16,6 +16,12 @@ import { decorEn } from '../decor/i18n';
 import { elementsEn } from '../elements/i18n';
 // ui-fixes (owner report 2026-10-26): the panel layout strings live in functions/i18n.ts
 import { layoutEn } from '../functions/i18n';
+// wave Z (D-66): issues / check limits / connect gaps, quicker to sew, test swatches
+import { issuesEn } from '../issues/i18n';
+import { simplifyEn } from '../simplify/i18n';
+import { swatchesEn } from '../swatches/i18n';
+// draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
+import { drawEn } from '../draw/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -34,6 +40,11 @@ export const en = {
   elements: elementsEn,
   // ui-fixes (owner report 2026-10-26)
   layout: layoutEn,
+  // wave Z (D-66)
+  issues: issuesEn,
+  simplify: simplifyEn,
+  swatches: swatchesEn,
+  draw: drawEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -755,6 +766,25 @@ export const en = {
     multiHint_one: 'Applies to {{count}} object with a stitch angle (fill, satin or text).',
     multiHint_other: 'Applies to {{count}} objects with a stitch angle (fill, satin or text).',
   },
+  // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
+  satinOpts: {
+    lean: 'Lean',
+    leanHint: 'Tilts the stitches from square across the column; a few degrees keeps them from sinking into knits.',
+    zigzag: 'Zig-zag',
+    auto: 'Auto',
+    even: 'Even',
+    straight: 'Straight',
+    autoHint: 'Kasnak’s usual stepping.',
+    evenHint: 'Both stitches slant the same: clean edges on narrow stems and small letters.',
+    straightHint: 'One stitch straight across, the next takes the whole step.',
+    top: 'Top',
+    plain: 'Plain',
+    sStitch: 'S-stitch',
+    openZigzag: 'Open zig-zag',
+    plainHint: 'Smooth satin.',
+    sStitchHint: 'Short overlapping S-shaped steps: a textured, hand-sewn look.',
+    openZigzagHint: 'An open zig-zag: light and decorative, the fabric shows through.',
+  },
   satinMode: {
     label: 'Satin on this shape',
     border: 'Border along the outline',
@@ -977,6 +1007,16 @@ export const en = {
       satin_too_wide: 'Satin is too wide and may snag; use fill or split satin.',
       stitch_too_short: 'Some stitches are very short and may break the thread.',
       stitch_too_long: 'Some stitches are very long and may snag.',
+      // wave Z (D-66): the new checks
+      piece_too_short: 'Stitching between two trims is too short for the trimmer to catch.',
+      jump_not_trimmed: 'Long jumps are not trimmed: loose threads snag and must be cut by hand.',
+      needle_pile: 'Many needle drops land on one spot: the needle may cut the fabric or break.',
+      satin_too_narrow: 'Satin is too narrow to sew cleanly; use a running stitch.',
+      fill_too_small: 'A fill is too small to sew cleanly; use satin or remove it.',
+      fill_too_narrow: 'A fill is too narrow in places; satin covers narrow shapes better.',
+      letters_too_small: 'Letters this small may not sew cleanly.',
+      near_hoop_edge: 'The design comes too close to the hoop edge.',
+      gap_too_narrow: 'Two stitched areas are too close: the narrow strip of fabric between them closes up.',
       density_too_high: 'Stitches are very dense here: remove overlapping layers or increase the spacing.',
       too_dense: 'Very dense stitching: risk of puckering and thread breaks.',
       too_many_color_changes: 'Many thread changes: auto-sequence can reduce them.',
@@ -1002,6 +1042,18 @@ export const en = {
     /** A hooping named in a message (an unnamed one is "Hooping n", hooping.nth). */
     hoopingNamed: 'Hooping “{{name}}”',
     detail: {
+      // wave Z (D-66): the new checks with their numbers
+      satin_too_narrow: 'Satin is at most {{width}} mm wide; satin narrower than {{min}} mm sews as a ridge of needle holes. Widen it or use a running stitch.',
+      fill_too_small: 'The fill is only {{w}} × {{h}} mm; fills smaller than {{min}} mm sew as a knot. Use satin or a running stitch, or remove it.',
+      fill_too_narrow: 'The fill is narrower than {{min}} mm in {{count}} place(s) (about {{width}} mm); widen it there or sew it as satin.',
+      letters_too_small: 'The capitals are {{cap}} mm high; letters lower than {{min}} mm close up. Make them larger.',
+      near_hoop_edge: 'The design comes within {{gap}} mm of the hoop edge; keep at least {{min}} mm free.',
+      gap_too_narrow: 'Two stitched areas are only {{gap}} mm apart; fabric narrower than {{min}} mm between stitched areas closes up when the stitches pull in. Move them apart or let them overlap.',
+      jump_not_trimmed: '{{count}} jump(s) longer than {{min}} mm are not trimmed (longest {{longest}} mm).',
+      stitch_too_short: '{{count}} stitch(es) shorter than {{min}} mm (shortest {{shortest}} mm); very short stitches can break the thread.',
+      stitch_too_long: '{{count}} stitch(es) longer than {{max}} mm (longest {{longest}} mm); long stitches are loose and can snag.',
+      piece_too_short: '{{count}} piece(s) of stitching between two trims span less than {{min}} mm; the trimmer can pull them out.',
+      needle_pile: 'Needle drops pile up in {{count}} spot(s), up to {{most}} in one place.',
       invalid_machine: 'Machine profile “{{name}}” has unusable values; safe values are used instead.',
       backdrop_missing: 'The tracing image “{{name}}” is missing; add the image again or remove it.',
       hooping_invalid: '{{hooping}} has no usable hoop size or position.',
@@ -1190,6 +1242,9 @@ export const en = {
     themeLight: 'Light',
     themeDark: 'Dark',
     about: 'Kasnak is free and open-source software (GPL-3.0). No accounts, no tracking.',
+    // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
+    beta: 'beta',
+    betaNote: 'Languages marked beta were translated by machine. Corrections are welcome.',
   },
   welcome: {
     skip: 'Skip',

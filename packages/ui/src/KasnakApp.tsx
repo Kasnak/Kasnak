@@ -39,6 +39,8 @@ import { installElements } from './elements';
 // ui-fixes (owner report 2026-10-26): the function panel (over the canvas, attached to this
 // panel), the hidden properties panel's strip, function triggers (link sources, envelope tool)
 import { FunctionPanelHost, installFunctions, PropsStrip } from './functions';
+// wave Z (D-66): issues on the canvas
+import { IssuesCanvas } from './issues/IssuesCanvas';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -346,6 +348,8 @@ function Shell() {
           <CanvasView />
           {/* ui-shell (K1/K2): density map + outlines layers, context help card */}
           <CanvasLayers />
+          {/* wave Z (D-66): issues lit / gone through on the canvas, connect-gaps preview */}
+          <IssuesCanvas />
           <HelpCard />
           <SimEventCard />
         </div>

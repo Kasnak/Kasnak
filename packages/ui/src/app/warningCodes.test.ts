@@ -85,6 +85,19 @@ describe('engine warning codes have Turkish texts', () => {
     expect(other).toBe('Bir kasnaklama hiçbir şey dikmiyor.');
     // English keeps the engine's own message
     expect(warningText(en.t, 'en', w('hooping_empty', 'Hooping "H2" sews nothing.'))).toBe('Hooping "H2" sews nothing.');
+    // named or unnamed objects, the gap and the limit are read out of the message
+    const gap = (a: string, b: string) => w('gap_too_narrow', `${a} is only 0.45 mm from ${b}; cloth narrower than 0.8 mm between stitched areas closes up when the stitches pull in. Move them apart or let them overlap.`);
+    expect(warningText(t, 'tr', gap('"Leaf"', '"Stem"'))).toMatch(/^İki dikişli alan arasında yalnızca 0,45 mm var; .*0,8 mm’den dar/);
+    expect(warningText(t, 'tr', gap('Fill object', 'Satin object'))).toMatch(/yalnızca 0,45 mm/);
+  });
+
+  it('the beta languages read the numbers in their own format too', async () => {
+    const de = createI18n('en');
+    await de.changeLanguage('de');
+    expect(warningText(de.t, 'de', w('hooping_split', '3 object(s) are split between hoopings with 1.5 mm overlap.'))).toMatch(/\b3\b.*1,5 mm/);
+    const fr = createI18n('en');
+    await fr.changeLanguage('fr');
+    expect(warningText(fr.t, 'fr', w('web_stitch_limit', 'This design has 61,234 stitches; Kasnak Web edits designs with up to 50,000. You can view…'))).toMatch(/61\s234.*50\s000/);
   });
 
   it('the roster export refusals are shown in the interface language', () => {

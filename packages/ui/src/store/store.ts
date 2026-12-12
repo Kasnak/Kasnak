@@ -109,7 +109,8 @@ export type ToolId =
   | 'stamp';
 
 export type ThemePref = 'system' | 'light' | 'dark';
-export type Language = 'en' | 'tr';
+import type { Language } from '../i18n';
+export type { Language }; // the ids of i18n LANGUAGES
 
 /** Transient drawing feedback rendered by the SVG overlay (world coordinates). */
 export type ToolPreview =

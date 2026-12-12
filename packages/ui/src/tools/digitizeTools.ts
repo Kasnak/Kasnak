@@ -364,11 +364,8 @@ export function createManualTool(ctx: ToolContext): Tool {
     ctx.store.setState({ toolPreview: { kind: 'manual', points: points.slice(), cursor: cursor ?? undefined, ...stitchLimits(ctx) } });
   };
   const place = (e: CanvasPointer): Point => {
-    if (e.shift && points.length) {
-      showSnapHint(ctx, null);
-      return constrain45(points[points.length - 1], e.world);
-    }
-    const r = snapPoint(ctx, e.world, { bypass: e.alt || e.mod, extraPoints: points });
+    // smart guides: rays from the last stitch (Shift keeps to them)
+    const r = snapPoint(ctx, e.world, { bypass: e.alt || e.mod, extraPoints: points, from: points[points.length - 1], shift: e.shift });
     showSnapHint(ctx, r.hint);
     return r.p;
   };
