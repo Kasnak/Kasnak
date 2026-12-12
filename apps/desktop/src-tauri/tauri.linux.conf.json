@@ -7,6 +7,7 @@
       "deb": {
         "files": {
           "/usr/bin/kasnak-mcp": "sidecar/kasnak-mcp",
+          "/usr/bin/kasnak": "sidecar/kasnak",
           "/usr/share/thumbnailers/kasnak.thumbnailer": "linux/kasnak.thumbnailer",
           "/usr/share/mime/packages/kasnak.xml": "linux/kasnak-mime.xml"
         }
@@ -14,6 +15,7 @@
       "rpm": {
         "files": {
           "/usr/bin/kasnak-mcp": "sidecar/kasnak-mcp",
+          "/usr/bin/kasnak": "sidecar/kasnak",
           "/usr/share/thumbnailers/kasnak.thumbnailer": "linux/kasnak.thumbnailer",
           "/usr/share/mime/packages/kasnak.xml": "linux/kasnak-mime.xml"
         }

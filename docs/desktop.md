@@ -18,7 +18,8 @@ apps/desktop/
 │  ├─ ai.ts                  AiApi
 │  ├─ ipc.ts                 invoke wrapper → DesktopIpcError(command, message)
 │  └─ frame.ts (+ test)      binary frame decoding (pure)
-├─ scripts/build-native.mjs  builds kasnak-mcp + the Windows thumbnail DLL (+ macOS .appex)
+├─ scripts/build-native.mjs  builds kasnak-mcp + the Windows thumbnail DLL (+ macOS .appex, Linux `kasnak` CLI)
+├─ scripts/build-linux.sh    Linux .deb + AppImage in Docker (scripts/linux.Dockerfile)
 ├─ shell/windows/            crate `kasnak-thumbnail-windows` → kasnak_thumbnail.dll (OS thumbnails)
 ├─ shell/macos/              Quick Look thumbnail extension (Swift) + build.sh
 └─ src-tauri/                crate `kasnak-desktop` (binary `kasnak-desktop`, product "Kasnak")
@@ -433,8 +434,9 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
 ```
 
 - `beforeBuildCommand` (platform configs) runs `pnpm build && node scripts/build-native.mjs`:
-  release builds of `kasnak-mcp` (all platforms) and `kasnak-thumbnail-windows` (Windows), copied
-  to `src-tauri/sidecar/` and `src-tauri/windows/`; on macOS it also runs `shell/macos/build.sh`.
+  release builds of `kasnak-mcp` (all platforms), `kasnak-thumbnail-windows` (Windows) and
+  `kasnak-cli` (Linux: the `kasnak` binary behind the thumbnailer), copied to `src-tauri/sidecar/`
+  and `src-tauri/windows/`; on macOS it also runs `shell/macos/build.sh`.
   `TAURI_ENV_TARGET_TRIPLE` (set by the Tauri CLI) selects the target when cross-building.
 - Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), per-machine install
   in `C:Program FilesKasnak` with one UAC prompt (since 2026-10-25; per-user installs could not
@@ -451,14 +453,68 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   link step fails while someone uses that build. Build into another directory instead (for
   example `CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-release`); never close someone else's
   instance to free the file.
-- macOS / Linux: `targets: "all"` (DMG/app, AppImage/deb/rpm) — not built or tested yet.
+- macOS: `targets: "all"` (DMG/app) — not built or tested yet.
   `universal-apple-darwin` would need a universal `kasnak-mcp` (lipo); the script builds for the
   host or the given target only.
+- Linux: `.deb` and AppImage, built in Docker (next section). The rpm is configured but not built.
 - WebView2 is bootstrapped by the installer when missing (Tauri default `downloadBootstrapper`).
 - Icons: edit `src-tauri/icons/kasnak-icon.svg`, then
   `pnpm --filter @kasnak/desktop tauri icon src-tauri/icons/kasnak-icon.svg --png 1024 -o <tmp>`,
   copy the PNG to `kasnak-icon-1024.png` and run `tauri icon src-tauri/icons/kasnak-icon-1024.png`
   (delete the generated `android/` and `ios/` folders). The web app reuses this icon.
+
+### Linux: .deb and AppImage (Docker)
+
+```bash
+sh apps/desktop/scripts/build-linux.sh              # → target-desktop-final/release/bundle/linux/
+sh apps/desktop/scripts/build-linux.sh D:/some/dir  # another output folder (Windows: a D:/… path)
+```
+
+- Needs Docker with BuildKit (Docker Desktop is fine; on Windows run it from Git Bash). The script
+  sends the tracked and new files (`git ls-files`: no `node_modules`, `target*` or build output)
+  as the build context to `scripts/linux.Dockerfile` and writes `Kasnak_<version>_amd64.deb` and
+  `Kasnak_<version>_amd64.AppImage` to the output folder.
+- `linux.Dockerfile`: Ubuntu 22.04 (glibc 2.35, so the bundles run on Ubuntu 22.04+ and
+  Debian 12+), Tauri's Linux prerequisites plus `libdbus-1-dev` and `pkg-config` (keyring), Rust
+  stable (rustup), Node 22 (from `node:22-bookworm-slim`), pnpm through corepack,
+  `CARGO_BUILD_JOBS=2`. It runs `pnpm install --frozen-lockfile` and
+  `tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'`
+  (no update key in the container). BuildKit cache mounts keep the cargo registry, target dir,
+  pnpm store and Tauri's tool cache: the first build took 43 min, a rebuild 10 min.
+- Downloads: Docker images, apt packages, rustup, crates and npm packages; on the first AppImage
+  build Tauri's bundler also fetches `linuxdeploy`, its AppImage plugin and `AppRun` from GitHub.
+- Help ▸ About shows the commit as `dev` (the build context has no `.git`).
+- deb (`Depends: libwebkit2gtk-4.1-0, libgtk-3-0`): `/usr/bin/kasnak-desktop`, `kasnak-mcp` and
+  `kasnak` (CLI), `Kasnak.desktop` with `MimeType=application/x-kasnak-design` (its `Exec` has no
+  `%f`; GLib and KDE then append the file), hicolor icons, the MIME XML and the thumbnailer.
+- AppImage: the app plus `usr/bin/kasnak-mcp`, no MIME or thumbnailer integration. It bundles
+  WebKitGTK and GTK but uses the system's `libwayland-client` and Mesa (`libgbm1`, `libEGL`,
+  `libGL`, `libGLESv2`), which desktops have; without `libGLESv2` it exits with code 127.
+- Linux keeps the system title bar (D-71 is `#[cfg(windows)]` and the UI checks the user agent).
+
+**Verified (2026-12-12, 0.4.3, headless containers).** The deb installed with
+`apt-get install --no-install-recommends ./Kasnak_0.4.3_amd64.deb` in fresh `ubuntu:22.04` and
+`debian:12` (the declared dependencies are enough); the AppImage with `--appimage-extract-and-run`
+on `debian:12` plus `libgtk-3-0 libgbm1 libegl1 libgl1 libgles2` (a stand-in for a desktop).
+Each ran offline (`--network none`) under Xvfb with a session bus:
+
+```sh
+dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" sh -c \
+  'kasnak-desktop sample.kas & sleep 20; kill -0 $! && import -window root shot.png; kill $!'
+```
+
+All three stayed up for 20 s with their WebKit web and network processes, opened the `.kas` given
+on the command line (canvas, stitches, sewing order and design panel rendered) and quit on
+SIGTERM. The only stderr line is the container's missing accessibility bus (`AT-SPI: Error
+retrieving accessibility bus address`). The installed deb also starts without a session bus. From the
+installed deb: `kasnak-mcp --help` and `--version`, an MCP stdio `initialize` + `tools/list`,
+`kasnak thumbnail sample.kas out.png 256` (the thumbnailer's `Exec` line) gave a 256 px PNG, and
+`update-mime-database` registered `application/x-kasnak-design`. Screenshots and stderr are kept
+next to the bundles (`smoke-*.png`, `smoke-stderr.txt`).
+
+Not verified: a real desktop session (window manager and title bar, HiDPI, Wayland, dialogs,
+double-clicking a `.kas` and thumbnails in a file manager), the keyring (Secret Service) and the
+rpm.
 
 ## OS thumbnails (PLAN.md D-35)
 
@@ -536,9 +592,10 @@ ratio.
   `/usr/share/mime/packages/kasnak.xml` (`application/x-kasnak-design`, `*.kas`, sub-class of
   `application/zip`, magic `manifest.json` as the first entry). Both are added to the deb and rpm
   packages in `tauri.linux.conf.json`; dpkg/rpm triggers run `update-mime-database`.
-- The `kasnak thumbnail <in> <out.png> <size>` command comes from the engine team's CLI, and the
-  `kasnak` binary still has to be shipped in the Linux packages (like `kasnak-mcp`). Not built or
-  tested here.
+- The `kasnak thumbnail <in> <out.png> <size>` command comes from the engine team's CLI;
+  `build-native.mjs` builds `kasnak-cli` on Linux and the deb/rpm install it as `/usr/bin/kasnak`
+  (like `kasnak-mcp`). Verified from the installed deb (Ubuntu 22.04, Debian 12): the command
+  writes the 256 px PNG and the MIME type is registered. Not yet seen in a file manager.
 
 ## Title bar (D-71)
 
@@ -585,6 +642,8 @@ feed at another host. Without a published feed, install a new build on a PC with
 
 ## Known gaps
 
-- macOS/Linux bundles (sidecar, thumbnailer, Quick Look) are written but not built or tested.
+- macOS bundle (sidecar, Quick Look) is written but not built or tested.
+- Linux deb and AppImage are built and smoke-tested in headless containers only, not on a real
+  desktop; the rpm is not built (see Linux: .deb and AppImage).
 - In-app updates are Windows-only so far (no macOS/Linux update bundles), and the feed only
   goes live once releases are published on GitHub (`kasnak/kasnak`).

@@ -5,7 +5,8 @@
 //   release build, copied to src-tauri/sidecar/ (bundled next to the app executable);
 // - Windows: the .kas thumbnail provider DLL (D-35) → src-tauri/windows/kasnak_thumbnail.dll, and
 //   the installer template that updates an installed Kasnak in place (D-70, nsis-template.mjs);
-// - macOS: the Quick Look thumbnail extension (shell/macos/build.sh).
+// - macOS: the Quick Look thumbnail extension (shell/macos/build.sh);
+// - Linux: the `kasnak` CLI, whose `kasnak thumbnail` is the freedesktop thumbnailer (D-35).
 //
 // The caller's CARGO_TARGET_DIR is respected; TAURI_ENV_TARGET_TRIPLE (set by the Tauri CLI)
 // selects the target when cross-building.
@@ -23,6 +24,7 @@ const cargo = process.env.CARGO ?? 'cargo';
 const target = process.env.TAURI_ENV_TARGET_TRIPLE;
 const isWindows = target ? target.includes('windows') : process.platform === 'win32';
 const isMac = target ? target.includes('apple') : process.platform === 'darwin';
+const isLinux = target ? target.includes('linux') : process.platform === 'linux';
 
 function cargoBuild(pkg) {
   const args = ['build', '--release', '-p', pkg];
@@ -52,8 +54,10 @@ function copyInto(file, outDir) {
 const exe = isWindows ? '.exe' : '';
 cargoBuild('kasnak-mcp');
 if (isWindows) cargoBuild('kasnak-thumbnail-windows');
+if (isLinux) cargoBuild('kasnak-cli');
 const out = releaseDir();
 copyInto(join(out, `kasnak-mcp${exe}`), join(appDir, 'src-tauri', 'sidecar'));
+if (isLinux) copyInto(join(out, 'kasnak'), join(appDir, 'src-tauri', 'sidecar'));
 if (isWindows) copyInto(join(out, 'kasnak_thumbnail.dll'), join(appDir, 'src-tauri', 'windows'));
 if (isWindows) writeInstallerTemplate();
 if (isMac) execFileSync('sh', [join(appDir, 'shell', 'macos', 'build.sh')], { stdio: 'inherit' });

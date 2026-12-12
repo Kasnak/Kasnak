@@ -21,6 +21,9 @@ the build was made from uncommitted changes.
   order, next to the layer count.
 
 ### Added
+- Linux: a .deb package and an AppImage for x86-64 (Ubuntu 22.04+, Debian 12+; PLAN.md D-76), built
+  in a container (`apps/desktop/scripts/build-linux.sh`). The package includes the `kasnak`
+  command-line tool, which also makes .kas thumbnails in Linux file managers.
 - The design library remembers the designs you open or save ("Recent designs", D-73). With no
   folder added, the library shows them by itself and offers to add the folder of the newest one in
   one click.
