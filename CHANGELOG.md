@@ -9,6 +9,13 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.4.1] — 2026-12-12
+
+### Changed
+- The installer updates an installed Kasnak in place (PLAN.md D-70): no "uninstall first" and no
+  setup pages, just Windows' permission prompt and a progress bar, then Kasnak opens again in the
+  new version. If Kasnak is open, it asks before closing it. A first install still shows every page.
+
 ## [0.4.0] — 2026-12-12
 
 ### Changed

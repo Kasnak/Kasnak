@@ -3,7 +3,8 @@
 //
 // - every platform: the `kasnak-mcp` stdio bridge / headless MCP server (PLAN.md D-32),
 //   release build, copied to src-tauri/sidecar/ (bundled next to the app executable);
-// - Windows: the .kas thumbnail provider DLL (D-35) → src-tauri/windows/kasnak_thumbnail.dll;
+// - Windows: the .kas thumbnail provider DLL (D-35) → src-tauri/windows/kasnak_thumbnail.dll, and
+//   the installer template that updates an installed Kasnak in place (D-70, nsis-template.mjs);
 // - macOS: the Quick Look thumbnail extension (shell/macos/build.sh).
 //
 // The caller's CARGO_TARGET_DIR is respected; TAURI_ENV_TARGET_TRIPLE (set by the Tauri CLI)
@@ -13,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeInstallerTemplate } from './nsis-template.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
@@ -53,4 +55,5 @@ if (isWindows) cargoBuild('kasnak-thumbnail-windows');
 const out = releaseDir();
 copyInto(join(out, `kasnak-mcp${exe}`), join(appDir, 'src-tauri', 'sidecar'));
 if (isWindows) copyInto(join(out, 'kasnak_thumbnail.dll'), join(appDir, 'src-tauri', 'windows'));
+if (isWindows) writeInstallerTemplate();
 if (isMac) execFileSync('sh', [join(appDir, 'shell', 'macos', 'build.sh')], { stdio: 'inherit' });

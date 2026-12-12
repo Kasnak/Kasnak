@@ -440,7 +440,11 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   in `C:Program FilesKasnak` with one UAC prompt (since 2026-10-25; per-user installs could not
   use Program Files),
   English + Turkish installer languages, `.kas` association, thumbnail provider and
-  `kasnak-mcp.exe` via `windows/installer-hooks.nsh`. Output:
+  `kasnak-mcp.exe` via `windows/installer-hooks.nsh`. Over an installed Kasnak of the same or an
+  older version the installer updates in place (D-70): no pages and no uninstall, one progress
+  bar, then Kasnak opens again. That comes from `windows/installer.nsi`, Tauri's own template
+  patched by `scripts/nsis-template.mjs` during `beforeBuildCommand` (not committed; the build
+  stops if a Tauri upgrade changes the template under a patch). Output:
   `<target dir>/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
   an MSI (needs WiX and equivalent hooks — not done).
 - A running `target-desktop/release/kasnak-desktop.exe` is locked by Windows, so the release
