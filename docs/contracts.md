@@ -452,3 +452,37 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
   `toggleMaximize`, `close` (a normal close request: the unsaved-changes question still comes),
   `startDragging` (from a mousedown), `isMaximized`, `onMaximizedChange(listener)` → unsubscribe.
   Where it is present the UI draws the title bar with the tabs; elsewhere the system one stays.
+
+## Tartan and multicolour satin (FS-20, OS-15)
+
+Objects sewn in several threads, one colour block per thread. Additive (D-45): designs without
+the new kind or field load, save and sew byte-identically; `DEFAULTS_VERSION` is unchanged.
+
+- **kasnak-core:**
+  - `StitchKind::Tartan(TartanParams)` (`"tartan"`), `TartanParams { sett: Vec<TartanStripe>,
+    mirror, angle_deg, spacing, stitch_length }` (struct-level `serde(default)`), `TartanStripe {
+    width, thread }`. Defaults: sett 6 mm slot 0, 1.5 mm slot 1, 3 mm slot 2; mirror on; angle 0;
+    spacing 0.8 (each layer, measured like `FillParams::spacing`); stitch length 3 mm. Empty sett =
+    one stripe in the object's thread. Mirror: A B C → A B C B A ….
+  - `SatinParams::lanes: Vec<SatinLane>` (`serde(default, skip_serializing_if = "Vec::is_empty")`),
+    `SatinLane { thread, fraction }`: lanes from side A (rail A; a centre line's right side) to
+    side B, shares normalised; fewer than 2 = one colour (old behaviour), more than 4 ignored.
+  - `StitchKind::extra_threads()`: palette slots of stripes / lanes (validation, tools, simplify).
+- **kasnak-stitch:** `generate_blocks(object, ctx, version, extras) -> Result<(ObjectStitches,
+  ThreadBlocks)>`, `ThreadBlocks = Vec<(first command index, palette slot)>` (empty for objects sewn
+  in their own thread). `generate_full` returns the same stitches (blocks joined by jumps). Tartan:
+  per thread in sett order its warp stripes (rows at `angle_deg`) then its weft stripes (rows at
+  +90°), each an open tatami; underlay under the whole shape at the start of the first block.
+  Multicolour satin: underlay of the whole column in the first block, then each lane as satin
+  between interpolated rails.
+- **kasnak-engine:** non-text objects get their thread runs from `generate_blocks`, so the sewing
+  view splits them into parts like text in several threads (colour changes, locks, colourways,
+  thread usage). `thread_out_of_range` also checks stripe and lane threads; Simplify's thread
+  merging remaps them.
+- **@kasnak/engine-api:** `TartanParams`, `TartanStripe`, `SatinLane`, `SatinParams.lanes?`,
+  `StitchKind` `'tartan'`, `defaultTartan()`, `defaultStitch('tartan')`.
+- **kasnak-tools:** `set_stitch_type` / `add_shape` type `tartan` (alias `plaid`); `set_params`
+  keys `sett` (`[{width, thread}]` or `[[width, thread]]`, 1–24 stripes, width 0.5–100), `mirror`,
+  tartan `spacing` 0.4–3 / `stitch_length` 1.5–7 / `angle_deg`, and satin `lanes` (2–4 lanes
+  `[{thread, fraction}]`, `[[thread, fraction]]` or `[thread, …]` for equal lanes; `[]` / null =
+  one colour). Threads are checked against the palette.

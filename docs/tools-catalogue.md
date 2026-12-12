@@ -124,6 +124,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | OS-12 | Column filled along its length | contour column | Rows that follow the rails instead of crossing them. | ✅ wave K2 | "Along" mode for columns and satin lines | M | M | stitch |
 | OS-13 | Non-stitching guide lines and shapes | vector-only object | Keeps layout lines and notes in the design without sewing them. | ✅ wave K4 | "Guide" objects (never stitched, shown on worksheets); also the output of AD-06 | — | M | ui, engine |
 | OS-14 | Switch between outline types | — | Changes a line's stitch type keeping its geometry. | ✅ stitch type switch | — | — | H | — |
+| OS-15 | Multicolour satin | multi-colour column | Splits one satin column across its width into colour lanes. | ✅ (D-66 follow-up) | "Multicolour" in the satin effects: 2–4 lanes with thread and width share; one colour block per thread, underlay under the whole column | — | M | stitch, ui |
 
 ### 1.5 Fill stitch types
 
@@ -148,6 +149,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | FS-17 | Gradient density | gradient fill | Density changes across the fill for shading and fades. | ✅ wave K2 | Density curve with 2–4 handles along the stitch direction; live | M | M | stitch |
 | FS-18 | Two-colour blending | — | Blends two threads smoothly. | ✅ wave K5 | One command creates a pair of complementary gradient fills | — | M | stitch, ui |
 | FS-19 | Multi-layer blend | — | Shading built from several layers of colours and stitch types. | ❌ | Presets on top of FS-17 / FS-18 | L | L | stitch |
+| FS-20 | Tartan fill | plaid | Woven-looking stripes of several threads, repeated as warp and weft. | ✅ (D-66 follow-up) | Stripe editor (widths, threads, mirrored sett) with a colour preview; warp at the stitch angle, weft across it; one colour block per thread | — | M | stitch, ui |
 
 ### 1.6 Stitch effects & properties
 
@@ -442,12 +444,13 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | Status | Count |
 |---|---|
-| ✅ available | 258 |
+| ✅ available | 260 |
 | 🟡 partial | 3 |
 | 🟡 WIP (being built now, not missing) | 0 |
 | ❌ missing | 18 |
-| ⛔ non-goal | 14 |
-| **Total entries** | **293** |
+| 🤝 open to contributors (D-75) | 1 |
+| ⛔ non-goal | 13 |
+| **Total entries** | **295** |
 
 Missing or partial by value: see the per-wave lists in §3. Of the 21 gaps still open, only two
 are value H (lowest effort first):

@@ -10,6 +10,7 @@
 //! - [`generate`]
 //!
 //! Additive: [`generate_with`] (D-48), [`generate_full`] / [`GenExtras`] (D-60: design motifs),
+//! [`generate_blocks`] / [`ThreadBlocks`] (colour blocks of tartan and multicolour satin),
 //! the motif library ([`builtin_motifs`], [`motif_from_object`], [`motif_from_paths`],
 //! [`motif_refs`]) and the free-standing lace check ([`lace_unsupported_areas`]).
 //!
@@ -29,7 +30,7 @@
 //! |---|---|---|---|---|---|
 //! | Run | around | along | around the column outline | along | along (per jump-separated chunk) |
 //! | Satin | auto columns | centre line, `width` | rails + rungs | centre line | centre line |
-//! | Fill / Contour / Applique | area | run fallback | column outline as area | run fallback | run fallback |
+//! | Fill / Contour / Applique / Tartan | area | run fallback | column outline as area | run fallback | run fallback |
 //! | Motif run | around | along | around the column outline | along | along |
 //! | Motif fill | area (motif rows) | motif run | motifs scaled to the column | motif run | motif run |
 //! | Manual | vertices (loop) | vertices | rail vertices | points | positions |
@@ -57,6 +58,7 @@ mod run;
 mod satin;
 mod shape;
 mod stipple;
+mod tartan;
 mod underlay;
 
 use common::{Env, Link, MAX_POINTS, Plan};
@@ -117,12 +119,32 @@ pub struct GenExtras<'a> {
 /// [`generate_with`] with design data (D-60): motif runs, motif fills and textured fills
 /// referencing the design's own motifs (`Design::motifs`) need `extras.motifs`; everything
 /// else sews exactly as [`generate_with`]. An unknown motif id is `Error::Invalid`.
+///
+/// Objects sewn in several threads (tartan, multicolour satin) return all their colour blocks
+/// joined by jumps; [`generate_blocks`] also says where each block starts.
 pub fn generate_full(
     object: &Object,
     ctx: &GenContext,
     defaults_version: u32,
     extras: &GenExtras,
 ) -> Result<ObjectStitches> {
+    generate_blocks(object, ctx, defaults_version, extras).map(|(s, _)| s)
+}
+
+/// Colour blocks of an object sewn in several threads: `(index of the block's first command,
+/// palette slot)` in stitch order, the first at 0. Blocks after the first start with a jump to
+/// their entry; consecutive blocks never share a slot.
+pub type ThreadBlocks = Vec<(usize, usize)>;
+
+/// [`generate_full`] with the colour blocks of objects sewn in several threads: tartan (one
+/// block per sett thread, FS-20) and multicolour satin (one per lane thread, OS-15). Empty for
+/// every other object, which is sewn in `object.thread`.
+pub fn generate_blocks(
+    object: &Object,
+    ctx: &GenContext,
+    defaults_version: u32,
+    extras: &GenExtras,
+) -> Result<(ObjectStitches, ThreadBlocks)> {
     let env = Env::new(ctx).with_version(defaults_version);
     let geo = shape::prepare(object)?;
     let entry = object.entry.filter(|p| p.is_finite());
@@ -132,9 +154,19 @@ pub fn generate_full(
             run::generate(&geo.as_lines(), p, entry, exit, &env, rng::seed_of(object.id)),
             PostMode::Generated,
         ),
+        StitchKind::Satin(p) if p.lanes.len() >= 2 => {
+            let ofx = common::ObjFx::of(object);
+            let blocks = satin::lanes(&geo, p, &object.underlay, entry, exit, &env, &ofx)?;
+            let post_env = if p.keep_long { Env { max_stitch: f64::INFINITY, ..env } } else { env };
+            return finish_blocks(object, blocks, &env, &post_env);
+        }
         StitchKind::Satin(p) => {
             let ofx = common::ObjFx::of(object);
             (satin::generate(&geo, p, &object.underlay, entry, exit, &env, &ofx)?, PostMode::Generated)
+        }
+        StitchKind::Tartan(p) => {
+            let blocks = tartan::generate(&geo, p, object.thread, &object.underlay, entry, exit, &env)?;
+            return finish_blocks(object, blocks, &env, &env);
         }
         StitchKind::Fill(p) => {
             let ofx = common::ObjFx::of(object);
@@ -174,7 +206,7 @@ pub fn generate_full(
         StitchKind::Imported => match &geo {
             Geo::Stitches(cmds) => {
                 let out = post::finish(cmds.clone(), &env, PostMode::Imported);
-                return finish(object, out);
+                return finish(object, out).map(|s| (s, Vec::new()));
             }
             _ => (manual(&geo), PostMode::Manual),
         },
@@ -189,7 +221,43 @@ pub fn generate_full(
         _ => env,
     };
     let cmds = post::finish(plan.to_cmds(env.trim_threshold), &post_env, mode);
-    finish(object, cmds)
+    finish(object, cmds).map(|s| (s, Vec::new()))
+}
+
+/// Join per-thread plans into one stream with its [`ThreadBlocks`]. Consecutive plans of the
+/// same slot are one block (joined like the parts of one plan); each block is post-processed on
+/// its own, and empty ones are dropped.
+fn finish_blocks(
+    object: &Object,
+    blocks: Vec<(usize, Plan)>,
+    env: &Env,
+    post_env: &Env,
+) -> Result<(ObjectStitches, ThreadBlocks)> {
+    if blocks.iter().map(|(_, p)| p.point_count()).sum::<usize>() as f64 > MAX_POINTS {
+        return Err(Error::Invalid("object would need too many stitches".into()));
+    }
+    let mut merged: Vec<(usize, Plan)> = Vec::with_capacity(blocks.len());
+    for (thread, plan) in blocks.into_iter().filter(|(_, p)| !p.is_empty()) {
+        match merged.last_mut() {
+            Some((t, prev)) if *t == thread => prev.append(plan, Link::Jump),
+            _ => merged.push((thread, plan)),
+        }
+    }
+    let mut cmds: Vec<StitchCmd> = Vec::new();
+    let mut runs: ThreadBlocks = Vec::new();
+    for (thread, plan) in merged {
+        let block = post::finish(plan.to_cmds(env.trim_threshold), post_env, PostMode::Generated);
+        let Some(entry) = block.iter().find(|c| c.kind == CmdKind::Stitch).map(StitchCmd::pos) else {
+            continue;
+        };
+        let start = cmds.len();
+        if !cmds.is_empty() {
+            cmds.push(StitchCmd::jump(entry));
+        }
+        runs.push((start, thread));
+        cmds.extend(block);
+    }
+    finish(object, cmds).map(|s| (s, runs))
 }
 
 fn finish(object: &Object, cmds: Vec<StitchCmd>) -> Result<ObjectStitches> {
@@ -241,5 +309,7 @@ mod tests;
 mod tests_k2;
 #[cfg(test)]
 mod tests_k5;
+#[cfg(test)]
+mod tests_multi;
 #[cfg(test)]
 mod tests_z;

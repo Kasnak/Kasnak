@@ -40,8 +40,9 @@ pub use object::{
 pub use params::{
     AppliqueCover, AppliqueFabric, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile,
     DensityStop, EdgeSides, FillParams, FillTexture, LockSettings, LockStyle, MotifFillParams,
-    MotifRunParams, OpenFillParams, OpenPattern, RoughEdge, RunParams, RunStyle, SatinParams, SatinTop,
-    SatinZigzag, StippleParams, StitchKind, Underlay, UnderlayKind, UnderlayLayer,
+    MotifRunParams, OpenFillParams, OpenPattern, RoughEdge, RunParams, RunStyle, SatinLane, SatinParams,
+    SatinTop, SatinZigzag, StippleParams, StitchKind, TartanParams, TartanStripe, Underlay, UnderlayKind,
+    UnderlayLayer,
 };
 pub use path::{NodeKind, Path, PathNode, Polyline, SubPath};
 pub use profile::{

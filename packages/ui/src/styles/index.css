@@ -1704,6 +1704,18 @@ p.k-field-hint {
 .k-layer-head .k-select {
   flex: 1;
 }
+/* FS-20 / OS-15: tartan stripes and satin lanes in proportion */
+.k-colour-bar {
+  display: flex;
+  height: 12px;
+  margin: 6px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+.k-colour-bar > span {
+  flex-basis: 0;
+}
 
 .k-pin-row {
   display: flex;

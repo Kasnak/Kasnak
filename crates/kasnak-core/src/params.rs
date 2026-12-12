@@ -34,6 +34,9 @@ pub enum StitchKind {
     MotifRun(MotifRunParams),
     /// Motifs tiled over a closed shape or along a column (FS-10, FS-11, D-60).
     MotifFill(MotifFillParams),
+    /// Tartan: woven-looking stripes of several threads over a closed shape, one colour block
+    /// per thread (FS-20).
+    Tartan(TartanParams),
     /// Stitch exactly at the points of `Shape::Points`.
     Manual,
     /// Stitches imported from a machine file (`Shape::Stitches`); sewn as-is.
@@ -60,8 +63,19 @@ impl StitchKind {
             StitchKind::OpenFill(_) => "open_fill",
             StitchKind::MotifRun(_) => "motif_run",
             StitchKind::MotifFill(_) => "motif_fill",
+            StitchKind::Tartan(_) => "tartan",
             StitchKind::Manual => "manual",
             StitchKind::Imported => "imported",
+        }
+    }
+
+    /// Palette slots sewn besides the object's thread: tartan stripes and multicolour satin
+    /// lanes, in order (may repeat).
+    pub fn extra_threads(&self) -> Vec<usize> {
+        match self {
+            StitchKind::Tartan(p) => p.sett.iter().map(|s| s.thread).collect(),
+            StitchKind::Satin(p) => p.lanes.iter().map(|l| l.thread).collect(),
+            _ => Vec::new(),
         }
     }
 }
@@ -229,6 +243,21 @@ pub struct SatinParams {
     /// Top-stitch pattern (see `SatinTop`). Default `Plain` = old.
     #[serde(default, skip_serializing_if = "is_default")]
     pub top: SatinTop,
+    /// Multicolour satin (OS-15): the column split across its width into lanes, from side A
+    /// (rail A; for a centre line the right side, walking it on screen) to side B. Each lane is sewn as satin
+    /// in its own thread, one colour block per thread; underlay stays under the whole column.
+    /// Fewer than 2 lanes = one colour (old behaviour); more than 4 are ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lanes: Vec<SatinLane>,
+}
+
+/// One lane of a multicolour satin (see `SatinParams::lanes`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SatinLane {
+    /// Palette index.
+    pub thread: usize,
+    /// Share of the column width; the lanes' shares are normalised to sum to 1.
+    pub fraction: f64,
 }
 
 /// Wave Z fields at their default are not written, so unchanged designs save as before.
@@ -295,6 +324,7 @@ impl Default for SatinParams {
             lean_deg: 0.0,
             zigzag: SatinZigzag::Auto,
             top: SatinTop::Plain,
+            lanes: Vec::new(),
         }
     }
 }
@@ -682,6 +712,53 @@ impl Default for OpenFillParams {
             trapunto: false,
         }
     }
+}
+
+/// Tartan fill (FS-20): stripes of several threads in a repeating sett, sewn as warp rows at
+/// `angle_deg` plus weft rows at 90° to them, each layer an open tatami. Every thread of the
+/// sett is one colour block (its warp stripes, then its weft stripes), in the order the threads
+/// first appear in the sett; where stripes cross, the later thread lies on top.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TartanParams {
+    /// The stripes in order; the sett repeats across the shape in both directions. Empty = one
+    /// stripe in the object's thread.
+    pub sett: Vec<TartanStripe>,
+    /// Mirror the sett at its last stripe: A B C → A B C B A … (a symmetric tartan).
+    pub mirror: bool,
+    /// Warp row direction in degrees (same convention as `FillParams::angle_deg`); the weft
+    /// rows run at `angle_deg + 90`.
+    pub angle_deg: f64,
+    /// Density of each layer (warp, weft), measured like `FillParams::spacing`. Two crossing
+    /// layers at 0.8 carry about as much thread as one solid fill at 0.4.
+    pub spacing: f64,
+    /// Stitch length along the rows (mm).
+    pub stitch_length: f64,
+}
+
+impl Default for TartanParams {
+    fn default() -> Self {
+        TartanParams {
+            sett: vec![
+                TartanStripe { width: 6.0, thread: 0 },
+                TartanStripe { width: 1.5, thread: 1 },
+                TartanStripe { width: 3.0, thread: 2 },
+            ],
+            mirror: true,
+            angle_deg: 0.0,
+            spacing: 0.8,
+            stitch_length: 3.0,
+        }
+    }
+}
+
+/// One stripe of a tartan sett.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TartanStripe {
+    /// Stripe width (mm).
+    pub width: f64,
+    /// Palette index.
+    pub thread: usize,
 }
 
 /// Underlay settings of an object.

@@ -690,6 +690,7 @@ export const tr: Translation = {
     // ui-decor (K5)
     motif_run: 'Motif çizgisi',
     motif_fill: 'Motif dolgu',
+    tartan: 'Ekose',
   },
   stitchHint: {
     run: 'Kontur ve ayrıntılar için tek sıra dikiş. Üçlü dikiş daha kalın görünür.',
@@ -706,6 +707,7 @@ export const tr: Translation = {
     // ui-decor (K5)
     motif_run: 'Çizgi boyunca tekrar eden küçük motifler (yaprak, kalp, dalga …).',
     motif_fill: 'Alana döşenen küçük motifler; saten sütunda sütunu izler ve genişliğiyle ölçeklenir.',
+    tartan: 'Birkaç iplikten dokuma görünümlü çizgiler; şekil boyunca iki yönde tekrar eder. Her iplik tek bir renk bloğu olarak dikilir.',
   },
   params: {
     satin: { spacing: 'Sıklık (dikiş aralığı)' },
@@ -742,6 +744,7 @@ export const tr: Translation = {
     trapunto: 'Geçişleri kenardan gizle',
     stipple: { spacing: 'Çizgi aralığı' },
     open_fill: { spacing: 'Sıra aralığı' },
+    tartan: { spacing: 'Sıklık (her katman)' },
     cross: { repeats: 'Her kol' },
   },
   paramHints: {
@@ -778,6 +781,7 @@ export const tr: Translation = {
     inward: 'Kenardan ortaya doğru diker; kapalıysa ortadan dışa doğru.',
     stipple: { spacing: 'Kıvrımlı çizginin komşu kısımları arasındaki tipik mesafe. Büyük = daha hafif ve hızlı.' },
     open_fill: { spacing: 'Desen sıraları arası mesafe. Büyük = daha hafif ve hızlı.' },
+    tartan: { spacing: 'Çözgü ve atkı sıralarının aralığı. Birbirlerini kestikleri için her biri düz bir dolgunun yaklaşık yarısı kadar sıktır.' },
   },
   choices: {
     repeats: { '1': 'Tekli', '2': 'Çift', '3': 'Üçlü (kalın)' }, // ui-panels (K1/K2)
@@ -799,6 +803,26 @@ export const tr: Translation = {
     contourHint: 'Kontur sıraları kenarı izler; bu dikiş türünün dikiş açısı yoktur.',
     multiHint_one: 'Dikiş açısı olan {{count}} nesneye uygulanır (dolgu, saten veya yazı).',
     multiHint_other: 'Dikiş açısı olan {{count}} nesneye uygulanır (dolgu, saten veya yazı).',
+  },
+  // FS-20 tartan sett and OS-15 multicolour satin lanes
+  multiColour: {
+    sett: 'Çizgiler (desen)',
+    settHint: 'Çözgü sıraları dikiş açısında, atkı sıraları onlara dik gider; çizgiler iki yönde tekrar eder. Her iplik tek bir renk bloğu olarak dikilir.',
+    stripes: 'Ekose çizgileri',
+    stripeThread: '{{n}}. çizginin ipliği',
+    width: 'Genişlik',
+    addStripe: 'Çizgi ekle',
+    removeStripe: '{{n}}. çizgiyi kaldır',
+    mirror: 'Deseni aynala',
+    mirrorHint: 'A B C, A B C B A … olarak dikilir; çoğu ekosenin simetrik görünümü.',
+    lanes: 'Çok renkli',
+    lanesHint: 'Sütunu genişliği boyunca 2–4 şeride böler, her şerit kendi ipliğiyle (iplik başına bir renk değişimi). Alt dikiş tüm sütunun altında kalır.',
+    laneList: 'Renk şeritleri, A kenarından B kenarına',
+    laneThread: '{{n}}. şeridin ipliği',
+    share: 'Genişlikteki payı',
+    addLane: 'Şerit ekle',
+    removeLane: '{{n}}. şeridi kaldır',
+    preview: 'Renk önizlemesi',
   },
   // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
   satinOpts: {

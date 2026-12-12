@@ -215,6 +215,14 @@ pub fn key_params(o: &Object) -> Value {
             if p.along {
                 v["along"] = json!(true);
             }
+            if p.lanes.len() >= 2 {
+                v["lanes"] = json!(
+                    p.lanes
+                        .iter()
+                        .map(|l| json!({"thread": l.thread, "fraction": round2(l.fraction)}))
+                        .collect::<Vec<_>>()
+                );
+            }
             effects(&mut v, p.rough_edge.is_some(), p.density_profile.is_some());
             v
         }
@@ -266,6 +274,10 @@ pub fn key_params(o: &Object) -> Value {
         }
         StitchKind::MotifRun(p) => json!({"motif": p.motif, "size": round2(p.size)}),
         StitchKind::MotifFill(p) => json!({"motif": p.motif, "size": round2(p.size)}),
+        StitchKind::Tartan(p) => json!({
+            "angle_deg": round1(p.angle_deg), "spacing": round2(p.spacing), "mirror": p.mirror,
+            "sett": p.sett.iter().map(|s| json!({"width": round2(s.width), "thread": s.thread})).collect::<Vec<_>>()
+        }),
         StitchKind::Manual | StitchKind::Imported => json!({}),
     }
 }

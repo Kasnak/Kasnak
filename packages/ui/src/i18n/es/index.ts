@@ -673,6 +673,7 @@ export const es: Translation = {
     // ui-decor (K5)
     motif_run: 'Línea de motivos',
     motif_fill: 'Relleno de motivos',
+    tartan: 'Tartán',
   },
   stitchHint: {
     run: 'Una línea de puntadas para contornos y detalles. La triple la hace más marcada.',
@@ -689,6 +690,7 @@ export const es: Translation = {
     // ui-decor (K5)
     motif_run: 'Pequeños motivos (hojas, corazones, olas …) repetidos a lo largo de la línea.',
     motif_fill: 'Pequeños motivos que cubren el área; en una columna de satén la siguen y se escalan con su ancho.',
+    tartan: 'Franjas de aspecto tejido de varios hilos, repetidas sobre la forma en ambas direcciones. Cada hilo se borda como un bloque de color.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -726,6 +728,7 @@ export const es: Translation = {
     trapunto: 'Ocultar el recorrido por el borde',
     stipple: { spacing: 'Espaciado de línea' },
     open_fill: { spacing: 'Espaciado de filas' },
+    tartan: { spacing: 'Densidad (cada capa)' },
     cross: { repeats: 'Cada brazo' },
   },
   paramHints: {
@@ -762,6 +765,7 @@ export const es: Translation = {
     inward: 'Borda del contorno hacia el centro; desactivado = del centro hacia fuera.',
     stipple: { spacing: 'Distancia típica entre partes vecinas de la línea sinuosa. Mayor = más ligero y rápido.' },
     open_fill: { spacing: 'Distancia entre filas del patrón. Mayor = más ligero y rápido.' },
+    tartan: { spacing: 'Espaciado de filas de la urdimbre y de la trama. Se cruzan, así que cada una es más o menos la mitad de densa que un relleno sólido.' },
   },
   choices: {
     repeats: { '1': 'Simple', '2': 'Doble', '3': 'Triple' }, // ui-panels (K1/K2)
@@ -783,6 +787,26 @@ export const es: Translation = {
     contourHint: 'Las filas de contorno siguen el borde, así que este tipo de puntada no tiene ángulo.',
     multiHint_one: 'Se aplica a {{count}} objeto con ángulo de puntada (relleno, satén o texto).',
     multiHint_other: 'Se aplica a {{count}} objetos con ángulo de puntada (relleno, satén o texto).',
+  },
+  // FS-20 tartan sett and OS-15 multicolour satin lanes
+  multiColour: {
+    sett: 'Franjas (sett)',
+    settHint: 'Las filas de urdimbre siguen el ángulo de puntada y las de trama las cruzan; las franjas se repiten en ambos sentidos. Cada hilo se borda como un bloque de color.',
+    stripes: 'Franjas del tartán',
+    stripeThread: 'Hilo de la franja {{n}}',
+    width: 'Ancho',
+    addStripe: 'Añadir franja',
+    removeStripe: 'Quitar la franja {{n}}',
+    mirror: 'Reflejar el sett',
+    mirrorHint: 'A B C se borda como A B C B A …, el aspecto simétrico de la mayoría de los tartanes.',
+    lanes: 'Multicolor',
+    lanesHint: 'Divide la columna a lo ancho en 2–4 carriles, cada uno con su propio hilo (un cambio de color por hilo). El refuerzo queda bajo toda la columna.',
+    laneList: 'Carriles de color, del lado A al lado B',
+    laneThread: 'Hilo del carril {{n}}',
+    share: 'Parte del ancho',
+    addLane: 'Añadir carril',
+    removeLane: 'Quitar el carril {{n}}',
+    preview: 'Vista previa de colores',
   },
   // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
   satinOpts: {

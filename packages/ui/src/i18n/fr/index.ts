@@ -673,6 +673,7 @@ export const fr: Translation = {
     // ui-decor (K5)
     motif_run: 'Ligne de motifs',
     motif_fill: 'Remplissage à motifs',
+    tartan: 'Tartan',
   },
   stitchHint: {
     run: 'Une ligne de points pour les contours et les détails. Le triple (point droit triple) la rend plus marquée.',
@@ -689,6 +690,7 @@ export const fr: Translation = {
     // ui-decor (K5)
     motif_run: 'De petits motifs (feuilles, cœurs, vagues …) répétés le long de la ligne.',
     motif_fill: 'De petits motifs répartis sur la surface ; sur une colonne satin, ils la suivent et s’adaptent à sa largeur.',
+    tartan: 'Des bandes d’aspect tissé en plusieurs fils, répétées sur la forme dans les deux sens. Chaque fil est brodé en un seul bloc de couleur.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -726,6 +728,7 @@ export const fr: Translation = {
     trapunto: 'Masquer le déplacement le long du bord',
     stipple: { spacing: 'Espacement des lignes' },
     open_fill: { spacing: 'Espacement des rangs' },
+    tartan: { spacing: 'Densité (chaque couche)' },
     cross: { repeats: 'Chaque branche' },
   },
   paramHints: {
@@ -762,6 +765,7 @@ export const fr: Translation = {
     inward: 'Brode du contour vers le centre ; désactivé = du centre vers l’extérieur.',
     stipple: { spacing: 'Distance habituelle entre les parties voisines de la ligne sinueuse. Plus grand = plus léger et plus rapide.' },
     open_fill: { spacing: 'Distance entre les rangs du motif. Plus grand = plus léger et plus rapide.' },
+    tartan: { spacing: 'Espacement des rangs de la chaîne et de la trame. Ils se croisent, chacun est donc environ deux fois moins dense qu’un remplissage plein.' },
   },
   choices: {
     repeats: { '1': 'Simple', '2': 'Double', '3': 'Triple (point droit triple)' }, // ui-panels (K1/K2)
@@ -783,6 +787,26 @@ export const fr: Translation = {
     contourHint: 'Les rangs de contour suivent le contour : ce type de point n’a donc pas d’angle.',
     multiHint_one: 'S’applique à {{count}} objet ayant un angle de points (remplissage, satin ou texte).',
     multiHint_other: 'S’applique à {{count}} objets ayant un angle de points (remplissage, satin ou texte).',
+  },
+  // FS-20 tartan sett and OS-15 multicolour satin lanes
+  multiColour: {
+    sett: 'Bandes (sett)',
+    settHint: 'Les rangs de chaîne suivent l’angle de point, ceux de trame les croisent ; les bandes se répètent dans les deux sens. Chaque fil est brodé en un seul bloc de couleur.',
+    stripes: 'Bandes du tartan',
+    stripeThread: 'Fil de la bande {{n}}',
+    width: 'Largeur',
+    addStripe: 'Ajouter une bande',
+    removeStripe: 'Retirer la bande {{n}}',
+    mirror: 'Refléter le sett',
+    mirrorHint: 'A B C est brodé comme A B C B A …, l’aspect symétrique de la plupart des tartans.',
+    lanes: 'Multicolore',
+    lanesHint: 'Partage la colonne dans sa largeur en 2 à 4 voies, chacune dans son propre fil (un changement de couleur par fil). La sous-couche reste sous toute la colonne.',
+    laneList: 'Voies de couleur, du côté A au côté B',
+    laneThread: 'Fil de la voie {{n}}',
+    share: 'Part de la largeur',
+    addLane: 'Ajouter une voie',
+    removeLane: 'Retirer la voie {{n}}',
+    preview: 'Aperçu des couleurs',
   },
   // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
   satinOpts: {

@@ -673,6 +673,7 @@ export const de: Translation = {
     // ui-decor (K5)
     motif_run: 'Motivlinie',
     motif_fill: 'Motivfüllung',
+    tartan: 'Tartan',
   },
   stitchHint: {
     run: 'Eine Stichlinie für Umrisse und Details. Dreifach (Bohnenstich) wirkt kräftiger.',
@@ -689,6 +690,7 @@ export const de: Translation = {
     // ui-decor (K5)
     motif_run: 'Kleine Motive (Blätter, Herzen, Wellen …), die entlang der Linie wiederholt werden.',
     motif_fill: 'Kleine Motive, die die Fläche kacheln; auf einer Plattstichsäule folgen sie ihr und skalieren mit ihrer Breite.',
+    tartan: 'Gewebt wirkende Streifen aus mehreren Garnen, in beide Richtungen über die Form wiederholt. Jedes Garn wird als ein Farbblock gestickt.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -726,6 +728,7 @@ export const de: Translation = {
     trapunto: 'Verbindungsstiche am Rand verbergen',
     stipple: { spacing: 'Linienabstand' },
     open_fill: { spacing: 'Reihenabstand' },
+    tartan: { spacing: 'Dichte (je Lage)' },
     cross: { repeats: 'Jeder Arm' },
   },
   paramHints: {
@@ -762,6 +765,7 @@ export const de: Translation = {
     inward: 'Stickt vom Umriss zur Mitte; aus = von der Mitte nach außen.',
     stipple: { spacing: 'Typischer Abstand zwischen benachbarten Teilen der wandernden Linie. Größer = leichter und schneller.' },
     open_fill: { spacing: 'Abstand zwischen den Musterreihen. Größer = leichter und schneller.' },
+    tartan: { spacing: 'Reihenabstand von Kette und Schuss. Sie kreuzen sich, daher ist jede Lage etwa halb so dicht wie eine volle Füllung.' },
   },
   choices: {
     repeats: { '1': 'Einfach', '2': 'Doppelt', '3': 'Dreifach (Bohnenstich)' }, // ui-panels (K1/K2)
@@ -783,6 +787,26 @@ export const de: Translation = {
     contourHint: 'Konturreihen folgen dem Umriss, daher hat diese Stichart keinen Stichwinkel.',
     multiHint_one: 'Gilt für {{count}} Objekt mit Stichwinkel (Füllung, Plattstich oder Text).',
     multiHint_other: 'Gilt für {{count}} Objekte mit Stichwinkel (Füllung, Plattstich oder Text).',
+  },
+  // FS-20 tartan sett and OS-15 multicolour satin lanes
+  multiColour: {
+    sett: 'Streifen (Sett)',
+    settHint: 'Kettreihen laufen im Stichwinkel, Schussreihen quer dazu; die Streifen wiederholen sich in beide Richtungen. Jedes Garn wird als ein Farbblock gestickt.',
+    stripes: 'Tartan-Streifen',
+    stripeThread: 'Garn von Streifen {{n}}',
+    width: 'Breite',
+    addStripe: 'Streifen hinzufügen',
+    removeStripe: 'Streifen {{n}} entfernen',
+    mirror: 'Sett spiegeln',
+    mirrorHint: 'A B C wird als A B C B A … gestickt, der symmetrische Look der meisten Tartans.',
+    lanes: 'Mehrfarbig',
+    lanesHint: 'Teilt die Säule quer in 2–4 Bahnen, jede in ihrem eigenen Garn (ein Farbwechsel je Garn). Die Unterlage bleibt unter der ganzen Säule.',
+    laneList: 'Farbbahnen, von Seite A nach Seite B',
+    laneThread: 'Garn von Bahn {{n}}',
+    share: 'Anteil an der Breite',
+    addLane: 'Bahn hinzufügen',
+    removeLane: 'Bahn {{n}} entfernen',
+    preview: 'Farbvorschau',
   },
   // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
   satinOpts: {

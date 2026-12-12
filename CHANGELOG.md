@@ -9,7 +9,7 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
-## [Unreleased]
+## [0.5.0] — 2026-12-12
 
 ### Changed
 - Every panel and popup has the same look (PLAN.md D-77): in Canvas first the properties, history
@@ -21,6 +21,9 @@ the build was made from uncommitted changes.
   order, next to the layer count.
 
 ### Added
+- Tartan fill (PLAN.md D-78): woven-looking stripes in several threads (a sett you edit, optionally
+  mirrored), one colour change per thread. Multicolour satin: 2–4 lanes across a satin column, each
+  in its own thread.
 - Linux: a .deb package and an AppImage for x86-64 (Ubuntu 22.04+, Debian 12+; PLAN.md D-76), built
   in a container (`apps/desktop/scripts/build-linux.sh`). The package includes the `kasnak`
   command-line tool, which also makes .kas thumbnails in Linux file managers.

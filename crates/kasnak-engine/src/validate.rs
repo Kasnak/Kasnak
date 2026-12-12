@@ -268,14 +268,17 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
     }
     // Guides are never stitched (OS-13): no warnings about them.
     for o in design.objects.iter().filter(|o| !o.guide) {
-        if o.thread >= design.palette.len() {
+        // Tartan stripes and satin lanes sew their own threads (FS-20, OS-15).
+        let bad =
+            std::iter::once(o.thread).chain(o.stitch.extra_threads()).find(|t| *t >= design.palette.len());
+        if let Some(t) = bad {
             out.push(warn(
                 Severity::Warning,
                 "thread_out_of_range",
                 format!(
                     "{} uses thread #{} but the palette has {} threads; it is sewn in black.",
                     label(o),
-                    o.thread + 1,
+                    t + 1,
                     design.palette.len()
                 ),
                 Some(o.id),

@@ -2679,6 +2679,127 @@ fn push_of(p: &SatinParams, col: &Column, env: &Env) -> f64 {
     }
 }
 
+/// Push compensation (EF-08) on the free ends of the columns.
+fn push_free_ends(parts: &mut SatinParts, p: &SatinParams, env: &Env) {
+    for (c, ends) in parts.cols.iter_mut().zip(&parts.ends) {
+        if ends[0] || ends[1] {
+            let d = push_of(p, c, env);
+            if d > 0.0 {
+                *c = trim_column(c, if ends[0] { d } else { 0.0 }, if ends[1] { d } else { 0.0 });
+            }
+        }
+    }
+}
+
+/// Most lanes of a multicolour satin (OS-15); more are ignored.
+pub(crate) const MAX_LANES: usize = 4;
+
+/// The part of a column between the fractions `f0` and `f1` of its width (0 = side A).
+pub(crate) fn lane_column(c: &Column, f0: f64, f1: f64) -> Column {
+    // The outer lanes keep the rails exactly (a lerp to 1 can round).
+    let side = |f: f64| match f {
+        f if f <= 0.0 => c.a.clone(),
+        f if f >= 1.0 => c.b.clone(),
+        _ => c.a.iter().zip(&c.b).map(|(a, b)| a.lerp(*b, f)).collect(),
+    };
+    Column { a: side(f0), b: side(f1), closed: c.closed }
+}
+
+/// Multicolour satin (OS-15): the satin split across its width into `p.lanes` (at least 2),
+/// one plan per lane `(palette slot, plan)`, lanes in order from side A. The underlay of every
+/// whole column comes first, in the first lane's plan; each lane is satin between rails
+/// interpolated across the column, with the object's top settings. Closed shapes become
+/// automatic columns (no angle lines, no v5 lettering split); pieces that cannot be satin are
+/// sewn in the first lane.
+pub(crate) fn lanes(
+    geo: &Geo,
+    p: &SatinParams,
+    u: &Underlay,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+    ofx: &crate::common::ObjFx,
+) -> kasnak_core::Result<Vec<(usize, Plan)>> {
+    let lanes = &p.lanes[..p.lanes.len().min(MAX_LANES)];
+    let shares: Vec<f64> = lanes.iter().map(|l| num(l.fraction, 0.0, 1e6, 0.0)).collect();
+    let total: f64 = shares.iter().sum();
+    // Lane boundaries across the column: 0 = side A, 1 = side B (equal lanes if no share is set).
+    let mut cuts = vec![0.0];
+    for (k, s) in shares.iter().enumerate() {
+        let f = if total > 0.0 { cuts[k] + s / total } else { (k + 1) as f64 / lanes.len() as f64 };
+        cuts.push(f.min(1.0));
+    }
+    // The last lane ends exactly on side B (no rounding gap).
+    cuts[lanes.len()] = 1.0;
+    let mut o = top_opts(p, env);
+    if p.keep_long {
+        o.split_len = num(p.split_width, 1.0, 100.0, 7.0);
+    }
+    let style = satin_style(p, env, ofx.seed);
+    if style.along {
+        o.angle = None;
+    }
+    let width = num(p.width, 0.1, 50.0, 3.0);
+    let mut parts = columns_of(geo, width, o.spacing, p.centre_line, false, p.corner, false)?;
+    push_free_ends(&mut parts, p, env);
+    // Underlay of the whole columns, each started at its end nearest the current position.
+    let mut under = Plan::new();
+    for c in &parts.cols {
+        let layers = underlay::resolve(u, || underlay::auto_column(c.median_width(), env.strength, env.v2()));
+        let at = under.end().or(entry);
+        let mut c = match at {
+            Some(q) if !c.closed && c.end_mid().dist(q) < c.start_mid().dist(q) => c.reversed(),
+            _ => c.clone(),
+        };
+        let mut pts: Vec<Point> = Vec::new();
+        for layer in &layers {
+            let (lp, flips) = underlay::column_layer(&c, layer, o.angle, env);
+            pts.extend(lp);
+            if flips && !c.closed {
+                c = c.reversed();
+            }
+        }
+        if let Some(&first) = pts.first() {
+            under.push(gap_link(under.end(), first), pts);
+        }
+    }
+    // The underlay ends inside a column; its own lane stitches cover the step to the top.
+    let reach = parts.cols.iter().map(Column::median_width).fold(0.0, f64::max) + 1.0;
+    let mut blocks: Vec<(usize, Plan)> = Vec::with_capacity(lanes.len());
+    let mut at = under.end().or(entry);
+    for (k, lane) in lanes.iter().enumerate() {
+        let cols: Vec<Column> = parts.cols.iter().map(|c| lane_column(c, cuts[k], cuts[k + 1])).collect();
+        let last = k + 1 == lanes.len();
+        let top =
+            sequence_columns(&cols, &|_| Vec::new(), &o, &style, at, if last { exit } else { None }, env);
+        let plan = if k == 0 && !under.is_empty() {
+            let mut first = std::mem::take(&mut under);
+            let link = match (first.end(), top.start()) {
+                (Some(a), Some(b)) if a.dist(b) <= reach => Link::Stitch,
+                _ => Link::Jump,
+            };
+            first.append(top, link);
+            first
+        } else {
+            top
+        };
+        at = plan.end().or(at);
+        blocks.push((lane.thread, plan));
+    }
+    if let Some((_, first)) = blocks.first_mut() {
+        if !parts.fills.is_empty() {
+            let fill = fill_fallback(&parts.fills, &o, style.pull_sides, u, first.end().or(entry), None, env);
+            let link = fill.start().map_or(Link::Jump, |b| gap_link(first.end(), b));
+            first.append(fill, link);
+        }
+        if !parts.leftovers.is_empty() {
+            let run = crate::run::run_lines(&parts.leftovers, env.stitch_len(2.5, 2.5), 1, first.end(), None);
+            first.append(run, Link::Jump);
+        }
+    }
+    Ok(blocks)
+}
+
 /// Satin generator entry point.
 pub(crate) fn generate(
     geo: &Geo,
@@ -2731,14 +2852,7 @@ pub(crate) fn generate(
         }
         parts.fills.retain(|poly| !lettering(poly));
     }
-    for (c, ends) in parts.cols.iter_mut().zip(&parts.ends) {
-        if ends[0] || ends[1] {
-            let d = push_of(p, c, env);
-            if d > 0.0 {
-                *c = trim_column(c, if ends[0] { d } else { 0.0 }, if ends[1] { d } else { 0.0 });
-            }
-        }
-    }
+    push_free_ends(&mut parts, p, env);
     let strength = env.strength;
     let layers_for = |c: &Column| -> Vec<UnderlayLayer> {
         underlay::resolve(u, || underlay::auto_column(c.median_width(), strength, env.v2()))

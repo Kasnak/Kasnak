@@ -654,6 +654,10 @@ pub(crate) fn resolve_refs(o: &mut Object, d: &Design) -> Result<(), String> {
     let bad = |i: usize, what: &str| {
         format!("{what}: thread {i} does not exist (palette 0–{})", n.saturating_sub(1))
     };
+    // Tartan stripes and satin lanes (FS-20, OS-15).
+    if let Some(i) = o.stitch.extra_threads().into_iter().find(|i| *i >= n) {
+        return Err(bad(i, if o.stitch.name() == "tartan" { "sett" } else { "lanes" }));
+    }
     if let Shape::Text(t) = &o.shape {
         for &i in &t.alternate_threads {
             if i >= n {

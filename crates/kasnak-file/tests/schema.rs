@@ -247,6 +247,21 @@ fn rich_design() -> Design {
         StitchKind::Satin(SatinParams { centre_line: true, angle_deg: Some(30.0), ..Default::default() }),
         0,
     ));
+    // Tartan (FS-20) and multicolour satin lanes (OS-15).
+    d.objects.push(Object::new(
+        Shape::Points { points: vec![] },
+        StitchKind::Tartan(kasnak_core::TartanParams::default()),
+        0,
+    ));
+    let lanes = vec![
+        kasnak_core::SatinLane { thread: 1, fraction: 0.5 },
+        kasnak_core::SatinLane { thread: 2, fraction: 0.5 },
+    ];
+    d.objects.push(Object::new(
+        Shape::Points { points: vec![] },
+        StitchKind::Satin(SatinParams { lanes, ..Default::default() }),
+        0,
+    ));
     d
 }
 

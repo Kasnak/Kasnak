@@ -102,10 +102,15 @@ fn step(scratch: &mut Design, commands: &mut Vec<Command>, cmd: Command) -> Resu
     Ok(())
 }
 
-/// Every palette slot an object sews with: its thread and, for text, the letter, alternate,
-/// border and shadow threads.
+/// Every palette slot an object sews with: its thread, the tartan stripe and satin lane threads
+/// and, for text, the letter, alternate, border and shadow threads.
 fn slots_mut(o: &mut Object) -> Vec<&mut usize> {
     let mut v = vec![&mut o.thread];
+    match &mut o.stitch {
+        StitchKind::Tartan(p) => v.extend(p.sett.iter_mut().map(|s| &mut s.thread)),
+        StitchKind::Satin(p) => v.extend(p.lanes.iter_mut().map(|l| &mut l.thread)),
+        _ => {}
+    }
     if let Shape::Text(t) = &mut o.shape {
         v.extend(t.alternate_threads.iter_mut());
         v.extend(t.glyph_overrides.iter_mut().filter_map(|g| g.thread.as_mut()));

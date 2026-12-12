@@ -283,6 +283,7 @@ fn kind_name(k: &StitchKind) -> &'static str {
         StitchKind::OpenFill(_) => "open fill",
         StitchKind::MotifRun(_) => "motif run",
         StitchKind::MotifFill(_) => "motif fill",
+        StitchKind::Tartan(_) => "tartan",
         StitchKind::Manual => "manual",
         StitchKind::Imported => "imported",
     }

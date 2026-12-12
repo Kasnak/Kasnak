@@ -251,7 +251,10 @@ fn region_of(o: &Object) -> Option<Region> {
         trim_pins: Vec::new(),
         edges: 0..0,
     };
-    let dense = matches!(o.stitch, StitchKind::Fill(_) | StitchKind::Satin(_) | StitchKind::Contour(_));
+    let dense = matches!(
+        o.stitch,
+        StitchKind::Fill(_) | StitchKind::Satin(_) | StitchKind::Contour(_) | StitchKind::Tartan(_)
+    );
     let area = dense
         || matches!(
             o.stitch,

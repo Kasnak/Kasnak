@@ -10,6 +10,7 @@ import { parseHex, toHex } from '../lib/color';
 import { CMD_JUMP, CMD_STITCH } from '../lib/stitchBuffer';
 import type { Controller } from '../store/controller';
 import { patchDoc } from './groups';
+import { mapThreads, objectThreads } from '../lib/objects';
 // ui-production (K3, CO-08)
 import { viewPalette } from '../production/colorways';
 
@@ -18,7 +19,7 @@ import { viewPalette } from '../production/colorways';
 /** Palette indices no object uses. */
 export function unusedThreads(d: Design | null | undefined): number[] {
   if (!d) return [];
-  const used = new Set(d.objects.map((o) => o.thread));
+  const used = new Set(d.objects.flatMap(objectThreads));
   return d.palette.map((_, i) => i).filter((i) => !used.has(i));
 }
 
@@ -32,7 +33,9 @@ export function planRemoveUnused(d: Design): Command[] {
   d.palette.forEach((_, i) => {
     if (!unused.has(i)) map.set(i, k++);
   });
-  const cmds: Command[] = d.objects.filter((o) => map.get(o.thread) !== o.thread).map((o) => ({ type: 'update_object', object: { ...o, thread: map.get(o.thread) ?? 0 } }));
+  const cmds: Command[] = d.objects
+    .filter((o) => objectThreads(o).some((t) => map.get(t) !== t))
+    .map((o) => ({ type: 'update_object', object: mapThreads(o, (t) => map.get(t) ?? 0) }));
   cmds.push({ type: 'set_palette', palette: d.palette.filter((_, i) => !unused.has(i)) });
   return cmds;
 }

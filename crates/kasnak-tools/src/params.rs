@@ -17,7 +17,7 @@ use crate::summary::{fmt_num, round1, round2, shape_kind, truncate};
 use kasnak_core::{
     AppliqueParams, Connector, ContourParams, CrossParams, FillParams, GlyphStitch, MotifFillParams,
     MotifRunParams, Object, OpenFillParams, OpenPattern, Point, RoughEdge, RunParams, RunStyle, SatinParams,
-    Shape, StippleParams, StitchKind, TextSpec, Underlay,
+    Shape, StippleParams, StitchKind, TartanParams, TextSpec, Underlay,
 };
 use serde_json::{Map, Value, json};
 
@@ -53,6 +53,11 @@ pub(crate) enum PKind {
     Rough,
     /// Gradient density: `null` = even, `[[at, factor], …]` or a preset name.
     Profile,
+    /// Tartan sett: `[{width, thread}, …]` or `[[width, thread], …]` (FS-20).
+    Sett,
+    /// Multicolour satin lanes: `[{thread, fraction}, …]`, `[[thread, fraction], …]` or `[thread, …]`
+    /// (equal lanes); `null` / `[]` = one colour (OS-15).
+    Lanes,
 }
 
 type PSpec = (&'static str, PKind);
@@ -82,6 +87,7 @@ const SATIN_SPEC: &[PSpec] = &[
     ("keep_long", PKind::Bool),
     ("rough_edge", PKind::Rough),
     ("density_profile", PKind::Profile),
+    ("lanes", PKind::Lanes),
 ];
 const FILL_SPEC: &[PSpec] = &[
     ("angle_deg", PKind::Angle),
@@ -141,6 +147,14 @@ const MOTIF_FILL_SPEC: &[PSpec] = &[
     ("row_offset", PKind::Frac(0.0, 1.0)),
     ("angle_deg", PKind::Angle),
     ("repeats", PKind::Odd(1, 3)),
+];
+// Tartan (FS-20): each layer is an open tatami, so spacing goes wider than a fill's.
+const TARTAN_SPEC: &[PSpec] = &[
+    ("sett", PKind::Sett),
+    ("mirror", PKind::Bool),
+    ("angle_deg", PKind::Angle),
+    ("spacing", PKind::F(0.4, 3.0)),
+    ("stitch_length", PKind::F(1.5, 7.0)),
 ];
 const TEXT_SPEC: &[PSpec] = &[
     ("text", PKind::Str(500)),
@@ -204,6 +218,7 @@ fn stitch_spec(k: &StitchKind) -> &'static [PSpec] {
         StitchKind::OpenFill(_) => OPEN_FILL_SPEC,
         StitchKind::MotifRun(_) => MOTIF_RUN_SPEC,
         StitchKind::MotifFill(_) => MOTIF_FILL_SPEC,
+        StitchKind::Tartan(_) => TARTAN_SPEC,
         StitchKind::Manual | StitchKind::Imported => &[],
     }
 }
@@ -266,6 +281,12 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
         "motif_id" => "motif",
         "motif_size" => "size",
         "row_shift" => "row_offset",
+        // Tartan and multicolour satin (FS-20, OS-15).
+        "stripes" | "tartan_sett" | "sett_stripes" => "sett",
+        "mirrored" | "symmetric" | "mirror_sett" => "mirror",
+        "colour_lanes" | "color_lanes" | "multicolour" | "multicolor" | "multi_colour" | "multi_color" => {
+            "lanes"
+        }
         other => other,
     }
     .to_string();
@@ -273,7 +294,11 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
         ("stitch_length", StitchKind::Run(_)) => "length".into(),
         (
             "length",
-            StitchKind::Fill(_) | StitchKind::Contour(_) | StitchKind::Stipple(_) | StitchKind::OpenFill(_),
+            StitchKind::Fill(_)
+            | StitchKind::Contour(_)
+            | StitchKind::Stipple(_)
+            | StitchKind::OpenFill(_)
+            | StitchKind::Tartan(_),
         ) => "stitch_length".into(),
         ("column_width", _) => "width".into(),
         // Run style parameters given with their RunStyle field names.
@@ -524,7 +549,79 @@ pub(crate) fn coerce(key: &str, kind: PKind, v: &Value, notes: &mut Vec<String>)
         }
         PKind::Rough => coerce_rough(v, &Value::Null, notes),
         PKind::Profile => coerce_profile(v, notes),
+        PKind::Sett => coerce_sett(v, notes),
+        PKind::Lanes => coerce_lanes(v, notes),
     }
+}
+
+/// Most stripes in a tartan sett.
+const MAX_STRIPES: usize = 24;
+
+/// A palette index (thread numbers are 0-based, as everywhere in the tools).
+fn thread_index(key: &str, v: &Value) -> Result<usize, String> {
+    match number(v) {
+        Some(x) if x >= 0.0 && x.fract() == 0.0 && x < 1e6 => Ok(x as usize),
+        _ => Err(format!("{key}: thread must be a palette index (0, 1, 2 …)")),
+    }
+}
+
+/// Tartan sett (FS-20): 1–24 stripes `{width (mm, 0.5–100), thread}`; `[]` = one stripe in the
+/// object's thread.
+fn coerce_sett(v: &Value, notes: &mut Vec<String>) -> Result<Value, String> {
+    let usage =
+        "sett must be [{width, thread}, …] (width mm 0.5–100, thread = palette index) or [] for one stripe";
+    let Value::Array(list) = v else { return Err(usage.into()) };
+    if list.len() > MAX_STRIPES {
+        return Err(format!("sett has {} stripes; at most {MAX_STRIPES}", list.len()));
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for s in list {
+        let (w, t) = match s {
+            Value::Array(p) if p.len() == 2 => (&p[0], &p[1]),
+            Value::Object(o) => match (o.get("width").or_else(|| o.get("width_mm")), o.get("thread")) {
+                (Some(w), Some(t)) => (w, t),
+                _ => return Err(usage.into()),
+            },
+            _ => return Err(usage.into()),
+        };
+        let width = coerce("sett width", PKind::F(0.5, 100.0), w, notes)?;
+        out.push(json!({"width": width, "thread": thread_index("sett", t)?}));
+    }
+    Ok(Value::Array(out))
+}
+
+/// Multicolour satin lanes (OS-15): 2–4 lanes `{thread, fraction}` (fractions normalised to sum
+/// to 1; plain thread numbers = equal lanes); `null` / `[]` = one colour.
+fn coerce_lanes(v: &Value, notes: &mut Vec<String>) -> Result<Value, String> {
+    let usage = "lanes must be 2–4 lanes [{thread, fraction}, …] from side A to side B (or [thread, …] for equal lanes), or [] for one colour";
+    let list = match v {
+        Value::Null | Value::Bool(false) => return Ok(json!([])),
+        Value::Array(a) => a,
+        _ => return Err(usage.into()),
+    };
+    if list.is_empty() {
+        return Ok(json!([]));
+    }
+    if !(2..=4).contains(&list.len()) {
+        return Err(format!("{usage} (got {})", list.len()));
+    }
+    let mut lanes: Vec<(usize, f64)> = Vec::with_capacity(list.len());
+    for l in list {
+        let (t, f) = match l {
+            Value::Array(p) if p.len() == 2 => (&p[0], Some(&p[1])),
+            Value::Object(o) => (o.get("thread").ok_or_else(|| usage.to_string())?, o.get("fraction")),
+            other => (other, None),
+        };
+        let f = match f {
+            Some(f) => coerce("lane fraction", PKind::F(0.05, 1.0), f, notes)?.as_f64().unwrap_or(1.0),
+            None => 1.0,
+        };
+        lanes.push((thread_index("lanes", t)?, f));
+    }
+    let total: f64 = lanes.iter().map(|l| l.1).sum();
+    Ok(json!(
+        lanes.iter().map(|(t, f)| json!({"thread": t, "fraction": round2(f / total)})).collect::<Vec<_>>()
+    ))
 }
 
 /// Rough edge: merged onto `old` (or the default) so a partial object changes only its keys.
@@ -689,6 +786,8 @@ fn value_text(key: &str, v: &Value) -> String {
 fn same_value(a: &Value, b: &Value) -> bool {
     match (a.as_f64(), b.as_f64()) {
         (Some(x), Some(y)) => (x - y).abs() < 1e-9,
+        // A list field left out when empty (satin `lanes`) equals `[]`.
+        _ if a.is_null() && b.is_array() => b.as_array().is_some_and(Vec::is_empty),
         _ => a == b,
     }
 }
@@ -1101,6 +1200,7 @@ pub(crate) fn stitch_kind_for(
         }
         "motif_run" | "motif" | "motif_line" | "motifs" => StitchKind::MotifRun(MotifRunParams::default()),
         "motif_fill" | "motif_pattern" | "tiled_motifs" => StitchKind::MotifFill(MotifFillParams::default()),
+        "tartan" | "plaid" => StitchKind::Tartan(TartanParams::default()),
         "knockdown" => {
             let k = kasnak_core::defaults::knockdown_params();
             if let Ok(Value::Object(m)) = serde_json::to_value(&k) {
@@ -1111,8 +1211,8 @@ pub(crate) fn stitch_kind_for(
         _ => {
             return Err(format!(
                 "unknown stitch type '{type_name}'. Use run, bean, backstitch, stem, blanket, alternating, handmade, \
-                 satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown, lattice, motif_run or \
-                 motif_fill"
+                 satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown, lattice, motif_run, \
+                 motif_fill or tartan"
             ));
         }
     };

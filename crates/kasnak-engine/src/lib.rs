@@ -205,7 +205,7 @@ struct CacheEntry {
     /// so unrelated designs never compare more than the object itself.
     cover: Option<overlaps::CoverKey>,
     result: Generated,
-    /// Thread runs of text sewn in several threads (see `generation`); `None` otherwise.
+    /// Thread runs of objects sewn in several threads (see `generation`); `None` otherwise.
     runs: Option<Arc<Vec<generation::ThreadRun>>>,
     /// The design motifs the object refers to (D-60); `None` for objects that use none.
     motifs: Option<Vec<kasnak_core::Motif>>,
@@ -1570,6 +1570,8 @@ mod tests_k4;
 mod tests_k4b;
 #[cfg(test)]
 mod tests_k5;
+#[cfg(test)]
+mod tests_multi;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

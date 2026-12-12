@@ -94,7 +94,7 @@ export function useDecor<T>(selector: (s: DecorState) => T): T {
 // ----- sanitising stored values -----------------------------------------------------------------
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const STITCH_TYPES = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_run', 'motif_fill'];
+const STITCH_TYPES = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_run', 'motif_fill', 'tartan'];
 
 function sanitizePath(v: unknown): Path | null {
   if (!isObj(v) || !Array.isArray(v.subpaths)) return null;

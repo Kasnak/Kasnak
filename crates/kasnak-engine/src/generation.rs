@@ -10,6 +10,9 @@
 //!   borders and shadows, LT-10 / LT-17): the result then records the **thread runs** — where
 //!   each run of equal glyph threads starts — and the sewing view ([`crate::sewing`]) hands
 //!   the planner one part per run, so the colour changes are planned like any other.
+//! - **Tartan** and **multicolour satin** (FS-20, OS-15) sew one colour block per thread: the
+//!   stitch generator reports the blocks (`kasnak_stitch::generate_blocks`) and they become
+//!   thread runs the same way.
 //!
 //! Objects without the new fields generate bit for bit as before (D-45).
 
@@ -36,8 +39,9 @@ pub(crate) struct GenEnv<'a> {
     pub motifs: &'a [Motif],
 }
 
-/// A generated object: its stitches and, for text sewn in other threads than the object's,
-/// the thread runs (`None` = the whole object in `Object::thread`).
+/// A generated object: its stitches and, for objects sewn in other threads than the object's
+/// (text, tartan, multicolour satin), the thread runs (`None` = the whole object in
+/// `Object::thread`).
 pub(crate) struct Gen {
     pub stitches: ObjectStitches,
     pub runs: Option<Vec<ThreadRun>>,
@@ -79,9 +83,11 @@ pub(crate) fn generate(object: &Object, env: &GenEnv) -> Result<Gen> {
         return Ok(Gen { stitches: ObjectStitches::new(object.id, all), runs: multi.then_some(runs) });
     }
     let sewn = crate::envelope::effective(object)?;
-    let mut s = kasnak_stitch::generate_full(&sewn, &ctx, env.version, &extras)?;
+    let (mut s, runs) = kasnak_stitch::generate_blocks(&sewn, &ctx, env.version, &extras)?;
     s.object = object.id;
-    Ok(Gen { stitches: s, runs: None })
+    // Tartan and multicolour satin (FS-20, OS-15) report their colour blocks like text does.
+    let multi = runs.len() > 1 || runs.first().is_some_and(|r| r.1 != object.thread);
+    Ok(Gen { stitches: s, runs: multi.then_some(runs) })
 }
 
 /// The design motifs an object refers to (motif runs / fills, textured fills), for its cache

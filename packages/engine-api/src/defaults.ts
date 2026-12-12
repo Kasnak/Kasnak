@@ -18,6 +18,7 @@ import type {
   StitchKind,
   StitchKindName,
   StippleParams,
+  TartanParams,
   TextSpec,
   UnderlayLayer,
 } from './types';
@@ -108,6 +109,19 @@ export const defaultMotifFill = (): MotifFillParams => ({
   repeats: 1,
 });
 
+/** Tartan fill (FS-20), like Rust TartanParams::default: a mirrored three-stripe sett in palette slots 0, 1, 2. */
+export const defaultTartan = (): TartanParams => ({
+  sett: [
+    { width: 6, thread: 0 },
+    { width: 1.5, thread: 1 },
+    { width: 3, thread: 2 },
+  ],
+  mirror: true,
+  angle_deg: 0,
+  spacing: 0.8,
+  stitch_length: 3,
+});
+
 /** Knockdown base for towels / fleece (FS-16), like Rust `defaults::knockdown_params`. */
 export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pattern: 'grid' });
 
@@ -173,6 +187,8 @@ export function defaultStitch(kind: StitchKindName): StitchKind {
       return { type: 'motif_run', ...defaultMotifRun() };
     case 'motif_fill':
       return { type: 'motif_fill', ...defaultMotifFill() };
+    case 'tartan':
+      return { type: 'tartan', ...defaultTartan() };
     case 'manual':
       return { type: 'manual' };
     case 'imported':

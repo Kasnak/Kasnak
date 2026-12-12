@@ -263,6 +263,20 @@ export interface SatinParams {
   zigzag?: SatinZigzag;
   /** Top-stitch pattern (wave Z). Missing = 'plain'. */
   top?: SatinTop;
+  /**
+   * Multicolour satin (OS-15): lanes across the column from side A (rail A; a centre line's right
+   * side) to side B, each its own colour block; underlay under the whole column. Fewer than 2 =
+   * one colour (missing = old behaviour); more than 4 are ignored.
+   */
+  lanes?: SatinLane[];
+}
+
+/** One lane of a multicolour satin. */
+export interface SatinLane {
+  /** Palette index. */
+  thread: number;
+  /** Share of the column width (shares are normalised to sum to 1). */
+  fraction: number;
 }
 
 /** auto = the pattern up to 0.2.0; even = both legs slant the same; straight = one leg square across. */
@@ -392,6 +406,29 @@ export interface OpenFillParams {
   trapunto: boolean;
 }
 
+/** One stripe of a tartan sett. */
+export interface TartanStripe {
+  /** Stripe width (mm). */
+  width: number;
+  /** Palette index. */
+  thread: number;
+}
+
+/**
+ * Tartan fill (FS-20): the sett repeats as warp stripes (rows at angle_deg) and weft stripes (rows
+ * at angle_deg + 90), each layer an open tatami. One colour block per thread, in sett order.
+ */
+export interface TartanParams {
+  /** Stripes in order; empty = one stripe in the object's thread. */
+  sett: TartanStripe[];
+  /** A B C → A B C B A … */
+  mirror: boolean;
+  angle_deg: number;
+  /** Density of each layer, like FillParams.spacing. */
+  spacing: number;
+  stitch_length: number;
+}
+
 export type StitchKind =
   | ({ type: 'run' } & RunParams)
   | ({ type: 'satin' } & SatinParams)
@@ -403,6 +440,7 @@ export type StitchKind =
   | ({ type: 'open_fill' } & OpenFillParams)
   | ({ type: 'motif_run' } & MotifRunParams)
   | ({ type: 'motif_fill' } & MotifFillParams)
+  | ({ type: 'tartan' } & TartanParams)
   | { type: 'manual' }
   | { type: 'imported' };
 

@@ -115,6 +115,11 @@ export const PARAMS: Partial<Record<StitchKindName, ParamDef[]>> = {
     n('stitch_length', 'mm', 1, 6, 0.1, 1, { slider: true, hardMax: 12 }),
     { kind: 'bool', key: 'trapunto', advanced: true },
   ],
+  // FS-20: each layer (warp, weft) is an open tatami; the sett has its own editor (MultiColour.tsx)
+  tartan: [
+    n('spacing', 'mm', 0.4, 2, 0.05, 2, { slider: true, hardMax: 3 }),
+    n('stitch_length', 'mm', 1.5, 6, 0.1, 1, { slider: true, hardMax: 7 }),
+  ],
 };
 
 export const UNDERLAY_KINDS = ['center_run', 'edge_run', 'zig_zag', 'double_zig_zag', 'tatami'] as const;

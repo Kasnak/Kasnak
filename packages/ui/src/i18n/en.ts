@@ -690,6 +690,7 @@ export const en = {
     // ui-decor (K5)
     motif_run: 'Motif run',
     motif_fill: 'Motif fill',
+    tartan: 'Tartan',
   },
   stitchHint: {
     run: 'A line of stitches for outlines and details. Triple (bean) makes it bolder.',
@@ -706,6 +707,7 @@ export const en = {
     // ui-decor (K5)
     motif_run: 'Small motifs (leaves, hearts, waves …) repeated along the line.',
     motif_fill: 'Small motifs tiled over the area; on a satin column they follow it and scale with its width.',
+    tartan: 'Woven-looking stripes of several threads, repeated across the shape in both directions. Each thread sews as one colour block.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -743,6 +745,7 @@ export const en = {
     trapunto: 'Hide travel along the edge',
     stipple: { spacing: 'Line spacing' },
     open_fill: { spacing: 'Row spacing' },
+    tartan: { spacing: 'Density (each layer)' },
     cross: { repeats: 'Each arm' },
   },
   paramHints: {
@@ -779,6 +782,7 @@ export const en = {
     inward: 'Sews from the outline towards the middle; off = from the middle outward.',
     stipple: { spacing: 'Typical distance between neighbouring parts of the wandering line. Larger = lighter and faster.' },
     open_fill: { spacing: 'Distance between pattern rows. Larger = lighter and faster.' },
+    tartan: { spacing: 'Row spacing of the warp and of the weft. They cross, so each is about half as dense as a solid fill.' },
   },
   choices: {
     repeats: { '1': 'Single', '2': 'Double', '3': 'Triple (bean)' }, // ui-panels (K1/K2)
@@ -800,6 +804,26 @@ export const en = {
     contourHint: 'Contour rows follow the outline, so this stitch type has no stitch angle.',
     multiHint_one: 'Applies to {{count}} object with a stitch angle (fill, satin or text).',
     multiHint_other: 'Applies to {{count}} objects with a stitch angle (fill, satin or text).',
+  },
+  // FS-20 tartan sett and OS-15 multicolour satin lanes
+  multiColour: {
+    sett: 'Stripes (sett)',
+    settHint: 'Warp rows run at the stitch angle, weft rows across them; the stripes repeat both ways. Each thread sews as one colour block.',
+    stripes: 'Tartan stripes',
+    stripeThread: 'Stripe {{n}} thread',
+    width: 'Width',
+    addStripe: 'Add stripe',
+    removeStripe: 'Remove stripe {{n}}',
+    mirror: 'Mirror the sett',
+    mirrorHint: 'A B C sews as A B C B A …, the symmetric look of most tartans.',
+    lanes: 'Multicolour',
+    lanesHint: 'Splits the column across its width into 2–4 lanes, each in its own thread (one colour change per thread). Underlay stays under the whole column.',
+    laneList: 'Colour lanes, from side A to side B',
+    laneThread: 'Lane {{n}} thread',
+    share: 'Share of the width',
+    addLane: 'Add lane',
+    removeLane: 'Remove lane {{n}}',
+    preview: 'Colour preview',
   },
   // wave Z (D-66): satin options (lean, zig-zag stepping, top pattern)
   satinOpts: {

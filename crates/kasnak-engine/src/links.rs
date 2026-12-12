@@ -142,6 +142,7 @@ fn turn_stitch(stitch: &mut StitchKind, t: &Affine) {
         StitchKind::Satin(p) => p.angle_deg = p.angle_deg.map(|x| turn_angle(x, t)),
         StitchKind::OpenFill(p) => p.angle_deg = turn_angle(p.angle_deg, t),
         StitchKind::MotifFill(p) => p.angle_deg = turn_angle(p.angle_deg, t),
+        StitchKind::Tartan(p) => p.angle_deg = turn_angle(p.angle_deg, t),
         _ => {}
     }
 }

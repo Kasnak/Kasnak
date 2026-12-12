@@ -75,6 +75,8 @@ export function availableStitchKinds(obj: KObject, advanced: boolean): StitchKin
   // ui-decor (K5): motif runs on any line (OS-09), motif fills of closed shapes (FS-10)
   if (advanced) kinds.push('motif_run');
   if (advanced && closed) kinds.push('motif_fill');
+  // FS-20: tartan (woven stripes of several threads)
+  if (advanced && closed) kinds.push('tartan');
   return kinds;
 }
 
@@ -136,12 +138,27 @@ export function nextName(design: Design | null, base: string): string {
  * palette); later indices shift down. Returns the commands in a safe order (objects first, so
  * every intermediate state has valid thread indices).
  */
+/** Every palette slot an object sews: its thread, tartan stripes and satin lanes (FS-20, OS-15). */
+export function objectThreads(o: KObject): number[] {
+  const s = o.stitch;
+  const extra = s.type === 'tartan' ? s.sett.map((x) => x.thread) : s.type === 'satin' ? (s.lanes ?? []).map((l) => l.thread) : [];
+  return [o.thread, ...extra];
+}
+
+/** The object with every palette slot (see `objectThreads`) mapped by `f`. */
+export function mapThreads(o: KObject, f: (t: number) => number): KObject {
+  const s = o.stitch;
+  if (s.type === 'tartan') return { ...o, thread: f(o.thread), stitch: { ...s, sett: s.sett.map((x) => ({ ...x, thread: f(x.thread) })) } };
+  if (s.type === 'satin' && s.lanes?.length) return { ...o, thread: f(o.thread), stitch: { ...s, lanes: s.lanes.map((l) => ({ ...l, thread: f(l.thread) })) } };
+  return { ...o, thread: f(o.thread) };
+}
+
 export function removeThreadPlan(design: Design, index: number, replacement: number) {
   const remap = (t: number) => {
     const v = t === index ? replacement : t;
     return v > index ? v - 1 : v;
   };
-  const updates = design.objects.filter((o) => remap(o.thread) !== o.thread).map((o) => ({ ...o, thread: remap(o.thread) }));
+  const updates = design.objects.filter((o) => objectThreads(o).some((t) => remap(t) !== t)).map((o) => mapThreads(o, remap));
   const palette = design.palette.filter((_, i) => i !== index);
   return { updates, palette };
 }
@@ -219,6 +236,7 @@ export function angleKind(obj: KObject): AngleKind | null {
   if (obj.stitch.type === 'fill') return 'fill';
   // ui-panels (K2): open fills have a fixed row angle like fills
   if (obj.stitch.type === 'open_fill') return 'fill';
+  if (obj.stitch.type === 'tartan') return 'fill'; // FS-20: warp row angle
   if (obj.stitch.type === 'satin') return 'satin';
   return null;
 }
@@ -228,6 +246,7 @@ export function objectAngle(obj: KObject): number | null | undefined {
   if (obj.shape.type === 'text') return obj.shape.angle_deg ?? null;
   if (obj.stitch.type === 'fill') return obj.stitch.angle_deg;
   if (obj.stitch.type === 'open_fill') return obj.stitch.angle_deg; // ui-panels (K2)
+  if (obj.stitch.type === 'tartan') return obj.stitch.angle_deg;
   if (obj.stitch.type === 'satin') return obj.stitch.angle_deg ?? null;
   return undefined;
 }
@@ -244,6 +263,7 @@ export function withAngle(obj: KObject, angle: number | null): KObject {
   if (obj.shape.type === 'text') return { ...obj, shape: { ...obj.shape, angle_deg: a } };
   if (obj.stitch.type === 'fill') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
   if (obj.stitch.type === 'open_fill') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } }; // ui-panels (K2)
+  if (obj.stitch.type === 'tartan') return a === null ? obj : { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
   if (obj.stitch.type === 'satin') return { ...obj, stitch: { ...obj.stitch, angle_deg: a } };
   return obj;
 }

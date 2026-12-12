@@ -314,7 +314,17 @@
             "along": { "type": "boolean", "default": false },
             "keep_long": { "type": "boolean", "default": false },
             "rough_edge": { "oneOf": [{ "$ref": "#/$defs/RoughEdge" }, { "type": "null" }], "default": null },
-            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null }
+            "density_profile": { "oneOf": [{ "$ref": "#/$defs/DensityProfile" }, { "type": "null" }], "default": null },
+            "lanes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["thread", "fraction"],
+                "properties": { "thread": { "type": "integer", "minimum": 0 }, "fraction": { "type": "number" } }
+              },
+              "default": [],
+              "description": "Multicolour satin (OS-15): lanes across the column from side A to side B, each sewn in its own thread; shares normalised. Fewer than 2 (or missing) = one colour; written only when not empty."
+            }
           }
         },
         {
@@ -423,6 +433,27 @@
             "row_offset": { "type": "number", "default": 0.5 },
             "angle_deg": { "type": "number", "default": 0 },
             "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "description": "Tartan (FS-20): the sett repeats as warp stripes (rows at angle_deg) and weft stripes (rows at angle_deg + 90); one colour block per thread.",
+          "properties": {
+            "type": { "const": "tartan" },
+            "sett": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["width", "thread"],
+                "properties": { "width": { "type": "number" }, "thread": { "type": "integer", "minimum": 0 } }
+              },
+              "description": "Stripes in order (width mm, palette index); empty = one stripe in the object's thread."
+            },
+            "mirror": { "type": "boolean", "default": true, "description": "A B C sews as A B C B A …" },
+            "angle_deg": { "type": "number", "default": 0 },
+            "spacing": { "type": "number", "default": 0.8 },
+            "stitch_length": { "type": "number", "default": 3 }
           }
         },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "manual" } } },

@@ -65,6 +65,13 @@ export const STITCH_ICONS: Partial<Record<StitchKindName, ReactNode>> = {
       <path d="M5 8l3 3 3-3 3 3 3-3 3 3M5 15l3 3 3-3 3 3 3-3 3 3" />
     </Svg>
   ),
+  // FS-20: crossing stripe bands
+  tartan: (
+    <Svg>
+      {box}
+      <path d="M3 8h18M3 10h18M3 16h18M8 3v18M10 3v18M16 3v18" />
+    </Svg>
+  ),
   // ui-decor (K5): motif run (OS-09), motif fill / column (FS-10, FS-11)
   ...MOTIF_STITCH_ICONS,
 };

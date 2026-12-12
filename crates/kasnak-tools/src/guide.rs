@@ -46,9 +46,10 @@ angle of the letters in each letter's own frame (null = automatic).
 prefer moderate density and keep underlay on \"auto\". Values outside the safe ranges are clamped \
 and reported in `notes`.
 - More stitch types: stipple (meandering line), cross (cross-stitch), open_fill (light patterns), \
-knockdown (open grid that flattens towel / fleece pile, sewn first). Run lines: style \
+knockdown (open grid that flattens towel / fleece pile, sewn first), tartan (woven stripes: sett \
+[{width, thread}, …], mirror; one colour block per thread). Run lines: style \
 plain/back/stem/blanket/alternating/handmade, passes. Satin: auto_spacing, pull_comp_sides, push_comp \
-(null = auto), corner, layers (raised), along, keep_long. Fill: random_offset. Fill and satin: \
+(null = auto), corner, layers (raised), along, keep_long, lanes (2–4 colours across the column). Fill: random_offset. Fill and satin: \
 rough_edge, density_profile (gradient). Applique: cover, cut_line. Every object: connector (after it: \
 auto/trim/travel/stop), remove_overlaps, angle_lines, lock stitches (lock_style …, tie_off_*), \
 visible, locked (unlock only when asked). All via set_params / set_stitch_type.

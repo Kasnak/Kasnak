@@ -35,6 +35,8 @@ import {
   RunStyleSection,
   SatinCompensation,
 } from './K2Params';
+// FS-20 tartan sett, OS-15 multicolour satin lanes
+import { SatinLanesEditor, TartanSettEditor } from './MultiColour';
 // ui-decor (K5)
 import { MotifParams } from '../../decor/MotifParams';
 import { DecorStitchExtras } from '../../decor/DecorStitchExtras';
@@ -147,7 +149,7 @@ export function StitchParams(
   const closedSatin = type === 'satin' && list.every((o) => o.shape.type === 'path' && isClosedShape(o.shape));
   const satinModes = closedSatin ? common(list, (o) => (o.stitch.type === 'satin' && o.stitch.centre_line ? 'border' : 'fill')) : null;
   const satinMode = satinModes ? (satinModes.mixed ? '' : satinModes.value) : null;
-  const hasAngle = !props.hideAngle && (type === 'fill' || type === 'satin' || type === 'open_fill');
+  const hasAngle = !props.hideAngle && (type === 'fill' || type === 'satin' || type === 'open_fill' || type === 'tartan');
   const angle = objectAngle(obj);
   const centreLine = type === 'satin' && list.every(isCentreLine);
   const effectsKind = type === 'fill' || type === 'satin';
@@ -169,6 +171,7 @@ export function StitchParams(
   const effectsPart = (
     <>
       {effects.map(field)}
+      {type === 'satin' && props.advancedFeature && <SatinLanesEditor {...props} />}
       <RoughEdgeSection {...props} />
       <GradientSection {...props} />
     </>
@@ -179,6 +182,7 @@ export function StitchParams(
     <>
       {type === 'applique' && <AppliqueCoverField {...props} />}
       {type === 'open_fill' && <OpenPatternField {...props} />}
+      {type === 'tartan' && <TartanSettEditor {...props} />}
       {satinMode !== null && (
         <FieldRow label={t('satinMode.label')} stacked>
           <Segmented<'border' | 'fill'>
@@ -298,7 +302,7 @@ function SatinOptions(p: EditProps) {
 // ----- underlay -------------------------------------------------------------------------------
 
 /** Objects with underlay settings (ui-fixes, owner report 2026-10-26: exported for the panel's groups). */
-export const takesUnderlay = (o: KObject) => ['satin', 'fill', 'contour', 'applique'].includes(o.stitch.type) || o.shape.type === 'text';
+export const takesUnderlay = (o: KObject) => ['satin', 'fill', 'contour', 'applique', 'tartan'].includes(o.stitch.type) || o.shape.type === 'text';
 
 export function UnderlaySection(props: EditProps & { advancedFeature: boolean }) {
   const { t } = useTranslation();
