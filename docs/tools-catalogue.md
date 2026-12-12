@@ -206,7 +206,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
 |---|---|---|---|---|---|---|---|---|
 | LT-01 | Text tool with live preview | — | Types lettering straight onto the design. | ✅ Text (T) | — | — | H | — |
-| LT-02 | Library of ready embroidery fonts | — | Good-looking lettering at small and large sizes. | 🟡 wave K4: 10 built-in fonts (2 stroke, 8 converted OFL: script, brush, serif, slab, geometric, condensed, rounded, small), picker previews the user's text; ~20 planned | Grow to ~20 OFL-based fonts (script, serif, block, a 4–6 mm small font); picker previews the user's text | S | H | text |
+| LT-02 | Library of ready embroidery fonts | — | Good-looking lettering at small and large sizes. | ✅ wave K4 + Z (D-66): 17 built-in fonts — 10 of wave K4 plus 7 OFL fonts gated on `kasnak census` (handwriting, rounded and geometric display, and 4 single-line fonts for running stitch); picker previews the user's text | Grow to ~20 OFL-based fonts (script, serif, block, a 4–6 mm small font); picker previews the user's text | S | H | text |
 | LT-03 | Lettering from TrueType / OpenType fonts | — | Uses the fonts on the computer. | ✅ system fonts (desktop) | — | — | H | — |
 | LT-04 | Convert a font into a tuned, reusable embroidery font | — | Saves a converted font with fixes so it sews well every time. | ✅ wave K4 (web: embed only, converter on desktop) | "Make embroidery font" wizard: convert, review each glyph, fix, save `.kasfont` | — | M | text, ui |
 | LT-05 | Create / edit custom fonts from digitized letters | — | Builds a house font or logo alphabet. | ❌ | Font-editor mode: each glyph is a small design; metrics and kerning sliders | L | L | text, ui |
@@ -424,7 +424,7 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | CU-07 | Stitch styles (named presets, favourites) | styles | Reuses tuned settings ("small lettering satin", "towel fill"). | ✅ wave K5 | Save an object's settings as a style, apply with one click, starter styles shipped | — | H | ui, engine |
 | CU-08 | Defaults for new objects | — | New shapes come out with the user's preferred settings. | ✅ wave K3 (K1/K2 leftover) | Full parameter sets per stitch type (via styles) | S | M | ui |
 | CU-09 | UI scaling / large touch mode | — | Comfortable on high-DPI screens and tablets. | ✅ wave K1 | Scale setting and a touch layout | S | M | ui |
-| CU-10 | Language and theme | — | Works in the user's language, light or dark. | ✅ EN / TR, light / dark | — | — | M | — |
+| CU-10 | Language and theme | — | Works in the user's language, light or dark. | ✅ EN / TR, DE / ES / FR beta (machine-translated, wave Z), light / dark | — | — | M | — |
 
 ### 1.22 Help, learning & AI
 
@@ -442,15 +442,15 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 
 | Status | Count |
 |---|---|
-| ✅ available | 257 |
-| 🟡 partial | 4 |
+| ✅ available | 258 |
+| 🟡 partial | 3 |
 | 🟡 WIP (being built now, not missing) | 0 |
 | ❌ missing | 18 |
 | ⛔ non-goal | 14 |
 | **Total entries** | **293** |
 
-Missing or partial by value: see the per-wave lists in §3. Of the 22 gaps still open, only three
-are value H (lowest effort first): more built-in fonts (LT-02),
+Missing or partial by value: see the per-wave lists in §3. Of the 21 gaps still open, only two
+are value H (lowest effort first):
 resizing machine files with density recalculation (SM-06) and recognising objects in machine
 files (SM-07). Six are value M: more machine formats (OU-02), guided tutorials (HL-04),
 text-to-design (AD-11), single-colour line photo (AD-09), colour photo stitch (AD-08) and

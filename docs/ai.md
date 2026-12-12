@@ -389,6 +389,29 @@ symmetry", "Wreath", "Array", "Change linked copies", "Unlink copies", "Branch",
 - **Validation**: positions of every warning; lace warnings point at the objects around the spot
   and suggest the lattice.
 
+
+### 5d. Wave Z: review, measurement and safer calls (D-66, D-67)
+
+- **Strict arguments**: a tool called with an argument it does not take is refused with the list
+  of arguments it does take (`add_shape does not take widht; it takes: …`); the existing aliases
+  still work. Every tool declares `read_only`.
+- **`terse: true`** on every tool that changes the design: the answer is only
+  `{ok, changed, added, added_names, new_issues}` (problems new since before the call; hidden
+  ones left out).
+- **`batch`**: several calls in one, all or nothing, one undo step. A string argument that is
+  exactly `$N` or `$N.path` (keys and list positions joined by dots, e.g. `"$0.added.0"`) is
+  replaced by step N's result; `"$$…"` is a literal `$…`. A failure reads "step N (tool) failed,
+  nothing was applied: …". `batch`, `undo`, `redo`, `open_file` and `save_design` cannot run
+  inside a batch.
+- **`review_design`** (read only): problems by severity (hidden ones counted), stats, stitch
+  metrics and the three biggest time savers a Simplify dry run finds.
+- **`measure_stitching`** (read only; `before` = an earlier result → what changed and a verdict
+  same / better / worse / mixed) and **`get_cuts`** (every trim with where and why), from
+  `kasnak-measure` (docs/quality/benchmark-method.md).
+- **`simplify_design`** (`dry_run`), **`make_swatches`**, **`hide_issue` / `unhide_issue`**
+  (`Design.hidden_issues`), **`set_check_limits`** (a built-in machine is first copied into the
+  design as "<model> (custom)").
+- `run_validation` marks and counts hidden issues.
 ### Safe parameter ranges (clamped; clamping is reported to the model in `notes`)
 
 Density (`spacing`) follows PLAN D-33: measured between needle points on the same satin rail /

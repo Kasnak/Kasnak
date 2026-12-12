@@ -331,6 +331,14 @@ constants per fabric profile); thread weight is assumed 40 wt; specialty threads
 `validate()` returns findings sorted by severity (errors, warnings, infos). Codes are stable;
 messages are English.
 
+Wave Z (D-66): the pre-flight limits come from the selected machine's `check_limits`
+(`MachineProfile.check_limits`, travels in `.kasmachine`); a missing, non-finite or negative
+value means the built-in constant (`validate.rs`). Findings about particular stitches carry
+`stitches`, a half-open index range into the planned pattern's commands (`pattern()`), for
+highlighting. Issues listed in `Design::hidden_issues` (code + object) are still returned, with
+`hidden: true`. `kasnak check` prints the findings and exits with 1 while an error or warning
+that is not hidden remains.
+
 | Code | Severity | Rule |
 |---|---|---|
 | `object_failed` | Error | A visible object failed to generate (it is left out). Object + outline centre. |
@@ -338,17 +346,27 @@ messages are English.
 | `outside_hoop` | Warning | Fits the same hoop but extends beyond its sewing field around the origin (hoop centre): outside the rectangle, or for ovals any hull point outside the ellipse. |
 | `unknown_machine` / `unknown_fabric` / `unknown_hoop` | Warning | Settings refer to ids that do not exist (neither built in nor the design's user machine / hoop / fabric), or the user hoop has no usable size; defaults are used. |
 | `invalid_machine` | Warning | The selected user machine (`settings.custom_machine`, OU-03) has unusable values; the message lists the fields replaced by safe values (§4). |
-| `satin_too_wide` | Warning | Satin wider than its `split_width`: columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
-| `density_too_high` | Warning | Thread coverage above `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |
-| `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position. |
-| `stitch_too_long` | Warning | Stitch segments longer than `machine.max_stitch` + 0.1 mm. One per object. |
-| `stitch_too_short` / `stitch_too_long` (no object) | Warning | The same rules on the **planned stream** for stitches added by planning (lock stitches, travel runs, direct connections) and not already reported for an object, so a design and its exported file report the same. |
+| `near_hoop_edge` | Warning | Inside the sewing field but closer to its edge than `check_limits.hoop_margin` (built in `HOOP_MARGIN_MM` = 1.0 mm, the margin "fit to hoop" leaves). Rectangles exact; ovals measured along the ray from the centre. Design-level, at the closest needle position. |
+| `satin_too_wide` | Warning | Satin wider than its `split_width`, or than `check_limits.widest_satin` when set (then the message names the machine's limit): columns by rail distance (65 samples; closed rails by the largest inscribed circle of the ring), centre-line satins (open paths, closed paths with `centre_line`) by `width` × transform scale, other closed paths by the largest inscribed circle (grid search). |
+| `satin_too_narrow` | Warning | Satin whose widest part (measured as for `satin_too_wide`) is narrower than `check_limits.narrowest_satin` (built in `NARROWEST_SATIN_MM` = 0.5 mm, the reference designs' narrowest satin). |
+| `fill_too_small` | Warning | Tatami, contour or stipple fill (path shapes) whose stitches are smaller than `check_limits.smallest_fill` in both directions (built in `SMALLEST_FILL_MM` = 2.0 mm); not when `tiny_object` applies. |
+| `fill_too_narrow` | Warning | The same fills with parts narrower than `check_limits.narrowest_fill` (built in `NARROWEST_FILL_MM` = 1.0 mm): the outline minus its opening by a disc of that diameter; parts smaller than limit² are ignored, so ordinary corners pass and spikes sharper than about 20° do not. Message: number of places and the largest part's width (2 × area / perimeter). Cached with the object's stitches. Not when `fill_too_small` applies. |
+| `gap_too_narrow` | Warning | Cloth between the outlines of two stitched areas (`is_area` objects: fills, satin areas and columns, appliqué) of different objects narrower than `check_limits.narrowest_gap` (built in `NARROWEST_GAP_MM` = 0.8 mm: pull compensation 2 × 0.2 mm + one 0.4 mm thread). Areas that touch (≤ 0.05 mm) or overlap (one holds a corner of the other, or the outlines cross) are not gaps; an area inside another's hole is. One per object, for its narrowest gap to an object sewn before it. |
+| `letters_too_small` | Warning | Text whose cap height (`height_mm` × transform scale) is below `check_limits.smallest_letters` (built in `SMALLEST_LETTERS_MM` = 5.0 mm). |
+| `density_too_high` | Warning | Thread coverage above `check_limits.density`, built in `DENSITY_LIMIT` = 20 mm of thread per mm² (about four layers at the D-33 spacing; professional designs measure 14–17 where layers overlap), averaged over 2 × 2 mm windows of a dense 1 mm grid (coarser for very large designs, ≤ 4M cells) built from every object's stitch segments. One layer at 0.2 mm spacing ≈ 5 + underlay. Dense windows are clustered (8-connected): with several clusters one summary warning (no object; count and worst value) comes first, then the worst 3 areas, each at its densest window naming the topmost contributing object. |
+| `stitch_too_short` | Warning | Stitch segments of an object shorter than `machine.min_stitch` (≥ 0.01 mm). One per object with count, shortest length and position; `stitches` = the shortest one. |
+| `stitch_too_long` | Warning | Stitch segments longer than `machine.max_stitch` + 0.1 mm. One per object; `stitches` = the longest one. |
+| `stitch_too_short` / `stitch_too_long` (no object) | Warning | The same rules on the **planned stream** for stitches added by planning (lock stitches, travel runs, direct connections) and not already reported for an object, so a design and its exported file report the same; `stitches` = the first one. |
+| `piece_too_short` | Warning | Stitching between two cuts (trims or thread changes; the thread starts cut) whose needle drops span less than `check_limits.shortest_piece_between_cuts` (built in `SHORTEST_PIECE_MM` = 1.0 mm): the trimmer can pull it out. One per object (the object with a needle drop in the piece; none = design-level), `stitches` = the smallest piece. |
+| `jump_not_trimmed` | Warning | Jumps from one needle drop to the next longer than `check_limits.longest_uncut_jump` (built in `LONGEST_UNCUT_JUMP_MM` = 4.0 mm) with no trim or thread change between. One design-level finding with the count; `stitches` and position = the longest. |
 | `tiny_object` | Warning | Stitches fit inside 1 × 1 mm (`TINY_OBJECT_MM`); not for imported stitches. |
 | `empty_object` | Warning | Generation succeeded but produced no stitches. |
 | `thread_out_of_range` | Warning | `Object::thread` ≥ palette length (sewn in black). Checked for all objects. |
 | `backdrop_missing` | Warning | The design's backdrop refers to an asset the engine does not have (e.g. a file saved without it). |
 | `too_many_color_changes` | Warning | Auto-sequence would give fewer color changes (message gives both counts). |
 | `too_many_trims` | Info | Auto-sequence would save at least 3 trims and ≥ 20 % of them. |
+| `needle_pile` | Info | At least `PILE_DROPS` = 10 needle drops of the planned pattern in one 0.2 mm square (`PILE_SPOT_MM`; Kasnak's own appliqué start reaches 8). One design-level finding: number of spots, worst count and position. No machine limit. |
+| `lace_island` / `lace_one_direction` | Warning | Free-standing lace (`settings.lace`): areas not connected to the rest, or with stitches in one direction only (see "Follow-ups: motifs, lace, …" below). |
 
 ## 8. Import / export
 

@@ -381,3 +381,58 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
 - **kasnak-text:** feature `external-fonts` (on for wasm32 only, via kasnak-wasm): built-in fonts are
   registered at run time (`register_builtin_font`, `builtin_font_files`, `missing_builtin_fonts`);
   native builds keep them compiled in (D-63).
+
+## Wave Z (D-66): simplify, swatches, checks, agent tools
+
+### Engine calls (desktop and web adapters)
+- `simplifyDesign(options)` → `SimplifyResult` and `makeSwatches(id, options)` → `Command[]`: pure; the
+  UI applies the commands as one `batch`. Desktop: Tauri commands `simplify_design { doc, options }`,
+  `make_swatches { doc, id, options }` (`engine_z.rs`). Web: wasm `simplifyDesign(optionsJson)`,
+  `makeSwatches(id, optionsJson)` (`z.rs`), worker methods of the same names; offered by presence.
+  The JSON is the serde JSON of `kasnak_engine::{SimplifyOptions, SimplifyResult, SwatchOptions}`.
+- `measure()` → `StitchMetrics` and `cuts()` → `CutInfo[]`: kasnak-measure on the planned pattern with
+  the document's design and machine (shape-aware and machine numbers filled). Desktop: Tauri commands
+  `measure { doc }`, `cuts { doc }`; web: wasm / worker `measure()`, `cuts()`. The JSON is the crate's
+  serde output **as is**; it differs from the TS types in api.ts: `colour_changes` (TS
+  `color_changes`), `sewing_time_s` (TS `time_s`), and more fields (`trims_at_block_end`,
+  `connectors`, `locks`, `stitch_length`, `zero_length_stitches`, `machine_max_stitch_mm`,
+  `over_machine_max`, `density`, `satin_pile`, `satin_spacing`, `fill`,
+  `sewing_time_locked_moves_cut_s`, `bounds`, `width_mm`, `height_mm`, `shape`). `CutInfo` adds
+  `gap_mm` and `locked`; `reason` is one of `colour_change`, `end`, `forced_by_object`,
+  `between_letters`, `gap`, `short_gap` (TS comment says `color_change`).
+
+### Agent tools (kasnak-tools; assistant, MCP and WebMCP alike)
+- **Strict arguments:** a call with an argument the tool does not take fails with
+  "`<tool>` does not take `x`; it takes: a, b, …". Accepted aliases: `id` / `object_ids` for `ids`,
+  `operation` for `op`, and a few per tool (`defs.rs` `ALIASES`). `set_params` keeps taking its
+  parameters flat when `params` is omitted (it checks those keys itself). `ToolDef.read_only` says
+  which tools only read.
+- **`terse: true`** on every tool that changes the design (not `export_design` / `save_design`):
+  the answer is `{ok, changed, added: [short ids], added_names, new_issues: [{severity, code,
+  message, object?, position?}]}`; new = not reported before the call (code, object, position at
+  0.1 mm), hidden issues left out. MCP / WebMCP then omit the "Changes:" lines.
+- **`batch {steps: [{tool, args}]}`**: the steps run on a private copy of the document (design,
+  user thread charts, assets); only if every step succeeds is the difference applied as one exact
+  command (one undo step, label "Batch (n changes)" or the single change line). A failure applies
+  nothing and reads "step N (tool) failed, nothing was applied: …". Not inside a batch: `batch`,
+  `undo`, `redo`, `open_file`, `save_design` (the assistant also refuses its hidden tools there).
+  The answer is `{ok, steps: [each step's result]}`; every step that changed the design has
+  `added` (short ids, possibly empty).
+- **References:** a string argument (anywhere in a step's args, also inside lists) that is exactly
+  `$N` or `$N.path` is replaced by step N's result or a part of it: N counts from 0 and must be an
+  earlier step; `path` = object keys and list positions joined by dots (`[A-Za-z0-9_]+`), e.g.
+  `"$0.added.0"`, `"$0.id"`, `"$2"`. `"$$…"` is the literal text `"$…"`; other strings are untouched.
+- **Measurement tools (read-only):** `measure_stitching` (`{metrics}`; with `before` = an earlier
+  result or its `metrics`, also `changed: {path: {before, after, better}}` over fifteen
+  lower-is-better metrics and `verdict` same / better / worse / mixed) and `get_cuts` (`count`,
+  `by_reason`, up to 200 cuts `{at, x, y, reason, gap_mm, locked}`).
+- **New tools:** `review_design` (read-only: issues by severity, hidden ones counted as
+  `hidden_issues`, stats, the stitch `metrics`, up to three `time_savers` from `simplify_design` dry runs), `simplify_design`
+  (`threads`, `min_detail_mm`, `connect_mm`, `group_threads`, `unite`, `dry_run`; answers
+  `before` / `after` totals and `saves_s`), `make_swatches`, `hide_issue` / `unhide_issue` (`code`,
+  `object`; `SetHiddenIssues`; hiding needs a current issue), `set_check_limits` (the ten
+  `CheckLimits` fields, null = built-in). Check limits live on the machine profile: on the design's
+  custom machine it is updated in place; a built-in machine is first copied into the design as
+  "<model> (custom)" (a design holds one custom machine, so an unused one is replaced).
+  `run_validation` marks hidden issues `hidden: true` and counts them.
+- `diff_commands` (open / new / batch) now carries `hidden_issues` (`SetHiddenIssues`).

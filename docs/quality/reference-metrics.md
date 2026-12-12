@@ -891,3 +891,353 @@ decision (D-48), not measured gaps:
 2. the cut before a colour change.
 
 All timings in this section are upper bounds, measured on a shared machine.
+
+## 14. Head-to-head with Zigzag 0.1.21 (as found)
+
+**Pinned:** Zigzag 0.1.21 (`zigzag-cli`, x86_64-windows release, used as a black box through its
+command line only) against Kasnak `b6b5cd2` (release build of that commit plus the new
+`kasnak-measure` crate, which does not change stitching). Measured 2026-12-12 on a shared
+machine with the frozen method of [`benchmark-method.md`](benchmark-method.md). Inputs, outputs,
+scripts, logs, previews and the blind A/B pairs are kept outside the repository; only derived
+numbers are recorded here. No Kasnak tuning was done.
+
+**Corpus (18 pairs, all original drawings):** 7 filled shapes (circle, star, rounded rectangle,
+ring, frame with two holes, blob with two holes, heart), 5 satin strokes along one S-curve
+(1, 2, 3, 5, 8 mm), 2 multi-colour badges (round badge, 4 colours; shield, 3 stripes and a 3 mm
+border), outline lettering "Kasnak 2026" at 8 and 15 mm cap height in `kasnak-geometric`
+(Montserrat Medium, OFL), exported as filled outlines by `kasnak vector` and given to both tools,
+and native lettering of the same text in Arial (Kasnak `text --font Arial`; Zigzag SVG `<text>`).
+**Held out from any later tuning:** star, frame, stroke 3 mm, shield, outline lettering 15 mm,
+native lettering 15 mm (6 of 18).
+
+**Configurations.** (1) **Defaults** of each command line. (2) **Density-matched** (a first run
+with one global `--set "s=0.4 …"` sewed Zigzag's fills at half density and was replaced). Kasnak's
+command line has no stitch settings, so Kasnak runs its defaults with `--machine
+pfaff-creative-1.5 --hoop creative-240x150 --fabric denim` (stitches identical to (1); Kasnak
+has no creative icon profile). Zigzag is set to Kasnak's defaults as measured: fill 0.20 mm
+between adjacent rows and 4.0 mm stitches, satin 0.40 mm same rail, pull compensation 0.2 mm,
+minimum stitch 0.3 mm, `--machine pfaff-creative-icon --hoop 200x260 --fabric standard`. Zigzag's
+`s` is the adjacent-row distance for fills but the same-rail distance for satin, so one `--set`
+cannot match both; the settings were given per object in the element ids (Zigzag's layer-name
+syntax). Not matched: underlay (both automatic), locks (both default), Kasnak's satin spacing
+curve (Zigzag has one value). Zigzag's measured defaults: fill 0.25 mm adjacent, 3.0 mm
+stitches, minimum stitch 0.1 mm.
+
+### 14.1 Geometry gate
+
+Only **6 of 18 pairs pass** the 0.2 mm gate, in both configurations: badge, shield and the 1, 2,
+3 and 5 mm strokes. Discarded:
+- the 7 filled shapes, by 0.4–0.7 mm: Zigzag's horizontal rows reach 0.2 mm past the outline at
+  the row ends and stop about 0.1 mm short at the first and last row (circle Ø 40: 40.4 × 39.8 mm);
+  Kasnak's 45° rows come out 0.1 mm larger on every side (40.2 × 40.2). A pull-compensation
+  difference, not a scale error;
+- the 4 lettering pairs, by 0.3–0.8 mm in height (Kasnak's Arial lettering is 15.6 / 8.6 mm tall
+  against Zigzag's 15.0–15.2 / 7.8–8.0);
+- **stroke 8 mm, by 1.1 mm: Kasnak clamps SVG strokes to a 7 mm satin** and sews the drawing
+  1 mm narrower than drawn; Zigzag sews the full 8 mm.
+
+The 11 pairs 0.2–1.0 mm apart are reported separately (§14.3), for information only.
+
+### 14.2 Gated pairs (6): totals
+
+| Measure | Kasnak | Zigzag defaults | Zigzag matched |
+|---|---|---|---|
+| Needle drops | 16 421 | 16 336 | 16 593 |
+| Cuts (of which before a colour change / at the end) | 12 (12) | 15 (12) | 13 (12) |
+| Connectors in colour blocks (uncut) | 0 (0) | 3 (0) | 1 (0) |
+| Cuts without a lock | 0 | 0 | 0 |
+| Visible travel (mm) | 0 | 0 | 0 |
+| **Stitches < 0.4 mm** | **216** | 1 341 | 1 759 |
+| Stitches > 12 mm / > 7 mm | 0 / 0 | 0 / 0 | 0 / 0 |
+| Area over 4 needle points / mm² (mm²) | 536 | 745 | 844 |
+| Satin piled 3 deep (mm²) | 0 | 0 | 0 |
+| Needle points > 0.5 mm outside the shapes | 6 | 6 | 8 |
+| Bare cloth inside fills and satins (mm²) | 0.4 | 0.3 | 0.2 |
+| Sewing time (min, §1 model) | 31.1 | 31.9 | 32.1 |
+
+Per file: Kasnak has fewer cuts on the round badge (4 against 7 / 5: it travels hidden where
+Zigzag cuts 3 / 1 times inside the colour blocks) and is otherwise equal on cuts. Neither sews the
+1 mm stroke as satin: Kasnak makes a 2 mm bean stitch (triple run, 199 drops), Zigzag a single
+2.5 mm running stitch (59 drops). With Kasnak's denser wide-satin curve its 5 mm stroke has 29 %
+more needle drops than matched Zigzag (1 112 against 861). Both put 6 needle points 0.5–0.8 mm
+outside the shield.
+
+### 14.3 Not gated: the 11 pairs 0.2–1.0 mm apart (for information)
+
+| Measure | Kasnak | Zigzag defaults | Zigzag matched |
+|---|---|---|---|
+| Needle drops | 24 255 | 28 368 | 29 368 |
+| Cuts | 84 | 51 | 52 |
+| Connectors in colour blocks (uncut) | 83 (10) | 40 (0) | 41 (0) |
+| Visible travel (mm) | 34.9 | 6.9 | 6.1 |
+| Stitches < 0.4 mm | 312 | 3 671 | 4 916 |
+| Area over 4 / mm² (mm²) | 276 | 489 | 1 087 |
+| Needle points > 0.5 mm outside | 9 | 0 | 0 |
+| Bare cloth (mm²) | 1.0 | 0.4 | 0.0 |
+| Sewing time (min) | 46.1 | 50.0 | 51.6 |
+
+On the 7 filled shapes Kasnak needs 8–19 % fewer needle drops and 9–22 % less time than Zigzag at
+the matched density, and has at least 7× fewer stitches under 0.4 mm. It cuts once more than
+Zigzag on the ring and the frame (2 against 1), leaves a 0.3 mm uncut jump on the star and
+6.6 mm of visible travel on the blob.
+
+**Lettering** (pieces = separate parts of the outlines; "Kasnak 2026" has 10, so 9 connections
+are needed):
+
+| File (defaults) | Kasnak: drops · cuts · connectors (uncut) · travel · outside · time | Zigzag: the same |
+|---|---|---|
+| Outline lettering 8 mm | 950 · 17 · 22 (**6 uncut, 1.1–1.9 mm**) · 0 · 0 · 3.2 min | 1 202 · 11 · 10 (0) · 0 · 0 · 3.1 min |
+| Outline lettering 15 mm (held out) | 2 786 · **38** · **40** (3 uncut) · **28.4 mm** · **9 (to 2.0 mm)** · **8.3 min** | 2 867 · 11 · 10 (0) · 0 · 0 · 5.7 min |
+| Native lettering 8 mm | 977 · 9 · 8 (0) · 0 · – · 2.4 min | 1 233 · 11 · 10 (0) · 0 · – · 3.1 min |
+| Native lettering 15 mm (held out) | 2 202 · 10 · 9 (0) · 0 · – · 4.4 min | 2 923 · 10 · 9 (0) · 6.9 mm · – · 5.6 min |
+
+Kasnak's own lettering (`text`) is equal or better than Zigzag's (fewer drops, 10–12 stitches
+under 0.4 mm against 428–776, 21–23 % less time). **Lettering that arrives as outlines in an SVG
+is Kasnak's clear loss**: 4× Zigzag's connectors at 15 mm (2× at 8 mm), uncut jumps left lying at 8 mm,
+28 mm of visible travel and needle points up to 2 mm outside the letters at 15 mm, and 46 % more
+sewing time.
+
+### 14.4 Goat: auto-digitize against reference A
+
+Zigzag's command line cannot set the size or the colour count of a traced image (the whole
+picture becomes 80 mm on its longest side, so the goat comes out 56.8 mm wide, in 2 colours).
+Kasnak was therefore run at the reference's width with 3 colours, and again at Zigzag's width
+with 2 colours for a same-size pair. **Auto colour count: Kasnak 3 (its default of up to 6
+colours picks 3; identical to the 3-colour run), Zigzag 2.** No design is available, so visible
+travel uses the stream-only rule (§2.7 of the method).
+
+| | A (reference) | Kasnak 92.5 mm, 3 col. | Kasnak 56.7 mm, 2 col. | Zigzag (auto) | Zigzag matched |
+|---|---|---|---|---|---|
+| Size (mm) | 92.5 × 118.7 | 92.5 × 119.4 | 56.8 × 73.4 | 56.8 × 72.5 | 56.7 × 72.6 |
+| Needle drops | 15 604 | 14 886 | 6 204 | 5 728 | 6 213 |
+| Colour changes | 2 | 2 | 1 | 1 | 1 |
+| Cuts (at block ends) | 8 (0) | 22 (3) | 18 (2) | 20 (2) | 27 (2) |
+| Connectors: cut / locked / uncut | 8 / 10 / 0 | 19 / 0 / 0 | 16 / 0 / 1 | 18 / 0 / 0 | 25 / 0 / 0 |
+| Visible travel, stream-only (mm) | 0 | 26.8 | 91.2 | 9.4 | 2.7 |
+| Stitches < 0.4 mm | 165 | 189 | 161 | 1 088 | 1 501 |
+| Satin same rail by width (mm): 2–3 / 3–4 / 4–5 / 5–6 | 0.41 / 0.40 / 0.36 / 0.32 | 0.41 / 0.40 / 0.36 / 0.36 | 0.42 / 0.51 (11 st.) / – / – | 8 satin stitches | 2 satin stitches |
+| Fill: adjacent rows / stitch (mm) | 0.190 / 4.03 | 0.211 / 3.96 | 0.212 / 3.96 | 0.250 / 3.00 | 0.200 / 4.00 |
+| Sewing time (min): cuts only / locked moves as cuts | 26.4 / 27.4 | 26.8 / 26.8 | 12.2 | 11.7 | 13.2 |
+
+- **Against A** (§1, §2, §3, §6): Kasnak at 92.5 mm equals A on needle drops (−4.6 %), sewing
+  time (26.8 against 26.4–27.4 min), satin spacing by width (the same to 0.01 mm up to 5 mm and at
+  6–8 mm; 0.36 against 0.32 at 5–6 mm; no satin over 8 mm where A has 245 split-satin stitches)
+  and fill density / length; it connects with cut codes where A uses locked long
+  moves (22 cut codes against 8; D-48 keeps the cut before a colour change). It shows 26.8 mm of
+  uncovered running stitch between parts; A shows none.
+- **Same size, same colours, Kasnak against Zigzag:** Zigzag's goat is sewn almost entirely as
+  fill (8 satin stitches) and has 7× Kasnak's stitches under 0.4 mm; Kasnak needs 8 % more needle drops and
+  4 % more time (12.2 against 11.7 min) and leaves **91 mm of visible travel against Zigzag's
+  9 mm**; the flat render shows Kasnak's brown travel lines across the white face. Both renders
+  also show a few straight sewn lines across bare cloth; the stream-only rule misses runs that
+  start or end a chain, so treat both travel figures as lower bounds.
+
+### 14.5 Zigzag's own judges on both outputs
+
+| | Kasnak's files | Zigzag's files |
+|---|---|---|
+| `check` verdict "outside the limits", corpus (default / matched) | 3 / 3 of 18 | 9 / 9 of 18 |
+| — "stitch too long, over 12.1 mm" warnings | 19 / 19 | 20 / 14 |
+| — "design larger than the hoop" (15 mm lettering in its default 100 mm hoop) | 2 / 2 | 2 / 2 |
+| — "thread piles up" notes | 2 / 2 | 4 / 4 |
+| `info` trims, corpus total (cut codes read by `kasnak measure`) | 9 (97) | 1 (67) |
+| Goat: `check` | outside (hoop, 3 long-stitch warnings, 2 density notes) at 92.5 mm; 10 long-stitch warnings at 56.7 mm | 7 / 9 long-stitch warnings |
+| Reference A: `check` | outside: hoop, 4 long-stitch warnings (7 stitches), 2 density notes | |
+
+`kasnak measure` reads **no** stitch over 12 mm in any of these files: the "too long" positions
+are moves (jump records, or the move after a cut), and Zigzag flags them in its own files and in
+reference A as well. Zigzag's `info` also counts far fewer trims than the files' cut codes
+(4 for A, which has 8). Its verdicts therefore track moves more than stitch quality; on that
+basis it flags 3 of Kasnak's 18 files and 9 of its own.
+
+### 14.6 Runtime, memory, failures
+
+| Command-line run (one per file) | Kasnak | Zigzag |
+|---|---|---|
+| Corpus to VP3: median / mean / max (ms) | 38–42 / 78–123 / 322–1 021 | 37–49 / 54–59 / 148–155 |
+| Corpus: peak memory median / max (MB) | 8.2 / 42.7 (Arial lettering) | 9.1–9.4 / 13.3 |
+| Goat auto-digitize (s, MB) | 0.3–2.0, 57–70 | 0.9–1.5, 145 |
+| Failures, crashes, empty outputs | none of 72 runs | none of 72 runs |
+
+Timings are single runs on a shared build machine (upper bounds). Kasnak is as fast at the
+median, slower on average with outliers up to 1 s, and peaks at 3× Zigzag's memory on Arial
+lettering (43 MB against 13); on auto-digitizing it uses half of Zigzag's memory.
+
+**DST cross-check:** needle drops read back from DST equal the VP3 for every Kasnak file;
+Zigzag's DST holds 1–9 more needle drops than its VP3 of the same design. Cut counts are not
+comparable in DST (no cut code; three or more jumps in a row read as a cut).
+
+**Previews:** for every pair, each tool's own preview and a neutral flat render of both machine
+files (`kasnak preview --flat`) are arranged as 19 blind A/B pairs (the 18 corpus pairs and the
+same-size goat), left / right at random, with the key in a separate file, for the owner to
+judge.
+
+### 14.7 Verdict and gaps to close
+
+Kasnak is **equal or better** on simple shapes, satin strokes up to 5 mm, multi-colour badges and
+its own lettering: the same or fewer cuts, no uncut jumps, 6–16× fewer stitches under 0.4 mm,
+fewer needle drops and less time on fills at the same density, and more of its files pass
+Zigzag's own check. It is **worse** on lettering that arrives as SVG outlines, on visible travel
+in auto-digitized designs, on wide strokes and on machine profiles.
+
+Gaps, ranked by effect on a home embroiderer sewing on a Pfaff (every cut is a 6 s stop and a
+tail to clip; a visible travel line or uncut jump spoils the piece or needs hand work):
+1. **Lettering from SVG outlines** (held-out file included): 37 cut connectors and 3 uncut jumps
+   for 10 letters at 15 mm where 9 connections are needed (Zigzag 10), 28 mm of visible travel,
+   needle points up to 2 mm outside the letters, 46 % more sewing time. Treat imported glyph
+   outlines like lettering: one piece per letter, satin columns joined inside the letter, no
+   travel outside the letter.
+2. **Uncut, unlocked short jumps** (1.1–1.9 mm, 6 in the 8 mm outline lettering; 0.3 mm on the
+   star): thread left lying on the fabric. Cut and lock them, or travel hidden; Zigzag leaves none.
+3. **Visible travel in auto-digitized designs:** 91 mm on the 2-colour goat at 57 mm (Zigzag
+   9 mm), 27 mm at 92.5 mm (reference A 0): route travel under later stitching of the same colour
+   or cut instead.
+4. **Wide satin strokes are clamped to 7 mm**: an 8 mm SVG stroke is sewn 1 mm narrower than
+   drawn. Sew wider strokes as split satin or a fill of the stroke outline.
+5. **No Pfaff creative icon profile** (Zigzag lists 11 Pfaff and 7 Husqvarna Viking machines that
+   read VP3, with their hoops); Kasnak's VP3 users choose between "Generic VP3" and "creative 1.5".
+6. Smaller: peak memory on system-font lettering (43 MB against 13) and occasional 1 s outliers in
+   command-line runs.
+
+Not gaps: needle drops / density (equal at the matched density, fewer on fills), short stitches
+(Kasnak 6–16× fewer), locks (all cuts locked in both), satin piles (none in either), bare cloth
+(≤ 1 mm² in both, < 0.1 % of the filled area).
+
+### 14.8 After wave Z (v5)
+
+Re-run 2026-12-12 on the wave Z working tree: Kasnak 0.3.0, `DEFAULTS_VERSION` 5 (planner,
+SVG-lettering, wide-stroke and fill-exit fixes), uncommitted on top of `b6b5cd2` (tree diff
+hash `b577e897bf00`), release build. Same frozen method, same corpus (the outline-lettering SVGs
+were **not** regenerated), same two configurations, same Zigzag 0.1.21 outputs and Zigzag
+judgements; only Kasnak was re-run. Zigzag's files were re-measured with the new build too,
+because the shape-aware numbers use Kasnak's reading of the drawing (§5 of the method): this
+changes Zigzag's 8 mm stroke from 777 needle points "outside" to 0. Kasnak's density-matched run
+again sews exactly its defaults, so (1) and (2) differ only on Zigzag's side; the totals below
+are for the defaults, with the matched Zigzag value where it differs.
+
+**Geometry gate:** 8 of 18 pairs pass (as found 6): the 8 mm stroke (Kasnak now sews it
+81.7 × 45.4 mm, Zigzag 81.9 × 45.4) and the 15 mm outline lettering (Δ 0.2 mm) joined. The 7
+filled shapes and the 8 mm / native lettering still differ by 0.3–0.8 mm (pull compensation).
+
+Gated pairs, not held out (badge, strokes 1 / 2 / 5 / 8 mm):
+
+| Measure | Kasnak as found | **Kasnak v5** | Zigzag default (matched) |
+|---|---|---|---|
+| Needle drops | 12 177 | **12 202** | 11 685 (11 678) |
+| Cuts / connectors (uncut) | 8 / 0 (0) | **8 / 0 (0)** | 11 / 3 (0) (9 / 1) |
+| Visible travel (mm) | 0 | **0** | 0 |
+| Stitches < 0.4 mm | 51 | **51** | 749 (966) |
+| Area over 4 / mm² (mm²) | 435 | **430** | 564 (576) |
+| Needle points > 0.5 mm outside | 0 | **0** | 0 |
+| Bare cloth (mm²) | 0.6 | **3.4** | 0.8 (1.1) |
+| Sewing time (min) | 21.9 | **21.9** | 21.9 (21.7) |
+
+Gated pairs, **held out** (shield, stroke 3 mm, outline lettering 15 mm):
+
+| Measure | Kasnak as found | **Kasnak v5** | Zigzag default (matched) |
+|---|---|---|---|
+| Needle drops | 8 965 | **8 419** | 9 319 (9 777) |
+| Cuts / connectors (uncut) | 43 / 40 (3) | **15 / 9 (0)** | 16 / 10 (0) (19 / 13) |
+| Visible travel (mm) | 28.4 | **0** | 0 |
+| Stitches < 0.4 mm | 284 | **181** | 1 332 (1 744) |
+| Needle points > 0.5 mm outside | 15 | **6** | 6 (8) |
+| Bare cloth (mm²) | 0.4 | **0.6** | 0.1 (0.0) |
+| Sewing time (min) | 20.6 | **16.8** | 18.6 (19.6) |
+
+Not gated (for information), not held out (blob, circle, heart, ring, rounded rectangle, outline
+and native lettering 8 mm) / **held out** (frame, star, native lettering 15 mm):
+
+| Measure | as found → **v5** | Zigzag default (matched) | held out: as found → **v5** | Zigzag |
+|---|---|---|---|---|
+| Needle drops | 15 066 → **15 147** | 17 709 (17 869) | 6 403 → **6 416** | 7 792 (8 316) |
+| Cuts / connectors | 33 / 32 → **25 / 18** | 28 / 21 (26 / 19) | 13 / 11 → **12 / 9** | 12 / 9 |
+| Uncut jumps | 6 → **0** | 0 | 1 → **0** | 0 |
+| Visible travel (mm) | 6.6 → **0** | 0 (3.4) | 0 → **1.5** | 6.9 (0) |
+| Stitches < 0.4 mm | 174 → **136** | 1 629 (2 197) | 19 → **19** | 1 305 (1 768) |
+| Sewing time (min) | 26.6 → **25.9** | 30.8 (30.9) | 11.2 → **11.1** | 13.5 (14.3) |
+
+Lettering (defaults; drops · cuts · connectors (uncut) · travel · points outside · time):
+
+| File | Kasnak as found | **Kasnak v5** | Zigzag |
+|---|---|---|---|
+| Outline 8 mm | 950 · 17 · 22 (6) · 0 · 0 · 3.2 min | **1 003 · 10 · 9 (0) · 0 · 0 · 2.6 min** | 1 202 · 11 · 10 (0) · 0 · 0 · 3.1 min |
+| Outline 15 mm (held out) | 2 786 · 38 · 40 (3) · 28.4 · 9 · 8.3 min | **2 242 · 10 · 9 (0) · 0 · 0 · 4.5 min** | 2 867 · 11 · 10 (0) · 0 · 0 · 5.7 min |
+| Native 8 mm | 977 · 9 · 8 (0) · 0 · – · 2.4 min | **978 · 9 · 8 (0) · 0 · – · 2.4 min** | 1 233 · 11 · 10 (0) · 0 · – · 3.1 min |
+| Native 15 mm (held out) | 2 202 · 10 · 9 (0) · 0 · – · 4.4 min | **unchanged** | 2 923 · 10 · 9 (0) · 6.9 mm · – · 5.6 min |
+
+**Goat** (stream-only travel rule):
+
+| | A | Kasnak 92.5 mm, 3 col.: as found → **v5** | Kasnak 56.7 mm, 2 col.: as found → **v5** | Zigzag (auto, 56.8 mm, 2 col.) |
+|---|---|---|---|---|
+| Needle drops | 15 604 | 14 886 → **15 034** | 6 204 → **6 151** | 5 728 |
+| Cuts (at block ends) | 8 (0) | 22 (3) → **19 (3)** | 18 (2) → **21 (2)** | 20 (2) |
+| Connectors: cut / locked / uncut | 8 / 10 / 0 | 19 / 0 / 0 → **16 / 0 / 0** | 16 / 0 / 1 → **19 / 0 / 0** | 18 / 0 / 0 |
+| Visible travel (mm) | 0 | 26.8 → **6.6** | 91.2 → **4.5** | 9.4 |
+| Stitches < 0.4 mm | 165 | 189 → **191** | 161 → **157** | 1 088 |
+| Sewing time (min) | 26.4 / 27.4 | 26.8 → **26.7** | 12.2 → **12.5** | 11.7 |
+
+Satin spacing by width and fill density / length of both Kasnak goats are unchanged. Auto colour
+count unchanged (Kasnak 3, Zigzag 2). The 3-colour goat at 56.7 mm moved from 43.8 to 4.1 mm of
+visible travel.
+
+**Zigzag's `check`** still flags 3 of Kasnak's 18 files (the two 15 mm-wide-hoop errors and
+"stitch too long" on moves; outline lettering 8 mm now 4 messages) against 9 of its own.
+**Runtime:** median 45–99 ms per file, peak memory median 9.3–9.8 MB, no failures; the first
+system-font (Arial) lettering run of a fresh process took 6.6 s (font directory scan), every other
+run ≤ 0.3 s.
+
+**The frame's 1.5 mm of visible travel (held out) is a measurement flip, not a visible
+regression.** With `defaults_version` set back to 4 in the same design, Kasnak sews the as-found
+stream exactly (2 642 drops, 2 cuts, 0 mm); with 5 it replaces the 46 mm cut between the two
+holes' underlay by a hidden route along the bottom bar (−1 cut, +14 drops, fully covered later)
+and re-splits a travel route inside the left bar. That route exists in both versions; its start
+lies on top of the already-sewn fill for about 0.85 mm in both (v4: 36 % of a 2.41 mm stitch,
+v5: 56 % of a 1.50 mm stitch). The v5 route first steps 1.5 mm straight to the inset outline,
+which comes from the fill router's strict joins (`kasnak-stitch` `fill.rs`,
+`Router::strict_joins`, set from `rs.v5`, D-66), and that stitch falls under the 50 % coverage
+rule (§2.7 of the method) while v4's longer one did not.
+
+**Verdict after wave Z.** The as-found gaps 1–4 are closed on this corpus, held-out files
+included: SVG outline lettering now needs 9 connectors for 9 required connections (Zigzag 10),
+with no uncut jump, no travel, no point outside and 16–21 % less time than Zigzag; no uncut
+jumps anywhere; auto-digitized travel is down to 4.5–6.6 mm (Zigzag 9.4, A 0); the 8 mm stroke
+is sewn at full width and passes the gate. Worse than as found: 3 more cuts and 0.3 min on the
+2-colour goat (18 → 21; Zigzag 20) and the bare cloth of the now full-width 8 mm stroke (below);
+everything else is equal or better.
+
+Remaining gaps, ranked as in §14.7:
+1. **Visible travel on the goat** (6.6 mm at 92.5 mm against A's 0): smaller, not gone.
+2. **Bare cloth on the 8 mm split satin**: 3.2 mm² (Zigzag 0.6–1.0) where the wide stroke is now
+   sewn in full; still under 0.5 % of its area.
+3. **Pfaff profiles**: a creative icon 2 profile with its four included hoops was added in wave Z
+   (the runs above keep the as-found machine settings for comparability); other current Pfaff and
+   Husqvarna Viking models are still to come, once confirmed against the makers' specifications.
+4. First system-font lettering run 6.6 s in a fresh process; peak memory 42 MB on Arial lettering
+   (Zigzag 13).
+
+Previews of the 10 changed pairs (blob, frame, native lettering 8 mm, ring, shield, star,
+stroke 8 mm, outline lettering 8 and 15 mm, goat at 56.7 mm) are in a second set of blind A/B
+pairs with a new key.
+
+**Census after wave Z** (`kasnak census`, 17 fonts; clean letters at 8 / 15 mm; the 10 earlier
+fonts are unchanged):
+
+| Font | Clean 8 mm | Clean 15 mm | Main faults |
+|---|---|---|---|
+| kasnak-sans | 81 % | 88 % | short stitches (8 mm), satin 3 deep (H Q X Y f t x) |
+| kasnak-block | 82 % | 91 % | as sans |
+| kasnak-script | 22 % | 19 % | short stitches, piles, points outside (M 8) |
+| kasnak-brush | 27 % | 16 % | short stitches, piles |
+| kasnak-serif | 28 % | 20 % | short stitches, piles, Ç ç extra cut |
+| kasnak-slab | 34 % | 15 % | short stitches, piles, M outside |
+| kasnak-geometric | 59 % | 43 % | short stitches |
+| kasnak-condensed | 49 % | 45 % | short stitches, piles |
+| kasnak-rounded | 59 % | 41 % | short stitches |
+| kasnak-small | 50 % | 59 % | short stitches, piles |
+| kasnak-hand | 45 % | 15 % | short stitches, piles |
+| kasnak-bubble | 57 % | 24 % | short stitches, piles |
+| kasnak-round-display | 73 % | 61 % | short stitches, piles |
+| kasnak-line | 74 % | 80 % | visible travel to dots and accents (Ö Ü ö ü; i j t İ ğ), short stitches |
+| kasnak-line-geometric | 89 % | 89 % | visible travel to dots and accents, Ç / ç extra cut |
+| kasnak-line-hand | 82 % | 82 % | visible travel to dots and accents, Ç / ç extra cut |
+| kasnak-line-script | 61 % | 38 % | visible travel to dots at 8 mm; **in 40 letters at 15 mm**; short stitches |

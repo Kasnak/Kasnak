@@ -138,8 +138,10 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   lace warnings), `get_stats` (also thread usage and a shopping list), `export_design` (any
   colorway; also SVG / DXF vectors, PDF worksheet / approval / placement reports, one file per
   name of the roster or per hooping), `render_preview` (also one hooping), and headless/file mode
-  `open_file` (also machine-file import options and the import report), `save_design` — 33
-  tools on the live app server, 35 headless. Every wave K1…K5 edit the app offers is one call
+  `open_file` (also machine-file import options and the import report), `save_design`; wave Z adds `batch`, `review_design`,
+  `measure_stitching`, `get_cuts`, `simplify_design`, `make_swatches`, `hide_issue`, `unhide_issue`
+  and `set_check_limits`, strict arguments and `terse` answers (`docs/ai.md` §5d) — 44 tools
+  headless. Every wave K1…K5 edit the app offers is one call
   and one undo step (`docs/ai.md` §5a, §5b, §5c); text effects, envelopes, pins, guides, motif
   and fill options are `set_params` keys. New tools appear automatically: the server and
   WebMCP list `kasnak_tools::definitions`.

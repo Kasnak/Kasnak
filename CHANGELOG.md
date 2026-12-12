@@ -9,6 +9,49 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.3.0] — 2026-12-12
+
+Wave Z (PLAN.md D-66, D-67): lessons from comparing Kasnak with the new open-source app Zigzag,
+built our own way, and a head-to-head benchmark (docs/quality/reference-metrics.md §14).
+
+### Added
+- Issues list: each problem in one row with its fixes (the usual one first); pointing at it
+  lights up the object and the stitches at fault; "Go through the issues" steps through them one
+  by one with the view zoomed to the place; a fix that doesn't help is taken back; "Fix all" as
+  one undo step; hide issues you want to keep (saved with the design); "Fix by hand" opens Edit
+  points with the faulty needle points selected.
+- New checks: stitches too short or too long for the machine, pieces too short for the trimmer,
+  jumps left untrimmed, needle drops piling up, satin too narrow, fills too small or too narrow,
+  letters too small, too close to the hoop edge, gaps too narrow between stitched areas.
+  Where each check draws the line can be set per machine ("Checks" in the machine editor) and
+  travels with `.kasmachine` files.
+- Connect gaps slider in the sewing order: shows how many trims it saves while you drag.
+- Quicker to sew (Arrange menu): fewer threads, no tiny details, fewer trims, threads sewn
+  together, with totals before and after.
+- Test swatches (Arrange menu): copies of an object with one setting stepped, each labelled,
+  to sew out and compare on the real fabric.
+- Satin: lean, straight zig-zag, S-stitch and open zig-zag tops.
+- Smart guides while drawing and editing (Ctrl+U): snap to anchors, centres, crossings,
+  outlines, 45° and alignment, with a label. Pen point tools: add, delete and convert points;
+  join two lines with the pen.
+- 7 new built-in fonts (17 in all), including 4 single-line fonts for running-stitch lettering.
+- German, Spanish and French (beta, machine-translated), loaded only when chosen.
+- Pfaff creative icon 2 machine profile with its four hoops.
+- `kasnak measure`, `kasnak census` and `kasnak check` on the command line.
+- AI assistant and MCP: `review_design`, `measure_stitching`, `get_cuts`, `simplify_design`,
+  `make_swatches`, `hide_issue`, `set_check_limits` and all-or-nothing `batch`; unknown
+  arguments are refused instead of ignored; short answers with `terse`.
+
+### Changed
+- Generation defaults v5 for new designs (D-67): no thread is left lying as an uncut jump;
+  travel runs hide under later stitching or inside the part about to be sewn, otherwise they are
+  locked or cut; lettering imported as outlines from an SVG sews letter by letter like Kasnak's
+  own lettering; SVG strokes up to 12 mm keep their full width. Designs made earlier sew exactly
+  as before until you choose "Update to current defaults".
+
+### Fixed
+- Hidden issues were dropped when a design was copied by the AI tools.
+
 ## [0.2.0] — 2026-10-27
 
 New workspace layout, from the owner's first test of 0.1.0.

@@ -93,6 +93,39 @@ stop counts, the time estimate and `thread_usage`). Opening a machine file uses 
 title.
 Machine / fabric / hoop options validate the design against another setup (e.g. hoop size).
 
+### `check <file> [--machine ID | --machine-file PATH]`
+Pre-flight check of a design or machine file for a machine (D-66): prints
+`<file>: checked for <brand> <model>` and every validation finding (`error`, `warning` or `note`,
+hidden ones marked `(hidden)`), then a count. `--machine` checks for a built-in machine
+(default: the design's machine); `--machine-file` for a machine exported from Kasnak
+(`.kasmachine`) with its check limits. Exits with **1** when an error or warning that is not hidden
+remains (notes and hidden issues do not count), else 0.
+
+### `measure <file> [--machine ID] [--design src.svg|src.kas] [--json]`
+Measure the stitch stream of a machine file (`.vp3 .dst .pes .jef .exp` from any program), a
+`.kas` design or an `.svg` drawing the same way for every program (`crates/kasnak-measure`,
+definitions in `docs/quality/benchmark-method.md`): size, needle drops, colour changes and
+stops, cuts (and cuts at block ends), jumps, connectors inside colour blocks (cut + move, locked
+move, uncut jump, with length ranges), locks at connectors and cuts, visible travel, stitch
+lengths (p10 / p50 / p90), stitches under 0.4 mm and over 12 mm (and over the machine's longest
+stitch with `--machine`), density peaks per mm², satin piles, satin spacing by width, fill row
+spacing, the home-machine sewing time and the reason for every cut. Designs (`.kas`, `.svg`)
+and `--design` add the shape-aware numbers: separate pieces, needle points outside the
+outlines, bare cloth inside fills. With `--design` the machine file is moved so its needle drops
+are centred on Kasnak's own stitching of that design (the shift is printed). `--json` prints
+`{ file, kind, machine, design, design_shift_mm, metrics, cuts }`.
+
+```
+kasnak measure logo.vp3 --design logo.svg --machine generic-vp3
+```
+
+### `census [--fonts all|NAME[,NAME…]] [--sizes 8,15] [--json]`
+Lettering census for font work: sets every letter and digit (`A–Z a–z 0–9 Ç Ğ İ Ö Ş Ü ç ğ ı ö ş ü`
+that the font covers) of each built-in font alone at each cap height with the `text` defaults
+and counts per font: letters with needle points outside the letter, extra cuts (beyond one per
+separate piece), visible travel, bare cloth, stitches under 0.4 mm and satin piled 3 deep, and
+the clean-letter rate. Deterministic; `--json` lists every letter.
+
 ### `thumbnail <in> <out.png> [size]`
 Write a PNG thumbnail of at most `size` × `size` pixels (default 256), following the
 freedesktop thumbnailer contract (input path, output path, size); the Linux `.thumbnailer`
@@ -115,8 +148,8 @@ trims, size, time) and the validation findings: errors go to stderr as
 
 | Code | Meaning |
 |---|---|
-| 0 | Success (the output may still have validation warnings or errors, which are printed). |
-| 1 | Failure: unreadable / unsupported input, unknown machine / fabric / hoop, a design without stitches, a feature not available in this build, write errors. The message starts with `error:`. |
+| 0 | Success (the output may still have validation warnings or errors, which are printed). `check`: no open error or warning. |
+| 1 | Failure: unreadable / unsupported input, unknown machine / fabric / hoop, a design without stitches, a feature not available in this build, write errors. The message starts with `error:`. `check`: also when an error or warning is open. |
 | 2 | Invalid command line (unknown command or option, missing argument). |
 
 ## Examples
