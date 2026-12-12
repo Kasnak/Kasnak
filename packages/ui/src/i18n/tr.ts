@@ -462,6 +462,13 @@ export const tr: Translation = {
     digitizeHint: 'Ya da Kasnak önizleme resmini yeni nakış nesnelerine dönüştürsün. Önizleme küçük olduğu için kaba bir sonuç bekleyin.',
     previewAlt: '{{name}} önizlemesi',
   },
+  // D-71: buttons of Kasnak's own title bar (desktop)
+  window: {
+    minimize: 'Simge durumuna küçült',
+    maximize: 'Ekranı kapla',
+    restore: 'Önceki boyutuna getir',
+    close: 'Kapat',
+  },
   tabs: {
     rename: 'Yeniden adlandır',
     renameHint: 'yeniden adlandırmak için çift tıklayın',
@@ -477,6 +484,9 @@ export const tr: Translation = {
     next: 'Sonraki sekme',
     prev: 'Önceki sekme',
     copyName: '{{name}} kopyası',
+    // D-71: tab menu
+    openFolder: 'Bulunduğu klasörü aç',
+    notSaved: 'henüz kaydedilmedi',
   },
   backdrop: {
     unlockAction: 'Kilidi aç',

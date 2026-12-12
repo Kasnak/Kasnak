@@ -445,3 +445,10 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
   edition has none.
 - **kasnak-desktop:** commands `update_check` and `update_install` (progress through a channel of
   `{ done, total }`), `src-tauri/src/updates.rs`.
+
+## Kasnak's own title bar (D-71)
+
+- **@kasnak/engine-api:** `HostApi.window?: WindowApi` (desktop on Windows): `minimize`,
+  `toggleMaximize`, `close` (a normal close request: the unsaved-changes question still comes),
+  `startDragging` (from a mousedown), `isMaximized`, `onMaximizedChange(listener)` → unsubscribe.
+  Where it is present the UI draws the title bar with the tabs; elsewhere the system one stays.

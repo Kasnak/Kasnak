@@ -444,6 +444,13 @@ export const fr: Translation = {
     digitizeHint: 'Ou laissez Kasnak transformer l’image d’aperçu en nouveaux objets de broderie. L’aperçu est petit : attendez-vous à un résultat approximatif.',
     previewAlt: 'Aperçu de {{name}}',
   },
+  // D-71: buttons of Kasnak's own title bar (desktop)
+  window: {
+    minimize: 'Réduire',
+    maximize: 'Agrandir',
+    restore: 'Restaurer',
+    close: 'Fermer',
+  },
   tabs: {
     rename: 'Renommer',
     renameHint: 'double-clic pour renommer',
@@ -459,6 +466,9 @@ export const fr: Translation = {
     next: 'Onglet suivant',
     prev: 'Onglet précédent',
     copyName: 'Copie de {{name}}',
+    // D-71: tab menu
+    openFolder: 'Ouvrir le dossier contenant',
+    notSaved: 'pas encore enregistré',
   },
   backdrop: {
     unlockAction: 'Déverrouiller',

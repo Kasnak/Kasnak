@@ -3,7 +3,7 @@
 import { Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo } from '@kasnak/engine-api';
+import type { HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo, WindowApi } from '@kasnak/engine-api';
 import { call, callBinary } from './ipc';
 import { createDesktopLibrary, desktopHostK3 } from './library';
 import {
@@ -33,6 +33,45 @@ async function readPath(path: string): Promise<PickedFile> {
   const bytes = new Uint8Array(await callBinary('read_file', { path }));
   return { name: baseName(path), path, bytes };
 }
+
+/**
+ * D-71: window controls for Kasnak's own title bar. Windows only: the main window is created
+ * without the system title bar there (src-tauri/src/window.rs); elsewhere the system one stays.
+ * The window module is loaded on first use.
+ */
+export function desktopWindow(): WindowApi {
+  const current = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
+  return {
+    minimize: () => current().then((w) => w.minimize()),
+    toggleMaximize: () => current().then((w) => w.toggleMaximize()),
+    // A close request: window.rs still asks about unsaved changes.
+    close: () => current().then((w) => w.close()),
+    startDragging: () => current().then((w) => w.startDragging()),
+    isMaximized: () => current().then((w) => w.isMaximized()),
+    onMaximizedChange(listener) {
+      let disposed = false;
+      let last: boolean | null = null;
+      const check = () =>
+        void current()
+          .then((w) => w.isMaximized())
+          .then((m) => {
+            if (!disposed && m !== last) {
+              last = m;
+              listener(m);
+            }
+          })
+          .catch(() => undefined);
+      const stop = current().then((w) => w.onResized(check));
+      check();
+      return () => {
+        disposed = true;
+        void stop.then((f) => f()).catch(() => undefined);
+      };
+    },
+  };
+}
+
+const frameless = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent);
 
 export function createDesktopHost(shared: DesktopShared): HostApi {
   return {
@@ -141,6 +180,9 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
       const frame = decodeFrame<{ name: string; path: string }>(buffer);
       return { name: frame.header.name, path: frame.header.path, bytes: framePayload(buffer, frame) };
     },
+
+    // D-71: Kasnak draws the title bar (Windows)
+    ...(frameless ? { window: desktopWindow() } : {}),
 
     // D-68: signed in-app updates (src-tauri/src/updates.rs)
     updates: {

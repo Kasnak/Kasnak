@@ -137,6 +137,22 @@ export interface UpdatesApi {
   install(onProgress?: (done: number, total: number | null) => void): Promise<void>;
 }
 
+/**
+ * Window controls of a window without the system title bar (desktop on Windows, D-71): the app
+ * draws its own title bar with the tabs and these buttons.
+ */
+export interface WindowApi {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  /** Ask the window to close; the host's close flow still asks about unsaved changes. */
+  close(): Promise<void>;
+  /** Move the window with the mouse button that is down now (call from a mousedown). */
+  startDragging(): Promise<void>;
+  isMaximized(): Promise<boolean>;
+  /** Called with the new state whenever the window is maximized or restored; returns the unsubscribe function. */
+  onMaximizedChange(listener: (maximized: boolean) => void): () => void;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
   /** Optional (D-65): the running build. */
@@ -198,6 +214,8 @@ export interface HostApi {
   openPersonalise?(kas: Uint8Array, name: string): Promise<void>;
   /** Optional (desktop, D-68): signed in-app updates. The web edition updates through its service worker. */
   updates?: UpdatesApi;
+  /** Optional (desktop on Windows, D-71): the window has no system title bar; the UI draws one. */
+  window?: WindowApi;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------

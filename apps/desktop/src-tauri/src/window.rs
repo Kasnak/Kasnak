@@ -41,9 +41,13 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .find(|w| w.label == MAIN)
         .cloned()
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
-    WebviewWindowBuilder::from_config(app, &config)?
-        .on_document_title_changed(|window, title| mirror_document_title(&window, &title))
-        .build()
+    let builder = WebviewWindowBuilder::from_config(app, &config)?
+        .on_document_title_changed(|window, title| mirror_document_title(&window, &title));
+    // D-71: on Windows Kasnak draws its own title bar (tabs, window buttons). The window keeps
+    // its shadow, rounded corners and edge resizing; the title still names it in the taskbar.
+    #[cfg(windows)]
+    let builder = builder.decorations(false).shadow(true);
+    builder.build()
 }
 
 /// Whether a document title comes from the app (and not a URL placeholder during loads or the

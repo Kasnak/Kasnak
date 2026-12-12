@@ -444,6 +444,13 @@ export const de: Translation = {
     digitizeHint: 'Oder lassen Sie Kasnak das Vorschaubild in neue Stickerei-Objekte umwandeln. Die Vorschau ist klein, rechnen Sie daher mit einem groben Ergebnis.',
     previewAlt: 'Vorschau von {{name}}',
   },
+  // D-71: buttons of Kasnak's own title bar (desktop)
+  window: {
+    minimize: 'Minimieren',
+    maximize: 'Maximieren',
+    restore: 'Wiederherstellen',
+    close: 'Schließen',
+  },
   tabs: {
     rename: 'Umbenennen',
     renameHint: 'zum Umbenennen doppelklicken',
@@ -459,6 +466,9 @@ export const de: Translation = {
     next: 'Nächster Tab',
     prev: 'Vorheriger Tab',
     copyName: '{{name}} Kopie',
+    // D-71: tab menu
+    openFolder: 'Enthaltenden Ordner öffnen',
+    notSaved: 'noch nicht gespeichert',
   },
   backdrop: {
     unlockAction: 'Entsperren',

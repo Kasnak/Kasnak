@@ -540,6 +540,20 @@ ratio.
   `kasnak` binary still has to be shipped in the Linux packages (like `kasnak-mcp`). Not built or
   tested here.
 
+## Title bar (D-71)
+
+On Windows the main window has no system title bar (`window::create_main_window`:
+`decorations(false)`, `shadow(true)`; Tauri keeps edge resizing). The UI draws it
+(`packages/ui/src/components/shell/TitleBar.tsx`): the tabs, a drag area (mousedown →
+`startDragging`, double-click → maximize) and the window buttons, through `HostApi.window`
+(`desktopWindow()` in `src/engine/host.ts`, permissions in `capabilities/default.json`). Close
+is a normal close request, so the unsaved-changes question still comes. The window title is
+still set for the taskbar and Alt+Tab. Other systems keep the system title bar.
+
+QA note: a dev instance started while the installed Kasnak runs needs its own WebView2 folder
+(`WEBVIEW2_USER_DATA_FOLDER=<temp dir>`), or WebView2 refuses the different browser arguments
+(HRESULT 0x8007139F).
+
 ## Updates (D-68)
 
 The app updates itself through `tauri-plugin-updater` (`src-tauri/src/updates.rs`, host

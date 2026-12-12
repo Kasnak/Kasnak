@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main Kasnak window: core APIs and native file/message dialogs. App commands (engine, host, AI) are always allowed for the main window.",
+  "description": "Permissions of the main Kasnak window: core APIs and native file/message dialogs, and (D-71) the window buttons and dragging of Kasnak's own title bar. App commands (engine, host, AI) are always allowed for the main window.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -9,6 +9,11 @@
     "dialog:allow-save",
     "dialog:allow-message",
     "dialog:allow-ask",
-    "dialog:allow-confirm"
+    "dialog:allow-confirm",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized"
   ]
 }

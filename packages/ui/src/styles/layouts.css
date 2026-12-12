@@ -404,3 +404,105 @@
   width: var(--control-h-sm);
   height: var(--control-h-sm);
 }
+
+/* ===== Kasnak's own title bar (D-71, desktop on Windows) =====
+   The tabs move up into the window's top row, like a browser: tabs, an empty part that moves the
+   window, then minimize / maximize / close. Every style keeps its own tab look. */
+
+.kasnak-app[data-titlebar] {
+  --k-title-h: 38px;
+  grid-template-rows:
+    calc(var(--k-title-h) * var(--k-ui-scale, 1)) calc(var(--k-top-h) * var(--k-ui-scale, 1))
+    minmax(0, 1fr) calc(var(--k-status-h) * var(--k-ui-scale, 1));
+  grid-template-areas:
+    'title title title'
+    'top top top'
+    'tools main right'
+    'status status status';
+}
+.kasnak-app[data-ui-style='canvas'][data-titlebar] {
+  --k-title-h: 40px;
+  padding-top: 0;
+  grid-template-areas:
+    'title title title'
+    'top top right'
+    'tools main right'
+    'status status right';
+}
+.kasnak-app[data-ui-style='guided'][data-titlebar] {
+  --k-title-h: 44px;
+}
+.kasnak-app[data-ui-style='studio'][data-titlebar] {
+  --k-title-h: 34px;
+}
+.k-titlebar {
+  grid-area: title;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.kasnak-app[data-ui-style='canvas'] > .k-titlebar {
+  /* full width over the floating layout, the tabs lined up with the panels below */
+  margin: 0 calc(-1 * var(--panel-gap));
+  padding-left: var(--panel-gap);
+  background: transparent;
+  border-bottom: 0;
+}
+.k-titlebar .k-tabbar {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 6px;
+  background: transparent;
+  border-bottom: 0;
+}
+.kasnak-app[data-ui-style='canvas'] .k-titlebar .k-tabbar {
+  padding: 0;
+}
+/* docked styles: the active tab joins the toolbar row below it */
+.kasnak-app:not([data-ui-style='canvas']):not([data-ui-style='guided']) .k-titlebar .k-tab.active {
+  background: var(--panel);
+}
+.k-titlebar-drag {
+  flex: 1 1 0;
+  min-width: 56px;
+}
+.k-window-controls {
+  display: flex;
+  flex: none;
+}
+.k-window-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.k-window-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.k-window-btn:active {
+  background: var(--panel-3);
+}
+/* Windows' own colours for close */
+.k-window-btn.close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.k-window-btn.close:active {
+  background: #b0261a;
+  color: #fff;
+}
+.k-window-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

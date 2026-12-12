@@ -16,6 +16,7 @@ import { ToolBar } from './components/shell/ToolBar';
 import { StatusBar } from './components/shell/StatusBar';
 import { SequencePanel } from './components/shell/SequencePanel';
 import { TabBar } from './components/shell/TabBar';
+import { TitleBar } from './components/shell/TitleBar'; // D-71
 import { serializeClipboard } from './lib/clipboard';
 import { SimEventCard, SimulatorPanel } from './components/shell/SimulatorPanel';
 import { BusyOverlay, Toasts } from './components/shell/Toasts';
@@ -348,11 +349,14 @@ function Shell() {
       data-ui-style={uiStyle}
       data-ui-scale={uiScale !== 1 ? uiScale : undefined}
       data-touch={touchMode ? '' : undefined}
+      data-titlebar={c.root.host.window ? '' : undefined}
     >
+      {/* D-71: desktop on Windows: Kasnak's own title bar holds the tabs */}
+      <TitleBar />
       <TopBar />
       <ToolBar />
       <main className="k-main">
-        <TabBar />
+        {!c.root.host.window && <TabBar />}
         {/* ui-library (K3): the design library (side or full view, desktop) */}
         <LibraryPane />
         <div className="k-canvas-wrap">

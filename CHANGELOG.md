@@ -9,6 +9,16 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.4.2] — 2026-12-12
+
+### Changed
+- Kasnak draws its own title bar on Windows (PLAN.md D-71): the design tabs sit in the window's top
+  row like a browser's, with minimize, maximize and close at the right; drag the empty part to move
+  the window, double-click it to maximize.
+
+### Added
+- Right-click a design tab ▸ "Open containing folder" shows the file in Explorer.
+
 ## [0.4.1] — 2026-12-12
 
 ### Changed

@@ -461,6 +461,13 @@ export const en = {
     digitizeHint: 'Or let Kasnak turn the preview picture into new embroidery objects. The preview is small, so expect a rough result.',
     previewAlt: 'Preview of {{name}}',
   },
+  // D-71: buttons of Kasnak's own title bar (desktop)
+  window: {
+    minimize: 'Minimise',
+    maximize: 'Maximise',
+    restore: 'Restore',
+    close: 'Close',
+  },
   tabs: {
     rename: 'Rename',
     renameHint: 'double-click to rename',
@@ -476,6 +483,9 @@ export const en = {
     next: 'Next tab',
     prev: 'Previous tab',
     copyName: '{{name}} copy',
+    // D-71: tab menu
+    openFolder: 'Open containing folder',
+    notSaved: 'not saved yet',
   },
   backdrop: {
     unlockAction: 'Unlock',

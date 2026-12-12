@@ -1,12 +1,13 @@
 // Tab bar above the canvas (D-39): one tab per open document. Click switches, × / middle click
 // closes, drag reorders, "+" opens a new tab; right click: close others, duplicate, copy the
-// whole design to a new tab. When the tabs don't fit, the strip scrolls and a menu lists all.
+// whole design to a new tab, open the containing folder (D-71). When the tabs don't fit, the strip
+// scrolls and a menu lists all.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as CM from '@radix-ui/react-context-menu';
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import { ChevronDown, FolderOpen, Plus, X } from 'lucide-react';
 import { useApp, useAppShallow, useController } from '../../app/context';
 // ui-shell (CU-03): tooltips follow custom shortcuts
 import { useShortcut } from '../../app/useActions';
@@ -14,6 +15,9 @@ import { documentName, isDirty, type TabInfo } from '../../store/store';
 // ui-library (K3): Library button (LB-01), "Import options" of a tab opened from a machine file (IO-07)
 import { FileInput } from 'lucide-react';
 import { editTabImport, ImportChip, LibraryTabButton, useActiveImport } from '../../library';
+// D-71: "Open containing folder" (desktop)
+import { reveal } from '../../library/ops';
+import { libraryApi } from '../../library/state';
 
 export function TabBar() {
   const c = useController();
@@ -39,6 +43,8 @@ function Tabs() {
   const newKey = useShortcut('file.newTab');
   const dragEnded = useRef(false);
   const activeImport = useActiveImport();
+  // Explorer can show a saved design's file (desktop); the web has no folders.
+  const canReveal = !!libraryApi(c) || !!c.root.host.revealPath;
 
   // Overflow: scroll strip + "all tabs" menu.
   useLayoutEffect(() => {
@@ -213,6 +219,18 @@ function Tabs() {
                   <span className="k-menu-icon" />
                   <span className="k-menu-label">{t('tabs.copyDesign')}</span>
                 </CM.Item>
+                {canReveal && (
+                  <>
+                    <CM.Separator className="k-menu-sep" />
+                    <CM.Item className="k-menu-item" disabled={!tab.path} onSelect={() => tab.path && void reveal(c, tab.path)}>
+                      <span className="k-menu-icon">
+                        <FolderOpen size={15} aria-hidden />
+                      </span>
+                      <span className="k-menu-label">{t('tabs.openFolder')}</span>
+                      {!tab.path && <span className="k-menu-shortcut">{t('tabs.notSaved')}</span>}
+                    </CM.Item>
+                  </>
+                )}
                 {tab.id === active && activeImport && (
                   <CM.Item className="k-menu-item" onSelect={() => editTabImport(c)}>
                     <span className="k-menu-icon">
