@@ -318,7 +318,7 @@ cover key like `remove_overlaps`; designs without it sew exactly as before. Meas
 2026-12-12 (`benchmark-method.md` §2.6a): auto-digitized Elric (122 × 140 mm) 11.7 % → 8.8 % of
 the sewn area at 5 or more layers, 4.3 % → 2.8 % at 6 or more, −4.4 % stitches; the goat at
 92.5 mm 9.1 % → 6.4 %, one cut less; travel and bare cloth unchanged. Auto-digitize then caps
-every 1 mm cell at 7 layers (`layer_cap`, see `auto-digitize.md`).
+every 1 mm cell at 6 layers (`layer_cap`, D-81, see `auto-digitize.md`).
 
 ## 10. Density grid (CV-23, `kasnak-engine/src/density.rs`)
 

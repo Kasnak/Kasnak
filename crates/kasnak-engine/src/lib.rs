@@ -887,7 +887,7 @@ impl Engine {
         if options.outlines_only {
             return self.add_imported(objects, &threads, "Auto-digitize image");
         }
-        // Owner rule: no 1 mm cell over 7 thread layers (`layer_cap`).
+        // Owner rule: no 1 mm cell over 6 thread layers, no purple in the density view (`layer_cap`, D-81).
         let mut scratch = self.cap_layers(&mut objects, &threads)?;
         let ids = self.add_imported(objects, &threads, "Auto-digitize image")?;
         // The scratch engine planned exactly this design: keep its stitches and pattern.

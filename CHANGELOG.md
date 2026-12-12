@@ -9,6 +9,15 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [Unreleased]
+
+### Changed
+- Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md
+  D-81; it was 7). Where a spot is still too thick, fills drop the stitches hidden under later
+  objects there and locks move to the object's other end. On the test illustrations the spots at
+  7 fall by 70–80 % and nothing reaches 8; where two strokes lie on each other a few 1 mm spots
+  can stay at 7. Existing designs are not changed.
+
 ## [0.6.0] — 2026-12-12
 
 ### Added

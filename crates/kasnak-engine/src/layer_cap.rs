@@ -1,31 +1,40 @@
 //! Thread-layer cap of auto-digitized objects (owner rule, 2026-12-12: no 1 mm cell of the
-//! density map over [`MAX_LAYERS`] thread layers; the look is kept).
+//! density map over [`MAX_LAYERS`] thread layers, i.e. none in the view's purple "7+" band
+//! (D-81); the look is kept).
 //!
 //! Runs on the objects of one auto-digitize before they enter the design (one undo step). The
 //! design with these objects is planned on a scratch engine; cells whose layers exceed
 //! [`HOT_LAYERS`] — measured on the stream rounded to the 0.1 mm grid of machine files, with a
-//! margin under 7.5, which rounds to 8 — are shared out to the objects sewing there and fixed,
-//! only there, in this order:
+//! margin under 6.5, which rounds to 7 — are shared out to the objects sewing there and fixed,
+//! only there, one kind of fix per round, in this order:
 //! 1. **Satins on the stack lose their underlay.** A satin with at least [`SHARE`] layers in the
 //!    cell sits on other thread there: up to [`THIN_SATIN_MM`] wide it sews without underlay
 //!    (its automatic underlay is a centre or edge run, whose work the stack under it already
 //!    does); wider it keeps only an edge run (the zig-zag goes).
 //! 2. **Satin piles are split.** A satin column laying [`SELF_PILE`] layers there by itself
 //!    (all its stitches fanning through a tight turn) is cut into three pieces; the piece around
-//!    the turn ([`TURN_MM`] each way along the centre line) becomes a small tatami patch whose
-//!    rows run across the column, as a professional digitizer sews a tight turn (the image
-//!    crate already does this for turns at least 7 mm wide).
+//!    the turn ([`TURN_MM`] each way along the centre line, or up to the end when the turn is
+//!    that close to one, D-81) becomes a small tatami patch whose rows run across the column, as
+//!    a professional digitizer sews a tight turn (the image crate already does this for turns at
+//!    least 7 mm wide).
 //! 3. **Fills under a stack get a lighter underlay** when the cell is still over by the estimate
 //!    and no satin is left to change (a fill with at least [`FILL_SHARE`] layers there lies under
 //!    other thread there), one step per round: a small fill (at most [`SMALL_FILL_MM2`], or so narrow that no disc of
 //!    [`NARROW_FILL_MM`] fits in it) sews without underlay; a larger one keeps its tatami rows
 //!    and loses only the edge run, then its rows open to the light-fabric spacing
-//!    [`LIGHT_ROWS_MM`]. A large fill never loses its whole underlay: a cell that is still hot
-//!    then stays as it is.
+//!    [`LIGHT_ROWS_MM`]. A large fill never loses its whole underlay.
+//! 4. **Fills under a stack drop what later objects cover there** (`remove_overlaps`, D-81),
+//!    once nothing above is left: it costs some visible travel, so it comes after the underlay
+//!    steps and only on fills in a hot cell.
+//! 5. **Locks move out**: an object whose tie-in or tie-off lies in a hot cell is pinned the
+//!    other way round (entry and exit swapped), once per object (D-81).
 //!
-//! Repeated up to [`ROUNDS`] times, until no cell is hot or nothing is left to change. Overlap
-//! removal and density changes were measured and left out: the cuts cost visible travel and buy
-//! little where the covers are thin lines; lower density opens the cloth at a turn's outer side.
+//! Repeated up to [`ROUNDS`] times, until no cell is hot or nothing is left to change. A round
+//! can trade a cell for its neighbour (a trimmed fill re-routes, a moved lock lands elsewhere),
+//! so the objects of the round with the least summed excess are kept. What may stay over the
+//! cap: two strokes lying on each other (columns crossing at a junction), which none of these
+//! steps thins. Lower density was measured and left out: it opens the cloth at a turn's outer
+//! side.
 //!
 //! The scratch engine's stitches and plan are handed over, so nothing is generated or planned
 //! twice.
@@ -39,9 +48,10 @@ use kasnak_core::{
 };
 use std::collections::{BTreeMap, HashSet};
 
-/// Most thread layers a 1 mm cell of an auto-digitized design may carry.
-pub const MAX_LAYERS: u8 = 7;
-/// Layers above which a cell is fixed (7.5 rounds to 8).
+/// Most thread layers a 1 mm cell of an auto-digitized design may carry: 7 is the density view's
+/// purple "7+" band, which the owner does not accept either (D-81).
+pub const MAX_LAYERS: u8 = 6;
+/// Layers above which a cell is fixed (6.5 rounds to 7).
 const HOT_LAYERS: f32 = MAX_LAYERS as f32 + 0.35;
 /// Satins up to this width (mm) drop their whole underlay on a stack; wider ones keep an edge
 /// run (the automatic underlay up to this width is a centre or edge run; above it a zig-zag
@@ -67,7 +77,7 @@ const SELF_PILE: f32 = 4.5;
 /// Length (mm, along the centre line, each way) of the turn piece of a split pile.
 const TURN_MM: f64 = 3.5;
 /// Rounds of measuring and fixing hot cells.
-const ROUNDS: usize = 6;
+const ROUNDS: usize = 10;
 /// Estimated layers the underlay of a satin lays in a cell.
 const UNDERLAY_LAYERS: f32 = 0.4;
 
@@ -79,6 +89,16 @@ struct Fix {
     fill_underlay: Option<Underlay>,
     /// Centre-line position (0..1) of a pile to split around.
     split: Option<f64>,
+    /// Trim the fill where later objects cover it (`remove_overlaps`).
+    trim: bool,
+    /// Pin entry and exit the other way round (planned start, planned end), so the tie-in
+    /// moves out of the hot cell.
+    swap: Option<(Point, Point)>,
+}
+
+/// How far a stitch stream is over the cap: the summed excess of its hot cells.
+fn excess_of(total: &[f32]) -> f32 {
+    total.iter().filter(|&&v| v > HOT_LAYERS).map(|v| v - HOT_LAYERS).sum()
 }
 
 impl Engine {
@@ -88,15 +108,29 @@ impl Engine {
     pub(crate) fn cap_layers(&self, objects: &mut Vec<Object>, threads: &[Thread]) -> Result<Engine> {
         let mut scratch = self.scratch_with(objects, threads)?;
         let strength = crate::fabric_of(&self.design).underlay;
-        for _ in 0..ROUNDS {
+        // Rounds can trade a cell for a neighbour (a trimmed fill re-routes, a swapped lock lands
+        // elsewhere): keep the best objects seen and fall back to them at the end.
+        let mut best: Option<(f32, Vec<Object>)> = None;
+        let mut swapped: HashSet<ObjectId> = HashSet::new();
+        for round in 0..=ROUNDS {
             let pattern = scratch.stitch_pattern()?;
             let quantised = on_machine_grid(&pattern.commands);
             let grid = density_of(&quantised, 1.0);
             let total = layers_on(&grid, &quantised);
             let hot: Vec<usize> = (0..total.len()).filter(|&c| total[c] > HOT_LAYERS).collect();
-            if hot.is_empty() {
+            let excess = excess_of(&total);
+            if best.as_ref().is_none_or(|(b, _)| excess < *b) {
+                best = Some((excess, objects.clone()));
+            }
+            if hot.is_empty() || round == ROUNDS {
                 break;
             }
+            let cell_of = |p: Point| -> Option<usize> {
+                let (cx, cy) = ((p.x - grid.origin.x) / grid.cell, (p.y - grid.origin.y) / grid.cell);
+                (cx >= 0.0 && cy >= 0.0 && (cx as u32) < grid.cols && (cy as u32) < grid.rows)
+                    .then(|| cy as usize * grid.cols as usize + cx as usize)
+            };
+            let hot_set: HashSet<usize> = hot.iter().copied().collect();
             let ids: HashSet<ObjectId> = objects.iter().map(|o| o.id).collect();
             let design = scratch.design().clone();
             // Each new object's layers on the hot cells, in sewing order.
@@ -146,6 +180,32 @@ impl Engine {
                     fixes.entry(id).or_default().fill_underlay = Some(u);
                 }
             }
+            // Then fills under a hot cell drop what later objects cover there (D-81).
+            if fixes.is_empty() {
+                for (o, v) in &shares {
+                    if matches!(o.stitch, StitchKind::Fill(_))
+                        && !o.remove_overlaps
+                        && v.iter().any(|&l| l >= FILL_SHARE)
+                    {
+                        fixes.entry(o.id).or_default().trim = true;
+                    }
+                }
+            }
+            // Last, a tie-in or tie-off in a hot cell moves to the object's other end (D-81).
+            if fixes.is_empty() {
+                for (o, v) in &shares {
+                    if swapped.contains(&o.id) || !v.iter().any(|&l| l > 0.0) {
+                        continue;
+                    }
+                    let Ok(s) = scratch.object_stitches(o.id) else { continue };
+                    let (Some(a), Some(b)) = (s.entry(), s.exit()) else { continue };
+                    let ends_hot = [a, b].iter().any(|&p| cell_of(p).is_some_and(|c| hot_set.contains(&c)));
+                    if ends_hot && a.dist(b) > 1.0 {
+                        swapped.insert(o.id);
+                        fixes.entry(o.id).or_default().swap = Some((b, a));
+                    }
+                }
+            }
             let mut commands = Vec::new();
             let mut split = false;
             let mut next: Vec<Object> = Vec::with_capacity(objects.len());
@@ -160,6 +220,13 @@ impl Engine {
                 }
                 if let Some(u) = &fix.fill_underlay {
                     changed.underlay = u.clone();
+                }
+                if fix.trim {
+                    changed.remove_overlaps = true;
+                }
+                if let Some((entry, exit)) = fix.swap {
+                    changed.entry = Some(entry);
+                    changed.exit = Some(exit);
                 }
                 if let Some(pieces) = fix.split.and_then(|t| split_turn(&changed, t)) {
                     split = true;
@@ -182,6 +249,12 @@ impl Engine {
             } else {
                 scratch.apply(Command::Batch { commands, label: "Layer cap".into() })?;
             }
+        }
+        if let Some((_, b)) = best
+            && b != *objects
+        {
+            *objects = b;
+            scratch = self.scratch_with(objects, threads)?;
         }
         Ok(scratch)
     }
@@ -330,8 +403,9 @@ fn centre_fraction(o: &Object, q: Point) -> Option<f64> {
 
 /// Cut a column around position `t` (0..1 along its centre line) into three pieces: before the
 /// turn, the turn ([`TURN_MM`] each way, a tatami patch without underlay, rows across the
-/// column), after it. The first piece keeps the column's id. `None` when the column is too short
-/// to cut there.
+/// column), after it. The first piece keeps the column's id. A turn near an end (closer than
+/// another [`TURN_MM`]) runs to that end instead (D-81): two pieces, or one patch for a short
+/// column. `None` when the column is not a plain column.
 fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
     if !matches!(o.stitch, StitchKind::Satin(_)) {
         return None;
@@ -339,9 +413,12 @@ fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
     let (a, b) = rails(o)?;
     let (_, cum) = centre(&a, &b);
     let half = TURN_MM / cum[cum.len() - 1].max(1e-9);
-    let (t0, t1) = (t - half, t + half);
-    if t0 <= half || t1 >= 1.0 - half {
-        return None;
+    let (mut t0, mut t1) = (t - half, t + half);
+    if t0 <= half {
+        t0 = 0.0;
+    }
+    if t1 >= 1.0 - half {
+        t1 = 1.0;
     }
     let (la, lb) = (arc(&a), arc(&b));
     let part = |pts: &[Point], cum: &[f64], f0: f64, f1: f64| -> Path {
@@ -371,7 +448,7 @@ fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
         q.exit = None;
         q
     };
-    let mut first = piece(0.0, t0);
+    let mut first = piece(0.0, t0.max(1e-6));
     first.id = o.id;
     first.entry = o.entry;
     // The turn: a tatami patch whose rows run across the column like the satin around it (the
@@ -398,11 +475,26 @@ fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
     turn.entry = Some(j0);
     turn.exit = Some(j1);
     turn.name = format!("{} turn", o.name);
-    let mut last = piece(t1, 1.0);
+    let mut last = piece(t1.min(1.0 - 1e-6), 1.0);
     last.exit = o.exit;
     first.exit = Some(j0);
     last.entry = Some(j1);
-    Some(vec![first, turn, last])
+    // At an end the turn takes the column's place there: its id and pinned entry / exit.
+    let mut out = Vec::with_capacity(3);
+    if t0 > 0.0 {
+        out.push(first);
+    } else {
+        turn.id = o.id;
+        turn.entry = o.entry;
+    }
+    if t1 >= 1.0 {
+        turn.exit = o.exit;
+    }
+    out.push(turn);
+    if t1 < 1.0 {
+        out.push(last);
+    }
+    Some(out)
 }
 
 /// Cumulative lengths of a polyline.
@@ -443,6 +535,12 @@ mod tests {
         )
     }
 
+    /// All objects generate stitches without failures.
+    fn e_sews(objects: Vec<Object>) -> bool {
+        let mut e = engine_with(objects);
+        e.stitch_pattern().unwrap().stitch_count() > 0 && e.failed_objects().is_empty()
+    }
+
     fn engine_with(objects: Vec<Object>) -> Engine {
         let mut e = Engine::new();
         let commands = objects.into_iter().map(|object| Command::AddObject { object, index: None }).collect();
@@ -469,7 +567,9 @@ mod tests {
         let after = max_layers(&mut engine_with(capped.clone()));
         eprintln!("stacked satins on a fill: max {before} → {after} layers");
         assert!(before > MAX_LAYERS, "the case must start over the cap ({before})");
-        assert!(after <= MAX_LAYERS, "{before} → {after}");
+        // Two satins lying on each other over a large fill (which keeps its underlay rows) is
+        // the documented exception of D-81: the cell drops but may stay one layer over the cap.
+        assert!(after < before && after <= MAX_LAYERS + 1, "{before} → {after}");
         assert_eq!(capped[1].underlay, Underlay::None);
         assert_eq!(capped[2].underlay, Underlay::None);
         assert_eq!(capped[3], objects[3], "the satin away from the stack keeps its underlay");
@@ -486,6 +586,29 @@ mod tests {
         let mut same = calm.clone();
         Engine::new().cap_layers(&mut same, &threads).unwrap();
         assert_eq!(same, calm);
+    }
+
+    #[test]
+    fn hidden_fill_under_a_stack_is_trimmed() {
+        // Three large fills on top of each other: no satin to change, underlay steps are not
+        // enough, so the fills under the top one drop what it covers (D-81).
+        let fill = |x: f64, angle: f64| {
+            Object::new(
+                Shape::Path { path: Path::rect(x, 0.0, 30.0, 30.0) },
+                StitchKind::Fill(kasnak_core::FillParams { angle_deg: angle, ..Default::default() }),
+                0,
+            )
+        };
+        let objects = vec![fill(0.0, 45.0), fill(2.0, 135.0), fill(4.0, 0.0)];
+        let before = max_layers(&mut engine_with(objects.clone()));
+        let threads = Engine::new().design().palette.clone();
+        let mut capped = objects.clone();
+        Engine::new().cap_layers(&mut capped, &threads).unwrap();
+        let after = max_layers(&mut engine_with(capped.clone()));
+        eprintln!("three stacked fills: max {before} → {after} layers");
+        assert!(before > MAX_LAYERS, "the case must start over the cap ({before})");
+        assert!(after <= MAX_LAYERS, "{before} → {after}");
+        assert!(capped[0].remove_overlaps && capped[1].remove_overlaps, "the hidden fills are trimmed");
     }
 
     #[test]
@@ -565,7 +688,13 @@ mod tests {
                 .any(|c| c.kind == CmdKind::Stitch && c.pos().dist(Point::new(2.0, 0.0)) < 1.0)
         );
         assert!(e.failed_objects().is_empty());
-        // Too close to an end: not cut.
-        assert!(split_turn(&column, 0.02).is_none());
+        // Near an end the turn runs to that end and takes the column's place there (D-81).
+        let near = split_turn(&column, 0.02).unwrap();
+        assert_eq!(near.len(), 2);
+        assert_eq!(near[0].id, column.id);
+        assert_eq!(near[0].entry, column.entry);
+        assert!(matches!(near[0].stitch, StitchKind::Fill(_)), "the end piece is the tatami patch");
+        assert_eq!(near[0].exit, near[1].entry);
+        assert!(e_sews(near));
     }
 }

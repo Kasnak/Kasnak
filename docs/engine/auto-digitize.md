@@ -128,18 +128,31 @@ clamped, not errors. Library code never panics on hostile input.
 | 14 | Line block | `lib::chain_line_objects` | Line art and contours are sewn **last**, one block per thread; region objects of those colors (black fills) join the same nearest-neighbour tour (open lines entered at the nearer end, closed shapes at their closest point), starting where the regions ended. |
 
 **Layer cap** (`kasnak-engine` `layer_cap`, owner rule 2026-12-12: no 1 mm cell of the density
-map over 7 thread layers). `Engine::auto_digitize` plans the result on a scratch engine before it
-enters the design and fixes only the cells over 7.35 layers (measured on the stream rounded to
-the 0.1 mm grid of machine files), in this order: satins with a layer there lose their underlay
+map at 7 thread layers or more, the view's purple band; D-80 capped at 7, D-81 at 6).
+`Engine::auto_digitize` plans the result on a scratch engine before it enters the design and
+fixes only the cells over 6.35 layers (measured on the stream rounded to the 0.1 mm grid of
+machine files), in this order, one kind per round: satins with a layer there lose their underlay
 (up to 4 mm wide; wider ones keep an edge run); a column piling 4.5 layers there by itself (a
-tight turn) is cut in three and its turn piece (3.5 mm each way) becomes a small tatami patch
-with rows across the column; if the cell is still over and no satin is left to change, fills with
-1.5 layers there get a lighter underlay, one step per round: small fills (at most 300 mm², or no
-5 mm disc fits in them) sew without it; larger ones keep their tatami rows and lose the edge run,
-then the rows open to the light-fabric 2.5 mm. A large fill never loses its whole underlay. Up to
-six rounds; the scratch engine's stitches and plan are kept, so nothing is generated twice.
-Overlap removal (cuts cost visible travel) and lower density (opens the cloth at a turn) were measured and left
-out.
+tight turn) is cut and its turn piece (3.5 mm each way, or up to the end when the turn is that
+close to one) becomes a small tatami patch with rows across the column; if the cell is still
+over and no satin is left to change, fills with 1.5 layers there get a lighter underlay, one
+step per round: small fills (at most 300 mm², or no 5 mm disc fits in them) sew without it;
+larger ones keep their tatami rows and lose the edge run, then the rows open to the light-fabric
+2.5 mm. A large fill never loses its whole underlay. Then (D-81) fills with 1.5 layers in a hot
+cell get `remove_overlaps` (their stitches under later objects go, 0.4 mm kept under the edge),
+and last an object whose tie-in or tie-off lies in a hot cell is pinned the other way round
+(entry and exit swapped, once). Up to ten rounds; rounds can trade a cell for a neighbour (a
+trimmed fill re-routes), so the cap keeps the objects of the round with the least summed excess.
+The scratch engine's stitches and plan are kept, so nothing is generated twice. Lower density
+(opens the cloth at a turn) was measured and left out.
+
+Measured (D-81, 1 mm cells at 7+ / highest cell; the owner's images measured locally, never in
+the repo): cartoon face, complex logo, badge stay at 0 (max 5–6); goat logo 18 / 8 with the
+cap at 7 → 5 / 7; Edward illustration 24 / 10 → 5 / 7; Elric brothers 51 / 9 → 17 / 9. What
+remains is where two strokes lie on each other (two columns crossing at a junction, two
+highlights side by side): each is thin, both together reach 7, and neither underlay nor overlap
+removal touches it (satins keep their stitches under later objects). Visible travel grows by
+up to 13 % on the illustrations; bare cloth stays under 1 mm² per design.
 
 ## Classification rules
 
