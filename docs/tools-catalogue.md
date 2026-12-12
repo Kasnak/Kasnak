@@ -438,6 +438,38 @@ pen-friendly handles, the same feature in Kasnak Web where the lite limits allow
 | HL-04 | Guided tutorials and sample designs | — | Learns digitizing step by step. | ❌ | Short interactive tours on real sample designs | M | M | ui |
 | HL-05 | Context help | — | Opens help for the current tool. | ✅ wave K1 | F1 opens the docs page of the active tool or panel | S | M | ui |
 
+### 1.23 Might-add list: from Zigzag's README (2026-12-13)
+
+Owner request (2026-12-13): read the README of Zigzag (an open-source embroidery editor,
+Apache-2.0; main branch, after 0.1.21) and list what Kasnak might add. Kept here, outside the
+counts of §2, until the owner picks items for a wave. Only functions Kasnak lacks are listed;
+Zigzag's features that Kasnak already has (stitch editing, personalised names from a list,
+match-all, USB stick save, cap order and fabrics, field arithmetic and units, triangle locks,
+test swatches, simplify design, connect bar, tartan and multicolour satin) are left out. Already
+in the catalogue and also shipped by Zigzag: single-colour line photo (AD-09), sending to Brother
+machines (MC-01, D-75), panel layout (CU-06). Kasnak's versions are written by us (owner rule:
+read, never copy).
+
+| ID | Function | Also known as | What it does for the user | Kasnak today | Modern Kasnak proposal | Effort | Value | Team |
+|---|---|---|---|---|---|---|---|---|
+| MA-01 | Machine list by brand and model | — | Pick your own machine and get its hoops, file format, shortest stitch and locks without guessing. | 🟡 7 profiles (generic VP3 / PES / JEF / EXP / DST, Pfaff creative 1.5 and icon 2) and `.kasmachine` import | Brand → model menus (Brother, Baby Lock, Bernina, Janome, Husqvarna Viking, Pfaff, Singer, Melco, Tajima / ZSK…) with each model's hoops, from public manuals | M | H | formats, ui |
+| MA-02 | Install without administrator rights | per-user install | Installs and updates without a Windows permission prompt. | ❌ machine-wide install, a UAC prompt per install / update | Per-user NSIS install with the D-70 in-place update kept; move existing installs once | S | H | desktop |
+| MA-03 | Contextual task bar | — | Shows the next likely actions under the selection, so tools are found without exploring menus. | ❌ (right panel, context menu, palette) | A small floating bar under the selection: stitch type, thread, edit points, simplify, unite, duplicate; can be moved or hidden | M | H | ui |
+| MA-04 | Export all formats at once | — | Writes every machine format plus a README (which machine reads which file, thread order), the worksheet and a preview into a folder or zip; what design sellers attach to a listing. | ❌ one format per export | "Export all…" in the Export dialog and the CLI (`--all`) | S | M | io, ui |
+| MA-05 | My thread box | thread kit | Keeps designs to the spools you own (a brand's 12 / 40 / 61-spool kits or your own list). | 🟡 user charts (D-51) and match all (CO-07) | Tick owned spools per chart; match all and image-to-design use only those | S | M | formats, ui |
+| MA-06 | Satin brush | — | Paint a freehand line that comes out smooth and sewn as a satin at a set width (the cursor shows the width). | ❌ (pencil makes a path, then set the stitch) | Pencil variant with width, smoothness and sharp-turn keeping | S | M | ui |
+| MA-07 | Blob brush | — | Paint a filled shape; where it overlaps fills in the same thread they merge into one. | ❌ | Brush that unions into same-thread fills, one undo step | M | M | ui, engine |
+| MA-08 | Path clean-up brushes | smooth tool, path eraser | Drag along a path to smooth it, across it to erase part of it, between two ends to join them. | 🟡 simplify slider (IN-15), knife, continue a line (IN-13) | Three brushes in the node-editing group | M | M | ui |
+| MA-09 | Shape builder | — | With overlapping shapes selected, drag across parts to merge them (or remove parts). | 🟡 boolean commands | Drag-to-merge on the canvas, using the existing booleans | M | M | ui |
+| MA-10 | Live round corners | — | Drag a corner widget to round corners (round, inverted, chamfer), kept editable. | 🟡 rounded rectangle only | Corner widget on any path in node editing, plus a dialog with a radius | M | M | ui, engine |
+| MA-11 | Transform again, rotate about a point | Ctrl+D | Repeats the last move or turn (with a copy), e.g. copies around a ring; the turn's centre can be put anywhere. | 🟡 arrays (wave K5), rotate about the centre | Ctrl+D repeat and a draggable rotation centre that snaps to anchors | S | M | ui |
+| MA-12 | Ripple fill | — | Open running-stitch rows following the outline, or one spiral: a light, decorative fill. | ❌ (contour fill is dense) | Contour generator with open rows and a run stitch | S | L | stitch |
+| MA-13 | Live distort effects | — | Pucker-bloat, roughen, twist and zig-zag on shapes, kept editable. | ❌ (envelopes, AR-21; deferred in D-66) | Effects stack on the shape like envelopes | M | L | engine, ui |
+| MA-14 | Assistant: notes, choices, variants | — | Pin notes on the canvas for the assistant; it answers with clickable choices, offers versions side by side, explains how to do a step by hand, and marks the objects it is changing. | 🟡 assistant edits the design (HL-01) | Canvas notes, choice cards, a variants view and "show me how" answers | M | M | ai, ui |
+| MA-15 | Crash log and "Report a problem" | — | Keeps a short private log when Kasnak fails and offers a pre-filled report (version, system; personal names removed); nothing is sent unless the user posts it. | ❌ (open question Q-06) | Desktop crash handler + Help › Report a problem | S | M | desktop |
+| MA-16 | Break a satin shape into columns | — | Turns a satin shape into the two-rail columns it is sewn as, each editable. | ❌ | Command on satin shapes, using the engine's own column split | M | M | stitch, ui |
+| MA-17 | Share a design as a web page | — | A page with the design's picture, a stitch player and its machine files, with a licence and who may see it. | ❌ (accounts and sync proposal, D-74, waits on the owner) | Part of the D-74 server, when the owner decides | L | M | web, io |
+
 ---
 
 ## 2. Summary counts
