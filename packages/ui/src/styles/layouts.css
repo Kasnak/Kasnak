@@ -598,3 +598,166 @@
 .kasnak-app[data-ui-style='canvas'] .k-lib-pane[data-mode='side'] {
   margin-right: var(--panel-gap);
 }
+
+/* ===== One family of surfaces (owner report 2026-12-12, D-77) =====
+   Every surface that opens over or beside the canvas has one shape per interface style.
+   Panels with a title (history, AI assistant, function panel, library) share one header and
+   padding scale. Popups (menus, popovers, dialogs, the command palette, toasts, the help card,
+   cards on the canvas) share one radius, edge and depth. Canvas first floats all of them as
+   cards with no hard line against the canvas; guided and studio stay docked, with their own
+   lines and radii. */
+
+/* --- panel headers: icon, title, icon buttons on the right (all styles) --- */
+.k-fn-header,
+.k-ai-header,
+.k-history-header,
+.k-lib-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: calc(var(--control-h) + 12px);
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.k-fn-title,
+.k-ai-header h3,
+.k-history-header h3,
+.k-lib-title {
+  margin: 0;
+  font-size: calc(var(--fs) + 1px);
+  font-weight: 600;
+  color: var(--text);
+}
+.k-history-header h3 {
+  flex: 1;
+}
+.k-fn-icon,
+.k-ai-header > svg,
+.k-history-header > svg,
+.k-lib-head-icon {
+  flex: none;
+  color: var(--accent-text);
+}
+/* the same inset as the function panel's body */
+.k-ai-provider {
+  padding: 10px 14px 2px;
+}
+.k-ai-messages {
+  padding: 8px 14px 12px;
+}
+.k-ai-composer {
+  padding: 10px 14px 12px;
+}
+.k-history-list {
+  padding: 6px 8px 8px;
+}
+.k-history-empty,
+.k-history-hint {
+  padding: 10px 14px 12px;
+}
+
+/* --- popups: one radius, edge and depth (all styles) --- */
+.k-menu,
+.k-popover,
+.k-modal,
+.k-palette,
+.k-toast,
+.k-help-card,
+.k-busy-card,
+.k-sim-event,
+.k-truesize,
+.k-stack-chooser {
+  border: 1px solid var(--border);
+  border-radius: var(--float-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+}
+.k-menu {
+  padding: 6px;
+}
+.k-menu-item {
+  border-radius: max(var(--radius-xs), calc(var(--float-radius) - 6px));
+}
+/* cards and bars on the canvas: the same shape, one step lower */
+.k-empty,
+.k-density-legend:not(.inline),
+.k-minimap,
+.k-tool-options,
+.k-arr-bar,
+.k-selbar,
+.k-guide-editor {
+  border: 1px solid var(--border);
+  border-radius: var(--float-radius);
+  box-shadow: var(--float-shadow);
+}
+.k-tooltip {
+  border-radius: var(--radius-sm);
+}
+/* buttons of a form inside a dialog sit on the right, like the dialog's own footer */
+.k-form-actions {
+  justify-content: flex-end;
+}
+
+/* --- canvas first: no hard lines against the canvas, a soft edge instead --- */
+:root[data-ui-style='canvas'] .k-menu,
+:root[data-ui-style='canvas'] .k-popover,
+:root[data-ui-style='canvas'] .k-modal,
+:root[data-ui-style='canvas'] .k-palette,
+:root[data-ui-style='canvas'] .k-toast,
+:root[data-ui-style='canvas'] .k-help-card,
+:root[data-ui-style='canvas'] .k-busy-card,
+:root[data-ui-style='canvas'] .k-sim-event,
+:root[data-ui-style='canvas'] .k-truesize,
+:root[data-ui-style='canvas'] .k-stack-chooser {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px var(--hover), var(--shadow-lg);
+}
+:root[data-ui-style='canvas'] .k-toast.error {
+  box-shadow: 0 0 0 1px var(--danger-soft), var(--shadow-lg);
+}
+:root[data-ui-style='canvas'] .k-toast.warning {
+  box-shadow: 0 0 0 1px var(--warning-soft), var(--shadow-lg);
+}
+:root[data-ui-style='canvas'] .k-empty,
+:root[data-ui-style='canvas'] .k-density-legend:not(.inline),
+:root[data-ui-style='canvas'] .k-minimap,
+:root[data-ui-style='canvas'] .k-tool-options,
+:root[data-ui-style='canvas'] .k-arr-bar,
+:root[data-ui-style='canvas'] .k-selbar,
+:root[data-ui-style='canvas'] .k-guide-editor,
+:root[data-ui-style='canvas'] .k-issues-bar,
+:root[data-ui-style='canvas'] .k-fn-tab {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px var(--hover), var(--float-shadow);
+}
+
+/* --- canvas first: the right column is a stack of floating cards (desktop widths) ---
+   Properties, history and the AI assistant each float with the gap between them; the function
+   panel floats one gap off the column's left edge, over the canvas (it still never resizes it). */
+@media (min-width: 761px) {
+  .kasnak-app[data-ui-style='canvas'] > .k-right {
+    gap: var(--panel-gap);
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .kasnak-app[data-ui-style='canvas'] .k-right > .k-properties,
+  .kasnak-app[data-ui-style='canvas'] .k-right > .k-history,
+  .kasnak-app[data-ui-style='canvas'] .k-right > .k-ai,
+  .kasnak-app[data-ui-style='canvas'] .k-right > .k-props-strip {
+    border: 0;
+    border-radius: var(--float-radius);
+    background: var(--panel);
+    box-shadow: var(--float-shadow);
+    overflow: hidden;
+  }
+  .kasnak-app[data-ui-style='canvas'] .k-right > .k-props-strip {
+    flex: 1;
+  }
+  .kasnak-app[data-ui-style='canvas'] .k-fn-panel {
+    right: calc(100% + var(--panel-gap));
+    border-radius: var(--float-radius);
+  }
+}

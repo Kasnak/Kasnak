@@ -12,6 +12,9 @@ the build was made from uncommitted changes.
 ## [Unreleased]
 
 ### Changed
+- Every panel and popup has the same look (PLAN.md D-77): in Canvas first the properties, history
+  and AI assistant panels are separate floating cards, and menus, popovers, dialogs, toasts and
+  tooltips share one corner radius and shadow in every style.
 - Kasnak is now licensed under the GNU Affero General Public License, version 3 or later
   (AGPL-3.0-or-later; PLAN.md D-02). It was GPL-3.0-or-later.
 - The density map's readout lists the threads stitched at the spot under the pointer, in sewing
