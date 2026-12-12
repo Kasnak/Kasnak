@@ -1,5 +1,6 @@
 // Digitizing tools (tool parity wave T1):
-//   column   – satin column from two rails: clicks alternate left / right edge (drag = curve)
+//   column   – satin column from two rails: clicks alternate left / right edge (right click = curve
+//              point on that rail, drag = pull a curve handle)
 //   hole     – draw holes into the selected closed shape (or an outline first, then holes)
 //   manual   – place needle points one by one (manual stitches)
 //   applique – draw a closed shape that becomes an appliqué object
@@ -21,6 +22,8 @@ import { canAddHole, nextName } from '../lib/objects';
 import { currentMachine } from '../store/store';
 import type { CanvasPointer, Tool, ToolContext } from './types';
 import { showSnapHint, snapPoint } from './snap';
+import { tensionFor, traceNodes, type TracePoint } from './spline';
+import { loadTracePrefs } from './tracePrefs';
 
 /** IN-12: triple stitches — every stitch a→b is sewn a→b→a→b. */
 export function tripleStitches(points: Point[]): Point[] {
@@ -105,9 +108,20 @@ export function columnFromClicks(nodes: PathNode[]): Extract<Shape, { type: 'col
 }
 
 export function createColumnTool(ctx: ToolContext): Tool {
-  const placer = new NodePlacer(ctx);
+  /** The clicks, alternating rail A / rail B; a curve point's handles follow the spline.ts rule along its own rail. */
+  let pts: TracePoint[] = [];
+  let dragging = false;
   let cursor: Point | null = null;
   let previewId = newId();
+
+  /** The clicks as Bézier nodes (A, B, A, B, …). */
+  const placed = (): PathNode[] => {
+    const o = { closed: false, tension: tensionFor(ctx.state().tracePrefs.smoothness) };
+    const rails = [0, 1].map((r) => traceNodes(pts.filter((_, i) => i % 2 === r), o));
+    return pts.map((_, i) => rails[i % 2][i >> 1]);
+  };
+  const handles = (nodes: PathNode[]): [Point, Point][] =>
+    pts.flatMap((pt, i) => (pt.handle ? ([[nodes[i].p, nodes[i].h_in!], [nodes[i].p, nodes[i].h_out!]] as [Point, Point][]) : []));
 
   const columnObject = (shape: Extract<Shape, { type: 'column' }>, name: string): KObject => {
     const obj = newObject(shape, defaultStitch('satin'), activeThread(ctx), name);
@@ -115,7 +129,7 @@ export function createColumnTool(ctx: ToolContext): Tool {
   };
 
   const update = () => {
-    const nodes = placer.nodes;
+    const nodes = placed();
     if (nodes.length === 0) {
       ctx.store.setState({ toolPreview: null });
       return;
@@ -132,28 +146,29 @@ export function createColumnTool(ctx: ToolContext): Tool {
         closed: false,
         nodes: nodes.map((n) => n.p),
         nodeRails: nodes.map((_, i) => (i % 2) as 0 | 1),
-        handles: placer.handles(),
+        handles: handles(nodes),
         rungs,
         cursor: cursor ?? undefined,
       },
     });
     // Live stitches of the column so far (not committed).
     const shape = columnFromClicks(nodes);
-    if (shape && !placer.dragging) {
+    if (shape && !dragging) {
       const obj = { ...columnObject(shape, ''), id: previewId };
       ctx.controller.preview({ type: 'add_object', object: obj, index: null });
     }
   };
 
   const reset = () => {
-    placer.reset();
+    pts = [];
+    dragging = false;
     cursor = null;
     previewId = newId();
     ctx.store.setState({ toolPreview: null });
   };
 
   const finish = () => {
-    const shape = columnFromClicks(placer.nodes);
+    const shape = columnFromClicks(placed());
     reset();
     if (!shape) {
       ctx.controller.cancelPreview();
@@ -167,22 +182,27 @@ export function createColumnTool(ctx: ToolContext): Tool {
   return {
     id: 'column',
     cursor: 'crosshair',
-    hint: () => (placer.nodes.length % 2 === 0 ? 'hints.columnA' : 'hints.columnB'),
+    hint: () => (pts.length % 2 === 0 ? 'hints.columnA' : 'hints.columnB'),
+    activate: () => loadTracePrefs(ctx.controller),
     down(e) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.button !== 2) return;
       // A second press on the same spot (the double click that finishes) adds nothing.
-      const last = placer.nodes[placer.nodes.length - 1];
+      const last = pts[pts.length - 1];
       if (last && dist(ctx.toScreen(last.p), e.screen) < 4) return;
-      placer.down(e.world);
+      pts.push({ p: e.world, curve: e.button === 2 });
+      dragging = true;
       update();
     },
     move(e) {
-      if (placer.dragging) placer.drag(e);
-      else cursor = e.world;
+      if (dragging) {
+        // pull a symmetric handle (back within 3 px: none)
+        const i = pts.length - 1;
+        pts[i] = { ...pts[i], handle: dist(ctx.toScreen(pts[i].p), e.screen) > 3 ? e.world : undefined };
+      } else cursor = e.world;
       update();
     },
     up() {
-      placer.dragging = false;
+      dragging = false;
       update();
     },
     doubleClick() {
@@ -193,16 +213,16 @@ export function createColumnTool(ctx: ToolContext): Tool {
         finish();
         return true;
       }
-      if (e.key === 'Backspace' && placer.nodes.length) {
-        placer.nodes.pop();
-        if (placer.nodes.length < 4) ctx.controller.cancelPreview();
+      if (e.key === 'Backspace' && pts.length) {
+        pts.pop();
+        if (pts.length < 4) ctx.controller.cancelPreview();
         update();
         return true;
       }
       return false;
     },
     cancel() {
-      if (placer.nodes.length) ctx.controller.cancelPreview();
+      if (pts.length) ctx.controller.cancelPreview();
       reset();
     },
   };

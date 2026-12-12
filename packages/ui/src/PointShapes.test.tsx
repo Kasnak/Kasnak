@@ -36,6 +36,32 @@ describe('closed / open shape tools', () => {
     expect(screen.getAllByRole('combobox', { name: 'New lines' }).length).toBeGreaterThan(0);
   });
 
+  it('line, satin line, pen and column take right clicks (no canvas menu) and say so in the hint', async () => {
+    await renderApp();
+    const canvas = screen.getByRole('application', { name: 'Design canvas' });
+    for (const [k, name] of [
+      ['l', 'Line'],
+      ['s', 'Satin line'],
+      ['p', /^Pen/],
+      ['c', /^Satin column/],
+    ] as const) {
+      fireEvent.keyDown(window, { key: k });
+      await waitFor(() => expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe('true'));
+      expect(document.querySelector('.k-status-hint')?.textContent).toMatch(/right click: curve point/);
+      // (jsdom has no PointerEvent: a mouse event of that type carries the button)
+      fireEvent(canvas, new MouseEvent('pointerdown', { bubbles: true, button: 2, buttons: 2, clientX: 200, clientY: 150 }));
+      fireEvent(canvas, new MouseEvent('pointerup', { bubbles: true, button: 2, clientX: 200, clientY: 150 }));
+      if (k === 'l') {
+        // the right click placed a curve point
+        await waitFor(() => expect(document.querySelector('.k-trace-node.curve')).not.toBeNull());
+        expect(screen.getByRole('radiogroup', { name: 'Next point' })).toBeTruthy();
+      }
+      expect(!fireEvent.contextMenu(canvas)).toBe(true);
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.keyDown(window, { key: 'Escape' });
+    }
+  });
+
   it('the Design panel pickers are saved per user', async () => {
     const engine = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: 'New objects' })); // ui-fixes (owner report 2026-10-26): a fold-away group

@@ -182,6 +182,37 @@ describe('satin column tool', () => {
   });
 });
 
+describe('satin column: right click = curve point', () => {
+  it('puts a curve point on the current rail; its handles follow that rail (spline rule); left clicks stay corners', async () => {
+    const { store, c, ctx, at, key } = await toolSetup();
+    const tool = createTool('column', ctx);
+    const click = (x: number, y: number, button = 0) => {
+      tool.down!(at(x, y, { button, buttons: button === 2 ? 2 : 1 }));
+      tool.up!(at(x, y, { button, buttons: 0 }));
+    };
+    click(0, 0);
+    click(0, 10);
+    click(20, -5, 2); // rail A: a curve point
+    expect(tool.hint()).toBe('hints.columnB');
+    click(20, 8);
+    click(40, 0);
+    click(40, 10);
+    tool.key!(key('Enter'));
+    await c.settled();
+    const o = store.getState().design!.objects[0];
+    if (o.shape.type !== 'column') throw new Error('column expected');
+    const a = o.shape.rail_a.subpaths[0].nodes;
+    expect(a.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner']);
+    // tangent along its own rail's neighbours (0,0) → (40,0), not towards the other rail
+    expect(a[1].h_in!.y).toBeCloseTo(-5);
+    expect(a[1].h_out!.y).toBeCloseTo(-5);
+    expect(a[1].h_out!.x).toBeCloseTo(20 + Math.hypot(20, 5) / 3);
+    expect(o.shape.rail_b.subpaths[0].nodes).toEqual([node(0, 10), node(20, 8), node(40, 10)]);
+    expect(o.shape.rungs).toHaveLength(3);
+    c.dispose();
+  });
+});
+
 describe('hole tool', () => {
   const triangle = (tool: ReturnType<typeof createTool>, at: (x: number, y: number) => CanvasPointer, x0: number, y0: number) => {
     tool.down!(at(x0, y0));

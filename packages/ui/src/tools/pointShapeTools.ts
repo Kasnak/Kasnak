@@ -8,6 +8,10 @@
 //   closed: click the first point (magnetic) or Enter closes; then H draws a hole inside it, Enter
 //           finishes, a click starts the next shape.
 //   open:   Enter or double-click finishes.
+//   line / satin line (L / S): like open, plus a click on the first point (3+ points)
+//           closes it (line → closed shape, satin → `centre_line` border loop). Alt = no snapping
+//           only (a corner, as these tools always did; right click or the chip make curves), and
+//           no snapping to tracing-image edges, so corner-only lines come out as before.
 // Keyboard: arrow keys move a point cursor (Shift = 10 mm); Enter drops a point there (Alt+Enter
 // a curve point); Enter again without moving finishes.
 //
@@ -18,7 +22,7 @@
 // off, when the pointer is on the first point ready to close (default), or always (debounced).
 // Nothing calls the engine on pointer moves otherwise.
 
-import { newId, newObject, type KObject, type Path, type PathNode, type Point } from '@kasnak/engine-api';
+import { defaultSatin, newId, newObject, type KObject, type Path, type PathNode, type Point, type StitchKind } from '@kasnak/engine-api';
 import { cmdLabel } from '../app/labels';
 import { dist } from '../lib/geometry';
 import { nextName } from '../lib/objects';
@@ -55,8 +59,12 @@ interface Mods {
   buttons: number;
 }
 
-export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
-  const id = closed ? 'closedShape' : 'openShape';
+export type PointShapeToolId = 'closedShape' | 'openShape' | 'line' | 'satin';
+
+export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): Tool {
+  const closed = id === 'closedShape';
+  /** Line / satin line: open, but a click on the first point closes it. */
+  const polyline = id === 'line' || id === 'satin';
   const minPoints = closed ? 3 : 2;
   let points: TracePoint[] = [];
   /** The pending point (pointer after snapping / constraining). */
@@ -92,12 +100,19 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     subpaths: [{ closed: isClosed, nodes: traceNodes(pts, { closed: isClosed, tension: tension() }) }],
   });
 
+  // A satin line that comes back to its start is a border loop: a closed path sewn along its
+  // centre line (`centre_line`), not auto columns filling the shape.
+  const stitchFor = (isClosed: boolean): StitchKind =>
+    id === 'satin' ? { type: 'satin', ...defaultSatin(), centre_line: isClosed } : ctx.controller.newStitch(polyline ? isClosed : closed);
+
   const buildObject = (pts: TracePoint[], name: string, isClosed = closed): KObject =>
-    newObject({ type: 'path', path: pathOf(pts, isClosed) }, ctx.controller.newStitch(closed), thread(), name);
+    newObject({ type: 'path', path: pathOf(pts, isClosed) }, stitchFor(isClosed), thread(), name);
 
   /** Kind of a plain placement: the chip's choice (or curve with right click / Alt). */
   const nextCurve = (force = false) => force || ctx.state().nextPointKind === 'curve';
-  const closable = () => closed && points.length >= minPoints;
+  /** Alt+click makes a curve point (line / satin line: Alt only places freely, as before). */
+  const altCurve = !polyline;
+  const closable = () => (closed || polyline) && !base && points.length >= 3;
   const inMagnet = (screen: Point) => closable() && dist(ctx.toScreen(points[0].p), screen) <= CLOSE_PX;
 
   const hitNode = (screen: Point): number => {
@@ -134,7 +149,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
         showSnapHint(ctx, sn.hint);
         return { p: sn.p, snap: null };
       }
-      const e = snapWorldToEdge(ctx, world, EDGE_SNAP_PX, refresh);
+      const e = polyline ? null : snapWorldToEdge(ctx, world, EDGE_SNAP_PX, refresh);
       if (e) {
         showSnapHint(ctx, null);
         return { p: e, snap: 'edge' };
@@ -176,7 +191,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     const last = points[points.length - 1];
     if (!cursor || !last || press || snap === 'close') return null;
     if (dist(cursor, last.p) < 1e-9) return null;
-    return { p: cursor, curve: nextCurve(mods.alt) };
+    return { p: cursor, curve: nextCurve(altCurve && mods.alt) };
   };
 
   const publish = () => {
@@ -327,7 +342,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     setPreview(null);
   };
 
-  const finish = async () => {
+  const finish = async (isClosed = closed) => {
     if (points.length < minPoints) return;
     const pts = points;
     const b = base;
@@ -344,7 +359,8 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     lastScreen = null;
     setPreview(null);
     const s = ctx.state();
-    const obj = buildObject(pts, nextName(s.design, ctx.t(closed ? 'shapes.shape' : 'shapes.line')));
+    const nameKey = id === 'satin' ? 'shapes.satin' : !isClosed ? 'shapes.line' : polyline ? 'shapes.polygonShape' : 'shapes.shape';
+    const obj = buildObject(pts, nextName(s.design, ctx.t(nameKey)), isClosed);
     const ok = await ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
     if (!ok) return;
     if (closed) {
@@ -374,14 +390,14 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
     press = null;
     if (!pr || pr.kind === 'new' || pr.dragged) return;
     if (pr.close) {
-      void finish();
+      void finish(true);
       return;
     }
     // A click on a placed point: the last one is a double click's second press (ignored);
     // any other one places a new point there, as a click anywhere would.
     if (pr.index === points.length - 1) return;
     const r = effective(e.world, e.screen, mods);
-    add(r.p, e.button === 2 || e.alt || nextCurve());
+    add(r.p, nextCurve(e.button === 2 || (altCurve && e.alt)));
   };
 
   function down(e: CanvasPointer) {
@@ -405,17 +421,19 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
       if (b) {
         // continue the selected open line from this end (its end point becomes the first point)
         const end = b.nodes[b.nodes.length - 1];
-        const handle = end.kind !== 'corner' && end.h_in ? { x: 2 * end.p.x - end.h_in.x, y: 2 * end.p.y - end.h_in.y } : undefined;
+        // line / satin line: a corner where the new part starts (as these tools always did)
+        const smooth = !polyline && end.kind !== 'corner';
+        const handle = smooth && end.h_in ? { x: 2 * end.p.x - end.h_in.x, y: 2 * end.p.y - end.h_in.y } : undefined;
         justClosed = null;
         base = b;
-        points = [{ p: { ...end.p }, curve: end.kind !== 'corner', handle }];
+        points = [{ p: { ...end.p }, curve: smooth, handle }];
         cursor = { ...end.p };
         publish();
         return;
       }
     }
     const r = effective(e.world, e.screen, mods);
-    add(r.p, e.button === 2 || e.alt || nextCurve());
+    add(r.p, nextCurve(e.button === 2 || (altCurve && e.alt)));
     press = { kind: 'new', index: points.length - 1, start: e.screen, dragging: false };
     cursor = r.p;
     snap = r.snap;
@@ -568,7 +586,7 @@ export function createPointShapeTool(ctx: ToolContext, closed: boolean): Tool {
   return {
     id,
     cursor: 'crosshair',
-    hint: () => (justClosed ? 'hints.closedShapeDone' : closed ? 'hints.closedShape' : 'hints.openShape'),
+    hint: () => (justClosed ? 'hints.closedShapeDone' : `hints.${id}`),
     down,
     move,
     up,

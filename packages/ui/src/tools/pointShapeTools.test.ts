@@ -1,11 +1,14 @@
 // Closed / open shape tools (point-based digitizing / tracing) and the "new stitch" pickers.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import type { PathNode } from '@kasnak/engine-api';
+import type { KObject, PathNode } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { worldToScreen } from '../lib/view';
 import { pointsToPath } from '../lib/pointPath';
+import { cubicAt, polylinePath, segmentCubic } from '../lib/bezier';
+import { distToSegment } from '../lib/geometry';
+import { makePathObject } from '../lib/objects';
 import { stitchForNew } from '../lib/newStitch';
 import { Controller, SETTINGS } from '../store/controller';
 import { createAppStore } from '../store/store';
@@ -452,6 +455,158 @@ describe('open shape tool', () => {
     expect(ns[1].kind).toBe('smooth');
     expect(o.stitch.type).toBe('run');
     c.dispose();
+  });
+});
+
+describe('line and satin line: right click = curve point', () => {
+  const sub = (o: KObject) => {
+    if (o.shape.type !== 'path') throw new Error('path expected');
+    return o.shape.path.subpaths[0];
+  };
+
+  it('left clicks give the same corner nodes as before; a right click makes a curve point and the line bends; Alt = a free corner', async () => {
+    const { store, c, ctx, at, key } = await setup();
+    c.setTool('line');
+    const tool = createTool('line', ctx);
+    expect(tool.hint()).toBe('hints.line');
+    click(tool, at(0, 0));
+    click(tool, at(20, 0));
+    click(tool, at(20, 20));
+    tool.key!(key('Enter'));
+    await c.settled();
+    let o = store.getState().design!.objects[0];
+    const corners = polylinePath(
+      [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+        { x: 20, y: 20 },
+      ],
+      false,
+    ).subpaths[0];
+    expect(sub(o)).toEqual(corners);
+    expect(o.stitch.type).toBe('run');
+    expect(o.name).toBe('Line 1');
+    expect(store.getState().tool).toBe('select');
+
+    const t2 = createTool('line', ctx);
+    click(t2, at(0, 30));
+    click(t2, at(20, 40, { button: 2, buttons: 2 })); // curve point
+    click(t2, at(40, 30, { alt: true })); // Alt only places freely: still a corner
+    t2.key!(key('Enter'));
+    await c.settled();
+    o = store.getState().design!.objects[1];
+    const sp = sub(o);
+    expect(sp.nodes.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner']);
+    const mid = sp.nodes[1];
+    // tangent along previous → next point (horizontal); handles ⅓ of the neighbouring segments (default smoothness)
+    expect(mid.h_in!.y).toBeCloseTo(40);
+    expect(mid.h_out!.y).toBeCloseTo(40);
+    expect(mid.h_out!.x - 20).toBeCloseTo(Math.hypot(20, 10) / 3);
+    expect(20 - mid.h_in!.x).toBeCloseTo(Math.hypot(20, 10) / 3);
+    // the line bends: halfway along the first segment it leaves the straight chord
+    expect(distToSegment(cubicAt(segmentCubic(sp.nodes[0], mid), 0.5), { x: 0, y: 30 }, { x: 20, y: 40 })).toBeGreaterThan(0.5);
+    c.dispose();
+  });
+
+  it('line: the chip makes plain clicks curves; a click on the first point closes it into a shape ("New fills")', async () => {
+    const { store, c, ctx, at, trace } = await setup();
+    const tool = createTool('line', ctx);
+    click(tool, at(0, 0));
+    store.setState({ nextPointKind: 'curve' });
+    click(tool, at(30, 0));
+    store.setState({ nextPointKind: 'corner' });
+    click(tool, at(15, 20, { button: 2, buttons: 2 }));
+    expect(trace().points.map((p) => p.curve)).toEqual([false, true, true]);
+    hover(tool, at(1, 1));
+    expect(trace().snap).toBe('close');
+    click(tool, at(1, 1));
+    await c.settled();
+    const o = store.getState().design!.objects[0];
+    expect(sub(o).closed).toBe(true);
+    expect(sub(o).nodes.map((n) => n.kind)).toEqual(['corner', 'smooth', 'smooth']);
+    expect(o.stitch.type).toBe('fill');
+    expect(o.name).toBe('Shape 1');
+    c.dispose();
+  });
+
+  it('satin line: curve points survive closing on the first point (a centre_line border loop); Backspace removes the last point', async () => {
+    const { store, c, ctx, at, key, trace } = await setup();
+    c.setTool('satin');
+    const tool = createTool('satin', ctx);
+    expect(tool.hint()).toBe('hints.satin');
+    click(tool, at(0, 0));
+    click(tool, at(30, 0, { button: 2, buttons: 2 }));
+    click(tool, at(30, 30));
+    click(tool, at(50, 50));
+    expect(tool.key!(key('Backspace'))).toBe(true);
+    expect(trace().points).toHaveLength(3);
+    click(tool, at(0, 30, { button: 2, buttons: 2 }));
+    click(tool, at(0.5, 0.5)); // the first point closes
+    await c.settled();
+    const o = store.getState().design!.objects[0];
+    expect(o.stitch).toMatchObject({ type: 'satin', centre_line: true, width: 3 });
+    expect(o.name).toBe('Satin line 1');
+    expect(sub(o).closed).toBe(true);
+    expect(sub(o).nodes.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner', 'smooth']);
+    expect(store.getState().tool).toBe('select');
+    // open: a satin line along its centre (Enter)
+    const t2 = createTool('satin', ctx);
+    click(t2, at(60, 0));
+    click(t2, at(80, 10, { button: 2, buttons: 2 }));
+    click(t2, at(100, 0));
+    t2.key!(key('Enter'));
+    await c.settled();
+    const open = store.getState().design!.objects[1];
+    expect(open.stitch).toMatchObject({ type: 'satin', centre_line: false });
+    expect(sub(open).nodes.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner']);
+    c.dispose();
+  });
+
+  it('line continues the selected open line (IN-13): a corner where it joins (as before), right clicks add curve points', async () => {
+    const { store, c, ctx, at, key } = await setup();
+    const base = makePathObject(
+      {
+        subpaths: [
+          {
+            closed: false,
+            nodes: [
+              { p: { x: 0, y: 0 }, kind: 'corner' },
+              { p: { x: 20, y: 0 }, kind: 'smooth', h_in: { x: 15, y: -5 } },
+            ],
+          },
+        ],
+      },
+      0,
+      'Base',
+    );
+    await c.addObjects([base], 'Add');
+    await c.settled();
+    c.select([base.id]);
+    c.setTool('line');
+    const tool = createTool('line', ctx);
+    click(tool, at(20, 0)); // its end
+    click(tool, at(40, 10, { button: 2, buttons: 2 }));
+    click(tool, at(60, 0));
+    tool.key!(key('Enter'));
+    await c.settled();
+    expect(store.getState().design!.objects).toHaveLength(1);
+    expect(displayLabel(c.t, store.getState().doc.undoLabel)).toBe('Continue line');
+    const ns = sub(store.getState().design!.objects[0]).nodes;
+    expect(ns.map((n) => n.p)).toEqual([
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 40, y: 10 },
+      { x: 60, y: 0 },
+    ]);
+    expect(ns[1]).toEqual({ p: { x: 20, y: 0 }, kind: 'corner', h_in: { x: 15, y: -5 } });
+    expect(ns.map((n) => n.kind)).toEqual(['corner', 'corner', 'smooth', 'corner']);
+    expect(store.getState().tool).toBe('select');
+    c.dispose();
+  });
+
+  it('right click goes to the line tools, the pen and the column, not to the canvas menu', () => {
+    for (const t of ['closedShape', 'openShape', 'line', 'satin', 'pen', 'column'] as const) expect(Controller.RIGHT_CLICK_TOOLS.has(t)).toBe(true);
+    expect(Controller.RIGHT_CLICK_TOOLS.has('freehand')).toBe(false);
   });
 });
 

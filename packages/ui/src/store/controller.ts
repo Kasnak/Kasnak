@@ -1176,7 +1176,7 @@ export class Controller {
   /** Tools whose click places a default object (keyboard: Enter on the canvas). */
   static readonly PLACE_TOOLS: ReadonlySet<ToolId> = new Set(['rect', 'ellipse', 'polygon', 'star', 'text']);
   /** Tools that use the right button (curve points); the canvas context menu stays closed for them. */
-  static readonly RIGHT_CLICK_TOOLS: ReadonlySet<ToolId> = new Set(['closedShape', 'openShape']);
+  static readonly RIGHT_CLICK_TOOLS: ReadonlySet<ToolId> = new Set(['closedShape', 'openShape', 'line', 'satin', 'pen', 'column']);
 
   /** Place the active click tool's default object at the view centre, as a click there would. */
   placeAtCenter(): boolean {

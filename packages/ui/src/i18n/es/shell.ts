@@ -251,12 +251,12 @@ export const shellEs: ShellStrings = {
         how: 'Define el número de puntas en la ficha de opciones.\nArrastra para dibujar; Shift la mantiene regular, Alt dibuja desde el centro.',
       },
       line: {
-        what: 'Dibuja líneas rectas: una puntada recta, o un relleno si se cierra.',
-        how: 'Haz clic para añadir puntos.\nEnter o doble clic termina una línea abierta; al hacer clic en el primer punto se cierra la forma.\nShift mantiene pasos de 45°.',
+        what: 'Dibuja líneas con puntos de esquina y de curva: una puntada recta, o un relleno si se cierra.',
+        how: 'Haz clic para un punto de esquina y clic derecho para un punto de curva; arrastrar al colocar tira de un tirador de curva.\nEnter o doble clic termina una línea abierta; al hacer clic en el primer punto se cierra la forma.\nShift mantiene pasos de 45°.',
       },
       pen: {
         what: 'Dibuja curvas suaves con puntos de esquina y de curva.',
-        how: 'Haz clic para una esquina; pulsa y arrastra para una curva suave.\nHaz clic en el primer punto para cerrar, Enter para terminar un trazado abierto.\nBackspace quita el último punto.',
+        how: 'Haz clic para una esquina, clic derecho para un punto de curva automático; pulsa y arrastra para una curva suave.\nHaz clic en el primer punto para cerrar, Enter para terminar un trazado abierto.\nBackspace quita el último punto.',
       },
       freehand: {
         what: 'Dibuja a mano alzada; la línea se suaviza después.',
@@ -264,7 +264,7 @@ export const shellEs: ShellStrings = {
       },
       satin: {
         what: 'Dibuja una línea satén a lo largo de una línea central con un ancho definido.',
-        how: 'Haz clic en puntos a lo largo del centro de la columna.\nEnter o doble clic termina; al hacer clic en el primer punto se crea un bucle de borde satén.\nCambia el ancho en la ficha de opciones o en el panel de propiedades.',
+        how: 'Haz clic en puntos a lo largo del centro de la columna; clic derecho para un punto de curva.\nEnter o doble clic termina; al hacer clic en el primer punto se crea un bucle de borde satén.\nCambia el ancho en la ficha de opciones o en el panel de propiedades.',
       },
       text: {
         what: 'Añade letras.',
@@ -280,7 +280,7 @@ export const shellEs: ShellStrings = {
       },
       column: {
         what: 'Digitaliza una columna de satén con dos raíles; cada par de puntos define la dirección de la puntada.',
-        how: 'Haz clic en un punto de un lado y luego en el punto correspondiente del otro lado, y así sucesivamente.\nArrastra para hacer curvas; Backspace quita el último punto.\nEnter o doble clic termina.',
+        how: 'Haz clic en un punto de un lado y luego en el punto correspondiente del otro lado, y así sucesivamente.\nClic derecho para un punto de curva o arrastra para hacer curvas; Backspace quita el último punto.\nEnter o doble clic termina.',
       },
       hole: {
         what: 'Recorta un agujero en la forma seleccionada.',

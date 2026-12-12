@@ -251,12 +251,12 @@ export const shellFr: ShellStrings = {
         how: 'Réglez le nombre de branches dans la puce d’options.\nFaites glisser pour dessiner ; Shift la garde régulière, Alt dessine à partir du centre.',
       },
       line: {
-        what: 'Dessine des lignes droites : un point droit, ou un remplissage si la forme est fermée.',
-        how: 'Cliquez pour ajouter des nœuds.\nEnter ou double-clic termine une ligne ouverte ; cliquer sur le premier nœud ferme la forme.\nShift conserve des pas de 45°.',
+        what: 'Dessine des lignes à partir de nœuds d’angle et de courbe : un point droit, ou un remplissage si la forme est fermée.',
+        how: 'Cliquez pour un nœud d’angle, clic droit pour un nœud de courbe ; faire glisser en plaçant tire une poignée de courbe.\nEnter ou double-clic termine une ligne ouverte ; cliquer sur le premier nœud ferme la forme.\nShift conserve des pas de 45°.',
       },
       pen: {
         what: 'Dessine des courbes lisses avec des nœuds d’angle et de courbe.',
-        how: 'Cliquez pour un angle, appuyez et faites glisser pour une courbe lisse.\nCliquez sur le premier nœud pour fermer, Enter pour terminer un tracé ouvert.\nBackspace supprime le dernier nœud.',
+        how: 'Cliquez pour un angle, clic droit pour un nœud de courbe automatique, appuyez et faites glisser pour une courbe lisse.\nCliquez sur le premier nœud pour fermer, Enter pour terminer un tracé ouvert.\nBackspace supprime le dernier nœud.',
       },
       freehand: {
         what: 'Dessine à la main ; la ligne est lissée ensuite.',
@@ -264,7 +264,7 @@ export const shellFr: ShellStrings = {
       },
       satin: {
         what: 'Dessine une ligne satin le long d’une ligne centrale avec une largeur donnée.',
-        how: 'Cliquez des nœuds le long du milieu de la colonne.\nEnter ou double-clic termine ; cliquer sur le premier nœud crée une boucle de bordure satin.\nChangez la largeur dans la puce d’options ou dans le panneau des propriétés.',
+        how: 'Cliquez des nœuds le long du milieu de la colonne ; clic droit pour un nœud de courbe.\nEnter ou double-clic termine ; cliquer sur le premier nœud crée une boucle de bordure satin.\nChangez la largeur dans la puce d’options ou dans le panneau des propriétés.',
       },
       text: {
         what: 'Ajoute du lettrage.',
@@ -280,7 +280,7 @@ export const shellFr: ShellStrings = {
       },
       column: {
         what: 'Digitalise une colonne satin à deux rails ; chaque paire de nœuds définit la direction des points.',
-        how: 'Cliquez sur un nœud d’un côté, puis sur le nœud correspondant de l’autre côté, et ainsi de suite.\nFaites glisser pour les courbes ; Backspace supprime le dernier nœud.\nEnter ou double-clic termine.',
+        how: 'Cliquez sur un nœud d’un côté, puis sur le nœud correspondant de l’autre côté, et ainsi de suite.\nClic droit pour un nœud de courbe ou faites glisser pour les courbes ; Backspace supprime le dernier nœud.\nEnter ou double-clic termine.',
       },
       hole: {
         what: 'Découpe un trou dans la forme sélectionnée.',

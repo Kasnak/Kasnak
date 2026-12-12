@@ -5,7 +5,6 @@ import {
   createBoxTool,
   createFreehandTool,
   createHandTool,
-  createLineTool,
   createMeasureTool,
   createTextTool,
 } from './drawTools';
@@ -41,9 +40,10 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
     case 'star':
       return createBoxTool(ctx, id);
     case 'line':
-      return createLineTool(ctx, 'line');
     case 'satin':
-      return createLineTool(ctx, 'satin');
+    case 'closedShape':
+    case 'openShape':
+      return createPointShapeTool(ctx, id);
     case 'pen':
       return createPenGroupTool(ctx);
     case 'freehand':
@@ -64,10 +64,6 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createAppliqueTool(ctx);
     case 'region':
       return createRegionTool(ctx);
-    case 'closedShape':
-      return createPointShapeTool(ctx, true);
-    case 'openShape':
-      return createPointShapeTool(ctx, false);
     case 'ring':
       return createRingTool(ctx);
     case 'knife':

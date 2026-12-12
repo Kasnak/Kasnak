@@ -251,12 +251,12 @@ export const shellDe: ShellStrings = {
         how: 'Stellen Sie die Anzahl der Zacken im Optionen-Chip ein.\nZum Zeichnen ziehen; Shift hält ihn regelmäßig, Alt zeichnet von der Mitte aus.',
       },
       line: {
-        what: 'Zeichnet gerade Linien: einen Steppstich oder, wenn geschlossen, eine Füllung.',
-        how: 'Klicken Sie, um Punkte zu setzen.\nEnter oder Doppelklick beendet eine offene Linie; ein Klick auf den ersten Punkt schließt die Form.\nShift hält 45°-Schritte ein.',
+        what: 'Zeichnet Linien aus Eck- und Kurvenpunkten: einen Steppstich oder, wenn geschlossen, eine Füllung.',
+        how: 'Klicken setzt einen Eckpunkt, Rechtsklick einen Kurvenpunkt; Ziehen beim Setzen zieht einen Kurvengriff.\nEnter oder Doppelklick beendet eine offene Linie; ein Klick auf den ersten Punkt schließt die Form.\nShift hält 45°-Schritte ein.',
       },
       pen: {
         what: 'Zeichnet glatte Kurven mit Eck- und Kurvenpunkten.',
-        how: 'Klicken für eine Ecke, Drücken und Ziehen für eine glatte Kurve.\nKlicken Sie auf den ersten Punkt zum Schließen, Enter beendet einen offenen Pfad.\nBackspace entfernt den letzten Punkt.',
+        how: 'Klicken für eine Ecke, Rechtsklick für einen automatischen Kurvenpunkt, Drücken und Ziehen für eine glatte Kurve.\nKlicken Sie auf den ersten Punkt zum Schließen, Enter beendet einen offenen Pfad.\nBackspace entfernt den letzten Punkt.',
       },
       freehand: {
         what: 'Zeichnet von Hand; die Linie wird danach geglättet.',
@@ -264,7 +264,7 @@ export const shellDe: ShellStrings = {
       },
       satin: {
         what: 'Zeichnet eine Plattstichlinie entlang einer Mittellinie mit fester Breite.',
-        how: 'Klicken Sie Punkte entlang der Mitte der Säule.\nEnter oder Doppelklick beendet; ein Klick auf den ersten Punkt erzeugt eine geschlossene Plattstichrand-Schleife.\nÄndern Sie die Breite im Optionen-Chip oder im Eigenschaftenbereich.',
+        how: 'Klicken Sie Punkte entlang der Mitte der Säule; Rechtsklick setzt einen Kurvenpunkt.\nEnter oder Doppelklick beendet; ein Klick auf den ersten Punkt erzeugt eine geschlossene Plattstichrand-Schleife.\nÄndern Sie die Breite im Optionen-Chip oder im Eigenschaftenbereich.',
       },
       text: {
         what: 'Fügt eine Beschriftung hinzu.',
@@ -280,7 +280,7 @@ export const shellDe: ShellStrings = {
       },
       column: {
         what: 'Digitalisiert eine Plattstichsäule mit zwei Schienen; jedes Punktpaar legt die Stichrichtung fest.',
-        how: 'Klicken Sie einen Punkt auf der einen Seite, dann den passenden Punkt auf der anderen Seite, und so weiter.\nZiehen für Kurven; Backspace entfernt den letzten Punkt.\nEnter oder Doppelklick beendet.',
+        how: 'Klicken Sie einen Punkt auf der einen Seite, dann den passenden Punkt auf der anderen Seite, und so weiter.\nRechtsklick für einen Kurvenpunkt oder Ziehen für Kurven; Backspace entfernt den letzten Punkt.\nEnter oder Doppelklick beendet.',
       },
       hole: {
         what: 'Schneidet ein Loch in die ausgewählte Form.',

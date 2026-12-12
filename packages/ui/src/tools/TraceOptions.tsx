@@ -1,4 +1,4 @@
-// Tracing options in the tool options chip of the closed / open shape tools: smoothness (curve
+// Tracing options in the tool options chip of the point tools (closed / open shape, line, satin line): smoothness (curve
 // tension), "Snap to image edges" (only while a tracing image is shown) and, behind the sliders
 // button, "Stitch preview while drawing" plus a short how-to. Saved per user (tools/tracePrefs.ts).
 
@@ -10,7 +10,8 @@ import { useApp, useController } from '../app/context';
 import { Segmented, Switch } from '../components/common/controls';
 import { loadTracePrefs, setTracePrefs, TRACE_STITCH_PREVIEWS, type TraceStitchPreview } from './tracePrefs';
 
-export function TraceOptions() {
+/** `lineTool`: line / satin line, which don't snap to image edges and where Alt+click is no curve point. */
+export function TraceOptions({ lineTool = false }: { lineTool?: boolean }) {
   const { t } = useTranslation();
   const c = useController();
   const prefs = useApp((s) => s.tracePrefs);
@@ -31,7 +32,7 @@ export function TraceOptions() {
           onChange={(e) => setTracePrefs(c, { smoothness: Number(e.target.value) })}
         />
       </label>
-      {hasImage && (
+      {hasImage && !lineTool && (
         <span className="k-inline-field" title={t('digitize.trace.snapEdgesHint')}>
           {t('digitize.trace.snapEdges')}
           <Switch checked={prefs.snapEdges} label={t('digitize.trace.snapEdges')} onChange={(v) => setTracePrefs(c, { snapEdges: v })} />
@@ -54,7 +55,7 @@ export function TraceOptions() {
             <ul className="k-trace-tips">
               <li>{t('digitize.trace.tipDrag')}</li>
               <li>{t('digitize.trace.tipMove')}</li>
-              <li>{t('digitize.trace.tipFree')}</li>
+              {!lineTool && <li>{t('digitize.trace.tipFree')}</li>}
               <li>{t('digitize.trace.tipUndo')}</li>
             </ul>
           </Popover.Content>

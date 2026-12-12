@@ -1,17 +1,8 @@
-// Drawing tools: rectangle, ellipse, polygon, star (drag a box), line / satin line (click
-// points), pen (Bezier), freehand, text, hand (pan) and measure.
+// Drawing tools: rectangle, ellipse, polygon, star (drag a box), pen (Bezier), freehand, text,
+// hand (pan) and measure. Line / satin line are point tools (pointShapeTools.ts).
 
-import {
-  defaultSatin,
-  defaultStitch,
-  defaultTextSpec,
-  newObject,
-  type Path,
-  type PathNode,
-  type Point,
-  type StitchKind,
-} from '@kasnak/engine-api';
-import { polylinePath, isClosedPath } from '../lib/bezier';
+import { defaultStitch, defaultTextSpec, newObject, type Path, type PathNode, type Point } from '@kasnak/engine-api';
+import { isClosedPath } from '../lib/bezier';
 import { dist, translation } from '../lib/geometry';
 import { makePathObject, nextName } from '../lib/objects';
 import { dragBox, ellipsePath, polygonPath, rectanglePath, starPath } from '../lib/shapes';
@@ -24,6 +15,9 @@ import { cmdLabel } from '../app/labels';
 import { showSnapHint, snapPoint } from './snap';
 import { roundedRectPath } from './roundedRect';
 import { closeNodes, commitContinued, continuedPreview, hitContinueEnd, hitJoinEnd, joinContinued, reverseNodes, type ContinueBase } from './continuePath';
+import { autoCurveNode } from './reshapeGeometry';
+import { tensionFor } from './spline';
+import { loadTracePrefs } from './tracePrefs';
 
 /**
  * Snap a pointer for drawing (`bypass`: the held modifier that places freely). With `from` (the
@@ -39,12 +33,11 @@ function snapped(ctx: ToolContext, e: CanvasPointer, bypass: boolean, from?: Poi
 const DEFAULT_SIZE_MM = 30;
 const CLOSE_PX = 9;
 
-/** Add a new path object with the active thread, select it and return to the select tool. */
-async function commitPath(ctx: ToolContext, path: Path, nameKey: string, stitch?: StitchKind) {
+/** Add a new path object (the "New fills" / "New lines" choice) with the active thread, select it and return to the select tool. */
+async function commitPath(ctx: ToolContext, path: Path, nameKey: string) {
   const s = ctx.state();
   const thread = Math.min(s.activeThread, Math.max(0, (s.design?.palette.length ?? 1) - 1));
-  // Without an explicit stitch: the "New fills" / "New lines" choice.
-  const obj = makePathObject(path, thread, nextName(s.design, ctx.t(nameKey)), stitch ?? ctx.controller.newStitch(isClosedPath(path)));
+  const obj = makePathObject(path, thread, nextName(s.design, ctx.t(nameKey)), ctx.controller.newStitch(isClosedPath(path)));
   ctx.store.setState({ toolPreview: null });
   const ok = await ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
   if (ok) ctx.controller.setTool('select');
@@ -124,102 +117,6 @@ export function createBoxTool(ctx: ToolContext, kind: BoxKind): Tool {
   };
 }
 
-// ----- polyline-like tools (line, satin line) -------------------------------------------------------
-
-export function createLineTool(ctx: ToolContext, variant: 'line' | 'satin'): Tool {
-  let pts: Point[] = [];
-  let cursor: Point | null = null;
-  /** IN-13: continuing the selected open line from this end. */
-  let base: ContinueBase | null = null;
-
-  const update = () => {
-    if (pts.length === 0) {
-      ctx.store.setState({ toolPreview: null });
-      return;
-    }
-    const all = cursor ? [...pts, cursor] : pts;
-    const path = base ? continuedPreview(base, polylinePath(all, false).subpaths[0].nodes) : polylinePath(all, false);
-    ctx.store.setState({
-      toolPreview: { kind: 'path', path, closed: false, nodes: pts, cursor: cursor ?? undefined },
-    });
-  };
-
-  const finish = (closed: boolean) => {
-    const points = pts;
-    const b = base;
-    pts = [];
-    cursor = null;
-    base = null;
-    showSnapHint(ctx, null);
-    ctx.store.setState({ toolPreview: null });
-    if (b) {
-      if (points.length >= 2) void commitContinued(ctx, b, joinContinued(b, polylinePath(points, false).subpaths[0].nodes)).then((ok) => ok && ctx.controller.setTool('select'));
-      return;
-    }
-    if (points.length < 2 || (closed && points.length < 3)) return;
-    if (variant === 'satin') {
-      // A satin line that comes back to its start is a border loop: a closed path sewn along
-      // its centre line (`centre_line`), not auto columns filling the shape.
-      const stitch: StitchKind = { type: 'satin', ...defaultSatin(), centre_line: closed };
-      void commitPath(ctx, polylinePath(points, closed), 'shapes.satin', stitch);
-    } else void commitPath(ctx, polylinePath(points, closed), closed ? 'shapes.polygonShape' : 'shapes.line');
-  };
-
-  const pointOf = (e: CanvasPointer): Point => snapped(ctx, e, e.alt || e.mod, pts[pts.length - 1], pts);
-
-  return {
-    id: variant,
-    cursor: 'crosshair',
-    hint: () => (variant === 'satin' ? 'hints.satin' : 'hints.line'),
-    down(e) {
-      if (e.button !== 0) return;
-      if (!base && pts.length >= 3 && dist(ctx.toScreen(pts[0]), e.screen) <= CLOSE_PX) {
-        finish(true);
-        return;
-      }
-      if (!pts.length) {
-        base = hitContinueEnd(ctx, e.screen);
-        if (base) {
-          pts = [base.nodes[base.nodes.length - 1].p];
-          update();
-          return;
-        }
-      }
-      const p = pointOf(e);
-      if (pts.length && dist(ctx.toScreen(pts[pts.length - 1]), ctx.toScreen(p)) < 2) return;
-      pts.push(p);
-      update();
-    },
-    move(e) {
-      if (pts.length === 0) return;
-      cursor = pointOf(e);
-      update();
-    },
-    doubleClick() {
-      finish(false);
-    },
-    key(e) {
-      if (e.key === 'Enter') {
-        finish(false);
-        return true;
-      }
-      if (e.key === 'Backspace' && pts.length) {
-        pts.pop();
-        update();
-        return true;
-      }
-      return false;
-    },
-    cancel() {
-      pts = [];
-      cursor = null;
-      base = null;
-      showSnapHint(ctx, null);
-      ctx.store.setState({ toolPreview: null });
-    },
-  };
-}
-
 // ----- pen (Bezier) ------------------------------------------------------------------------------
 
 export function createPenTool(ctx: ToolContext): Tool {
@@ -228,17 +125,30 @@ export function createPenTool(ctx: ToolContext): Tool {
   let cursor: Point | null = null;
   /** IN-13: continuing the selected open line from this end. */
   let base: ContinueBase | null = null;
+  /** Nodes placed with a right click: automatic smooth points until a drag gives them handles. */
+  const auto = new Set<PathNode>();
 
   const pathOf = (list: PathNode[], closed: boolean): Path => ({
     subpaths: [{ closed, nodes: list.map((n) => ({ ...n })) }],
   });
+
+  /** Copies of `list` where the automatic points get handles from their neighbours now (the spline.ts rule). */
+  const resolved = (list: PathNode[], closed = false): PathNode[] => {
+    const out = list.map((n) => ({ ...n }));
+    const t = tensionFor(ctx.state().tracePrefs.smoothness);
+    list.forEach((n, i) => {
+      if (auto.has(n) && !n.h_in && !n.h_out) autoCurveNode(out, i, closed, t);
+    });
+    return out;
+  };
 
   const update = () => {
     if (nodes.length === 0) {
       ctx.store.setState({ toolPreview: null });
       return;
     }
-    const list = cursor && !dragging ? [...nodes, { p: cursor, kind: 'corner' as const }] : nodes;
+    // the pointer is the next point: an automatic last point's tangent follows it
+    const list = resolved(cursor && !dragging ? [...nodes, { p: cursor, kind: 'corner' as const }] : nodes);
     const handles: [Point, Point][] = [];
     for (const n of nodes) {
       if (n.h_in) handles.push([n.p, n.h_in]);
@@ -251,6 +161,7 @@ export function createPenTool(ctx: ToolContext): Tool {
 
   const reset = () => {
     nodes = [];
+    auto.clear();
     dragging = false;
     cursor = null;
     base = null;
@@ -261,7 +172,7 @@ export function createPenTool(ctx: ToolContext): Tool {
   const done = (ok: boolean) => ok && ctx.controller.setTool('select');
 
   const finish = (closed: boolean) => {
-    const list = nodes;
+    const list = resolved(nodes, closed);
     const b = base;
     reset();
     if (b) {
@@ -275,7 +186,7 @@ export function createPenTool(ctx: ToolContext): Tool {
   /** The line ends on an open end of a selected line: one line (the line it continues: closed). */
   const join = (j: ContinueBase): boolean => {
     const end = j.nodes[j.nodes.length - 1];
-    const drawn: PathNode[] = [...nodes, { p: { ...end.p }, kind: 'corner' }];
+    const drawn = resolved([...nodes, { p: { ...end.p }, kind: 'corner' }]);
     const b = base;
     if (b) {
       const loop = closeNodes(joinContinued(b, drawn));
@@ -296,15 +207,17 @@ export function createPenTool(ctx: ToolContext): Tool {
     id: 'pen',
     cursor: 'crosshair',
     hint: () => 'draw.hints.pen',
+    activate: () => loadTracePrefs(ctx.controller),
     down(e) {
-      if (e.button !== 0) return;
+      // right click: an automatic smooth point (as the point tools' curve points)
+      if (e.button !== 0 && e.button !== 2) return;
       if (!base && nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= CLOSE_PX) {
         finish(true);
         return;
       }
       const j = nodes.length ? hitJoinEnd(ctx, e.screen, base) : null;
       if (j && join(j)) return;
-      if (!nodes.length) {
+      if (!nodes.length && e.button === 0) {
         base = hitContinueEnd(ctx, e.screen);
         if (base) {
           const end = base.nodes[base.nodes.length - 1];
@@ -313,7 +226,9 @@ export function createPenTool(ctx: ToolContext): Tool {
           return;
         }
       }
-      nodes.push({ p: place(e), kind: 'corner' });
+      const n: PathNode = { p: place(e), kind: 'corner' };
+      if (e.button === 2) auto.add(n);
+      nodes.push(n);
       dragging = true;
       update();
     },
@@ -362,14 +277,7 @@ export function createPenTool(ctx: ToolContext): Tool {
       }
       return false;
     },
-    cancel() {
-      nodes = [];
-      dragging = false;
-      cursor = null;
-      base = null;
-      showSnapHint(ctx, null);
-      ctx.store.setState({ toolPreview: null });
-    },
+    cancel: reset,
   };
 }
 

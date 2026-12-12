@@ -226,6 +226,33 @@ describe('pen (IN-04)', () => {
     c.dispose();
   });
 
+  it('right click places an automatic smooth point (tangent from its neighbours, live towards the pointer); click and drag as before', async () => {
+    const { store, c, at, click, drag, pen } = await setup();
+    const tool = pen('draw');
+    click(tool, 0, 0);
+    click(tool, 20, 10, { button: 2, buttons: 2 });
+    tool.move!(at(40, 0, { buttons: 0 }));
+    const pv = store.getState().toolPreview;
+    if (pv?.kind !== 'path') throw new Error('path preview expected');
+    const shown = pv.path.subpaths[0].nodes[1];
+    expect(shown.kind).toBe('smooth');
+    expect(shown.h_out!.y).toBeCloseTo(10); // along (0,0) → pointer (40,0)
+    click(tool, 40, 0);
+    drag(tool, [60, 0], [70, 0], { button: 2, buttons: 2 }); // a drag pulls handles, whichever button
+    tool.key!(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await c.settled();
+    const ns = nodesOf(store.getState().design!.objects[0]);
+    expect(ns.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner', 'symmetric']);
+    expect(ns[1].h_in!.y).toBeCloseTo(10);
+    expect(ns[1].h_out!.y).toBeCloseTo(10);
+    expect(ns[1].h_in!.x).toBeCloseTo(20 - Math.hypot(20, 10) / 3);
+    expect(ns[1].h_out!.x).toBeCloseTo(20 + Math.hypot(20, 10) / 3);
+    expect(ns[1].h_out).toEqual(shown.h_out); // the preview was exactly this
+    expect(ns[0]).toEqual({ p: { x: 0, y: 0 }, kind: 'corner' }); // left clicks: corners as before
+    expect(ns[3]).toMatchObject({ h_out: { x: 70, y: 0 }, h_in: { x: 50, y: 0 } });
+    c.dispose();
+  });
+
   it('clicking an open end of a selected line joins the two (one undo step); the continued line’s other end closes it', async () => {
     const { c, add, obj, click, applies, undoLabel, pen } = await setup();
     const b = line([[0, 0], [20, 0]], false, 'B');

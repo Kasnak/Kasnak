@@ -543,7 +543,8 @@ describe('tools', () => {
     t2.down!(at(30, 0));
     t2.down!(at(50, 0));
     t2.down!(at(50, 20));
-    t2.down!(at(30, 0)); // first point closes
+    t2.down!(at(30, 0)); // a click on the first point closes (on release: a drag would move it)
+    t2.up!(at(30, 0, { buttons: 0 }));
     await c.settled();
     expect(store.getState().design!.objects[1].stitch.type).toBe('fill');
     c.dispose();
@@ -567,6 +568,7 @@ describe('tools', () => {
       [40, 0],
     ])
       loop.down!(at(x, y));
+    loop.up!(at(40, 0, { buttons: 0 })); // closes on release
     await c.settled();
     const o = store.getState().design!.objects[1];
     expect(o.stitch).toMatchObject({ type: 'satin', centre_line: true, width: 3 });

@@ -86,7 +86,9 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   // Which "new stitch" pickers a drawing tool uses (closed shapes → fills, open paths → lines).
   const fillsPicker = ['rect', 'ellipse', 'polygon', 'star', 'closedShape', 'line', 'pen', 'freehand'].includes(tool);
   const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
-  const pointTool = tool === 'closedShape' || tool === 'openShape';
+  // Line / satin line place points too, but Alt there only places freely and they don't snap to image edges.
+  const lineTool = tool === 'line' || tool === 'satin';
+  const pointTool = tool === 'closedShape' || tool === 'openShape' || lineTool;
   const hasOptions =
     showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope' || DECOR_TOOLS.has(tool); // ui-lettering (K4), ui-decor (K5)
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
@@ -153,12 +155,12 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
           value={nextPointKind}
           options={[
             { value: 'corner', label: t('tools.pointCorner') },
-            { value: 'curve', label: t('tools.pointCurve'), description: t('tools.pointCurveHint') },
+            { value: 'curve', label: t('tools.pointCurve'), description: lineTool ? undefined : t('tools.pointCurveHint') },
           ]}
           onChange={(k) => store.setState({ nextPointKind: k })}
         />
       )}
-      {pointTool && <TraceOptions />}
+      {pointTool && <TraceOptions lineTool={lineTool} />}
       {tool === 'rect' && <RectRadiusField />}
       {tool === 'manual' && <ManualTripleChip />}
       {tool === 'knife' && <KnifeOverlapField />}

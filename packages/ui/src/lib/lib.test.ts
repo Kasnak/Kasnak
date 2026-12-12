@@ -208,6 +208,7 @@ describe('freehand', () => {
     const circle = Array.from({ length: 60 }, (_, i) => ({ x: Math.cos((i / 60) * 6.2) * 20, y: Math.sin((i / 60) * 6.2) * 20 }));
     const p = freehandToPath(circle, 0.3, 4)!;
     expect(p.subpaths[0].closed).toBe(true);
+    expect(p.subpaths[0].nodes.every((n) => n.kind === 'smooth' && n.h_in && n.h_out)).toBe(true); // curves, not straight segments
     const open = freehandToPath(circle.slice(0, 30), 0.3, 4)!;
     expect(open.subpaths[0].closed).toBe(false);
     expect(freehandToPath([{ x: 0, y: 0 }], 0.3, 4)).toBeNull();

@@ -252,12 +252,12 @@ export const shellEn = {
         how: 'Set the number of points in the options chip.\nDrag to draw; Shift keeps it regular, Alt draws from the centre.',
       },
       line: {
-        what: 'Draws straight lines: a running stitch, or a fill when closed.',
-        how: 'Click to add points.\nEnter or double-click finishes an open line; clicking the first point closes the shape.\nShift keeps 45° steps.',
+        what: 'Draws lines from corner and curve points: a running stitch, or a fill when closed.',
+        how: 'Click for a corner point, right click for a curve point; dragging while placing pulls a curve handle.\nEnter or double-click finishes an open line; clicking the first point closes the shape.\nShift keeps 45° steps.',
       },
       pen: {
         what: 'Draws smooth curves with corner and curve points.',
-        how: 'Click for a corner, press and drag for a smooth curve.\nClick the first point to close, Enter to finish an open path.\nBackspace removes the last point.',
+        how: 'Click for a corner, right click for an automatic curve point, press and drag for a smooth curve.\nClick the first point to close, Enter to finish an open path.\nBackspace removes the last point.',
       },
       freehand: {
         what: 'Draws by hand; the line is smoothed afterwards.',
@@ -265,7 +265,7 @@ export const shellEn = {
       },
       satin: {
         what: 'Draws a satin line along a centre line with a set width.',
-        how: 'Click points along the middle of the column.\nEnter or double-click finishes; clicking the first point makes a satin border loop.\nChange the width in the options chip or the properties panel.',
+        how: 'Click points along the middle of the column; right click for a curve point.\nEnter or double-click finishes; clicking the first point makes a satin border loop.\nChange the width in the options chip or the properties panel.',
       },
       text: {
         what: 'Adds lettering.',
@@ -281,7 +281,7 @@ export const shellEn = {
       },
       column: {
         what: 'Digitizes a satin column with two rails; each pair of points sets the stitch direction.',
-        how: 'Click a point on one side, then the matching point on the other side, and so on.\nDrag for curves; Backspace removes the last point.\nEnter or double-click finishes.',
+        how: 'Click a point on one side, then the matching point on the other side, and so on.\nRight click for a curve point, or drag for a curve; Backspace removes the last point.\nEnter or double-click finishes.',
       },
       hole: {
         what: 'Cuts a hole into the selected shape.',
@@ -591,12 +591,12 @@ export const shellTr: ShellStrings = {
         how: 'Köşe sayısını seçenek çipinden ayarla.\nÇizmek için sürükle; Shift düzgün tutar, Alt merkezden çizer.',
       },
       line: {
-        what: 'Düz çizgiler çizer: kapalıysa dolgu, değilse düz dikiş.',
-        how: 'Nokta eklemek için tıkla.\nEnter ya da çift tıklama açık çizgiyi bitirir; ilk noktaya tıklamak şekli kapatır.\nShift 45° adım tutar.',
+        what: 'Köşe ve eğri noktalarından çizgi çizer: kapalıysa dolgu, değilse düz dikiş.',
+        how: 'Köşe noktası için tıkla, eğri noktası için sağ tıkla; yerleştirirken sürüklemek eğri tutamacını çeker.\nEnter ya da çift tıklama açık çizgiyi bitirir; ilk noktaya tıklamak şekli kapatır.\nShift 45° adım tutar.',
       },
       pen: {
         what: 'Köşe ve eğri noktalarıyla yumuşak eğriler çizer.',
-        how: 'Köşe için tıkla, yumuşak eğri için basıp sürükle.\nKapatmak için ilk noktaya tıkla, açık yolu bitirmek için Enter.\nBackspace son noktayı siler.',
+        how: 'Köşe için tıkla, otomatik eğri noktası için sağ tıkla, yumuşak eğri için basıp sürükle.\nKapatmak için ilk noktaya tıkla, açık yolu bitirmek için Enter.\nBackspace son noktayı siler.',
       },
       freehand: {
         what: 'Serbest çizer; çizgi sonra yumuşatılır.',
@@ -604,7 +604,7 @@ export const shellTr: ShellStrings = {
       },
       satin: {
         what: 'Belirli bir genişlikte, orta çizgi boyunca saten çizgi çizer.',
-        how: 'Sütunun ortası boyunca noktalara tıkla.\nEnter ya da çift tıklama bitirir; ilk noktaya tıklamak saten bordür halkası yapar.\nGenişliği seçenek çipinden ya da özellikler panelinden değiştir.',
+        how: 'Sütunun ortası boyunca noktalara tıkla; eğri noktası için sağ tıkla.\nEnter ya da çift tıklama bitirir; ilk noktaya tıklamak saten bordür halkası yapar.\nGenişliği seçenek çipinden ya da özellikler panelinden değiştir.',
       },
       text: {
         what: 'Yazı ekler.',
@@ -620,7 +620,7 @@ export const shellTr: ShellStrings = {
       },
       column: {
         what: 'İki kenarlı saten sütun çizer; her nokta çifti dikiş yönünü belirler.',
-        how: 'Bir kenarda bir noktaya, sonra diğer kenardaki karşılığına tıkla, böyle devam et.\nEğri için sürükle; Backspace son noktayı siler.\nEnter ya da çift tıklama bitirir.',
+        how: 'Bir kenarda bir noktaya, sonra diğer kenardaki karşılığına tıkla, böyle devam et.\nEğri noktası için sağ tıkla ya da eğri için sürükle; Backspace son noktayı siler.\nEnter ya da çift tıklama bitirir.',
       },
       hole: {
         what: 'Seçili şekle delik açar.',

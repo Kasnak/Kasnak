@@ -21,7 +21,7 @@ export const drawEn = {
     open: 'More pen tools (long-press, right click or →)',
   },
   hints: {
-    pen: 'Click: corner · drag: smooth curve · Alt+drag: one handle (corner) · Shift = 0/45/90° · click the first point to close · click an end of a selected line to join · Enter to finish',
+    pen: 'Click: corner · right click: curve point (automatic) · drag: smooth curve · Alt+drag: one handle (corner) · Shift = 0/45/90° · click the first point to close · click an end of a selected line to join · Enter to finish',
     addPoint: 'Click an outline to add a point there (the shape stays the same)',
     deletePoint: 'Click a point to remove it (the curve is refitted to keep the shape)',
     convertPoint: 'Click a point: corner ↔ smooth · drag a point: new symmetric handles · drag a handle: move it alone (corner)',
@@ -52,7 +52,7 @@ export const drawTr: typeof drawEn = {
     open: 'Diğer kalem araçları (basılı tutun, sağ tıklayın ya da →)',
   },
   hints: {
-    pen: 'Tıklayın: köşe · sürükleyin: yumuşak eğri · Alt+sürükleme: tek tutamaç (köşe) · Shift = 0/45/90° · kapatmak için ilk noktaya tıklayın · birleştirmek için seçili bir çizginin ucuna tıklayın · bitirmek için Enter',
+    pen: 'Tıklayın: köşe · sağ tıklama: eğri noktası (otomatik) · sürükleyin: yumuşak eğri · Alt+sürükleme: tek tutamaç (köşe) · Shift = 0/45/90° · kapatmak için ilk noktaya tıklayın · birleştirmek için seçili bir çizginin ucuna tıklayın · bitirmek için Enter',
     addPoint: 'Oraya nokta eklemek için bir dış hatta tıklayın (şekil değişmez)',
     deletePoint: 'Kaldırmak için bir noktaya tıklayın (eğri, şekli koruyacak biçimde yeniden oturtulur)',
     convertPoint: 'Noktaya tıklayın: köşe ↔ yumuşak · noktayı sürükleyin: yeni simetrik tutamaçlar · tutamacı sürükleyin: yalnız onu taşır (köşe)',
