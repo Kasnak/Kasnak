@@ -28,7 +28,7 @@
         "vite",
         "preview",
         "--outDir",
-        "C:/Users/Ekrem/AppData/Local/Temp/claude/D--KasnakDev/c0966def-9937-44a6-bbfc-4139758c021a/scratchpad/kasnak-web",
+        "D:/KasnakDev/apps/web/dist",
         "--port",
         "4174",
         "--strictPort"

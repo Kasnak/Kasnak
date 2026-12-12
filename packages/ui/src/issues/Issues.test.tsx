@@ -174,6 +174,22 @@ describe('the issues list (wave Z)', () => {
     await waitFor(() => expect(objectOf(d(), 'Leaf').stitch.type).toBe('satin'));
     expect(objectOf(d(), 'Bud').stitch.type).toBe('satin');
   });
+
+  it('Fix all also re-sequences when that is the usual fix (auto-sequence has no command)', async () => {
+    let sequenced = false;
+    const { engine } = await renderApp(objects(), (e) => {
+      e.validate = async () => (sequenced ? [] : [issue('too_many_color_changes', null)]);
+      const orig = e.autoSequence.bind(e);
+      e.autoSequence = async () => {
+        sequenced = true;
+        return orig();
+      };
+    });
+    await openList();
+    fireEvent.click(popover().getByRole('button', { name: 'Fix all' }));
+    await waitFor(() => expect(engine.mock.calls).toContain('autoSequence'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /No problems|0 warnings/ })).toBeTruthy());
+  });
 });
 
 describe('connect gaps (wave Z)', () => {
@@ -225,8 +241,8 @@ describe('quicker to sew (wave Z)', () => {
     const panel = within(await screen.findByRole('complementary', { name: 'Quicker to sew' }));
     await waitFor(() => expect(within(panel.getByRole('row', { name: /Trims/ })).getAllByRole('cell').map((c) => c.textContent)).toEqual(['5', '1']));
     fireEvent.click(panel.getByRole('switch', { name: 'Merge threads' }));
-    await waitFor(() => expect(calls.at(-1)).toMatchObject({ threads: 4, group_threads: true, unite: 'none' }));
-    await waitFor(() => expect(within(panel.getByRole('row', { name: /Threads/ })).getAllByRole('cell').map((c) => c.textContent)).toEqual(['3', '4']));
+    await waitFor(() => expect(calls.at(-1)).toMatchObject({ threads: 2, group_threads: true, unite: 'none' }));
+    await waitFor(() => expect(within(panel.getByRole('row', { name: /Threads/ })).getAllByRole('cell').map((c) => c.textContent)).toEqual(['3', '2']));
     fireEvent.click(panel.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(d().objects.map((o) => o.name)).toEqual(['Leaf']));
     expect(undoTitle()).toBe('Undo Make it quicker to sew');

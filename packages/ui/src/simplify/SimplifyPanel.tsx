@@ -91,9 +91,12 @@ function SimplifyBody() {
   };
   const cell = (k: keyof SimplifyTotals, v: number) => (k === 'time_s' ? durationText(t, v) : formatInt(v, i18n.language));
   const mm = t('units.mm');
-  const toggled = (key: keyof typeof START, label: string, hint: string, sizeLabel: string, max: number, decimals: number) => (
+  // Merging starts one thread below what the design sews, so switching it on always shows a change.
+  const startValue = (key: keyof typeof START): number =>
+    key === 'threads' && res ? Math.max(1, res.before.threads - 1) : START[key];
+  const toggled =(key: keyof typeof START, label: string, hint: string, sizeLabel: string, max: number, decimals: number) => (
     <>
-      <SwitchRow label={t(label)} hint={t(hint)} checked={o[key] != null} onChange={(on) => change({ [key]: on ? START[key] : null })} />
+      <SwitchRow label={t(label)} hint={t(hint)} checked={o[key] != null} onChange={(on) => change({ [key]: on ? startValue(key) : null })} />
       {o[key] != null && (
         <NumberField
           label={t(sizeLabel)}

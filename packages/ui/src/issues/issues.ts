@@ -172,7 +172,10 @@ export function applyLocal(d: Design, cmd: Command): Design {
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
-/** Every visible issue's usual fix as one undo step (taken back when it did not help). */
+/**
+ * Every visible issue's usual fix as one undo step, plus one more when the design must be
+ * re-sequenced (auto-sequence is an engine action, not a command); taken back when it did not help.
+ */
 export async function fixAll(c: Controller): Promise<void> {
   const st = issuesStore(c);
   if (st.getState().fixingAll) return;
@@ -184,23 +187,32 @@ export async function fixAll(c: Controller): Promise<void> {
     const { visible } = splitIssues(s);
     let d = s.design;
     const commands: Command[] = [];
+    let resequence = false;
     for (let i = 0; i < visible.length; i++) {
-      const cmd = offeredFixes(c, visible[i], visible)[0]?.build?.(d);
+      const fix = offeredFixes(c, visible[i], visible)[0];
+      const cmd = fix?.build?.(d);
       if (cmd) {
         commands.push(cmd);
         d = applyLocal(d, cmd);
-      }
+      } else if (fix?.id === 'autoSequence') resequence = true;
       if (i % 16 === 15) await tick(); // keep the window responsive on long lists
     }
-    if (!commands.length) {
+    if (!commands.length && !resequence) {
       c.toast('info', c.t('issues.fixAllNone'));
       return;
     }
-    const ok = await c.exec(() => c.batch(commands, cmdLabel('issues.cmd.fixAll')));
-    if (!ok) return;
+    let steps = 0;
+    if (commands.length) {
+      if (!(await c.exec(() => c.batch(commands, cmdLabel('issues.cmd.fixAll'))))) return;
+      steps++;
+    }
+    if (resequence) {
+      await c.autoSequence();
+      steps++;
+    }
     await c.settled();
     if (splitIssues(c.store.getState()).visible.length < visible.length) return;
-    await c.undo();
+    for (let k = 0; k < steps; k++) await c.undo();
     await c.settled();
     c.toast('info', c.t('issues.fixAllUndone'));
   } finally {
