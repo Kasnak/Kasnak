@@ -2198,6 +2198,18 @@ useFunctionPanel(selector) · functionPanelStore(c)   // { current, collapsed, w
   just enough; never automatic).
 - Actions `view.toggleFunctionPanel` (Shift+Y) and `view.toggleProperties` (Shift+P): View group,
   palette, rebindable.
+- **Quick zone** (PLAN.md D-83, `quickbar/QuickZone.tsx`): in front of the decoration buttons, after a
+  divider, the selection bar shows the next likely actions:
+  - **Stitch type chip:** icon and name, or "Mixed". It opens a non-modal menu of the types every
+    selected object can take; one undo step.
+  - **Thread swatch:** the tool bar's `ThreadPopover`.
+  - **Edit points / Simplify / Duplicate:** registry commands, shown only when enabled.
+  - **More…:** opens the command palette scoped "For the selection": commands enabled with this
+    selection and disabled without one; the scope chip or Backspace clears it.
+
+  The bar stays within `BAR_MAX` (640 px). Short of room, Edit points / Simplify / Duplicate move into
+  More. Settings › Canvas › "Quick actions above the selection" (`ui.selbarQuick`, on) turns the zone
+  off. Kasnak's own design: it lives in the existing bar above the selection rather than under it.
 - Functions in it: linked copies (`decor.links`), motif from a line (`decor.motifFromLine`), the
   envelope's options (`lettering.envelope`), the style manager (`decor.styles`); the element library,
   add frame, monogram designer and save as element (`elements/**`, their developer); ui-fn

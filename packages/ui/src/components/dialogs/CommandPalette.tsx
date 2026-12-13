@@ -1,14 +1,16 @@
-// Command palette (Ctrl/Cmd+K): fuzzy-ish search over every action.
+// Command palette (Ctrl/Cmd+K): fuzzy-ish search over every action. "More" on the selection bar
+// opens it scoped to the selection (only commands that work on it); a chip clears the scope.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Pin, Search } from 'lucide-react';
+import { Pin, Search, X } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../../app/context';
 // ui-shell (CU-05): pin commands to the quick strip from the palette
 import { togglePin } from '../shell/QuickStrip';
 import { useActions } from '../../app/useActions';
-import { formatCombo } from '../../app/actions';
+import { formatCombo, type Action } from '../../app/actions';
+import type { AppState } from '../../store/store';
 
 /** Normalise for matching: lower case, Turkish-aware, no diacritics. */
 function norm(s: string): string {
@@ -19,27 +21,39 @@ function norm(s: string): string {
     .replace(/[̀-ͯ]/g, '');
 }
 
-export function CommandPalette({ onClose }: { onClose: () => void }) {
+/** For the selection: enabled now and not without a selection (the command works on it). */
+export function appliesToSelection(a: Action, s: AppState): boolean {
+  return !!a.enabled && s.selection.length > 0 && a.enabled(s) && !a.enabled({ ...s, selection: [] });
+}
+
+export function CommandPalette({ onClose, scope }: { onClose: () => void; scope?: 'selection' }) {
   const { t } = useTranslation();
   const c = useController();
   const store = useAppStore();
   const actions = useActions();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const [scoped, setScoped] = useState(scope === 'selection');
+  const input = useRef<HTMLInputElement>(null);
   const state = store.getState();
   const pinned = useApp((s) => s.quickStrip);
   const items = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean);
     return actions
-      .filter((a) => (a.enabled ? a.enabled(state) : true))
+      .filter((a) => (scoped ? appliesToSelection(a, state) : a.enabled ? a.enabled(state) : true))
       .map((a) => ({ a, label: a.dynamicLabel ? a.dynamicLabel(state) : t(a.label), group: t(`menu.${a.group}`) }))
       .filter((x) => {
         // Synonyms per action ("lettering", "name", "hoop"…), UX F35.
         const hay = norm(`${x.label} ${x.group} ${t(`keywords.${x.a.id.replace(/\./g, '_')}`, { defaultValue: '' })}`);
         return words.every((w) => hay.includes(w));
       })
-      .slice(0, 40);
-  }, [q, actions, state, t]);
+      .slice(0, scoped ? undefined : 40); // the selection's commands all fit
+  }, [q, actions, state, t, scoped]);
+  const clearScope = () => {
+    setScoped(false);
+    setActive(0);
+    input.current?.focus();
+  };
 
   const run = (i: number) => {
     const item = items[i];
@@ -58,7 +72,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           <Dialog.Description className="k-sr-only">{t('palette.searchHint')}</Dialog.Description>
           <div className="k-palette-search">
             <Search size={16} aria-hidden />
+            {scoped && (
+              <button type="button" className="k-chip small k-palette-scope" aria-label={`${t('quickbar.scope.chip')} – ${t('quickbar.scope.clear')}`} title={t('quickbar.scope.clear')} onClick={clearScope}>
+                {t('quickbar.scope.chip')}
+                <X size={12} aria-hidden />
+              </button>
+            )}
             <input
+              ref={input}
               autoFocus
               value={q}
               placeholder={t('palette.searchHint')}
@@ -76,6 +97,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 } else if (e.key === 'ArrowUp') {
                   e.preventDefault();
                   setActive((a) => Math.max(0, a - 1));
+                } else if (e.key === 'Backspace' && scoped && !q) {
+                  e.preventDefault();
+                  clearScope();
                 } else if (e.key === 'Enter' && e.altKey) {
                   // Alt+Enter pins / unpins the highlighted command (quick strip, CU-05).
                   e.preventDefault();

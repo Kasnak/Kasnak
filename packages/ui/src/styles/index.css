@@ -9230,6 +9230,59 @@ rect.k-decor-knob:hover {
   width: 1px;
   background: var(--border);
 }
+/* the Quick zone in front of the decorations (quickbar/QuickZone.tsx), a divider after it */
+.k-selbar-quick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.k-selbar > .k-selbar-quick + * {
+  margin-left: 3px;
+  position: relative;
+}
+.k-selbar > .k-selbar-quick + *::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+}
+.k-selbar .k-icon-btn.small {
+  width: 26px;
+  height: 26px;
+}
+.k-selbar .k-selbar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-right: 2px;
+  padding: 0 7px 0 6px;
+  color: var(--text);
+}
+.k-selbar-chip .k-selbar-chev {
+  color: var(--text-3);
+}
+.k-selbar .k-selbar-chip[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* the command palette scoped to the selection: an accent chip before the search field clears it */
+.k-palette-search .k-palette-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.k-palette-search .k-palette-scope:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 .k-decor-link-kinds {
   display: flex;
   flex-wrap: wrap;

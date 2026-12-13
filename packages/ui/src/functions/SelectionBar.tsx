@@ -15,8 +15,13 @@
 // instead — **Split here** (engine `splitObjectAt`; not text) and **Pins** (trim / stop / tie-off
 // here, decor/pins.ts) for the unlocked object being sewn — above the needle while the simulator is
 // paused (hidden while it plays). Same commands as the simulator's "At the needle" row.
+//
+// Quick zone (quickbar/QuickZone.tsx), in front of the decorations: stitch type, thread, Edit points,
+// Simplify, Duplicate and More (the palette for the selection); Settings › Canvas turns it off. The
+// bar stays within BAR_MAX px (640: the full Quick zone fits a typical selection): when the full bar does not fit, Edit points / Simplify / Duplicate move
+// into More (measured before paint, again when the selection, the language or the room changes).
 
-import { useLayoutEffect, useRef, type KeyboardEvent as RKeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { GitBranch, Layers, Link2, MapPin, OctagonPause, Rainbow, Route, Scissors, Spline, Split, Unlink } from 'lucide-react';
@@ -37,10 +42,14 @@ import { openEnvelopePanel } from '../lettering/EnvelopePanel';
 import { useFunctionPanel } from './functionPanel';
 import { objectAt } from '../lib/sim';
 import { needleTarget, pinAtNeedle, splitAtNeedle, type PinKind } from '../decor/pins';
+import { useActions } from '../app/useActions';
+import { QUICK_OVERFLOW, QuickZone, quickItems, useQuickZoneOn } from '../quickbar/QuickZone';
 
 /** Gap between the bar and the selection's handles (screen px). */
 const GAP = 10;
 const EDGE = 8;
+/** The widest the selection bar gets (screen px). */
+const BAR_MAX = 640;
 
 /** Where the bar goes for a selection box `a..z` (screen px), or null when it cannot be shown. */
 export function barPosition(a: { x: number; y: number }, z: { x: number; y: number }, bar: { w: number; h: number }, view: { width: number; height: number }, rightInset = 0): { x: number; y: number } {
@@ -58,7 +67,7 @@ export function SelectionBar() {
 }
 
 function ObjectBar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useController();
   const store = useAppStore();
   const tool = useApp((s) => s.tool);
@@ -70,10 +79,20 @@ function ObjectBar() {
   const inset = useFunctionPanel((s) => (s.current && !s.collapsed ? s.width : 0));
   const ref = useRef<HTMLDivElement>(null);
   const size = useRef({ w: 0, h: 0 });
+  const actions = useActions();
+  const quickOn = useQuickZoneOn();
+  const room = useApp((s) => Math.min(BAR_MAX, s.viewport.width - 2 * EDGE)) - inset;
+  // the signature of what the full bar holds and the room it has: the narrow choice is kept for it
+  const [narrowFor, setNarrowFor] = useState('');
 
   const items = barItems(c, design, objects);
-  const show = tool === 'select' && !sim && !busy && !decorDrag && objects.length > 0 && items.length > 0;
-  const key = items.join(',');
+  const allQuick = quickOn ? quickItems(actions, store.getState(), objects, c.engine.features.advancedStitches) : [];
+  const base = `${items.join(',')}|${[...new Set(objects.map((o) => o.stitch.type))].join('+')}`;
+  const sig = `${base}|${allQuick.join(',')}|${i18n.language}|${room}`;
+  const narrow = narrowFor === sig;
+  const quick = narrow ? allQuick.filter((q) => !QUICK_OVERFLOW.includes(q)) : allQuick;
+  const show = tool === 'select' && !sim && !busy && !decorDrag && objects.length > 0 && (items.length > 0 || quick.length > 0);
+  const key = `${base}|${quick.join(',')}`;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -95,6 +114,12 @@ function ObjectBar() {
     });
   }, [show, store, inset, key, t]);
 
+  // too wide with every quick button: measured before paint, so the full bar never shows (0 = no layout)
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (show && el && !narrow && el.offsetWidth > Math.max(room, 0)) setNarrowFor(sig);
+  }, [show, narrow, room, sig]);
+
   if (!show) return null;
   const single = objects.length === 1 ? objects[0] : null;
   const info = single ? linkOf(design, single.id) : null;
@@ -115,6 +140,7 @@ function ObjectBar() {
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => barKeys(e, ref.current)}
     >
+      {quick.length > 0 && <QuickZone objects={objects} items={quick} />}
       {items.includes('links') && (
         <LinkKindButtons
           compact

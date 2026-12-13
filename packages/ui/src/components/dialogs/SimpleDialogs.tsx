@@ -16,6 +16,7 @@ import { setGridPrefs, setQuickStrip, setTouchMode, setUiScale } from '../../she
 import { UI_SCALE_STEPS } from '../../shell/prefs';
 import { VersionFooter } from './AboutDialog'; // ui-fn (arrange/digitize), D-65
 import { UPDATE_SETTINGS } from '../../app/updates';
+import { QuickZoneSetting } from '../../quickbar/QuickZone'; // the selection bar's Quick zone on / off
 
 /** The interface language (Settings, welcome dialog): each language in its own name, machine-translated ones marked beta. */
 export function LanguageSelect() {
@@ -136,6 +137,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
       <p className="k-field-hint">{t('shell.ui.scaleHint')}</p>
       <SwitchRow label={t('shell.ui.touch')} checked={touchMode} hint={t('shell.ui.touchHint')} onChange={(v) => setTouchMode(c, v)} />
       <UnitsPicker />
+      <QuickZoneSetting />
       <h4 className="k-settings-heading">{t('shell.grid.title')}</h4>
       <SwitchRow label={t('shell.grid.auto')} checked={grid.auto} hint={t('shell.grid.autoHint')} onChange={(v) => setGridPrefs(c, { auto: v })} />
       {!grid.auto && (

@@ -43,7 +43,7 @@ export function DialogHost() {
     case 'welcome':
       return <WelcomeDialog startAt={dialog.startAt} />;
     case 'commandPalette':
-      return <CommandPalette onClose={close} />;
+      return <CommandPalette onClose={close} scope={dialog.scope} />;
     case 'shortcuts':
       return <ShortcutsDialog onClose={close} edit={dialog.edit} />;
     case 'emb':

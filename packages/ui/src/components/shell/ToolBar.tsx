@@ -180,10 +180,8 @@ function GroupTab({ id, tools, first, children }: { id: string; tools: ToolId[];
 /** The thread new objects get; click to pick another palette thread (or recolor the selection). */
 function ThreadSwatch() {
   const { t } = useTranslation();
-  const c = useController();
   const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
   const active = useApp((s) => s.activeThread);
-  const selection = useApp((s) => s.selection);
   const thread = palette[active];
   if (!thread) return null;
   return (
@@ -195,43 +193,57 @@ function ThreadSwatch() {
           </span>
         </Popover.Trigger>
       </Tip>
-      <Popover.Portal>
-        <Popover.Content className="k-popover k-palette-popover" side="right" align="end" sideOffset={8} collisionPadding={8}>
-          <h4 className="k-popover-title">{t('palette.title')}</h4>
-          <p className="k-popover-hint">{selection.length ? t('palette.applyHint') : t('palette.newHint')}</p>
-          <div className="k-swatch-grid">
-            {palette.map((th, i) => (
-              <Popover.Close asChild key={i}>
-                <button
-                  type="button"
-                  className={`k-swatch${i === active ? ' selected' : ''}`}
-                  style={{ background: th.color }}
-                  title={`${i + 1}. ${th.name}${th.code ? ` (${th.code})` : ''}`}
-                  aria-label={`${i + 1}. ${th.name}`}
-                  onClick={() => {
-                    c.store.setState({ activeThread: i });
-                    if (selection.length) void c.updateObjects(selection, (o) => ({ ...o, thread: i }), cmdLabel('cmd.thread'));
-                  }}
-                />
-              </Popover.Close>
-            ))}
-            <Popover.Close asChild>
+      <ThreadPopover selected={active} side="right" align="end" />
+    </Popover.Root>
+  );
+}
+
+/**
+ * The thread popover's body (inside a `Popover.Root`): a click uses the thread for the selection and
+ * new objects. Shared by the tool bar's swatch and the selection bar's Quick zone.
+ */
+export function ThreadPopover({ selected, side, align }: { selected: number; side: 'top' | 'right'; align: 'start' | 'end' }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const palette = useApp((s) => s.design?.palette ?? EMPTY_THREADS);
+  const selection = useApp((s) => s.selection);
+  return (
+    <Popover.Portal>
+      <Popover.Content className="k-popover k-palette-popover" side={side} align={align} sideOffset={8} collisionPadding={8}>
+        <h4 className="k-popover-title">{t('palette.title')}</h4>
+        <p className="k-popover-hint">{selection.length ? t('palette.applyHint') : t('palette.newHint')}</p>
+        <div className="k-swatch-grid">
+          {palette.map((th, i) => (
+            <Popover.Close asChild key={i}>
               <button
                 type="button"
-                className="k-swatch add"
-                aria-label={t('palette.add')}
-                title={t('palette.add')}
+                className={`k-swatch${i === selected ? ' selected' : ''}`}
+                style={{ background: th.color }}
+                title={`${i + 1}. ${th.name}${th.code ? ` (${th.code})` : ''}`}
+                aria-label={`${i + 1}. ${th.name}`}
                 onClick={() => {
-                  c.select([]);
-                  c.store.setState({ focusField: 'palette' });
+                  c.store.setState({ activeThread: i });
+                  if (selection.length) void c.updateObjects(selection, (o) => ({ ...o, thread: i }), cmdLabel('cmd.thread'));
                 }}
-              >
-                <Plus size={14} />
-              </button>
+              />
             </Popover.Close>
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+          ))}
+          <Popover.Close asChild>
+            <button
+              type="button"
+              className="k-swatch add"
+              aria-label={t('palette.add')}
+              title={t('palette.add')}
+              onClick={() => {
+                c.select([]);
+                c.store.setState({ focusField: 'palette' });
+              }}
+            >
+              <Plus size={14} />
+            </button>
+          </Popover.Close>
+        </div>
+      </Popover.Content>
+    </Popover.Portal>
   );
 }

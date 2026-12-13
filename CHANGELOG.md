@@ -18,6 +18,10 @@ the build was made from uncommitted changes.
   colours, front / back and placements) or on your own photo. Zoom from fit to true size and up
   to 16× for sharp close-ups of the stitches; export the scene as a PNG. It replaces the
   unlabelled "Preview on product" icon, and the Fabric button has its own icon now.
+- Quick actions above the selection (PLAN.md D-83): the small bar over a selection now starts with
+  the stitch type (one click to change it), the thread, Edit points, Simplify and Duplicate, and
+  More…, which opens the command list filtered to what fits the selection. Settings › Canvas turns
+  it off.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md

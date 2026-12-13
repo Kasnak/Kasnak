@@ -23,6 +23,8 @@ import { simplifyTr } from '../simplify/i18n';
 import { swatchesTr } from '../swatches/i18n';
 // draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
 import { drawTr } from '../draw/i18n';
+// selection bar Quick zone: its strings live in quickbar/i18n.ts
+import { quickbarTr } from '../quickbar/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -46,6 +48,7 @@ export const tr: Translation = {
   simplify: simplifyTr,
   swatches: swatchesTr,
   draw: drawTr,
+  quickbar: quickbarTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',

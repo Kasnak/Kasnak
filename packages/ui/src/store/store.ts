@@ -167,7 +167,7 @@ export type DialogState =
   | { kind: 'unsaved'; resolve: (choice: ConfirmChoice) => void }
   | { kind: 'recovery'; info: RecoveryInfo; items?: RecoveryItem[] }
   | { kind: 'welcome'; startAt?: 'templates' }
-  | { kind: 'commandPalette' }
+  | { kind: 'commandPalette'; /** "More" on the selection bar: only the commands for the selection (a chip clears it) */ scope?: 'selection' }
   | { kind: 'shortcuts'; /** ui-shell (CU-03): open in edit mode */ edit?: boolean }
   | { kind: 'emb'; name: string; info: EmbInfo | null }
   | { kind: 'imageDrop'; name: string; bytes: Uint8Array }

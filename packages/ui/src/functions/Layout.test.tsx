@@ -62,6 +62,8 @@ function pick(n: number, mods: { ctrlKey?: boolean } = {}) {
 const selected = () => film().getAllByRole('option').map((o) => o.getAttribute('aria-selected') === 'true');
 const undoTitle = () => screen.getAllByRole('button', { name: /^Undo/ })[0].getAttribute('aria-label') ?? '';
 const bar = () => screen.queryByRole('toolbar', { name: 'Selection actions' });
+/** The bar's decoration buttons (after the Quick zone, quickbar/QuickZone.test.tsx). */
+const decorNames = () => within(bar()!).getAllByRole('button').filter((x) => !x.closest('.k-selbar-quick')).map((x) => x.textContent?.trim());
 const fnPanel = (name: string) => screen.findByRole('complementary', { name });
 /** Kind buttons of a container: text, classes without 'active', pressed. */
 const kindButtons = (el: HTMLElement) =>
@@ -249,16 +251,14 @@ describe('selection bar', () => {
     await renderApp([sq(10, -10, 30, 10, 'Petal'), runLine('Vine')]);
     expect(bar()).toBeNull();
     pick(0);
-    let b = within((await waitFor(() => bar()))!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Envelope']);
+    await waitFor(() => expect(bar()).not.toBeNull());
+    expect(decorNames()).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Envelope']);
     pick(1);
     await waitFor(() => expect(within(bar()!).queryByRole('button', { name: 'Motif' })).not.toBeNull());
-    b = within(bar()!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Motif', 'Envelope']);
+    expect(decorNames()).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Motif', 'Envelope']);
     await key('a', { ctrlKey: true });
     await waitFor(() => expect(within(bar()!).queryByRole('button', { name: 'Branch' })).not.toBeNull());
-    b = within(bar()!);
-    expect(b.getAllByRole('button').map((x) => x.textContent?.trim())).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Branch', 'Redwork']);
+    expect(decorNames()).toEqual(['None', 'Mirror', 'Wreath', 'Array', 'Branch', 'Redwork']);
     // another tool: no bar
     await key('r');
     await waitFor(() => expect(bar()).toBeNull());

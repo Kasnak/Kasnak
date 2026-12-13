@@ -14,6 +14,7 @@ import { issuesDe } from './issues';
 import { simplifyDe } from './simplify';
 import { swatchesDe } from './swatches';
 import { drawDe } from './draw';
+import { quickbarDe } from './quickbar';
 
 export const de: Translation = {
   shell: shellDe,
@@ -28,6 +29,7 @@ export const de: Translation = {
   simplify: simplifyDe,
   swatches: swatchesDe,
   draw: drawDe,
+  quickbar: quickbarDe,
   app: {
     untitled: 'Unbenanntes Design',
     unsaved: 'Ungespeicherte Änderungen',

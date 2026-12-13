@@ -22,6 +22,8 @@ import { simplifyEn } from '../simplify/i18n';
 import { swatchesEn } from '../swatches/i18n';
 // draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
 import { drawEn } from '../draw/i18n';
+// selection bar Quick zone: its strings live in quickbar/i18n.ts
+import { quickbarEn } from '../quickbar/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -45,6 +47,7 @@ export const en = {
   simplify: simplifyEn,
   swatches: swatchesEn,
   draw: drawEn,
+  quickbar: quickbarEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
