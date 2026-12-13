@@ -694,21 +694,35 @@ fn analyze_colors(
     }
 
     let min_salient = (min_px * s.salient_factor()).max(1.0);
-    let params = |k| QuantParams { k, merge_de00: MERGE_DE00, min_cluster_px: min_salient.ceil() as usize };
-    let k = match before {
+    let params = |cap, auto| QuantParams {
+        k: AUTO_MAX_COLORS.max(cap),
+        cap,
+        auto,
+        merge_de00: MERGE_DE00,
+        min_cluster_px: min_salient.ceil() as usize,
+    };
+    // Every count is merged down from the automatic clusters, so the colors are the picture's own
+    // (never a mean of two distant ones); the automatic count is found on the colors before the
+    // adjustments.
+    let (cap, auto) = match before {
         Some(b) if s.auto_colors => {
             let mut raw = work.clone();
             raw.lab = b.lab;
             if let Some(layer) = &line_layer {
                 lineart::inpaint(&mut raw, &layer.mask, work.upscale.max(1.0).ceil() as usize);
             }
-            quantize::quantize(&raw, &params(s.k)).centers.len().max(1)
+            (quantize::quantize(&raw, &params(s.k, true)).centers.len().max(1), false)
         }
-        _ => s.k,
+        _ => (s.k, s.auto_colors),
     };
-    let mut q = quantize::quantize(&work, &params(k));
+    let mut q = quantize::quantize(&work, &params(cap, auto));
     if q.centers.is_empty() {
         return Err(no_content());
+    }
+    // The automatic count is the budget the line art shares: a line color close to a region
+    // color (black lines next to a black jacket) reuses it instead of adding a thread.
+    if s.auto_colors {
+        s.k = q.centers.len();
     }
     // Thread chart: clusters on the same thread become one color before segmentation.
     if let Some(m) = chart {
@@ -727,11 +741,10 @@ fn analyze_colors(
         let l3 = segment::merge_small(&l2, &s2, min_px, Some((&color_of, min_salient)));
         seg = segment::segment(&l3, w, h);
     }
-    // Illustrations: thin color slivers (shading strokes thinner than a satin line, left-overs
-    // of anti-aliasing around the removed line art) merge into their dominant neighbour.
-    if s.style == DigitizeStyle::Illustration
-        && let Some(l2) = merge_thin_regions(&seg, px_est, &color_of)
-    {
+    // Thin color slivers (shading strokes thinner than a satin line, left-overs of anti-aliasing
+    // around the removed line art) merge into their dominant neighbour; in logos and photos the
+    // long thin lines of the picture stay.
+    if let Some(l2) = merge_thin_regions(&seg, px_est, &color_of, s.style == DigitizeStyle::Illustration) {
         seg = segment::segment(&l2, w, h);
     }
     drop(work);
@@ -874,6 +887,9 @@ const LINE_BRIDGE_MM: f64 = 1.2;
 /// Thin color regions contrasting at least this much (ΔE00) with their dominant neighbour are
 /// kept as details in illustrations.
 const THIN_DETAIL_DE00: f64 = 30.0;
+/// Logos and photos: a thin region at least this many times as long as wide is a line of the
+/// picture (the white zigzag in a band of a logo), not a sliver.
+const REAL_LINE_RATIO: f64 = 30.0;
 /// Line art is "strong" (auto mode) when its centre lines are at least this many times the
 /// design's width + height long.
 const LINE_ART_STRONG_FACTOR: f64 = 2.0;
@@ -1387,6 +1403,15 @@ fn build_objects(
         }
     }
     let classes = &classes;
+    // Region objects grown under their neighbours (fills and satin shapes; line-art networks are
+    // sewn as columns).
+    let grown_object: Vec<bool> = (0..n)
+        .map(|r| {
+            line_art[r].is_none()
+                && classes[r].as_ref().is_some_and(|c| matches!(c.class, Class::Fill | Class::Satin))
+        })
+        .collect();
+    let near = distance::nearest_other(seg);
     let fg: Vec<u32> = (0..n as u32).filter(|&r| classes[r as usize].is_some()).collect();
     let class_of = |r: u32| classes[r as usize].as_ref().map(|c| c.class);
     let color_depth = color_depths(seg, classes, centers.len());
@@ -1460,6 +1485,19 @@ fn build_objects(
     for (p, &i) in order.iter().enumerate() {
         pos[i] = p;
     }
+    // Does the object of region `a` grow under region `q`? Under everything sewn after it, and
+    // under the edge of a satin (or, flat, a run line) sewn before it.
+    let tucks_under = |a: u32, q: u32| -> bool {
+        let (ia, iq) = (item_of.get(a as usize).copied(), item_of.get(q as usize).copied());
+        let (Some(ia), Some(iq)) = (ia, iq) else { return false };
+        if ia == usize::MAX || iq == usize::MAX || !grown_object[a as usize] {
+            return false;
+        }
+        pos[iq] > pos[ia]
+            || classes[q as usize]
+                .as_ref()
+                .is_some_and(|c| c.class == Class::Satin || (flat_lines && c.class == Class::Run))
+    };
 
     let vec = Vectorize {
         tol_px: (s.tolerance_mm() / px_mm).max(0.8),
@@ -1552,6 +1590,13 @@ fn build_objects(
                             })
                         };
                         let limit = |q: u32, gi: usize| -> f32 {
+                            // Where three or more colors meet, only the nearest of the fills
+                            // that tuck under an object does so there: one tuck per spot (two
+                            // fills on both sides of a line meet at its centre line).
+                            let nearest = near[gi];
+                            if nearest != r && tucks_under(nearest, q) {
+                                return -1.0;
+                            }
                             match later(q) {
                                 Some(qc) if is_line(qc) => {
                                     (cls.dt[gi].min(half_px(qc)) + 1.0 + underlap_px(qc)).min(border_cap(q))
@@ -2068,7 +2113,13 @@ pub fn analyze_image(image_bytes: &[u8]) -> Result<ImageInfo> {
     let min_cluster_px = ((fg_count as f64) * 0.005).ceil().max(4.0) as usize;
     let q = quantize::quantize(
         &work,
-        &QuantParams { k: AUTO_MAX_COLORS, merge_de00: MERGE_DE00, min_cluster_px },
+        &QuantParams {
+            k: AUTO_MAX_COLORS,
+            cap: AUTO_MAX_COLORS,
+            auto: true,
+            merge_de00: MERGE_DE00,
+            min_cluster_px,
+        },
     );
     let mut counts = vec![0usize; q.centers.len()];
     for &l in &q.labels {
@@ -2084,11 +2135,15 @@ pub fn analyze_image(image_bytes: &[u8]) -> Result<ImageInfo> {
 }
 
 /// Labels with thin regions (stroke width below a satin line) merged into the neighbour
-/// sharing the longest border (the background drops them). `None` when nothing changed.
+/// sharing the longest border, unless they contrast with it (ΔE00 ≥ [`THIN_DETAIL_DE00`]: an iris
+/// band, a highlight). `illustration`: the background drops them (its line art is a layer of
+/// its own); otherwise a thin region on the background or at least [`REAL_LINE_RATIO`] times as
+/// long as wide is a line of the picture and stays. `None` when nothing changed.
 fn merge_thin_regions(
     seg: &segment::Segmentation,
     px_mm: f64,
     color_of: &dyn Fn(u16) -> Option<color::Lab>,
+    illustration: bool,
 ) -> Option<Vec<u16>> {
     let cls = classify::classify(seg, px_mm, &ClassParams::default());
     let mut target: Vec<Option<u16>> = vec![None; seg.regions.len()];
@@ -2100,8 +2155,13 @@ fn merge_thin_regions(
         }
         let best = seg.adj[r].iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)));
         if let Some((&nb, _)) = best {
+            let length_mm = seg.regions[r].area as f64 * px_mm * px_mm / c.line_width_mm;
+            if !illustration
+                && (seg.regions[nb as usize].is_bg() || length_mm >= REAL_LINE_RATIO * c.line_width_mm)
+            {
+                continue;
+            }
             let (c, cn) = (color_of(seg.regions[r].color), color_of(seg.regions[nb as usize].color));
-            // A thin region in strong contrast (an iris band, a highlight) is a real detail.
             if let (Some(c), Some(cn)) = (c, cn)
                 && color::ciede2000(c, cn) >= THIN_DETAIL_DE00
             {

@@ -184,6 +184,16 @@ fn digitize_image() {
     if ok_or_pending("digitize → jef", &o) {
         assert!(std::fs::metadata(&jef).unwrap().len() > 0);
     }
+    // The color count is automatic by default and can be asked for by name.
+    let kas = tmp("circle.kas").display().to_string();
+    for args in [&[][..], &["--colors", "auto"][..], &["--colors", "AUTO"][..]] {
+        let o = kasnak(&[&["digitize", &src.display().to_string(), "-o", &kas], args].concat());
+        assert!(o.status.success(), "{args:?}: {}", text(&o).1);
+    }
+    for bad in ["0", "many"] {
+        let o = kasnak(&["digitize", &src.display().to_string(), "-o", &kas, "--colors", bad]);
+        assert_eq!(o.status.code(), Some(2), "--colors {bad}");
+    }
 }
 
 #[test]

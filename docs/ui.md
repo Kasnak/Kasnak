@@ -450,7 +450,7 @@ Ctrl+Shift+H history panel, Alt+Shift+P Final look.
 - **Image → embroidery options:** Style (Auto / Logo / Illustration / Painting-photo, one-line hint), "Outlines from the drawing" (line art Auto / On / Off), and "Add contour" with — only while on — contour colour (Auto = darkest line colour or black; palette threads, the design's thread chart, any colour) and stitch (running / triple / satin + width). Remembered per user (`ui.digitize`, `DigitizePrefs`); "Digitize region" uses the same contour choices (switch, colour, stitch in its options chip). Crop, brightness / contrast / sharpen, the live colour preview, the thread chart and the click modes of "Digitize region": §15 *Image track*.
 - **Dialogs** are a union in `store.dialog` rendered by `DialogHost`: export (formats with the
   machine's preferred first, file name, checks summary), export PNG, image → embroidery (uses the
-  optional `analyzeImage`: suggested colour count prefilled — 0 = automatic up to 12, max 32 —,
+  optional `analyzeImage`: "Automatic colours" on by default (as `kasnak digitize`), the suggested colour count prefilled for when it is turned off — max 32 —,
   main colours, design proportions, and the detected background colour shown next to "Remove
   background" because removal is colour-based and also drops same-coloured details), SVG import options, settings, unsaved-changes guard,
   crash recovery, first launch (language, machine / "I don't know", three templates), EMB,

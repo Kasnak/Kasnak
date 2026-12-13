@@ -59,6 +59,17 @@ fn colorway_index(n: usize) -> Option<usize> {
     n.checked_sub(1)
 }
 
+/// `--colors auto|N` as `max_colors` (0 = automatic).
+fn parse_colors(s: &str) -> std::result::Result<usize, String> {
+    if s.eq_ignore_ascii_case("auto") {
+        return Ok(0);
+    }
+    match s.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err("expected \"auto\" or a number of colors of at least 1".into()),
+    }
+}
+
 /// Machine-file import options (IO-07) for commands that read machine files.
 #[derive(Args, Debug, Default, Clone)]
 struct ImportOpts {
@@ -246,8 +257,8 @@ enum Cmd {
         /// Design width in mm.
         #[arg(long, default_value_t = 80.0, value_name = "MM")]
         width: f64,
-        /// Maximum number of thread colors.
-        #[arg(long, default_value_t = 6, value_name = "N")]
+        /// Number of thread colors: "auto" (the picture's own count, up to 12) or at most N.
+        #[arg(long, default_value = "auto", value_name = "N|auto", value_parser = parse_colors)]
         colors: usize,
         /// Level of detail from 0.0 (simple shapes) to 1.0 (fine detail).
         #[arg(long, default_value_t = 0.5, value_name = "X")]
@@ -497,9 +508,6 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Digitize { image, output, width, colors, detail, keep_background, outlines, design } => {
             if !(width.is_finite() && width > 0.0) {
                 bail!("--width must be a positive number of millimetres");
-            }
-            if colors == 0 {
-                bail!("--colors must be at least 1");
             }
             let bytes = read_file(&image)?;
             let mut engine = Engine::new();

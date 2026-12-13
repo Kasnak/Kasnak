@@ -11,7 +11,10 @@
 //! touch nothing else: fills tuck about 0.9 mm (stitched) under satin borders instead of
 //! reaching the border's centre (PLAN D-48; shape reach 0.7 mm, then 0.55 mm after the §11
 //! measurement) — fill outlines next to borders only; satin columns are cut where they are
-//! ≥ 7 mm wide in a tight turn (§11.2) — no PNG sample has such a part. Re-record only on
+//! ≥ 7 mm wide in a tight turn (§11.2) — no PNG sample has such a part; where three or more
+//! colors meet only the nearest fill tucks under each spot (one tuck per spot) — the yellow face and
+//! the cheeks of `cartoon_face.png` meet under the ends of the smile (bounds unchanged, 3-color
+//! stacking 17.5 → 16.6 mm²). Re-record only on
 //! purpose: `KASNAK_BLESS=1 cargo test -p kasnak-image --test defaults_unchanged`.
 
 use kasnak_core::{Object, Path, Rect, Shape, StitchKind, Thread};

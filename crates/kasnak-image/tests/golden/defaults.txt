@@ -42,9 +42,9 @@ O column satin 6.00 false t0 s2 n64 r32 5.028 5.028 34.983 34.983 | Blue column
 T #fad71e Yellow | - | -
 T #f07878 Red | - | -
 T #0f0f0f Black | - | -
-O path fill 45.00 t0 s5 n139 r0 -39.284 -39.311 39.311 39.311 | Yellow fill
-O path fill 45.00 t1 s1 n24 r0 -27.606 3.568 -16.926 14.206 | Red fill
-O path fill 45.00 t1 s1 n25 r0 16.929 3.572 27.602 14.206 | Red fill
+O path fill 45.00 t0 s5 n141 r0 -39.284 -39.311 39.311 39.311 | Yellow fill
+O path fill 45.00 t1 s1 n23 r0 -27.606 3.582 -16.927 14.209 | Red fill
+O path fill 45.00 t1 s1 n24 r0 16.927 3.572 27.602 14.206 | Red fill
 O path fill 45.00 t2 s1 n17 r0 8.075 -13.329 16.936 -4.441 | Black fill
 O path fill 45.00 t2 s1 n17 r0 -16.936 -13.329 -8.066 -4.441 | Black fill
 O path satin 1.30 true t2 s1 n64 r0 -39.477 -39.477 39.348 39.348 | Black satin line
@@ -54,9 +54,9 @@ O column satin 2.10 false t2 s2 n26 r15 -18.149 11.710 18.049 20.602 | Black col
 T #fad71e Yellow | - | -
 T #f07878 Red | - | -
 T #0f0f0f Black | - | -
-O path fill 45.00 t0 s5 n185 r0 -39.207 -39.207 39.207 39.207 | Yellow fill
-O path fill 45.00 t1 s1 n36 r0 -27.542 3.539 -16.903 14.243 | Red fill
-O path fill 45.00 t1 s1 n36 r0 16.903 3.539 27.537 14.239 | Red fill
+O path fill 45.00 t0 s5 n196 r0 -39.207 -39.207 39.207 39.207 | Yellow fill
+O path fill 45.00 t1 s1 n32 r0 -27.542 3.539 -16.903 14.243 | Red fill
+O path fill 45.00 t1 s1 n34 r0 16.903 3.539 27.537 14.239 | Red fill
 O path run 1.800 3 t2 s1 n31 r0 16.904 3.536 27.540 14.243 | Black contour
 O column satin 2.10 false t2 s2 n39 r16 -18.053 11.416 18.131 20.569 | Black column
 O column satin 1.30 false t2 s2 n153 r104 -40.003 -40.005 40.010 40.006 | Black column

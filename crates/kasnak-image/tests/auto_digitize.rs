@@ -894,3 +894,110 @@ fn fills_leave_out_hidden_edge_runs() {
         assert!(!o.remove_overlaps);
     }
 }
+
+#[test]
+fn where_three_colors_meet_there_is_no_gap() {
+    // A disc cut into three sectors (red, blue, yellow) meeting at its centre: only one of the
+    // fills sewn first tucks under the last one at each spot, and nothing is left bare.
+    let mut c = Canvas::new(500, 500, WHITE);
+    let sector = |a0: f64| {
+        let mut pts = vec![(250.0, 250.0)];
+        pts.extend((0..=40).map(|k| {
+            let a = (a0 + 120.0 * k as f64 / 40.0).to_radians();
+            (250.0 + 200.0 * a.cos(), 250.0 + 200.0 * a.sin())
+        }));
+        polygon(pts)
+    };
+    for (a0, col) in [(0.0, RED), (120.0, BLUE), (240.0, YELLOW)] {
+        c.fill(&sector(a0), col);
+    }
+    let (objects, threads) = digitize(&c.png(), &opts(50.0));
+    check_invariants(&objects, &threads);
+    assert_eq!(threads.len(), 3);
+    let flat: Vec<Vec<kasnak_core::Polyline>> = objects.iter().map(|o| path_of(o).flatten(0.01)).collect();
+    // 0.1 mm per source pixel: the centre is at (0, 0).
+    for iy in -40..=40 {
+        for ix in -40..=40 {
+            let (x, y) = (ix as f64 * 0.05, iy as f64 * 0.05);
+            assert!(flat.iter().any(|p| contains(p, x, y)), "gap at ({x:.2}, {y:.2})");
+        }
+    }
+}
+
+#[test]
+fn fills_on_both_sides_of_a_line_meet_under_it() {
+    // Red | yellow line 0.8 mm wide | blue: both fills tuck under the line (sewn on top), but only
+    // up to its centre line, not 0.25 mm past it into each other.
+    let mut c = Canvas::new(600, 400, WHITE);
+    c.fill(&rect(20.0, 20.0, 300.0, 380.0), RED);
+    c.fill(&rect(300.0, 20.0, 580.0, 380.0), BLUE);
+    c.fill(&rect(296.0, 20.0, 304.0, 380.0), YELLOW);
+    let o = AutoDigitizeOptions { style: kasnak_image::DigitizeStyle::Logo, ..opts(56.0) };
+    let (objects, threads) = digitize(&c.png(), &o);
+    check_invariants(&objects, &threads);
+    let fill_of = |k: [u8; 4]| {
+        objects
+            .iter()
+            .find(|o| is_fill(o) && color_close(threads[o.thread].color, k, 10))
+            .map(|o| path_of(o).flatten(0.01))
+    };
+    let (red, blue) = (fill_of(RED).expect("red fill"), fill_of(BLUE).expect("blue fill"));
+    assert!(
+        objects.iter().any(|o| color_close(threads[o.thread].color, YELLOW, 10) && !is_fill(o)),
+        "{objects:#?}"
+    );
+    // 0.1 mm per source pixel, the line along x = 0; rows 10 mm long in the middle.
+    let mut both = 0;
+    let rows = 101;
+    for iy in 0..rows {
+        let y = -5.0 + iy as f64 * 0.1;
+        for ix in -20..=20 {
+            let x = ix as f64 * 0.05;
+            if contains(&red, x, y) && contains(&blue, x, y) {
+                both += 1;
+            }
+        }
+    }
+    let overlap_mm = both as f64 * 0.05 / rows as f64;
+    assert!(overlap_mm < 0.15, "the fills overlap {overlap_mm:.2} mm under the line");
+}
+
+#[test]
+fn a_capped_palette_keeps_the_pictures_own_colors() {
+    // White, black and red (the goat's colors) at 2 colors: two of them, not a mean of red and
+    // black.
+    let mut c = Canvas::new(600, 300, CLEAR);
+    // (The black frame is 4 mm wide: thinner it would be line art.)
+    c.fill(&rect(10.0, 10.0, 590.0, 290.0), BLACK);
+    c.fill(&rect(50.0, 50.0, 290.0, 250.0), WHITE);
+    c.fill(&rect(310.0, 50.0, 550.0, 250.0), RED);
+    let (objects, threads) = digitize(&c.png(), &AutoDigitizeOptions { max_colors: 2, ..opts(60.0) });
+    check_invariants(&objects, &threads);
+    assert_eq!(threads.len(), 2, "{threads:?}");
+    for t in &threads {
+        assert!(
+            [WHITE, BLACK, RED].iter().any(|&k| color_close(t.color, k, 6)),
+            "{:?} is not one of the picture's colors",
+            t.color
+        );
+    }
+}
+
+#[test]
+fn logos_merge_short_slivers_and_keep_long_thin_lines() {
+    // On a green field: a short, thin, lighter sliver (0.5 × 6 mm) and a long, thin, darker
+    // line (0.5 × 50 mm), both too close in color to the field to count as a contrast detail.
+    let field = [60, 140, 60, 255];
+    let line = [35, 105, 35, 255];
+    let sliver = [95, 175, 95, 255];
+    let mut c = Canvas::new(600, 400, WHITE);
+    c.fill(&rect(20.0, 20.0, 580.0, 380.0), field);
+    c.fill(&rect(50.0, 100.0, 550.0, 105.0), line);
+    c.fill(&rect(200.0, 250.0, 260.0, 255.0), sliver);
+    let o = AutoDigitizeOptions { max_colors: 6, style: kasnak_image::DigitizeStyle::Logo, ..opts(60.0) };
+    let (objects, threads) = digitize(&c.png(), &o);
+    check_invariants(&objects, &threads);
+    let has = |k: [u8; 4]| threads.iter().any(|t| color_close(t.color, k, 10));
+    assert!(has(line), "the long line stays: {threads:?}");
+    assert!(!has(sliver), "the short sliver merges into the field: {threads:?}");
+}

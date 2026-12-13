@@ -247,11 +247,73 @@ pub(crate) fn grow_region(
     m
 }
 
+/// For every pixel, the region nearest to it other than its own (reached through its own
+/// region, 8-connected steps), or `u32::MAX` when its region touches no other.
+pub(crate) fn nearest_other(seg: &Segmentation) -> Vec<u32> {
+    let (w, h) = (seg.w, seg.h);
+    let mut near = vec![u32::MAX; w * h];
+    let mut queue = std::collections::VecDeque::new();
+    for (i, &id) in seg.id.iter().enumerate() {
+        let (x, y) = (i % w, i / w);
+        let other = [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then(|| i + 1),
+            (y > 0).then(|| i - w),
+            (y + 1 < h).then(|| i + w),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|j| seg.id[j])
+        .find(|&q| q != id);
+        if let Some(q) = other {
+            near[i] = q;
+            queue.push_back(i);
+        }
+    }
+    while let Some(i) = queue.pop_front() {
+        let (x, y) = (i % w, i / w);
+        for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+            for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                let j = yy * w + xx;
+                if near[j] == u32::MAX && seg.id[j] == seg.id[i] {
+                    near[j] = near[i];
+                    queue.push_back(j);
+                }
+            }
+        }
+    }
+    near
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::quantize::BG;
     use crate::segment::segment;
+
+    #[test]
+    fn nearest_other_region_splits_at_a_junction() {
+        // Regions 0 (left) and 1 (right) above region 2 (bottom).
+        let (w, h) = (8, 6);
+        let l: Vec<u16> = (0..w * h)
+            .map(|i| {
+                if i / w >= 3 {
+                    2
+                } else if i % w < 4 {
+                    0
+                } else {
+                    1
+                }
+            })
+            .collect();
+        let s = segment(&l, w, h);
+        let near = nearest_other(&s);
+        let id = |x: usize, y: usize| s.id[y * w + x];
+        assert_eq!(near[5 * w + 1], id(0, 0), "bottom left is nearest the left region");
+        assert_eq!(near[5 * w + 6], id(7, 0), "bottom right is nearest the right region");
+        assert_eq!(near[0], id(0, 5), "the top left corner is nearer the bottom region");
+        assert_eq!(near[w + 3], id(7, 0), "next to the right region");
+    }
 
     #[test]
     fn edt_matches_brute_force() {

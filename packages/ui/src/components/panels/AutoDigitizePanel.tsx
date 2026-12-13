@@ -114,10 +114,9 @@ function AutoDigitizeBody() {
         if (!alive) return;
         setInfo(i);
         if (i.width_px > 0 && i.height_px > 0) setSize((cur) => cur ?? { w: i.width_px, h: i.height_px });
-        if (i.suggested_colors > 0) {
-          setColors(Math.max(1, Math.min(32, Math.round(i.suggested_colors))));
-          setAutoColors(false);
-        }
+        // The suggestion is where the count starts when Automatic is turned off; Automatic stays
+        // the default, as in `kasnak digitize`.
+        if (i.suggested_colors > 0) setColors(Math.max(1, Math.min(32, Math.round(i.suggested_colors))));
       })
       .catch(() => undefined);
     return () => {

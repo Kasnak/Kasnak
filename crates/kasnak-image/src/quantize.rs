@@ -26,8 +26,13 @@ pub(crate) struct Quantized {
 
 /// Parameters for [`quantize`].
 pub(crate) struct QuantParams {
-    /// Maximum number of clusters.
+    /// Number of k-means clusters (before near-identical ones merge).
     pub k: usize,
+    /// Keep at most this many colors: the clusters are merged down to it ([`merge_down`]), so
+    /// every color kept is one of the picture's own, never a mean of two distant ones.
+    pub cap: usize,
+    /// Automatic count: near shades covering little area merge too ([`merge_plan`]).
+    pub auto: bool,
     /// Merge clusters closer than this (ΔE00).
     pub merge_de00: f64,
     /// Clusters with fewer pixels are dropped (their pixels go to the nearest other cluster).
@@ -261,7 +266,86 @@ pub(crate) fn cluster(samples: &[(Lab, f64)], k: usize, merge_de00: f64) -> Vec<
     centers
 }
 
-/// Reduce the working image to at most `params.k` colors and label every pixel.
+/// Colors closer than this (ΔE00) are shades of one color: when the count is capped they merge
+/// before any color that stands out, so a small red on black survives a second shade of brown.
+const SHADE_DE00: f64 = 20.0;
+/// Automatic count: a near shade (ΔE00 below this) merges into its nearest color when it costs
+/// less than [`AUTO_SHADE_COST`]: a second gold in the hair goes, the skin next to it stays.
+const AUTO_SHADE_DE00: f64 = 12.0;
+/// ... in share of the colored area × ΔE00² (4 = 4 % of the area at ΔE00 10).
+const AUTO_SHADE_COST: f64 = 4.0;
+
+/// Which cluster each cluster merges into: one at a time, the cluster whose loss shows least —
+/// its share of the pixels × ΔE00² to its nearest cluster, shades ([`SHADE_DE00`]) before
+/// distinct colors — goes into that nearest cluster, which keeps its own color. Merging goes on
+/// while more than `cap` clusters remain and, with `auto`, while a near shade costs little
+/// ([`AUTO_SHADE_DE00`], [`AUTO_SHADE_COST`]). Returns the surviving cluster of every cluster.
+fn merge_plan(centers: &[Lab], counts: &[usize], cap: usize, auto: bool) -> Vec<usize> {
+    let n = centers.len();
+    let total = counts.iter().sum::<usize>().max(1) as f64;
+    let mut into: Vec<usize> = (0..n).collect();
+    let mut share: Vec<f64> = counts.iter().map(|&c| c as f64 / total).collect();
+    let mut alive = n;
+    while alive > 1 {
+        // (distinct color, cost, cluster, nearest, ΔE00)
+        let mut best: Option<(bool, f64, usize, usize, f64)> = None;
+        let mut best_auto: Option<(f64, usize, usize)> = None;
+        for i in (0..n).filter(|&i| into[i] == i) {
+            let Some((j, d)) = (0..n)
+                .filter(|&j| j != i && into[j] == j)
+                .map(|j| (j, ciede2000(centers[i], centers[j])))
+                .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            else {
+                continue;
+            };
+            let cost = share[i] * d * d;
+            if best.is_none_or(|b| (d >= SHADE_DE00, cost) < (b.0, b.1)) {
+                best = Some((d >= SHADE_DE00, cost, i, j, d));
+            }
+            if d < AUTO_SHADE_DE00 && cost < AUTO_SHADE_COST && best_auto.is_none_or(|b| cost < b.0) {
+                best_auto = Some((cost, i, j));
+            }
+        }
+        let (i, j) = match (alive > cap, best, best_auto) {
+            (true, Some((_, _, i, j, _)), _) => (i, j),
+            (false, _, Some((_, i, j))) if auto => (i, j),
+            _ => break,
+        };
+        share[j] += share[i];
+        for t in into.iter_mut().filter(|t| **t == i) {
+            *t = j;
+        }
+        alive -= 1;
+    }
+    into
+}
+
+/// Merge the clusters of `labels` ([`merge_plan`]); the survivors keep their colors and are
+/// renumbered in their old order, and each pixel of a merged cluster takes the surviving color
+/// nearest to its own (`lab`).
+fn merge_down(centers: &mut Vec<Lab>, labels: &mut [u16], lab: &[Lab], cap: usize, auto: bool) {
+    if centers.len() <= cap && !auto {
+        return;
+    }
+    let mut counts = vec![0usize; centers.len()];
+    for &l in labels.iter().filter(|&&l| l != BG) {
+        counts[l as usize] += 1;
+    }
+    let into = merge_plan(centers, &counts, cap, auto);
+    let mut new_index = vec![u16::MAX; centers.len()];
+    let mut kept = Vec::new();
+    for (i, c) in centers.iter().enumerate().filter(|(i, _)| into[*i] == *i) {
+        new_index[i] = kept.len() as u16;
+        kept.push(*c);
+    }
+    for (l, c) in labels.iter_mut().zip(lab).filter(|(l, _)| **l != BG) {
+        *l =
+            if into[*l as usize] == *l as usize { new_index[*l as usize] } else { nearest(&kept, *c) as u16 };
+    }
+    *centers = kept;
+}
+
+/// Reduce the working image to at most `params.cap` colors and label every pixel.
 pub(crate) fn quantize(work: &Working, params: &QuantParams) -> Quantized {
     let n = work.w * work.h;
     let mixed = mixed_mask(work);
@@ -316,6 +400,7 @@ pub(crate) fn quantize(work: &Working, params: &QuantParams) -> Quantized {
             }
         }
     }
+    merge_down(&mut centers, &mut labels, &work.lab, params.cap, params.auto);
 
     // Mixed pixels: closest color among nearby pure pixels (background included).
     let (w, h) = (work.w as isize, work.h as isize);
@@ -393,6 +478,30 @@ mod tests {
         assert_eq!(c.len(), 2, "{c:?}");
         let c2 = cluster(&samples, 6, 8.0);
         assert_eq!(c, c2);
+    }
+
+    #[test]
+    fn capped_colors_are_the_pictures_own_and_a_small_accent_beats_a_shade() {
+        let white = Lab::new(100.0, 0.0, 0.0);
+        let black = Lab::new(0.0, 0.0, 0.0);
+        let red = Lab::new(46.0, 72.0, 52.0);
+        let grey = Lab::new(50.0, 0.0, 0.0);
+        let grey2 = Lab::new(56.0, 0.0, 2.0);
+        // Large greys in two shades, a small red accent on black.
+        let centers = [white, black, red, grey, grey2];
+        let counts = [3000, 3000, 150, 4000, 3500];
+        let into = merge_plan(&centers, &counts, 4, false);
+        assert_eq!(into, vec![0, 1, 2, 3, 3], "the shade goes, the red stays");
+        let into = merge_plan(&centers, &counts, 3, false);
+        assert!(into[2] != 2 && into[..2] == [0, 1] && into[3] == 3, "then the small red goes: {into:?}");
+        // Labels follow the plan; the survivors keep their own colors.
+        let mut c = centers.to_vec();
+        let mut labels = vec![0u16, 1, 2, 3, 3, 4, BG];
+        let lab: Vec<Lab> =
+            labels.iter().map(|&l| centers.get(l as usize).copied().unwrap_or(white)).collect();
+        merge_down(&mut c, &mut labels, &lab, 4, false);
+        assert_eq!(c, vec![white, black, red, grey]);
+        assert_eq!(labels, vec![0, 1, 2, 3, 3, 3, BG]);
     }
 
     #[test]

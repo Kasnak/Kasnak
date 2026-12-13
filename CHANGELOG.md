@@ -58,6 +58,19 @@ the build was made from uncommitted changes.
   objects there and locks move to the object's other end. On the test illustrations the spots at
   7 fall by 70–80 % and nothing reaches 8; where two strokes lie on each other a few 1 mm spots
   can stay at 7. Existing designs are not changed.
+- Image to design keeps the picture's own colours when the colour count is limited: it finds the
+  automatic colours first and merges away the ones whose loss shows least, so a goat in two
+  colours is white and black instead of white and a muddy brown, and a small red on black outlives
+  a second shade of brown. The automatic count drops near-identical shades but keeps colours such
+  as a face's skin and white gloves (the anime test picture: 10 colours with skin, it had none).
+  `kasnak digitize` now uses the automatic count by default, as the app does (`--colors auto`, or
+  `--colors N`); in the app "Automatic colours" stays on and the suggested count is where the
+  slider starts.
+- Image to design merges thin colour slivers in logos and photos too (the long thin lines of the
+  picture stay), and where three or more colours meet only one fill tucks under each spot. With
+  the colour change above, the test pictures at the same size and colours have 4 mm² at 7 layers
+  instead of 20, 18 % fewer bare slits and 25 % less visible travel. Existing designs are not
+  changed.
 
 ## [0.6.0] — 2026-12-12
 
