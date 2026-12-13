@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Play, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
 import { useActions, useShortcut } from '../../app/useActions';
@@ -237,11 +237,13 @@ export function TopBar() {
   const settingsKey = useShortcut('help.settings');
   const exportKey = useShortcut('file.export');
   const finalKey = useShortcut('view.finalLook');
+  const simKey = useShortcut('view.simulator');
   const doc = useApp((s) => s.doc);
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
   const aiOpen = useApp((s) => s.aiOpen);
   const hasObjects = useApp((s) => (s.design?.objects.length ?? 0) > 0);
+  const simOpen = useApp((s) => s.simulator.open);
   const machineId = useApp((s) => s.design?.settings.machine ?? '');
   const fabricId = useApp((s) => s.design?.settings.fabric ?? '');
   const hoopId = useApp((s) => s.design?.settings.hoop ?? '');
@@ -414,6 +416,24 @@ export function TopBar() {
             <Settings size={17} />
           </IconButton>
         )}
+        {/* Sew-out simulator: labelled like Final look, so the play button is easy to find */}
+        <Tip label={t('sim.tip')} shortcut={simKey}>
+          <button
+            type="button"
+            className={`k-btn${simOpen ? ' active' : ''}${level >= 6 ? ' icon' : ''}`}
+            disabled={!hasObjects}
+            aria-label={t('sim.button')}
+            aria-pressed={simOpen}
+            onClick={() => {
+              // Opening from here starts playback at once: the button says "watch".
+              c.openSimulator(!simOpen);
+              if (!simOpen) c.simTogglePlay();
+            }}
+          >
+            <Play size={16} aria-hidden />
+            {level < 6 && t('sim.button')}
+          </button>
+        </Tip>
         {/* Final look: labelled in every style and at every width (only its text folds away, like Export's) */}
         <Tip label={t('finalLook.tip')} shortcut={finalKey}>
           <button

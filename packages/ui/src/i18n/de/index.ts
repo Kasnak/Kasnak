@@ -1165,6 +1165,8 @@ export const de: Translation = {
     },
   },
   sim: {
+    button: 'Stickablauf',
+    tip: 'Zusehen, wie die Maschine Stich für Stich stickt',
     transport: 'Wiedergabe',
     prevColor: 'Vorherige Farbe',
     nextColor: 'Nächste Farbe',

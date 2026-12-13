@@ -1165,6 +1165,8 @@ export const fr: Translation = {
     },
   },
   sim: {
+    button: 'Simulation',
+    tip: 'Regarder la machine broder, point par point',
     transport: 'Lecture',
     prevColor: 'Couleur précédente',
     nextColor: 'Couleur suivante',

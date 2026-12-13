@@ -1165,6 +1165,8 @@ export const es: Translation = {
     },
   },
   sim: {
+    button: 'Simulación',
+    tip: 'Ver cómo borda la máquina, puntada a puntada',
     transport: 'Reproducción',
     prevColor: 'Color anterior',
     nextColor: 'Color siguiente',

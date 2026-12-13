@@ -1186,6 +1186,8 @@ export const tr: Translation = {
     },
   },
   sim: {
+    button: 'Dikişi izle',
+    tip: 'Makinenin nakışı adım adım dikişini izleyin',
     transport: 'Oynatma',
     prevColor: 'Önceki renk',
     nextColor: 'Sonraki renk',

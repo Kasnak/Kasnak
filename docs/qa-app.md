@@ -37,7 +37,7 @@ prebuilt `packages/engine-wasm/pkg` (engine 0.1.0). Browser: the in-app Chromium
 | Tools | Select, Edit nodes (move/add/C toggle/Delete, each labelled), Hand, Rectangle, Ellipse, Polygon, Star, Line (Enter → run), Pen (corner + smooth, close → fill), Freehand, Satin line (open, and a closed loop → `centre_line`), Text, Measure (91.81 mm · 0°). Select is re-activated after each shape. |
 | Properties | Fill, satin (border/fill modes, width ≤12 mm), running (single/triple), text section, imported-stitches panel, Advanced disclosures, locks (toggle + style/length/count), transform X/Y/W/H/rotation. The underlay offers only Auto/None: the custom-layer editor is gated by `advancedStitches`, so it cannot be reached on the web. |
 | Sewing order | Dragging a card reorders it ("Change order"). Auto-sequence cut colour changes from 3 to 1. |
-| Simulator | Opens with Ctrl+Shift+R, plays (needle marker, stitch counter, speeds), closes. |
+| Simulator | The top-bar Sew-out button opens it playing; Ctrl+Shift+R opens it paused; plays (needle marker, stitch counter, speeds), closes. |
 | Undo/redo | The labels in the button and tooltip match the engine ("Undo Change thread", "Redo Resize"). |
 | Shortcuts / palette / menus | Ctrl+N/O/S/E/Shift+E/K/A/C/V/D, Del, ?, Ctrl+, , = / - / 0 / 1, arrows (0.5 mm), Ctrl+' grid, Ctrl+Shift+J jumps (persisted) all work. The palette search works. The context menu works. |
 | Warnings | The popover lists checks (satin too wide, density) with a canvas icon. The **hoop-size check is missing** (B2). |

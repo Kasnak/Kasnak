@@ -9,6 +9,13 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [Unreleased]
+
+### Changed
+- The sew-out simulator has its own **Sew-out** button in the top bar, next to Final look and
+  Export. One click opens it and starts playing; click again to close it. View ▸ Sew-out
+  simulator and Ctrl+Shift+R still work and open it paused.
+
 ## [0.7.5] — 2026-12-13
 
 ### Changed

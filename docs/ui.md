@@ -619,7 +619,7 @@ notice (`external`).
 
 ## 7d. Sewing simulation (D-41)
 
-View → Simulator (Ctrl+Shift+R) opens a **docked panel** between the canvas and the sewing order
+The top bar's **Sew-out** button (next to Final look) opens it already playing; View → Simulator (Ctrl+Shift+R) opens it paused. It is a **docked panel** between the canvas and the sewing order
 (`components/shell/SimulatorPanel.tsx`); it never floats over the work. Escape closes it.
 
 - **Machine time** (`lib/sim.ts`): `timeModelFor(machine)` mirrors the engine's `TimeModel` —

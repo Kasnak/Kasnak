@@ -92,6 +92,21 @@ describe('sewing simulator', () => {
     expect(lastSimulation()).toBeNull();
   });
 
+  it('the top bar has a labelled Sew-out button that opens the simulator playing, and closes it', async () => {
+    render(<KasnakApp engine={createMockEngine({ settings: { [SETTINGS.firstRun]: true }, design: design() })} />);
+    await screen.findAllByText('Patch');
+    const button = screen.getByRole('button', { name: 'Sew-out' });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button);
+    const panel = await screen.findByRole('region', { name: 'Sew-out simulator' });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    // it starts playing at once
+    expect(within(panel).getByRole('button', { name: 'Pause' })).toBeTruthy();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Sew-out simulator' })).toBeNull());
+  });
+
   it('event cards: the next thread at a colour change, appliqué instructions at stops', async () => {
     const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true }, design: design() });
     const store = createAppStore();

@@ -1188,6 +1188,8 @@ export const en = {
     },
   },
   sim: {
+    button: 'Sew-out',
+    tip: 'Watch the machine sew it, stitch by stitch',
     transport: 'Playback',
     prevColor: 'Previous colour',
     nextColor: 'Next colour',
