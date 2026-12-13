@@ -1,6 +1,6 @@
 {
   "name": "@kasnak/elements",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Original Kasnak element library: ornaments, parametric frames and monogram layouts as .kas-compatible design fragments (PLAN.md D-57).",

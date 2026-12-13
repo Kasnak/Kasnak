@@ -443,7 +443,8 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   installer languages, `.kas` association, Start menu and desktop shortcuts, thumbnail provider
   and `kasnak-mcp.exe` via `windows/installer-hooks.nsh`.
 - Install modes (MA-02, `windows/install-mode.nsh`). A first install asks on a "Choose Users"
-  page (English and Turkish) after Welcome and License:
+  page (English and Turkish) after Welcome and License, then shows the folder page prefilled for
+  the mode, the progress page and the Finish page ("Run Kasnak", checked):
   - **Just for me** (default): `%LOCALAPPDATA%\Programs\Kasnak`, uninstall entry, `.kas`
     association and thumbnail provider under HKCU, the user's own Start menu and desktop; no
     administrator rights, no UAC prompt.
@@ -459,8 +460,9 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
     does not). A just-for-me install updates without UAC; one for everyone (every 0.3–0.6
     install) asks once, as before.
   - The uninstaller of an install for everyone runs itself again as administrator. Uninstalling
-    removes the `.kas` key when Tauri leaves it with an empty class (an empty HKCU `.kas` would
-    hide the association of a later install for everyone).
+    removes the `.kas` key when Tauri leaves it with an empty class or with Kasnak's own deleted
+    class "Kasnak design" (what Tauri writes back after any install over an installed Kasnak; an
+    empty HKCU `.kas` would hide the association of a later install for everyone).
   - Built with `installMode: "currentUser"` (no administrator manifest). Tauri's own `"both"` mode
     was not used: it needs administrator rights even for a per-user install, and its page has no
     Turkish text. When the installer offers a new language, add the strings in
@@ -468,17 +470,68 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   - Verified (2026-12-13, Windows 11, Turkish UI, test identity `KasnakSetupTest` 1.0.0 → 1.0.1,
     `.kastest`, its own thumbnail CLSID): the just-for-me path end to end without UAC: silent and
     page-by-page first installs (Turkish "Kullanıcı seçimi" page, "Yalnızca benim için" checked),
-    update by hand (only the progress page; the "running, close it?" question; reopened) and
+    update by hand (then: only the progress page; the "running, close it?" question; reopened) and
     `/P /UPDATE /R` (progress only, reopened), same folder and no second copy, uninstall; a
     leftover install-folder key pointing at Program Files (x86) is ignored; `/S /AllUsers`
     without rights exits 740 and changes nothing. The setup's manifest is `asInvoker`. The
     for-everyone path (UAC) was checked by reading the generated script only.
-- Over an installed Kasnak of the same or an older version the installer updates in place
-  (D-70): no pages and no uninstall, one progress bar, then Kasnak opens again. A running Kasnak
-  is closed only after the user agrees. Install modes and D-70 come from
-  `windows/installer.nsi`, Tauri's own template patched by `scripts/nsis-template.mjs` during
-  `beforeBuildCommand` (not committed; the build stops if a Tauri upgrade changes the template
-  under a patch). Output:
+- Maintenance (`windows/maintenance.nsh`). A setup run by hand while Kasnak is installed (any
+  version, either mode) skips Welcome, License, users and folder and opens on one page:
+  "Kasnak <installed version> is installed in the folder below. What would you like to do?",
+  with the folder read-only underneath (updates and repairs stay where Kasnak is; to move it,
+  uninstall first). English and Turkish.
+  - **Update to <this version>**: the default when this setup is newer. In place, no uninstall
+    first (D-70); settings, designs and shortcuts stay as they are (Tauri's update mode).
+  - **Repair**: the default for the same version, also offered when this setup is newer. This
+    setup's files again, in place, and the Start menu shortcut written again (the Finish page's
+    "Create desktop shortcut" box, checked, puts the desktop one back).
+  - **Uninstall**: runs the installed uninstaller (its own pages, "delete app data" box), then the
+    setup closes. Cancelling the uninstaller comes back to the page.
+  - Installed version newer than this setup: the page says so and offers "Install this older
+    version anyway" (in place) or Uninstall; nothing is chosen, Next waits and Enter presses
+    Cancel.
+  - Update and repair show the progress page (it stays, with its details) and then the Finish page
+    with "Run Kasnak" checked; after an update the desktop-shortcut box is hidden (update mode
+    writes no shortcuts). A running Kasnak is closed only after the user agrees.
+  - Passive and silent runs are unchanged: the in-app updater's `/P /UPDATE /R` shows only the
+    progress bar and opens Kasnak again; `/S` shows nothing. They never see the page.
+  - Verified (2026-12-13, Windows 11, Turkish UI, test identity `KasnakSetupTest` 1.0.0 / 1.0.1
+    built by `tauri build` / `tauri bundle`, just for me, setups run on a separate hidden desktop
+    and driven by window messages): first install shows Welcome, License, "Kullanıcı seçimi",
+    the folder page with `%LOCALAPPDATA%\Programs\KasnakSetupTest`, progress, Finish ("Run"
+    and "Create desktop shortcut" checked; Run started the app). 1.0.1 over 1.0.0: the page with
+    "1.0.1 sürümüne güncelle" checked, Repair, Uninstall and the folder; the "running, close it?"
+    question; the progress page waits for Next; Finish with Run checked and no shortcut box;
+    version 1.0.1, same folder, a file in the app's data folder kept. Same version: Repair checked
+    and Uninstall; deleted Start menu and desktop shortcuts came back. 1.0.0 over 1.0.1: "newer
+    than this setup", nothing checked, Next and Back disabled, focus on Cancel; Cancel changed
+    nothing; "install this older version anyway" installed 1.0.0 in place. Repair chosen with 1.0.1
+    over 1.0.0 installed 1.0.1 and restored the Start menu shortcut. Uninstall from the page:
+    cancelling the uninstaller returned to the page; uninstalling (delete app data) closed the
+    setup and left nothing (files, keys, `.kastest`, shortcuts, app data). `/P /UPDATE /R`:
+    progress only, closed by itself, Kasnak reopened. `/S`: no window.
+  - Manual test, for everyone (needs a UAC click; not run by an agent). Use the test identity
+    above (`--config` with productName `KasnakSetupTest`) on a PC or VM, never over a real
+    Kasnak:
+    1. First install, choose "For everyone": one UAC prompt; the elevated copy skips Welcome and
+       License and shows the folder page with `C:\Program Files\KasnakSetupTest`; Finish with
+       "Run" checked; the entry is under HKLM, shortcuts in the all-users Start menu and public
+       desktop.
+    2. Newer setup by hand: one UAC prompt at start, then the maintenance page with the Program
+       Files folder and "Update" checked; progress page; Finish ("Run" starts the app as the
+       signed-in user, not as administrator); still one copy, under HKLM.
+    3. Same setup again: Repair checked; delete the all-users Start menu shortcut first and check
+       it comes back.
+    4. Older setup over the newer one: "newer than this setup", nothing checked, Cancel focused;
+       Cancel changes nothing.
+    5. Declining the UAC prompt at start: the setup closes, nothing changes.
+    6. Uninstall from the page: no second UAC prompt (the setup is already elevated); the HKLM
+       entry, Program Files folder, shortcuts and `.kastest` key are gone; the setup closes.
+    7. `setup.exe /P /UPDATE /R` over a for-everyone install: one UAC prompt, progress only,
+       the app reopens.
+- Install modes and maintenance come from `windows/installer.nsi`, Tauri's own template patched by
+  `scripts/nsis-template.mjs` during `beforeBuildCommand` (not committed; the build stops if a
+  Tauri upgrade changes the template under a patch). Output:
   `<target dir>/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
   an MSI (needs WiX and equivalent hooks — not done).
 - A running `target-desktop/release/kasnak-desktop.exe` is locked by Windows, so the release

@@ -1,13 +1,16 @@
-// Kasnak's NSIS installer template: Tauri's own template with two changes.
+// Kasnak's NSIS installer template: Tauri's own template with these changes.
 // - Install modes (MA-02, windows/install-mode.nsh): "just for me" (default, no administrator
 //   rights) or "for everyone on this PC" (Program Files, one UAC prompt); an installed Kasnak keeps
 //   its mode. Built with installMode "currentUser"; for everyone the setup runs itself again as
 //   administrator.
-// - PLAN.md D-70: running the installer of the same or a newer Kasnak over an installed one is an
-//   update in place, the way the in-app updater (D-68) installs: no Welcome, License, "uninstall
-//   first", folder or finish pages and no uninstall; one progress bar, then Kasnak opens again. A
-//   first install keeps every page; a running Kasnak is still only closed after the user agrees
-//   (unsaved work).
+// - Maintenance (windows/maintenance.nsh): a setup run by hand over an installed Kasnak (any
+//   version) shows one page, "Update / Repair / Uninstall" (or "install this older version anyway"),
+//   with the installed folder read-only, then the progress page and the Finish page ("Run Kasnak").
+//   No Welcome, License, users, folder or Tauri "uninstall first?" pages, and never an uninstall
+//   first (PLAN.md D-70). A first install keeps every page (Welcome, License, users, folder,
+//   progress, Finish). Passive runs (the in-app updater's /P /UPDATE /R, D-68) and silent ones
+//   stay as Tauri makes them: no pages, and /R opens Kasnak again. A running Kasnak is still only
+//   closed after the user agrees (unsaved work).
 //
 // The template is taken from the Tauri CLI that builds the bundle (it is embedded in the CLI
 // binary as plain text), so it always matches that CLI; every change below must find its anchor
@@ -23,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
 const installModeNsh = join(appDir, 'src-tauri', 'windows', 'install-mode.nsh');
+const maintenanceNsh = join(appDir, 'src-tauri', 'windows', 'maintenance.nsh');
 
 /** The installer.nsi embedded in the Tauri CLI binary used by this app. */
 export function tauriTemplate() {
@@ -42,18 +46,24 @@ export function tauriTemplate() {
 
 const PATCHES = [
   // Our variable, next to Tauri's mode variables.
-  ['Var PassiveMode\n', 'Var PassiveMode\nVar KasnakUpdate ; D-70: installing over an installed Kasnak\n'],
-  // Install modes: the functions and strings (after the languages, before .onInit) ...
-  ['!insertmacro MUI_RESERVEFILE_LANGDLL\n', `!insertmacro MUI_RESERVEFILE_LANGDLL\n!include "${installModeNsh}"\n`],
+  ['Var PassiveMode\n', 'Var PassiveMode\nVar KasnakUpdate ; run by hand over an installed Kasnak: the maintenance page\n'],
+  // Install modes and the maintenance page: the functions and strings (after the languages,
+  // before .onInit) ...
+  [
+    '!insertmacro MUI_RESERVEFILE_LANGDLL\n',
+    `!insertmacro MUI_RESERVEFILE_LANGDLL\n!include "${installModeNsh}"\n!include "${maintenanceNsh}"\n`,
+  ],
   // ... the mode, context and folder, before Tauri's default folder (which it then skips) ...
   [
     '  !insertmacro SetContext\n\n  ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"\n',
     '  !insertmacro SetContext\n  Call KasnakInitMode\n\n  ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"\n',
   ],
-  // ... the "Choose Users" page after Welcome and License ...
+  // ... the "Choose Users" page after Welcome and License, then the maintenance page ...
   [
     '; 4. Custom page to ask user if he wants to reinstall/uninstall\n',
-    '; 3b. Kasnak: install just for me or for everyone\nPage custom KasnakModePage KasnakModePageLeave\n\n; 4. Custom page to ask user if he wants to reinstall/uninstall\n',
+    '; 3b. Kasnak: install just for me or for everyone\nPage custom KasnakModePage KasnakModePageLeave\n\n' +
+      '; 3c. Kasnak: update, repair or uninstall an installed Kasnak\nPage custom KasnakMaintenancePage KasnakMaintenanceLeave\n\n' +
+      '; 4. Custom page to ask user if he wants to reinstall/uninstall\n',
   ],
   // ... which the setup run again as administrator does not show again ...
   [
@@ -68,53 +78,47 @@ const PATCHES = [
   ['  !insertmacro MUI_UNGETLANGUAGE\n', '  !insertmacro MUI_UNGETLANGUAGE\n  Call un.KasnakInitMode\n'],
   // ... and removes its uninstall entry from HKCU or HKLM (Tauri's currentUser mode: HKCU only).
   ['    DeleteRegKey HKCU "${UNINSTKEY}"\n', '    DeleteRegKey SHCTX "${UNINSTKEY}"\n'],
-  // Every page Tauri skips in passive mode is skipped for an update too (Welcome, License,
-  // folder, start menu, finish).
+  // The folder and start menu pages Tauri skips in passive mode are skipped after the maintenance
+  // page too (an update stays in Kasnak's folder; Welcome and License: KasnakSkipIntro).
   [
     'Function SkipIfPassive\n  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}\nFunctionEnd\n',
     'Function SkipIfPassive\n  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}\n  ${IfThen} $KasnakUpdate = 1  ${|} Abort ${|}\nFunctionEnd\n',
   ],
-  // The "uninstall before installing?" page: answered as in update mode (keep, install over it).
-  ['  ${If} $PassiveMode = 1\n    Call PageLeaveReinstall\n', '  ${If} $PassiveMode = 1\n  ${OrIf} $KasnakUpdate = 1\n    Call PageLeaveReinstall\n'],
-  // Close the progress page by itself.
+  // Tauri's "uninstall before installing?" page: the maintenance page has decided (in place).
   [
-    '  ; Auto close this page for passive mode\n  ${If} $PassiveMode = 1\n',
-    '  ; Auto close this page for passive mode\n  ${If} $PassiveMode = 1\n  ${OrIf} $KasnakUpdate = 1\n',
+    'Function PageReinstall\n',
+    'Function PageReinstall\n  ${IfThen} $KasnakUpdate = 1 ${|} Abort ${|} ; Kasnak: the maintenance page decided\n',
   ],
-  // Open Kasnak again (the finish page with its "Run" box is skipped).
+  // The Finish page ("Run Kasnak", checked by default) after an update or repair too, without the
+  // desktop shortcut box in update mode; never in passive mode.
   [
-    'Function .onInstSuccess\n',
-    'Function .onInstSuccess\n  ${If} $KasnakUpdate = 1\n    nsis_tauri_utils::RunAsUser "$INSTDIR\\${MAINBINARYNAME}.exe" ""\n  ${EndIf}\n',
+    '!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive\n!insertmacro MUI_PAGE_FINISH\n',
+    '!define MUI_PAGE_CUSTOMFUNCTION_PRE KasnakFinishPre\n!define MUI_PAGE_CUSTOMFUNCTION_SHOW KasnakFinishShow\n!insertmacro MUI_PAGE_FINISH\n',
   ],
-  // Detect the update once the install context (HKCU or HKLM, from KasnakInitMode) and the
-  // previous folder are known. Same or newer version over an installed one = update; a downgrade
-  // keeps Tauri's pages.
+  // Detect the installed Kasnak once the install context (HKCU or HKLM, from KasnakInitMode) and
+  // its folder are known: a run by hand (not passive, not silent) shows the maintenance page.
   [
     '  !if "${INSTALLMODE}" == "both"\n    !insertmacro MULTIUSER_INIT\n  !endif\n',
     `  !if "\${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
   !endif
 
-  ; Kasnak (PLAN.md D-70): over an installed Kasnak of the same or an older version, update in place.
+  ; Kasnak: run by hand over an installed Kasnak (any version), the maintenance page asks
+  ; (update, repair or uninstall; never an uninstall first, PLAN.md D-70).
   \${If} $PassiveMode <> 1
   \${AndIfNot} \${Silent}
     ReadRegStr $R0 SHCTX "\${UNINSTKEY}" "DisplayVersion"
     ReadRegStr $R1 SHCTX "\${UNINSTKEY}" "UninstallString"
     \${If} $R0 != ""
     \${AndIf} $R1 != ""
-      nsis_tauri_utils::SemverCompare "\${VERSION}" $R0
-      Pop $R0
-      \${If} $R0 >= 0
-        StrCpy $KasnakUpdate 1
-        StrCpy $UpdateMode 1
-      \${EndIf}
+      StrCpy $KasnakUpdate 1
     \${EndIf}
   \${EndIf}
 `,
   ],
 ];
 
-/** Tauri's template with Kasnak's update-in-place change; throws when an anchor is not found exactly once. */
+/** Tauri's template with Kasnak's changes; throws when an anchor is not found exactly once. */
 export function kasnakTemplate(source = tauriTemplate()) {
   let out = source;
   for (const [anchor, replacement] of PATCHES) {

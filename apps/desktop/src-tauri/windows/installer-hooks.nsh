@@ -74,12 +74,15 @@
   !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_MCP_EXE}"
 !macroend
 
-; Tauri's unassociate writes the previous (usually empty) .kas class back. An empty HKCU .kas left
-; by a just-for-me install would hide the association of a later install for everyone, so the key
-; goes when its class is empty and nothing is under it (/ifempty would keep it: it has values).
+; Tauri's unassociate writes back the .kas class it saved when associating: empty after a first
+; install, Kasnak's own (now deleted) class after any install over an installed Kasnak (update,
+; repair). An empty HKCU .kas left by a just-for-me install would hide the association of a later
+; install for everyone, so the key goes when its class is one of these and nothing is under it
+; (/ifempty would keep it: it has values).
 !macro NSIS_HOOK_POSTUNINSTALL
   ReadRegStr $R0 SHCTX "Software\Classes\.kas" ""
   ${If} $R0 == ""
+  ${OrIf} $R0 == "${PRODUCTNAME} design" ; the class name in tauri.conf.json's fileAssociations
     DeleteRegKey /ifnosubkeys SHCTX "Software\Classes\.kas"
   ${EndIf}
 !macroend

@@ -140,8 +140,8 @@ Function KasnakModePageLeave
   ${EndIf}
 FunctionEnd
 
-; Welcome and License: skipped like the other pages, and by the setup run again as administrator
-; (the user has seen them).
+; Welcome and License: skipped in passive mode, over an installed Kasnak (the maintenance page comes
+; first) and by the setup run again as administrator (the user has seen them).
 Function KasnakSkipIntro
   ${If} $PassiveMode = 1
   ${OrIf} $KasnakUpdate = 1

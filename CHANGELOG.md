@@ -9,6 +9,20 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.7.4] — 2026-12-13
+
+### Changed
+- Windows installer (PLAN.md D-99): run by hand while Kasnak is installed, it no longer finishes by itself. It shows
+  the installed version and its folder and asks what to do: update to the new version (the default;
+  settings and designs kept, no uninstall first), repair (install the files again and restore the
+  shortcuts) or uninstall. An older setup over a newer Kasnak says so and installs only if you
+  choose it. Updates and repairs end on the Finish page with "Run Kasnak". A first install still
+  asks for the folder (your own Programs folder, or Program Files for everyone). Updates from inside
+  Kasnak stay quiet: a progress bar, then Kasnak opens again.
+
+### Fixed
+- Uninstalling Kasnak after it was updated no longer leaves `.kas` files linked to the removed app.
+
 ## [0.7.3] — 2026-12-13
 
 ### Changed
