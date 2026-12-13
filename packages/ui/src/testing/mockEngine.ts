@@ -740,6 +740,15 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
             calls.push('host.writeFile');
             written.push({ path, data });
           },
+          // Files written earlier in this mock count as existing: `a.pes` → `a (2).pes`.
+          async writeNewFile(path: string, data: Uint8Array) {
+            calls.push('host.writeNewFile');
+            const dot = path.lastIndexOf('.');
+            let free = path;
+            for (let n = 2; written.some((w) => w.path === free); n++) free = `${path.slice(0, dot)} (${n})${path.slice(dot)}`;
+            written.push({ path: free, data });
+            return free;
+          },
           async revealPath(path: string) {
             calls.push('host.revealPath');
             revealed.push(path);

@@ -2031,6 +2031,22 @@ p.k-field-hint {
   flex: 1;
   font-size: var(--fs-sm);
 }
+/* several formats in one export: checkbox rows, "All formats", a row's limit warning */
+.k-format input,
+.k-format-all input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.k-format-all {
+  font-size: var(--fs-sm);
+}
+.k-format-warn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--text-2);
+}
 
 .k-digitize-preview {
   display: flex;

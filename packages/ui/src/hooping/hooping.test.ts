@@ -446,8 +446,8 @@ describe('plan sync, view and export', () => {
     await autoLayoutHoopings(web.c);
     await web.settle();
     await until(() => !!currentPlan(web.c)?.engine);
-    const n = await runHoopingExport(web.c, { format: 'dst', stem: 'Border', colorway: null, target: { kind: 'files' } });
-    expect(n).toBe(3);
+    const n = await runHoopingExport(web.c, { formats: ['dst'], stem: 'Border', colorway: null, target: { kind: 'files' } });
+    expect(n?.written).toHaveLength(3);
     expect(web.engine.mock.saved.map((f) => f.name)).toEqual(['Border-1.dst', 'Border-2.dst', 'Border-3.dst']);
     expect(new TextDecoder().decode(web.engine.mock.saved[1].data)).toMatch(/hooping 2\/3/);
     expect(web.engine.mock.hoopingExports).toEqual([{ format: 'dst' }]);
@@ -458,13 +458,34 @@ describe('plan sync, view and export', () => {
     await autoLayoutHoopings(desk.c);
     await desk.settle();
     await until(() => !!currentPlan(desk.c)?.engine);
-    expect(await runHoopingExport(desk.c, { format: 'vp3', stem: 'Big', colorway: null, target: { kind: 'files' } })).toBe(3);
+    expect((await runHoopingExport(desk.c, { formats: ['vp3'], stem: 'Big', colorway: null, target: { kind: 'files' } }))?.written).toHaveLength(3);
     expect(desk.engine.mock.written.map((w) => w.path)).toEqual(['C:\\Stick\\Designs\\Big-1.vp3', 'C:\\Stick\\Designs\\Big-2.vp3', 'C:\\Stick\\Designs\\Big-3.vp3']);
     expect(desk.c.store.getState().production.history.slice(0, 3).every((h) => h.kind === 'machine')).toBe(true);
     // USB stick target
-    expect(await runHoopingExport(desk.c, { format: 'vp3', stem: 'Big', colorway: null, target: { kind: 'usb', target: { drive: 'E:\\', label: 'STICK', folder: 'emb', format: 'vp3' } } })).toBe(3);
+    expect((await runHoopingExport(desk.c, { formats: ['vp3'], stem: 'Big', colorway: null, target: { kind: 'usb', target: { drive: 'E:\\', label: 'STICK', folder: 'emb', format: 'vp3' } } }))?.written).toHaveLength(3);
     expect(desk.engine.mock.written.slice(-1)[0].path).toBe('E:\\emb\\Big-3.vp3');
     stopDesk();
+  });
+
+  it('exports every hooping in every ticked format; a failing format does not stop the others', async () => {
+    const desk = await setup(wideDesign(), { platform: 'desktop', pickFolder: 'D:\\Out' });
+    const stop = installPlanSync(desk.c);
+    await autoLayoutHoopings(desk.c);
+    await desk.settle();
+    await until(() => !!currentPlan(desk.c)?.engine);
+    const res = await runHoopingExport(desk.c, { formats: ['dst', 'pes'], stem: 'Big', colorway: null, target: { kind: 'files' } });
+    expect(desk.engine.mock.calls.filter((k) => k === 'host.pickFolder')).toHaveLength(1);
+    expect(res?.written.map((w) => w.name)).toEqual(['Big-1.dst', 'Big-2.dst', 'Big-3.dst', 'Big-1.pes', 'Big-2.pes', 'Big-3.pes']);
+    expect(desk.engine.mock.hoopingExports.map((e) => e.format)).toEqual(['dst', 'pes']);
+    // a format the engine refuses: the others are still written, the reason is reported
+    const exportHoopings = desk.engine.exportHoopings!;
+    desk.engine.exportHoopings = (f, o) => (f === 'vp3' ? Promise.reject(new Error('too many colors for VP3')) : exportHoopings(f, o));
+    const again = await runHoopingExport(desk.c, { formats: ['vp3', 'dst'], stem: 'Big', colorway: null, target: { kind: 'files' } });
+    expect(again?.failed).toEqual([{ name: 'VP3', reason: 'too many colors for VP3' }]);
+    // already in the folder from the first export: kept, the new ones get "(2)"
+    expect(again?.written.map((w) => w.name)).toEqual(['Big-1 (2).dst', 'Big-2 (2).dst', 'Big-3 (2).dst']);
+    expect(desk.c.store.getState().toasts.at(-1)).toMatchObject({ kind: 'warning', message: 'Saved 3 of 6 files.' });
+    stop();
   });
 
   it('names files by order and hooping name', () => {

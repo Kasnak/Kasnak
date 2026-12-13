@@ -474,6 +474,29 @@ pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
     .await
 }
 
+/// Like `write_file`, but never replaces a file (`HostApi.writeNewFile`: an export of several
+/// formats into a chosen folder): `rose.pes` exists → `rose (2).pes`. Returns the path written.
+#[tauri::command]
+pub async fn write_new_file(request: Request<'_>) -> CmdResult<String> {
+    let path = name_header(&request)?;
+    let bytes = raw_body(&request)?;
+    blocking("write_new_file", move || Ok(write_new(&absolute_path(&path)?, &bytes)?.display().to_string()))
+        .await
+}
+
+/// Write `bytes` at `path`, or at the first free `stem (n).ext` beside it.
+fn write_new(path: &Path, bytes: &[u8]) -> CmdResult<PathBuf> {
+    let (Some(dir), Some(stem), Some(ext)) =
+        (path.parent(), path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
+    else {
+        return Err(format!("not a file path: {}", path.display()));
+    };
+    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let p = crate::library::free_path(dir, stem, ext);
+    write_atomic(&p, bytes).map_err(|e| format!("cannot save {}: {e}", p.display()))?;
+    Ok(p)
+}
+
 /// One persistent setting (`null` when unset).
 #[tauri::command]
 pub async fn load_setting(app: AppHandle, key: String) -> CmdResult<Option<Value>> {
@@ -628,6 +651,17 @@ mod tests {
         write_atomic(&p, b"two").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "no temp files left behind");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn write_new_keeps_existing_files() {
+        let d = temp_dir("write-new");
+        let p = d.join("out").join("rose.pes");
+        assert_eq!(write_new(&p, b"one").unwrap(), p);
+        assert_eq!(write_new(&p, b"two").unwrap(), d.join("out").join("rose (2).pes"));
+        assert_eq!(fs::read(&p).unwrap(), b"one");
+        assert!(write_new(&d.join("noext"), b"x").is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -175,10 +175,74 @@ describe('export dialog (OU-08, CO-08, HL-02)', () => {
     expect((within(dialog).getByRole('combobox', { name: 'Colourway' }) as HTMLSelectElement).value).toBe('0');
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Worksheet (PDF)' }));
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Picture (PNG)' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: /Export VP3/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Export as VP3/ }));
     await waitFor(() => expect(engine.mock.written).toHaveLength(2));
     expect(engine.mock.exports.at(-1)).toEqual({ format: 'vp3', options: { colorway: 0 } });
     expect(engine.mock.settings.get(PROD_SETTINGS.exportSets)).toEqual({ 'generic-vp3': { formats: ['vp3'], worksheet: true, png: true } });
+    c.dispose();
+  });
+
+  const formatList = (dialog: HTMLElement) => within(within(dialog).getByRole('group', { name: 'Format' }));
+  const box = (dialog: HTMLElement, ext: string) => formatList(dialog).getByRole('checkbox', { name: new RegExp(`^\\.${ext}`) }) as HTMLInputElement;
+
+  it('ticks several formats (All toggle, button label), writes them into one folder and remembers them', async () => {
+    const { c, engine } = await setup(undefined, { pickFolder: 'D:\\Out' }, { kind: 'export' });
+    const dialog = await screen.findByRole('dialog');
+    const all = formatList(dialog).getByRole('checkbox', { name: 'All formats' }) as HTMLInputElement;
+    const boxes = () => formatList(dialog).getAllByRole('checkbox') as HTMLInputElement[];
+    expect(box(dialog, 'vp3').checked).toBe(true);
+    expect(all.checked).toBe(false);
+    expect(all.indeterminate).toBe(true);
+    within(dialog).getByRole('button', { name: 'Export as VP3' });
+    fireEvent.click(box(dialog, 'dst'));
+    within(dialog).getByRole('button', { name: 'Export 2 formats' });
+    expect(within(dialog).getByText(/one folder for all the files/)).toBeTruthy();
+    fireEvent.click(all);
+    expect(boxes().every((b) => b.checked)).toBe(true);
+    within(dialog).getByRole('button', { name: 'Export 6 formats' });
+    fireEvent.click(all);
+    expect(boxes().some((b) => b.checked)).toBe(false);
+    expect((within(dialog).getByRole('button', { name: 'Export as VP3' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box(dialog, 'pes'));
+    fireEvent.click(box(dialog, 'vp3'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export 2 formats' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(engine.mock.calls.filter((k) => k === 'host.pickFolder')).toHaveLength(1);
+    expect(engine.mock.written.map((w) => w.path)).toEqual([expect.stringMatching(/^D:\\Out\\.+\.vp3$/), expect.stringMatching(/^D:\\Out\\.+\.pes$/)]);
+    expect(engine.mock.settings.get(PROD_SETTINGS.exportSets)).toEqual({ 'generic-vp3': { formats: ['vp3', 'pes'], worksheet: false, png: false } });
+    // opened again: the remembered formats are ticked
+    act(() => c.openDialog({ kind: 'export' }));
+    const again = await screen.findByRole('dialog');
+    expect(box(again, 'pes').checked).toBe(true);
+    within(again).getByRole('button', { name: 'Export 2 formats' });
+    c.dispose();
+  });
+
+  it('warns on the row of a format that cannot hold the design; lists what failed and why', async () => {
+    const { c, engine, store } = await setup(undefined, { pickFolder: 'D:\\Out' });
+    act(() => store.setState({ stats: { ...store.getState().stats!, thread_count: 300 } }));
+    act(() => c.openDialog({ kind: 'export' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(box(dialog, 'pes').closest('label')!.textContent).toContain('PES holds at most 255 colour blocks; this design has 300.');
+    expect(box(dialog, 'vp3').closest('label')!.textContent).not.toContain('at most');
+    const exportMachine = engine.exportMachine;
+    engine.exportMachine = (f, o) => (f === 'pes' ? Promise.reject(new Error('PES/PEC stores at most 255 colors')) : exportMachine(f, o));
+    fireEvent.click(box(dialog, 'pes'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export 2 formats' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toMatch(/Saved: .+\.vp3/);
+    expect(alert.textContent).toMatch(/Not saved:.+\.pes: PES\/PEC stores at most 255 colors/);
+    expect(engine.mock.written).toHaveLength(1);
+    c.dispose();
+  });
+
+  it('web: several formats download one by one, with a note', async () => {
+    const { c, engine } = await setup(undefined, { platform: 'web' }, { kind: 'export' });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(box(dialog, 'dst'));
+    expect(within(dialog).getByText(/Each file downloads on its own/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export 2 formats' }));
+    await waitFor(() => expect(engine.mock.saved.map((s) => s.name.split('.').pop())).toEqual(['vp3', 'dst']));
     c.dispose();
   });
 

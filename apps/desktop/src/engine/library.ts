@@ -86,6 +86,8 @@ export const desktopHostK3 = {
   writeFile: async (path: string, data: Uint8Array): Promise<void> => {
     await call<void>('write_file', data, { [NAME_HEADER]: encodeHeaderValue(path) });
   },
+  /** Write next to existing files without replacing them (`rose (2).pes`); returns the path written. */
+  writeNewFile: (path: string, data: Uint8Array) => call<string>('write_new_file', data, { [NAME_HEADER]: encodeHeaderValue(path) }),
   revealPath: (path: string) => call<void>('reveal_path', { path }),
   pickFolder: (options?: { title?: string }) => call<string | null>('pick_folder', { title: options?.title ?? null }),
 };

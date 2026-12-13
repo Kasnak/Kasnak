@@ -176,9 +176,10 @@ describe('<KasnakApp/>', () => {
       fireEvent.keyDown(window, { key: 'e', ctrlKey: true });
     });
     const dialog = await screen.findByRole('dialog');
-    const formats = within(dialog).getAllByRole('radio');
-    expect(formats[0].textContent).toContain('.vp3');
-    fireEvent.click(within(dialog).getByRole('button', { name: /Export VP3/ }));
+    const formats = within(within(dialog).getByRole('group', { name: 'Format' })).getAllByRole('checkbox');
+    expect(formats.map((f) => f.closest('label')!.textContent)).toEqual(['All formats', expect.stringContaining('.vp3'), ...Array(5).fill(expect.any(String))]);
+    expect((formats[1] as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Export as VP3/ }));
     await waitFor(() => expect(engine.mock.saved.at(-1)?.name).toMatch(/\.vp3$/));
   });
 

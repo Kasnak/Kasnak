@@ -134,7 +134,7 @@ describe('K3 host services (desktop)', () => {
     const e = await engine();
     const h = e.host;
     expect(h.library).toBeDefined();
-    for (const k of ['removableDrives', 'writeFile', 'revealPath', 'pickFolder'] as const) expect(typeof h[k]).toBe('function');
+    for (const k of ['removableDrives', 'writeFile', 'writeNewFile', 'revealPath', 'pickFolder'] as const) expect(typeof h[k]).toBe('function');
   });
 
   it('library calls', async () => {
@@ -203,7 +203,7 @@ describe('K3 host services (desktop)', () => {
     expect(progress).toEqual([1]);
   });
 
-  it('drives, writeFile, revealPath, pickFolder', async () => {
+  it('drives, writeFile, writeNewFile, revealPath, pickFolder', async () => {
     const h = (await engine()).host;
     invoke.mockResolvedValueOnce([{ path: 'E:\\', label: 'STICK (E:)' }]);
     expect(await h.removableDrives!()).toEqual([{ path: 'E:\\', label: 'STICK (E:)' }]);
@@ -212,6 +212,9 @@ describe('K3 host services (desktop)', () => {
     const data = new Uint8Array([7]);
     await h.writeFile!('E:\\Pfaff\\gül.vp3', data);
     expect(invoke).toHaveBeenLastCalledWith('write_file', data, { headers: { 'x-kasnak-name': encodeURIComponent('E:\\Pfaff\\gül.vp3') } });
+    invoke.mockResolvedValueOnce('D:\\Out\\rose (2).pes');
+    expect(await h.writeNewFile!('D:\\Out\\rose.pes', data)).toBe('D:\\Out\\rose (2).pes');
+    expect(invoke).toHaveBeenLastCalledWith('write_new_file', data, { headers: { 'x-kasnak-name': encodeURIComponent('D:\\Out\\rose.pes') } });
     invoke.mockResolvedValueOnce(null);
     await h.revealPath!('E:\\Pfaff\\gül.vp3');
     expect(invoke).toHaveBeenLastCalledWith('reveal_path', { path: 'E:\\Pfaff\\gül.vp3' }, undefined);

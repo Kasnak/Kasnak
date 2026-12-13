@@ -60,7 +60,7 @@ export interface ReportSettings {
 
 /** What "Export" also writes for a machine (OU-08), remembered per machine id. */
 export interface ExportSet {
-  /** Machine formats written (the first is the dialog's choice). */
+  /** Machine formats written (every one ticked in the export dialog). */
   formats: Format[];
   worksheet: boolean;
   png: boolean;

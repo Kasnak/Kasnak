@@ -11,21 +11,22 @@ import { Segmented, Select } from '../components/common/controls';
 import { listDrives, loadUsbTargets, usbMachineId, usbSupported, type UsbTarget } from '../library/usb';
 import { shortFolder } from '../library/model';
 import { designFitsHoop, splitOverHoopings, EMPTY_HOOPINGS } from './commands';
+import type { ExportResult } from '../production/exports';
 import { hoopingExportAvailable, hoopingExportBlocker, hoopingFileNames, runHoopingExport } from './export';
 import { useHooping } from './state';
 
 export interface HoopingExportChoice {
   /** The export button writes one file per hooping. */
   perHooping: boolean;
-  /** Export (call from the dialog's button); true when files were written. */
-  run(req: { format: Format; stem: string; colorway: number | null }): Promise<boolean>;
+  /** Export (call from the dialog's button) in every format; null = refused or cancelled. */
+  run(req: { formats: Format[]; stem: string; colorway: number | null }): Promise<ExportResult | null>;
   /** The dialog's section (null when there is nothing to choose). */
   node: ReactNode;
   /** Export is not possible now (i18n key), e.g. an area is not covered. */
   blocker: string | null;
 }
 
-export function useHoopingExportChoice(onClose: () => void, format: Format, stem: string): HoopingExportChoice {
+export function useHoopingExportChoice(onClose: () => void, formats: Format[], stem: string): HoopingExportChoice {
   const { t } = useTranslation();
   const c = useController();
   const hoopings = useApp((s) => s.design?.hoopings ?? EMPTY_HOOPINGS);
@@ -55,17 +56,19 @@ export function useHoopingExportChoice(onClose: () => void, format: Format, stem
   const perHooping = available && mode === 'each';
   const blocker = perHooping ? hoopingExportBlocker(c) : null;
 
-  const run = async (req: { format: Format; stem: string; colorway: number | null }) => {
+  const run = (req: { formats: Format[]; stem: string; colorway: number | null }) => {
     const drive = drives.find((d) => d.path === dest);
     const target = drive
-      ? { kind: 'usb' as const, target: { drive: drive.path, label: drive.label, folder: remembered && remembered.drive === drive.path ? remembered.folder : '', format: req.format } }
+      ? { kind: 'usb' as const, target: { drive: drive.path, label: drive.label, folder: remembered && remembered.drive === drive.path ? remembered.folder : '', format: req.formats[0] } }
       : { kind: 'files' as const };
-    return (await runHoopingExport(c, { ...req, target })) > 0;
+    return runHoopingExport(c, { ...req, target });
   };
 
   let node: ReactNode = null;
   if (available) {
-    const names = hoopingFileNames(stem, hoopings, format);
+    // first file of the first format … last file of the last one
+    const names = hoopingFileNames(stem, hoopings, formats[0] ?? 'dst');
+    const lastNames = hoopingFileNames(stem, hoopings, formats.at(-1) ?? 'dst');
     node = (
       <div className="k-hooping-export" role="group" aria-label={t('hooping.export.title')}>
         <span className="k-field-label">{t('hooping.export.title')}</span>
@@ -80,7 +83,7 @@ export function useHoopingExportChoice(onClose: () => void, format: Format, stem
         />
         {perHooping && (
           <>
-            <p className="k-field-hint">{t('hooping.export.names', { first: names[0], last: names[names.length - 1] })}</p>
+            <p className="k-field-hint">{t('hooping.export.names', { first: names[0], last: lastNames[lastNames.length - 1] })}</p>
             {usb && drives.length > 0 && (
               <div className="k-field">
                 <div className="k-field-row">

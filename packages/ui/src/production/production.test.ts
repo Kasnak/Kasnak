@@ -2,7 +2,7 @@
 // exports, vector export, reverse direction, new-object defaults, AI improve, "Why?" texts —
 // against the mock engine.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultSatin, defaultStitch, type Design, type KObject, type Path, type Thread } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { en } from '../i18n/en';
@@ -37,7 +37,7 @@ import { harmonySuggestions, harmonyTargets, hexToHsl, hslToHex } from './harmon
 import { estimateUsage, shoppingCsv, shoppingList, usageRows } from './usage';
 import { needleMatch, rethreadNeeded, setNeedles, suggestNeedles, markLoaded } from './needles';
 import { buildReportRequest, bytesToDataUrl, dataUrlBytes, makeReport, saveReportSettings } from './reports';
-import { recordExport, runExport, siblingPath } from './exports';
+import { exportRememberedSet, formatLimitWarning, recordExport, runExport, saveExportSet, siblingPath } from './exports';
 import { exportVectorFile, hasApplique } from './vector';
 import { reverseObject, reversePath, reverseSelection } from './direction';
 import { applyObjectDefaults, mergeStitchDefault, storeAsDefault } from './newDefaults';
@@ -563,8 +563,8 @@ describe('exports (OU-08, OU-14, CO-08)', () => {
     await addColorway(c);
     await setColorwayThread(c, 0, 0, navy);
     await done();
-    const ok = await runExport(c, { format: 'dst', stem: 'Badge', colorway: 0, worksheet: true, png: true });
-    expect(ok).toBe(true);
+    const res = await runExport(c, { formats: ['dst'], stem: 'Badge', colorway: 0, worksheet: true, png: true });
+    expect(res).toEqual({ written: [{ name: 'Badge.dst', path: 'C:/Mock/Badge.dst' }], failed: [] });
     expect(engine.mock.exports.at(-1)).toEqual({ format: 'dst', options: { colorway: 0 } });
     expect(new TextDecoder().decode(engine.mock.saved.at(-1)!.data)).toContain(navy.color);
     expect(engine.mock.written.map((w) => w.path)).toEqual(['C:/Mock/Badge-worksheet.pdf', 'C:/Mock/Badge.png']);
@@ -579,9 +579,73 @@ describe('exports (OU-08, OU-14, CO-08)', () => {
 
   it('saves each extra file through the host on the web', async () => {
     const { c, engine } = await setup(undefined, { platform: 'web' });
-    expect(await runExport(c, { format: 'pes', stem: 'Web', colorway: null, png: true })).toBe(true);
+    expect((await runExport(c, { formats: ['pes'], stem: 'Web', colorway: null, png: true }))?.written).toHaveLength(1);
     expect(engine.mock.exports.at(-1)).toEqual({ format: 'pes' });
     expect(engine.mock.saved.map((s) => s.name)).toEqual(['Web.pes', 'Web.png']);
+    c.dispose();
+  });
+
+  it('several formats on the desktop: one folder, every file recorded, nothing replaced', async () => {
+    const { c, engine, store } = await setup(undefined, { pickFolder: 'D:\\Out' });
+    const res = await runExport(c, { formats: ['pes', 'dst'], stem: 'Badge', colorway: null, worksheet: true, png: true });
+    expect(engine.mock.calls.filter((k) => k === 'host.pickFolder')).toHaveLength(1);
+    expect(engine.mock.saved).toHaveLength(0);
+    expect(res?.failed).toEqual([]);
+    expect(engine.mock.written.map((w) => w.path)).toEqual(['D:\\Out\\Badge.pes', 'D:\\Out\\Badge.dst', 'D:\\Out\\Badge-worksheet.pdf', 'D:\\Out\\Badge.png']);
+    expect(engine.mock.exports.map((e) => e.format)).toEqual(['pes', 'dst']);
+    expect(store.getState().production.history.map((h) => h.name)).toEqual(['Badge.png', 'Badge-worksheet.pdf', 'Badge.dst', 'Badge.pes']);
+    expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'success', message: '4 files saved.', action: { label: 'Show in folder' } });
+    // the same export again keeps the first files
+    const again = await runExport(c, { formats: ['pes', 'dst'], stem: 'Badge', colorway: null });
+    expect(again?.written.map((w) => w.name)).toEqual(['Badge (2).pes', 'Badge (2).dst']);
+    // a cancelled folder dialog writes nothing
+    const n = engine.mock.written.length;
+    const cancelled = await setup(undefined, { pickFolder: null });
+    expect(await runExport(cancelled.c, { formats: ['pes', 'dst'], stem: 'Badge', colorway: null })).toBeNull();
+    expect(cancelled.engine.mock.written).toHaveLength(0);
+    expect(engine.mock.written).toHaveLength(n);
+    cancelled.c.dispose();
+    c.dispose();
+  });
+
+  it('several formats: one failing format does not stop the others', async () => {
+    const { c, engine, store } = await setup(undefined, { pickFolder: 'D:\\Out' });
+    const exportMachine = engine.exportMachine;
+    engine.exportMachine = (f, o) => (f === 'pes' ? Promise.reject(new Error('PES/PEC stores at most 255 colors; this design has 300')) : exportMachine(f, o));
+    const res = await runExport(c, { formats: ['vp3', 'pes', 'dst'], stem: 'Rose', colorway: null });
+    expect(res?.written.map((w) => w.name)).toEqual(['Rose.vp3', 'Rose.dst']);
+    expect(res?.failed).toEqual([{ name: 'Rose.pes', reason: 'PES/PEC stores at most 255 colors; this design has 300' }]);
+    expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'warning', message: expect.stringMatching(/^2 of 3 files saved\. Not saved: Rose\.pes: PES\/PEC stores at most 255/) });
+    c.dispose();
+  });
+
+  it('several formats on the web: one download each, then all of them as one ZIP', async () => {
+    const { c, engine, store } = await setup(undefined, { platform: 'web' });
+    const res = await runExport(c, { formats: ['pes', 'jef'], stem: 'Web', colorway: null, png: true });
+    expect(res?.written.map((w) => w.name)).toEqual(['Web.pes', 'Web.jef', 'Web.png']);
+    expect(engine.mock.saved.map((s) => s.name)).toEqual(['Web.pes', 'Web.jef', 'Web.png']);
+    const toast = store.getState().toasts.at(-1)!;
+    expect(toast).toMatchObject({ kind: 'success', action: { label: 'Download as ZIP' } });
+    toast.action!.run();
+    await vi.waitFor(() => expect(engine.mock.saved.at(-1)?.name).toBe('Web.zip'));
+    const zip = engine.mock.saved.at(-1)!.data;
+    expect(String.fromCharCode(zip[0], zip[1])).toBe('PK');
+    expect(new TextDecoder().decode(zip)).toContain('Web.jef');
+    c.dispose();
+  });
+
+  it('warns on a format that cannot hold the design, and remembers every ticked format', async () => {
+    const { c, engine } = await setup(undefined, { pickFolder: 'D:\\Out' });
+    const stats = { ...c.store.getState().stats!, thread_count: 300, color_changes: 1200, stitch_count: 5000 };
+    expect(formatLimitWarning(c, 'pes', stats)).toBe('PES holds at most 255 colour blocks; this design has 300.');
+    expect(formatLimitWarning(c, 'dst', stats)).toMatch(/^The DST header counts at most 999 colour changes/);
+    expect(formatLimitWarning(c, 'vp3', stats)).toBeNull();
+    expect(formatLimitWarning(c, 'pes', { ...stats, thread_count: 255 })).toBeNull();
+    expect(formatLimitWarning(c, 'pes', null)).toBeNull();
+    // "Export set" from the menu writes every remembered format
+    saveExportSet(c, 'generic-vp3', { formats: ['vp3', 'exp'], worksheet: false, png: false });
+    expect(await exportRememberedSet(c)).toBe(true);
+    expect(engine.mock.written.map((w) => w.path)).toEqual(['D:\\Out\\Untitled design.vp3', 'D:\\Out\\Untitled design.exp']);
     c.dispose();
   });
 

@@ -1,7 +1,9 @@
-// ui-hooping (K5): one machine file per hooping, in sewing order (D-58, `engine.exportHoopings`).
+// ui-hooping (K5): one machine file per hooping, in sewing order (D-58, `engine.exportHoopings`),
+// in each format ticked in the export dialog (a format that fails does not stop the others).
 //
 // Where the files go:
-//   - a folder: desktop hosts with `pickFolder` + `writeFile` ask once for the folder and write all;
+//   - a folder: desktop hosts with `pickFolder` + `writeFile` ask once for the folder and write all
+//     (files already there are kept: `rose-1 (2).pes` when the host has `writeNewFile`);
 //     with only `writeFile` the first file goes through the save dialog and the others next to it;
 //     the web downloads each file (`saveFile`);
 //   - a USB stick (MC-05): the remembered stick / folder of the machine, all files written there.
@@ -11,7 +13,7 @@ import type { Format, Hooping } from '@kasnak/engine-api';
 import { FORMATS } from '@kasnak/engine-api';
 import { errorMessage, safeFileStem } from '../lib/format';
 import type { Controller } from '../store/controller';
-import { canReveal, machineExportOptions, recordExport, revealExport, siblingPath, withBusy } from '../production/exports';
+import { canReveal, machineExportOptions, recordExport, revealExport, siblingPath, withBusy, type ExportResult } from '../production/exports';
 import { joinPath, shortFolder } from '../library/model';
 import type { UsbTarget } from '../library/usb';
 import { designHoopings, enterHoopingMode } from './commands';
@@ -33,7 +35,8 @@ export function hoopingFileNames(stem: string, hoopings: Pick<Hooping, 'name'>[]
 export type HoopingExportTarget = { kind: 'files' } | { kind: 'usb'; target: UsbTarget };
 
 export interface HoopingExportRequest {
-  format: Format;
+  /** One file per hooping in each of these formats. */
+  formats: Format[];
   stem: string;
   colorway: number | null;
   target: HoopingExportTarget;
@@ -47,80 +50,88 @@ export function hoopingExportBlocker(c: Controller): string | null {
   return null;
 }
 
-/** Export every hooping. Returns the number of files written (0 = cancelled or failed). */
-export async function runHoopingExport(c: Controller, req: HoopingExportRequest): Promise<number> {
+/** Export every hooping in every format. Null = refused or cancelled; failures are listed, not thrown. */
+export async function runHoopingExport(c: Controller, req: HoopingExportRequest): Promise<ExportResult | null> {
   const blocker = hoopingExportBlocker(c);
   if (blocker) {
     c.toast('error', c.t(blocker), blocker === 'hooping.export.uncovered' ? { label: c.t('hooping.export.show'), run: () => enterHoopingMode(c) } : undefined);
-    return 0;
+    return null;
   }
   const engine = c.engine;
   const host = c.root.host;
   const hoopings = designHoopings(c.store.getState());
   const options = machineExportOptions(c.store.getState(), req.colorway);
-  let files: { name: string; bytes: Uint8Array }[];
-  try {
-    files = await withBusy(c, c.t('busy.exporting'), () => c.run(() => (options ? engine.exportHoopings!(req.format, options) : engine.exportHoopings!(req.format))));
-  } catch (e) {
-    c.toast('error', c.t('errors.export', { message: errorMessage(e) }));
-    return 0;
-  }
-  if (!files.length) {
-    c.toast('error', c.t('hooping.export.nothing'));
-    return 0;
-  }
-  // Our names when the engine made one file per hooping; else the engine's, with the stem.
-  const names = files.length === hoopings.length ? hoopingFileNames(req.stem, hoopings, req.format) : files.map((f, i) => `${safeFileStem(req.stem, 'design')}-${safeFileStem(f.name, String(i + 1))}`);
-  const info = FORMATS.find((f) => f.id === req.format);
-  const filters = [{ name: info?.name ?? req.format.toUpperCase(), extensions: [req.format] }];
-  const written: { name: string; path: string | null }[] = [];
-  try {
-    if (req.target.kind === 'usb') {
-      if (!host.writeFile) throw new Error('writeFile');
-      for (let i = 0; i < files.length; i++) {
-        const path = joinPath(req.target.target.drive, req.target.target.folder, names[i]);
-        await host.writeFile(path, files[i].bytes);
-        written.push({ name: names[i], path });
-      }
-    } else if (host.pickFolder && host.writeFile) {
-      const folder = await host.pickFolder({ title: c.t('hooping.export.folderTitle', { count: files.length }) });
-      if (!folder) return 0;
-      for (let i = 0; i < files.length; i++) {
-        const path = joinPath(folder, names[i]);
-        await host.writeFile(path, files[i].bytes);
-        written.push({ name: names[i], path });
-      }
-    } else {
-      const first = await host.saveFile({ title: c.t('hooping.export.saveTitle', { n: 1, count: files.length }), defaultName: names[0], filters, data: files[0].bytes });
-      if (!first) return 0;
-      written.push({ name: first.name, path: first.path ?? null });
-      for (let i = 1; i < files.length; i++) {
-        if (first.path && host.writeFile) {
-          const path = siblingPath(first.path, names[i]);
-          await host.writeFile(path, files[i].bytes);
-          written.push({ name: names[i], path });
-        } else {
-          const saved = await host.saveFile({ title: c.t('hooping.export.saveTitle', { n: i + 1, count: files.length }), defaultName: names[i], filters, data: files[i].bytes });
-          if (!saved) break;
-          written.push({ name: saved.name, path: saved.path ?? null });
-        }
-      }
+  const res: ExportResult = { written: [], failed: [] };
+  const files: { name: string; bytes: Uint8Array; format: Format }[] = [];
+  for (const format of req.formats) {
+    try {
+      const out = await withBusy(c, c.t('busy.exporting'), () => c.run(() => (options ? engine.exportHoopings!(format, options) : engine.exportHoopings!(format))));
+      if (!out.length) throw new Error(c.t('hooping.export.nothing'));
+      // Our names when the engine made one file per hooping; else the engine's, with the stem.
+      const names = out.length === hoopings.length ? hoopingFileNames(req.stem, hoopings, format) : out.map((f, i) => `${safeFileStem(req.stem, 'design')}-${safeFileStem(f.name, String(i + 1))}`);
+      out.forEach((f, i) => files.push({ name: names[i], bytes: f.bytes, format }));
+    } catch (e) {
+      res.failed.push({ name: format.toUpperCase(), reason: errorMessage(e) });
     }
-  } catch (e) {
-    c.toast('error', c.t('errors.export', { message: errorMessage(e) }));
   }
-  for (const w of written) recordExport(c, { name: w.name, path: w.path, kind: 'machine', format: req.format });
-  if (!written.length) return 0;
+  const expected = files.length + res.failed.length * hoopings.length;
+  if (!files.length) {
+    c.toast('error', c.t('errors.export', { message: res.failed.map((f) => f.reason).join('; ') }));
+    return res;
+  }
+  // A USB stick: the machine's remembered folder, written as always. Else a folder chosen once
+  // (nothing there replaced when the host can), or the first file's save dialog with the others
+  // next to it, or (web) one download each.
+  const usb = req.target.kind === 'usb' ? req.target.target : null;
+  const folder = usb ? joinPath(usb.drive, usb.folder) : host.pickFolder && host.writeFile ? await host.pickFolder({ title: c.t('hooping.export.folderTitle', { count: files.length }) }) : undefined;
+  if (folder === null) return null;
+  let first: string | null = null;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    try {
+      let out: { name: string; path: string | null };
+      if (folder) {
+        const path = joinPath(folder, f.name);
+        if (!usb && host.writeNewFile) {
+          const p = await host.writeNewFile(path, f.bytes);
+          out = { name: shortFolder(p), path: p };
+        } else {
+          if (!host.writeFile) throw new Error('writeFile');
+          await host.writeFile(path, f.bytes);
+          out = { name: f.name, path };
+        }
+      } else if (first && host.writeFile) {
+        const path = siblingPath(first, f.name);
+        await host.writeFile(path, f.bytes);
+        out = { name: f.name, path };
+      } else {
+        const saved = await host.saveFile({ title: c.t('hooping.export.saveTitle', { n: i + 1, count: files.length }), defaultName: f.name, filters: [{ name: FORMATS.find((x) => x.id === f.format)?.name ?? f.format.toUpperCase(), extensions: [f.format] }], data: f.bytes });
+        if (!saved) break;
+        first ??= saved.path ?? null;
+        out = { name: saved.name, path: saved.path ?? null };
+      }
+      recordExport(c, { ...out, kind: 'machine', format: f.format });
+      res.written.push(out);
+    } catch (e) {
+      res.failed.push({ name: f.name, reason: errorMessage(e) });
+    }
+  }
+  const written = res.written;
+  if (!written.length) {
+    if (res.failed.length) c.toast('error', c.t('errors.export', { message: res.failed.map((f) => f.reason).join('; ') }));
+    return res.failed.length ? res : null;
+  }
   const reveal = written[0].path && canReveal(c) ? { label: c.t('prod.history.reveal'), run: () => void revealExport(c, written[0].path) } : undefined;
-  const where = req.target.kind === 'usb' ? req.target.target.label || shortFolder(req.target.target.drive) : null;
+  const where = usb ? usb.label || shortFolder(usb.drive) : null;
+  const complete = written.length === expected;
   c.toast(
-    written.length === files.length ? 'success' : 'warning',
-    where
+    complete ? 'success' : 'warning',
+    where && complete
       ? c.t('hooping.export.doneUsb', { count: written.length, drive: where })
-      : written.length === files.length
+      : complete
         ? c.t('hooping.export.done', { count: written.length, first: written[0].name })
-        : c.t('hooping.export.partial', { done: written.length, count: files.length }),
+        : c.t('hooping.export.partial', { done: written.length, count: expected }),
     reveal,
   );
-  return written.length;
+  return res;
 }

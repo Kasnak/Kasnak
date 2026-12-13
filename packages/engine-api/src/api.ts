@@ -203,6 +203,11 @@ export interface HostApi {
   removableDrives?(): Promise<{ path: string; label: string }[]>;
   /** Optional (desktop): write bytes to a full path chosen earlier (export sets, USB targets). */
   writeFile?(path: string, data: Uint8Array): Promise<void>;
+  /**
+   * Optional (desktop): like `writeFile`, but never replaces a file: `rose.pes` exists →
+   * `rose (2).pes`. Returns the path written (exports of several formats into a chosen folder).
+   */
+  writeNewFile?(path: string, data: Uint8Array): Promise<string>;
   /** Optional (desktop): reveal a file in the system file manager (export history, OU-14). */
   revealPath?(path: string): Promise<void>;
   /** Optional (desktop): let the user choose a folder (conversion / USB destinations); null = cancelled. */

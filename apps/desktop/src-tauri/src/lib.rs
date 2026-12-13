@@ -179,6 +179,7 @@ pub fn run() {
             library::removable_drives,
             host::read_file,
             host::write_file,
+            host::write_new_file,
             host::load_setting,
             host::save_setting,
             host::autosave,

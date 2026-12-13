@@ -210,7 +210,7 @@ describe('multi-hooping in the app (HO-07 … HO-11)', () => {
     expect(within(choice).getByRole('radio', { name: 'One file per hooping (3)' }).getAttribute('aria-checked')).toBe('true');
     // the worksheet / picture extras are for single files
     expect(within(dialog).queryByRole('group', { name: /Also save/ })).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Export [A-Z0-9]+$/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Export as [A-Z0-9]+$/ }));
     await waitFor(() => expect(engine.mock.saved).toHaveLength(3));
     expect(engine.mock.saved[0].name).toMatch(/-1\.\w+$/);
     expect(engine.mock.hoopingExports).toHaveLength(1);

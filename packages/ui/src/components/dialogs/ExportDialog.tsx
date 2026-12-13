@@ -1,4 +1,6 @@
-// Export a machine file: format list (machine's preferred first), file name, warnings summary.
+// Export machine files: format checklist (machine's preferred first, ticked by default; one
+// export writes every ticked format, a row warns when its format cannot hold the design), file
+// name, warnings summary, and what failed (with the reason) after an export of several files.
 // ui-production (K3): the colourway to write (CO-08, default = the one viewed), the export set —
 // worksheet PDF and preview PNG in the same step, remembered per machine (OU-08) —, recent
 // exports (OU-14) and "Why?" on every check (HL-02).
@@ -17,7 +19,7 @@ import { durationText } from '../../app/time';
 import { machineLabel, warningText } from '../../app/labels';
 import { fixesFor } from '../../shell/fixes';
 import { EMPTY_COLORWAYS, activeColorwayIndex } from '../../production/colorways';
-import { exportSetFor, runExport, saveExportSet } from '../../production/exports';
+import { exportSetFor, formatLimitWarning, runExport, saveExportSet, type ExportResult } from '../../production/exports';
 import { reportAvailable } from '../../production/reports';
 import { WhyButton } from '../../production/WhyButton';
 import { ToggleRow } from '../../production/controls';
@@ -31,9 +33,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const machine = useApp(currentMachine);
   const preferred = machine?.formats[0];
   const machineId = machine?.id ?? '';
-  // OU-08: the set remembered for this machine (format, worksheet, picture).
+  // OU-08: the set remembered for this machine (formats, worksheet, picture).
   const remembered = useMemo(() => exportSetFor(c.store.getState(), machineId, formats[0]), [c, machineId, formats]);
-  const [format, setFormat] = useState<Format>(formats.includes(remembered.formats[0]) ? remembered.formats[0] : formats[0]);
+  const [picked, setPicked] = useState<Format[]>(() => {
+    const set = formats.filter((f) => remembered.formats.includes(f));
+    return set.length ? set : [formats[0]];
+  });
+  const toggle = (f: Format, on: boolean) => setPicked((cur) => formats.filter((x) => (x === f ? on : cur.includes(x))));
+  const all = picked.length === formats.length;
+  const [result, setResult] = useState<ExportResult | null>(null);
   const [worksheet, setWorksheet] = useState(remembered.worksheet);
   const [png, setPng] = useState(remembered.png);
   // An untitled lettering-only design is named after its text (UX F8).
@@ -50,17 +58,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const errors = warnings.filter((w) => w.severity === 'error');
   const warns = warnings.filter((w) => w.severity === 'warning');
   const canReport = reportAvailable(c);
-  const hooping = useHoopingExportChoice(onClose, format, stem); // ui-hooping (K5)
+  const hooping = useHoopingExportChoice(onClose, picked, stem); // ui-hooping (K5)
 
   const doExport = async () => {
-    saveExportSet(c, machineId, { formats: [format], worksheet, png });
-    // ui-hooping (K5): one file per hooping
-    if (hooping.perHooping) {
-      if (await hooping.run({ format, stem, colorway })) onClose();
-      return;
-    }
-    const ok = await runExport(c, { format, stem, colorway, worksheet: worksheet && canReport, png });
-    if (ok) onClose();
+    saveExportSet(c, machineId, { formats: picked, worksheet, png });
+    setResult(null);
+    // ui-hooping (K5): one file per hooping (and format)
+    const res = hooping.perHooping ? await hooping.run({ formats: picked, stem, colorway }) : await runExport(c, { formats: picked, stem, colorway, worksheet: worksheet && canReport, png });
+    // Something failed: stay open and say what and why.
+    if (res?.failed.length) setResult(res);
+    else if (res) onClose();
   };
 
   return (
@@ -80,30 +87,61 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <button type="button" className="k-btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="k-btn primary" disabled={over || !!busy || !stem.trim() || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
-            <Download size={15} aria-hidden /> {t('export.exportAs', { ext: format.toUpperCase() })}
+          <button type="button" className="k-btn primary" disabled={over || !!busy || !stem.trim() || !picked.length || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
+            <Download size={15} aria-hidden /> {picked.length > 1 ? t('export.exportMany', { n: picked.length }) : t('export.exportAs', { ext: (picked[0] ?? formats[0]).toUpperCase() })}
           </button>
         </>
       }
     >
-      <div className="k-format-list" role="radiogroup" aria-label={t('export.format')}>
+      {result && (
+        <div className={`k-banner ${result.written.length ? 'warning' : 'error'}`} role="alert">
+          <SeverityIcon severity={result.written.length ? 'warning' : 'error'} />
+          <div>
+            {result.written.length > 0 && <p>{t('export.resultSaved', { names: result.written.map((w) => w.name).join(', ') })}</p>}
+            <strong>{t('export.resultFailed')}</strong>
+            <ul className="k-compact-list">
+              {result.failed.map((f, i) => (
+                <li key={i}>
+                  {f.name}: {f.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      <div className="k-format-list" role="group" aria-label={t('export.format')}>
+        <label className="k-check k-format-all">
+          <input
+            type="checkbox"
+            checked={all}
+            ref={(el) => {
+              if (el) el.indeterminate = picked.length > 0 && !all;
+            }}
+            onChange={(e) => setPicked(e.target.checked ? formats : [])}
+          />
+          {t('export.allFormats')}
+        </label>
         {formats.map((f) => {
           const info = FORMATS.find((x) => x.id === f);
+          const on = picked.includes(f);
+          const limit = formatLimitWarning(c, f, stats);
           return (
-            <button
-              key={f}
-              type="button"
-              role="radio"
-              aria-checked={format === f}
-              className={`k-format${format === f ? ' selected' : ''}`}
-              onClick={() => setFormat(f)}
-            >
+            <label key={f} className={`k-format${on ? ' selected' : ''}`}>
+              <input type="checkbox" checked={on} onChange={(e) => toggle(f, e.target.checked)} />
               <span className="k-format-ext">.{f}</span>
-              <span className="k-format-name">{info?.name ?? f}</span>
+              <span className="k-format-name">
+                {info?.name ?? f}
+                {limit && (
+                  <span className="k-format-warn">
+                    <SeverityIcon severity="warning" size={12} /> {limit}
+                  </span>
+                )}
+              </span>
               {f === preferred && <span className="k-tag">{t('export.recommended')}</span>}
-            </button>
+            </label>
           );
         })}
+        {picked.length > 1 && <p className="k-field-hint">{t(c.root.host.pickFolder && c.root.host.writeNewFile ? 'export.folderHint' : 'export.downloadHint')}</p>}
       </div>
       <div className="k-field">
         <label className="k-field-label" htmlFor="k-export-name">
@@ -111,7 +149,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         </label>
         <div className="k-input-suffix">
           <input id="k-export-name" className="k-input" value={stem} onChange={(e) => setStem(e.target.value)} />
-          <span>.{format}</span>
+          <span>{picked.map((f) => `.${f}`).join(' ')}</span>
         </div>
       </div>
       {colorways.length > 0 && (

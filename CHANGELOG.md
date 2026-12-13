@@ -22,6 +22,11 @@ the build was made from uncommitted changes.
   the stitch type (one click to change it), the thread, Edit points, Simplify and Duplicate, and
   More…, which opens the command list filtered to what fits the selection. Settings › Canvas turns
   it off.
+- Export several formats at once (PLAN.md D-84): tick any number of file types (or All formats) in the
+  Export dialog. On the desktop you pick one folder and every format is written there with the same
+  name; files already there are never replaced (a new one gets " (2)"). On the web each file downloads,
+  or all of them as one ZIP. Limits a format cannot hold are shown on its row. A format that fails
+  does not stop the others.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md
