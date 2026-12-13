@@ -78,7 +78,7 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "perMachine",
+        "installMode": "currentUser",
         "displayLanguageSelector": false,
         "languages": ["English", "Turkish"],
         "installerIcon": "icons/icon.ico"

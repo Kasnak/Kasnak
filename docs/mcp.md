@@ -53,7 +53,8 @@ stops the server and removes the connection file.
 
 ## Client setup
 
-`kasnak-mcp` ships next to the Kasnak executable (Windows: `C:\Program Files\Kasnak\kasnak-mcp.exe`).
+`kasnak-mcp` ships next to the Kasnak executable (Windows: `C:\Program Files\Kasnak\kasnak-mcp.exe`
+for an install for everyone, `%LOCALAPPDATA%\Programs\Kasnak\kasnak-mcp.exe` for one just for you).
 `kasnak-mcp --print-config` prints all snippets below with the real path, URL and token.
 
 ### Claude Desktop

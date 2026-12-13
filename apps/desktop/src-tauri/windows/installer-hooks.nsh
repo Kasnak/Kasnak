@@ -1,21 +1,21 @@
 ; Kasnak NSIS installer hooks (included by Tauri's installer template through
 ; bundle.windows.nsis.installerHooks in tauri.windows.conf.json).
 ;
-; Installs, for all users of the computer (per-machine install, in Program Files), and removes
-; again on uninstall:
+; Installs, for the user or for everyone on the computer (the install mode, install-mode.nsh), and
+; removes again on uninstall:
 ; - the .kas thumbnail provider (PLAN.md D-35, apps/desktop/shell/windows), registered below;
 ; - kasnak-mcp.exe, the MCP stdio bridge / headless server (D-32), next to the app.
 ; Both are built and copied next to this file / into ..\sidecar by scripts/build-native.mjs
 ; (run from beforeBuildCommand) before makensis runs.
 ;
-; Registry (SHCTX = HKLM for the per-machine install; HKCU in builds made before 2026-10-25):
+; Registry (SHCTX = HKCU for a just-for-me install, HKLM for one for everyone):
 ;   Software\Classes\CLSID\{CLSID}                    "Kasnak thumbnail provider", DisableProcessIsolation=1
 ;   Software\Classes\CLSID\{CLSID}\InprocServer32     "$INSTDIR\kasnak_thumbnail.dll", ThreadingModel=Apartment
 ;   Software\Classes\.kas\ShellEx\{e357fccd-...}      "{CLSID}"  (IThumbnailProvider handler)
 ;   Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved  {CLSID}
 ; DisableProcessIsolation: Windows' isolated thumbnail host does not see per-user COM classes
-; (REGDB_E_CLASSNOTREG), so the earlier per-user provider had to run in Explorer's process; kept
-; for the per-machine install, where the provider was tested in-process.
+; (REGDB_E_CLASSNOTREG), so the per-user provider has to run in Explorer's process; also set for
+; an install for everyone, where the provider was tested in-process.
 
 !include LogicLib.nsh
 
@@ -72,4 +72,14 @@
   !insertmacro KASNAK_NOTIFY_SHELL
   !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_THUMB_DLL}"
   !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_MCP_EXE}"
+!macroend
+
+; Tauri's unassociate writes the previous (usually empty) .kas class back. An empty HKCU .kas left
+; by a just-for-me install would hide the association of a later install for everyone, so the key
+; goes when its class is empty and nothing is under it (/ifempty would keep it: it has values).
+!macro NSIS_HOOK_POSTUNINSTALL
+  ReadRegStr $R0 SHCTX "Software\Classes\.kas" ""
+  ${If} $R0 == ""
+    DeleteRegKey /ifnosubkeys SHCTX "Software\Classes\.kas"
+  ${EndIf}
 !macroend

@@ -439,15 +439,46 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   `kasnak-cli` (Linux: the `kasnak` binary behind the thumbnailer), copied to `src-tauri/sidecar/`
   and `src-tauri/windows/`; on macOS it also runs `shell/macos/build.sh`.
   `TAURI_ENV_TARGET_TRIPLE` (set by the Tauri CLI) selects the target when cross-building.
-- Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), per-machine install
-  in `C:Program FilesKasnak` with one UAC prompt (since 2026-10-25; per-user installs could not
-  use Program Files),
-  English + Turkish installer languages, `.kas` association, thumbnail provider and
-  `kasnak-mcp.exe` via `windows/installer-hooks.nsh`. Over an installed Kasnak of the same or an
-  older version the installer updates in place (D-70): no pages and no uninstall, one progress
-  bar, then Kasnak opens again. That comes from `windows/installer.nsi`, Tauri's own template
-  patched by `scripts/nsis-template.mjs` during `beforeBuildCommand` (not committed; the build
-  stops if a Tauri upgrade changes the template under a patch). Output:
+- Windows: NSIS installer (`tauri.windows.conf.json` → `targets: ["nsis"]`), English + Turkish
+  installer languages, `.kas` association, Start menu and desktop shortcuts, thumbnail provider
+  and `kasnak-mcp.exe` via `windows/installer-hooks.nsh`.
+- Install modes (MA-02, `windows/install-mode.nsh`). A first install asks on a "Choose Users"
+  page (English and Turkish) after Welcome and License:
+  - **Just for me** (default): `%LOCALAPPDATA%\Programs\Kasnak`, uninstall entry, `.kas`
+    association and thumbnail provider under HKCU, the user's own Start menu and desktop; no
+    administrator rights, no UAC prompt.
+  - **For everyone on this PC**: `C:\Program Files\Kasnak`, HKLM, the all-users Start menu and
+    public desktop. The setup runs itself again as administrator with `/AllUsers` (one UAC prompt;
+    that copy skips Welcome and License); a declined prompt stays on the page.
+  - Silent (`/S`) and passive (`/P`) first installs are just for me. `/AllUsers` and
+    `/CurrentUser` choose on the command line; `/AllUsers` without administrator rights stops
+    (exit code 740) instead of asking again.
+  - An installed Kasnak keeps its mode, so an update (by hand or from the app) shows no mode page
+    and never makes a second copy: the user's own install first, then one for everyone. An install
+    counts only while its uninstaller exists (an old folder left in `Software\Kasnak contributors`
+    does not). A just-for-me install updates without UAC; one for everyone (every 0.3–0.6
+    install) asks once, as before.
+  - The uninstaller of an install for everyone runs itself again as administrator. Uninstalling
+    removes the `.kas` key when Tauri leaves it with an empty class (an empty HKCU `.kas` would
+    hide the association of a later install for everyone).
+  - Built with `installMode: "currentUser"` (no administrator manifest). Tauri's own `"both"` mode
+    was not used: it needs administrator rights even for a per-user install, and its page has no
+    Turkish text. When the installer offers a new language, add the strings in
+    `install-mode.nsh`.
+  - Verified (2026-12-13, Windows 11, Turkish UI, test identity `KasnakSetupTest` 1.0.0 → 1.0.1,
+    `.kastest`, its own thumbnail CLSID): the just-for-me path end to end without UAC: silent and
+    page-by-page first installs (Turkish "Kullanıcı seçimi" page, "Yalnızca benim için" checked),
+    update by hand (only the progress page; the "running, close it?" question; reopened) and
+    `/P /UPDATE /R` (progress only, reopened), same folder and no second copy, uninstall; a
+    leftover install-folder key pointing at Program Files (x86) is ignored; `/S /AllUsers`
+    without rights exits 740 and changes nothing. The setup's manifest is `asInvoker`. The
+    for-everyone path (UAC) was checked by reading the generated script only.
+- Over an installed Kasnak of the same or an older version the installer updates in place
+  (D-70): no pages and no uninstall, one progress bar, then Kasnak opens again. A running Kasnak
+  is closed only after the user agrees. Install modes and D-70 come from
+  `windows/installer.nsi`, Tauri's own template patched by `scripts/nsis-template.mjs` during
+  `beforeBuildCommand` (not committed; the build stops if a Tauri upgrade changes the template
+  under a patch). Output:
   `<target dir>/release/bundle/nsis/Kasnak_<version>_x64-setup.exe`. Add `--bundles msi` for
   an MSI (needs WiX and equivalent hooks — not done).
 - A running `target-desktop/release/kasnak-desktop.exe` is locked by Windows, so the release
@@ -620,8 +651,10 @@ updates, and a quiet check once a day, 8 s after start (Settings ▸ "Check for 
 off; settings `updates.auto`, `updates.lastCheck`). "Update now" is refused while a document has
 unsaved changes; otherwise the installer is downloaded, its signature checked against
 `plugins.updater.pubkey` in `tauri.conf.json`, and run as `setup.exe /P /UPDATE /R` (passive:
-one UAC prompt, a progress bar, no pages; Kasnak opens again). The plugin exits the app as the
-installer starts; the next start finds the old session marker with no autosaves in it.
+a progress bar, no pages; Kasnak opens again). The setup updates the installed Kasnak in its own
+mode: no UAC prompt for a just-for-me install, one for an install for everyone. The plugin exits
+the app as the installer starts; the next start finds the old session marker with no autosaves in
+it.
 
 **Signing key.** `C:\Users\<release user>\.kasnak-release\kasnak-updater.key` (no password; never
 in the repository; keep a backup offline). `bundle.createUpdaterArtifacts` is on, so

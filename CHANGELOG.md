@@ -46,6 +46,11 @@ the build was made from uncommitted changes.
   3 mm apart, or one spiral; single or triple run, no underlay.
 - Shape › Break into columns: turns a satin shape, or the satin letters of a text, into the two-rail
   columns it is sewn as, each one editable, in one undo step.
+- The Windows installer asks who Kasnak is for: "Just for me" (the default, in your own
+  Programs folder, no administrator rights and no Windows permission prompt) or "For everyone on
+  this PC" (Program Files, one permission prompt). Updates, by hand or from Help ▸ Check for
+  updates, keep the installed Kasnak where it is and ask nothing; installs from 0.3–0.6 are for
+  everyone and keep updating there with one prompt.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md
