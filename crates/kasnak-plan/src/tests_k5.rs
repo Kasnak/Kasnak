@@ -422,7 +422,10 @@ fn branch_unit_travels_along_its_run_lines() {
     }
     let refs: Vec<&Object> = objects.iter().collect();
     let m = machine();
-    let separate = plan_list(&design_of(&refs), &list, &m);
+    // Defaults v6 travel along run lines without a unit too: compare with v5.
+    let mut v5 = design_of(&refs);
+    v5.settings.defaults_version = 5;
+    let separate = plan_list(&v5, &list, &m);
     let mut d = design_of(&refs);
     d.branches.push(BranchUnit {
         id: uuid_like(),
@@ -475,7 +478,9 @@ fn redwork_route_ends_where_it_started() {
         })
     };
     assert!(pts.iter().all(|q| on_line(*q)));
-    let separate = plan_list(&design_of(&refs), &list, &m);
+    let mut v5 = design_of(&refs); // v6 travels along the lines without a unit too
+    v5.settings.defaults_version = 5;
+    let separate = plan_list(&v5, &list, &m);
     assert!(count(&separate, CmdKind::Trim) > 1);
 }
 

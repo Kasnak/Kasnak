@@ -27,6 +27,19 @@ pub const DIRECT_STITCH_MAX: f64 = 1.0;
 /// (SQ-07). The planner uses [`travel_length`].
 pub const TRAVEL_STITCH_MAX: f64 = 2.5;
 
+/// Designs from this `defaults_version` on show travel only when it is short (see the crate
+/// docs, "Defaults v6").
+pub(crate) const HIDDEN_TRAVEL_VERSION: u32 = 6;
+/// v6: the part of hidden travel that may show, in travel thresholds (v5: 2).
+pub(crate) const V6_EXPOSED: f64 = 1.25;
+
+/// The `edge` index of a route (`CoverGrid::route_within`): v6 passes over any stitching
+/// (only [`V6_EXPOSED`] of it may show). Before v6 the block's first item index was compared
+/// with sewing positions, which in effect allowed the same; kept for byte-identical plans.
+fn route_edge(v6: bool, block_start: usize) -> usize {
+    if v6 { 0 } else { block_start }
+}
+
 /// Planner options for [`crate::plan_with`]. [`crate::plan`] uses [`PlanOptions::for_design`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlanOptions {
@@ -243,6 +256,8 @@ struct Item<'a> {
     unit: Option<usize>,
     /// A plain single-pass running stitch (redwork routes; unit travel along its line).
     plain_run: bool,
+    /// A running-stitch line (any style): v6 travel may run along it (`line_route`).
+    line: bool,
     /// Appliqué (AP-06): how far outside its outline its cover hides what lies under it (mm).
     cover_hide: Option<f64>,
     /// Redwork route replacing the plain runs of a redwork sub-unit (rooted when sewn).
@@ -270,6 +285,7 @@ impl<'a> Item<'a> {
             pins: Cow::Borrowed(&[]),
             unit: None,
             plain_run: false,
+            line: false,
             cover_hide: None,
             redwork: None,
             break_after: false,
@@ -437,6 +453,7 @@ fn plan_core(
     let min_stitch = if machine.min_stitch.is_finite() { machine.min_stitch.max(0.0) } else { 0.0 };
     // Defaults v5 (D-67): no thread left lying, travel only where later stitching hides it.
     let v5 = design.settings.defaults_version >= 5;
+    let v6 = design.settings.defaults_version >= HIDDEN_TRAVEL_VERSION;
 
     let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
         design.objects.iter().map(|o| (o.id, o)).collect();
@@ -469,6 +486,7 @@ fn plan_core(
             pins: Cow::Borrowed(pins),
             unit: None,
             plain_run: object.is_some_and(is_plain_run),
+            line: object.is_some_and(|o| matches!(o.stitch, StitchKind::Run(_))),
             cover_hide: object.and_then(cover_hide),
             redwork: None,
             break_after: false,
@@ -506,7 +524,10 @@ fn plan_core(
     // Detour limits of hidden travel and how much of it may lie on stitching of the colour block
     // already sewn (v5: twice the travel threshold; travel over bare cloth stays within the
     // threshold itself, D-67).
-    let (route_mm, detour, exposed_max) = if v5 {
+    // v6: only V6_EXPOSED travel thresholds of it may show (on stitching of any colour).
+    let (route_mm, detour, exposed_max) = if v6 {
+        (crate::route::V5_ROUTE_MM, crate::route::V5_DETOUR, V6_EXPOSED * travel_thr)
+    } else if v5 {
         (crate::route::V5_ROUTE_MM, crate::route::V5_DETOUR, 2.0 * travel_thr)
     } else {
         (crate::route::MAX_ROUTE_MM, crate::route::MAX_DETOUR, 0.0)
@@ -525,6 +546,8 @@ fn plan_core(
     let mut force_change = false;
     let mut prev_unit: Option<usize> = None;
     let mut unit_graphs: HashMap<usize, Option<LineGraph>> = HashMap::new();
+    // v6: the run lines sewn from each colour block on, by block start (built on first use).
+    let mut line_graphs: HashMap<usize, Option<LineGraph>> = HashMap::new();
     let snap = min_stitch.max(0.3);
 
     for i in 0..items.len() {
@@ -610,7 +633,7 @@ fn plan_core(
                     let gap = em.pos.dist(entry);
                     // Hidden travel runs over areas of the current block or later (v4), or under
                     // stitching sewn from now on, inside the block's stitched areas (v5, D-67).
-                    let from = (if v5 { bases[i] } else { block_start }, block_start);
+                    let from = (if v5 { bases[i] } else { block_start }, route_edge(v6, block_start));
                     if gap <= DIRECT_STITCH_MAX {
                         skip_entry = gap >= EPS && gap < min_stitch && s.chunks[0].len() > 1;
                         false
@@ -619,7 +642,7 @@ fn plan_core(
                         false
                     } else if let Some(path) = routable(gap)
                         .then(|| {
-                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases)))
+                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases), v6))
                                 .as_ref()?
                                 .route_within(em.pos, entry, from, route_mm, detour, exposed_max)
                         })
@@ -632,12 +655,23 @@ fn plan_core(
                         false
                     } else if let Some(path) = item.unit.filter(|u| prev_unit == Some(*u)).and_then(|u| {
                         let grid = (options.route_travel && gap <= crate::route::MAX_STRAIGHT_MM)
-                            .then(|| grid.get_or_init(|| build_grid(&items, v5.then_some(&bases))).as_ref())
+                            .then(|| {
+                                grid.get_or_init(|| build_grid(&items, v5.then_some(&bases), v6)).as_ref()
+                            })
                             .flatten();
                         unit_route(grid, &mut unit_graphs, &items, u, em.pos, entry, from, exposed_max, snap)
                     }) {
                         // SQ-09: inside a branch unit, a longer hidden detour or travel along
                         // the unit's run lines (over their own needle holes).
+                        for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
+                            em.stitch(p);
+                        }
+                        false
+                    } else if let Some(path) = v6
+                        .then(|| line_route(&mut line_graphs, &items, block_start, em.pos, entry, snap))
+                        .flatten()
+                    {
+                        // v6: along run lines still to be sewn (or of this thread, just sewn).
                         for p in travel_stitches(&path, travel_len, min_stitch.max(EPS)) {
                             em.stitch(p);
                         }
@@ -697,18 +731,24 @@ fn plan_core(
                 .then(|| {
                     routable(gap)
                         .then(|| {
-                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases)))
+                            grid.get_or_init(|| build_grid(&items, v5.then_some(&bases), v6))
                                 .as_ref()?
                                 .route_within(
                                     em.pos,
                                     chunk[0],
-                                    (if v5 { now } else { block_start }, block_start),
+                                    (if v5 { now } else { block_start }, route_edge(v6, block_start)),
                                     route_mm,
                                     detour,
                                     exposed_max,
                                 )
                         })
                         .flatten()
+                        .or_else(|| {
+                            v6.then(|| {
+                                line_route(&mut line_graphs, &items, block_start, em.pos, chunk[0], snap)
+                            })
+                            .flatten()
+                        })
                 })
                 .flatten()
                 {
@@ -919,9 +959,34 @@ fn reorder_blocks(items: &mut Vec<Item>) {
     }
 }
 
+/// v6: travel from `from` to `to` along the run lines of the colour block starting at item
+/// `block_start` and of every later block, or `None`. Lines still to be sewn cover it; lines of the
+/// block already sewn are the same thread, so it only doubles them (as redwork does).
+fn line_route(
+    graphs: &mut HashMap<usize, Option<LineGraph>>,
+    items: &[Item],
+    block_start: usize,
+    from: Point,
+    to: Point,
+    snap: f64,
+) -> Option<Vec<Point>> {
+    let graph = graphs.entry(block_start).or_insert_with(|| {
+        let lines: Vec<Vec<Point>> = items[block_start..]
+            .iter()
+            .filter(|it| it.line)
+            .flat_map(|it| it.stitches.chunks.iter().cloned())
+            .collect();
+        let g = LineGraph::new(&lines, snap);
+        (!g.is_empty()).then_some(g)
+    });
+    let limit = RUN_ROUTE_MAX_MM.min((RUN_ROUTE_DETOUR * from.dist(to)).max(25.0));
+    graph.as_ref()?.route(from, to, limit)
+}
+
 /// Coverage grid of the area objects (indices = sewing order, or with `bases` the sewing
-/// position of every needle drop, D-67), or `None` without area objects.
-fn build_grid(items: &[Item], bases: Option<&Vec<usize>>) -> Option<CoverGrid> {
+/// position of every needle drop, D-67), or `None` without area objects. `fine`: the v6 grid
+/// ([`CoverGrid::with_cells`]).
+fn build_grid(items: &[Item], bases: Option<&Vec<usize>>, fine: bool) -> Option<CoverGrid> {
     if !items.iter().any(|it| it.area) {
         return None;
     }
@@ -933,7 +998,7 @@ fn build_grid(items: &[Item], bases: Option<&Vec<usize>>) -> Option<CoverGrid> {
             }
         }
     }
-    CoverGrid::new(
+    CoverGrid::with_cells(
         b,
         items
             .iter()
@@ -941,6 +1006,7 @@ fn build_grid(items: &[Item], bases: Option<&Vec<usize>>) -> Option<CoverGrid> {
             .filter(|(_, it)| it.area)
             .map(|(k, it)| (bases.map_or(k, |b| b[k]), it.stitches.chunks.as_slice())),
         bases.is_some(),
+        fine,
     )
 }
 
@@ -998,6 +1064,7 @@ fn assign_units(items: &mut Vec<Item>, design: &Design, min_stitch: f64) {
             pins: Cow::Owned(members.iter().flat_map(|&k| items[k].pins.iter().cloned()).collect()),
             unit: Some(sub),
             plain_run: true,
+            line: true,
             cover_hide: None,
             redwork: Some(route),
             break_after: false,
@@ -1345,6 +1412,7 @@ fn batch_appliques(items: &mut Vec<Item>) {
             pins: Cow::Borrowed(&[]),
             unit: Some(u),
             plain_run: false,
+            line: false,
             cover_hide: None,
             redwork: None,
             break_after: false,

@@ -335,6 +335,10 @@ enum Cmd {
         /// on Kasnak's own stitching of that design.
         #[arg(long, value_name = "FILE")]
         design: Option<PathBuf>,
+        /// List each run of visible travel (needs a design: a .kas / .svg file or --design)
+        /// with the objects it leaves and reaches and the step that laid it.
+        #[arg(long)]
+        travel: bool,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -567,8 +571,8 @@ fn run(cli: Cli) -> Result<()> {
             list(what);
             Ok(())
         }
-        Cmd::Measure { file, machine, design, json } => {
-            measure::measure(&out, &file, machine.as_deref(), design.as_deref(), json)
+        Cmd::Measure { file, machine, design, travel, json } => {
+            measure::measure(&out, &file, machine.as_deref(), design.as_deref(), travel, json)
         }
         Cmd::Census { fonts, sizes, json } => measure::census(&out, &fonts, &sizes, json),
         Cmd::Check(args) => check::run(args).map(|code| {

@@ -417,7 +417,7 @@ fn travel_connector_never_trims() {
     );
     assert_eq!(count(&pat, CmdKind::Trim), 2, "trims only at the colour change and the end");
     assert!(
-        pat.commands[..cc].iter().any(|c| c.kind == CmdKind::Stitch && c.y > 4.4),
+        pat.commands[..cc].iter().any(|c| c.kind == CmdKind::Stitch && c.y > 4.0),
         "the travel detours under the later cover"
     );
 }

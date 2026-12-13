@@ -20,6 +20,9 @@
 //! (`per_point`), so "hidden" means under stitching sewn after the travel. The path still stays
 //! inside the colour block's stitched area; a limited length may run over cells the block has
 //! already sewn (exposed, weighted in the search), see [`CoverGrid::route_within`].
+//!
+//! Defaults v6: [`CoverGrid::with_cells`] with `fine` (0.25 mm cells, each stitch marked as a
+//! thread 0.4 mm wide, the end slack kept at 1 mm).
 
 use kasnak_core::{Point, Rect};
 use std::cmp::Ordering;
@@ -42,6 +45,11 @@ const EXPOSED_COST: f64 = 10.0;
 const CELL: f64 = 0.5;
 /// Cells around the entry / exit that may lie on the edge of the covered region.
 const END_SLACK: i64 = 2;
+/// Grid cell size under defaults v6 (mm), the same slack around the ends (mm) and the half
+/// width of a thread marked as cover (mm).
+const FINE_CELL: f64 = 0.25;
+const END_SLACK_MM: f64 = 1.0;
+const THREAD_MM: f64 = 0.2;
 /// Largest grid (cells); larger designs use coarser cells.
 const MAX_CELLS: f64 = 4.0e6;
 
@@ -53,6 +61,8 @@ pub(crate) struct CoverGrid {
     ny: usize,
     /// Largest sewing index of an area object whose stitches cross the cell (-1: none).
     last: Vec<i32>,
+    /// Cells around the entry / exit that may lie on the edge of the covered region.
+    slack: i64,
 }
 
 impl CoverGrid {
@@ -60,28 +70,42 @@ impl CoverGrid {
     /// all needle points of the plan. With `per_point` (defaults v5, D-67) the index is the
     /// sewing position of the object's first needle drop and every later drop counts one up, so
     /// a cell records when it is last stitched over, not only by which object.
+    #[cfg(test)]
     pub fn new<'a>(
         bounds: Rect,
         areas: impl IntoIterator<Item = (usize, &'a [Vec<Point>])>,
         per_point: bool,
     ) -> Option<CoverGrid> {
+        Self::with_cells(bounds, areas, per_point, false)
+    }
+
+    /// [`CoverGrid::new`]; `fine` (defaults v6) uses [`FINE_CELL`] cells and marks the cells a
+    /// thread [`THREAD_MM`] wide lies on, so travel also fits under narrow satins.
+    pub fn with_cells<'a>(
+        bounds: Rect,
+        areas: impl IntoIterator<Item = (usize, &'a [Vec<Point>])>,
+        per_point: bool,
+        fine: bool,
+    ) -> Option<CoverGrid> {
         if bounds.is_empty() || !bounds.min.is_finite() || !bounds.max.is_finite() {
             return None;
         }
         let b = bounds.inflate(2.0);
-        let mut cell = CELL;
+        let mut cell = if fine { FINE_CELL } else { CELL };
         while (b.width() / cell + 1.0) * (b.height() / cell + 1.0) > MAX_CELLS {
             cell *= 2.0;
         }
         let nx = (b.width() / cell).ceil() as usize + 1;
         let ny = (b.height() / cell).ceil() as usize + 1;
-        let mut g = CoverGrid { origin: b.min, cell, nx, ny, last: vec![-1; nx * ny] };
+        let slack = if fine { (END_SLACK_MM / cell).round().max(1.0) as i64 } else { END_SLACK };
+        let mut g = CoverGrid { origin: b.min, cell, nx, ny, last: vec![-1; nx * ny], slack };
+        let r = if fine { THREAD_MM } else { 0.0 };
         for (index, chunks) in areas {
             let mut k = index.min(i32::MAX as usize) as i32;
             let step = i32::from(per_point);
             for chunk in chunks {
                 if let Some(&p) = chunk.first() {
-                    g.mark(p, k);
+                    g.stamp(p, r, k);
                 }
                 for w in chunk.windows(2) {
                     k = k.saturating_add(step);
@@ -91,13 +115,23 @@ impl CoverGrid {
                     }
                     let n = (len / cell).ceil().max(1.0) as usize;
                     for s in 1..=n {
-                        g.mark(w[0].lerp(w[1], s as f64 / n as f64), k);
+                        g.stamp(w[0].lerp(w[1], s as f64 / n as f64), r, k);
                     }
                 }
                 k = k.saturating_add(step);
             }
         }
         Some(g)
+    }
+
+    /// Mark the cell of `p` and, with a radius, the cells a thread around `p` lies on.
+    fn stamp(&mut self, p: Point, r: f64, k: i32) {
+        self.mark(p, k);
+        if r > 0.0 {
+            for d in [Point::new(r, 0.0), Point::new(-r, 0.0), Point::new(0.0, r), Point::new(0.0, -r)] {
+                self.mark(p + d, k);
+            }
+        }
     }
 
     fn cell_of(&self, p: Point) -> (i64, i64) {
@@ -141,7 +175,7 @@ impl CoverGrid {
         if c == a || c == b {
             return true;
         }
-        let near = |e: (i64, i64)| (c.0 - e.0).abs().max((c.1 - e.1).abs()) <= END_SLACK;
+        let near = |e: (i64, i64)| (c.0 - e.0).abs().max((c.1 - e.1).abs()) <= self.slack;
         if near(a) || near(b) { self.covered(c, from.1) } else { self.inner(c, from.1) }
     }
 

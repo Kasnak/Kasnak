@@ -9,7 +9,7 @@ use crate::thread::{Rgb, Thread};
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 5;
+pub const DEFAULTS_VERSION: u32 = 6;
 
 // Version history:
 // 1 — first defaults (D-31).
@@ -28,6 +28,10 @@ pub const DEFAULTS_VERSION: u32 = 5;
 //     is not cut is sewn: a direct stitch up to 1 mm, hidden travel under stitching sewn after it
 //     (inside the part about to be sewn or under later stitching), else a travel stitch locked on
 //     both sides when the gap is too short to cut, else a locked cut. Older designs plan as before.
+// 6 — travel out of sight on busy designs: at most 1.25 × the travel threshold of a hidden travel
+//     may show (was 2 ×), travel also hides under narrow satins and along run lines still to be
+//     sewn, otherwise the thread is cut; auto-digitize pins the entry / exit of neighbouring
+//     objects of one thread where they meet. Older designs plan as before.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

@@ -58,6 +58,8 @@ pub(crate) struct Analysis {
     pub density: Density,
     pub pile: Pile,
     pub visible_travel_mm: f64,
+    /// First needle drop `a` of every visible travel stitch `a → a + 1` (design-aware rule only).
+    pub travel_segs: Vec<usize>,
     pub shape: Option<ShapeMetrics>,
     pub satin_spacing: Vec<SatinSpacing>,
     pub fill: Fill,
@@ -335,14 +337,15 @@ pub(crate) fn analyse(s: &Stream, regions: Option<&Regions>) -> Analysis {
         grid.capsule(a, b, THREAD_RADIUS_MM, |c| cover[c] = true);
     }
     let visible = |k: usize| candidate[k] && !covered_later[k];
+    let mut travel_segs = Vec::new();
     let visible_travel_mm = match regions {
         Some(r) => {
-            (0..segs.len())
+            travel_segs = (0..segs.len())
                 .filter(|&k| visible(k))
                 .filter(|&k| r.boundary_distance((p(segs[k]) + p(segs[k] + 1)) * 0.5) > ON_SHAPE_MM)
-                .map(|k| p(segs[k]).dist(p(segs[k] + 1)))
-                .sum::<f64>()
-                + 0.0
+                .map(|k| segs[k])
+                .collect();
+            travel_segs.iter().map(|&a| p(a).dist(p(a + 1))).sum::<f64>() + 0.0
         } // an empty sum is -0.0
         None => {
             // Uncovered runs with patterned stitching before and after them in the same chain.
@@ -543,5 +546,5 @@ pub(crate) fn analyse(s: &Stream, regions: Option<&Regions>) -> Analysis {
         }
     });
 
-    Analysis { density, pile, visible_travel_mm, shape, satin_spacing, fill }
+    Analysis { density, pile, visible_travel_mm, travel_segs, shape, satin_spacing, fill }
 }

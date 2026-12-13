@@ -33,6 +33,7 @@ mod assets;
 mod colorway;
 mod columns;
 mod density;
+mod ends;
 mod envelope;
 mod forward;
 mod generation;
@@ -888,6 +889,10 @@ impl Engine {
             kasnak_image::auto_digitize_with_chart(image_bytes, options, self.digitize_chart(options))?;
         if options.outlines_only {
             return self.add_imported(objects, &threads, "Auto-digitize image");
+        }
+        // Defaults v6: neighbours of one thread meet where they come closest (short, hidden joins).
+        if self.design.settings.defaults_version >= ends::VERSION {
+            ends::pin_ends(&mut objects);
         }
         // Owner rule: no 1 mm cell over 6 thread layers, no purple in the density view (`layer_cap`, D-81).
         let mut scratch = self.cap_layers(&mut objects, &threads)?;

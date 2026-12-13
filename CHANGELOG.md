@@ -51,8 +51,15 @@ the build was made from uncommitted changes.
   this PC" (Program Files, one permission prompt). Updates, by hand or from Help ▸ Check for
   updates, keep the installed Kasnak where it is and ask nothing; installs from 0.3–0.6 are for
   everyone and keep updating there with one prompt.
+- `kasnak measure --travel` lists every visible travel run with its length, the objects on both
+  sides and the step that laid it, plus the objects on both sides of each cut.
 
 ### Changed
+- Less visible travel in new designs (PLAN.md D-91, defaults version 6): travel may show at most
+  2.5 mm (it was 4 mm) on stitching of any colour, hides under narrower satins, can run along lines
+  still to be sewn, and image to design starts each object where the previous one ended closest.
+  On busy illustrations visible travel falls by 58-74 % for 17-31 % more cuts; simple designs stay
+  the same. Existing designs plan exactly as before.
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md
   D-81; it was 7). Where a spot is still too thick, fills drop the stitches hidden under later
   objects there and locks move to the object's other end. On the test illustrations the spots at

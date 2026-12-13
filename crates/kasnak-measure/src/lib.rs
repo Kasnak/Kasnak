@@ -12,13 +12,15 @@
 //! the stream's (Y down); a design must be in the same coordinates (the engine's planned
 //! stream is; for a machine file from another program align it first).
 //!
-//! API (keep it small and stable): [`measure`], [`cuts`] and [`layer_histogram`].
+//! API (keep it small and stable): [`measure`], [`cuts`], [`layer_histogram`] and
+//! [`travel_runs`] (the detail behind the visible-travel total).
 
 mod raster;
 mod regions;
 mod stream;
+mod travel;
 
-use kasnak_core::{Design, MachineProfile, Rect, StitchPattern};
+use kasnak_core::{Design, MachineProfile, ObjectId, ObjectStitches, Point, Rect, StitchPattern};
 use serde::{Deserialize, Serialize};
 
 /// Stitches shorter than this (mm) count as short (thread breaks, bird nests).
@@ -292,6 +294,69 @@ pub enum CutReason {
     Gap,
     /// The gap is shorter than the cut threshold (could have been travelled).
     ShortGap,
+}
+
+/// One run of visible travel (the design-aware rule of [`StitchMetrics::visible_travel_mm`]:
+/// consecutive visible travel stitches; the runs' lengths add up to that total).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TravelRun {
+    /// Needle drops (indices among all needle drops of the stream) where it starts and ends.
+    pub first_drop: usize,
+    pub last_drop: usize,
+    pub start: Point,
+    pub end: Point,
+    pub length_mm: f64,
+    /// The object it leaves and the one it goes to (the same object for travel inside one).
+    pub from_object: Option<ObjectId>,
+    pub to_object: Option<ObjectId>,
+    pub stage: TravelStage,
+    /// Planner-made runs: length of the whole connection between the two objects' own needle
+    /// points (lock stitches included) and the straight distance between its ends (mm).
+    pub connection_mm: Option<f64>,
+    pub connection_gap_mm: Option<f64>,
+}
+
+/// The step that laid a travel run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TravelStage {
+    /// Stitches of a fill object itself: the fill's router travelling between its sections.
+    FillRouter,
+    /// Stitches of another object itself (satin, run, …).
+    ObjectStitches,
+    /// Planner-made, between two parts of one object (a jump or cut inside it sewn as travel).
+    InsideObject,
+    /// Planner-made, between two line-art objects (runs, satin lines) chained one after another.
+    LineChain,
+    /// Planner-made, between two objects (a connector), lock stitches included.
+    Connector,
+    /// No object's stitches found next to it.
+    Unknown,
+}
+
+/// Every run of visible travel of `pattern` against `design` (in the stream's coordinates),
+/// attributed with `objects`: the generated stitches of the design's visible objects (any
+/// order; empty = no attribution, stage [`TravelStage::Unknown`]).
+pub fn travel_runs(pattern: &StitchPattern, design: &Design, objects: &[&ObjectStitches]) -> Vec<TravelRun> {
+    let s = stream::parse(pattern);
+    let regions = regions::Regions::build(design);
+    let r = raster::analyse(&s, Some(&regions));
+    travel::runs(&s, &r.travel_segs, design, objects)
+}
+
+/// The objects on both sides of a cut inside a colour block.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CutObjects {
+    /// Index of the cut command in `StitchPattern::commands`.
+    pub at: usize,
+    pub from_object: Option<ObjectId>,
+    pub to_object: Option<ObjectId>,
+}
+
+/// For every cut of `pattern` inside a colour block, the objects sewn before and after it
+/// (`objects` as for [`travel_runs`]): one object on both sides is a cut inside it.
+pub fn cut_objects(pattern: &StitchPattern, objects: &[&ObjectStitches]) -> Vec<CutObjects> {
+    travel::cut_objects(&stream::parse(pattern), objects)
 }
 
 /// Measure `pattern`. `design` (in the stream's coordinates) enables the shape-aware numbers;

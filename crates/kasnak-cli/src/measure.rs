@@ -21,11 +21,14 @@ pub fn measure(
     file: &Path,
     machine: Option<&str>,
     design_file: Option<&Path>,
+    travel: bool,
     json: bool,
 ) -> Result<()> {
     let mut profile = machine.map(find_machine).transpose()?;
     let ext = ext_of(file);
     let mut shift = None;
+    // The engine holding the design, for attributing travel to objects.
+    let mut source: Option<Engine> = None;
     let (pattern, design, kind) = if ext == "kas" || ext == "svg" {
         let mut engine = Engine::new();
         load_input(&mut engine, file, None)?;
@@ -37,7 +40,9 @@ pub fn measure(
         let pattern = (*engine.stitch_pattern().map_err(engine_error)?).clone();
         profile.get_or_insert_with(|| engine.machine());
         let kind = if ext == "kas" { "Kasnak design" } else { "SVG drawing" };
-        (pattern, Some(engine.design().clone()), kind.to_string())
+        let design = engine.design().clone();
+        source = Some(engine);
+        (pattern, Some(design), kind.to_string())
     } else {
         let bytes = read_file(file)?;
         let format = kasnak_formats::detect(&bytes, Some(&file_name(file))).ok_or_else(|| {
@@ -60,7 +65,9 @@ pub fn measure(
                     pattern.translate(d.x, d.y);
                     shift = Some([d.x, d.y]);
                 }
-                Some(engine.design().clone())
+                let design = engine.design().clone();
+                source = Some(engine);
+                Some(design)
             }
         };
         (pattern, design, format.display_name().to_string())
@@ -70,8 +77,23 @@ pub fn measure(
     // Thread layers on the engine's own CV-23 grid (benchmark-method §2.6a).
     let grid = kasnak_engine::density_of(&pattern.commands, 1.0);
     let layers = kasnak_measure::layer_histogram(&grid.layers, grid.cell);
+    let runs = match (travel, design.as_ref(), source.as_mut()) {
+        (false, _, _) => None,
+        (true, Some(d), Some(engine)) => {
+            let ids: Vec<ObjectId> =
+                d.objects.iter().filter(|o| o.visible && !o.guide).map(|o| o.id).collect();
+            // Objects that fail to generate are not in the stream either.
+            let stitches: Vec<_> = ids.into_iter().filter_map(|id| engine.object_stitches(id).ok()).collect();
+            let refs: Vec<_> = stitches.iter().map(|s| s.as_ref()).collect();
+            Some((
+                kasnak_measure::travel_runs(&pattern, d, &refs),
+                kasnak_measure::cut_objects(&pattern, &refs),
+            ))
+        }
+        _ => bail!("--travel needs a design: a .kas or .svg file, or --design"),
+    };
     if json {
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "file": file.display().to_string(),
             "kind": kind,
             "machine": profile.as_ref().map(|m| m.id.clone()),
@@ -81,6 +103,10 @@ pub fn measure(
             "cuts": cuts,
             "layers": layers,
         });
+        if let Some((r, c)) = &runs {
+            v["travel_runs"] = serde_json::to_value(r)?;
+            v["cut_objects"] = serde_json::to_value(c)?;
+        }
         println!("{}", serde_json::to_string_pretty(&v)?);
         return Ok(());
     }
@@ -90,7 +116,53 @@ pub fn measure(
     }
     print_metrics(out, &m, &cuts);
     print_layers(out, &layers);
+    if let (Some((r, c)), Some(d)) = (&runs, design.as_ref()) {
+        print_travel(out, r, d);
+        let inside = c.iter().filter(|c| c.from_object.is_some() && c.from_object == c.to_object).count();
+        out.line(format!(
+            "  Cuts in blocks:    {} between objects, {inside} inside an object",
+            c.len() - inside
+        ));
+    }
     Ok(())
+}
+
+fn print_travel(out: &Out, runs: &[kasnak_measure::TravelRun], design: &Design) {
+    let name = |id: Option<ObjectId>| {
+        id.and_then(|id| design.object_index(id)).map_or("?".to_string(), |i| {
+            let o = &design.objects[i];
+            if o.name.is_empty() { format!("#{}", i + 1) } else { format!("#{} {}", i + 1, o.name) }
+        })
+    };
+    let mut by_stage: Vec<(kasnak_measure::TravelStage, f64, usize)> = Vec::new();
+    for r in runs {
+        match by_stage.iter_mut().find(|s| s.0 == r.stage) {
+            Some(s) => {
+                s.1 += r.length_mm;
+                s.2 += 1;
+            }
+            None => by_stage.push((r.stage, r.length_mm, 1)),
+        }
+    }
+    by_stage.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let parts: Vec<String> = by_stage.iter().map(|(s, mm, n)| format!("{s:?} {mm:.1} mm ({n})")).collect();
+    out.line(format!(
+        "  Travel by step:    {}",
+        if parts.is_empty() { "none".into() } else { parts.join(", ") }
+    ));
+    for r in runs {
+        out.line(format!(
+            "    {:6.1} mm {:?} at ({:.1}, {:.1}) → ({:.1}, {:.1}): {} → {}",
+            r.length_mm,
+            r.stage,
+            r.start.x,
+            r.start.y,
+            r.end.x,
+            r.end.y,
+            name(r.from_object),
+            name(r.to_object)
+        ));
+    }
 }
 
 fn range(r: kasnak_measure::Range) -> String {

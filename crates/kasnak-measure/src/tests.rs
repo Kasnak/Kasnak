@@ -271,3 +271,61 @@ fn layer_histogram_counts_area_and_percentiles() {
     assert_eq!((h.sewn_mm2, h.p95, h.p99, h.max), (0.0, 0, 0, 0));
     assert_eq!(h.area_mm2.len(), 8);
 }
+
+#[test]
+fn travel_runs_name_their_objects_and_step() {
+    // Fill A over [0, 10]², then B over [20, 30] × [0, 10] starting at (20, 10); 10 mm of
+    // travel along y = 10 between them.
+    let a_cmds = fill(0.0..0.0);
+    let mut b_cmds = Vec::new();
+    for r in 0..=50 {
+        let y = 10.0 - r as f64 * 0.2;
+        let xs = [20.0, 24.0, 28.0, 30.0];
+        if r % 2 == 0 {
+            b_cmds.extend(xs.iter().map(|&x| st(x, y)));
+        } else {
+            b_cmds.extend(xs.iter().rev().map(|&x| st(x, y)));
+        }
+    }
+    let travel: Vec<StitchCmd> = [12.5, 15.0, 17.5].iter().map(|&x| st(x, 10.0)).collect();
+    let mut d = square_design();
+    d.objects.push(Object::new(
+        Shape::Path { path: Path::rect(20.0, 0.0, 10.0, 10.0) },
+        StitchKind::Fill(FillParams::default()),
+        0,
+    ));
+    let (a, b) = (d.objects[0].id, d.objects[1].id);
+    let cmds: Vec<StitchCmd> = a_cmds.iter().chain(&travel).chain(&b_cmds).copied().collect();
+    let pat = pattern(cmds.clone());
+
+    // Planner-made (in neither object's stitches): a connector from A to B.
+    let own = [ObjectStitches::new(a, a_cmds.clone()), ObjectStitches::new(b, b_cmds.clone())];
+    let refs: Vec<&ObjectStitches> = own.iter().collect();
+    let runs = travel_runs(&pat, &d, &refs);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let r = &runs[0];
+    assert_eq!((r.stage, r.from_object, r.to_object), (TravelStage::Connector, Some(a), Some(b)));
+    assert!((r.length_mm - 10.0).abs() < 1e-9, "{}", r.length_mm);
+    let total = measure(&pat, Some(&d), None).visible_travel_mm;
+    assert!((runs.iter().map(|r| r.length_mm).sum::<f64>() - total).abs() < 1e-9, "runs add up to the total");
+
+    // The same stitches made by B's generator: the fill's own routing.
+    let b_own: Vec<StitchCmd> =
+        std::iter::once(st(10.0, 10.0)).chain(travel.iter().copied()).chain(b_cmds.iter().copied()).collect();
+    let own = [ObjectStitches::new(a, a_cmds.clone()), ObjectStitches::new(b, b_own)];
+    let refs: Vec<&ObjectStitches> = own.iter().collect();
+    let runs = travel_runs(&pat, &d, &refs);
+    assert_eq!(runs.len(), 1);
+    assert_eq!((runs[0].stage, runs[0].from_object), (TravelStage::FillRouter, Some(b)));
+
+    // A cut between them instead: the cut names both objects.
+    let mut cut = a_cmds.clone();
+    cut.push(cmd(CmdKind::Trim));
+    cut.push(jump(20.0, 10.0));
+    cut.extend(b_cmds.iter().copied());
+    let own = [ObjectStitches::new(a, a_cmds), ObjectStitches::new(b, b_cmds)];
+    let refs: Vec<&ObjectStitches> = own.iter().collect();
+    let cuts = cut_objects(&pattern(cut), &refs);
+    assert_eq!(cuts.len(), 1);
+    assert_eq!((cuts[0].from_object, cuts[0].to_object), (Some(a), Some(b)));
+}

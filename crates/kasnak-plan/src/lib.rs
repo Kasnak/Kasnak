@@ -72,6 +72,21 @@
 //! (the longest connection sewn across the cloth instead of cut); what changes is that such a
 //! travel is tried hidden first and, when it shows, is locked on both sides, and that short
 //! generator jumps inside objects follow the same rules instead of staying uncut.
+//!
+//! ## Defaults v6: travel shows only when it is short
+//! Designs with `settings.defaults_version` ≥ 6; older designs plan bit for bit as before. The
+//! rules of v5 stay, with three changes to hidden travel (step 2):
+//! - at most 1.25 × `travel_threshold` of a hidden path may show (v5: 2 ×), on stitching of any
+//!   colour sewn before it (v5 allowed the same: its block test compared an item index with
+//!   sewing positions); the rest runs under stitching still to come;
+//! - the cover grid has 0.25 mm cells and marks the cells a thread lies on, so travel also hides
+//!   under narrow satins;
+//! - when the grid has no way, travel may run along run lines of the block and of later blocks
+//!   (`units::LineGraph`): under a line still to be sewn, or doubling a line of the same thread.
+//!
+//! Short straight travel (step 3) and cuts (step 4) are unchanged. Auto-digitize also pins the
+//! entry / exit of neighbouring fills and satins of one thread where they come closest
+//! (`kasnak-engine`), so many joins become direct stitches.
 
 mod extras;
 mod field;
@@ -153,3 +168,5 @@ mod tests_k2;
 mod tests_k5;
 #[cfg(test)]
 mod tests_v5;
+#[cfg(test)]
+mod tests_v6;
