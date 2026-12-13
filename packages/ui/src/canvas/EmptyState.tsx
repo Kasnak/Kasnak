@@ -1,9 +1,14 @@
-// Shown on an empty design: the three easiest ways to start.
+// Shown on an empty design: the three easiest ways to start. The close button hides it for that
+// design's tab until the app restarts (owner request 2026-12-13).
 
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, FolderOpen, ImagePlus, ImageUp, Square, Type, LayoutTemplate } from 'lucide-react';
+import { ExternalLink, FolderOpen, ImagePlus, ImageUp, Square, Type, LayoutTemplate, X } from 'lucide-react';
 import { useApp, useController } from '../app/context';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
+
+/** Tabs whose start card was closed (this run of the app). */
+const closedTabs = new Set<string>();
 
 export function EmptyState() {
   const { t } = useTranslation();
@@ -12,9 +17,18 @@ export function EmptyState() {
   const empty = useApp((s) => s.ready && (s.design?.objects.length ?? 0) === 0 && !s.design?.backdrop?.visible);
   const tool = useApp((s) => s.tool);
   const dialog = useApp((s) => s.dialog);
-  if (!empty || tool !== 'select' || dialog) return null;
+  const tab = useApp((s) => s.activeTab);
+  const [, rerender] = useState(0);
+  if (!empty || tool !== 'select' || dialog || closedTabs.has(tab)) return null;
+  const close = () => {
+    closedTabs.add(tab);
+    rerender((n) => n + 1);
+  };
   return (
     <div className="k-empty" onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" className="k-empty-close k-icon-btn" aria-label={t('empty.close')} title={t('empty.close')} onClick={close}>
+        <X size={16} aria-hidden />
+      </button>
       <h2>{t('empty.title')}</h2>
       <p>{t('empty.subtitle')}</p>
       <div className="k-empty-actions">

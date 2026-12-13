@@ -676,6 +676,7 @@ export const es: Translation = {
     openSub: '.kas, SVG o archivos de máquina',
     templates: 'Empezar desde una plantilla',
     drop: 'Consejo: puedes soltar archivos directamente sobre el lienzo.',
+    close: 'Cerrar',
   },
   props: {
     actions: 'Acciones del objeto',

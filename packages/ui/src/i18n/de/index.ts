@@ -676,6 +676,7 @@ export const de: Translation = {
     openSub: '.kas-, SVG- oder Maschinendateien',
     templates: 'Mit einer Vorlage beginnen',
     drop: 'Tipp: Sie können Dateien direkt auf die Arbeitsfläche ziehen.',
+    close: 'Schließen',
   },
   props: {
     actions: 'Objektaktionen',

@@ -697,6 +697,7 @@ export const tr: Translation = {
     openSub: '.kas, SVG veya makine dosyaları',
     templates: 'Bir şablonla başla',
     drop: 'İpucu: dosyaları doğrudan tuvale bırakabilirsiniz.',
+    close: 'Kapat',
   },
   props: {
     actions: 'Nesne işlemleri',

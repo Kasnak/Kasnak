@@ -698,6 +698,7 @@ export const en = {
     openSub: '.kas, SVG or machine files',
     templates: 'Start from a template',
     drop: 'Tip: you can drop files right onto the canvas.',
+    close: 'Close',
   },
   props: {
     actions: 'Object actions',
