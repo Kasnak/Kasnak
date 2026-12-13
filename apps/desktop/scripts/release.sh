@@ -5,10 +5,13 @@
 # (a Mac with ~/kasnak-build/build-mac.sh and its checkout in ~/kasnak-build/Kasnak).
 # Usage, from anywhere in the repository: sh apps/desktop/scripts/release.sh [target dir]
 set -eu
-cd "$(git rev-parse --show-toplevel)"
+root=$(git rev-parse --show-toplevel) # D:/… on Windows: cargo and node get a path they understand
+cd "$root"
 : "${TAURI_SIGNING_PRIVATE_KEY:?set the update signing key}"
 : "${KASNAK_MAC:?set KASNAK_MAC=user@host}"
 target=${1:-target-desktop-final}
+# Absolute: pnpm runs tauri in apps/desktop, where a relative CARGO_TARGET_DIR means a fresh, cold build.
+case $target in /* | ?:*) ;; *) target=$root/$target ;; esac
 bundle=$target/release/bundle
 logs=$target/release-logs
 mkdir -p "$logs" "$bundle/macos" "$bundle/linux"
