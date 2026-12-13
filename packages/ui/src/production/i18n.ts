@@ -516,6 +516,10 @@ export const prodEn = {
       why: 'A trimmer needs some stitching to hold the thread; a very short piece between two cuts can be pulled out.',
       cause: 'A tiny part sewn on its own between trims. Make it larger, remove it or sew on to the next part without a cut.',
     },
+    thread_stack: {
+      why: 'More than 6 layers of thread on one spot make a hard, raised patch: the fabric puckers, the needle deflects or breaks and the thread shreds. No spot should have more than 6 layers (purple in the density map).',
+      cause: 'Fills sewn under later objects keep their stitching and underlay there (hand-made and imported designs made with older stitch defaults, or objects with “Remove hidden stitching” off), satins with underlay on top of fills, and tight satin turns. “Reduce thread stacks” lightens what lies under them.',
+    },
     needle_pile: {
       why: 'Many needle drops in one spot fray the thread and can cut a hole in the fabric.',
       cause: 'Stacked tie-ins and tie-offs, satin points or repeated runs over the same place.',
@@ -1084,6 +1088,10 @@ export const prodTr: ProdStrings = {
     piece_too_short: {
       why: 'Kesicinin ipliği tutması için biraz dikiş gerekir; iki kesim arasındaki çok kısa bir parça çekilip çıkabilir.',
       cause: 'Kesimler arasında tek başına dikilen minik bir parça. Büyütün, kaldırın veya kesmeden sonraki parçaya dikerek geçin.',
+    },
+    thread_stack: {
+      why: 'Bir noktada 6 kattan fazla iplik sert, kabarık bir yama yapar: kumaş büzülür, iğne sapar veya kırılır, iplik yıpranıp kopar. Hiçbir noktada 6 kattan fazla iplik olmamalı (yoğunluk haritasında mor).',
+      cause: 'Sonra dikilen nesnelerin altında kalan dolgular orada dikişlerini ve alt dikişlerini korur (eski dikiş varsayılanlarıyla elle yapılmış veya içe aktarılmış tasarımlar ya da “Gizli dikişleri kaldır” kapalı nesneler); dolguların üstündeki alt dikişli satenler ve dar saten dönüşleri de katları artırır. “İplik katlarını azalt” altlarında kalanı hafifletir.',
     },
     needle_pile: {
       why: 'Aynı noktaya çok sayıda iğne batışı ipliği yıpratır ve kumaşta delik açabilir.',

@@ -267,6 +267,8 @@ fn density_limit_comes_from_the_machine() {
         .map(|i| {
             let mut o = fill(-10.0, -10.0, 20.0, 20.0, 0);
             o.stitch = StitchKind::Fill(FillParams { angle_deg: 45.0 * i as f64, ..Default::default() });
+            // Stacked on purpose: kept whole (defaults v6 would drop what the next layer hides).
+            o.remove_overlaps = Some(false);
             o
         })
         .collect();

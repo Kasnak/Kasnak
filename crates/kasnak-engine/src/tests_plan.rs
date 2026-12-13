@@ -295,7 +295,7 @@ fn remove_overlaps_two_layers(version: u32) {
     assert!(inside(&full, -8.0, 8.0) > 100);
 
     let mut cut_bg = bg.clone();
-    cut_bg.remove_overlaps = true;
+    cut_bg.remove_overlaps = Some(true);
     set_object(&mut e, cut_bg.clone());
     let cut = e.object_stitches(bg.id).unwrap();
     let total_after = e.stats().unwrap().stitch_count;
@@ -335,7 +335,7 @@ fn codes_of(w: &[Warning]) -> Vec<&str> {
 #[test]
 fn remove_overlaps_cache_follows_later_objects_only() {
     let mut bg = rect_fill(-20.0, -20.0, 40.0, 40.0, 0);
-    bg.remove_overlaps = true;
+    bg.remove_overlaps = Some(true);
     let early = rect_fill(-60.0, -60.0, 10.0, 10.0, 2);
     let mut top = rect_fill(-10.0, -10.0, 20.0, 20.0, 1);
     let mut far = rect_fill(60.0, 60.0, 10.0, 10.0, 2);
@@ -372,7 +372,7 @@ fn remove_overlaps_cache_follows_later_objects_only() {
     }
     let mut e2 = Engine::with_design(hidden);
     let mut plain = bg.clone();
-    plain.remove_overlaps = false;
+    plain.remove_overlaps = Some(false);
     let mut e3 = engine_with(vec![plain.clone()]);
     assert_eq!(e2.object_stitches(bg.id).unwrap().stitches, e3.object_stitches(plain.id).unwrap().stitches);
 }
@@ -382,7 +382,7 @@ fn remove_overlaps_only_cuts_area_kinds_under_covering_kinds() {
     let base = rect_fill(-20.0, -20.0, 40.0, 40.0, 0);
     let plain = engine_with(vec![base.clone()]).object_stitches(base.id).unwrap();
     let mut bg = base.clone();
-    bg.remove_overlaps = true;
+    bg.remove_overlaps = Some(true);
     // Later objects that do not hide what is under them: runs, light kinds, hidden objects.
     let run = Object::new(
         Shape::Path { path: Path::rect(-10.0, -10.0, 20.0, 20.0) },
@@ -405,12 +405,12 @@ fn remove_overlaps_only_cuts_area_kinds_under_covering_kinds() {
         0,
     );
     let before = engine_with(vec![line.clone()]).object_stitches(line.id).unwrap();
-    line.remove_overlaps = true;
+    line.remove_overlaps = Some(true);
     let mut e = engine_with(vec![line.clone(), rect_fill(-10.0, -10.0, 20.0, 20.0, 1)]);
     assert_eq!(e.object_stitches(line.id).unwrap().stitches, before.stitches);
     // Completely covered: no stitches, not a failure.
     let mut small = rect_fill(-5.0, -5.0, 10.0, 10.0, 0);
-    small.remove_overlaps = true;
+    small.remove_overlaps = Some(true);
     let mut e = engine_with(vec![small.clone(), rect_fill(-10.0, -10.0, 20.0, 20.0, 1)]);
     assert!(e.object_stitches(small.id).unwrap().stitches.is_empty());
     assert!(!codes_of(&e.validate().unwrap()).contains(&"object_failed"));
@@ -430,8 +430,11 @@ fn hidden_edge_runs_are_left_out() {
     );
     let run = |skip: bool| {
         let (mut face, mut cheek) = (face.clone(), cheek.clone());
-        face.skip_hidden_edge_run = skip;
-        cheek.skip_hidden_edge_run = skip;
+        face.skip_hidden_edge_run = Some(skip);
+        cheek.skip_hidden_edge_run = Some(skip);
+        // Edge runs only: nothing cut (defaults v6 would cut by default).
+        face.remove_overlaps = Some(false);
+        cheek.remove_overlaps = Some(false);
         let mut e = engine_with(vec![face.clone(), cheek.clone(), border.clone()]);
         let grid = e.density_grid(1.0).unwrap();
         let deep = grid.layers.iter().filter(|&&l| l >= 5).count();
@@ -457,10 +460,10 @@ fn hidden_edge_runs_are_left_out() {
     for (a, b) in grid_a.layers.iter().zip(&grid_b.layers) {
         assert!(*a == 0 || *b > 0);
     }
-    // Files without the field load with it off.
+    // Files without the field load with it unset (off before defaults v6).
     let json = serde_json::to_string(&face).unwrap();
     assert!(!json.contains("skip_hidden_edge_run"));
-    assert!(!serde_json::from_str::<Object>(&json).unwrap().skip_hidden_edge_run);
+    assert_eq!(serde_json::from_str::<Object>(&json).unwrap().skip_hidden_edge_run, None);
 }
 
 #[test]
@@ -473,7 +476,7 @@ fn remove_overlaps_with_transforms_satin_bands_and_text() {
     );
     bg.transform = Affine::rotate(0.5).then(&Affine::scale(1.3, 1.3));
     let plain = engine_with(vec![bg.clone()]).object_stitches(bg.id).unwrap();
-    bg.remove_overlaps = true;
+    bg.remove_overlaps = Some(true);
     let mut e = engine_with(vec![bg.clone(), rect_fill(-8.0, -8.0, 16.0, 16.0, 1)]);
     let cut = e.object_stitches(bg.id).unwrap();
     assert_eq!(inside(&cut, -6.8, 6.8), 0);
@@ -481,7 +484,7 @@ fn remove_overlaps_with_transforms_satin_bands_and_text() {
     assert_covered(&mut e, -12.0, 12.0);
     // A satin centre line 4 mm wide across the background.
     let mut bg = rect_fill(-20.0, -20.0, 40.0, 40.0, 0);
-    bg.remove_overlaps = true;
+    bg.remove_overlaps = Some(true);
     let band = Object::new(
         Shape::Path { path: Path::polyline(&[Point::new(-25.0, 0.0), Point::new(25.0, 0.0)], false) },
         StitchKind::Satin(SatinParams { width: 4.0, ..Default::default() }),
@@ -498,7 +501,7 @@ fn remove_overlaps_with_transforms_satin_bands_and_text() {
     // more stitches than they hide: then the object stays whole (never more stitches).
     let mut bg = rect_fill(-60.0, -25.0, 120.0, 50.0, 0);
     let plain = engine_with(vec![bg.clone()]).object_stitches(bg.id).unwrap();
-    bg.remove_overlaps = true;
+    bg.remove_overlaps = Some(true);
     for (height, weight) in [(20.0, 1.0), (40.0, 3.0)] {
         let text = Object::new(
             Shape::Text(TextSpec { text: "HOME".into(), height_mm: height, weight, ..Default::default() }),
@@ -514,7 +517,7 @@ fn remove_overlaps_with_transforms_satin_bands_and_text() {
         );
         assert!(cut.stitch_count() <= plain.stitch_count());
         let mut whole_bg = bg.clone();
-        whole_bg.remove_overlaps = false;
+        whole_bg.remove_overlaps = Some(false);
         let inner = Rect::new(Point::new(-59.5, -24.5), Point::new(59.5, 24.5));
         // 1 mm cells: wide satins have sub-millimetre openings of their own (between split
         // stitches) that the fill under them used to hide; those are the satin's, not the cut's.
@@ -602,7 +605,9 @@ fn density_grid_counts_thread_layers() {
     let mut e = Engine::new();
     let g = e.density_grid(1.0).unwrap();
     assert_eq!((g.cols, g.rows, g.layers.len()), (0, 0, 0));
-    let a = rect_fill(0.0, 0.0, 20.0, 20.0, 0);
+    let mut a = rect_fill(0.0, 0.0, 20.0, 20.0, 0);
+    // Stacked on purpose (unset would drop the hidden part in a defaults-v6 design).
+    a.remove_overlaps = Some(false);
     let b = rect_fill(10.0, 0.0, 20.0, 20.0, 1);
     let far = rect_fill(80.0, 0.0, 10.0, 10.0, 0);
     let mut e = engine_with(vec![a, far]);
@@ -621,7 +626,7 @@ fn density_grid_counts_thread_layers() {
     assert_eq!(two.at_point(Point::new(5.5, 10.5)), single);
     // Overlap removal shows on the map: the lower fill no longer lies under the upper one.
     let mut cut = e.design().objects[0].clone();
-    cut.remove_overlaps = true;
+    cut.remove_overlaps = Some(true);
     set_object(&mut e, cut);
     let removed = e.density_grid(1.0).unwrap();
     assert!(removed.at_point(Point::new(15.5, 10.5)) < both);
@@ -673,7 +678,7 @@ fn build_100k(remove_overlaps: bool, version: u32) -> Engine {
             StitchKind::Fill(FillParams { angle_deg: (k * 15) as f64, ..Default::default() }),
             k % 5,
         );
-        fill.remove_overlaps = remove_overlaps;
+        fill.remove_overlaps = Some(remove_overlaps);
         let pts = [
             Point::new(x, y),
             Point::new(x + 44.0, y),
@@ -839,4 +844,71 @@ fn keep_long_satins_are_not_flagged_for_long_stitches() {
         validate::validate(&input).into_iter().filter(|w| w.code == "stitch_too_long").collect();
     assert_eq!(long.len(), 1, "{long:?}");
     assert_eq!(long[0].object, Some(other.id));
+}
+
+#[test]
+fn new_designs_drop_hidden_stitching_but_keep_shading_whole() {
+    use kasnak_core::{DensityProfile, DensityStop};
+    let shade = |o: &mut Object, a: f64, b: f64| {
+        let stops = vec![DensityStop { at: 0.0, factor: a }, DensityStop { at: 1.0, factor: b }];
+        o.stitch = StitchKind::Fill(FillParams {
+            density_profile: Some(DensityProfile { stops }),
+            ..Default::default()
+        });
+    };
+    let count =
+        |objects: Vec<Object>, id: ObjectId| engine_with(objects).object_stitches(id).unwrap().stitch_count();
+    let base = rect_fill(-20.0, -20.0, 40.0, 40.0, 0);
+    let mut whole = base.clone();
+    whole.remove_overlaps = Some(false);
+    let top = rect_fill(-10.0, -10.0, 20.0, 20.0, 1);
+    // Defaults v6: unset = cut under a plain fill; an explicit false keeps it whole.
+    let full = count(vec![whole.clone(), top.clone()], base.id);
+    assert!(count(vec![base.clone(), top.clone()], base.id) < full);
+    // A two-colour blend (FS-18: complementary gradients on one shape) on top: it shows through,
+    // so it cuts nothing under it and its first half is not cut by the second.
+    let (mut a, mut b) = (top.clone(), top.clone());
+    b.id = ObjectId::new_v4();
+    shade(&mut a, 1.0, 4.0);
+    shade(&mut b, 4.0, 1.0);
+    assert_eq!(count(vec![base.clone(), a.clone(), b.clone()], base.id), full);
+    let mut a_whole = a.clone();
+    a_whole.remove_overlaps = Some(false);
+    assert_eq!(count(vec![a.clone(), b.clone()], a.id), count(vec![a_whole, b.clone()], a.id));
+    // Old designs sew as before: unset stays off before v6.
+    let mut old = engine_with(vec![base.clone(), top.clone()]);
+    let mut settings = old.design().settings.clone();
+    settings.defaults_version = 5;
+    old.apply(Command::SetSettings { settings }).unwrap();
+    assert_eq!(old.object_stitches(base.id).unwrap().stitch_count(), {
+        let mut w = engine_with(vec![whole, top]);
+        let mut s = w.design().settings.clone();
+        s.defaults_version = 5;
+        w.apply(Command::SetSettings { settings: s }).unwrap();
+        w.object_stitches(base.id).unwrap().stitch_count()
+    });
+}
+
+#[test]
+fn v6_cut_keeps_islands_the_cover_never_reached() {
+    // A fill of two pieces: a large square under a cover and a 1 mm² dot far from it. The dot is
+    // under MIN_SCRAP_MM2 but no cover touches it, so it is not a scrap: it stays.
+    let mut path = Path::rect(-20.0, -20.0, 40.0, 40.0);
+    path.subpaths.extend(Path::rect(30.0, 0.0, 1.0, 1.0).subpaths);
+    let fill = Object::new(Shape::Path { path }, StitchKind::Fill(FillParams::default()), 0);
+    let cover = rect_fill(-10.0, -10.0, 20.0, 20.0, 1);
+    let mut e = engine_with(vec![fill.clone(), cover]);
+    let s = e.object_stitches(fill.id).unwrap();
+    let near_dot =
+        s.stitches.iter().filter(|c| c.kind == CmdKind::Stitch && c.pos().dist(Point::new(30.5, 0.5)) < 1.0);
+    assert!(near_dot.count() > 0, "the dot is sewn");
+    let mut whole = fill.clone();
+    whole.remove_overlaps = Some(false);
+    assert!(
+        s.stitch_count()
+            < engine_with(vec![whole, rect_fill(-10.0, -10.0, 20.0, 20.0, 1)])
+                .object_stitches(fill.id)
+                .unwrap()
+                .stitch_count()
+    );
 }

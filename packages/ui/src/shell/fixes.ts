@@ -221,6 +221,20 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
     case 'lace_one_direction':
       out.push(...laceFixes(c, w));
       break;
+    // D-93: the thread-layer cap (D-81) over the selected unlocked objects, or the whole design ([]) when none
+    case 'thread_stack':
+      if (typeof c.engine.reduceThreadStacks === 'function')
+        out.push({
+          id: 'reduceThreadStacks',
+          label: 'issues.fix.reduceThreadStacks',
+          hint: 'issues.fix.reduceThreadStacksHint',
+          run: () => {
+            const st = c.store.getState();
+            const sel = new Set(st.selection);
+            return c.reduceThreadStacks((st.design?.objects ?? []).filter((o) => sel.has(o.id) && !o.locked).map((o) => o.id));
+          },
+        });
+      break;
     case 'thread_out_of_range':
       if (w.object) {
         const id = w.object;

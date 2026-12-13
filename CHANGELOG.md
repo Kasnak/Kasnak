@@ -60,8 +60,15 @@ the build was made from uncommitted changes.
   welcome dialog.
 - Custom hoops: rectangle, oval or round, in mm or inches, editable, starting from 275 standard hoop
   sizes; turn a hoop 90°; the size the machine can really sew is shown under the hoop.
+- "N spots over 6 thread layers" check with a one-click fix, Reduce thread stacks (PLAN.md D-93):
+  it thins the stacks of any design, old ones included, in one undo step; also an AI tool.
 
 ### Changed
+- New designs no longer sew fill hidden under objects sewn later (PLAN.md D-93, defaults version 6),
+  whether drawn, imported, made by the assistant or by image to design; shading and two-colour
+  blends stay whole. On a hand-drawn illustration the area over 6 layers went from 678 mm² to none,
+  with 20 % fewer stitches. Existing designs sew as before until you update them to the current
+  defaults; the properties switch keeps a single object whole.
 - The Pfaff Creative 1.5 lists its real hoops: the 240 × 150 Master Hoop that comes with it, and the
   150 × 150 and 80 × 80 hoops sold separately. The old 120 × 115 stays as an older size for designs
   that use it.

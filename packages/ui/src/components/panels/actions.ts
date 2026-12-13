@@ -11,7 +11,7 @@ import type { Controller } from '../../store/controller';
 import type { AppState } from '../../store/store';
 import type { LengthUnit } from '../../lib/units';
 import { setLengthUnit } from '../common/useLengthUnit';
-import { angleLinesOf, connectorOf, removeOverlapsOf, skipHiddenEdgeRunOf } from './legacy';
+import { angleLinesOf, connectorOf, defaultsVersionOf, removeOverlapsOf, skipHiddenEdgeRunOf } from './legacy';
 import { takesHiddenEdgeRun, takesOverlapRemoval } from './K2Params';
 
 const selected = (s: AppState) => {
@@ -64,10 +64,11 @@ export function createPanelActions(c: Controller): Action[] {
       enabled: (s) => selected(s).some(takesOverlapRemoval),
       run: () => {
         const objs = selected(c.store.getState()).filter(takesOverlapRemoval);
-        const on = objs.some((o) => !removeOverlapsOf(o));
+        const v = defaultsVersionOf(c.store.getState());
+        const on = objs.some((o) => !removeOverlapsOf(o, v));
         void c.updateObjects(
           objs.map((o) => o.id),
-          (o) => (removeOverlapsOf(o) === on ? o : { ...o, remove_overlaps: on }),
+          (o) => (removeOverlapsOf(o, v) === on ? o : { ...o, remove_overlaps: on }),
           cmdLabel('cmd.removeOverlaps'),
         );
       },
@@ -80,10 +81,11 @@ export function createPanelActions(c: Controller): Action[] {
       enabled: (s) => selected(s).some(takesHiddenEdgeRun),
       run: () => {
         const objs = selected(c.store.getState()).filter(takesHiddenEdgeRun);
-        const on = objs.some((o) => !skipHiddenEdgeRunOf(o));
+        const v = defaultsVersionOf(c.store.getState());
+        const on = objs.some((o) => !skipHiddenEdgeRunOf(o, v));
         void c.updateObjects(
           objs.map((o) => o.id),
-          (o) => (skipHiddenEdgeRunOf(o) === on ? o : { ...o, skip_hidden_edge_run: on }),
+          (o) => (skipHiddenEdgeRunOf(o, v) === on ? o : { ...o, skip_hidden_edge_run: on }),
           cmdLabel('cmd.skipHiddenEdgeRun'),
         );
       },

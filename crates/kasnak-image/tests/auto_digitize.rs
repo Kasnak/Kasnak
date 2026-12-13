@@ -885,13 +885,18 @@ fn wide_tight_turns_of_line_art_are_filled_not_satin() {
 #[test]
 fn fills_leave_out_hidden_edge_runs() {
     // Fills grow under the objects sewn after them; their edge-run underlay stays off that
-    // hidden outline. Nothing is cut away (`remove_overlaps` stays off).
+    // hidden outline. `remove_overlaps` stays unset: the design decides (on from defaults v6).
     let bytes = complex_logo(500).png();
     let (objects, _) = digitize(&bytes, &AutoDigitizeOptions { outlines: true, ..opts(90.0) });
     assert!(objects.iter().any(|o| matches!(o.stitch, StitchKind::Fill(_))));
     for o in &objects {
-        assert_eq!(o.skip_hidden_edge_run, matches!(o.stitch, StitchKind::Fill(_)), "{}", o.name);
-        assert!(!o.remove_overlaps);
+        assert_eq!(
+            o.skip_hidden_edge_run,
+            matches!(o.stitch, StitchKind::Fill(_)).then_some(true),
+            "{}",
+            o.name
+        );
+        assert_eq!(o.remove_overlaps, None);
     }
 }
 

@@ -122,7 +122,8 @@ fn journey_commands_stats_validate_export_reimport_kas() {
     let stats = e.stats().unwrap();
     assert!(stats.stitch_count > 1000, "{stats:?}");
     assert_eq!(stats.object_count, 4);
-    assert!(stats.width_mm >= 60.0 && stats.width_mm < 70.0, "{stats:?}");
+    // Defaults v6: the background's pull compensation no longer sticks out from under the satin.
+    assert!(stats.width_mm >= 59.5 && stats.width_mm < 70.0, "{stats:?}");
     assert!(stats.height_mm >= 40.0 && stats.height_mm < 50.0, "{stats:?}");
     assert!(stats.estimated_seconds > stats.stitch_count as f64 * 60.0 / 1000.0);
     assert_eq!(stats.thread_count, 4 - failed.len(), "one color block per object");

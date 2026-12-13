@@ -154,6 +154,7 @@ pub fn run() {
             engine_k3::conversion_table,
             engine_k3::last_import_report,
             engine_k3::upgrade_defaults,
+            engine_k3::reduce_thread_stacks,
             engine_k45::font_info,
             engine_k45::convert_font,
             engine_k45::text_to_objects,

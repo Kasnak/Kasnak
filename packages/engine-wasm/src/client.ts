@@ -637,6 +637,7 @@ class WebSession {
       parseThreadChart: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'parseThreadChart', fileName, bytes),
       conversionTable: (fromId: string, toId: string) => rpc.call(doc, 'conversionTable', fromId, toId),
       upgradeDefaults: () => rpc.call(doc, 'upgradeDefaults'),
+      reduceThreadStacks: (ids: ObjectId[]) => rpc.call(doc, 'reduceThreadStacks', ids),
 
       // waves K4 / K5 (D-54…D-61)
       fontInfo: (font: FontRef) => rpc.call(doc, 'fontInfo', font),

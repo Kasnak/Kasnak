@@ -2494,6 +2494,12 @@ export class Controller {
     });
   }
 
+  /** D-81: the engine's thread-layer cap over `ids` ([] = the whole design), one undo step; no-op without the engine method. */
+  reduceThreadStacks(ids: ObjectId[] = []): Promise<boolean> {
+    if (typeof this.engine.reduceThreadStacks !== 'function') return Promise.resolve(false);
+    return this.applyEngineChange((e) => e.reduceThreadStacks!(ids));
+  }
+
   /** Re-read the pattern the canvas shows (e.g. after switching the viewed colourway, CO-08). */
   refreshPattern(): void {
     this.heavyPromise = this.refreshHeavy(this.s.doc.revision);

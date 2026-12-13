@@ -296,6 +296,8 @@ describe('wave K3 (D-49…D-53)', () => {
     expect(last()).toMatchObject({ method: 'conversionTable', args: ['a', 'b'] });
     await a.upgradeDefaults!();
     expect(last().method).toBe('upgradeDefaults');
+    await a.reduceThreadStacks!(['a']);
+    expect(last()).toMatchObject({ method: 'reduceThreadStacks', args: [['a']] });
     await a.dispose();
   });
 

@@ -31,6 +31,7 @@ import {
   angleLinesOf,
   common,
   connectorOf,
+  defaultsVersionOf,
   densityProfileOf,
   removeOverlapsOf,
   roughEdgeOf,
@@ -529,9 +530,10 @@ export function takesOverlapRemoval(o: KObject): boolean {
 
 export function RemoveOverlapsRow(p: EditProps) {
   const { t } = useTranslation();
+  const version = useApp(defaultsVersionOf);
   const list = editList(p).filter(takesOverlapRemoval);
   if (!list.length) return null;
-  const v = common(list, removeOverlapsOf);
+  const v = common(list, (o) => removeOverlapsOf(o, version));
   return (
     <SwitchRow
       label={t('overlaps.title')}
@@ -540,7 +542,7 @@ export function RemoveOverlapsRow(p: EditProps) {
       mixed={v.mixed}
       mixedLabel={t('props.mixed')}
       onChange={(on) =>
-        p.commit((o) => (!takesOverlapRemoval(o) || removeOverlapsOf(o) === on ? o : { ...o, remove_overlaps: on }), cmdLabel('cmd.removeOverlaps'))
+        p.commit((o) => (!takesOverlapRemoval(o) || removeOverlapsOf(o, version) === on ? o : { ...o, remove_overlaps: on }), cmdLabel('cmd.removeOverlaps'))
       }
     />
   );
@@ -553,9 +555,10 @@ export function takesHiddenEdgeRun(o: KObject): boolean {
 
 export function HiddenEdgeRunRow(p: EditProps) {
   const { t } = useTranslation();
+  const version = useApp(defaultsVersionOf);
   const list = editList(p).filter(takesHiddenEdgeRun);
   if (!list.length) return null;
-  const v = common(list, skipHiddenEdgeRunOf);
+  const v = common(list, (o) => skipHiddenEdgeRunOf(o, version));
   return (
     <SwitchRow
       label={t('edgeRun.title')}
@@ -565,7 +568,7 @@ export function HiddenEdgeRunRow(p: EditProps) {
       mixedLabel={t('props.mixed')}
       onChange={(on) =>
         p.commit(
-          (o) => (!takesHiddenEdgeRun(o) || skipHiddenEdgeRunOf(o) === on ? o : { ...o, skip_hidden_edge_run: on }),
+          (o) => (!takesHiddenEdgeRun(o) || skipHiddenEdgeRunOf(o, version) === on ? o : { ...o, skip_hidden_edge_run: on }),
           cmdLabel('cmd.skipHiddenEdgeRun'),
         )
       }

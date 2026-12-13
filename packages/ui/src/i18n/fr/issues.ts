@@ -38,6 +38,8 @@ export const issuesFr: typeof issuesEn = {
     travelAfter: 'Continuer à broder au lieu de couper',
     travelAfterHint: 'Trop court pour que la coupe retienne le fil : continuer vers la partie suivante.',
     biggerText: 'Agrandir les lettres',
+    reduceThreadStacks: 'Réduire les couches de fil',
+    reduceThreadStacksHint: 'Allège ce qui se trouve sous les empilements les plus épais (la sélection ou, si rien n’est sélectionné, tout le dessin). Conservé seulement s’il réduit les couches.',
   },
   cmd: {
     hide: 'Masquer le problème',

@@ -154,6 +154,17 @@ highlights side by side): each is thin, both together reach 7, and neither under
 removal touches it (satins keep their stitches under later objects). Visible travel grows by
 up to 13 % on the illustrations; bare cloth stays under 1 mm² per design.
 
+**Defaults v6** (hidden stitching removed by default, `planning.md` §9): auto-digitize sets only
+`skip_hidden_edge_run` (`Some(true)`) and leaves `remove_overlaps` unset, so in a new design
+every fill drops what the objects sewn after it hide before the cap runs (an auto-digitized
+image added to an older design keeps the D-81 behaviour). The same cap now also runs on any
+design as "Reduce thread stacks", the fix of the `thread_stack` check. Measured 2026-12-13
+(pfaff-creative-icon-2, the same image digitized into a v5 and a v6 design; 7+ mm² / highest
+cell, cuts, visible travel mm): goat 92.5 mm, 3 colours 0 / 6 → 0 / 6, 20 → 19, 4.3 → 4.3; Edward
+80 mm 1 / 7 → 0 / 6, 35 → 36, 55.5 → 49.7; Elric 122 mm, 12 colours, detail 1: 24 / 9 → 19 / 9,
+141 → 140, 88.7 → 97.2; Elric 6 colours 6 / 7 → 2 / 7, 121 → 125, 133 → 139. Needle drops +1 to
++3 %, bare cloth unchanged (≤ 1.2 mm²).
+
 ## Classification rules
 
 | Result | Condition | Parameters set |

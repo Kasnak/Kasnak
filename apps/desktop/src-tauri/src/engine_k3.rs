@@ -187,6 +187,17 @@ pub async fn upgrade_defaults(app: AppHandle, doc: String) -> CmdResult<DocState
     .await
 }
 
+/// `reduceThreadStacks(ids)`: the thread-layer cap over `ids` (empty = the whole design), one undo
+/// step "Reduce thread stacks" (none when nothing changes).
+#[tauri::command]
+pub async fn reduce_thread_stacks(app: AppHandle, doc: String, ids: Vec<ObjectId>) -> CmdResult<DocState> {
+    with_doc(&app, &doc, "reduce_thread_stacks", move |s| {
+        s.engine.reduce_thread_stacks(&ids).map_err(err)?;
+        Ok(s.doc_state())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

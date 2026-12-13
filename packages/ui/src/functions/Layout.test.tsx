@@ -168,7 +168,7 @@ describe('properties panel scroll (owner report: no jump to the top)', () => {
     fireEvent.scroll(scroller);
     // a commit (stitch setting) keeps the same container and position
     fireEvent.click(screen.getByRole('switch', { name: 'Remove hidden stitching' }));
-    await waitFor(() => expect(d().objects[0].remove_overlaps).toBe(true));
+    await waitFor(() => expect(d().objects[0].remove_overlaps).toBe(false)); // D-81: on by default (defaults v6)
     expect(document.querySelector('.k-properties .k-panel-scroll')).toBe(scroller);
     expect(scroller.scrollTop).toBe(140);
     // the app's own action (Mirror) keeps the object view: no jump

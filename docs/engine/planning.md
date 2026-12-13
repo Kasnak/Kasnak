@@ -320,6 +320,43 @@ the sewn area at 5 or more layers, 4.3 % → 2.8 % at 6 or more, −4.4 % stitch
 92.5 mm 9.1 % → 6.4 %, one cut less; travel and bare cloth unchanged. Auto-digitize then caps
 every 1 mm cell at 6 layers (`layer_cap`, D-81, see `auto-digitize.md`).
 
+**On by default from defaults v6** (owner rule: no spot over 6 thread layers, whatever made the
+design). `remove_overlaps` and `skip_hidden_edge_run` are `Option<bool>`; unset follows the
+design (`Object::removes_overlaps` / `skips_hidden_edge_run`, gate `HIDDEN_STITCHING_VERSION` = 6):
+
+- `defaults_version` < 6 — unset is off, so every existing design sews byte for byte as before
+  (D-45); "Update to current defaults" (D-31) moves a design to v6 and its unset objects with it.
+- ≥ 6 (every new design: drawn, SVG / PDF / DXF import, AI tools, auto-digitize) — unset is on
+  for the cut kinds above and the fill's hidden edge run, except **shading**
+  (`Object::shows_through`: a fill or satin with a 2-stop gradient density, FS-17, so both
+  halves of a two-colour blend, FS-18), which stays whole and, from v6, covers nothing either:
+  what lies under it shows through. An explicit `false` keeps any object whole (appliqué bases,
+  shading sewn under others on purpose); the properties switch shows the effective value and
+  stores `true` / `false`.
+- From v6 the cut drops scraps under `MIN_SCRAP_MM2` = 1.5 mm² (a speck sews as a knot between
+  two trims) but keeps a piece of the object the cover never reached, whatever its size; before
+  v6 the 0.5 mm² crumb rule stays.
+
+The gates are `overlaps::keyed`, `overlaps::cover_source` and `overlaps::cut_area` (all
+`version >= 6`), `Object::removes_overlaps` / `skips_hidden_edge_run`, and the layer cap's
+overlap step, which leaves objects with an explicit value and shading alone.
+
+Measured 2026-12-13 (`kasnak measure`, the hand-made models of the Zigzag comparison,
+`D:\KasnakBench\deep\models\hidden\`): the sun-face illustration (fill, 12 rays under a face, satins
+on top) at 7+ layers 678 → 0 mm², peak 11 → 6, needle drops 19 104 → 15 383 (−19.5 %), sewing
+35.6 → 30.3 min, cuts 16 → 19, visible travel 0 → 1.4 mm (one ray), bare cloth 0.1 → 0.4 mm²; the
+badge (navy fill, gold satin rim, star, arc lettering) drops 8 260 → 7 567, 16.0 → 14.9 min, cuts
+and travel unchanged, 8 mm² at 7 layers left where the satin letters touch the rim (a cut under thin
+letters saves no stitches, so the fill stays whole there) — "Reduce thread stacks" clears it
+(the letters lose their underlay; 9 cuts, but 7 mm more visible travel). Old designs exported again
+are byte-identical.
+
+**Thread stacks for any design.** The validation check `thread_stack` reports the spots over 6
+layers (the purple band; measured as the cap measures) and its fix, `Engine::reduce_thread_stacks`
+(MCP `reduce_thread_stacks`), runs the layer cap (`auto-digitize.md`, *Layer cap*) over the
+selected objects or the whole design as one undo step, so hand-made and older designs get the
+same treatment as auto-digitized ones.
+
 ## 10. Density grid (CV-23, `kasnak-engine/src/density.rs`)
 
 `Engine::density_grid(cell)` → `DensityGrid { origin, cell, cols, rows, layers }` (row-major,

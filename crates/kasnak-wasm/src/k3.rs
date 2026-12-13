@@ -9,7 +9,8 @@
 //!   "Update to current defaults" is refused with `LimitError` when it would grow a design over
 //!   the stitch limit (it regenerates every object).
 
-use crate::core::{EngineCore, WebError, WebResult, to_json};
+use crate::core::{EngineCore, WebError, WebResult, parse_id, to_json};
+use kasnak_core::ObjectId;
 use kasnak_engine::{
     Engine, ExportOptions, MachineImportOptions, ReportRequest, SvgImportOptions, ThreadChart,
     VectorExportOptions,
@@ -94,6 +95,15 @@ impl EngineCore {
             self.check_limits(&cmd)?;
         }
         self.engine.upgrade_defaults()?;
+        self.state_json()
+    }
+
+    /// "Reduce thread stacks" on `ids` (`ObjectId[]` JSON; empty = the whole design): one undo step
+    /// (none when nothing changes), limit-guarded; `DocState` JSON.
+    pub fn reduce_thread_stacks(&mut self, ids: &str) -> WebResult<String> {
+        let ids: Vec<String> = serde_json::from_str(ids).map_err(|e| WebError::parse("object id list", e))?;
+        let ids = ids.iter().map(|i| parse_id(i)).collect::<WebResult<Vec<ObjectId>>>()?;
+        self.guarded(|e| e.reduce_thread_stacks(&ids).map(|_| ()))?;
         self.state_json()
     }
 }

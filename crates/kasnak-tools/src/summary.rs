@@ -520,11 +520,12 @@ pub fn object_record(design: &Design, o: &Object, index: usize, id_len: usize) -
     if o.connector != Connector::Auto {
         v["connector"] = json!(o.connector);
     }
-    if o.remove_overlaps {
-        v["remove_overlaps"] = json!(true);
+    // Only values set on the object (unset = the design's default).
+    if let Some(on) = o.remove_overlaps {
+        v["remove_overlaps"] = json!(on);
     }
-    if o.skip_hidden_edge_run {
-        v["skip_hidden_edge_run"] = json!(true);
+    if let Some(on) = o.skip_hidden_edge_run {
+        v["skip_hidden_edge_run"] = json!(on);
     }
     if !o.angle_lines.is_empty() {
         v["angle_lines"] = json!(o.angle_lines.len());

@@ -697,6 +697,40 @@ mod tests {
     }
 
     #[test]
+    fn hidden_stitching_follows_the_design_unless_set() {
+        use crate::params::{DensityProfile, DensityStop};
+        let fill = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 9.0, 9.0) },
+            StitchKind::Fill(FillParams::default()),
+            0,
+        );
+        // A missing field loads as unset; unset is off before v6 (old designs sew as before), on from v6.
+        let json = serde_json::to_string(&fill).unwrap();
+        assert!(!json.contains("remove_overlaps") && !json.contains("skip_hidden_edge_run"));
+        let back: Object = serde_json::from_str(&json).unwrap();
+        assert_eq!((back.remove_overlaps, back.skip_hidden_edge_run), (None, None));
+        assert!(!back.removes_overlaps(5) && !back.skips_hidden_edge_run(5));
+        assert!(back.removes_overlaps(6) && back.skips_hidden_edge_run(6));
+        // An explicit value wins either way and round-trips.
+        let mut off = fill.clone();
+        off.remove_overlaps = Some(false);
+        let off: Object = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert_eq!(off.remove_overlaps, Some(false));
+        assert!(!off.removes_overlaps(6) && off.skips_hidden_edge_run(6));
+        let old: Object =
+            serde_json::from_str(&json.replace("\"thread\"", "\"remove_overlaps\":true,\"thread\"")).unwrap();
+        assert!(old.removes_overlaps(1));
+        // Shading (a gradient density) shows through: whole by default.
+        let mut shade = fill.clone();
+        let stops = vec![DensityStop { at: 0.0, factor: 1.0 }, DensityStop { at: 1.0, factor: 4.0 }];
+        shade.stitch = StitchKind::Fill(FillParams {
+            density_profile: Some(DensityProfile { stops }),
+            ..Default::default()
+        });
+        assert!(shade.shows_through() && !shade.removes_overlaps(6) && !shade.skips_hidden_edge_run(6));
+    }
+
+    #[test]
     fn k2_fields_roundtrip() {
         use crate::object::Connector;
         use crate::params::{RoughEdge, RunParams, RunStyle};
@@ -707,7 +741,7 @@ mod tests {
             1,
         );
         o.connector = Connector::Stop;
-        o.remove_overlaps = true;
+        o.remove_overlaps = Some(true);
         o.angle_lines = vec![[crate::geom::Point::new(0.0, 0.0), crate::geom::Point::new(20.0, 10.0)]];
         d.objects.push(o);
         d.objects.push(Object::new(

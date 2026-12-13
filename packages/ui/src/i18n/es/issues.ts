@@ -39,6 +39,8 @@ export const issuesEs: typeof issuesEn = {
     travelAfter: 'Continuar bordando en lugar de cortar',
     travelAfterHint: 'Demasiado corto para que el cortahilos lo atrape: continúa con la siguiente parte.',
     biggerText: 'Hacer las letras más grandes',
+    reduceThreadStacks: 'Reducir capas de hilo',
+    reduceThreadStacksHint: 'Aligera lo que queda debajo de las acumulaciones más gruesas (la selección o, si no hay nada seleccionado, todo el diseño). Solo se mantiene si reduce las capas.',
   },
   cmd: {
     hide: 'Ocultar problema',

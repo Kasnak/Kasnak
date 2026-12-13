@@ -288,7 +288,8 @@ impl Engine {
             .copied()
             .filter(|&i| {
                 let o = &design.objects[i];
-                crate::overlaps::keyed(o) && placeholders.iter().any(|p| p.index > i)
+                crate::overlaps::keyed(o, design.settings.defaults_version)
+                    && placeholders.iter().any(|p| p.index > i)
             })
             .collect();
         let mut todo_index: Vec<(usize, usize)> = Vec::new(); // (row, object index)

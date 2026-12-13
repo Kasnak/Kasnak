@@ -516,6 +516,10 @@ export const prodEs: ProdStrings = {
       why: 'Un cortahilos necesita algo de bordado para sujetar el hilo; una pieza muy corta entre dos cortes puede arrancarse.',
       cause: 'Una parte diminuta bordada sola entre cortes. Hazla más grande, elimínala o continúa con la siguiente parte sin corte.',
     },
+    thread_stack: {
+      why: 'Más de 6 capas de hilo en un mismo punto forman una zona dura y abultada: la tela se frunce, la aguja se desvía o se rompe y el hilo se deshilacha. Ningún punto debería tener más de 6 capas (morado en el mapa de densidad).',
+      cause: 'Los rellenos bordados debajo de objetos posteriores conservan ahí sus puntadas y su refuerzo (diseños hechos a mano o importados con valores de puntada antiguos, u objetos con «Quitar bordado oculto» desactivado), satenes con refuerzo sobre rellenos y curvas cerradas de satén. «Reducir capas de hilo» aligera lo que queda debajo.',
+    },
     needle_pile: {
       why: 'Muchas penetraciones de aguja en un mismo punto deshilachan el hilo y pueden abrir un agujero en la tela.',
       cause: 'Remates iniciales y finales apilados, puntos de satén o puntadas rectas repetidas sobre el mismo lugar.',

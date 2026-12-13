@@ -12,6 +12,10 @@ use std::sync::OnceLock;
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
 pub const DEFAULTS_VERSION: u32 = 6;
 
+/// First defaults version whose objects remove the stitching hidden under objects sewn later
+/// unless they say otherwise (`Object::removes_overlaps`, `Object::skips_hidden_edge_run`).
+pub const HIDDEN_STITCHING_VERSION: u32 = 6;
+
 // Version history:
 // 1 — first defaults (D-31).
 // 2 — wave K2 (D-45): new satin objects use automatic spacing and automatic push
@@ -33,6 +37,11 @@ pub const DEFAULTS_VERSION: u32 = 6;
 //     may show (was 2 ×), travel also hides under narrow satins and along run lines still to be
 //     sewn, otherwise the thread is cut; auto-digitize pins the entry / exit of neighbouring
 //     objects of one thread where they meet. Older designs plan as before.
+//     Also in 6 — hidden stitching (owner rule, no spot over 6 thread layers): an object that does not set
+//     `remove_overlaps` / `skip_hidden_edge_run` loses its stitching (and its fill's edge run)
+//     under objects sewn later, whatever made it (drawn, imported, AI tools, auto-digitize);
+//     shading (gradient density, two-colour blends) stays whole and shows through; scraps left by
+//     the cut under 1.5 mm² go. Older designs sew as before until the user updates them.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

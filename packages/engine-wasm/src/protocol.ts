@@ -136,6 +136,7 @@ export interface WorkerMethods {
   parseThreadChart: { args: [fileName: string, bytes: Uint8Array]; result: ImportedChart };
   conversionTable: { args: [fromId: string, toId: string]; result: ConversionRow[] };
   upgradeDefaults: { args: []; result: DocState };
+  reduceThreadStacks: { args: [ids: ObjectId[]]; result: DocState };
   // ----- waves K4 / K5 (D-54…D-61) -----
   fontInfo: { args: [font: FontRef]; result: FontInfo };
   /** Limit-guarded: refused with LimitError (and undone) when it grows the design over a limit. */

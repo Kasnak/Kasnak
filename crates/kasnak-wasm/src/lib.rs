@@ -446,6 +446,12 @@ impl WasmEngine {
         js(self.core.upgrade_defaults())
     }
 
+    /// "Reduce thread stacks" on `ids` (`ObjectId[]` JSON, empty = all; one undo step); `DocState` JSON.
+    #[wasm_bindgen(js_name = reduceThreadStacks)]
+    pub fn reduce_thread_stacks(&mut self, ids: &str) -> JsResult<String> {
+        js(self.core.reduce_thread_stacks(ids))
+    }
+
     // ----- waves K4 / K5 (D-54…D-61) ------------------------------------------------------
 
     /// `FontInfo` JSON of a `FontRef` (JSON).

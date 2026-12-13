@@ -229,7 +229,7 @@ fn guides_are_never_stitched() {
 #[test]
 fn guides_do_not_cover_other_objects() {
     let mut under = rect_fill(0.0, 0.0, 30.0, 20.0, 0);
-    under.remove_overlaps = true;
+    under.remove_overlaps = Some(true);
     let cover = rect_fill(5.0, 5.0, 10.0, 10.0, 1);
     let mut e = Engine::new();
     let ids = add_all(&mut e, vec![under.clone(), cover.clone()]);
@@ -241,7 +241,7 @@ fn guides_do_not_cover_other_objects() {
     let gids = add_all(&mut g, vec![under.clone(), guide_cover]);
     let mut whole = Engine::new();
     let mut alone = under;
-    alone.remove_overlaps = false;
+    alone.remove_overlaps = Some(false);
     let wid = add_all(&mut whole, vec![alone]);
     let full = whole.object_stitches(wid[0]).unwrap().stitch_count();
     assert!(cut < full, "a real cover cuts");

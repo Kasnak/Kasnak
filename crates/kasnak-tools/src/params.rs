@@ -1022,6 +1022,10 @@ fn apply_object_key(
     notes: &mut Vec<String>,
 ) -> Result<Option<String>, String> {
     let flag = |name: &str, old: bool, new: bool| (old != new).then(|| format!("{name} {old} → {new}"));
+    // Unset = the design's default (defaults v6): setting it is a change even to the same value.
+    let set_flag = |name: &str, old: Option<bool>, new: bool| {
+        (old != Some(new)).then(|| old.map_or(format!("{name} {new}"), |old| format!("{name} {old} → {new}")))
+    };
     Ok(match key {
         "name" => {
             let s = match v {
@@ -1051,14 +1055,14 @@ fn apply_object_key(
         }
         "remove_overlaps" => {
             let new = coerce(key, PKind::Bool, v, notes)?.as_bool().unwrap_or(false);
-            let d = flag("remove_overlaps", o.remove_overlaps, new);
-            o.remove_overlaps = new;
+            let d = set_flag("remove_overlaps", o.remove_overlaps, new);
+            o.remove_overlaps = Some(new);
             d
         }
         "skip_hidden_edge_run" => {
             let new = coerce(key, PKind::Bool, v, notes)?.as_bool().unwrap_or(false);
-            let d = flag("skip_hidden_edge_run", o.skip_hidden_edge_run, new);
-            o.skip_hidden_edge_run = new;
+            let d = set_flag("skip_hidden_edge_run", o.skip_hidden_edge_run, new);
+            o.skip_hidden_edge_run = Some(new);
             d
         }
         "connector" => {
@@ -1374,8 +1378,8 @@ mod tests {
         let StitchKind::Fill(p) = &o.stitch else { panic!() };
         assert_eq!(p.random_offset, 0.3);
         assert_eq!(o.connector, Connector::Stop);
-        assert!(o.remove_overlaps);
-        assert!(o.skip_hidden_edge_run);
+        assert_eq!(o.remove_overlaps, Some(true));
+        assert_eq!(o.skip_hidden_edge_run, Some(true));
         // Angle lines are given in design mm and stored in shape coordinates.
         o.transform = Affine::translate(100.0, 0.0);
         apply_params(&mut o, &params(json!({"angle_lines": [[100, 0, 120, 10]]})), &mut notes).unwrap();

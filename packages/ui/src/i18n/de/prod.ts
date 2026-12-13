@@ -516,6 +516,10 @@ export const prodDe: ProdStrings = {
       why: 'Ein Fadenschneider braucht etwas Stickerei, um den Faden zu halten; ein sehr kurzes Stück zwischen zwei Schnitten kann herausgezogen werden.',
       cause: 'Ein winziger Teil, der allein zwischen Fadenschnitten gestickt wird. Machen Sie ihn größer, entfernen Sie ihn oder sticken Sie ohne Schnitt zum nächsten Teil weiter.',
     },
+    thread_stack: {
+      why: 'Mehr als 6 Fadenlagen an einer Stelle ergeben eine harte, erhabene Stelle: Der Stoff kräuselt sich, die Nadel wird abgelenkt oder bricht und der Faden franst aus. Keine Stelle sollte mehr als 6 Lagen haben (Lila in der Dichtekarte).',
+      cause: 'Füllungen unter später gestickten Objekten behalten dort ihre Stiche und Unterlage (von Hand erstellte und importierte Designs mit älteren Stichstandards oder Objekte mit ausgeschaltetem „Verdeckte Stiche entfernen“), Plattstiche mit Unterlage auf Füllungen und enge Plattstich-Kurven. „Fadenlagen reduzieren“ macht leichter, was darunter liegt.',
+    },
     needle_pile: {
       why: 'Viele Nadeleinstiche an einer Stelle scheuern den Faden durch und können ein Loch in den Stoff schneiden.',
       cause: 'Übereinandergelegte Anfangs- und Endvernähungen, Plattstichspitzen oder wiederholte Steppstiche über derselben Stelle.',

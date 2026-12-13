@@ -246,14 +246,40 @@ describe('object sewing options (SQ-06, EF-20, IN-09)', () => {
     await waitFor(() => expect('angle_lines' in obj()).toBe(false));
     // ui-fixes (owner report 2026-10-26): "After this object" moved to the sewing-order strip (functions/Layout.test.tsx)
     expect(screen.queryByRole('radiogroup', { name: 'After this object' })).toBeNull();
+    // D-81: on by default in a new design (defaults v6), so the first click switches them off
     fireEvent.click(screen.getByRole('switch', { name: 'Remove hidden stitching' }));
-    await waitFor(() => expect(obj().remove_overlaps).toBe(true));
+    await waitFor(() => expect(obj().remove_overlaps).toBe(false));
     fireEvent.click(screen.getByRole('switch', { name: 'Skip hidden edge runs' }));
-    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(true));
+    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(false));
+  });
+
+  it('remove hidden stitching: a missing value follows the design (on from defaults v6, off for shading and before v6)', async () => {
+    const plain = rect('Plain', defaultStitch('fill'));
+    const shading = rect('Shading', { ...defaultStitch('fill'), density_profile: { stops: [{ at: 0, factor: 1 }, { at: 1, factor: 3 }] } } as StitchKind, 30);
+    const { c, obj, select } = await setup([plain, shading]);
+    const sw = () => screen.getByRole('switch', { name: 'Remove hidden stitching' });
+    await select(plain.id);
+    expect((await screen.findByRole('switch', { name: 'Remove hidden stitching' })).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sw());
+    await waitFor(() => expect(obj(0).remove_overlaps).toBe(false));
+    await select(shading.id);
+    await waitFor(() => expect(sw().getAttribute('aria-checked')).toBe('false'));
+    fireEvent.click(sw());
+    await waitFor(() => expect(obj(1).remove_overlaps).toBe(true));
+    // an older design keeps its old meaning: missing = off
+    await act(async () => {
+      await c.undo();
+      await c.undo();
+      await c.setSettings({ defaults_version: 5 });
+      await c.settled();
+    });
+    expect('remove_overlaps' in obj(0)).toBe(false);
+    await select(plain.id);
+    await waitFor(() => expect(sw().getAttribute('aria-checked')).toBe('false'));
   });
 
   it('skip hidden edge runs: fills only, Mixed on a mixed selection, all set at once', async () => {
-    const a = rect('A', defaultStitch('fill'));
+    const a = { ...rect('A', defaultStitch('fill')), skip_hidden_edge_run: false };
     const b = { ...rect('B', defaultStitch('fill'), 30), skip_hidden_edge_run: true };
     const { engine, select } = await setup([a, b]);
     await select(a.id, b.id);
@@ -266,7 +292,7 @@ describe('object sewing options (SQ-06, EF-20, IN-09)', () => {
 
 describe('multi-selection (SE-14)', () => {
   it('shows Mixed for different values and sets all objects in one undo step', async () => {
-    const a = rect('A', defaultStitch('fill'));
+    const a = { ...rect('A', defaultStitch('fill')), remove_overlaps: false };
     const b = { ...rect('B', { ...defaultStitch('fill'), spacing: 0.6 } as StitchKind, 30), remove_overlaps: true };
     const { engine, c, select } = await setup([a, b]);
     await select(a.id, b.id);
@@ -441,10 +467,11 @@ describe('palette actions (ui-panels)', () => {
     await select(obj().id);
     await run('edit.connector.stop');
     await waitFor(() => expect(obj().connector).toBe('stop'));
+    // D-81: on by default in a new design, so the toggles switch them off
     await run('edit.removeHiddenStitching');
-    await waitFor(() => expect(obj().remove_overlaps).toBe(true));
+    await waitFor(() => expect(obj().remove_overlaps).toBe(false));
     await run('edit.skipHiddenEdgeRun');
-    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(true));
+    await waitFor(() => expect(obj().skip_hidden_edge_run).toBe(false));
     await run('edit.clearAngleLines');
     await waitFor(() => expect('angle_lines' in obj()).toBe(false));
     expect(actions.find((a) => a.id === 'edit.clearAngleLines')!.enabled!(store.getState())).toBe(false);

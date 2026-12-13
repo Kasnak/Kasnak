@@ -515,6 +515,10 @@ export const prodFr: ProdStrings = {
       why: 'Une coupe nécessite quelques points pour retenir le fil ; une très courte partie entre deux coupes peut être arrachée.',
       cause: 'Une minuscule partie brodée seule entre deux coupes. Agrandissez-la, supprimez-la ou enchaînez avec la partie suivante sans coupe.',
     },
+    thread_stack: {
+      why: 'Plus de 6 couches de fil au même endroit forment une zone dure et en relief : le tissu fronce, l’aiguille dévie ou casse et le fil s’effiloche. Aucun endroit ne devrait dépasser 6 couches (violet sur la carte de densité).',
+      cause: 'Les remplissages brodés sous des objets brodés plus tard y gardent leurs points et leur sous-couche (dessins faits à la main ou importés avec d’anciens réglages de points par défaut, ou objets avec « Supprimer la broderie cachée » désactivé), les satins avec sous-couche posés sur des remplissages et les virages serrés en satin. « Réduire les couches de fil » allège ce qui se trouve dessous.',
+    },
     needle_pile: {
       why: 'De nombreuses pénétrations de l’aiguille au même endroit effilochent le fil et peuvent percer le tissu.',
       cause: 'Des arrêts de début et de fin empilés, des points satin ou des points droits répétés au même endroit.',

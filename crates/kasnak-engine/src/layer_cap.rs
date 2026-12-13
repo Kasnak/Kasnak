@@ -1,10 +1,11 @@
-//! Thread-layer cap of auto-digitized objects (owner rule, 2026-12-12: no 1 mm cell of the
+//! Thread-layer cap (owner rule, 2026-12-12: no 1 mm cell of the
 //! density map over [`MAX_LAYERS`] thread layers, i.e. none in the view's purple "7+" band
 //! (D-81); the look is kept).
 //!
-//! Runs on the objects of one auto-digitize before they enter the design (one undo step). The
-//! design with these objects is planned on a scratch engine; cells whose layers exceed
-//! [`HOT_LAYERS`] — measured on the stream rounded to the 0.1 mm grid of machine files, with a
+//! Runs on the objects of one auto-digitize before they enter the design, and on any design as
+//! "Reduce thread stacks" ([`Engine::reduce_thread_stacks`], the `thread_stack` check's fix, over
+//! the selected objects or all of them); one undo step either way. The design is planned on a
+//! scratch engine; cells whose layers exceed [`HOT_LAYERS`] — measured on the stream rounded to the 0.1 mm grid of machine files, with a
 //! margin under 6.5, which rounds to 7 — are shared out to the objects sewing there and fixed,
 //! only there, one kind of fix per round, in this order:
 //! 1. **Satins on the stack lose their underlay.** A satin with at least [`SHARE`] layers in the
@@ -25,7 +26,9 @@
 //!    [`LIGHT_ROWS_MM`]. A large fill never loses its whole underlay.
 //! 4. **Fills under a stack drop what later objects cover there** (`remove_overlaps`, D-81),
 //!    once nothing above is left: it costs some visible travel, so it comes after the underlay
-//!    steps and only on fills in a hot cell.
+//!    steps and only on fills in a hot cell. Fills that already do (unset from defaults
+//!    v6), that set the option themselves (`false` keeps them whole on purpose) or that are shading
+//!    (`Object::shows_through`) are left alone.
 //! 5. **Locks move out**: an object whose tie-in or tie-off lies in a hot cell is pinned the
 //!    other way round (entry and exit swapped), once per object (D-81).
 //!
@@ -43,9 +46,10 @@
 use crate::Engine;
 use crate::density::{density_of, layers_on};
 use kasnak_core::{
-    CmdKind, Command, FillParams, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
+    CmdKind, Command, Design, FillParams, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
     StitchKind, SubPath, Thread, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength,
 };
+use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 
 /// Most thread layers a 1 mm cell of an auto-digitized design may carry: 7 is the density view's
@@ -103,11 +107,36 @@ fn excess_of(total: &[f32]) -> f32 {
 
 impl Engine {
     /// Apply the layer cap to `objects` (whose `thread` indexes `threads`) before they are added
-    /// to the design; see the module docs. Returns the scratch engine, which holds this design
-    /// with the capped objects, planned.
-    pub(crate) fn cap_layers(&self, objects: &mut Vec<Object>, threads: &[Thread]) -> Result<Engine> {
-        let mut scratch = self.scratch_with(objects, threads)?;
-        let strength = crate::fabric_of(&self.design).underlay;
+    /// to the design (auto-digitize): `objects` become the capped objects, `thread` still indexing
+    /// `threads`. Returns the scratch engine, which holds this design with the capped objects,
+    /// planned.
+    pub(crate) fn cap_layers_of_new(&self, objects: &mut Vec<Object>, threads: &[Thread]) -> Result<Engine> {
+        let mut base = (*self.design).clone();
+        let mapping = base.merge_threads(threads);
+        let first = base.objects.len();
+        let ids: HashSet<ObjectId> = objects.iter().map(|o| o.id).collect();
+        base.objects.extend(objects.drain(..).map(|mut o| {
+            o.thread = mapping.get(o.thread).copied().unwrap_or(0);
+            o
+        }));
+        let scratch = self.cap_layers(base, &ids)?;
+        // Back to `threads` (the merge gives every thread one palette slot).
+        objects.extend(scratch.design().objects[first..].iter().map(|o| {
+            let mut o = o.clone();
+            o.thread = mapping.iter().position(|&m| m == o.thread).unwrap_or(o.thread);
+            o
+        }));
+        Ok(scratch)
+    }
+
+    /// Apply the layer cap to the objects of `base` listed in `ids` (the others stay as they are);
+    /// see the module docs. Returns a scratch engine holding the capped design, planned.
+    pub(crate) fn cap_layers(&self, base: Design, ids: &HashSet<ObjectId>) -> Result<Engine> {
+        let mut ids = ids.clone();
+        let mut objects = base.objects.clone();
+        let mut scratch = self.scratch_of(&base, &objects);
+        let strength = crate::fabric_of(&base).underlay;
+        let version = base.settings.defaults_version;
         // Rounds can trade a cell for a neighbour (a trimmed fill re-routes, a swapped lock lands
         // elsewhere): keep the best objects seen and fall back to them at the end.
         let mut best: Option<(f32, Vec<Object>)> = None;
@@ -131,7 +160,6 @@ impl Engine {
                     .then(|| cy as usize * grid.cols as usize + cx as usize)
             };
             let hot_set: HashSet<usize> = hot.iter().copied().collect();
-            let ids: HashSet<ObjectId> = objects.iter().map(|o| o.id).collect();
             let design = scratch.design().clone();
             // Each new object's layers on the hot cells, in sewing order.
             let mut shares: Vec<(&Object, Vec<f32>)> = Vec::new();
@@ -183,8 +211,11 @@ impl Engine {
             // Then fills under a hot cell drop what later objects cover there (D-81).
             if fixes.is_empty() {
                 for (o, v) in &shares {
+                    // Shading and fills kept whole on purpose (an explicit `remove_overlaps`) stay whole.
                     if matches!(o.stitch, StitchKind::Fill(_))
-                        && !o.remove_overlaps
+                        && o.remove_overlaps.is_none()
+                        && !o.removes_overlaps(version)
+                        && !o.shows_through()
                         && v.iter().any(|&l| l >= FILL_SHARE)
                     {
                         fixes.entry(o.id).or_default().trim = true;
@@ -222,7 +253,7 @@ impl Engine {
                     changed.underlay = u.clone();
                 }
                 if fix.trim {
-                    changed.remove_overlaps = true;
+                    changed.remove_overlaps = Some(true);
                 }
                 if let Some((entry, exit)) = fix.swap {
                     changed.entry = Some(entry);
@@ -230,20 +261,18 @@ impl Engine {
                 }
                 if let Some(pieces) = fix.split.and_then(|t| split_turn(&changed, t)) {
                     split = true;
+                    ids.extend(pieces.iter().map(|p| p.id));
                     next.extend(pieces);
                     continue;
                 }
                 if changed != o {
-                    // The scratch design numbers threads in its own palette.
-                    let mut object = changed.clone();
-                    object.thread = design.object(o.id).map_or(o.thread, |s| s.thread);
-                    commands.push(Command::UpdateObject { object });
+                    commands.push(Command::UpdateObject { object: changed.clone() });
                 }
                 next.push(changed);
             }
-            *objects = next;
+            objects = next;
             if split {
-                scratch = self.scratch_with(objects, threads)?;
+                scratch = self.scratch_of(&base, &objects);
             } else if commands.is_empty() {
                 break;
             } else {
@@ -251,20 +280,133 @@ impl Engine {
             }
         }
         if let Some((_, b)) = best
-            && b != *objects
+            && b != objects
         {
-            *objects = b;
-            scratch = self.scratch_with(objects, threads)?;
+            scratch = self.scratch_of(&base, &b);
         }
         Ok(scratch)
     }
 
-    /// A scratch engine: this design with `objects` added.
-    fn scratch_with(&self, objects: &[Object], threads: &[Thread]) -> Result<Engine> {
-        let mut scratch = Engine::with_design((*self.design).clone());
+    /// A scratch engine: `base` with `objects` (and this engine's assets).
+    fn scratch_of(&self, base: &Design, objects: &[Object]) -> Engine {
+        let mut design = base.clone();
+        design.objects = objects.to_vec();
+        let mut scratch = Engine::with_design(design);
         scratch.assets = self.assets.clone();
-        scratch.add_imported(objects.to_vec(), threads, "Auto-digitize image")?;
-        Ok(scratch)
+        scratch
+    }
+}
+
+/// Layers from which a cell shows in the density view's purple "7+" band (6.5 rounds to 7).
+const PURPLE_LAYERS: f32 = MAX_LAYERS as f32 + 0.5;
+
+/// A spot of the planned design over [`MAX_LAYERS`] thread layers: 8-connected cells of the 1 mm
+/// density grid in the purple band, measured on the 0.1 mm machine grid as the cap measures.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ThreadStack {
+    /// Area of its cells (mm²).
+    pub area_mm2: f64,
+    /// Most layers in one of its cells.
+    pub most: f32,
+    /// Centre of that cell (design mm).
+    pub at: Point,
+}
+
+/// The thread stacks of a planned stream, worst first.
+pub(crate) fn thread_stacks(cmds: &[StitchCmd]) -> Vec<ThreadStack> {
+    let quantised = on_machine_grid(cmds);
+    let grid = density_of(&quantised, 1.0);
+    let total = layers_on(&grid, &quantised);
+    let (cols, rows) = (grid.cols as usize, grid.rows as usize);
+    let mut seen = vec![false; total.len()];
+    let mut out = Vec::new();
+    for start in 0..total.len() {
+        if seen[start] || total[start] < PURPLE_LAYERS {
+            continue;
+        }
+        seen[start] = true;
+        let (mut stack, mut cells, mut peak) = (vec![start], 0usize, start);
+        while let Some(i) = stack.pop() {
+            cells += 1;
+            if total[i] > total[peak] {
+                peak = i;
+            }
+            let (x, y) = ((i % cols) as isize, (i / cols) as isize);
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= cols as isize || ny >= rows as isize {
+                    continue;
+                }
+                let j = ny as usize * cols + nx as usize;
+                if !seen[j] && total[j] >= PURPLE_LAYERS {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        let at = Point::new(
+            grid.origin.x + ((peak % cols) as f64 + 0.5) * grid.cell,
+            grid.origin.y + ((peak / cols) as f64 + 0.5) * grid.cell,
+        );
+        out.push(ThreadStack { area_mm2: cells as f64 * grid.cell * grid.cell, most: total[peak], at });
+    }
+    out.sort_by(|a, b| b.most.total_cmp(&a.most).then(b.area_mm2.total_cmp(&a.area_mm2)));
+    out
+}
+
+impl Engine {
+    /// The spots of the planned design over [`MAX_LAYERS`] thread layers, worst first (the
+    /// `thread_stack` check).
+    pub fn thread_stacks(&mut self) -> Result<Vec<ThreadStack>> {
+        Ok(thread_stacks(&self.stitch_pattern()?.commands))
+    }
+
+    /// "Reduce thread stacks": the layer cap (the module docs) over the objects `ids` (empty =
+    /// the whole design; locked, hidden and guide objects are left alone), for any design, as
+    /// one undo step labelled "Reduce thread stacks". Returns how many objects changed or were
+    /// added (a satin turn split into pieces); 0 = nothing lowered the stacks, no undo step.
+    pub fn reduce_thread_stacks(&mut self, ids: &[ObjectId]) -> Result<usize> {
+        let (commands, scratch) = self.stack_fix(ids)?;
+        let changed = commands.len();
+        let Some(mut scratch) = scratch.filter(|_| changed > 0) else { return Ok(0) };
+        self.apply(Command::Batch { commands, label: "Reduce thread stacks".into() })?;
+        // The scratch engine planned exactly this design: keep its stitches and pattern.
+        if *scratch.design == *self.design {
+            let pattern = scratch.stitch_pattern()?;
+            self.cache.extend(scratch.cache.drain());
+            self.pattern = Some((self.revision, pattern));
+        }
+        Ok(changed)
+    }
+
+    /// The commands of [`Engine::reduce_thread_stacks`], not applied (for callers that apply
+    /// them in their own undo step); empty when nothing lowers the stacks.
+    pub fn thread_stack_fix(&self, ids: &[ObjectId]) -> Result<Vec<Command>> {
+        Ok(self.stack_fix(ids)?.0)
+    }
+
+    /// The fix's commands and the scratch engine that planned the fixed design.
+    fn stack_fix(&self, ids: &[ObjectId]) -> Result<(Vec<Command>, Option<Engine>)> {
+        let pick: HashSet<ObjectId> = self
+            .design
+            .objects
+            .iter()
+            .filter(|o| (ids.is_empty() || ids.contains(&o.id)) && o.visible && !o.locked && !o.guide)
+            .map(|o| o.id)
+            .collect();
+        if pick.is_empty() {
+            return Ok((Vec::new(), None));
+        }
+        let scratch = self.cap_layers((*self.design).clone(), &pick)?;
+        let mut commands = Vec::new();
+        for (i, o) in scratch.design().objects.iter().enumerate() {
+            match self.design.object(o.id) {
+                Some(old) if old == o => {}
+                Some(_) => commands.push(Command::UpdateObject { object: o.clone() }),
+                None => commands.push(Command::AddObject { object: o.clone(), index: Some(i) }),
+            }
+        }
+        Ok((commands, Some(scratch)))
     }
 }
 
@@ -541,8 +683,16 @@ mod tests {
         e.stitch_pattern().unwrap().stitch_count() > 0 && e.failed_objects().is_empty()
     }
 
+    /// An empty engine on defaults v5: the D-81 cases, before fills drop their hidden stitching by
+    /// default (v6).
+    fn v5() -> Engine {
+        let mut d = Engine::new().design().clone();
+        d.settings.defaults_version = 5;
+        Engine::with_design(d)
+    }
+
     fn engine_with(objects: Vec<Object>) -> Engine {
-        let mut e = Engine::new();
+        let mut e = v5();
         let commands = objects.into_iter().map(|object| Command::AddObject { object, index: None }).collect();
         e.apply(Command::Batch { commands, label: "test".into() }).unwrap();
         e
@@ -563,7 +713,7 @@ mod tests {
         let before = max_layers(&mut engine_with(objects.clone()));
         let threads = Engine::new().design().palette.clone();
         let mut capped = objects.clone();
-        Engine::new().cap_layers(&mut capped, &threads).unwrap();
+        v5().cap_layers_of_new(&mut capped, &threads).unwrap();
         let after = max_layers(&mut engine_with(capped.clone()));
         eprintln!("stacked satins on a fill: max {before} → {after} layers");
         assert!(before > MAX_LAYERS, "the case must start over the cap ({before})");
@@ -579,12 +729,12 @@ mod tests {
         );
         // Deterministic.
         let mut again = objects.clone();
-        Engine::new().cap_layers(&mut again, &threads).unwrap();
+        v5().cap_layers_of_new(&mut again, &threads).unwrap();
         assert_eq!(again, capped);
         // Nothing over the cap: nothing changes.
         let calm = vec![objects[0].clone(), objects[3].clone()];
         let mut same = calm.clone();
-        Engine::new().cap_layers(&mut same, &threads).unwrap();
+        v5().cap_layers_of_new(&mut same, &threads).unwrap();
         assert_eq!(same, calm);
     }
 
@@ -603,12 +753,16 @@ mod tests {
         let before = max_layers(&mut engine_with(objects.clone()));
         let threads = Engine::new().design().palette.clone();
         let mut capped = objects.clone();
-        Engine::new().cap_layers(&mut capped, &threads).unwrap();
+        v5().cap_layers_of_new(&mut capped, &threads).unwrap();
         let after = max_layers(&mut engine_with(capped.clone()));
         eprintln!("three stacked fills: max {before} → {after} layers");
         assert!(before > MAX_LAYERS, "the case must start over the cap ({before})");
         assert!(after <= MAX_LAYERS, "{before} → {after}");
-        assert!(capped[0].remove_overlaps && capped[1].remove_overlaps, "the hidden fills are trimmed");
+        assert_eq!(
+            (capped[0].remove_overlaps, capped[1].remove_overlaps),
+            (Some(true), Some(true)),
+            "the hidden fills are trimmed"
+        );
     }
 
     #[test]
@@ -696,5 +850,50 @@ mod tests {
         assert!(matches!(near[0].stitch, StitchKind::Fill(_)), "the end piece is the tatami patch");
         assert_eq!(near[0].exit, near[1].entry);
         assert!(e_sews(near));
+    }
+
+    fn stacked_fills() -> Vec<Object> {
+        let fill = |x: f64, angle: f64| {
+            Object::new(
+                Shape::Path { path: Path::rect(x, 0.0, 30.0, 30.0) },
+                StitchKind::Fill(kasnak_core::FillParams { angle_deg: angle, ..Default::default() }),
+                0,
+            )
+        };
+        vec![fill(0.0, 45.0), fill(2.0, 135.0), fill(4.0, 0.0)]
+    }
+
+    #[test]
+    fn new_designs_drop_hidden_stitching_and_any_design_can_reduce_its_stacks() {
+        // Defaults v6: three stacked hand-made fills stay within the cap by default.
+        let mut v6 = Engine::new();
+        let commands =
+            stacked_fills().into_iter().map(|object| Command::AddObject { object, index: None }).collect();
+        v6.apply(Command::Batch { commands, label: "test".into() }).unwrap();
+        assert!(v6.thread_stacks().unwrap().is_empty(), "{:?}", v6.thread_stacks().unwrap());
+        // The same fills in a v5 design stack up; the fix brings them under the cap in one undo step.
+        let mut old = engine_with(stacked_fills());
+        let stacks = old.thread_stacks().unwrap();
+        assert!(!stacks.is_empty() && stacks[0].most > PURPLE_LAYERS, "{stacks:?}");
+        let before = old.design().clone();
+        let changed = old.reduce_thread_stacks(&[]).unwrap();
+        assert!(changed > 0);
+        assert_eq!(old.undo_label(), Some("Reduce thread stacks"));
+        assert!(old.thread_stacks().unwrap().is_empty(), "{:?}", old.thread_stacks().unwrap());
+        assert!(max_layers(&mut old) <= MAX_LAYERS);
+        // Nothing left to do: no undo step.
+        assert_eq!(old.reduce_thread_stacks(&[]).unwrap(), 0);
+        assert!(old.undo());
+        assert_eq!(*old.design(), before);
+        // Only the given objects change; locked objects and shading stay as they are.
+        let mut picked = engine_with(stacked_fills());
+        let ids: Vec<ObjectId> = picked.design().objects.iter().map(|o| o.id).collect();
+        let mut locked = picked.design().objects[0].clone();
+        locked.locked = true;
+        picked.apply(Command::UpdateObject { object: locked.clone() }).unwrap();
+        picked.reduce_thread_stacks(&ids[..2]).unwrap();
+        assert_eq!(picked.design().objects[0], locked);
+        assert_eq!(picked.design().objects[2].underlay, Underlay::Auto, "not picked");
+        assert_eq!(picked.design().objects[2].remove_overlaps, None, "not picked");
     }
 }

@@ -491,6 +491,12 @@ export interface EngineApi {
    * user never changed (old fixed satin density, old lock stitches) to the new defaults. One undo step.
    */
   upgradeDefaults?(): Promise<DocState>;
+  /**
+   * Optional (D-81): run the thread-layer cap over `ids` (empty = the whole design) so no spot is
+   * over 6 layers deep. One undo step "Reduce thread stacks"; none when nothing changes. The engine
+   * keeps the change only when it lowers the stacks.
+   */
+  reduceThreadStacks?(ids: ObjectId[]): Promise<DocState>;
   // ----- waves K4 / K5 (D-54…D-61) -----
   /** Optional: size range, characters and kind of a font (LT-02, LT-15, LT-16). */
   fontInfo?(font: FontRef): Promise<FontInfo>;

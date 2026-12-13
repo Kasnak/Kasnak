@@ -87,8 +87,9 @@ pub use kasnak_svg::SvgImportOptions;
 pub use kasnak_svg::{VectorContent, VectorFormat};
 pub use kasnak_text::{ConvertedFont, FontInfo, FontKind};
 pub use kasnak_threads::{ConversionRow, ImportedChart, ThreadChart};
+pub use layer_cap::{MAX_LAYERS, ThreadStack};
 pub use motifs::MOTIF_ID_PREFIX;
-pub use overlaps::{MIN_PIECE_MM2, OVERLAP_MM};
+pub use overlaps::{MIN_PIECE_MM2, MIN_SCRAP_MM2, OVERLAP_MM};
 pub use profiles::{find_chart, sanitize_machine};
 pub use roster::{NamedFile, sanitize_file_stem};
 pub use simplify::{SimplifyOptions, SimplifyResult, SimplifyTotals, Unite};
@@ -895,7 +896,7 @@ impl Engine {
             ends::pin_ends(&mut objects);
         }
         // Owner rule: no 1 mm cell over 6 thread layers, no purple in the density view (`layer_cap`, D-81).
-        let mut scratch = self.cap_layers(&mut objects, &threads)?;
+        let mut scratch = self.cap_layers_of_new(&mut objects, &threads)?;
         let ids = self.add_imported(objects, &threads, "Auto-digitize image")?;
         // The scratch engine planned exactly this design: keep its stitches and pattern.
         if *scratch.design == *self.design {

@@ -13,7 +13,9 @@
 //!    stitching 0.4 mm under the cover's edge and no fabric shows after pull), parts of it
 //!    narrower than `2 × OPENING_MM` are dropped (a morphological opening: cutting thin strokes
 //!    out of a fill splits its rows and costs more stitches than it saves), and the rest is
-//!    subtracted from the object's area. Leftover crumbs below [`MIN_PIECE_MM2`] are dropped.
+//!    subtracted from the object's area. Leftover crumbs below [`MIN_PIECE_MM2`] are dropped
+//!    (from defaults v6: scraps below [`MIN_SCRAP_MM2`], while a piece of the object the cover
+//!    never reached is kept whatever its size).
 //! 3. **Generate.** The result is mapped back into the object's own coordinates (the transform
 //!    is kept, so stitch angles, angle lines, pinned entry / exit and seeds are unchanged) and
 //!    generated as a closed path. The cut is kept only when it has **fewer stitches** than the
@@ -30,9 +32,17 @@
 //! ([`hidden_by`]: every cover counts, narrow ones too). That edge is hidden and the later
 //! object brings its own foundation, so the run only piles thread on thread there; the tatami
 //! underlay and the top stitching are unchanged (no cut unless `remove_overlaps` is set too).
+//!
+//! **Defaults v6** (`HIDDEN_STITCHING_VERSION`, owner rule: no spot over 6 thread layers). An
+//! object that leaves `remove_overlaps` / `skip_hidden_edge_run` unset follows the design: off
+//! before v6 (old designs sew byte for byte as before, D-45), on from v6 for every source
+//! (drawn, imported, AI tools, auto-digitize), except shading ([`Object::shows_through`]:
+//! gradient density, two-colour blends), which stays whole and from v6 covers nothing either.
+//! An explicit `Some(false)` keeps an object whole (appliqué bases, shading under others).
 
 use crate::generation::{Gen, GenEnv};
 use crate::text_ops::Assets;
+use kasnak_core::defaults::HIDDEN_STITCHING_VERSION;
 use kasnak_core::{
     Affine, Object, ObjectStitches, Path, PathNode, Point, Rect, Result, Shape, StitchKind, SubPath,
 };
@@ -45,6 +55,9 @@ pub const OVERLAP_MM: f64 = 0.4;
 /// Pieces of the cut area smaller than this (mm²) are dropped: they would sew as a few
 /// stitches with locks and trims around them.
 pub const MIN_PIECE_MM2: f64 = 0.5;
+/// From defaults v6: pieces the cut leaves smaller than this (mm²) are dropped (a speck sews as a
+/// knot between two trims); pieces the cover never reached are kept whatever their size.
+pub const MIN_SCRAP_MM2: f64 = 1.5;
 /// Parts of the (shrunk) cover narrower than twice this (mm) do not cut.
 pub const OPENING_MM: f64 = 0.75;
 /// Flattening tolerance of the shapes (mm), as the stitch generators use.
@@ -66,14 +79,22 @@ pub(crate) enum CoverSource {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CoverKey {
     sources: Vec<Arc<CoverSource>>,
+    /// The design's `defaults_version` (what covers and which scraps go).
+    version: u32,
 }
 
-/// Does `o` depend on the objects sewn after it (overlap removal or hidden edge runs)?
-pub(crate) fn keyed(o: &Object) -> bool {
-    (o.remove_overlaps || (o.skip_hidden_edge_run && matches!(o.stitch, StitchKind::Fill(_)))) && cuttable(o)
+/// Does `o` depend on the objects sewn after it (overlap removal or hidden edge runs) in a design
+/// of defaults `version`?
+pub(crate) fn keyed(o: &Object, version: u32) -> bool {
+    (o.removes_overlaps(version) || skips_edge_run(o, version)) && cuttable(o)
 }
 
-/// Is `o` cut by later objects when it has `remove_overlaps`?
+/// Does the fill `o` leave out its edge run under later covers?
+fn skips_edge_run(o: &Object, version: u32) -> bool {
+    matches!(o.stitch, StitchKind::Fill(_)) && o.skips_hidden_edge_run(version)
+}
+
+/// Is `o` cut by later objects when it removes overlaps ([`Object::removes_overlaps`])?
 pub(crate) fn cuttable(o: &Object) -> bool {
     let fill_like = matches!(
         o.stitch,
@@ -98,13 +119,14 @@ pub(crate) fn cuttable(o: &Object) -> bool {
 }
 
 /// What `o` contributes to the cover of objects sewn before it, if anything. Guides cover
-/// nothing (OS-13); envelopes (D-54) cover with their warped shape.
-fn cover_source(o: &Object) -> Option<CoverSource> {
-    if !o.visible || o.guide {
+/// nothing (OS-13); envelopes (D-54) cover with their warped shape. From defaults v6 shading
+/// ([`Object::shows_through`]) covers nothing either: what lies under it shows through.
+fn cover_source(o: &Object, version: u32) -> Option<CoverSource> {
+    if !o.visible || o.guide || (version >= HIDDEN_STITCHING_VERSION && o.shows_through()) {
         return None;
     }
     if crate::envelope::warps(o) && !matches!(o.shape, Shape::Text(_)) {
-        return crate::envelope::warped(o).ok().flatten().and_then(|w| cover_source(&w));
+        return crate::envelope::warped(o).ok().flatten().and_then(|w| cover_source(&w, version));
     }
     let solid = matches!(
         o.stitch,
@@ -121,8 +143,8 @@ fn cover_source(o: &Object) -> Option<CoverSource> {
             t.entry = None;
             t.exit = None;
             t.locked = false;
-            t.remove_overlaps = false;
-            t.skip_hidden_edge_run = false;
+            t.remove_overlaps = None;
+            t.skip_hidden_edge_run = None;
             t.connector = kasnak_core::Connector::Auto;
             CoverSource::Text(Box::new(t))
         }),
@@ -197,7 +219,8 @@ type LazyCover = Option<Option<(Option<Rect>, Arc<CoverSource>)>>;
 /// may cover, `None` otherwise. Designs without such objects pay one scan.
 pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> Vec<Option<CoverKey>> {
     let mut keys: Vec<Option<CoverKey>> = vec![None; objects.len()];
-    if !objects.iter().any(|o| keyed(o)) {
+    let version = design.settings.defaults_version;
+    if !objects.iter().any(|o| keyed(o, version)) {
         return keys;
     }
     let index: HashMap<kasnak_core::ObjectId, usize> =
@@ -205,7 +228,7 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
     // Covers of the design objects, built once and shared between keys.
     let mut covers: Vec<LazyCover> = vec![None; design.objects.len()];
     for (k, o) in objects.iter().enumerate() {
-        if !keyed(o) {
+        if !keyed(o, version) {
             continue;
         }
         let Some(&at) = index.get(&o.id) else { continue };
@@ -219,8 +242,9 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
         };
         let mut sources = Vec::new();
         for (later, slot) in design.objects[at + 1..].iter().zip(&mut covers[at + 1..]) {
-            let entry =
-                slot.get_or_insert_with(|| cover_source(later).map(|s| (source_bounds(&s), Arc::new(s))));
+            let entry = slot.get_or_insert_with(|| {
+                cover_source(later, version).map(|s| (source_bounds(&s), Arc::new(s)))
+            });
             if let Some((bounds, s)) = entry
                 && bounds.as_ref().is_none_or(|b| touches(b, &own))
             {
@@ -228,7 +252,7 @@ pub(crate) fn cover_keys(design: &kasnak_core::Design, objects: &[&Object]) -> V
             }
         }
         if !sources.is_empty() {
-            keys[k] = Some(CoverKey { sources });
+            keys[k] = Some(CoverKey { sources, version });
         }
     }
     keys
@@ -318,7 +342,12 @@ fn band_polygons(path: &Path, t: &Affine, width: f64) -> Vec<Polygon> {
 
 /// Polygons of one cover in design coordinates (text expanded with `assets`, envelope
 /// applied).
-fn source_polygons(s: &CoverSource, assets: Option<&Assets>, out: &mut Vec<Polygon>) -> Result<()> {
+fn source_polygons(
+    s: &CoverSource,
+    version: u32,
+    assets: Option<&Assets>,
+    out: &mut Vec<Polygon>,
+) -> Result<()> {
     match s {
         CoverSource::Area { shape, transform } => {
             out.extend(kasnak_geom::polygons_from_rings(&area_rings(shape, transform)))
@@ -326,8 +355,9 @@ fn source_polygons(s: &CoverSource, assets: Option<&Assets>, out: &mut Vec<Polyg
         CoverSource::Band { path, transform, width } => out.extend(band_polygons(path, transform, *width)),
         CoverSource::Text(object) => {
             for glyph in crate::text_ops::expand(object, 1, assets)? {
-                if let Some(g) = cover_source(&glyph).filter(|g| !matches!(g, CoverSource::Text(_))) {
-                    source_polygons(&g, assets, out)?;
+                if let Some(g) = cover_source(&glyph, version).filter(|g| !matches!(g, CoverSource::Text(_)))
+                {
+                    source_polygons(&g, version, assets, out)?;
                 }
             }
         }
@@ -341,7 +371,7 @@ fn cover_polygons(own: &[Polygon], key: &CoverKey, assets: Option<&Assets>) -> R
     let mut cover: Vec<Polygon> = Vec::new();
     for s in &key.sources {
         let mut polys = Vec::new();
-        source_polygons(s, assets, &mut polys)?;
+        source_polygons(s, key.version, assets, &mut polys)?;
         cover.extend(polys.into_iter().filter(|p| touches(&p.bounds(), &own_bounds)));
     }
     Ok(cover)
@@ -372,6 +402,21 @@ pub(crate) fn cut_area(
     if shrunk.is_empty() {
         return Ok(None);
     }
+    if key.version >= HIDDEN_STITCHING_VERSION {
+        // Defaults v6: scraps the cut leaves under MIN_SCRAP_MM2 go; a piece of the object the cover
+        // never reached stays whatever its size.
+        let reached = |p: &Polygon| {
+            kasnak_geom::polygon::area(&kasnak_geom::intersection(std::slice::from_ref(p), &shrunk)) > 1e-6
+        };
+        let (touched, mut left): (Vec<Polygon>, Vec<Polygon>) = own.into_iter().partition(reached);
+        if touched.is_empty() {
+            return Ok(None);
+        }
+        left.extend(
+            kasnak_geom::difference(&touched, &shrunk).into_iter().filter(|p| p.area() >= MIN_SCRAP_MM2),
+        );
+        return Ok(Some(left));
+    }
     let before = kasnak_geom::polygon::area(&own);
     let mut left = kasnak_geom::difference(&own, &shrunk);
     if kasnak_geom::polygon::area(&left) >= before - 1e-6 {
@@ -401,7 +446,7 @@ pub(crate) fn hidden_by(
 pub(crate) fn generate_cut(object: &Object, key: Option<&CoverKey>, env: &GenEnv) -> Result<Gen> {
     let Some(key) = key else { return crate::generation::generate(object, env) };
     // Hidden edge runs: the fill learns what the later covers hide.
-    let hidden = if object.skip_hidden_edge_run && matches!(object.stitch, StitchKind::Fill(_)) {
+    let hidden = if skips_edge_run(object, env.version) {
         hidden_by(&*crate::envelope::effective(object)?, key, env.assets)?
     } else {
         None
@@ -411,7 +456,7 @@ pub(crate) fn generate_cut(object: &Object, key: Option<&CoverKey>, env: &GenEnv
     let Some(inverse) = object.transform.inverse().filter(|t| t.0.iter().all(|v| v.is_finite())) else {
         return generate(object);
     };
-    if !object.remove_overlaps {
+    if !object.removes_overlaps(env.version) {
         return generate(object);
     }
     // The cut works on the sewn shape (envelope applied, D-54).

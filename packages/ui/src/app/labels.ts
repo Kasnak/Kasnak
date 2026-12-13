@@ -64,6 +64,8 @@ export const WARNING_ARGS: Record<string, RegExp[]> = {
   needle_pile: [/pile up in (?<count>\d+) spots? \(up to (?<most>\d+) in/],
   // the objects' names are left out: an unnamed one reads "Fill object" in the engine's English
   gap_too_narrow: [/is only (?<gap>[\d.]+) mm from .*?; cloth narrower than (?<min>[\d.]+) mm/],
+  // D-81: one design-wide warning for spots over the thread-layer cap (crates/kasnak-engine/src/validate.rs)
+  thread_stack: [/over (?<max>\d+) layers deep in (?<count>\d+) spots? \((?<area>[\d.]+) mm² in all, up to (?<most>\d+) layers near \((?<x>-?[\d.]+), (?<y>-?[\d.]+)\) mm\)/],
 };
 
 /** The values of a warning's message (numbers in the reader's format), or null when it can't be read. */
@@ -77,7 +79,7 @@ export function warningArgs(w: Pick<Warning, 'code' | 'message'>, language: stri
     for (const [k, v] of Object.entries(m.groups)) {
       const s = (v ?? '').trim();
       // numbers follow the language: decimals ("1.5" → "1,5") and grouped counts ("12,345" → "12.345")
-      if (/^\d+\.\d+$/.test(s)) out[k] = Number(s).toLocaleString(language);
+      if (/^-?\d+\.\d+$/.test(s)) out[k] = Number(s).toLocaleString(language);
       else if (/^\d{1,3}(,\d{3})+$/.test(s)) out[k] = Number(s.replace(/,/g, '')).toLocaleString(language);
       else out[k] = s;
     }
@@ -106,6 +108,7 @@ const ENGINE_LABELS: Record<string, string> = {
   'Import machine file': 'cmd.importMachine',
   'Auto-digitize image': 'cmd.autoDigitize',
   'Auto-sequence': 'cmd.autoSequence',
+  'Reduce thread stacks': 'cmd.reduceThreadStacks', // D-81: engine.reduceThreadStacks()
   'Add object': 'cmd.addObject',
   'Edit object': 'cmd.editObject',
   'Change sewing order': 'cmd.reorder',

@@ -39,6 +39,8 @@ export const issuesEn = {
     travelAfter: 'Sew on instead of trimming',
     travelAfterHint: 'Too short for the trimmer to catch: sew on to the next part.',
     biggerText: 'Make the letters bigger',
+    reduceThreadStacks: 'Reduce thread stacks',
+    reduceThreadStacksHint: 'Lightens what lies under the deepest stacks (the selection, or the whole design when nothing is selected). Kept only when it lowers them.',
   },
   cmd: {
     hide: 'Hide issue',
@@ -117,6 +119,8 @@ export const issuesTr: typeof issuesEn = {
     travelAfter: 'Kesmeden devam et',
     travelAfterHint: 'Kesicinin yakalayamayacağı kadar kısa: sonraki parçaya dikerek geçin.',
     biggerText: 'Harfleri büyüt',
+    reduceThreadStacks: 'İplik katlarını azalt',
+    reduceThreadStacksHint: 'En kalın yığınların altında kalanı hafifletir (seçim; hiçbir şey seçili değilse tüm tasarım). Yalnızca katları azaltırsa kalır.',
   },
   cmd: {
     hide: 'Sorunu gizle',

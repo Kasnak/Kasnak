@@ -120,8 +120,9 @@ fn new_tools_are_defined_for_every_client() {
     for t in ["stipple", "cross", "open_fill", "knockdown", "blanket", "open_zigzag"] {
         assert!(types.as_array().unwrap().contains(&json!(t)), "{t}");
     }
-    // The tool list stays small: related operations share a tool (wave Z, D-66, added nine).
-    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 44);
+    // The tool list stays small: related operations share a tool (wave Z, D-66, added nine; defaults v6
+    // added reduce_thread_stacks).
+    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 45);
 }
 
 #[test]
@@ -239,7 +240,7 @@ fn k2_parameters_are_one_step_each() {
         }}),
     );
     let o = obj(&e, fill);
-    assert_eq!((o.connector, o.remove_overlaps, o.angle_lines.len()), (Connector::Stop, true, 2));
+    assert_eq!((o.connector, o.remove_overlaps, o.angle_lines.len()), (Connector::Stop, Some(true), 2));
     assert_eq!(
         (o.locks.style, o.locks.tie_off_style, o.locks.tie_off_count),
         (LockStyle::Triangle, Some(LockStyle::RunBack), Some(3))
@@ -335,13 +336,13 @@ fn new_stitch_kinds_presets_and_copied_settings() {
     let mut src = rect("Source", 50.0, 0.0, 10.0, 10.0, 0);
     src.stitch = StitchKind::Cross(kasnak_core::CrossParams { cell: 4.0, ..Default::default() });
     src.connector = Connector::Trim;
-    src.remove_overlaps = true;
+    src.remove_overlaps = Some(true);
     let mut d2 = d.clone();
     d2.objects.push(src);
     let (e, out) = one_step(&d2, "set_stitch_type", json!({"ids": ["Area", "Line"], "from": "Source"}));
     let o = obj(&e, area);
     assert!(matches!(o.stitch, StitchKind::Cross(p) if p.cell == 4.0));
-    assert_eq!((o.connector, o.remove_overlaps), (Connector::Trim, true));
+    assert_eq!((o.connector, o.remove_overlaps), (Connector::Trim, Some(true)));
     assert!(result(&out)["skipped"][0].as_str().unwrap().contains("'Line'"));
     assert!(out.changes[0].contains("stitch settings of 'Source'"), "{:?}", out.changes);
 }

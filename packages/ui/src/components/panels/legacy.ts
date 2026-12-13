@@ -5,6 +5,7 @@
 // Also: helpers for multi-selections (common value or "mixed").
 
 import type { Anchor, Connector, DesignSettings, DensityProfile, KObject, Point, RoughEdge, RunStyle, StitchKindName } from '@kasnak/engine-api';
+import { removesOverlaps, skipsHiddenEdgeRun } from '@kasnak/engine-api';
 
 /** Value of a K2 field when it is missing (old designs). */
 export const LEGACY_DEFAULTS: Partial<Record<StitchKindName, Record<string, unknown>>> = {
@@ -46,12 +47,15 @@ export function connectorOf(o: KObject): Connector {
   return o.connector ?? 'auto';
 }
 
-export function removeOverlapsOf(o: KObject): boolean {
-  return o.remove_overlaps ?? false;
-}
+/** Effective "Remove hidden stitching" `(o, defaultsVersion)`: missing is on from defaults v6 (off for shading), off before. */
+export const removeOverlapsOf = removesOverlaps;
 
-export function skipHiddenEdgeRunOf(o: KObject): boolean {
-  return o.skip_hidden_edge_run ?? false;
+/** Effective "Skip hidden edge runs" (fills), same rule. */
+export const skipHiddenEdgeRunOf = skipsHiddenEdgeRun;
+
+/** The design's defaults version as the hidden-stitching rule reads it (missing = oldest). */
+export function defaultsVersionOf(s: { design: { settings: DesignSettings } | null }): number {
+  return s.design?.settings.defaults_version ?? 0;
 }
 
 export function angleLinesOf(o: KObject): [Point, Point][] {

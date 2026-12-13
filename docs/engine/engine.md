@@ -18,6 +18,11 @@ validation, statistics, import/export and rendering.
   for satin density / push compensation and lock stitches the user never changed — as one undo
   step "Update to current defaults"; a design that is already current gets no undo step. Every
   object regenerates (the version is part of the stitch cache key, §2).
+- `reduce_thread_stacks(ids)` ("Reduce thread stacks", the `thread_stack` check's fix) runs the
+  layer cap (`layer_cap.rs`, D-81) over `ids` (empty = every visible, unlocked, non-guide object)
+  of any design as one undo step "Reduce thread stacks" (none when nothing lowers the stacks);
+  `thread_stack_fix(ids)` returns the same commands unapplied (MCP); `thread_stacks()` lists the
+  spots over 6 layers.
 - `Reorder` must list every object exactly once (unknown or repeated ids are rejected);
   `AddObject` rejects duplicate ids; `UpdateObject` rejects unknown ids.
 
@@ -366,6 +371,7 @@ that is not hidden remains.
 | `too_many_color_changes` | Warning | Auto-sequence would give fewer color changes (message gives both counts). |
 | `too_many_trims` | Info | Auto-sequence would save at least 3 trims and ≥ 20 % of them. |
 | `needle_pile` | Info | At least `PILE_DROPS` = 10 needle drops of the planned pattern in one 0.2 mm square (`PILE_SPOT_MM`; Kasnak's own appliqué start reaches 8). One design-level finding: number of spots, worst count and position. No machine limit. |
+| `thread_stack` | Warning | Spots of the planned pattern over `MAX_LAYERS` = 6 thread layers (owner rule; the density view's purple "7+" band): cells of the 1 mm density grid, measured on the stream rounded to the 0.1 mm machine grid as the layer cap measures, at 6.5 layers or more (rounds to 7), 8-connected into spots (`layer_cap::thread_stacks`, `Engine::thread_stacks`). One design-level finding at the worst spot: number of spots, their area, the most layers. Fix: `Engine::reduce_thread_stacks` (the layer cap over the selected objects or the whole design, one undo step "Reduce thread stacks"; MCP `reduce_thread_stacks`). |
 | `lace_island` / `lace_one_direction` | Warning | Free-standing lace (`settings.lace`): areas not connected to the rest, or with stitches in one direction only (see "Follow-ups: motifs, lace, …" below). |
 
 ## 8. Import / export

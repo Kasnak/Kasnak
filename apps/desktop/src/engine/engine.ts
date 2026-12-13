@@ -278,6 +278,7 @@ function documentEngine(doc: string, common: Common): EngineApi {
     // Session-wide on the desktop: every open document and every document opened later.
     setUserCharts: (charts: ThreadChart[]) => call<void>('set_user_charts', { charts }),
     upgradeDefaults: () => call<DocState>('upgrade_defaults', withDoc()),
+    reduceThreadStacks: (ids: ObjectId[]) => call<DocState>('reduce_thread_stacks', withDoc({ ids })),
     lastImportReport: () => call<ImportReport | null>('last_import_report', withDoc()),
     parseThreadChart: (fileName: string, bytes: Uint8Array) =>
       call<ImportedChart>('parse_thread_chart', bytes, { [NAME_HEADER]: encodeHeaderValue(fileName) }),

@@ -1646,6 +1646,15 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
                 commit({ type: 'batch', commands: cmds, label: 'Update to current defaults' });
                 return docState();
               }),
+      // D-81 (stand-in for the thread-layer cap): "Remove hidden stitching" on the given / all unlocked fills; no step when nothing changes
+      reduceThreadStacks: (ids: ObjectId[]) =>
+        delay('reduceThreadStacks', () => {
+          const cmds: Command[] = design.objects
+            .filter((o) => (!ids.length || ids.includes(o.id)) && !o.locked && o.stitch.type === 'fill' && o.remove_overlaps !== true)
+            .map((o) => ({ type: 'update_object', object: { ...clone(o), remove_overlaps: true } }));
+          if (cmds.length) commit({ type: 'batch', commands: cmds, label: 'Reduce thread stacks' });
+          return docState();
+        }),
       lastImportReport: opts.importReport === false ? undefined : () => delay('lastImportReport', () => (importReport ? clone(importReport) : null)),
       // CO-05 / CO-06 engine helpers (the mock reads with the UI's fallback reader and matches with CIEDE2000).
       parseThreadChart:

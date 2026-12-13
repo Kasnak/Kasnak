@@ -538,13 +538,11 @@
         },
         "remove_overlaps": {
           "type": "boolean",
-          "default": false,
-          "description": "Remove stitching hidden under objects sewn later (EF-20); omitted when false."
+          "description": "Remove stitching hidden under objects sewn later (EF-20). Omitted = the design's default: off when settings.defaults_version < 6 (files from before sew as they did), on from 6 except for shading (a fill or satin whose density_profile has 2 or more stops). false keeps the object whole."
         },
         "skip_hidden_edge_run": {
           "type": "boolean",
-          "default": false,
-          "description": "Fills: no edge-run underlay around outline rings that objects sewn later mostly cover (set by auto-digitize); omitted when false."
+          "description": "Fills: no edge-run underlay around outline rings that objects sewn later mostly cover (auto-digitize sets true). Omitted = the design's default, as remove_overlaps."
         },
         "connector": {
           "enum": ["auto", "trim", "travel", "stop"],

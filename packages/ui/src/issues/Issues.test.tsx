@@ -176,6 +176,39 @@ describe('the issues list (wave Z)', () => {
     expect(objectOf(d(), 'Bud').stitch.type).toBe('satin');
   });
 
+  it('thread stacks (D-93): “Reduce thread stacks” runs on the selection or the whole design and stays once the design changed', async () => {
+    const seen: string[][] = [];
+    const setup = (e: MockEngine) => {
+      // one design-wide warning that only goes away when every spot is gone: still there afterwards
+      e.validate = async () => [issue('thread_stack', null, { position: { x: 20, y: 0 } })];
+      const orig = e.reduceThreadStacks!.bind(e);
+      e.reduceThreadStacks = (ids) => {
+        seen.push(ids);
+        return orig(ids);
+      };
+    };
+    const { d } = await renderApp(objects(), setup);
+    await openList();
+    fireEvent.click(rowOf('Whole design').getByRole('button', { name: 'Reduce thread stacks' }));
+    await waitFor(() => expect(undoTitle()).toBe('Undo Reduce thread stacks'));
+    expect(seen).toEqual([[]]);
+    expect(['Petal', 'Stem'].map((n) => objectOf(d(), n).remove_overlaps)).toEqual([true, true]);
+    expect(screen.queryByText(/did not solve this issue/)).toBeNull();
+    cleanup();
+
+    seen.length = 0;
+    const app = await renderApp(objects(), setup);
+    const stem = film().getAllByRole('option')[2];
+    fireEvent.pointerDown(stem, { button: 0 });
+    fireEvent.pointerUp(stem, { button: 0 });
+    await waitFor(() => expect(selectedNames().some((n) => n?.includes('Stem'))).toBe(true));
+    await openList();
+    fireEvent.click(rowOf('Whole design').getByRole('button', { name: 'Reduce thread stacks' }));
+    await waitFor(() => expect(seen).toEqual([[objectOf(app.d(), 'Stem').id]]));
+    await waitFor(() => expect(objectOf(app.d(), 'Stem').remove_overlaps).toBe(true));
+    expect(objectOf(app.d(), 'Petal').remove_overlaps).toBeUndefined();
+  });
+
   it('Fix all also re-sequences when that is the usual fix (auto-sequence has no command)', async () => {
     let sequenced = false;
     const { engine } = await renderApp(objects(), (e) => {
@@ -303,6 +336,8 @@ describe('texts and limits (wave Z)', () => {
     expect(warningText(tr.t, 'tr', w('satin_too_narrow', 'Satin "Leaf" is at most 0.40 mm wide; satin narrower than 0.5 mm sews as a ridge of needle holes.'))).toMatch(/^Saten en fazla 0,4 mm genişlikte; 0,5 mm’den dar/);
     expect(warningText(tr.t, 'tr', w('jump_not_trimmed', '3 jumps longer than 4.0 mm are not trimmed (longest 7.5 mm); loose jump threads snag.'))).toBe('4 mm’den uzun 3 atlama kesilmiyor (en uzunu 7,5 mm).');
     expect(warningText(tr.t, 'tr', w('near_hoop_edge', 'Reworded entirely.'))).toBe('Tasarım kasnak kenarına çok yaklaşıyor.');
+    const stack = 'Thread lies over 6 layers deep in 3 spots (14.0 mm² in all, up to 9 layers near (12.5, -3.5) mm): the fabric puckers and the needle can deflect or break there. Reduce thread stacks lightens what lies under them.';
+    expect(warningText(tr.t, 'tr', w('thread_stack', stack))).toBe('İplik 3 noktada 6 kattan fazla üst üste biniyor (toplam 14 mm², (12,5; -3,5) mm yakınında 9 kata kadar): orada kumaş büzülür, iğne sapabilir veya kırılabilir.');
     expect(warningText(tr.t, 'tr', w('brand_new_code', 'The engine’s own words.'))).toBe('The engine’s own words.');
   });
 

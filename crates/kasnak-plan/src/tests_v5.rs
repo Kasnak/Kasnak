@@ -114,6 +114,7 @@ fn assert_locked(pts: &[Point], exit: Point, entry: Point, dir: Point) {
 
 #[test]
 fn version_5_is_in_the_current_defaults() {
+    // New designs plan with v5 (later versions keep it: the gate is `>= 5`).
     const { assert!(kasnak_core::defaults::DEFAULTS_VERSION >= 5) };
     assert_eq!(Design::new().settings.defaults_version, kasnak_core::defaults::DEFAULTS_VERSION);
 }

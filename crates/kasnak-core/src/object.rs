@@ -328,14 +328,16 @@ pub struct Object {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub angle_lines: Vec<[Point; 2]>,
     /// Remove this object's stitching where objects sewn **later** cover it (EF-20). Non-
-    /// destructive: the shape is kept and the cut is redone on every regeneration.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub remove_overlaps: bool,
+    /// destructive: the shape is kept and the cut is redone on every regeneration. `None` (missing)
+    /// = the design's default, see [`Object::removes_overlaps`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_overlaps: Option<bool>,
     /// Fills: leave the edge-run underlay out around outline rings that objects sewn **later**
     /// mostly cover (the edge is hidden and the later object brings its own foundation, so the
-    /// run only piles thread on thread). Set by auto-digitize; computed on every regeneration.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub skip_hidden_edge_run: bool,
+    /// run only piles thread on thread). Computed on every regeneration. `None` (missing) = the
+    /// design's default, see [`Object::skips_hidden_edge_run`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_hidden_edge_run: Option<bool>,
     /// How the machine gets from this object to the next one (SQ-06). `Auto` = the planner
     /// decides from the design thresholds (D-40).
     #[serde(default, skip_serializing_if = "Connector::is_auto")]
@@ -442,8 +444,8 @@ impl Object {
             visible: true,
             locked: false,
             angle_lines: Vec::new(),
-            remove_overlaps: false,
-            skip_hidden_edge_run: false,
+            remove_overlaps: None,
+            skip_hidden_edge_run: None,
             connector: Connector::Auto,
             guide: false,
             envelope: None,
@@ -454,5 +456,36 @@ impl Object {
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
+    }
+
+    /// Shading meant to show through what it lies on or under: a fill or satin with a gradient
+    /// density (FS-17; two-colour blends, FS-18, are two of them on one shape).
+    pub fn shows_through(&self) -> bool {
+        let gradient =
+            |d: &Option<crate::params::DensityProfile>| d.as_ref().is_some_and(|d| d.stops.len() >= 2);
+        match &self.stitch {
+            StitchKind::Fill(p) => gradient(&p.density_profile),
+            StitchKind::Satin(p) => gradient(&p.density_profile),
+            _ => false,
+        }
+    }
+
+    /// Does the object lose its stitching under objects sewn later (EF-20)? Its own
+    /// `remove_overlaps` when set; else on in designs from [`HIDDEN_STITCHING_VERSION`] on,
+    /// except for shading ([`Object::shows_through`]), and off in older designs (D-45).
+    ///
+    /// [`HIDDEN_STITCHING_VERSION`]: crate::defaults::HIDDEN_STITCHING_VERSION
+    pub fn removes_overlaps(&self, defaults_version: u32) -> bool {
+        self.remove_overlaps.unwrap_or_else(|| self.hides_by_default(defaults_version))
+    }
+
+    /// Does a fill leave out its edge run under objects sewn later? Its own
+    /// `skip_hidden_edge_run` when set; else as [`Object::removes_overlaps`] decides by default.
+    pub fn skips_hidden_edge_run(&self, defaults_version: u32) -> bool {
+        self.skip_hidden_edge_run.unwrap_or_else(|| self.hides_by_default(defaults_version))
+    }
+
+    fn hides_by_default(&self, defaults_version: u32) -> bool {
+        defaults_version >= crate::defaults::HIDDEN_STITCHING_VERSION && !self.shows_through()
     }
 }

@@ -108,7 +108,8 @@ object step 0 added.
 - review_design before sewing (problems, stats, stitch metrics, time savers); measure_stitching \
 (pass the earlier result as `before` to see whether a change made it better), get_cuts (every \
 trim and why); simplify_design (dry_run first), \
-make_swatches (test a setting), set_check_limits (the shop's limits). Problems the user hid \
+make_swatches (test a setting), set_check_limits (the shop's limits); reduce_thread_stacks fixes the \
+thread_stack issue (spots over 6 thread layers). Problems the user hid \
 (hide_issue) are listed as hidden: leave them alone.
 
 ## Working with the tools

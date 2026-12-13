@@ -69,6 +69,7 @@ interface WasmEngineHandle {
   parseThreadChart(fileName: string, bytes: Uint8Array): string;
   conversionTable(fromId: string, toId: string): string;
   upgradeDefaults(): string;
+  reduceThreadStacks(ids: string): string;
   fontInfo(font: string): string;
   convertFont(fileName: string, bytes: Uint8Array): Uint8Array;
   textToObjects(id: string): string;
@@ -178,6 +179,7 @@ const handlers: Handlers = {
   parseThreadChart: (e, fileName, bytes) => json(e.parseThreadChart(fileName, bytes)),
   conversionTable: (e, fromId, toId) => json(e.conversionTable(fromId, toId)),
   upgradeDefaults: (e) => json(e.upgradeDefaults()),
+  reduceThreadStacks: (e, ids) => json(e.reduceThreadStacks(JSON.stringify(ids ?? []))),
   // waves K4 / K5
   fontInfo: (e, font) => json(e.fontInfo(JSON.stringify(font))),
   convertFont: (e, fileName, bytes) => {

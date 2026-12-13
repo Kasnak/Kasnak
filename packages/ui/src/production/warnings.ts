@@ -51,6 +51,8 @@ export const WHY_CODES = [
   'piece_too_short',
   'needle_pile',
   'gap_too_narrow',
+  // D-81: spots over the thread-layer cap
+  'thread_stack',
 ] as const;
 
 export type WhyCode = (typeof WHY_CODES)[number];

@@ -236,7 +236,7 @@ additive; fields missing in older files load with the **old** behaviour (D-45).
   `Design::group_of(id)` (D-43). Engines prune after `RemoveObjects` and `SetGroups`.
 - `DesignSettings::{custom_hoop, custom_fabric, start, end, travel_length}`, `Anchor { Auto, Centre,
   Point { at } }`, `Hoop::shape` / `HoopShape { Rect, Oval }` (D-44, SQ-07, SQ-11).
-- `Object::{angle_lines: Vec<[Point; 2]>, remove_overlaps: bool, connector: Connector}`,
+- `Object::{angle_lines: Vec<[Point; 2]>, remove_overlaps: Option<bool>, connector: Connector}` (`remove_overlaps` and `skip_hidden_edge_run` unset = the design default, `Object::removes_overlaps(defaults_version)`: off before defaults v6, on from v6 except shading),
   `Connector { Auto, Trim, Travel, Stop }`.
 - `RunParams::{style: RunStyle, passes}`, `RunStyle { Plain, Back, Stem{width}, Blanket{tooth_length,
   spacing, flip}, Alternating{every}, Handmade{randomness} }`.
@@ -264,9 +264,13 @@ pub mod shaping {                       // pure functions, design mm, corner nod
 impl Engine {
     pub fn outline_of(&mut self, ids: &[ObjectId]) -> Result<Path>;
     pub fn density_grid(&mut self, cell: f64) -> Result<DensityGrid>;
+    pub fn thread_stacks(&mut self) -> Result<Vec<ThreadStack>>; // spots over MAX_LAYERS = 6
+    pub fn reduce_thread_stacks(&mut self, ids: &[ObjectId]) -> Result<usize>; // one undo step
+    pub fn thread_stack_fix(&self, ids: &[ObjectId]) -> Result<Vec<Command>>;
     pub fn preview_colors(image: &[u8], options: &AutoDigitizeOptions) -> Result<ColorPreview>;
 }
 pub struct DensityGrid { pub origin: Point, pub cell: f64, pub cols: u32, pub rows: u32, pub layers: Vec<u8> }
+pub struct ThreadStack { pub area_mm2: f64, pub most: f32, pub at: Point }
 ```
 Planning honours `connector`, `remove_overlaps`, `settings.{start, end, travel_length}`; hoop and
 fabric lookups honour `custom_hoop` / `custom_fabric` (and oval hoops in validation).

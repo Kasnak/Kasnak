@@ -157,7 +157,7 @@ pub(crate) fn params_schema() -> Value {
             "visible": flag("show / hide the object"),
             "locked": flag("lock / unlock the object (false unlocks a locked object; only when the user asks)"),
             "connector": {"type": "string", "enum": ["auto", "trim", "travel", "stop"], "description": "after this object: auto, always trim, always travel (no trim), or stop the machine"},
-            "remove_overlaps": flag("cut away this object's stitching where objects sewn later cover it"),
+            "remove_overlaps": flag("cut away this object's stitching where objects sewn later cover it (on by default in designs from defaults v6, except gradient / blend shading; false keeps it whole)"),
             "skip_hidden_edge_run": flag("fills: no edge-run underlay around outlines that objects sewn later cover (fewer thread layers where shapes meet)"),
             "angle_lines": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "stitch-direction lines across a closed fill / satin / contour shape: [[x1, y1, x2, y2], …] in design mm, each from side to side (1 = fixed angle, 2+ = blended); [] clears"},
             "tie_in": flag("lock stitches when starting after a trim / colour change"),
@@ -491,6 +491,12 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
             "Optimise sewing order",
             "Optimise the sewing order (group same colors, fewer jumps and trims, respect layering).",
             obj(json!({}), &[]),
+        ),
+        def(
+            "reduce_thread_stacks",
+            "Reduce thread stacks",
+            "Bring the spots over 6 thread layers down (the thread_stack issue; the density view's purple), keeping the look: satins on a stack lose their underlay, tight satin turns become small tatami patches, fills under a stack get a lighter underlay and drop the stitching later objects hide, locks move out of the stack. Works on any design, hand-made or imported. On the given objects, else the selection, else the whole design; one undo step.",
+            obj(json!({"ids": ids_schema()}), &[]),
         ),
         def(
             "set_design_settings",

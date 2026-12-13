@@ -39,6 +39,8 @@ export const issuesDe: typeof issuesEn = {
     travelAfter: 'Weitersticken statt schneiden',
     travelAfterHint: 'Zu kurz für den Fadenschneider: zum nächsten Teil weitersticken.',
     biggerText: 'Buchstaben vergrößern',
+    reduceThreadStacks: 'Fadenlagen reduzieren',
+    reduceThreadStacksHint: 'Macht leichter, was unter den dicksten Stapeln liegt (die Auswahl oder, wenn nichts ausgewählt ist, das ganze Design). Bleibt nur, wenn es die Lagen senkt.',
   },
   cmd: {
     hide: 'Problem ausblenden',

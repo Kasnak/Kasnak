@@ -782,7 +782,7 @@ untouched fields. An old satin says it was "made before push compensation … st
 | Cover stitch tiles (Satin · Blanket · Triple run · Raw edge), Cutting line first | `AppliqueParams.cover`, `cut_line` | AP-03 / AP-04; cover width only for satin / blanket, cover density only for satin |
 | Stipple: line spacing, stitch length, single / triple · Cross-stitch: cross size, each arm single / double, minimum coverage %, align to the design grid · Open fill: pattern tiles (7), angle, row spacing, stitch length, hide travel along the edge | new kinds | FS-12 / 13 / 14; advanced-stitches feature (like contour / appliqué); also in "New fills". `lib/objects` gives open fills a fixed angle (`angleKind` 'fill'), so the canvas angle knob works too |
 | Angle lines: count, Draw angle lines (`setTool('angleLines')`, ui-canvas), Clear angle lines | `Object.angle_lines` | IN-09; closed fills / satins / contours and satin columns; clearing removes the field |
-| Remove hidden stitching | `Object.remove_overlaps` | EF-20; area stitches and text |
+| Remove hidden stitching | `Object.remove_overlaps` | EF-20; area stitches and text; a missing value follows the design: on from defaults v6 (D-81), off for shading (a fill / satin with a 2+ stop density profile) and in older designs. Turning it off stores `false` (`removeOverlapsOf(o, defaults_version)`, same rule for `skip_hidden_edge_run` on fills) |
 | After this object: Auto · Trim · Travel · Stop | `Object.connector` | SQ-06; its own section |
 
 **New lines** gain backstitch, stem stitch, blanket stitch, hand-made look and open zigzag (a satin
@@ -1096,7 +1096,7 @@ the hoop*; `outside_hoop` → *Centre in the hoop* (or shrink); `unknown_hoop` �
 `unknown_machine` / `unknown_fabric` → *Open the design settings*; `backdrop_missing` → *Remove the
 tracing image*; `tiny_object` → *Remove all tiny objects*; `empty_object` → *Remove empty objects*;
 `too_many_trims` / `too_many_color_changes` → *Auto-sequence*; `satin_too_wide` → *Change to fill*;
-`imported_scaled` → *Back to 100 %*; `thread_out_of_range` → first thread; every object warning also
+`imported_scaled` → *Back to 100 %*; `thread_out_of_range` → first thread; `thread_stack` (D-81) → *Reduce thread stacks* (`engine.reduceThreadStacks` over the selected unlocked objects, or the whole design when nothing is selected; kept whenever the document changed, since the engine keeps the change only when it lowers the stacks); every object warning also
 *Select*. Shown in the status-bar warnings popover and in the export dialog's checks. Fit to hoop
 honours oval hoops (the box corners on the ellipse, `fitScaleFor`).
 

@@ -131,6 +131,7 @@ impl<'a> Ctx<'a> {
             "transform" => self.transform(args),
             "delete_objects" => self.delete_objects(args),
             "auto_sequence" => self.auto_sequence(),
+            "reduce_thread_stacks" => self.reduce_thread_stacks(args),
             "set_design_settings" => self.set_design_settings(args),
             "list_catalog" => self.list_catalog(args),
             "import_svg" => self.import_svg(args),
@@ -478,9 +479,11 @@ impl<'a> Ctx<'a> {
         }
         v["locks"] = json!(o.locks);
         v["connector"] = json!(connector_name(o.connector));
-        v["remove_overlaps"] = json!(o.remove_overlaps);
+        // What will be sewn: unset values follow the design (on from defaults v6, off for shading).
+        let version = d.settings.defaults_version;
+        v["remove_overlaps"] = json!(o.removes_overlaps(version));
         if matches!(o.stitch, StitchKind::Fill(_)) {
-            v["skip_hidden_edge_run"] = json!(o.skip_hidden_edge_run);
+            v["skip_hidden_edge_run"] = json!(o.skips_hidden_edge_run(version));
         }
         if !o.angle_lines.is_empty() {
             // Design mm, like every other coordinate the tools show.
@@ -520,6 +523,35 @@ impl<'a> Ctx<'a> {
         let len = self.id_len();
         let order: Vec<String> = after.iter().map(|id| short_id(*id, len)).collect();
         Ok((json!({"changed": true, "order": order}), None))
+    }
+
+    fn reduce_thread_stacks(&mut self, args: &Map<String, Value>) -> Outcome {
+        let ids = self.ids_or_none(args)?.unwrap_or_default();
+        let stacks =
+            |e: &mut Engine| e.thread_stacks().map_err(|e| format!("could not plan the design: {e}"));
+        let summary = |s: &[kasnak_engine::ThreadStack]| {
+            json!({"spots": s.len(), "area_mm2": round1(s.iter().fold(0.0, |a, s| a + s.area_mm2)),
+                "most_layers": s.first().map_or(0.0, |s| s.most.round())})
+        };
+        let before = stacks(self.engine)?;
+        if before.is_empty() {
+            return Ok((json!({"changed": false, "message": "no spot is over 6 thread layers"}), None));
+        }
+        let cmds =
+            self.engine.thread_stack_fix(&ids).map_err(|e| format!("could not reduce the stacks: {e}"))?;
+        if cmds.is_empty() {
+            let message = "nothing left to lighten there: what stays over 6 layers is stitching on stitching \
+                (crossing columns, objects kept whole); move or thin those objects by hand";
+            return Ok((json!({"changed": false, "before": summary(&before), "message": message}), None));
+        }
+        let n = cmds.len();
+        let line = format!("Reduced thread stacks ({n} object{} changed)", if n == 1 { "" } else { "s" });
+        self.commit_labeled(cmds, vec![line], "Reduce thread stacks".into())?;
+        let after = stacks(self.engine)?;
+        Ok((
+            json!({"changed": true, "objects_changed": n, "before": summary(&before), "after": summary(&after)}),
+            None,
+        ))
     }
 
     fn run_validation(&mut self) -> Outcome {

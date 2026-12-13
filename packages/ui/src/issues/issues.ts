@@ -91,6 +91,8 @@ export function useMarkerIssues(): Warning[] {
 
 /** Fixes that only select or show: never taken back. */
 const NAV_FIXES = new Set(['select', 'show', 'designSettings', 'fixByHand']);
+/** Fixes that check themselves: the engine keeps the change only when it lowers the stacks (D-93), so they stay when the document changed. */
+const SELF_CHECKED_FIXES = new Set(['reduceThreadStacks']);
 
 /** The fixes the list offers for `w`, the usual one first: no refused ones, no plain "select". */
 export function offeredFixes(c: Controller, w: Warning, all: readonly Warning[]): Fix[] {
@@ -143,6 +145,7 @@ export async function applyFix(c: Controller, w: Warning, fix: Fix): Promise<boo
     refuse(c, w, fix.id);
     return false;
   }
+  if (SELF_CHECKED_FIXES.has(fix.id)) return true;
   const after = counts(c, w);
   if (after.same < before.same && after.total <= before.total) return true;
   await c.undo();

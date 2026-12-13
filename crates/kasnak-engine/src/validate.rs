@@ -292,6 +292,7 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
     gap_checks(input, limits.narrowest_gap, &mut out);
     pile_checks(input, &mut out);
     density_checks(input, limits.density, &mut out);
+    thread_stack_checks(input, &mut out);
     sequence_checks(input, &mut out);
     lace_checks(input, &mut out);
 
@@ -1200,6 +1201,31 @@ fn density_checks(input: &ValidateInput, limit: f64, out: &mut Vec<Warning>) {
             Some(pos),
         ));
     }
+}
+
+/// Spots over [`crate::MAX_LAYERS`] thread layers (owner rule: nothing in the density view's purple
+/// "7+" band), one warning for the design; its fix is `Engine::reduce_thread_stacks`.
+fn thread_stack_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
+    let stacks = crate::layer_cap::thread_stacks(&input.pattern.commands);
+    let Some(worst) = stacks.first() else { return };
+    let n = stacks.len();
+    let area: f64 = stacks.iter().map(|s| s.area_mm2).sum();
+    out.push(warn(
+        Severity::Warning,
+        "thread_stack",
+        format!(
+            "Thread lies over {} layers deep in {n} spot{} ({area:.1} mm² in all, up to {:.0} layers near \
+             ({:.1}, {:.1}) mm): the fabric puckers and the needle can deflect or break there. Reduce \
+             thread stacks lightens what lies under them.",
+            crate::MAX_LAYERS,
+            if n == 1 { "" } else { "s" },
+            worst.most.round(),
+            worst.at.x,
+            worst.at.y
+        ),
+        None,
+        Some(worst.at),
+    ));
 }
 
 fn sequence_checks(input: &ValidateInput, out: &mut Vec<Warning>) {

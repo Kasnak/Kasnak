@@ -133,7 +133,36 @@ export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pa
 export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7, sides: 'both' });
 
 /** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
-export const DEFAULTS_VERSION = 4;
+export const DEFAULTS_VERSION = 6; // Rust is at 6: hidden stitching removed by default (D-81)
+
+/** From this defaults version a missing `remove_overlaps` / `skip_hidden_edge_run` means on. */
+export const HIDDEN_STITCHING_VERSION = 6;
+
+/** Shading object (FS-17/FS-18): a fill or satin whose density profile has 2+ stops; it shows through, so it keeps its hidden stitching by default. */
+export function showsThrough(o: KObject): boolean {
+  return (o.stitch.type === 'fill' || o.stitch.type === 'satin') && (o.stitch.density_profile?.stops.length ?? 0) >= 2;
+}
+
+const FILL_LIKE: StitchKindName[] = ['fill', 'contour', 'open_fill', 'stipple', 'cross', 'tartan'];
+
+/** Does the engine cut `o` by default from defaults v6 (Rust `overlaps::cuttable`, minus shading)? */
+function cutByDefault(o: KObject): boolean {
+  if (o.guide || showsThrough(o)) return false;
+  const s = o.shape;
+  if (s.type === 'column') return FILL_LIKE.includes(o.stitch.type);
+  if (s.type !== 'path' || !s.path.subpaths.length || !s.path.subpaths.every((sp) => sp.closed)) return false;
+  return o.stitch.type === 'satin' ? !o.stitch.centre_line : FILL_LIKE.includes(o.stitch.type);
+}
+
+/** Effective `remove_overlaps` (EF-20): an explicit value wins, missing follows the design's defaults version. */
+export function removesOverlaps(o: KObject, defaultsVersion: number): boolean {
+  return o.remove_overlaps ?? (defaultsVersion >= HIDDEN_STITCHING_VERSION && cutByDefault(o));
+}
+
+/** Effective `skip_hidden_edge_run` (fills only): an explicit value wins, missing follows the design's defaults version. */
+export function skipsHiddenEdgeRun(o: KObject, defaultsVersion: number): boolean {
+  return o.skip_hidden_edge_run ?? (defaultsVersion >= HIDDEN_STITCHING_VERSION && o.stitch.type === 'fill' && cutByDefault(o));
+}
 
 /** Defaults v2 (D-48): run-back tie-in 2 × 1.0 mm, tie-off one 0.5 mm stitch out and back. */
 export const defaultLocks = (): LockSettings => ({
