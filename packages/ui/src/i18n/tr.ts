@@ -4,6 +4,7 @@ import type { Translation } from './en';
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellTr } from '../shell/i18n';
 import { brushesTr, brushHintsTr, brushToolsTr } from '../brushes/i18n';
+import { buildersTr } from '../builders/i18n'; // shaping builders
 // ui-library (K3): the library strings live in library/i18n.ts
 import { libraryTr } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
@@ -31,6 +32,7 @@ export const tr: Translation = {
   // ui-shell (K1/K2)
   shell: shellTr,
   brushes: brushesTr,
+  builders: buildersTr,
   // ui-library (K3)
   library: libraryTr,
   // ui-production (K3)
@@ -315,6 +317,7 @@ export const tr: Translation = {
     guideCurves: 'Kılavuz eğrileri',
     splitLines: 'Bölme çizgileri',
     stamp: 'Damga',
+    shapeBuilder: 'Şekil oluşturucu', // shaping builders
   },
   hints: {
     ...brushHintsTr,

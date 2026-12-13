@@ -9,6 +9,8 @@ import { withWorldTransform } from '../lib/objects';
 import { showSnapHint, snapPoint } from './snap';
 import type { MarksPreview } from './marks';
 import type { Tool, ToolContext } from './types';
+import { selectionBox } from './handles';
+import { rememberTransform } from '../builders/transform'; // Transform again
 
 /** Reflection across the line through a and b. */
 export function reflection(a: Point, b: Point): Affine | null {
@@ -87,7 +89,9 @@ export function createMirrorTool(ctx: ToolContext): Tool {
     up(e) {
       const mm = m;
       const list = ids();
+      const box = selectionBox({ ...ctx.state(), dragTransform: null });
       reset();
+      if (mm && list.length && box) rememberTransform(ctx.controller, mm, box, { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 }, e.alt);
       if (!mm || !list.length) {
         ctx.controller.cancelPreview();
         return;

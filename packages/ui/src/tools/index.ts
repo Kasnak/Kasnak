@@ -29,6 +29,7 @@ import { createStampTool } from './stampTool';
 import { createPenGroupTool } from '../draw/pointTools';
 // brushes: fill brush, smooth brush, path eraser, join brush
 import { createBrushToolById } from '../brushes/tools';
+import { createShapeBuilderTool } from '../builders/shapeBuilderTool'; // shaping builders
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -92,6 +93,8 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
     case 'pathEraser':
     case 'joinBrush':
       return createBrushToolById(ctx, id);
+    case 'shapeBuilder':
+      return createShapeBuilderTool(ctx);
   }
 }
 

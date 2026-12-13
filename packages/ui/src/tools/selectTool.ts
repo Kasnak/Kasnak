@@ -39,6 +39,8 @@ import { endGuideDrag, guideAt, moveGuideDrag, startGuideDrag, type GuideDrag } 
 import { radiusFromPointer, radiusHandles, selectedRoundedRect, withRadius, type SelectedRoundedRect } from './roundedRect';
 import { nextInStack, objectsByStroke, objectsUnder } from './lasso';
 import type { MarksPreview } from './marks';
+// shaping builders: rotation centre, copies on release (Ctrl: move, Alt / Ctrl: turn), Transform again
+import { commitTransform as commitWithMemory, pivotOf, pivotRadiusPx, pivotShown, pivotTarget, setPivot, togglePivotShown } from '../builders/transform';
 
 const DRAG_THRESHOLD_PX = 3;
 
@@ -56,9 +58,10 @@ type Mode =
     }
   | { kind: 'move'; start: Point; ids: ObjectId[]; m: Affine; box: Rect | null }
   | { kind: 'marquee'; start: Point; add: boolean }
-  | { kind: 'scale'; handle: HandleId; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
-  | { kind: 'rotate'; center: Point; startAngle: number; ids: ObjectId[]; m: Affine }
-  | { kind: 'skew'; axis: 'x' | 'y'; start: Point; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine }
+  | { kind: 'scale'; handle: HandleId; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine; box: Rect; piv: Point }
+  | { kind: 'rotate'; center: Point; startAngle: number; ids: ObjectId[]; m: Affine; box: Rect; pivoted: boolean; start: Point }
+  | { kind: 'skew'; axis: 'x' | 'y'; start: Point; anchor: Point; origin: Point; center: Point; ids: ObjectId[]; m: Affine; box: Rect; piv: Point }
+  | { kind: 'pivot'; moved: boolean }
   | { kind: 'angle'; id: ObjectId; angle: number; moved: boolean }
   | { kind: 'pin'; id: ObjectId; which: 'entry' | 'exit'; p: Point }
   | { kind: 'backdrop'; op: 'move' | 'resize' | 'rotate'; start: Point; orig: Backdrop; corner: number; startAngle: number; cur: Backdrop; moved: boolean }
@@ -101,6 +104,14 @@ export function createSelectTool(ctx: ToolContext): Tool {
     return !!h && dist(h.knob, screen) <= HANDLE_HIT_PX + 2;
   };
 
+  /** The rotation-centre target under the pointer. */
+  const pivotAt = (screen: Point): boolean => {
+    const s = ctx.state();
+    if (!movable().length) return false;
+    const pt = pivotTarget(s, pivotOf(ctx.controller, s), pivotShown(ctx.controller, s), ctx.toScreen);
+    return !!pt && dist(pt.screen, screen) <= pivotRadiusPx(s);
+  };
+
   /** Pinned entry/exit marker of the single selected object under the pointer. */
   const pinAt = (screen: Point): { id: ObjectId; which: 'entry' | 'exit' } | null => {
     const s = ctx.state();
@@ -138,8 +149,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
     ctx.controller.previewBuild((d) => ctx.controller.buildUpdate(d, ids, (o) => withWorldTransform(o, m), ''));
   };
 
-  const commitTransform = async (ids: ObjectId[], m: Affine, label: string) => {
-    await ctx.controller.updateObjects(ids, (o) => withWorldTransform(o, m), label, { endPreview: true });
+  const commitTransform = async (ids: ObjectId[], m: Affine, label: string, opts: { copy: boolean; box: Rect | null; ref: Point | null }) => {
+    await commitWithMemory(ctx.controller, ids, m, label, opts);
     await ctx.controller.settled();
     ctx.store.setState({ dragTransform: null });
   };
@@ -191,6 +202,14 @@ export function createSelectTool(ctx: ToolContext): Tool {
         if (mode.ids.length) preview(mode.ids, mode.m);
         break;
       }
+      case 'pivot': {
+        // the rotation centre snaps to anchors, centres and guides (Alt = free)
+        const r = snapPoint(ctx, e.world, { bypass: e.alt });
+        showSnapHint(ctx, r.hint);
+        setPivot(ctx.controller, r.p);
+        mode.moved = true;
+        break;
+      }
       case 'guide':
         mode.drag = moveGuideDrag(ctx, mode.drag, e.world, e.screen, { alt: e.alt, shift: e.shift });
         break;
@@ -215,6 +234,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
       case 'scale': {
         const { anchor, origin, handle } = mode;
         const piv = e.alt ? mode.center : anchor;
+        mode.piv = piv;
         const usesX = handle !== 'n' && handle !== 's';
         const usesY = handle !== 'e' && handle !== 'w';
         // CV-06: the dragged handle snaps (Alt scales from the centre here, so Ctrl = free)
@@ -242,6 +262,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
       case 'skew': {
         const piv = e.alt ? mode.center : mode.anchor;
+        mode.piv = piv;
         if (mode.axis === 'x') {
           const span = mode.origin.y - piv.y;
           const k = Math.abs(span) > 1e-6 ? (e.world.x - mode.start.x) / span : 0;
@@ -359,7 +380,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
     get cursor() {
       return cursor;
     },
-    hint: () => 'hints.select',
+    hint: () => (ctx.state().selection.length ? 'builders.hints.select' : 'hints.select'),
     down(e) {
       if (e.button !== 0) return;
       const s = ctx.state();
@@ -377,14 +398,21 @@ export function createSelectTool(ctx: ToolContext): Tool {
           return;
         }
       }
+      if (pivotAt(e.screen)) {
+        mode = { kind: 'pivot', moved: false };
+        return;
+      }
       const h = handleAt(e.screen);
       const sb = screenBox();
       if (h && sb) {
         const pts = handlePoints(sb.min, sb.max);
         const center = { x: (sb.box.min.x + sb.box.max.x) / 2, y: (sb.box.min.y + sb.box.max.y) / 2 };
         if (h === 'rotate') {
-          const a = (Math.atan2(e.world.y - center.y, e.world.x - center.x) * 180) / Math.PI;
-          mode = { kind: 'rotate', center, startAngle: a, ids: movable(), m: translation(0, 0) };
+          // around the moved rotation centre, if any
+          const pv = pivotOf(ctx.controller, s);
+          const at = pv ?? center;
+          const a = (Math.atan2(e.world.y - at.y, e.world.x - at.x) * 180) / Math.PI;
+          mode = { kind: 'rotate', center: at, startAngle: a, ids: movable(), m: translation(0, 0), box: sb.box, pivoted: !!pv, start: e.world };
         } else if (s.handleMode === 'skew' && (h === 'n' || h === 's' || h === 'e' || h === 'w')) {
           // Skew: dragging the top/bottom edge slants horizontally, left/right vertically,
           // around the opposite edge (Alt: around the centre).
@@ -392,7 +420,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
           const axis = h === 'n' || h === 's' ? 'x' : 'y';
           const origin = { x: h === 'w' ? b.min.x : b.max.x, y: h === 'n' ? b.min.y : b.max.y };
           const anchor = { x: h === 'w' ? b.max.x : b.min.x, y: h === 'n' ? b.max.y : b.min.y };
-          mode = { kind: 'skew', axis, start: e.world, anchor, origin, center, ids: movable(), m: translation(0, 0) };
+          mode = { kind: 'skew', axis, start: e.world, anchor, origin, center, ids: movable(), m: translation(0, 0), box: b, piv: anchor };
         } else {
           const toWorld = (id: HandleId) => {
             const p = pts.find((x) => x.id === id)!.p;
@@ -407,6 +435,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
             center,
             ids: movable(),
             m: translation(0, 0),
+            box: sb.box,
+            piv: toWorld(oppositeHandle(h)),
           };
         }
         return;
@@ -438,7 +468,9 @@ export function createSelectTool(ctx: ToolContext): Tool {
         const bh = h ? null : backdropHandleAt(e.screen);
         const b = editableBackdrop();
         cursor =
-          angleKnobAt(e.screen) || pinAt(e.screen) || bh?.op === 'rotate'
+          pivotAt(e.screen)
+            ? 'move'
+            : angleKnobAt(e.screen) || pinAt(e.screen) || bh?.op === 'rotate'
             ? 'grab'
             : h
               ? handleCursor(h, ctx.state().handleMode)
@@ -493,6 +525,9 @@ export function createSelectTool(ctx: ToolContext): Tool {
         case 'guide':
           void endGuideDrag(ctx, m.drag);
           break;
+        case 'pivot':
+          showSnapHint(ctx, null);
+          break;
         case 'radius': {
           if (!m.moved) break;
           const o = withRadius(m.rr, m.r, e.alt ? m.corner : null);
@@ -514,10 +549,18 @@ export function createSelectTool(ctx: ToolContext): Tool {
           const moved = m.m.some((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]) > 1e-9);
           if (!moved || m.ids.length === 0) {
             ctx.controller.cancelPreview();
+            // a click on the rotate handle shows / hides the rotation-centre target
+            if (m.kind === 'rotate' && dist(ctx.toScreen(m.start), e.screen) < DRAG_THRESHOLD_PX) togglePivotShown(ctx.controller);
             break;
           }
-          const label = cmdLabel(m.kind === 'move' ? 'cmd.move' : m.kind === 'scale' ? 'cmd.scale' : m.kind === 'skew' ? 'cmd.skew' : 'cmd.rotate');
-          void commitTransform(m.ids, m.m, label);
+          // Ctrl on release leaves a moved copy (Alt already means "no snapping" there); a turn leaves a copy with Alt
+          // or Ctrl. Remembered for Transform again.
+          const copy = m.kind === 'move' ? e.mod : m.kind === 'rotate' && (e.alt || e.mod);
+          const label = copy
+            ? cmdLabel(m.kind === 'move' ? 'builders.cmd.moveCopy' : 'builders.cmd.rotateCopy')
+            : cmdLabel(m.kind === 'move' ? 'cmd.move' : m.kind === 'scale' ? 'cmd.scale' : m.kind === 'skew' ? 'cmd.skew' : 'cmd.rotate');
+          const ref = m.kind === 'move' ? null : m.kind === 'rotate' ? (m.pivoted ? null : m.center) : m.piv;
+          void commitTransform(m.ids, m.m, label, { copy, box: m.box, ref });
           break;
         }
         case 'marquee': {
@@ -566,6 +609,11 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
     },
     doubleClick(e) {
+      // double-click the rotation centre: back to the middle
+      if (pivotAt(e.screen)) {
+        setPivot(ctx.controller, null);
+        return;
+      }
       void ctx.controller
         .hitTest(e.world, ctx.px(5))
         .then((hit) => {

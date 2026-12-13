@@ -31,6 +31,10 @@ import { tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import type { CanvasPointer, Tool, ToolContext, ToolMenuItem } from './types';
 import { isWeakSnap, showSnapHint, snapPoint } from './snap';
+// shaping builders: live round corners (a handle inside each sharp corner)
+import { mapPath } from '../lib/bezier';
+import { formatLength } from '../lib/units';
+import { cornerKey, maxTangent, radiusOf, roundCorners, sharpCorners, type Corner } from '../builders/roundCorners';
 
 const HIT_PX = 8;
 const SEG_PX = 6;
@@ -56,7 +60,12 @@ type Drag =
   | { k: 'segment'; sp: number; i: number; t: number; at: Point; orig: Geo; moved: boolean; start: Point; alt: boolean }
   | { k: 'marquee'; from: Point; to: Point; add: boolean; moved: boolean; start: Point }
   | { k: 'angle'; angle: number; moved: boolean }
-  | { k: 'pin'; which: 'entry' | 'exit'; p: Point; moved: boolean; start: Point };
+  | { k: 'pin'; which: 'entry' | 'exit'; p: Point; moved: boolean; start: Point }
+  | { k: 'corner'; corner: Corner; keys: Set<string>; r: number; orig: Geo; moved: boolean; start: Point };
+
+/** Distance of a round-corner handle from its corner (screen px), and the most handles shown. */
+const CORNER_PX = 16;
+const MAX_CORNER_HANDLES = 200;
 
 const nodeKey = (sp: number, i: number) => `n${sp}.${i}`;
 const rungKey = (r: number, e: 0 | 1) => `r${r}.${e}`;
@@ -173,6 +182,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     rung: null,
   };
   let snapMark: ReshapePreview['snap'] = null;
+  let overCorner = false;
   let lastWorld: Point | null = null;
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   let smoothTimer: ReturnType<typeof setTimeout> | null = null;
@@ -561,6 +571,43 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     return sn.p;
   };
 
+  // ----- round corners ------------------------------------------------------------------------------
+
+  const bisector = (c: Corner): Point => {
+    const x = c.u.x + c.v.x;
+    const y = c.u.y + c.v.y;
+    const l = Math.hypot(x, y) || 1;
+    return { x: x / l, y: y / l };
+  };
+  /** Handle of a corner rounded with radius r: the arc centre's line, CORNER_PX further in (world). */
+  const cornerHandleAt = (c: Corner, r: number): Point => {
+    const b = bisector(c);
+    const d = r / Math.sin(c.half) + tolMm(CORNER_PX);
+    return { x: c.p.x + b.x * d, y: c.p.y + b.y * d };
+  };
+  /** Sharp corners of an edited path whose sides are long enough on screen for a handle. */
+  const roundable = (): Corner[] => {
+    const wp = kind === 'path' && editable ? worldPath() : null;
+    if (!wp) return [];
+    const min = tolMm(CORNER_PX * 2);
+    return sharpCorners(wp)
+      .filter((c) => Math.min(c.prevLen, c.nextLen) >= min)
+      .slice(0, MAX_CORNER_HANDLES);
+  };
+  const cornerRadiusPx = () => (ctx.state().touchMode ? 11 : 6);
+  const hitCorner = (screen: Point): Corner | null => {
+    let best: Corner | null = null;
+    let bd = cornerRadiusPx() + 1;
+    for (const c of roundable()) {
+      const d = dist(ctx.toScreen(cornerHandleAt(c, 0)), screen);
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    return best;
+  };
+
   // ----- overlay ----------------------------------------------------------------------------------
 
   const publish = () => {
@@ -621,6 +668,12 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       end: pins.end,
       note: editable ? null : 'nodes.textNoPath',
       noteAt: !editable && box ? { x: (box.min.x + box.max.x) / 2, y: box.max.y } : null,
+      corners: drag?.k === 'corner' ? [{ p: cornerHandleAt(drag.corner, drag.r), active: true }] : drag ? [] : roundable().map((c) => ({ p: cornerHandleAt(c, 0), active: false })),
+      cornerSize: cornerRadiusPx() - 1.5,
+      cornerLabel:
+        drag?.k === 'corner' && drag.moved
+          ? { p: cornerHandleAt(drag.corner, drag.r), text: formatLength(drag.r, s.lengthUnit, { locale: s.language, decimals: 2, withUnit: true }) }
+          : null,
     };
     ctx.store.setState({ toolPreview: preview });
   };
@@ -781,6 +834,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const seg = !key && editable && geo.path ? hitSegment(e.world) : null;
     const stitchSeg = !key && editable && geo.stitches.length && geo.stitches.length <= 60000 ? hitStitchSeg(e.world) : null;
     const rung = !key && !seg && kind === 'column' ? hitRung(e.world) : null;
+    overCorner = !key && editable && !!hitCorner(e.screen);
     const changed = key !== hover.key || JSON.stringify(seg) !== JSON.stringify(hover.seg) || JSON.stringify(stitchSeg) !== JSON.stringify(hover.stitchSeg) || rung !== hover.rung;
     hover = { key, seg, stitchSeg, rung };
     if (changed) publish();
@@ -807,6 +861,16 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       return;
     }
     const key = editable ? hitItem(e.screen, e.world) : null;
+    const corner = !key && editable ? hitCorner(e.screen) : null;
+    if (corner) {
+      // the corner's point selected: every selected sharp corner rounds with it
+      const own = nodeKey(corner.sp, corner.i);
+      const keys = new Set([cornerKey(corner.sp, corner.i)]);
+      if (sel.has(own)) for (const c of roundable()) if (sel.has(nodeKey(c.sp, c.i))) keys.add(cornerKey(c.sp, c.i));
+      drag = { k: 'corner', corner, keys, r: 0, orig: snapshot(), moved: false, start: e.screen };
+      publish();
+      return;
+    }
     if (!key) {
       const pin = hitPin(e.screen);
       if (pin) {
@@ -942,6 +1006,23 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         previewNow();
         return;
       }
+      case 'corner': {
+        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        d.moved = true;
+        const c = d.corner;
+        const b = bisector(c);
+        const along = (e.world.x - c.p.x) * b.x + (e.world.y - c.p.y) * b.y - tolMm(CORNER_PX);
+        const n = d.orig.path?.subpaths[c.sp]?.nodes.length ?? 0;
+        const rMax = radiusOf(c, maxTangent(c, d.keys.has(cornerKey(c.sp, (c.i - 1 + n) % n)), d.keys.has(cornerKey(c.sp, (c.i + 1) % n))));
+        let r = Math.min(rMax, Math.max(0, along * Math.sin(c.half)));
+        if (e.shift) r = Math.min(rMax, Math.round(r * 2) / 2);
+        d.r = r;
+        if (d.orig.path) geo = { ...geo, path: mapPath(roundCorners(transformPath(d.orig.path, transform), r, 'round', (sp, i) => d.keys.has(cornerKey(sp, i))), L) };
+        invalidate();
+        publish();
+        previewNow();
+        return;
+      }
       case 'marquee':
         if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
         d.moved = true;
@@ -1010,6 +1091,17 @@ export function createReshapeTool(ctx: ToolContext): Tool {
             invalidate();
             commit('cmd.addNode');
           }
+        }
+        publish();
+        return;
+      case 'corner':
+        if (d.moved && d.r > 0) {
+          sel.clear();
+          commit('builders.cmd.roundCorners');
+        } else {
+          geo = d.orig;
+          invalidate();
+          ctx.controller.cancelPreview();
         }
         publish();
         return;
@@ -1146,6 +1238,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     get cursor() {
       if (drag) return drag.k === 'marquee' ? 'crosshair' : 'grabbing';
       if (hover.key) return 'move';
+      if (overCorner) return 'nwse-resize';
       if (hover.seg || hover.stitchSeg) return 'copy';
       if (hover.rung !== null) return 'pointer';
       return 'default';
@@ -1155,7 +1248,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       if (!editable) return 'hints.nodesText';
       if (kind === 'column') return 'hints.nodesColumn';
       if (kind === 'stitches' || kind === 'points') return 'hints.nodesStitches';
-      return 'hints.nodes';
+      return kind === 'path' ? 'builders.hints.nodes' : 'hints.nodes';
     },
     activate() {
       loadTracePrefs(ctx.controller);

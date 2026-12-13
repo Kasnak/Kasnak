@@ -20,7 +20,7 @@ import { BRUSH_TOOLS } from '../../brushes/tools';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
-  { id: 'select', tools: ['select', 'nodes', 'knife', 'hand', 'measure', 'eyedropper'] },
+  { id: 'select', tools: ['select', 'nodes', 'knife', 'shapeBuilder', 'hand', 'measure', 'eyedropper'] },
   { id: 'shapes', tools: ['rect', 'ellipse', 'ring', 'polygon', 'star'] },
   { id: 'lines', tools: ['line', 'pen', 'freehand', 'fillBrush', 'smoothBrush', 'pathEraser', 'joinBrush', 'satin', 'column', 'openShape'] },
   { id: 'fills', tools: ['closedShape', 'hole', 'angleLines', 'region'] },
@@ -76,7 +76,7 @@ export function ToolBar() {
     (id !== 'applique' || c.engine.features.advancedStitches) &&
     (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region'))) &&
     // K1: the knife needs the engine's geometry operations
-    (id !== 'knife' || !!c.engine.geometry) &&
+    ((id !== 'knife' && id !== 'shapeBuilder') || !!c.engine.geometry) &&
     (!BRUSH_TOOLS.has(id) || !!c.engine.geometry);
   return (
     <aside className="k-toolbar" aria-label={t('tools.title')}>

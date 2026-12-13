@@ -32,6 +32,12 @@ the build was made from uncommitted changes.
   (Shift+S) takes the wobble out of the part of a line you brush; the **path eraser** (X) cuts away the
   brushed part of a line (on a fill it cuts a notch); the **join brush** (Shift+J) joins two open ends
   or closes a line.
+- Shaping tools (PLAN.md D-86): the **shape builder** (W) merges, splits or removes the areas of
+  overlapping shapes by dragging across them; **round corners** with a handle inside each corner while
+  editing points, or Shape › Round corners… (round, inverted or chamfer, with a live preview);
+  **Transform again** (Ctrl+Shift+D) repeats the last move, turn, scale or mirror, copies included, so
+  rows and rings of copies build up quickly; the **rotation centre** can be dragged anywhere (click the
+  rotate handle to show it) and snaps to points and centres.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md

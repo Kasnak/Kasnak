@@ -111,7 +111,9 @@ export type ToolId =
   | 'fillBrush'
   | 'smoothBrush'
   | 'pathEraser'
-  | 'joinBrush';
+  | 'joinBrush'
+  // shaping builders: merge / remove areas of overlapping shapes (builders/shapeBuilderTool.ts)
+  | 'shapeBuilder';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 /** Interface style (D-69): canvas first (floating panels), guided (labelled tool tabs), studio (dense, docked). */

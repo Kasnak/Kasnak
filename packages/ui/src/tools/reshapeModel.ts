@@ -37,4 +37,8 @@ export interface ReshapePreview {
   /** i18n key of a note shown near the object (e.g. text without a path baseline). */
   note: string | null;
   noteAt: Point | null;
+  /** Round-corner handles of the sharp corners (builders/roundCorners.ts), their size (px) and the radius being dragged. */
+  corners?: { p: Point; active: boolean }[];
+  cornerSize?: number;
+  cornerLabel?: { p: Point; text: string } | null;
 }

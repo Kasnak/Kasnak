@@ -3,6 +3,7 @@
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellEn } from '../shell/i18n';
 import { brushesEn, brushHintsEn, brushToolsEn } from '../brushes/i18n';
+import { buildersEn } from '../builders/i18n'; // shaping builders
 // ui-library (K3): the library strings live in library/i18n.ts
 import { libraryEn } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
@@ -30,6 +31,7 @@ export const en = {
   // ui-shell (K1/K2)
   shell: shellEn,
   brushes: brushesEn,
+  builders: buildersEn,
   // ui-library (K3)
   library: libraryEn,
   // ui-production (K3)
@@ -314,6 +316,7 @@ export const en = {
     guideCurves: 'Guide curves',
     splitLines: 'Split lines',
     stamp: 'Stamp',
+    shapeBuilder: 'Shape builder', // shaping builders
   },
   hints: {
     ...brushHintsEn,

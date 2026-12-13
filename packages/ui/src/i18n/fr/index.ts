@@ -4,6 +4,7 @@
 import type { Translation } from '../en';
 import { shellFr } from './shell';
 import { brushesFr, brushHintsFr, brushToolsFr } from './brushes';
+import { buildersFr } from './builders'; // shaping builders
 import { libraryFr } from './library';
 import { prodFr } from './prod';
 import { hoopingFr } from './hooping';
@@ -20,6 +21,7 @@ import { quickbarFr } from './quickbar';
 export const fr: Translation = {
   shell: shellFr,
   brushes: brushesFr,
+  builders: buildersFr,
   library: libraryFr,
   prod: prodFr,
   hooping: hoopingFr,
@@ -296,6 +298,7 @@ export const fr: Translation = {
     guideCurves: 'Courbes guides',
     splitLines: 'Lignes de coupe',
     stamp: 'Tampon',
+    shapeBuilder: 'Générateur de formes', // shaping builders
   },
   hints: {
     ...brushHintsFr,

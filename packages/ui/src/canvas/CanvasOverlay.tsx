@@ -26,6 +26,7 @@ import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
 import { useMarkerIssues } from '../issues/issues'; // wave Z (D-66)
 import { BrushLayer } from '../brushes/BrushLayer';
+import { BuildersLayer } from '../builders/BuildersLayer'; // shaping builders: rotation centre
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
 
@@ -199,6 +200,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       <ElementsLayer toScreen={toScreen} />
       <BrushLayer toScreen={toScreen} />
       {preview?.kind === 'marks' && <MarksOverlay marks={preview} toScreen={toScreen} />}
+      <BuildersLayer toScreen={toScreen} />
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 
       {showHandles && smin && smax && (

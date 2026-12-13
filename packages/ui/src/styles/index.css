@@ -4249,6 +4249,64 @@ p.k-field-hint {
   stroke: var(--selection);
   stroke-width: 1.5;
 }
+/* shaping builders: shape-builder areas, round-corner handles, rotation centre */
+.k-mark-region {
+  fill: transparent;
+  stroke: var(--selection);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  opacity: 0.75;
+}
+.k-mark-region.hover {
+  fill: color-mix(in srgb, var(--selection) 22%, transparent);
+  stroke-dasharray: none;
+  stroke-width: 1.5;
+  opacity: 1;
+}
+.k-mark-region.picked {
+  fill: color-mix(in srgb, var(--selection) 40%, transparent);
+  stroke-dasharray: none;
+  stroke-width: 2;
+  opacity: 1;
+}
+.k-mark-region.remove {
+  fill: color-mix(in srgb, var(--danger) 35%, transparent);
+  stroke: var(--danger);
+  stroke-dasharray: none;
+  stroke-width: 2;
+  opacity: 1;
+}
+.k-corner-handle circle {
+  fill: var(--panel);
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-corner-handle path {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 1.3;
+}
+.k-corner-handle.active circle {
+  fill: var(--selection);
+}
+.k-corner-handle.active path {
+  stroke: var(--panel);
+}
+.k-pivot-ring {
+  fill: color-mix(in srgb, var(--panel) 70%, transparent);
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-pivot-cross {
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+.k-pivot.moved .k-pivot-ring {
+  fill: color-mix(in srgb, var(--selection) 35%, transparent);
+}
+.k-pivot.moved .k-pivot-cross {
+  stroke-width: 2;
+}
 .k-continue-end {
   fill: none;
   stroke: var(--selection);

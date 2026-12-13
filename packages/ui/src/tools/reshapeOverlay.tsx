@@ -97,6 +97,31 @@ export const ReshapeOverlay = memo(function ReshapeOverlay({
           <rect key={i} className={cls} x={s.x - 3.8} y={s.y - 3.8} width={7.6} height={7.6} />
         );
       })}
+      {/* shaping builders: round-corner handles (drag into the corner) and the radius */}
+      {preview.corners?.map((cn, i) => {
+        const s = toScreen(cn.p);
+        const r = preview.cornerSize ?? 4.5;
+        const k = r * 0.45;
+        return (
+          <g key={`c${i}`} className={`k-corner-handle${cn.active ? ' active' : ''}`}>
+            <circle cx={s.x} cy={s.y} r={r} />
+            <path d={`M${s.x - k} ${s.y + k}V${s.y}Q${s.x - k} ${s.y - k} ${s.x} ${s.y - k}H${s.x + k}`} />
+          </g>
+        );
+      })}
+      {preview.cornerLabel &&
+        (() => {
+          const s = toScreen(preview.cornerLabel.p);
+          const w = preview.cornerLabel.text.length * 6.4 + 16;
+          return (
+            <g className="k-trace-readout">
+              <rect x={s.x + 12} y={s.y - 11} width={w} height={22} rx={6} />
+              <text x={s.x + 20} y={s.y + 4}>
+                {preview.cornerLabel.text}
+              </text>
+            </g>
+          );
+        })()}
       {preview.hoverPoint &&
         (() => {
           const s = toScreen(preview.hoverPoint);

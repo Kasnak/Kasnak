@@ -10,13 +10,15 @@ import { FlipHorizontal2, FlipVertical2, Link, Unlink } from 'lucide-react';
 import type { Affine, KObject, ObjectId, Rect } from '@kasnak/engine-api';
 import { affineRotationDeg, composeLinear, decomposeAffine, invert, multiply, rectCenter, rotation, scaling, skewing, translation, unionRects } from '../lib/geometry';
 import { withWorldTransform } from '../lib/objects';
-import { useApp, useAppShallow } from '../app/context';
+import { useApp, useAppShallow, useController } from '../app/context';
 import { cmdLabel } from '../app/labels';
 import { NumberInput } from '../components/common/NumberInput';
 import { useObjectEdit } from '../components/panels/useObjectEdit';
+import { rememberTransform } from '../builders/transform'; // Transform again
 
 export function TransformBar() {
   const { t } = useTranslation();
+  const ctl = useController();
   const objects = useAppShallow((s) => (s.design ? s.design.objects.filter((o) => s.selection.includes(o.id)) : []));
   const bounds = useApp((s) => s.bounds);
   const handleMode = useApp((s) => s.handleMode);
@@ -31,7 +33,10 @@ export function TransformBar() {
   const rot = objects.length === 1 ? affineRotationDeg(objects[0].transform) : 0;
   const mm = t('units.mm');
   const preview = (m: Affine) => previewTransform(m, (o) => withWorldTransform(o, m));
-  const commit = (m: Affine, label: string) => void commitTransform((o) => withWorldTransform(o, m), label);
+  const commit = (m: Affine, label: string) => {
+    rememberTransform(ctl, m, box, c, false);
+    void commitTransform((o) => withWorldTransform(o, m), label);
+  };
   const scaleM = (nw: number | null, nh: number | null): Affine => {
     const sx = nw !== null ? (w > 1e-6 ? nw / w : 1) : nh !== null && lock ? (h > 1e-6 ? nh / h : 1) : 1;
     const sy = nh !== null ? (h > 1e-6 ? nh / h : 1) : nw !== null && lock ? (w > 1e-6 ? nw / w : 1) : 1;

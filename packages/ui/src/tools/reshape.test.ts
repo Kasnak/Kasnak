@@ -137,7 +137,7 @@ describe('Reshape tool: paths', () => {
     const { store, c, at, applies, reshape, obj, preview } = await setup();
     const sq = square();
     const tool = await reshape(sq);
-    expect(tool.hint()).toBe('hints.nodes');
+    expect(tool.hint()).toBe('builders.hints.nodes'); // paths: the hint also names the round-corner handles
     expect(preview().nodes).toHaveLength(4);
     tool.move!(at(10, 0.3, { buttons: 0 }));
     expect(preview().hoverPoint!.x).toBeCloseTo(10);

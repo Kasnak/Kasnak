@@ -104,6 +104,8 @@ import { checkForUpdates } from './updates';
 import { createIssueActions } from '../issues/actions';
 import { createDrawActions } from '../draw/actions';
 import { BRUSH_ICONS, createBrushActions } from '../brushes/actions';
+// shaping builders: shape builder, round corners, transform again, rotation centre
+import { createBuilderActions, SHAPE_BUILDER_ICON } from '../builders/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -162,6 +164,7 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   splitLines: SplitIcon,
   stamp: StampIcon,
   ...BRUSH_ICONS,
+  shapeBuilder: SHAPE_BUILDER_ICON, // shaping builders
 };
 
 export function createActions(c: Controller): Action[] {
@@ -486,6 +489,7 @@ export function createActions(c: Controller): Action[] {
   list.push(...createIssueActions(c));
   list.push(...createDrawActions(c));
   list.push(...createBrushActions(c));
+  list.push(...createBuilderActions(c)); // shaping builders
   return list.filter((a) => a.available !== false);
 }
 
