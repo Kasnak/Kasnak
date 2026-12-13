@@ -1,0 +1,36 @@
+// Spanish (beta, machine-translated) strings of machines/i18n.ts; same keys as machineListEn, terms in docs/i18n-glossary.md.
+import type { machineListEn } from '../../machines/i18n';
+
+export const machineListEs: typeof machineListEn = {
+  search: 'Buscar máquinas',
+  searchPlaceholder: 'Marca o modelo, p. ej. PE800',
+  generic: 'Cualquier máquina, por formato de archivo',
+  class: {
+    home: 'Doméstica',
+    'home-multi': 'Doméstica multiaguja',
+    commercial: 'Comercial',
+    industrial: 'Industrial',
+    other: 'Otras',
+  },
+  largest: 'el mayor {{size}}',
+  heads_one: '{{count}} cabezal',
+  heads_other: '{{count}} cabezales',
+  models_one: '{{count}} modelo',
+  models_other: '{{count}} modelos',
+  none: 'Ninguna máquina coincide con «{{query}}».',
+  findModel: 'Buscar mi máquina por marca y modelo',
+  customHoop: 'Bastidor personalizado…',
+  round: 'Redondo',
+  diameter: 'Diámetro',
+  editHoop: 'Editar bastidor',
+  editHoopNamed: 'Editar bastidor {{name}}',
+  saveHoop: 'Guardar bastidor',
+  unverified: 'sin confirmar',
+  hoopIncluded: 'Incluidos con la máquina',
+  hoopOptional: 'Se venden aparte',
+  hoopLegacy: 'Tamaño antiguo (sin confirmar)',
+  sewingField: 'Borda hasta {{size}}.',
+  turnHoop: 'Girar el bastidor 90°',
+  preset: 'Partir de',
+  presetCustom: 'Un tamaño propio',
+};

@@ -22,6 +22,7 @@ import { layoutTr } from '../functions/i18n';
 // wave Z (D-66): issues / check limits / connect gaps, quicker to sew, test swatches
 import { issuesTr } from '../issues/i18n';
 import { simplifyTr } from '../simplify/i18n';
+import { machineListTr } from '../machines/i18n';
 import { swatchesTr } from '../swatches/i18n';
 // draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
 import { drawTr } from '../draw/i18n';
@@ -54,6 +55,7 @@ export const tr: Translation = {
   // wave Z (D-66)
   issues: issuesTr,
   simplify: simplifyTr,
+  machineList: machineListTr,
   swatches: swatchesTr,
   draw: drawTr,
   quickbar: quickbarTr,

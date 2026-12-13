@@ -2160,13 +2160,40 @@ impl Ctx<'_> {
             let mut v = json!({
                 "id": m.id,
                 "name": format!("{} {}", m.brand, m.model).trim().to_string(),
+                "brand": m.brand,
+                "model": m.model,
                 "formats": m.formats,
                 "needles": m.needles,
                 "trimmer": m.trimmer,
-                "hoops": m.hoops.iter().map(|h| json!({
-                    "id": h.id, "name": h.name, "width_mm": h.width, "height_mm": h.height
-                })).collect::<Vec<_>>(),
+                "hoops": m.hoops.iter().map(|h| {
+                    let mut x = json!({"id": h.id, "name": h.name, "width_mm": h.width, "height_mm": h.height});
+                    // MA-01: comes with the machine / sold separately / older size kept for old designs.
+                    if let Some(i) = h.included {
+                        x["included"] = json!(i);
+                    }
+                    if h.legacy {
+                        x["legacy"] = json!(true);
+                    }
+                    x
+                }).collect::<Vec<_>>(),
             });
+            // MA-01: the optional facts of the built-in list.
+            for (k, x) in
+                [("class", json!(m.class)), ("heads", json!(m.heads)), ("speed_spm", json!(m.speed))]
+            {
+                if !x.is_null() {
+                    v[k] = x;
+                }
+            }
+            if m.cap {
+                v["cap"] = json!(true);
+            }
+            if m.unverified {
+                v["unverified"] = json!(true);
+            }
+            if !m.notes.is_empty() {
+                v["notes"] = json!(m.notes);
+            }
             if custom {
                 v["custom"] = json!(true);
                 v["max_stitch"] = json!(m.max_stitch);
@@ -2177,8 +2204,33 @@ impl Ctx<'_> {
         };
         let v = match kind.as_str() {
             "machines" | "machine" => {
+                // MA-01: hundreds of built-in machines. With brand / search / class: the matching
+                // models (at most MAX_MODELS); without: the generic profiles, the current machine
+                // and the brands with their number of models.
+                const MAX_MODELS: usize = 40;
+                let arg = |k: &str| {
+                    args.get(k)
+                        .and_then(Value::as_str)
+                        .map(|s| s.trim().to_lowercase())
+                        .filter(|s| !s.is_empty())
+                };
+                let (brand, search, class) = (arg("brand"), arg("search"), arg("class"));
+                let filtered = brand.is_some() || search.is_some() || class.is_some();
+                let all = Engine::machines();
+                let found: Vec<&kasnak_core::MachineProfile> = all
+                    .iter()
+                    .filter(|m| {
+                        if !filtered {
+                            return m.brand == "Generic" || m.id == settings.machine;
+                        }
+                        let text = format!("{} {} {}", m.brand, m.model, m.id).to_lowercase();
+                        brand.as_ref().is_none_or(|b| m.brand.to_lowercase() == *b)
+                            && class.as_ref().is_none_or(|c| m.class.as_deref() == Some(c.as_str()))
+                            && search.as_ref().is_none_or(|q| q.split_whitespace().all(|w| text.contains(w)))
+                    })
+                    .collect();
                 let mut list: Vec<Value> =
-                    Engine::machines().iter().map(|m| machine_json(m, false)).collect();
+                    found.iter().take(MAX_MODELS).map(|m| machine_json(m, false)).collect();
                 if let Some(m) = &settings.custom_machine {
                     // OU-03: the design's own machine profile.
                     list.push(machine_json(m, true));
@@ -2192,7 +2244,32 @@ impl Ctx<'_> {
                         "text": hoop_text(h),
                     });
                 }
-                json!({"machines": list, "current": current})
+                let mut out = json!({"machines": list, "current": current});
+                if found.len() > MAX_MODELS {
+                    out["more"] = json!(format!(
+                        "{} more models match; narrow with brand, search or class",
+                        found.len() - MAX_MODELS
+                    ));
+                }
+                if !filtered {
+                    let mut brands: std::collections::BTreeMap<
+                        &str,
+                        (usize, std::collections::BTreeSet<&str>),
+                    > = Default::default();
+                    for m in all.iter().filter(|m| m.brand != "Generic") {
+                        let b = brands.entry(m.brand.as_str()).or_default();
+                        b.0 += 1;
+                        b.1.extend(m.class.as_deref());
+                    }
+                    out["brands"] = brands
+                        .into_iter()
+                        .map(|(b, (n, c))| json!({"brand": b, "models": n, "classes": c}))
+                        .collect();
+                    out["hint"] = json!(
+                        "pass brand, search (words of the brand / model) or class (home, home-multi, commercial, industrial) to list models with their hoops"
+                    );
+                }
+                out
             }
             "fabrics" | "fabric" => {
                 let mut list: Vec<Value> = Engine::fabrics()

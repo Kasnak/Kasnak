@@ -22,7 +22,7 @@ export const MACHINE_FORMATS: string[] = FORMATS.map((f) => f.id);
 export const MAX_STITCH_RANGE = [1, 50] as const;
 export const TRIM_THRESHOLD_RANGE = [0.1, 1000] as const;
 export const MAX_JUMP_RANGE = [1, 1000] as const;
-export const NEEDLES_RANGE = [1, 16] as const;
+export const NEEDLES_RANGE = [1, 24] as const; // MA-01: industrial machines have up to 24
 const MAX_MACHINES = 50;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

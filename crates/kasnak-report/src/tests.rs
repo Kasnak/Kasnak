@@ -74,13 +74,8 @@ fn sample(target: usize) -> (Design, StitchPattern) {
     d.settings.needles = vec![2, 5, 7, 1];
     d.settings.fabric = "pique".into();
     d.settings.machine = "generic-dst".into();
-    d.settings.custom_hoop = Some(Hoop {
-        id: "h120".into(),
-        name: "Round 120".into(),
-        width: 120.0,
-        height: 120.0,
-        shape: HoopShape::Oval,
-    });
+    d.settings.custom_hoop =
+        Some(Hoop { shape: HoopShape::Oval, ..Hoop::new("h120", "Round 120", 120.0, 120.0) });
     d.settings.hoop = Some("h120".into());
     d.colorways = vec![
         Colorway {

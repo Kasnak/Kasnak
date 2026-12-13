@@ -315,10 +315,12 @@ enum Cmd {
         #[arg(default_value_t = 256)]
         size: u32,
     },
-    /// List machines, fabrics, formats, fonts or thread charts.
+    /// List machines (by brand and model), fabrics, formats, fonts or thread charts.
     List {
         #[arg(value_enum)]
         what: ListWhat,
+        /// Machines only: those whose brand, model, id or class contains this text.
+        search: Option<String>,
     },
     /// Measure the stitch stream of a machine file or design the same way for any program:
     /// cuts, connectors, locks, stitch lengths, density, travel, piles, sewing time
@@ -567,8 +569,8 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Info { file, json, design } => info(&out, &file, json, &design),
         Cmd::Thumbnail { input, output, size } => thumbnail(&input, &output, size),
-        Cmd::List { what } => {
-            list(what);
+        Cmd::List { what, search } => {
+            list(what, search.as_deref());
             Ok(())
         }
         Cmd::Measure { file, machine, design, travel, json } => {
@@ -670,8 +672,17 @@ fn machine_extensions() -> String {
 
 fn find_machine(id: &str) -> Result<MachineProfile> {
     Engine::machines().into_iter().find(|m| m.id == id).ok_or_else(|| {
-        let ids: Vec<String> = Engine::machines().into_iter().map(|m| m.id).collect();
-        anyhow!("unknown machine \"{id}\"; available: {}", ids.join(", "))
+        // MA-01: hundreds of machines; name the ones like it, not all of them.
+        let q = id.to_lowercase();
+        let like: Vec<String> = Engine::machines()
+            .into_iter()
+            .filter(|m| format!("{} {} {}", m.id, m.brand, m.model).to_lowercase().contains(&q))
+            .take(10)
+            .map(|m| m.id)
+            .collect();
+        let hint =
+            if like.is_empty() { String::new() } else { format!("; did you mean {}", like.join(", ")) };
+        anyhow!("unknown machine \"{id}\"{hint}; `kasnak list machines [SEARCH]` lists the machines")
     })
 }
 
@@ -1139,23 +1150,51 @@ fn info(out: &Out, file: &Path, json: bool, design: &DesignOpts) -> Result<()> {
     Ok(())
 }
 
-fn list(what: ListWhat) {
+fn list(what: ListWhat, search: Option<&str>) {
     match what {
         ListWhat::Machines => {
-            for m in Engine::machines() {
-                println!(
-                    "{:<20} {} {} — formats: {}; {} needle{}; trimmer: {}",
-                    m.id,
-                    m.brand,
-                    m.model,
-                    m.formats.join(", "),
-                    m.needles,
-                    if m.needles == 1 { "" } else { "s" },
-                    if m.trimmer { "yes" } else { "no" }
-                );
-                for h in &m.hoops {
-                    println!("{:<20}   hoop {:<18} {:.0} × {:.0} mm", "", h.id, h.width, h.height);
+            // MA-01: by brand (generic profiles first, then A–Z), models in the data file's order.
+            let q = search.unwrap_or("").trim().to_lowercase();
+            let machines: Vec<MachineProfile> = Engine::machines()
+                .into_iter()
+                .filter(|m| {
+                    let class = m.class.as_deref().unwrap_or("");
+                    format!("{} {} {} {class}", m.brand, m.model, m.id).to_lowercase().contains(&q)
+                })
+                .collect();
+            let mut brands: Vec<&str> = machines.iter().map(|m| m.brand.as_str()).collect();
+            brands.sort_by_key(|b| (*b != "Generic", b.to_lowercase()));
+            brands.dedup();
+            for brand in brands {
+                println!("{brand}");
+                for m in machines.iter().filter(|m| m.brand == brand) {
+                    println!(
+                        "  {:<28} {}{} — formats: {}; {} needle{}; trimmer: {}",
+                        m.id,
+                        m.model,
+                        m.class.as_ref().map(|c| format!(" ({c})")).unwrap_or_default(),
+                        m.formats.join(", "),
+                        m.needles,
+                        if m.needles == 1 { "" } else { "s" },
+                        if m.trimmer { "yes" } else { "no" }
+                    );
+                    for h in &m.hoops {
+                        let oval =
+                            if h.shape == kasnak_engine::core::HoopShape::Oval { ", oval" } else { "" };
+                        let oval = match (h.legacy, h.included) {
+                            (true, _) => format!("{oval}, older size kept for old designs"),
+                            (false, Some(false)) => format!("{oval}, sold separately"),
+                            _ => oval.to_string(),
+                        };
+                        println!(
+                            "  {:<28}   hoop {:<18} {:.0} × {:.0} mm{oval}",
+                            "", h.id, h.width, h.height
+                        );
+                    }
                 }
+            }
+            if machines.is_empty() {
+                println!("No machine matches \"{q}\".");
             }
         }
         ListWhat::Fabrics => {

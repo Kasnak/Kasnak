@@ -501,7 +501,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "name": {"type": "string", "description": "design title"},
                     "author": {"type": "string"},
                     "notes": {"type": "string", "description": "design notes"},
-                    "machine": {"type": "string", "description": "machine profile id (list_catalog machines)"},
+                    "machine": {"type": "string", "description": "machine profile id, or brand and model (list_catalog machines with brand / search)"},
                     "hoop": {"type": "string", "nullable": true, "description": "hoop id or name of the machine, or the design's custom hoop; null for none"},
                     "custom_hoop": {"type": "object", "nullable": true, "description": "add and select a hoop of your own (kept in the design, works with every machine); null removes it",
                         "properties": {
@@ -565,10 +565,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "list_catalog",
             "List catalog",
-            "List what is available: machines (with hoops and file formats; + the design's custom machine), fabrics, fonts (`font`: one font's size range, characters, licence), motifs (motifs and fill patterns), styles, envelopes, thread_charts (built-in and the user's charts of this session; `chart` lists one chart's threads), conversion (nearest threads `from` a chart or \"design\" `to` a chart, with ΔE00) or formats.",
+            "List what is available: machines (with hoops and file formats; + the design's custom machine; without brand / search / class: the generic profiles, the current machine and the brands with their number of models), fabrics, fonts (`font`: one font's size range, characters, licence), motifs (motifs and fill patterns), styles, envelopes, thread_charts (built-in and the user's charts of this session; `chart` lists one chart's threads), conversion (nearest threads `from` a chart or \"design\" `to` a chart, with ΔE00) or formats.",
             obj(
                 json!({
                     "kind": {"type": "string", "enum": ["machines", "fabrics", "fonts", "thread_charts", "conversion", "formats", "motifs", "styles", "envelopes"]},
+                    "brand": {"type": "string", "description": "machines: the models of this brand (e.g. Brother)"},
+                    "search": {"type": "string", "description": "machines: models whose brand, model or id contain these words (e.g. \"pe800\")"},
+                    "class": {"type": "string", "enum": ["home", "home-multi", "commercial", "industrial"], "description": "machines: home, home multi-needle, commercial or industrial machines"},
                     "font": {"type": "string", "description": "fonts: details of this font"},
                     "chart": {"type": "string", "description": "thread_charts: list the threads of this chart id"},
                     "from": {"type": "string", "description": "conversion: a chart id, or \"design\" (default: the design's used threads)"},

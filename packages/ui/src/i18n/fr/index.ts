@@ -14,6 +14,7 @@ import { elementsFr } from './elements';
 import { layoutFr } from './layout';
 import { issuesFr } from './issues';
 import { simplifyFr } from './simplify';
+import { machineListFr } from './machineList';
 import { swatchesFr } from './swatches';
 import { drawFr } from './draw';
 import { quickbarFr } from './quickbar';
@@ -34,6 +35,7 @@ export const fr: Translation = {
   layout: layoutFr,
   issues: issuesFr,
   simplify: simplifyFr,
+  machineList: machineListFr,
   swatches: swatchesFr,
   draw: drawFr,
   quickbar: quickbarFr,

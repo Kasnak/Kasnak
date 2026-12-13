@@ -1,0 +1,300 @@
+[
+  {
+    "id": "generic-vp3",
+    "brand": "Generic",
+    "model": "Pfaff / Husqvarna Viking (VP3)",
+    "formats": [
+      "vp3"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 60.0,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "100x100",
+        "name": "100 × 100 mm",
+        "width": 100.0,
+        "height": 100.0
+      },
+      {
+        "id": "120x115",
+        "name": "120 × 115 mm",
+        "width": 120.0,
+        "height": 115.0
+      },
+      {
+        "id": "240x150",
+        "name": "240 × 150 mm",
+        "width": 240.0,
+        "height": 150.0
+      },
+      {
+        "id": "260x200",
+        "name": "260 × 200 mm",
+        "width": 260.0,
+        "height": 200.0
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "pfaff-creative-1.5",
+    "brand": "Pfaff",
+    "model": "Creative 1.5",
+    "formats": [
+      "vp3"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 60.0,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "creative-120x115",
+        "name": "creative 120 × 115",
+        "width": 120.0,
+        "height": 115.0
+      },
+      {
+        "id": "creative-240x150",
+        "name": "creative 240 × 150",
+        "width": 240.0,
+        "height": 150.0
+      }
+    ],
+    "notes": "Hoop sizes not yet confirmed for this machine; check your machine manual."
+  },
+  {
+    "id": "pfaff-creative-icon-2",
+    "brand": "Pfaff",
+    "model": "creative icon 2",
+    "formats": [
+      "vp3"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 60.0,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "creative-120x120",
+        "name": "creative 120 Square Hoop 120 × 120",
+        "width": 120.0,
+        "height": 120.0
+      },
+      {
+        "id": "creative-260x200",
+        "name": "creative Elite Hoop 260 × 200",
+        "width": 260.0,
+        "height": 200.0
+      },
+      {
+        "id": "creative-360x260",
+        "name": "creative Supreme Hoop 360 × 260",
+        "width": 360.0,
+        "height": 260.0
+      },
+      {
+        "id": "creative-360x350",
+        "name": "creative Grand Dream Hoop 360 × 350",
+        "width": 360.0,
+        "height": 350.0
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "generic-dst",
+    "brand": "Generic",
+    "model": "Tajima-compatible multi-needle (DST)",
+    "formats": [
+      "dst"
+    ],
+    "needles": 12,
+    "trimmer": true,
+    "color_change": "needle_change",
+    "trim_mode": {
+      "type": "jumps",
+      "count": 3
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 12.1,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "cap",
+        "name": "Cap 70 × 140 mm",
+        "width": 140.0,
+        "height": 70.0
+      },
+      {
+        "id": "12cm",
+        "name": "12 cm round",
+        "width": 120.0,
+        "height": 120.0
+      },
+      {
+        "id": "15cm",
+        "name": "15 cm round",
+        "width": 150.0,
+        "height": 150.0
+      },
+      {
+        "id": "30x30",
+        "name": "300 × 300 mm",
+        "width": 300.0,
+        "height": 300.0
+      },
+      {
+        "id": "36x50",
+        "name": "360 × 500 mm",
+        "width": 360.0,
+        "height": 500.0
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "generic-pes",
+    "brand": "Generic",
+    "model": "Brother / Baby Lock (PES)",
+    "formats": [
+      "pes"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 12.7,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "100x100",
+        "name": "100 × 100 mm",
+        "width": 100.0,
+        "height": 100.0
+      },
+      {
+        "id": "130x180",
+        "name": "130 × 180 mm",
+        "width": 130.0,
+        "height": 180.0
+      },
+      {
+        "id": "160x260",
+        "name": "160 × 260 mm",
+        "width": 160.0,
+        "height": 260.0
+      },
+      {
+        "id": "200x300",
+        "name": "200 × 300 mm",
+        "width": 200.0,
+        "height": 300.0
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "generic-jef",
+    "brand": "Generic",
+    "model": "Janome (JEF)",
+    "formats": [
+      "jef"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 12.7,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "sq14",
+        "name": "SQ14 140 × 140 mm",
+        "width": 140.0,
+        "height": 140.0
+      },
+      {
+        "id": "rec10",
+        "name": "RE10 100 × 40 mm",
+        "width": 100.0,
+        "height": 40.0
+      },
+      {
+        "id": "sq20",
+        "name": "SQ20 200 × 200 mm",
+        "width": 200.0,
+        "height": 200.0
+      },
+      {
+        "id": "re28",
+        "name": "RE28 280 × 200 mm",
+        "width": 280.0,
+        "height": 200.0
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "generic-exp",
+    "brand": "Generic",
+    "model": "Melco / Bernina (EXP)",
+    "formats": [
+      "exp"
+    ],
+    "needles": 1,
+    "trimmer": true,
+    "color_change": "stop",
+    "trim_mode": {
+      "type": "command"
+    },
+    "max_stitch": 7.0,
+    "min_stitch": 0.3,
+    "max_jump": 12.7,
+    "trim_threshold": 2.0,
+    "hoops": [
+      {
+        "id": "medium",
+        "name": "Medium 130 × 100 mm",
+        "width": 130.0,
+        "height": 100.0
+      },
+      {
+        "id": "large",
+        "name": "Large 255 × 145 mm",
+        "width": 255.0,
+        "height": 145.0
+      }
+    ],
+    "notes": ""
+  }
+]

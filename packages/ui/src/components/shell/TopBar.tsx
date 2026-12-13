@@ -16,10 +16,12 @@ import { useActions, useShortcut } from '../../app/useActions';
 // ui-shell (K1/K2): quick strip (CU-05), Show items (CV-10), pin from menus
 import { QuickStrip, togglePin } from './QuickStrip';
 import { ShowMenuItems } from './ShowPopover';
-import { Eye, Star } from 'lucide-react';
-import { chooseHoop, hoopChoices } from '../../lib/userHoops';
+import { Eye, Plus, Star } from 'lucide-react';
+import { addUserHoop, chooseHoop, hoopChoices } from '../../lib/userHoops';
 import { chooseMachine } from '../../lib/userMachines';
 import { machineName } from '../panels/MachineSection';
+import { HoopForm } from '../panels/HoopSection';
+import { MachineBrowser } from '../../machines/MachineBrowser';
 import { currentFabric, currentHoop, currentMachine, documentName, FABRIC_COLORS, isDirty } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
 import { Logo } from './Logo';
@@ -496,6 +498,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
   // ui-panels (D-44): machine hoops + my hoops (+ the design's own), favourites filter
   const hoopPrefs = useApp((s) => s.hoopPrefs);
   const settings = useApp((s) => s.design?.settings);
+  const [addingHoop, setAddingHoop] = useState(false);
   if (!machine) return null;
   const label = machineName(t, machine);
   const choices = hoopChoices(machine, settings, hoopPrefs);
@@ -520,24 +523,8 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
       <Popover.Portal>
         <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8}>
           <h4 className="k-popover-title">{t('machine.title')}</h4>
-          <div className="k-option-list" role="listbox" aria-label={t('machine.title')}>
-            {[...machines, ...userMachines].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="option"
-                aria-selected={m.id === machine.id}
-                className={`k-option${m.id === machine.id ? ' selected' : ''}`}
-                // ui-panels (OU-03): my machines are copied into the design by chooseMachine
-                onClick={() => void (machines.some((b) => b.id === m.id) ? c.setMachine(m.id) : chooseMachine(c, m))}
-              >
-                <span className="k-option-main">{machineName(t, m)}</span>
-                <span className="k-option-sub">
-                  {m.formats.map((f) => f.toUpperCase()).join(', ')} · {t('machine.needles', { count: m.needles })}
-                </span>
-              </button>
-            ))}
-          </div>
+          {/* MA-01: brand → model by class; ui-panels (OU-03): my machines are copied into the design by chooseMachine */}
+          <MachineBrowser value={machine.id} mine={userMachines} onPick={(m) => void (machines.some((b) => b.id === m.id) ? c.setMachine(m.id) : chooseMachine(c, m))} />
           <h4 className="k-popover-title">{t('machine.hoop')}</h4>
           <div className="k-chip-list">
             {choices.map((choice) => {
@@ -557,7 +544,21 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
                 </button>
               );
             })}
+            {/* MA-01: a hoop of my own, the Design panel's form */}
+            <button type="button" className="k-chip" aria-expanded={addingHoop} onClick={() => setAddingHoop(!addingHoop)}>
+              <Plus size={11} aria-hidden /> {t('machineList.customHoop')}
+            </button>
           </div>
+          {addingHoop && (
+            <HoopForm
+              onCancel={() => setAddingHoop(false)}
+              onSave={(h) => {
+                addUserHoop(c, h);
+                setAddingHoop(false);
+                void chooseHoop(c, { hoop: h, source: 'mine', favourite: false });
+              }}
+            />
+          )}
           {machine.notes && <p className="k-note">{machine.notes}</p>}
         </Popover.Content>
       </Popover.Portal>

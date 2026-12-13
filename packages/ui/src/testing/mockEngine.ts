@@ -105,6 +105,7 @@ export const MOCK_MACHINES: MachineProfile[] = [
     id: 'pfaff-creative-1.5',
     brand: 'Pfaff',
     model: 'Creative 1.5',
+    class: 'home',
     formats: ['vp3'],
     needles: 1,
     trimmer: true,
@@ -165,6 +166,34 @@ export const MOCK_MACHINES: MachineProfile[] = [
     hoops: [hoop('sq14', 'SQ14 140 × 140 mm', 140, 140), hoop('sq20', 'SQ20 200 × 200 mm', 200, 200)],
     notes: '',
   },
+  // MA-01: made-up entries shaped like the researched list (brand → model by class); not machine data.
+  ...(
+    [
+      ['acme-stitch-100', 'Acme', 'Stitch 100', 'home', ['pes', 'dst'], 1, [{ ...hoop('acme-large', 'Large', 180, 130), included: true }, { ...hoop('acme-small', 'Small', 100, 100), included: false }]],
+      ['acme-pro-10', 'Acme', 'Pro 10', 'home-multi', ['pes', 'dst'], 10, [hoop('acme-pro', 'Pro frame', 300, 200)]],
+      ['zenith-z-1506', 'Zenith', 'Z-1506', 'industrial', ['dst'], 15, [{ ...hoop('zenith-round', 'Round 15', 150, 150), included: true }, { ...hoop('zenith-frame', 'Frame 500 × 400', 500, 400), included: false }]],
+    ] as const
+  ).map(
+    ([id, brand, model, cls, formats, needles, hoops]): MachineProfile => ({
+      id,
+      brand,
+      model,
+      class: cls,
+      formats: [...formats],
+      needles,
+      trimmer: true,
+      color_change: needles > 1 ? 'needle_change' : 'stop',
+      trim_mode: { type: 'command' },
+      max_stitch: 7,
+      min_stitch: 0.3,
+      max_jump: 12.7,
+      trim_threshold: 2,
+      hoops: [...hoops],
+      notes: '',
+      ...(needles > 10 ? { heads: 6, cap: true } : {}),
+      ...(id === 'acme-pro-10' ? { unverified: true, notes: 'File format assumed (PES): the maker’s pages name none.' } : {}),
+    }),
+  ),
 ];
 
 export const MOCK_FABRICS: FabricProfile[] = [

@@ -14,11 +14,27 @@ pub struct Hoop {
     /// Shape of the sewing field (HO-03). Default rectangle.
     #[serde(default, skip_serializing_if = "HoopShape::is_rect")]
     pub shape: HoopShape,
+    /// Built-in list (MA-01): `Some(true)` = comes with the machine, `Some(false)` = sold
+    /// separately, `None` = unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included: Option<bool>,
+    /// An older built-in size kept so designs that chose it still open (not confirmed for the
+    /// machine); listed last.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy: bool,
 }
 
 impl Hoop {
     pub fn new(id: &str, name: &str, width: f64, height: f64) -> Self {
-        Hoop { id: id.into(), name: name.into(), width, height, shape: HoopShape::Rect }
+        Hoop {
+            id: id.into(),
+            name: name.into(),
+            width,
+            height,
+            shape: HoopShape::Rect,
+            included: None,
+            legacy: false,
+        }
     }
 }
 
@@ -92,6 +108,25 @@ pub struct MachineProfile {
     /// shop can hand its limits to whoever digitizes for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_limits: Option<CheckLimits>,
+    /// Machine class of the built-in list (MA-01): `home`, `home-multi`, `commercial` or
+    /// `industrial`. A string, so a class added later never stops a file from loading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// Sewing heads (multi-head machines). `None` = one / unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heads: Option<u16>,
+    /// Top speed from the maker's specifications (stitches per minute).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u32>,
+    /// A cap frame is available for the machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cap: bool,
+    /// Public pages the specifications come from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+    /// The specifications could not be confirmed from the maker's pages (shown as unverified).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unverified: bool,
 }
 
 /// Thresholds of the design checks (wave Z, D-66), all in mm unless noted. Every field `None`

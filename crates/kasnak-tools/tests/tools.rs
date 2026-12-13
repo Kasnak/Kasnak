@@ -605,3 +605,42 @@ fn file_tools_roundtrip() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// MA-01: the machine catalogue is listed by brand, searchable, and a machine can be chosen by
+/// id, "brand model" or a model name; a custom hoop size works with it.
+#[test]
+fn machines_by_brand_and_model() {
+    let (d, _, _) = design();
+    let mut e = Engine::with_design(d);
+    let all = result(&ok(&mut e, &[], "list_catalog", json!({"kind": "machines"})));
+    let brands = all["brands"].as_array().unwrap();
+    assert!(brands.iter().any(|b| b["brand"] == "Pfaff" && b["models"].as_u64() >= Some(2)), "{all}");
+    assert!(
+        all["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["brand"] == "Generic" || m["id"] == all["current"]["machine"])
+    );
+    let pfaff = result(&ok(&mut e, &[], "list_catalog", json!({"kind": "machines", "brand": "pfaff"})));
+    let ids: Vec<&str> =
+        pfaff["machines"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"pfaff-creative-icon-2") && ids.iter().all(|i| i.starts_with("pfaff")), "{ids:?}");
+    let found = result(&ok(&mut e, &[], "list_catalog", json!({"kind": "machines", "search": "icon 2"})));
+    assert_eq!(found["machines"][0]["id"], "pfaff-creative-icon-2");
+    assert_eq!(found["machines"][0]["class"], "home");
+    ok(&mut e, &[], "set_design_settings", json!({"machine": "creative icon 2"}));
+    assert_eq!(e.design().settings.machine, "pfaff-creative-icon-2");
+    let err =
+        run(&mut e, &[], "set_design_settings", json!({"machine": "creative 9"})).unwrap_err().to_string();
+    assert!(err.contains("Similar: pfaff-creative") && err.len() < 1000, "{err}");
+    ok(
+        &mut e,
+        &[],
+        "set_design_settings",
+        json!({"custom_hoop": {"name": "Big round", "width": 200, "height": 200, "shape": "round"}}),
+    );
+    let s = &e.design().settings;
+    assert_eq!((s.machine.as_str(), s.custom_hoop.as_ref().unwrap().width), ("pfaff-creative-icon-2", 200.0));
+    assert_eq!(e.hoop().unwrap().shape, kasnak_core::HoopShape::Oval);
+}

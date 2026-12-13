@@ -138,6 +138,17 @@ export function addUserHoop(c: Controller, hoop: Hoop): void {
   setHoopPrefs(c, { mine: [...prefs.mine.filter((h) => h.id !== hoop.id), hoop] });
 }
 
+/**
+ * An edited hoop of mine (same id, same place in the list, MA-01). The open design's copy follows
+ * (one undo step); other designs keep their own copies.
+ */
+export function saveUserHoop(c: Controller, hoop: Hoop): Promise<boolean> {
+  const prefs = c.store.getState().hoopPrefs;
+  setHoopPrefs(c, { mine: prefs.mine.map((h) => (h.id === hoop.id ? hoop : h)) });
+  if (c.store.getState().design?.settings.custom_hoop?.id !== hoop.id) return Promise.resolve(false);
+  return c.setSettings({ custom_hoop: { ...hoop } }, cmdLabel('cmd.hoop'));
+}
+
 export function removeUserHoop(c: Controller, id: string): void {
   const prefs = c.store.getState().hoopPrefs;
   setHoopPrefs(c, { mine: prefs.mine.filter((h) => h.id !== id), favourites: prefs.favourites.filter((f) => f !== id) });
@@ -147,6 +158,22 @@ export function toggleFavouriteHoop(c: Controller, id: string): void {
   const prefs = c.store.getState().hoopPrefs;
   const has = prefs.favourites.includes(id);
   setHoopPrefs(c, { favourites: has ? prefs.favourites.filter((f) => f !== id) : [...prefs.favourites, id] });
+}
+
+/** Id suffix of a hoop turned by 90° (MA-01). */
+export const TURNED = '-turned';
+
+/**
+ * The settings patch that turns `hoop` by 90° (MA-01: built-in hoops are stored landscape): a
+ * turned copy in the design (`custom_hoop`, id + "-turned"), or back to the hoop it was turned from.
+ */
+export function turnHoopPatch(hoop: Hoop, machineHoops: Hoop[], mine: Hoop[]): Partial<DesignSettings> {
+  const from = hoop.id.endsWith(TURNED) ? hoop.id.slice(0, -TURNED.length) : null;
+  if (from && machineHoops.some((h) => h.id === from)) return { hoop: from };
+  const own = from ? mine.find((h) => h.id === from) : undefined;
+  if (own) return { hoop: own.id, custom_hoop: { ...own } };
+  const turned: Hoop = { ...hoop, id: from ?? `${hoop.id}${TURNED}`, width: hoop.height, height: hoop.width };
+  return { hoop: turned.id, custom_hoop: turned };
 }
 
 /** Use a hoop in the current design (one undo step). */

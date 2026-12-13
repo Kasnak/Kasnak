@@ -53,8 +53,18 @@ the build was made from uncommitted changes.
   everyone and keep updating there with one prompt.
 - `kasnak measure --travel` lists every visible travel run with its length, the objects on both
   sides and the step that laid it, plus the objects on both sides of each cut.
+- Machines by brand and model (PLAN.md D-92): 252 machines, from home machines to industrial
+  multi-head ones (Brother, Baby Lock, Bernina, Janome, Elna, Husqvarna Viking, Pfaff, Singer,
+  Tajima, Barudan, ZSK, Happy, Ricoma, SWF, Melco and more), with the hoops that come with each
+  machine and the ones sold separately. Search by brand, model or format; "Find my machine" in the
+  welcome dialog.
+- Custom hoops: rectangle, oval or round, in mm or inches, editable, starting from 275 standard hoop
+  sizes; turn a hoop 90°; the size the machine can really sew is shown under the hoop.
 
 ### Changed
+- The Pfaff Creative 1.5 lists its real hoops: the 240 × 150 Master Hoop that comes with it, and the
+  150 × 150 and 80 × 80 hoops sold separately. The old 120 × 115 stays as an older size for designs
+  that use it.
 - Less visible travel in new designs (PLAN.md D-91, defaults version 6): travel may show at most
   2.5 mm (it was 4 mm) on stitching of any colour, hides under narrower satins, can run along lines
   still to be sewn, and image to design starts each object where the previous one ended closest.

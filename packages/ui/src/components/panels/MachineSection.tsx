@@ -1,7 +1,8 @@
-// Machine choice in the Design panel (OU-03, D-44): built-in machines, "My machines" and the
-// design's own copy; "Save as my machine" / "Edit my machine" with an Advanced editor (formats,
-// needles, trimmer, colour change, trim mode, stitch limits, trim threshold, hoops incl. my
-// hoops, notes); the My machines list with use / export / remove and import (`.kasmachine`).
+// Machine choice in the Design panel (OU-03, D-44): built-in machines by brand and model (MA-01,
+// machines/MachineBrowser.tsx), "My machines" and the design's own copy; "Save as my machine" /
+// "Edit my machine" with an Advanced editor (formats, needles, trimmer, colour change, trim mode,
+// stitch limits, trim threshold, hoops incl. my hoops, notes); the My machines list with use /
+// export / remove and import (`.kasmachine`).
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,8 @@ import { Download, Save, Trash2, Upload } from 'lucide-react';
 import type { CheckLimits, ColorChangeMode, Hoop, MachineProfile, TrimMode } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { machineLabel } from '../../app/labels';
+import { MachineMenu } from '../../machines/MachineBrowser';
+import { machineName } from '../../machines/machineList';
 import { currentMachine } from '../../store/store';
 import { errorMessage } from '../../lib/format';
 import {
@@ -29,10 +32,8 @@ import {
 import { Disclosure, FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
 import { CheckLimitsGroup } from '../../issues/CheckLimits'; // wave Z (D-66)
 
-/** Display name of a machine (user machines: brand + model). */
-export function machineName(t: Parameters<typeof machineLabel>[0], m: MachineProfile): string {
-  return isUserMachineId(m.id) ? [m.brand, m.model].filter(Boolean).join(' ') : machineLabel(t, m);
-}
+/** Display name of a machine (re-exported for older imports). */
+export { machineName };
 
 export function MachineSection() {
   const { t } = useTranslation();
@@ -44,7 +45,6 @@ export function MachineSection() {
   const custom = useApp((s) => s.design?.settings.custom_machine ?? null);
   const [editing, setEditing] = useState(false);
   const fromDesign = custom && !mine.some((m) => m.id === custom.id) && !machines.some((m) => m.id === custom.id) ? custom : null;
-  const find = (id: string): MachineProfile | undefined => machines.find((m) => m.id === id) ?? mine.find((m) => m.id === id) ?? (custom?.id === id ? custom : undefined);
   const mineCurrent = machine ? mine.find((m) => m.id === machine.id) : undefined;
   const use = (m: MachineProfile) => (machines.some((b) => b.id === m.id) ? void c.setMachine(m.id) : void chooseMachine(c, m));
   const doImport = async () => {
@@ -66,21 +66,8 @@ export function MachineSection() {
 
   return (
     <>
-      <FieldRow label={t('machine.machine')} htmlFor="k-machine">
-        <Select
-          id="k-machine"
-          ariaLabel={t('machine.machine')}
-          value={machineId}
-          options={[
-            ...machines.map((m) => ({ value: m.id, label: machineLabel(t, m) })),
-            ...mine.map((m) => ({ value: m.id, label: machineName(t, m), group: t('myMachines.title') })),
-            ...(fromDesign ? [{ value: fromDesign.id, label: machineName(t, fromDesign), group: t('myMachines.fromDesign') }] : []),
-          ]}
-          onChange={(v) => {
-            const m = find(v);
-            if (m) use(m);
-          }}
-        />
+      <FieldRow label={t('machine.machine')}>
+        <MachineMenu label={machine ? machineName(t, machine) : machineId} value={machineId} mine={mine} fromDesign={fromDesign} onPick={use} />
       </FieldRow>
       {editing && machine ? (
         <MachineForm

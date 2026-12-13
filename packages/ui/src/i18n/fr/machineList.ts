@@ -1,0 +1,36 @@
+// French (beta, machine-translated) strings of machines/i18n.ts; same keys as machineListEn, terms in docs/i18n-glossary.md.
+import type { machineListEn } from '../../machines/i18n';
+
+export const machineListFr: typeof machineListEn = {
+  search: 'Rechercher une machine',
+  searchPlaceholder: 'Marque ou modèle, p. ex. PE800',
+  generic: 'Toute machine, par format de fichier',
+  class: {
+    home: 'Familiale',
+    'home-multi': 'Familiale multi-aiguilles',
+    commercial: 'Professionnelle',
+    industrial: 'Industrielle',
+    other: 'Autres',
+  },
+  largest: 'le plus grand {{size}}',
+  heads_one: '{{count}} tête',
+  heads_other: '{{count}} têtes',
+  models_one: '{{count}} modèle',
+  models_other: '{{count}} modèles',
+  none: 'Aucune machine ne correspond à « {{query}} ».',
+  findModel: 'Trouver ma machine par marque et modèle',
+  customHoop: 'Cadre personnalisé…',
+  round: 'Rond',
+  diameter: 'Diamètre',
+  editHoop: 'Modifier le cadre',
+  editHoopNamed: 'Modifier le cadre {{name}}',
+  saveHoop: 'Enregistrer le cadre',
+  unverified: 'non confirmé',
+  hoopIncluded: 'Fournis avec la machine',
+  hoopOptional: 'Vendus séparément',
+  hoopLegacy: 'Ancienne taille (non confirmée)',
+  sewingField: 'Brode jusqu’à {{size}}.',
+  turnHoop: 'Tourner le cadre de 90°',
+  preset: 'Partir de',
+  presetCustom: 'Une taille personnalisée',
+};

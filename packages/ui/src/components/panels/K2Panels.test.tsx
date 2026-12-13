@@ -365,7 +365,7 @@ describe('hoops and fabrics (HO-03, EF-18, EF-19)', () => {
     expect(store.getState().hoopPrefs.favourites).toEqual([s.hoop]);
     fireEvent.click(screen.getByRole('switch', { name: 'Show favourite hoops only' }));
     const hoopSelect = screen.getByRole('combobox', { name: 'Hoop' }) as HTMLSelectElement;
-    expect(hoopSelect.options).toHaveLength(1);
+    expect([...hoopSelect.options].map((o) => o.text)).toEqual(['Magnetic (130 × 180 mm · Oval) ★', 'Custom hoop…']); // MA-01: + "Custom hoop…"
   });
 
   it('shows the stabiliser, saves my fabric, exports and imports .kasfabric', async () => {
@@ -528,7 +528,7 @@ describe('my machines (OU-03)', () => {
     expect(s.custom_machine?.max_stitch).toBeCloseTo(12.7, 2);
     expect(currentMachine(store.getState())?.id).toBe(s.machine);
     expect(engine.mock.settings.get('ui.machines')).toHaveLength(1);
-    expect((screen.getByRole('combobox', { name: 'Machine' }) as HTMLSelectElement).value).toBe(s.machine);
+    expect(screen.getByRole('button', { name: /^Machine: / }).textContent).toBe('Shop Ten needle'); // MA-01: the picker button
     // export / import
     fireEvent.click(screen.getByRole('button', { name: /My machines \(1\)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Export Shop Ten needle as a .kasmachine file' }));

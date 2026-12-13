@@ -143,3 +143,33 @@ pub fn find_chart(id: &str, user: &[ThreadChart]) -> Option<ThreadChart> {
     }
     kasnak_threads::find_chart(id, user)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every built-in machine (MA-01 data file) is usable as it is: numbers the engine keeps,
+    /// formats Kasnak writes, hoops of 20–1500 mm with unique ids, a known class.
+    #[test]
+    fn builtin_machines_are_usable() {
+        for m in builtin_machines() {
+            assert!(sanitize_machine(&m).1.is_empty(), "{}: {:?}", m.id, sanitize_machine(&m).1);
+            let writes =
+                |f: &String| kasnak_formats::Format::from_extension(f).is_some_and(|f| f.can_write());
+            assert!(
+                !m.formats.is_empty() && m.formats.iter().all(writes),
+                "{}: formats {:?}",
+                m.id,
+                m.formats
+            );
+            assert!(!m.hoops.is_empty(), "{}: no hoop", m.id);
+            let mut ids = std::collections::HashSet::new();
+            for h in &m.hoops {
+                let ok = |v: f64| (20.0..=1500.0).contains(&v);
+                assert!(ok(h.width) && ok(h.height) && ids.insert(&h.id), "{}: hoop {}", m.id, h.id);
+            }
+            let classes = ["home", "home-multi", "commercial", "industrial"];
+            assert!(m.class.as_deref().is_none_or(|c| classes.contains(&c)), "{}: class {:?}", m.id, m.class);
+        }
+    }
+}

@@ -804,9 +804,17 @@ change applies to every selected object as **one** undo step.
   design name field.
 - **Hoop** (HO-03, D-44; `HoopSection`, `lib/userHoops.ts`): one select with the machine's hoops,
   "My hoops" and "From this design" (a custom hoop opened on another computer); a star marks
-  favourites; "Show favourite hoops only" (the current hoop always stays listed); **Add hoop** (name,
-  sewing width / height in the user's units, rectangle / oval; 20–1500 mm) adds it to My hoops and
-  uses it. Choosing a user hoop writes `settings.hoop = id` plus a copy in `settings.custom_hoop`
+  favourites; "Show favourite hoops only" (the current hoop always stays listed); **Add hoop**, also
+  **Custom hoop…** at the end of the hoop select and in the top bar's machine popover (`HoopForm`:
+  name, sewing width / height in the user's units, rectangle / oval / round — round is an oval with
+  one diameter; 20–1500 mm; **Start from** offers the researched standard hoops by system,
+  `machines/hoopPresets.json`) adds it to My hoops and uses it. My hoops: use, **edit** (same id and
+  place; the open design's copy follows in one undo step, MA-01), remove. MA-01: machine hoops are
+  grouped "Comes with the machine", unknown, "Sold separately" and "Older size (unverified)"
+  (`Hoop.included` / `legacy`); the hint under the select gives the chosen hoop's sewing field (built-in
+  hoops are clipped to the machine's field and stored landscape); **Turn the hoop 90°** (not for
+  square / round hoops) stores a turned copy in the design (`custom_hoop`, id + `-turned`), and turning
+  again goes back to the original hoop. Choosing a user hoop writes `settings.hoop = id` plus a copy in `settings.custom_hoop`
   (one undo step); `currentHoop(s)` returns that copy. Stored in the host setting `ui.hoops`
   (`{ mine, favourites, favouritesOnly }`, sanitised on load). `hoopChoices` / `chooseHoop` are
   reusable by other pickers (top bar).
@@ -819,8 +827,15 @@ change applies to every selected object as **one** undo step.
   changes"). My fabrics: use, export (`.kasfabric` = `{ "format": "kasnak-fabric", "version": 1,
   "fabric": {…} }` JSON via `host.saveFile`), remove; **Import fabric…** (`host.openFile`, ≤ 64 KB,
   validated and clamped, ids forced into `user-…`).
-- **Machine** (OU-03, D-44; `MachineSection`, `lib/userMachines.ts`): the select lists built-in
-  machines, "My machines" and the design's own copy. **Save as my machine** / **Edit my machine**
+- **Machine** (OU-03, D-44, MA-01; `MachineSection`, `machines/MachineBrowser.tsx`,
+  `lib/userMachines.ts`): a button with the machine's name opens the machine picker in a popover
+  (the top bar's machine popover and the welcome dialog's "Find my machine by brand and model" use the
+  same `MachineBrowser`): a search field (every word must match brand, model, id or format; case and
+  accents ignored), the generic profiles first, then My machines and the design's own copy, then
+  brand → model grouped by class (home, home multi-needle, commercial, industrial; brands A–Z, the
+  chosen machine's brand open). Each model shows needles, heads, formats and its largest hoop in the
+  user's units; picking it sets the machine and a hoop the design fits in. Plain selects (image to
+  embroidery, batch conversion) group the models by brand (`machineOptions`). **Save as my machine** / **Edit my machine**
   opens an editor: brand, model or name, file formats (chips; preferred format first), needles, and
   under Advanced: thread trimmer, colour change (stop / needle change), how trims are written (trim
   code / n jumps / none), longest stitch, shortest stitch (≤ longest / 4), longest frame move, trim

@@ -143,11 +143,8 @@ fn guide_and_context_know_the_new_capabilities() {
     let mut d = design(vec![rect("Leaf", 0.0, 0.0, 10.0, 10.0, 0)]);
     let leaf = d.objects[0].id;
     d.settings.custom_hoop = Some(kasnak_core::Hoop {
-        id: "user-1".into(),
-        name: "Magnetic 5x7".into(),
-        width: 130.0,
-        height: 180.0,
         shape: HoopShape::Oval,
+        ..kasnak_core::Hoop::new("user-1", "Magnetic 5x7", 130.0, 180.0)
     });
     d.settings.hoop = Some("user-1".into());
     d.settings.defaults_version = 1;

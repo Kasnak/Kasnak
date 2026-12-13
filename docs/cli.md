@@ -138,7 +138,9 @@ Exits with 1 on failure.
 
 ### `list machines|fabrics|formats|fonts|charts`
 List built-in machine profiles (with hoops), fabric profiles, file formats, fonts and thread
-charts.
+charts. Machines are listed by brand (the generic profiles first) with each model's id, class,
+formats, needles and hoops; `kasnak list machines brother` shows only those whose brand, model, id
+or class contains the text.
 
 ## Output
 

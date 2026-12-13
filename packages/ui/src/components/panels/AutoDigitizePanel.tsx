@@ -22,7 +22,8 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { AutoDigitizeOptions, ColorPreview, ImageInfo } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
-import { cmdLabel, fabricLabel, machineLabel } from '../../app/labels';
+import { cmdLabel, fabricLabel } from '../../app/labels';
+import { machineOptions } from '../../machines/machineList';
 import type { Controller } from '../../store/controller';
 import { useObjectUrl } from '../common/useObjectUrl';
 import { Disclosure, FieldRow, NumberField, Segmented, Select, SwitchRow } from '../common/controls';
@@ -461,7 +462,7 @@ function AutoDigitizeBody() {
               <Select
                 ariaLabel={t('machine.machine')}
                 value={machineChoice ?? settings.machine}
-                options={machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))}
+                options={machineOptions(t, machines)}
                 onChange={setMachineChoice}
               />
             </FieldRow>

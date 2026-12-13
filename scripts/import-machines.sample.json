@@ -1,0 +1,52 @@
+{
+  "_note": "HAND-MADE SAMPLE for the tests of scripts/import-machines.mjs. Not researched data: made-up brands and numbers. Never import it into the app.",
+  "machines": [
+    {
+      "brand": "Sample Co", "model": "Home 100", "id": "sample-co-home-100", "class": "home", "years": "2020-",
+      "formats": ["PES", "pec", "dst"], "needles": 1, "heads": 1, "trimmer": true,
+      "max_stitch_mm": 12.7, "min_stitch_mm": 0.1, "speed_spm": 850, "field_mm": [130, 180],
+      "hoops": [
+        { "name": "Optional 4x4", "width": 100, "height": 100, "shape": "rect", "included": false, "note": "optional" },
+        { "name": "Large 5x7", "width": 130, "height": 180, "shape": null, "included": true, "note": "" },
+        { "name": "Multi 5x12", "width": 127, "height": 305, "shape": "rect", "included": null, "note": "multi-position" }
+      ],
+      "cap": false, "notes": "researcher note, not copied", "sources": ["https://example.com/home-100"], "confidence": "high"
+    },
+    {
+      "brand": "Sample Co", "model": "Ind 1506", "class": "industrial", "formats": [],
+      "needles": 24, "heads": 6, "speed_spm": 1200, "field_mm": "500 x 400",
+      "hoops": [
+        { "name": "Round 15", "width": 150, "height": 150, "shape": "round", "included": true },
+        { "name": "Too big", "width": 600, "height": 600, "shape": "rect", "included": false }
+      ],
+      "cap": true, "sources": "https://example.com/ind-1506", "confidence": "medium"
+    },
+    {
+      "brand": "Other Co", "model": "Basic 4", "class": "home", "formats": ["jef"], "needles": 1,
+      "trimmer": false, "field_mm": { "width": 100, "height": 100 }, "hoops": [], "confidence": "low"
+    },
+    {
+      "brand": "Sample Co", "model": "Pro 1", "class": "commercial", "formats": [".EXP", "dst"], "needles": 1,
+      "min_stitch_mm": 0.5, "field_mm": [300, 200], "hoops": [{ "name": "Pro frame", "width": 300, "height": 200 }]
+    },
+    {
+      "brand": "Sample Co", "model": "Multi 10", "class": "home-multi", "formats": ["tap"], "needles": 10,
+      "field_mm": [200, 300], "hoops": [{ "name": "Multi 200 x 300", "width": 200, "height": 300 }]
+    },
+    { "brand": "Janome", "model": "Sample J", "class": "home", "formats": [], "needles": 1, "field_mm": [140, 140] },
+    { "brand": "Sample Co", "model": "No format", "class": "home", "formats": [], "needles": 1, "field_mm": [100, 100] },
+    { "brand": "Sample Co", "model": "Art only", "class": "home", "formats": ["art", "hus"], "needles": 1, "field_mm": [100, 100] },
+    { "brand": "Sample Co", "model": "Toy", "class": "toy", "formats": ["pes"], "needles": 1, "field_mm": [100, 100] },
+    { "brand": "Sample Co", "model": "Home 100 again", "id": "sample-co-home-100", "class": "home", "formats": ["pes"], "needles": 1, "field_mm": [100, 100] },
+    {
+      "brand": "PFAFF", "model": "creative 1.5", "id": "pfaff-creative-1-5", "class": "home", "formats": ["vp3"], "needles": 1, "speed_spm": 800,
+      "max_stitch_mm": 3, "field_mm": [240, 150],
+      "hoops": [
+        { "name": "creative Master Hoop", "width": 240, "height": 150, "included": true },
+        { "name": "creative All Fabric Hoop II", "width": 150, "height": 150, "included": false },
+        { "name": "creative Petite Square Hoop", "width": 80, "height": 80, "included": false }
+      ],
+      "sources": ["https://example.com/creative-1-5"]
+    }
+  ]
+}

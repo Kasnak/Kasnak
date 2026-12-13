@@ -21,6 +21,8 @@ import { layoutEn } from '../functions/i18n';
 // wave Z (D-66): issues / check limits / connect gaps, quicker to sew, test swatches
 import { issuesEn } from '../issues/i18n';
 import { simplifyEn } from '../simplify/i18n';
+// MA-01: machine list by brand and model, custom hoops
+import { machineListEn } from '../machines/i18n';
 import { swatchesEn } from '../swatches/i18n';
 // draw tools (pen / point tools, smart guides): their strings live in draw/i18n.ts
 import { drawEn } from '../draw/i18n';
@@ -53,6 +55,7 @@ export const en = {
   // wave Z (D-66)
   issues: issuesEn,
   simplify: simplifyEn,
+  machineList: machineListEn,
   swatches: swatchesEn,
   draw: drawEn,
   quickbar: quickbarEn,

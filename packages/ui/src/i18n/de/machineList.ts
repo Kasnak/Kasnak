@@ -1,0 +1,36 @@
+// German (beta, machine-translated) strings of machines/i18n.ts; same keys as machineListEn, terms in docs/i18n-glossary.md.
+import type { machineListEn } from '../../machines/i18n';
+
+export const machineListDe: typeof machineListEn = {
+  search: 'Maschinen suchen',
+  searchPlaceholder: 'Marke oder Modell, z. B. PE800',
+  generic: 'Jede Maschine, nach Dateiformat',
+  class: {
+    home: 'Haushalt',
+    'home-multi': 'Haushalt, Mehrnadel',
+    commercial: 'Gewerblich',
+    industrial: 'Industrie',
+    other: 'Sonstige',
+  },
+  largest: 'größter {{size}}',
+  heads_one: '{{count}} Kopf',
+  heads_other: '{{count}} Köpfe',
+  models_one: '{{count}} Modell',
+  models_other: '{{count}} Modelle',
+  none: 'Keine Maschine passt zu „{{query}}“.',
+  findModel: 'Meine Maschine nach Marke und Modell finden',
+  customHoop: 'Eigener Stickrahmen…',
+  round: 'Rund',
+  diameter: 'Durchmesser',
+  editHoop: 'Stickrahmen bearbeiten',
+  editHoopNamed: 'Stickrahmen {{name}} bearbeiten',
+  saveHoop: 'Stickrahmen speichern',
+  unverified: 'nicht bestätigt',
+  hoopIncluded: 'Im Lieferumfang',
+  hoopOptional: 'Separat erhältlich',
+  hoopLegacy: 'Ältere Größe (nicht bestätigt)',
+  sewingField: 'Stickt bis {{size}}.',
+  turnHoop: 'Stickrahmen um 90° drehen',
+  preset: 'Vorlage',
+  presetCustom: 'Eigene Größe',
+};

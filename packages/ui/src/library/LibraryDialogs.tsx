@@ -10,6 +10,7 @@ import { FORMATS, type ConvertResult, type EngineApi, type Format, type ImportRe
 import { useApp, useController } from '../app/context';
 import { currentHoop } from '../store/store';
 import { machineLabel } from '../app/labels';
+import { machineOptions } from '../machines/machineList';
 import { Modal } from '../components/common/Modal';
 import { Disclosure, NumberField, Select, SwitchRow } from '../components/common/controls';
 import { useObjectUrl } from '../components/common/useObjectUrl';
@@ -174,7 +175,7 @@ function ConvertDialog({ paths, onClose }: { paths: string[]; onClose: () => voi
               id="k-lib-cv-machine"
               ariaLabel={t('library.convertDlg.machine')}
               value={machine}
-              options={[{ value: '', label: t('library.convertDlg.noMachine') }, ...machines.map((m) => ({ value: m.id, label: machineLabel(t, m) }))]}
+              options={[{ value: '', label: t('library.convertDlg.noMachine') }, ...machineOptions(t, machines)]}
               onChange={(v) => {
                 setMachine(v);
                 const m = machines.find((x) => x.id === v);

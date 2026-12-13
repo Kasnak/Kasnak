@@ -10,6 +10,9 @@ import { LanguageSelect } from './SimpleDialogs';
 import { buildTemplates, type Template } from '../../app/templates';
 import { pathToSvg } from '../../lib/bezier';
 import { machineLabel } from '../../app/labels';
+import { Disclosure } from '../common/controls';
+import { MachineBrowser } from '../../machines/MachineBrowser';
+import { GENERIC_BRAND } from '../../machines/machineList';
 // ui-library (K3, LB-11): the user's own templates next to the starters
 import { TemplateGallery } from '../../library';
 
@@ -116,7 +119,8 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
           <p className="k-field-hint">{t('settings.betaNote')}</p>
           <h4 className="k-welcome-h">{t('welcome.machineQuestion')}</h4>
           <div className="k-machine-grid" role="radiogroup" aria-label={t('machine.machine')}>
-            {machines.map((m) => (
+            {/* MA-01: the generic profiles (and a model found below); every model is in "Find my machine" */}
+            {machines.filter((m) => m.brand === GENERIC_BRAND || m.id === machine).map((m) => (
               <button
                 key={m.id}
                 type="button"
@@ -147,6 +151,15 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
               <span className="k-machine-sub">{t('welcome.dontKnowSub')}</span>
             </button>
           </div>
+          <Disclosure title={t('machineList.findModel')}>
+            <MachineBrowser
+              value={unknown ? null : machine}
+              onPick={(m) => {
+                setMachine(m.id);
+                setUnknown(false);
+              }}
+            />
+          </Disclosure>
         </>
       )}
       {step === 2 && (

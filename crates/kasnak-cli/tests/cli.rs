@@ -348,3 +348,14 @@ fn k3_report_vector_colorway_and_kas_conversion() {
     assert!(o.status.success());
     assert!(text(&o).0.contains("Thread usage:"), "{}", text(&o).0);
 }
+
+#[test]
+fn list_machines_by_brand_and_search() {
+    let (out, _) = text(&kasnak(&["list", "machines"]));
+    assert!(out.starts_with("Generic\n"), "generic profiles first: {out}");
+    assert!(out.contains("\nPfaff\n  pfaff-creative-1.5"), "original Pfaff profiles first");
+    let (out, _) = text(&kasnak(&["list", "machines", "PFAFF"]));
+    assert!(out.contains("pfaff-creative-1.5") && !out.contains("generic-dst"));
+    let (out, _) = text(&kasnak(&["list", "machines", "no such machine"]));
+    assert!(out.contains("No machine matches"));
+}

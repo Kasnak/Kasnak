@@ -156,7 +156,7 @@ fn machine_hoops(v: &Value) -> Result<Vec<Hoop>, String> {
             .map(|s| truncate(s.trim(), 60))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("{} × {} mm", fmt_num(w), fmt_num(hh)));
-        out.push(Hoop { id, name, width: w, height: hh, shape });
+        out.push(Hoop { shape, ..Hoop::new(&id, &name, w, hh) });
     }
     if out.is_empty() {
         return Err("a machine needs at least one hoop".into());
@@ -187,8 +187,9 @@ impl Ctx<'_> {
         all.extend(settings.custom_machine.clone());
         let base = match m.get("based_on").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
             Some(b) => all.iter().find(|x| x.id.eq_ignore_ascii_case(b)).cloned().ok_or_else(|| {
-                let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
-                format!("unknown based_on machine '{b}'. Available: {}", ids.join(", "))
+                format!(
+                    "unknown based_on machine '{b}'; list_catalog machines (brand / search) lists the ids"
+                )
             })?,
             None => self.engine.machine(),
         };
@@ -385,16 +386,28 @@ impl Ctx<'_> {
         let mut machines = Engine::machines();
         machines.extend(settings.custom_machine.clone());
         if let Some(m) = opt_str(args, "machine")? {
+            // By id, "brand model", or a model name only one brand has (MA-01).
+            let by_model: Vec<_> = machines.iter().filter(|p| p.model.eq_ignore_ascii_case(&m)).collect();
             let found = machines
                 .iter()
                 .find(|p| {
                     p.id.eq_ignore_ascii_case(&m) || format!("{} {}", p.brand, p.model).trim().eq_ignore_ascii_case(&m)
                 })
+                .or(if by_model.len() == 1 { Some(by_model[0]) } else { None })
                 .ok_or_else(|| {
-                    let ids: Vec<&str> = machines.iter().map(|p| p.id.as_str()).collect();
+                    let q = m.to_lowercase();
+                    let like: Vec<String> = machines
+                        .iter()
+                        .filter(|p| {
+                            let text = format!("{} {} {}", p.brand, p.model, p.id).to_lowercase();
+                            q.split_whitespace().any(|w| text.contains(w))
+                        })
+                        .take(10)
+                        .map(|p| format!("{} ({} {})", p.id, p.brand, p.model))
+                        .collect();
+                    let like = if like.is_empty() { String::new() } else { format!(" Similar: {}.", like.join(", ")) };
                     format!(
-                        "unknown machine '{m}'. Available: {}. A machine of your own: custom_machine {{brand, model, based_on, …}}",
-                        ids.join(", ")
+                        "unknown machine '{m}'.{like} list_catalog machines with brand or search lists the models. A machine of your own: custom_machine {{brand, model, based_on, …}}"
                     )
                 })?;
             if found.id != settings.machine {
@@ -458,7 +471,7 @@ impl Ctx<'_> {
                     Some(_) => return Err("custom_hoop name must be a non-empty string".into()),
                 };
                 let id = user_id(m.get("id"))?;
-                let hoop = Hoop { id: id.clone(), name, width: w, height: h, shape };
+                let hoop = Hoop { shape, ..Hoop::new(&id, &name, w, h) };
                 // The same hoop again (any id) changes nothing but its selection.
                 let same = settings.custom_hoop.as_ref().filter(|c| {
                     c.name == hoop.name

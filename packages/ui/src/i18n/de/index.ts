@@ -14,6 +14,7 @@ import { elementsDe } from './elements';
 import { layoutDe } from './layout';
 import { issuesDe } from './issues';
 import { simplifyDe } from './simplify';
+import { machineListDe } from './machineList';
 import { swatchesDe } from './swatches';
 import { drawDe } from './draw';
 import { quickbarDe } from './quickbar';
@@ -34,6 +35,7 @@ export const de: Translation = {
   layout: layoutDe,
   issues: issuesDe,
   simplify: simplifyDe,
+  machineList: machineListDe,
   swatches: swatchesDe,
   draw: drawDe,
   quickbar: quickbarDe,

@@ -797,6 +797,10 @@ export interface Hoop {
   height: number;
   /** Sewing-field shape. Missing = 'rect'. */
   shape?: 'rect' | 'oval';
+  /** Built-in list (MA-01): true = comes with the machine, false = sold separately, missing = unknown. */
+  included?: boolean | null;
+  /** An older built-in size kept so designs that chose it still open; listed last. */
+  legacy?: boolean;
 }
 
 export type ColorChangeMode = 'stop' | 'needle_change';
@@ -820,7 +824,23 @@ export interface MachineProfile {
   notes: string;
   /** Where design checks draw the line (wave Z, D-66). Missing = built-in limits. */
   check_limits?: CheckLimits | null;
+  /** Built-in list (MA-01): machine class; missing for user machines and the generic profiles. */
+  class?: MachineClass | null;
+  /** Sewing heads of multi-head machines. */
+  heads?: number | null;
+  /** Top speed from the maker's specifications (stitches per minute). */
+  speed?: number | null;
+  /** A cap frame is available. */
+  cap?: boolean;
+  /** Public pages the specifications come from. */
+  sources?: string[];
+  /** The specifications could not be confirmed (shown as unverified). */
+  unverified?: boolean;
 }
+
+/** Classes of the built-in machine list (MA-01). */
+export type MachineClass = 'home' | 'home-multi' | 'commercial' | 'industrial';
+export const MACHINE_CLASSES: MachineClass[] = ['home', 'home-multi', 'commercial', 'industrial'];
 
 /** Design-check thresholds in mm (density: mm of thread per mm²). null / missing = built in. */
 export interface CheckLimits {

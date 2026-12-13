@@ -609,7 +609,9 @@
         "name": { "type": "string" },
         "width": { "type": "number" },
         "height": { "type": "number" },
-        "shape": { "enum": ["rect", "oval"], "default": "rect" }
+        "shape": { "enum": ["rect", "oval"], "default": "rect" },
+        "included": { "type": ["boolean", "null"], "default": null, "description": "built-in list: true = comes with the machine, false = sold separately, null = unknown" },
+        "legacy": { "type": "boolean", "default": false, "description": "an older built-in size kept so designs that chose it still open" }
       }
     },
     "FabricProfile": {
@@ -725,7 +727,13 @@
         "max_jump": { "type": "number" },
         "trim_threshold": { "type": "number" },
         "hoops": { "type": "array", "items": { "$ref": "#/$defs/Hoop" } },
-        "notes": { "type": "string", "default": "" }
+        "notes": { "type": "string", "default": "" },
+        "class": { "type": "string", "description": "home, home-multi, commercial or industrial (built-in list, MA-01)" },
+        "heads": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "speed": { "type": "integer", "minimum": 0, "description": "top speed, stitches per minute" },
+        "cap": { "type": "boolean", "default": false, "description": "a cap frame is available" },
+        "sources": { "type": "array", "default": [], "items": { "type": "string" }, "description": "public pages the specifications come from" },
+        "unverified": { "type": "boolean", "default": false, "description": "the specifications could not be confirmed" }
       }
     },
     "GlyphOverride": {
