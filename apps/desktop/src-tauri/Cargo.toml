@@ -24,7 +24,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 kasnak-core.workspace = true
-kasnak-engine.workspace = true
+kasnak-engine = { workspace = true, features = ["portrait-model"] }
 kasnak-file.workspace = true
 kasnak-formats.workspace = true
 kasnak-image.workspace = true

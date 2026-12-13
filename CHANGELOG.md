@@ -11,10 +11,27 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- Image to embroidery: a new style, **Portrait (faceless)** (PLAN.md D-101). From an ordinary photo of one or more
+  people it makes a low-detail design like the "faceless portrait" shirts: the background is
+  gone, hair is one flat dark area, face and skin one flat skin colour with no eyes, nose or
+  mouth, each garment its own colour, plus a few thin stitched lines for folds, seams, hands and
+  hair. Usually 4–7 threads, 90 mm tall by default (a chest print), sewn clothes → skin → hair →
+  details, at most 6 thread layers. It uses a small person-recognition model built into the
+  desktop app (Google MediaPipe Selfie Multiclass, Apache-2.0; it runs on your computer, nothing
+  is uploaded). Desktop app and `kasnak digitize --style portrait` only for now; the web version
+  does not offer it. The CLI also gets `--style` and `--height`.
+
 ### Changed
 - The sew-out simulator has its own **Sew-out** button in the top bar, next to Final look and
   Export. One click opens it and starts playing; click again to close it. View ▸ Sew-out
   simulator and Ctrl+Shift+R still work and open it paused.
+
+### Fixed
+- Realistic previews, PNG exports, production sheets and Explorer thumbnails no longer show a
+  darker diagonal band across a one-colour fill. Fill rows lie half a thread apart, and a fill
+  section sewn towards the light showed only the dark sides of its threads; both sides of a
+  thread are now lit alike, and a colour's drop shadows no longer fall on its own threads.
 
 ## [0.7.5] — 2026-12-13
 

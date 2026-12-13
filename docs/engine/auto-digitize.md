@@ -4,6 +4,8 @@ Owner: **image team**. Turns a raster image (PNG, JPEG, WebP, BMP, GIF) into **n
 objects**: fills (closed paths), satin columns (`Shape::Column` with rails and rungs), satin
 centre lines and run lines (paths). It uses classic computer vision only (no AI provider, no
 heavy CV crates). Every algorithm is written from scratch (clean room). See `PLAN.md` §6.13.
+The one exception is the Portrait (faceless) style, which runs an embedded person-segmentation
+model (see *Portrait (faceless)*).
 
 ## API
 
@@ -15,7 +17,9 @@ pub struct AutoDigitizeOptions {
     crop: Option<CropRect>, brightness, contrast, sharpen, thread_chart: Option<String>,
     region_mode: RegionMode,
     outlines_only: bool,          // wave K4 (AD-06): guide objects only
+    height_mm: Option<f64>,       // design height instead of width_mm (None = width_mm)
 }
+pub enum DigitizeStyle { Auto, Logo, Illustration, Photo, Portrait } // Portrait: feature `portrait-model`
 pub struct CropRect { x, y, width, height }            // image pixels, f64
 pub enum RegionMode { Fill, Satin, CentreRun, OutlineRun } // "fill" | "satin" | "centre_run" | "outline_run"
 pub fn auto_digitize(image_bytes: &[u8], options: &AutoDigitizeOptions) -> Result<(Vec<Object>, Vec<Thread>)>;
@@ -54,7 +58,7 @@ Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums
 | `detail` | 0..1 | `0.5` | See *Parameters*. |
 | `min_region_mm2` | number | `2` | Smaller regions merge into neighbours (salient details excepted). |
 | `outlines` | bool | `false` | Contour ("Kontur ekle"): every visible region boundary once, sewn last in one contrasting thread. |
-| `style` | `"auto"` \| `"logo"` \| `"illustration"` \| `"photo"` | `"auto"` | Kind of artwork. `auto` = `illustration` when the image has a strong dark thin-line layer, else `logo` (`photo` is never chosen automatically). |
+| `style` | `"auto"` \| `"logo"` \| `"illustration"` \| `"photo"` \| `"portrait"` | `"auto"` | Kind of artwork. `auto` = `illustration` when the image has a strong dark thin-line layer, else `logo` (`photo` and `portrait` are never chosen automatically). `portrait`: see *Portrait (faceless)*; an error in builds without the model. |
 | `line_art` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | Separate dark thin strokes before color reduction. `auto`: on for illustrations / strong line layers, off for photos. |
 | `outline_color` | `"#rrggbb"` or `null` | `null` | Contour thread. `null` = the image's darkest line-art color if it has line art, else `#1b1b1b`. |
 | `outline_style` | `"run"` \| `"bean"` \| `"satin"` | `"bean"` | Contour stitch (bean = triple run). |
@@ -66,6 +70,7 @@ Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums
 | `thread_chart` | chart id or `null` | `null` | Match the colors to that chart while digitizing (AD-05); the threads are the chart's (brand, code, name). Unknown id = error; `""` = none. |
 | `region_mode` | `"fill"` | `"satin"` | `"centre_run"` | `"outline_run"` | `"fill"` | `digitize_region` only (IN-20). See *Click-to-digitize modes*. |
 | `outlines_only` | bool | `false` | Trace only (AD-06): the region shapes as guide objects, never stitched. See *Outlines only*. |
+| `height_mm` | number or `null` | `null` | Final content height; `width_mm` is then ignored and the width follows the aspect ratio. `auto_digitize` only (the working resolution follows the derived width). |
 
 `auto_digitize` output:
 - objects are **centred on the origin** (design origin = hoop centre) and the content is exactly
@@ -350,6 +355,150 @@ hand or to export as SVG:
 A 30 mm circle traces within 0.1 mm of the true edge with 60 Bezier nodes and exactly 360° of
 turning (`tests/outlines_only.rs`).
 
+## Portrait (faceless)
+
+`style: "portrait"` turns an ordinary photo of one or more people into a low-detail design like
+the custom "faceless portrait" shirts: the background is gone, hair (and beard) is one flat dark
+area, face and body skin are one flat skin colour **without eyes, nose or mouth**, every garment
+is its own flat colour, and a few thin running-stitch detail lines in a contrasting shade show
+the strongest folds and seams, fingers, an arm over the body, some hair strands and the line
+between two touching parts of the same thread. Typically 4–7 threads; people read by their
+silhouette (a face in profile reads from its outline). Module `portrait` (`src/portrait.rs`).
+
+**Model.** Google MediaPipe *Selfie Multiclass* 256 × 256 (Apache-2.0, `crates/kasnak-image/models/NOTICE`
+and `LICENSE`; model card: <https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass>).
+Classes per pixel: background, hair, body skin, face skin, clothes, others (accessories). Face
+skin covers the eyes and the mouth, so faces are featureless by construction. It is converted at
+dev time (`crates/kasnak-image/tools/portrait-model`, a standalone crate: `cargo run --release --
+<model.tflite> <out.nnef.tar> [photos…]`) into tract's NNEF archive with **f16 weights**
+(8,984,064 B; sha256 in `NOTICE`). tract-tflite 0.23 has no `TRANSPOSE_CONV`, so the converter cuts
+the model's last two operators (a 2 × 2 stride-2 transposed convolution and the 1 × 1 class
+convolution, linear) off the flatbuffer and rebuilds them with tract-core ops, checked against a
+plain evaluation of the TFLite definitions (max error 1e-6). f16 vs f32 on four bench photos:
+99.97–99.99 % of the pixels keep their class, largest probability change 0.03. At run time only
+`tract-nnef` (no default features) loads the archive; the f16 weight files are cast to f32 as
+they load, so the computation is f32. Input: the photo stretched to 256 × 256 (bilinear), values
+`(c − 127.5) / 127.5`; output: 6 logits per pixel (softmax).
+
+**Builds.** The archive is embedded with `include_bytes!` behind the cargo feature
+`portrait-model` of `kasnak-image` (forwarded by `kasnak-engine`), enabled by `kasnak-desktop` and
+`kasnak-cli` only — not by the MCP sidecar (`build-native.mjs` builds it alone, so the desktop's
+feature does not unify into it) and not by wasm. No file is added to the install folder (the
+updater replaces only the executables). Without the feature the style is an `Invalid` error
+("not available in this build: it needs the Kasnak desktop app or the kasnak CLI"); the web UI
+does not offer it. Load and optimise once per process ≈ 0.2 s; one inference ≈ 0.25 s on one
+core (release; the tract crates are built with `opt-level = "s"` in the workspace's release
+profile: 5.3 MB smaller, inference ≈ 25 % slower); results of the last three model inputs are
+cached (the live preview and "Make embroidery" of one photo run the model once). Release size:
+`kasnak-desktop.exe` 40,572,928 → 61,972,480 B (+20.4 MiB: the 9 MB archive and ≈ 12 MB of
+tract code); `kasnak-mcp.exe` and the wasm do not get the model.
+
+**Pipeline.**
+
+1. **Segment** the whole photo; when the people fill less than ≈ 45 % of it, run the model
+   again on the crop around them (more model pixels per person).
+2. **Crop** to the people: person-mask components (8-connected, not background) at least 3 % of
+   the largest, and 25 % when they touch the photo's left, top or right edge (stray blobs and a
+   stranger cut off by the frame go; people are often cut at the bottom), plus 3 %; the same
+   rule cleans the upsampled working image. The working image is built there at the usual resolution for the final size (`px_target_mm`, bilateral denoise);
+   crop, brightness / contrast / sharpen apply as for every style (the model sees the
+   unadjusted photo).
+3. **Upsample** the class probabilities to the working resolution by joint bilateral upsampling
+   (4 × 4 model pixels, spatial σ 1 model pixel, colour σ 10 ΔE76 against the model input's
+   colours), so hair and shoulders follow the photo's edges; argmax; a mode filter of ≈ 0.25 mm.
+4. **Regions.** Dark photos first: the lightness over the people is stretched from its 2nd to
+   its 98th percentile up to a range of 80 L\* (gain ≤ 2.2, the darkest tone fixed, so black stays
+   black; a normal photo is not touched). **Beards**: the model calls a beard face skin, so in
+   the face below 45 % of its height, pixels at least 18 L\* darker than the face's median seed
+   a beard that grows through the lower face's greyish pixels (chroma under half the face's:
+   grey beards); gaps up to 0.6 mm are closed, every hole it encloses (the mouth, grey streaks)
+   is filled and the outline is smoothed over the same radius, so it reads as one shape. A beard
+   of at least 2 mm² and 20 % of the face becomes hair (the upper face is never touched, so
+   shadows there never turn into hair; on the bench, beards cover 22–29 % of the face, the
+   largest false blob — a shadowed chin — 18 %). Hair → one colour (its
+   35th lightness percentile: the darker tones, median a\*, b\*). Face and body skin → one colour (70th lightness percentile; hue kept within 35–70°
+   and chroma ≥ 16, so a colour cast or a ginger beard does not give a grey or mauve skin);
+   holes in the face (only face skin around them, ≤ 15 % of the face: eyes, brows, glasses,
+   mouth) and small non-clothes holes in body skin (≤ 4 mm²) are filled — a beard reaching the
+   neck stays. Clothes → **garments**: fine k-means colours (`quantize`, 10 clusters), a mode
+   filter, then region merging: touching areas merge while their mean colours are within 15 with
+   lightness counting half (shading is not a new garment), or within 30 across a soft boundary
+   (mean colour step under 3.5 ΔE76 per pixel over a three-pixel span: a lit and a shaded half;
+   a seam between two garments measured 4.6–16 on the bench, the one soft merge 3.1); areas under
+   1.5 % of the clothes (≥ 2 × the minimum region) merge into their most similar clothes
+   neighbour. Then **prints and fringes**: an area whose outline is ragged (perimeter ≥ 3.5 × a
+   disc's of its area) joins the neighbour it shares the most boundary with, and two areas whose
+   boundary is at least 3 × as long as its box's diagonal (colours interleaved along a wiggly
+   line) become one — both only between colours within 25 (shades and print colours of one
+   garment, not a white shirt inside a dark jacket) and never for a detail enclosed by a garment
+   (boundary over 70 % of its outline: a bow tie, a logo). Each garment takes its median colour;
+   one made of such pieces takes the largest piece's when it covers ≥ 60 %, else the
+   area-weighted mean. Others → each piece its own colour, or a region colour within ΔE00
+   15; tiny pieces merge into their neighbour. Islands under `max(min_region_mm2, lerp(6, 1.5,
+   detail))` mm² merge or go; thin slivers merge (`merge_thin_regions`). Touching colours closer
+   than ΔE00 12 are pushed apart in lightness; colours on one chart thread (or closer than
+   ΔE00 8) merge; at most 6 region colours with `max_colors` 0 (else `max_colors`).
+5. **Detail lines.** (a) Every boundary between two touching parts that ended on the same thread.
+   (b) Edges of the lightness blurred by 0.35 mm: Sobel, non-maximum suppression, hysteresis per
+   region (strong = the region's 88th percentile, at least a 9 ΔL\* step; weak = half), only
+   ≥ 0.6 mm inside the region, ≥ 2 mm from the face and away from the lines of (a); a region
+   where more than 8 % of the interior is edge pixels (lace, prints; on the bench 12 % for the
+   lace dress and the crescent print, at most 8 % for plain garments) gets no interior lines at
+   all (hair is exempt: its texture gives the strands); centre lines at least
+   `lerp(8, 4, detail)` mm long (60 % of that in skin: fingers), about as wide or tall as long
+   (path ≤ 2.2 × extent, twice that for a closed loop) and smooth (at most 12° of turning per mm
+   on the line simplified within 1.5 px); the strongest
+   (length × gradient) first within `lerp(0.8, 1.8, detail) · √area` per region. Each line is a
+   single running stitch (2 mm, shorter on tight curves) in a shade of its region: L\* + 30 on
+   colours darker than 50, L\* − 30 (chroma × 1.2) on lighter ones; a shade within ΔE00 15 of a
+   colour of the design uses that thread; over 7 threads (`max_colors` 0, else `max_colors` + 1)
+   the lines take their region's own thread.
+6. **Stitching** with the usual `build_objects`: tatami fills with underlay; one fill angle per
+   colour (`portrait::fill_angles`: all pieces of the hair or the skin look like one fill;
+   0/30/60/90/−60/−30°, touching colours ≥ 30° apart where possible, else the preferred angle of
+   the colour's largest region); satin columns only for narrow garment strips (straps,
+   belts: typical width ≤ 3.5 mm) — skin and hair are always tatami; sewn clothes → skin → hair →
+   accessories (colour depth by part), detail lines last (`chain_line_objects`); the overlaps and
+   the hidden-edge-run rule as for every style; `outlines` adds the usual contour. The engine
+   then applies the 6-layer cap (`layer_cap`). Default size in the app and the CLI: **90 mm
+   tall** (chest print; `height_mm`).
+
+`preview_colors` paints the same analysis at the preview resolution (regions in their colours,
+detail lines in their shade, background transparent). `outlines_only` traces the portrait's
+regions. `remove_background` and `line_art` do not apply.
+
+**Bench** (12 Unsplash photos of one to two people, not in the repo: `KASNAK_PORTRAIT_BENCH=<dir>
+cargo test -p kasnak-engine --features portrait-model --release --test portrait_bench -- --ignored
+--nocapture` writes a stitch preview, the `.kas` and the model's classes per photo and a contact
+sheet). 90 mm tall, `max_colors` 0, through `Engine::auto_digitize` (layer cap included); model
+load + first run 0.47 s:
+
+| photo | inference ms | total ms | threads | stitches | layer max |
+|---|---:|---:|---:|---:|---:|
+| woman, brown shirt | 237 | 596 | 5 | 4,400 | 6 |
+| woman, crescent-print top | 246 | 655 | 6 | 4,894 | 5 |
+| wedding couple | 268 | 898 | 7 | 9,682 | 6 |
+| man in the dark | 246 | 642 | 3 | 6,148 | 5 |
+| older couple, street | 236 | 1,255 | 6 | 14,156 | 5 |
+| couple at night | 226 | 1,014 | 4 | 15,150 | 6 |
+| couple walking, alley | 237 | 1,122 | 7 | 7,185 | 6 |
+| two friends, street | 244 | 1,067 | 7 | 7,580 | 6 |
+| woman, studio | 249 | 623 | 4 | 5,323 | 6 |
+| bearded man, hoodie | 235 | 731 | 3 | 8,068 | 5 |
+| couple at the sea | 228 | 951 | 4 | 11,075 | 6 |
+| man with cap, profile | 253 | 899 | 4 | 9,394 | 5 |
+
+No cell over 6 layers (no purple spot) on any of them.
+
+**Weak / untested.** Dark or back-lit photos give dark silhouettes with few lines (the
+levelling helps only so far); shadows can
+still split a garment (a lit and a shaded half), and a garment's deep shadow can join the dark
+trousers next to it (the walking couple: the man's jacket is a lit and a shaded area); patterned clothes (prints, stripes, lace, bouquets) become one or two flat
+areas, sometimes with a stray patch; two people of the same skin or the same black shirt that
+touch are one area unless the photo has an edge between them; small people in a large photo get
+few model pixels (the second pass helps); fingers at chest-print size rarely give lines; not yet
+sewn out.
+
 ## Click-to-digitize modes (`region_mode`, IN-20)
 
 | Mode | Result |
@@ -438,7 +587,8 @@ duplicating the line-art lines.
 - Performance (release, 1000 × 1000 logo, detail 1): ≈ 0.6–1.2 s on a busy dev machine
   (ignored test `timing_1000px_logo_under_two_seconds`, budget 2 s); the 2100 px illustration
   above ≈ 1.2 s.
-- Single-threaded, no filesystem, compiles for `wasm32-unknown-unknown`. `preview_colors` keeps
+- Single-threaded, no filesystem, compiles for `wasm32-unknown-unknown` (without the
+  `portrait-model` feature). `preview_colors` keeps
   the last image (≤ 12 MP, ≈ 48 MB decoded plus ≤ 20 MB of rasters) in a process-wide cache.
 
 ## Known gaps / ideas
@@ -501,6 +651,14 @@ duplicating the line-art lines.
   `tests/auto_digitize.rs` also checks the wide-tight-turn cut on a horn-like bend (4 mm stroke
   swelling to 7.5 mm in a 10 mm-radius turn: the bend is a fill, the legs satin columns). `tests/region_modes.rs` — the four
   modes with the geometry numbers above, satin refusal over 8 mm, chart on a clicked region.
+- Portrait: unit tests in `src/portrait.rs` on a synthetic class map (no model needed): eyes
+  filled but a beard kept, a dark lower face turned into a beard but an upper-face shadow not,
+  dark photos levelled and normal ones not, stray blobs and a cut-off stranger dropped, colours pushed apart and capped, shades, and a whole scene — hair,
+  skin, a black shirt with a lighter fold, blue trousers, an arm across — giving four regions, a
+  detail line on the fold and none in the face, clothes → skin → hair → lines, and more than one
+  fill angle. `tests/portrait.rs`: with the feature, the model on a generated head-and-shoulders
+  picture (shape, classes, time) and the whole style (90 mm tall, ≤ 7 threads, preview); without
+  it, the clear error. The bench is `crates/kasnak-engine/tests/portrait_bench.rs` (above).
 - Full-precision regression check (developer tool, private images stay local):
   `cargo run -p kasnak-image --release --example fingerprint -- <images> --click X,Y …` prints an
   FNV hash of the complete output per image and option set; compare it with the same tool built

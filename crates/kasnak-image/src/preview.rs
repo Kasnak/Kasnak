@@ -145,6 +145,16 @@ pub fn preview_colors_with_chart(
         Some(c) => Some(adjust::crop_box(c, decoded.width, decoded.height)?),
         None => None,
     };
+    if s.style == DigitizeStyle::Portrait {
+        #[cfg(feature = "portrait-model")]
+        {
+            let cropped = crop.map(|r| adjust::crop(&decoded, r));
+            let img: &Decoded = cropped.as_ref().unwrap_or(&decoded);
+            return crate::portrait::preview(img, &s, adjust.as_ref(), chart.as_ref());
+        }
+        #[cfg(not(feature = "portrait-model"))]
+        return Err(crate::portrait_unavailable());
+    }
 
     // Unadjusted 1024 px raster of the crop (as auto_digitize builds it).
     let cached_pv = entry(&decoded, |c| if c.crop == crop { c.pv.clone() } else { None }).flatten();
@@ -379,7 +389,7 @@ fn downsample_lines(l: &LineArtLayer, from: (usize, usize), to: (usize, usize)) 
 }
 
 /// RGBA8 → PNG (fast compression; the reduced image has few colors and compresses well).
-fn encode_png(rgba: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode_png(rgba: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
     use image::ImageEncoder;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     let mut out = Vec::new();

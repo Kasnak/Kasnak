@@ -5,12 +5,15 @@
 //! `n = (u·nₓ, u·n_y, √(1−u²))` where `(nₓ, n_y)` is the in-plane normal of the stitch. One
 //! fixed light from the top-left (screen space, Y down) gives:
 //!
-//! - **diffuse** `max(n·L, 0)` — one side of the thread is brighter than the other;
+//! - **diffuse** `max(n·L, 0)`, the brighter of the two flanks (`u` and `−u`): fill rows lie half
+//!   a thread apart, so each row hides one half of the row before it, and which half stays
+//!   visible depends on the sewing direction. A one-sided light made a fill section sewn towards
+//!   the light show only dark flanks — a dark band across a one-colour area;
 //! - **edge darkening** — the thread's flanks curve away and receive less light (a cheap
 //!   ambient-occlusion term), which separates neighbouring satin stitches;
-//! - **sheen** — a Blinn–Phong highlight `max(n·H, 0)^k`, strongest when the stitch runs
-//!   across the light direction, so satin columns with different angles catch the light
-//!   differently, as real thread does.
+//! - **sheen** — a Blinn–Phong highlight `max(n·H, 0)^k` (the brighter flank too),
+//!   strongest when the stitch runs across the light direction, so satin columns with different
+//!   angles catch the light differently, as real thread does.
 //!
 //! The result only depends on the stitch angle and `u`, so it is precomputed per thread color
 //! into a table of [`ANGLE_STEPS`] × [`U_STEPS`] entries.
@@ -56,9 +59,12 @@ impl ThreadShade {
             for ui in 0..U_STEPS {
                 let u = ui as f32 / (U_STEPS - 1) as f32 * 2.0 - 1.0;
                 let z = (1.0 - u * u).max(0.0).sqrt();
-                let n = [u * nx, u * ny, z];
-                let diffuse = (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0);
-                let spec = (n[0] * h[0] + n[1] * h[1] + n[2] * h[2]).max(0.0).powf(SHININESS);
+                let (mut diffuse, mut spec) = (0.0, 0.0);
+                for side in [u, -u] {
+                    let n = [side * nx, side * ny, z];
+                    diffuse = f32::max(diffuse, (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0));
+                    spec = f32::max(spec, (n[0] * h[0] + n[1] * h[1] + n[2] * h[2]).max(0.0).powf(SHININESS));
+                }
                 let edge = 0.55 + 0.45 * z.powf(0.6);
                 let light = (AMBIENT + DIFFUSE * diffuse) * edge;
                 let rgb =
@@ -93,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn edges_are_darker_than_the_lit_side() {
+    fn edges_are_darker_than_the_middle_and_alike() {
         let s = ThreadShade::new(Rgb::new(200, 40, 40));
         let row = s.row(1.0, 0.0); // horizontal stitch: the light comes from above (−y)
         let top_edge = sample(row, -1.0);
@@ -101,7 +107,18 @@ mod tests {
         let bottom_edge = sample(row, 1.0);
         assert!(lum(lit) > lum(top_edge), "{lit:?} {top_edge:?}");
         assert!(lum(lit) > lum(bottom_edge));
-        assert!(lum(top_edge) > lum(bottom_edge), "the side facing the light is brighter");
+        // Both flanks alike: a fill row half covered by the next one looks the same whichever
+        // half stays visible (no dark bands where the rows advance towards the light).
+        assert_eq!(top_edge, bottom_edge);
+        assert_eq!(sample(row, -0.5), sample(row, 0.5));
+    }
+
+    #[test]
+    fn stitch_angle_still_changes_the_sheen() {
+        let s = ThreadShade::new(Rgb::new(200, 40, 40));
+        let mid = |ux: f32, uy: f32| lum(sample(s.row(ux, uy), 0.6));
+        let (a, b) = (mid(1.0, 0.0), mid(0.6, 0.8));
+        assert!((a - b).abs() > 0.01, "{a} {b}");
     }
 
     #[test]

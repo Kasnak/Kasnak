@@ -15,7 +15,7 @@ export const DEFAULT_DIGITIZE_PREFS: DigitizePrefs = {
   outline_width_mm: 0.9,
 };
 
-const STYLES: DigitizePrefs['style'][] = ['auto', 'logo', 'illustration', 'photo'];
+const STYLES: DigitizePrefs['style'][] = ['auto', 'logo', 'illustration', 'photo', 'portrait'];
 const LINE_ART: DigitizePrefs['line_art'][] = ['auto', 'on', 'off'];
 const OUTLINE_STYLES: DigitizePrefs['outline_style'][] = ['run', 'bean', 'satin'];
 

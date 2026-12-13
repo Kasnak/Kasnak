@@ -23,6 +23,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
 
+[features]
+# The Portrait (faceless) image style's person-segmentation model (kasnak-image, about 9 MB):
+# the desktop app and the CLI enable it, the MCP sidecar and wasm do not.
+portrait-model = ["kasnak-image/portrait-model"]
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.12.0"
 

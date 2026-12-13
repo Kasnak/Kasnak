@@ -8,7 +8,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use kasnak_engine::core::{
     Command, FontRef, GlyphStitch, MachineProfile, Object, SatinParams, Shape, StitchKind, TextSpec,
 };
-use kasnak_engine::{AutoDigitizeOptions, Engine, Format, RenderOptions, Severity, SvgImportOptions};
+use kasnak_engine::{
+    AutoDigitizeOptions, DigitizeStyle, Engine, Format, RenderOptions, Severity, SvgImportOptions,
+};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -114,6 +116,16 @@ enum ReportKindArg {
     Worksheet,
     Approval,
     Placement,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum StyleArg {
+    Auto,
+    Logo,
+    Illustration,
+    Photo,
+    /// Faceless portrait of the people in a photo.
+    Portrait,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,9 +266,15 @@ enum Cmd {
         /// Output file (.vp3, .dst, .pes, .jef, .exp, .kas or .png).
         #[arg(short, long)]
         output: PathBuf,
-        /// Design width in mm.
-        #[arg(long, default_value_t = 80.0, value_name = "MM")]
-        width: f64,
+        /// Design width in mm [default: 80; portrait: 90 mm tall].
+        #[arg(long, value_name = "MM", conflicts_with = "height")]
+        width: Option<f64>,
+        /// Design height in mm (the width follows the picture).
+        #[arg(long, value_name = "MM")]
+        height: Option<f64>,
+        /// Kind of picture: portrait = faceless portrait of the people in a photo.
+        #[arg(long, value_enum, default_value_t = StyleArg::Auto)]
+        style: StyleArg,
         /// Number of thread colors: "auto" (the picture's own count, up to 12) or at most N.
         #[arg(long, default_value = "auto", value_name = "N|auto", value_parser = parse_colors)]
         colors: usize,
@@ -511,15 +529,40 @@ fn run(cli: Cli) -> Result<()> {
             out.line(format!("Wrote {} ({:?})", output.display(), content));
             Ok(())
         }
-        Cmd::Digitize { image, output, width, colors, detail, keep_background, outlines, design } => {
+        Cmd::Digitize {
+            image,
+            output,
+            width,
+            height,
+            style,
+            colors,
+            detail,
+            keep_background,
+            outlines,
+            design,
+        } => {
+            // A faceless portrait is a chest print: 90 mm tall unless a size is given.
+            let height = height.or((width.is_none() && style == StyleArg::Portrait).then_some(90.0));
+            let width = width.unwrap_or(80.0);
             if !(width.is_finite() && width > 0.0) {
                 bail!("--width must be a positive number of millimetres");
+            }
+            if height.is_some_and(|h| !(h.is_finite() && h > 0.0)) {
+                bail!("--height must be a positive number of millimetres");
             }
             let bytes = read_file(&image)?;
             let mut engine = Engine::new();
             apply_design_opts(&mut engine, &design, Some(&output))?;
             let options = AutoDigitizeOptions {
                 width_mm: width,
+                height_mm: height,
+                style: match style {
+                    StyleArg::Auto => DigitizeStyle::Auto,
+                    StyleArg::Logo => DigitizeStyle::Logo,
+                    StyleArg::Illustration => DigitizeStyle::Illustration,
+                    StyleArg::Photo => DigitizeStyle::Photo,
+                    StyleArg::Portrait => DigitizeStyle::Portrait,
+                },
                 max_colors: colors,
                 detail: detail.clamp(0.0, 1.0),
                 remove_background: !keep_background,
@@ -1279,6 +1322,19 @@ mod tests {
         assert!(Cli::try_parse_from(["kasnak", "list", "nothing"]).is_err());
         let cli = Cli::try_parse_from(["kasnak", "text", "Hi", "-o", "x.pes", "--stitch", "run"]).unwrap();
         assert!(matches!(cli.command, Cmd::Text { stitch: StitchArg::Run, .. }));
+        let cli =
+            Cli::try_parse_from(["kasnak", "digitize", "me.jpg", "-o", "me.pes", "--style", "portrait"])
+                .unwrap();
+        assert!(matches!(
+            cli.command,
+            Cmd::Digitize { style: StyleArg::Portrait, width: None, height: None, .. }
+        ));
+        assert!(
+            Cli::try_parse_from([
+                "kasnak", "digitize", "a.png", "-o", "a.pes", "--width", "50", "--height", "60"
+            ])
+            .is_err()
+        );
         let cli = Cli::try_parse_from(["kasnak", "census", "--sizes", "8,15"]).unwrap();
         assert!(matches!(cli.command, Cmd::Census { ref sizes, .. } if sizes == &[8.0, 15.0]));
         let cli = Cli::try_parse_from(["kasnak", "measure", "a.vp3", "--design", "a.svg", "--json"]).unwrap();

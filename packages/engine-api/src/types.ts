@@ -976,8 +976,9 @@ export interface AutoDigitizeOptions {
   min_region_mm2: number;
   /** Add one contrasting contour around every visible region boundary (sewn last). */
   outlines: boolean;
-  /** Heuristic preset; 'auto' picks illustration or logo (never photo). */
-  style: 'auto' | 'logo' | 'illustration' | 'photo';
+  /** Heuristic preset; 'auto' picks illustration or logo (never photo). 'portrait': faceless
+   *  portrait of the people in a photo (desktop only: needs the person-segmentation model). */
+  style: 'auto' | 'logo' | 'illustration' | 'photo' | 'portrait';
   /** Detect dark thin strokes as line art (sewn last as run/bean/satin line). */
   line_art: 'auto' | 'on' | 'off';
   /** Contour thread '#rrggbb'; null = darkest line-art colour, else #1b1b1b. */
@@ -1001,6 +1002,8 @@ export interface AutoDigitizeOptions {
   region_mode?: RegionMode;
   /** Trace only (AD-06): the region outlines as guide objects (never stitched). Missing = false. */
   outlines_only?: boolean;
+  /** Design height in mm instead of the width (the width follows the picture); missing / null = width_mm. */
+  height_mm?: number | null;
 }
 
 /** Click-to-digitize mode (IN-20). */

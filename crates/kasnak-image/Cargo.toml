@@ -14,6 +14,14 @@ kasnak-threads.workspace = true
 serde = { version = "1", features = ["derive"] }
 # Only the decoders we need; no `rayon` (wasm32 compatible, single-threaded).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+# Person segmentation for the Portrait style (feature `portrait-model`); pinned: the embedded
+# NNEF archive was written by this tract version (tools/portrait-model).
+tract-nnef = { version = "=0.23.11", default-features = false, optional = true }
+
+[features]
+# Embeds the MediaPipe Selfie Multiclass model (models/, about 9 MB) for `DigitizeStyle::Portrait`.
+# Enabled by the desktop app and the CLI only (not the MCP sidecar, not wasm).
+portrait-model = ["dep:tract-nnef"]
 
 [dev-dependencies]
 serde_json = "1"

@@ -1,0 +1,24 @@
+selfie_multiclass.nnef.tar
+==========================
+
+Person segmentation model used by the "Portrait (faceless)" image-to-design style
+(kasnak-image, cargo feature `portrait-model`).
+
+It is Google MediaPipe "Selfie Multiclass" (256 x 256), Copyright Google LLC, licensed under
+the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Model card: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
+
+Original file: selfie_multiclass_256x256.tflite, 16,371,837 bytes,
+sha256 c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0
+
+Changes (made by the Kasnak contributors with crates/kasnak-image/tools/portrait-model):
+- converted from TensorFlow Lite to tract's NNEF archive format;
+- the final 2x2 stride-2 transposed convolution and 1x1 convolution are rebuilt as the
+  equivalent tract operators (same weights);
+- the weights are stored as 16-bit floats (cast back to 32-bit floats when loaded).
+
+Input: 256 x 256 RGB, values (c - 127.5) / 127.5. Output: 256 x 256 x 6 class logits
+(0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 others).
+
+sha256 of selfie_multiclass.nnef.tar:
+993bd33b1132f7ce4c92b8e40741c738ebec4b7b0b6b7d755d108d290f7bb22e

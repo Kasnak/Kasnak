@@ -39,3 +39,16 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# The Portrait style's inference engine (tract; desktop app and CLI only): optimised for size.
+[profile.release.package.tract-core]
+opt-level = "s"
+
+[profile.release.package.tract-linalg]
+opt-level = "s"
+
+[profile.release.package.tract-nnef]
+opt-level = "s"
+
+[profile.release.package.tract-data]
+opt-level = "s"

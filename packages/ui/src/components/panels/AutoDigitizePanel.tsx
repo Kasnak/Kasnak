@@ -88,6 +88,9 @@ function AutoDigitizeBody() {
   const setImage = (img: DigitizeImage) => digitizeStore(c).setState({ image: img });
   const [error, setError] = useState<string | null>(null);
   const [width, setWidth] = useState(() => Math.round(Math.min(100, (hoop?.width ?? 100) * 0.8)));
+  // Portrait (faceless): a chest print sized by its height; the model ships with the desktop app.
+  const [portraitHeight, setPortraitHeight] = useState(90);
+  const portraitOk = c.engine.platform === 'desktop';
   // 0 = automatic (the engine picks up to 12); explicit values up to 32.
   const [colors, setColors] = useState(0);
   const [detail, setDetail] = useState(0.5);
@@ -158,14 +161,17 @@ function AutoDigitizeBody() {
   const [outlinesOnly, setOutlinesOnly] = useState(false);
 
   /** Everything the engine needs, for the preview and for "Make embroidery". */
+  const style = prefs.style === 'portrait' && !portraitOk ? 'auto' : prefs.style;
+  const portrait = style === 'portrait';
   const options = useMemo<Partial<AutoDigitizeOptions>>(
     () => ({
       width_mm: width,
+      ...(portrait ? { height_mm: portraitHeight } : {}),
       max_colors: autoColors ? 0 : Math.max(1, colors),
       detail,
       remove_background: removeBg,
       min_region_mm2: minRegion,
-      style: prefs.style,
+      style,
       line_art: prefs.line_art,
       outlines: prefs.outlines,
       outline_color: prefs.outline_color,
@@ -178,7 +184,7 @@ function AutoDigitizeBody() {
       thread_chart: chart,
       ...(outlinesOnly ? { outlines_only: true } : {}), // ui-lettering (K4, AD-06)
     }),
-    [width, autoColors, colors, detail, removeBg, minRegion, prefs, crop, size, adjust, chart, outlinesOnly],
+    [width, style, portrait, portraitHeight, autoColors, colors, detail, removeBg, minRegion, prefs, crop, size, adjust, chart, outlinesOnly],
   );
 
   // ----- live colour preview (AD-04) -----
@@ -339,7 +345,13 @@ function AutoDigitizeBody() {
         {image?.fromEmb && <p className="k-note k-digitize-emb-note">{t('digitize.embNote')}</p>}
         {info && (
           <div className="k-digitize-info">
-            {heightMm !== null && <div>{t('digitize.size', { w: width, h: Math.round(heightMm) })}</div>}
+            {portrait
+              ? preview && preview.data.height_px > 0 && (
+                  <div>
+                    {t('digitize.size', { w: Math.round((portraitHeight * preview.data.width_px) / preview.data.height_px), h: portraitHeight })}
+                  </div>
+                )
+              : heightMm !== null && <div>{t('digitize.size', { w: width, h: Math.round(heightMm) })}</div>}
             {info.palette.length > 0 && !preview && (
               <div className="k-digitize-colors" aria-label={t('digitize.detected')}>
                 <span className="k-muted">{t('digitize.detected')}</span>
@@ -357,24 +369,42 @@ function AutoDigitizeBody() {
           <span className="k-field-label">{t('digitize.style')}</span>
           <Segmented<DigitizePrefs['style']>
             ariaLabel={t('digitize.style')}
-            value={prefs.style}
-            options={(['auto', 'logo', 'illustration', 'photo'] as const).map((v) => ({ value: v, label: t(`digitize.styles.${v}`) }))}
+            value={style}
+            options={(['auto', 'logo', 'illustration', 'photo', 'portrait'] as const)
+              .filter((v) => portraitOk || v !== 'portrait')
+              .map((v) => ({ value: v, label: t(`digitize.styles.${v}`) }))}
             onChange={(v) => c.setDigitizePrefs({ style: v })}
           />
-          <div className="k-field-hint">{t(`digitize.styleHints.${prefs.style}`)}</div>
+          <div className="k-field-hint">{t(`digitize.styleHints.${style}`)}</div>
+          {!portraitOk && <div className="k-field-hint">{t('digitize.portraitDesktop')}</div>}
         </div>
-        <NumberField
-          label={t('digitize.width')}
-          hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
-          value={width}
-          min={10}
-          max={Math.max(50, hoop?.width ?? 400)}
-          step={1}
-          decimals={0}
-          unit={t('units.mm')}
-          slider
-          onCommit={setWidth}
-        />
+        {portrait ? (
+          <NumberField
+            label={t('digitize.height')}
+            hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
+            value={portraitHeight}
+            min={20}
+            max={Math.max(50, hoop?.height ?? 400)}
+            step={1}
+            decimals={0}
+            unit={t('units.mm')}
+            slider
+            onCommit={setPortraitHeight}
+          />
+        ) : (
+          <NumberField
+            label={t('digitize.width')}
+            hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
+            value={width}
+            min={10}
+            max={Math.max(50, hoop?.width ?? 400)}
+            step={1}
+            decimals={0}
+            unit={t('units.mm')}
+            slider
+            onCommit={setWidth}
+          />
+        )}
         {/* UX F31: an explicit "Automatic" switch instead of "0 = automatic" */}
         <SwitchRow label={t('digitize.colorsAutoSwitch')} hint={autoColors ? t('digitize.colorsAuto') : undefined} checked={autoColors} onChange={setAutoColors} />
         {!autoColors && (
@@ -435,23 +465,28 @@ function AutoDigitizeBody() {
           slider
           onCommit={(v) => setDetail(v / 100)}
         />
-        <SwitchRow label={t('digitize.removeBg')} checked={removeBg} onChange={setRemoveBg} />
-        {info?.background && (
+        {/* the portrait always drops the background and makes its own detail lines */}
+        {!portrait && <SwitchRow label={t('digitize.removeBg')} checked={removeBg} onChange={setRemoveBg} />}
+        {!portrait && info?.background && (
           <div className={removeBg ? 'k-bg-note' : 'k-bg-note off'}>
             <span className="k-swatch small" style={{ background: info.background }} title={info.background} />
             <span>{removeBg ? t('digitize.bgRemoved', { color: info.background.toUpperCase() }) : t('digitize.bgKept', { color: info.background.toUpperCase() })}</span>
           </div>
         )}
-        <FieldRow label={t('digitize.lineArt')} htmlFor="k-line-art">
-          <Select<DigitizePrefs['line_art']>
-            id="k-line-art"
-            ariaLabel={t('digitize.lineArt')}
-            value={prefs.line_art}
-            options={(['auto', 'on', 'off'] as const).map((v) => ({ value: v, label: t(`digitize.lineArtOptions.${v}`) }))}
-            onChange={(v) => c.setDigitizePrefs({ line_art: v })}
-          />
-        </FieldRow>
-        <p className="k-field-hint">{t('digitize.lineArtHint')}</p>
+        {!portrait && (
+          <>
+            <FieldRow label={t('digitize.lineArt')} htmlFor="k-line-art">
+              <Select<DigitizePrefs['line_art']>
+                id="k-line-art"
+                ariaLabel={t('digitize.lineArt')}
+                value={prefs.line_art}
+                options={(['auto', 'on', 'off'] as const).map((v) => ({ value: v, label: t(`digitize.lineArtOptions.${v}`) }))}
+                onChange={(v) => c.setDigitizePrefs({ line_art: v })}
+              />
+            </FieldRow>
+            <p className="k-field-hint">{t('digitize.lineArtHint')}</p>
+          </>
+        )}
         <SwitchRow label={t('digitize.outlines')} hint={t('digitize.outlinesHint')} checked={prefs.outlines} onChange={(v) => c.setDigitizePrefs({ outlines: v })} />
         {prefs.outlines && <OutlineControls />}
         {/* ui-lettering (K4, AD-06) */}

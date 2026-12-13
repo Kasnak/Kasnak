@@ -82,7 +82,7 @@ pub use imaging::{ColorPreview, CropRect, RegionMode};
 pub use kasnak_core as core;
 pub use kasnak_file::EmbInfo;
 pub use kasnak_formats::Format;
-pub use kasnak_image::AutoDigitizeOptions;
+pub use kasnak_image::{AutoDigitizeOptions, DigitizeStyle};
 pub use kasnak_render::RenderOptions;
 pub use kasnak_report::{Language, PageSize, ReportKind, ReportRequest, Sections, Units};
 pub use kasnak_svg::SvgImportOptions;

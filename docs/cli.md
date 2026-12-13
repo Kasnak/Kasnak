@@ -69,10 +69,13 @@ Export object outlines (OU-11), the stitch lines or the appliqué cut pieces (AP
 (true size, mm) or DXF R12, chosen by the output extension. `--mirror` flips horizontally
 (cutting from the back of the fabric).
 
-### `digitize <image> -o <out> [--width MM] [--colors auto|N] [--detail X] [--keep-background] [--outlines]`
+### `digitize <image> -o <out> [--width MM | --height MM] [--style S] [--colors auto|N] [--detail X] [--keep-background] [--outlines]`
 Auto-digitize a PNG / JPEG / WebP / BMP image (default width 80 mm, detail 0.5). `--colors auto`
 (the default, as in the app) takes the picture's own colour count, up to 12; `--colors N` keeps at
-most N of the picture's colours (`docs/engine/auto-digitize.md`, stage 6).
+most N of the picture's colours (`docs/engine/auto-digitize.md`, stage 6). `--height` sizes the
+design by its height instead. `--style auto|logo|illustration|photo|portrait` (default `auto`):
+`portrait` makes a faceless portrait of the people in a photo, 90 mm tall unless `--width` or
+`--height` is given (`docs/engine/auto-digitize.md`, "Portrait (faceless)").
 Also accepts `--machine`, `--fabric`, `--hoop`.
 
 ### `text "<text>" -o <out> [--height MM] [--font NAME] [--stitch auto|satin|fill|run]`
@@ -164,4 +167,5 @@ kasnak info flower.dst
 kasnak info design.kas --json --hoop 100x100
 kasnak preview design.kas -o design.png --size 400 --flat
 kasnak digitize logo.png -o logo.jef --width 60 --colors 4
+kasnak digitize family.jpg -o family.pes --style portrait
 ```

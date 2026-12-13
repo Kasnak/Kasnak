@@ -62,6 +62,11 @@
 //! [`auto_digitize_with_chart`], [`digitize_region_with_chart`] and
 //! [`preview_colors_with_chart`] take a resolved [`ThreadChart`] (a user chart, D-51) instead
 //! of a built-in chart id.
+//!
+//! Portrait (faceless) style: [`DigitizeStyle::Portrait`] runs a person-segmentation model
+//! (cargo feature `portrait-model`, enabled by the desktop app and the CLI) instead of steps 2–8;
+//! see the `portrait` module. [`AutoDigitizeOptions::height_mm`] sets the design height
+//! instead of the width (any style).
 
 mod adjust;
 mod chart;
@@ -73,6 +78,10 @@ mod lineart;
 mod lines;
 mod modes;
 mod order;
+#[cfg(any(feature = "portrait-model", test))]
+mod portrait;
+#[cfg(feature = "portrait-model")]
+mod portrait_model;
 mod prepare;
 mod preview;
 mod quantize;
@@ -146,6 +155,9 @@ pub struct AutoDigitizeOptions {
     /// outlines, as guide objects (`Object::guide`, never stitched) in the region colors, to
     /// digitize by hand or export as SVG. `auto_digitize` only.
     pub outlines_only: bool,
+    /// Final design height in mm; when set, `width_mm` is ignored and the width follows the
+    /// aspect ratio. `None` = `width_mm` sets the size. `auto_digitize` only.
+    pub height_mm: Option<f64>,
 }
 
 impl Default for AutoDigitizeOptions {
@@ -169,6 +181,7 @@ impl Default for AutoDigitizeOptions {
             thread_chart: None,
             region_mode: RegionMode::Fill,
             outlines_only: false,
+            height_mm: None,
         }
     }
 }
@@ -233,6 +246,10 @@ pub enum DigitizeStyle {
     Illustration,
     /// Photos and painterly images: color bands as fills only (no satin columns, no line art).
     Photo,
+    /// Faceless portrait of the people in a photo (background removed, flat hair, skin and
+    /// garment colours, no facial features, a few detail lines). Needs the person-segmentation
+    /// model (cargo feature `portrait-model`); without it this style is an error.
+    Portrait,
 }
 
 /// Line-art handling (`AutoDigitizeOptions::line_art`).
@@ -345,6 +362,8 @@ struct Settings {
     outline_color: Option<Rgb>,
     outline_style: OutlineStyle,
     outline_width_mm: f64,
+    /// Design height (mm) instead of the width.
+    height_mm: Option<f64>,
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
@@ -364,6 +383,11 @@ impl Settings {
         let min_region_mm2 = if o.min_region_mm2.is_finite() { o.min_region_mm2.max(0.0) } else { 2.0 };
         let outline_width_mm =
             if o.outline_width_mm.is_finite() { o.outline_width_mm.clamp(0.3, 10.0) } else { 0.9 };
+        if let Some(hm) = o.height_mm
+            && !(hm.is_finite() && hm > 0.0 && hm <= 10_000.0)
+        {
+            return Err(Error::Invalid(format!("height_mm must be between 0 and 10000 mm, got {hm}")));
+        }
         Ok(Settings {
             width_mm: o.width_mm,
             k,
@@ -377,6 +401,7 @@ impl Settings {
             outline_color: o.outline_color,
             outline_style: o.outline_style,
             outline_width_mm,
+            height_mm: o.height_mm,
         })
     }
     /// Target working pixel size (mm).
@@ -471,6 +496,15 @@ fn no_content() -> Error {
     Error::Invalid("nothing to digitize: the image has no foreground after background removal".into())
 }
 
+/// The Portrait style in a build without the person-segmentation model.
+#[cfg(not(feature = "portrait-model"))]
+fn portrait_unavailable() -> Error {
+    Error::Invalid(
+        "the Portrait (faceless) style is not available in this build: it needs the Kasnak desktop app or the kasnak CLI"
+            .into(),
+    )
+}
+
 /// Convert an encoded image to objects (centered on the origin).
 /// `Object::thread` indexes into the returned thread list.
 pub fn auto_digitize(
@@ -497,11 +531,21 @@ pub fn auto_digitize_with_chart(
     if let Some(c) = &options.crop {
         img = adjust::crop(&img, adjust::crop_box(c, img.width, img.height)?);
     }
+    if s.style == DigitizeStyle::Portrait {
+        #[cfg(feature = "portrait-model")]
+        return portrait::auto_digitize(&img, &s, adjust.as_ref(), chart.as_ref(), options.outlines_only);
+        #[cfg(not(feature = "portrait-model"))]
+        return Err(portrait_unavailable());
+    }
     let (preview, factor) = prepare::preview(&img, PREVIEW_SIDE);
     let bg = prepare::detect_background(&preview, s.remove_background).bg;
     let bbox = prepare::content_bbox(&preview, bg.as_ref()).ok_or_else(no_content)?;
     drop(preview);
     let aspect = bbox.height() as f64 / bbox.width().max(1) as f64;
+    if let Some(hm) = s.height_mm {
+        // The working resolution follows the width; the final scale uses the height itself.
+        s.width_mm = hm / aspect.max(1e-6);
+    }
     let (work, raw) = prepare::build_working(
         &img,
         bbox,
@@ -539,7 +583,10 @@ pub fn auto_digitize_with_chart(
     if bx0 >= bx1 {
         return Err(no_content());
     }
-    let px_mm = s.width_mm / (bx1 - bx0) as f64;
+    let px_mm = match s.height_mm {
+        Some(hm) => hm / (by1 - by0) as f64,
+        None => s.width_mm / (bx1 - bx0) as f64,
+    };
     let (cx, cy) = ((bx0 + bx1) as f64 / 2.0, (by0 + by1) as f64 / 2.0);
     let to_mm = |p: &(f64, f64)| Point::new((p.0 - cx) * px_mm, (p.1 - cy) * px_mm);
 
@@ -566,7 +613,7 @@ pub fn auto_digitize_with_chart(
     let line_color_idx = line_color_indices(line_layer.as_ref(), &seg, &mut centers, s.k, chart.as_ref());
     let contour_idx = contour_index(&s, line_layer.as_ref(), &mut centers, chart.as_ref());
     let late: Vec<usize> = line_color_idx.iter().copied().chain(contour_idx).collect();
-    let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &late);
+    let mut objects = build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &late, None);
     let vec = Vectorize {
         tol_px: (s.tolerance_mm() / px_mm).max(0.8),
         corner_deg: s.corner_deg(),
@@ -1302,7 +1349,7 @@ pub fn digitize_region_with_chart(
     };
     let mode = options.region_mode;
     let mut objects = match mode {
-        RegionMode::Fill => build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &[]),
+        RegionMode::Fill => build_objects(&s, &seg, &classes, &centers, px_mm, &to_mm, &[], None),
         _ => modes::region_objects(&s, mode, &seg, &classes, &centers, px_mm, &vec, &to_mm)?,
     };
     if let Some(ci) = contour_idx
@@ -1338,7 +1385,10 @@ enum ItemKind {
 
 /// Order the regions and build the objects (with color index in `Object::thread`).
 /// `late_colors`: colors that also have line art sewn at the end; their regions go last so
-/// they join the line block.
+/// they join the line block. `portrait_depth` (Portrait style): the sewing depth of every
+/// color (clothes, skin, hair, accessories) instead of the hull-area depth, and every region
+/// its own fill angle (`portrait::fill_angles`).
+#[allow(clippy::too_many_arguments)]
 fn build_objects(
     s: &Settings,
     seg: &segment::Segmentation,
@@ -1347,6 +1397,7 @@ fn build_objects(
     px_mm: f64,
     to_mm: &dyn Fn(&(f64, f64)) -> Point,
     late_colors: &[usize],
+    portrait_depth: Option<&[f64]>,
 ) -> Vec<Object> {
     let n = seg.regions.len();
     let column_params = column_params(s, px_mm);
@@ -1414,8 +1465,15 @@ fn build_objects(
     let near = distance::nearest_other(seg);
     let fg: Vec<u32> = (0..n as u32).filter(|&r| classes[r as usize].is_some()).collect();
     let class_of = |r: u32| classes[r as usize].as_ref().map(|c| c.class);
-    let color_depth = color_depths(seg, classes, centers.len());
+    let color_depth = match portrait_depth {
+        Some(d) => d.to_vec(),
+        None => color_depths(seg, classes, centers.len()),
+    };
     let design_angle = design_fill_angle(seg, classes);
+    #[cfg(any(feature = "portrait-model", test))]
+    let region_angles = portrait_depth.map(|_| portrait::fill_angles(seg, classes));
+    #[cfg(not(any(feature = "portrait-model", test)))]
+    let region_angles: Option<Vec<f64>> = None;
     // Illustrations and photos: outlines come from the line-art layer (or there are none);
     // colored lines are shading strokes sewn with their color (no on-top constraint, later
     // fills overlap their edges).
@@ -1521,7 +1579,11 @@ fn build_objects(
         let w = if qc.class == Class::Run { qc.line_width_mm } else { qc.width_mm };
         (0.5 * w / px_mm) as f32
     };
-    let fill_angle = |c: &RegionClass| if c.axis_ratio >= 3.0 { c.fill_angle_deg } else { design_angle };
+    let fill_angle = |r: u32, c: &RegionClass| match &region_angles {
+        Some(a) => a[r as usize],
+        None if c.axis_ratio >= 3.0 => c.fill_angle_deg,
+        None => design_angle,
+    };
     let mut objects = Vec::new();
     for &it in &order {
         match kinds[it] {
@@ -1530,7 +1592,7 @@ fn build_objects(
                 let color = seg.regions[r as usize].color;
                 let name = color::color_name(centers[color as usize]);
                 let fill_object = |path: Path| {
-                    let fill = FillParams { angle_deg: fill_angle(c), ..FillParams::default() };
+                    let fill = FillParams { angle_deg: fill_angle(r, c), ..FillParams::default() };
                     Object::new(Shape::Path { path }, StitchKind::Fill(fill), color as usize)
                         .with_name(format!("{name} fill"))
                 };
@@ -1545,7 +1607,7 @@ fn build_objects(
                         px_mm,
                         color,
                         &name,
-                        fill_angle(c),
+                        fill_angle(r, c),
                     ));
                     continue;
                 }
@@ -2069,6 +2131,15 @@ fn assign_threads(
         o.thread = map[c];
     }
     (objects, threads)
+}
+
+/// Person-segmentation classes of a photo (0 background, 1 hair, 2 body skin, 3 face skin,
+/// 4 clothes, 5 others) on the model's 256 × 256 grid (the whole photo, stretched), row-major.
+/// For tests and benchmarks of the Portrait style (feature `portrait-model`).
+#[cfg(feature = "portrait-model")]
+#[doc(hidden)]
+pub fn portrait_classes(image_bytes: &[u8]) -> Result<Vec<u8>> {
+    portrait::classes_of(&raster::decode(image_bytes)?)
 }
 
 /// Decode PNG / JPEG / WebP / BMP / GIF bytes to straight RGBA8 with the same limits and EXIF

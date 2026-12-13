@@ -1,0 +1,16 @@
+[package]
+name = "portrait-model"
+description = "Dev-only: converts MediaPipe Selfie Multiclass (.tflite) into the NNEF model embedded by kasnak-image (feature portrait-model)."
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Standalone (not a member of the Kasnak workspace): its dependencies never reach the app.
+[workspace]
+
+[dependencies]
+tract-tflite = "=0.23.11"
+tract-nnef = "=0.23.11"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tar = "0.4"

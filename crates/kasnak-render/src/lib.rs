@@ -19,7 +19,10 @@
 //! - **Realistic mode:** per stitch a soft drop shadow (offset away from the light), then the
 //!   thread with cylinder shading: darker flanks, a diffuse gradient and a sheen highlight
 //!   from one fixed light at the top-left (see the `shade` module), plus a faint twist
-//!   texture when stitches are large enough on screen.
+//!   texture when stitches are large enough on screen. Per color block (the stitches between
+//!   two color changes) all drop shadows are drawn first, then the threads: a block's shadows
+//!   fall on the fabric and on earlier blocks, never on its own threads (otherwise a fill
+//!   section whose rows advance towards the light came out darker than the rest, a band).
 //! - **Command semantics:** a stitch draws thread from the previous needle penetration. Jumps
 //!   move without thread (shown as thin dashed lines when `show_jumps`); trims, color changes
 //!   and the end break the thread, so the next stitch starts a new run. Stops do not break it.
@@ -291,7 +294,7 @@ fn draw(
         fabric::paint(&mut canvas, fabrics, scale, origin);
     }
     let mut painter = Painter::new(&mut canvas, scale, origin, thread_mm, options.realistic);
-    walk(pattern, |event| match event {
+    let paint = |painter: &mut Painter, event: &Event| match *event {
         Event::Stitch { from, to, thread } => painter.stitch(from, to, thread_color(pattern, thread)),
         Event::Jump { from, to, thread } => {
             if options.show_jumps {
@@ -299,7 +302,37 @@ fn draw(
             }
         }
         Event::Break => painter.reset_dash(),
-    });
+    };
+    if options.realistic {
+        // One color block at a time: its shadows, then its threads (and jumps) in order.
+        let mut block: Vec<Event> = Vec::new();
+        let mut block_thread = None;
+        let flush = |painter: &mut Painter, block: &mut Vec<Event>| {
+            for e in block.iter() {
+                if let Event::Stitch { from, to, .. } = *e {
+                    painter.shadow(from, to);
+                }
+            }
+            for e in block.iter() {
+                paint(painter, e);
+            }
+            block.clear();
+        };
+        walk(pattern, |event| {
+            let thread = match event {
+                Event::Stitch { thread, .. } | Event::Jump { thread, .. } => Some(thread),
+                Event::Break => None,
+            };
+            if thread.is_some() && thread != block_thread {
+                flush(&mut painter, &mut block);
+                block_thread = thread;
+            }
+            block.push(event);
+        });
+        flush(&mut painter, &mut block);
+    } else {
+        walk(pattern, |event| paint(&mut painter, &event));
+    }
 
     RgbaImage { width: w, height: h, data: canvas.into_straight_rgba(), px_per_mm: scale, origin_px: origin }
 }
@@ -378,6 +411,7 @@ pub fn needle_bounds(pattern: &StitchPattern) -> Rect {
 }
 
 /// Geometry produced by walking the command stream.
+#[derive(Clone, Copy)]
 enum Event {
     /// Thread from `from` to `to` (two consecutive needle penetrations).
     Stitch { from: Point, to: Point, thread: usize },
@@ -506,18 +540,8 @@ impl<'a> Painter<'a> {
         let (ux, uy) = if len > 1e-6 { (dx / len, dy / len) } else { (1.0, 0.0) };
         let scale = self.scale as f32;
 
-        // Soft drop shadow, offset away from the light (towards the bottom-right).
-        let off = [(0.07 * scale).max(0.35), (0.1 * scale).max(0.5)];
-        let soft = (0.12 * scale).max(1.0);
-        self.canvas.capsule(
-            [a[0] + off[0], a[1] + off[1]],
-            [b[0] + off[0], b[1] + off[1]],
-            r,
-            soft,
-            |_, _| ([0.0; 3], 0.28),
-        );
-
-        // Thread body with cylinder shading and a faint twist texture.
+        // Thread body with cylinder shading and a faint twist texture (its drop shadow was drawn
+        // with the color block's shadows, `shadow`).
         let si = self.shade(color);
         let row = self.shades[si].1.row(ux, uy);
         let twist_period = 0.45 * scale;
@@ -535,6 +559,25 @@ impl<'a> Painter<'a> {
             }
             (c, 1.0)
         });
+    }
+
+    /// Realistic mode: the soft drop shadow of a stitch, offset away from the light (towards the
+    /// bottom-right).
+    fn shadow(&mut self, from: Point, to: Point) {
+        let (a, b) = (self.px(from), self.px(to));
+        if (b[0] - a[0]).hypot(b[1] - a[1]) < self.min_len {
+            return;
+        }
+        let scale = self.scale as f32;
+        let off = [(0.07 * scale).max(0.35), (0.1 * scale).max(0.5)];
+        let soft = (0.12 * scale).max(1.0);
+        self.canvas.capsule(
+            [a[0] + off[0], a[1] + off[1]],
+            [b[0] + off[0], b[1] + off[1]],
+            self.radius,
+            soft,
+            |_, _| ([0.0; 3], 0.28),
+        );
     }
 
     fn jump(&mut self, from: Point, to: Point, color: Rgb) {

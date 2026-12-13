@@ -79,6 +79,36 @@ describe('image → embroidery options', () => {
     expect(engine.mock.settings.get(SETTINGS.digitize)).toMatchObject({ style: 'illustration', outlines: true, outline_style: 'satin' });
   });
 
+  it('portrait (faceless) is sized by its height, without background or line-art options', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    const seen: Partial<AutoDigitizeOptions>[] = [];
+    const orig = engine.autoDigitize.bind(engine);
+    engine.autoDigitize = (img, o) => {
+      seen.push(o);
+      return orig(img, o);
+    };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    engine.mock.nextOpenFile = { name: 'us.jpg', bytes: png(300, 400) };
+    fireEvent.click(screen.getAllByRole('button', { name: /Image to embroidery/ })[0]);
+    const dlg = await screen.findByRole('complementary', { name: 'Image to embroidery' });
+    fireEvent.click(within(dlg).getByRole('button', { name: /Choose an image/ }));
+    await within(dlg).findByText('us.jpg');
+    fireEvent.click(within(within(dlg).getByRole('radiogroup', { name: 'Style' })).getByRole('radio', { name: 'Portrait (faceless)' }));
+    expect(within(dlg).getByText(/background removed, flat hair/)).toBeTruthy();
+    expect(within(dlg).getByRole('spinbutton', { name: 'Design height' })).toBeTruthy();
+    expect(within(dlg).queryByRole('spinbutton', { name: 'Design width' })).toBeNull();
+    expect(within(dlg).queryByRole('switch', { name: 'Remove background' })).toBeNull();
+    expect(within(dlg).queryByRole('combobox', { name: 'Outlines from the drawing' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole('button', { name: /Make embroidery/ }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({ style: 'portrait', height_mm: 90 });
+    expect(engine.mock.settings.get(SETTINGS.digitize)).toMatchObject({ style: 'portrait' });
+  });
+
   it('the region tool uses the same contour choices', async () => {
     const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.digitize]: { outlines: true, outline_style: 'run', outline_color: '#112233' } } });
     const store = createAppStore();
