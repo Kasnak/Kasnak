@@ -260,6 +260,7 @@ fn region_of(o: &Object) -> Option<Region> {
             o.stitch,
             StitchKind::Applique(_)
                 | StitchKind::Stipple(_)
+                | StitchKind::Ripple(_)
                 | StitchKind::Cross(_)
                 | StitchKind::OpenFill(_)
                 | StitchKind::MotifFill(_)

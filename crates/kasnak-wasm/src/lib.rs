@@ -29,7 +29,7 @@
 //!   (request JSON + logo and mock-up bytes), `exportVector`, `importVector`, `setUserCharts`,
 //!   `lastImportReport`, `parseThreadChart`, `conversionTable`, `upgradeDefaults` (see `k3.rs`).
 //! - Waves K4 / K5 (D-54…D-61): fonts (`fontInfo`, `convertFont`, fonts through `putAsset`),
-//!   `textToObjects`, `glyphLayout`, `exportRoster`, `hoopingPlan`, `hoopingPattern`,
+//!   `textToObjects`, `breakIntoColumns` (MA-16), `glyphLayout`, `exportRoster`, `hoopingPlan`, `hoopingPattern`,
 //!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
 //!   (see `k45.rs`; file lists as [`frame_files`]).
 //! - Wave Z (D-66): `simplifyDesign`, `makeSwatches` (both pure), `measure`, `cuts` (see `z.rs`).
@@ -464,6 +464,12 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = textToObjects)]
     pub fn text_to_objects(&mut self, id: &str) -> JsResult<String> {
         js(self.core.text_to_objects(id))
+    }
+
+    /// Break a satin into its columns (MA-16, one undo step); `DocState` JSON.
+    #[wasm_bindgen(js_name = breakIntoColumns)]
+    pub fn break_into_columns(&mut self, id: &str) -> JsResult<String> {
+        js(self.core.break_into_columns(id))
     }
 
     /// `GlyphPlacement[]` JSON.

@@ -142,6 +142,7 @@ export interface WorkerMethods {
   /** Converted font: name, notes and the .kasfont bytes (transferred). */
   convertFont: { args: [fileName: string, bytes: Uint8Array]; result: { kasfont: Uint8Array; name: string; notes: string[] } };
   textToObjects: { args: [id: ObjectId]; result: DocState };
+  breakIntoColumns: { args: [id: ObjectId]; result: DocState };
   glyphLayout: { args: [id: ObjectId]; result: GlyphPlacement[] };
   /** Files with their own (transferred) bytes. */
   exportRoster: { args: [format: Format, options: { combined: boolean; colorway?: number | null }]; result: NamedFile[] };

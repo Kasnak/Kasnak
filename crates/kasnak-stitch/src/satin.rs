@@ -2312,6 +2312,25 @@ pub(crate) fn sequence_columns(
     exit: Option<Point>,
     env: &Env,
 ) -> Plan {
+    sequence_columns_traced(cols, layers_for, o, style, entry, exit, env, &mut Vec::new())
+}
+
+/// How [`sequence_columns`] sewed one column: `(index, reversed, closed column started at pair,
+/// sides swapped)`, in sewing order ("break into columns", MA-16).
+pub(crate) type SewnColumn = (usize, bool, Option<usize>, bool);
+
+/// [`sequence_columns`] that also reports how each column was sewn.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sequence_columns_traced(
+    cols: &[Column],
+    layers_for: &dyn Fn(&Column) -> Vec<UnderlayLayer>,
+    o: &SatinOpts,
+    style: &SatinStyle,
+    entry: Option<Point>,
+    exit: Option<Point>,
+    env: &Env,
+    trace: &mut Vec<SewnColumn>,
+) -> Plan {
     let n = cols.len();
     let mut plan = Plan::new();
     if n == 0 {
@@ -2400,13 +2419,16 @@ pub(crate) fn sequence_columns(
             grid.remove(*p, i);
         }
         let mut col = if rev { cols[i].reversed() } else { cols[i].clone() };
+        let mut rot = None;
         if col.closed
             && let Some(p) = cur.or(if last_step { exit } else { None })
         {
-            col = col.rotated(col.nearest_pair(p));
+            let k = col.nearest_pair(p);
+            col = col.rotated(k);
+            rot = Some(k);
         }
         // Start on the side nearest the current position (and end near a pinned exit).
-        let seq = {
+        let (swapped, seq) = {
             // Gradient density follows the column as drawn (not the sewing direction).
             let cprof = if style.along {
                 None
@@ -2439,11 +2461,12 @@ pub(crate) fn sequence_columns(
                 cur.map_or(0.0, |p| p.dist(*f))
                     + if last_step { exit.map_or(0.0, |x| x.dist(*l)) } else { 0.0 }
             };
-            if score(&s2) + 1e-9 < score(&s1) { s2 } else { s1 }
+            if score(&s2) + 1e-9 < score(&s1) { (true, s2) } else { (false, s1) }
         };
         if seq.is_empty() {
             continue;
         }
+        trace.push((i, rev, rot, swapped));
         let link = match plan.end() {
             None => Link::Jump,
             // Legs of capped / overlapped corners: the join lies under the next leg.
@@ -2680,7 +2703,7 @@ fn push_of(p: &SatinParams, col: &Column, env: &Env) -> f64 {
 }
 
 /// Push compensation (EF-08) on the free ends of the columns.
-fn push_free_ends(parts: &mut SatinParts, p: &SatinParams, env: &Env) {
+pub(crate) fn push_free_ends(parts: &mut SatinParts, p: &SatinParams, env: &Env) {
     for (c, ends) in parts.cols.iter_mut().zip(&parts.ends) {
         if ends[0] || ends[1] {
             let d = push_of(p, c, env);
@@ -2911,7 +2934,7 @@ const LETTERING_JOIN_TOL: f64 = 0.5;
 /// runs between them. Columns use the object's satin settings; the route's lettering
 /// underlay replaces automatic underlay (explicit underlay is kept). `None` if the area does
 /// not decompose (the caller keeps the old tatami fallback).
-fn lettering_plan(
+pub(crate) fn lettering_plan(
     poly: &Polygon,
     p: &SatinParams,
     u: &Underlay,

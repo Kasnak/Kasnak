@@ -342,6 +342,8 @@ describe('waves K4 / K5 (D-54…D-61)', () => {
     expect(last()).toMatchObject({ method: 'fontInfo', args: [font], doc: a.documentId });
     await a.textToObjects!('t1');
     expect(last()).toMatchObject({ method: 'textToObjects', args: ['t1'] });
+    await a.breakIntoColumns!('s1');
+    expect(last()).toMatchObject({ method: 'breakIntoColumns', args: ['s1'] });
     await a.convertFont!('f.ttf', new Uint8Array([0, 1, 0, 0]));
     expect(last()).toMatchObject({ method: 'convertFont', args: ['f.ttf', new Uint8Array([0, 1, 0, 0])] });
     await a.exportRoster!('dst', { combined: true });

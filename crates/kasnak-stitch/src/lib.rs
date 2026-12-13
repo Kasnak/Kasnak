@@ -13,7 +13,8 @@
 //! hidden edge runs: the later covers over a fill),
 //! [`generate_blocks`] / [`ThreadBlocks`] (colour blocks of tartan and multicolour satin),
 //! the motif library ([`builtin_motifs`], [`motif_from_object`], [`motif_from_paths`],
-//! [`motif_refs`]) and the free-standing lace check ([`lace_unsupported_areas`]).
+//! [`motif_refs`]), the free-standing lace check ([`lace_unsupported_areas`]) and "break into
+//! columns" ([`break_into_columns`], MA-16).
 //!
 //! ## Pipeline (per object)
 //! 1. Shape preparation: apply `object.transform`, flatten Beziers (0.02 mm),
@@ -31,7 +32,7 @@
 //! |---|---|---|---|---|---|
 //! | Run | around | along | around the column outline | along | along (per jump-separated chunk) |
 //! | Satin | auto columns | centre line, `width` | rails + rungs | centre line | centre line |
-//! | Fill / Contour / Applique / Tartan | area | run fallback | column outline as area | run fallback | run fallback |
+//! | Fill / Contour / Applique / Tartan / Ripple | area | run fallback | column outline as area | run fallback | run fallback |
 //! | Motif run | around | along | around the column outline | along | along |
 //! | Motif fill | area (motif rows) | motif run | motifs scaled to the column | motif run | motif run |
 //! | Manual | vertices (loop) | vertices | rail vertices | points | positions |
@@ -54,9 +55,11 @@ mod motif_run;
 mod nearest;
 mod open_fill;
 mod post;
+mod ripple;
 mod rng;
 mod run;
 mod satin;
+mod satin_break;
 mod shape;
 mod stipple;
 mod tartan;
@@ -186,6 +189,9 @@ pub fn generate_blocks(
         StitchKind::Applique(p) => {
             (applique::generate(&geo, p, &object.underlay, entry, &env)?, PostMode::Generated)
         }
+        StitchKind::Ripple(p) => {
+            (ripple::generate(&geo, p, &object.underlay, entry, exit, &env)?, PostMode::Generated)
+        }
         StitchKind::Stipple(p) => (
             stipple::generate(&geo, p, &object.underlay, entry, exit, &env, rng::seed_of(object.id))?,
             PostMode::Generated,
@@ -265,6 +271,79 @@ fn finish_blocks(
         cmds.extend(block);
     }
     finish(object, cmds).map(|s| (s, runs))
+}
+
+/// "Break into columns" (MA-16): the objects a satin path object (`StitchKind::Satin` on a
+/// `Shape::Path`: automatic columns of closed shapes, centre lines of open ones) is sewn as, in
+/// sewing order: one `Shape::Column` satin object per column (rails and rungs in design
+/// coordinates, the column's sewing direction and start side), lettering-style columns of
+/// branched areas from defaults v5 (with their lettering underlay and hairline runs), and last,
+/// if anything is not a column (tatami fallbacks, fixed-angle areas), one satin path object with
+/// those pieces. Every object is a copy of `object` with a new id, no transform, envelope, angle
+/// lines, entry, exit, pins or connector (the caller places those); columns whose ends joined
+/// other columns get push compensation 0, as they were sewn. Joints between the columns
+/// (lettering travel, links) are left to the planner.
+///
+/// Errors: not satin, a multicolour satin (`lanes`), not a path, or nothing sewn as a column.
+pub fn break_into_columns(object: &Object, ctx: &GenContext, defaults_version: u32) -> Result<Vec<Object>> {
+    let StitchKind::Satin(p) = &object.stitch else {
+        return Err(Error::Invalid("only satin objects can be broken into columns".into()));
+    };
+    if p.lanes.len() >= 2 {
+        return Err(Error::Invalid("a multicolour satin cannot be broken into columns".into()));
+    }
+    if !matches!(object.shape, kasnak_core::Shape::Path { .. }) {
+        return Err(Error::Invalid("only satin paths are sewn as automatic columns".into()));
+    }
+    let env = Env::new(ctx).with_version(defaults_version);
+    let geo = shape::prepare(object)?;
+    let entry = object.entry.filter(|p| p.is_finite());
+    let exit = object.exit.filter(|p| p.is_finite());
+    let ofx = common::ObjFx::of(object);
+    let (parts, rest) = satin_break::break_columns(&geo, p, &object.underlay, entry, exit, &env, &ofx)?;
+    if !parts.iter().any(|c| matches!(c.shape, kasnak_core::Shape::Column { .. })) {
+        return Err(Error::Invalid("this satin is not sewn as columns".into()));
+    }
+    let copy = |shape: kasnak_core::Shape| {
+        let mut o = object.clone();
+        o.id = kasnak_core::ObjectId::new_v4();
+        o.shape = shape;
+        o.transform = kasnak_core::Affine::IDENTITY;
+        o.envelope = None;
+        o.angle_lines.clear();
+        o.entry = None;
+        o.exit = None;
+        o.pins.clear();
+        o.connector = kasnak_core::Connector::Auto;
+        o
+    };
+    let mut out: Vec<Object> = parts
+        .into_iter()
+        .map(|part| {
+            let mut o = copy(part.shape);
+            if let Some(k) = part.stitch {
+                o.stitch = k;
+            } else if part.no_push
+                && let StitchKind::Satin(s) = &mut o.stitch
+            {
+                s.push_comp = Some(0.0);
+            }
+            if let Some(u) = part.underlay {
+                o.underlay = u;
+            }
+            o
+        })
+        .collect();
+    if !rest.is_empty() {
+        let path = kasnak_core::Path {
+            subpaths: rest
+                .iter()
+                .flat_map(|l| kasnak_core::Path::polyline(&l.points, l.closed).subpaths)
+                .collect(),
+        };
+        out.push(copy(kasnak_core::Shape::Path { path }));
+    }
+    Ok(out)
 }
 
 fn finish(object: &Object, cmds: Vec<StitchCmd>) -> Result<ObjectStitches> {

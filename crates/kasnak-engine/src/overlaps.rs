@@ -83,6 +83,7 @@ pub(crate) fn cuttable(o: &Object) -> bool {
             | StitchKind::Stipple(_)
             | StitchKind::Cross(_)
             | StitchKind::Tartan(_)
+            | StitchKind::Ripple(_)
     );
     if o.guide {
         // Guides never sew (OS-13).

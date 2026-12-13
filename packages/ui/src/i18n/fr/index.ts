@@ -18,6 +18,8 @@ import { swatchesFr } from './swatches';
 import { drawFr } from './draw';
 import { quickbarFr } from './quickbar';
 import { crashFr } from './crash';
+// MA-16: break into columns
+import { columnsFr } from './columns';
 
 export const fr: Translation = {
   shell: shellFr,
@@ -36,6 +38,7 @@ export const fr: Translation = {
   draw: drawFr,
   quickbar: quickbarFr,
   crash: crashFr,
+  columns: columnsFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',
@@ -574,6 +577,7 @@ export const fr: Translation = {
     shape_divide: 'diviser aplatir chevauchements morceaux',
     shape_combine: 'composé fusionner joindre multi-parties',
     shape_breakApart: 'séparer dissocier parties îlots',
+    shape_breakColumns: 'satin colonnes rails convertir séparer modifiable', // MA-16
     shape_outline: 'décalage bordure contour autour',
     shape_simplify: 'lisser réduire nœuds points',
     shape_knockdown: 'serviette polaire base bouclette écrasement',
@@ -640,7 +644,7 @@ export const fr: Translation = {
     fills: 'Nouveaux remplissages',
     lines: 'Nouvelles lignes',
     width: 'Largeur du satin',
-    fill: { fill: 'Remplissage', satin: 'Satin (colonnes)', contour: 'Contour', applique: 'Appliqué', stipple: 'Pointillé', cross: 'Point de croix', open_fill: 'Remplissage ajouré', motif_fill: 'Remplissage à motifs', lattice: 'Treillis de dentelle' }, // ui-panels (K1/K2), ui-decor (K5)
+    fill: { fill: 'Remplissage', satin: 'Satin (colonnes)', contour: 'Contour', applique: 'Appliqué', stipple: 'Pointillé', cross: 'Point de croix', open_fill: 'Remplissage ajouré', motif_fill: 'Remplissage à motifs', lattice: 'Treillis de dentelle', ripple: 'Ondulations' }, // ui-panels (K1/K2), ui-decor (K5)
     line: { run: 'Point droit', triple: 'Point droit triple', back: 'Point arrière', stem: 'Point de tige', blanket: 'Point de feston', handmade: 'Aspect fait main', satin: 'Ligne satin', zigzag: 'Zigzag ouvert', motif_run: 'Ligne de motifs' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
@@ -704,6 +708,7 @@ export const fr: Translation = {
     motif_run: 'Ligne de motifs',
     motif_fill: 'Remplissage à motifs',
     tartan: 'Tartan',
+    ripple: 'Ondulations', // MA-12
   },
   stitchHint: {
     run: 'Une ligne de points pour les contours et les détails. Le triple (point droit triple) la rend plus marquée.',
@@ -721,6 +726,7 @@ export const fr: Translation = {
     motif_run: 'De petits motifs (feuilles, cœurs, vagues …) répétés le long de la ligne.',
     motif_fill: 'De petits motifs répartis sur la surface ; sur une colonne satin, ils la suivent et s’adaptent à sa largeur.',
     tartan: 'Des bandes d’aspect tissé en plusieurs fils, répétées sur la forme dans les deux sens. Chaque fil est brodé en un seul bloc de couleur.',
+    ripple: 'Des rangs ouverts de point droit qui suivent le contour vers l’intérieur, ou une seule spirale. Le tissu reste visible entre eux : des fonds légers façon matelassage.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -759,6 +765,7 @@ export const fr: Translation = {
     stipple: { spacing: 'Espacement des lignes' },
     open_fill: { spacing: 'Espacement des rangs' },
     tartan: { spacing: 'Densité (chaque couche)' },
+    ripple: { spacing: 'Espacement des rangs' },
     cross: { repeats: 'Chaque branche' },
   },
   paramHints: {
@@ -796,6 +803,7 @@ export const fr: Translation = {
     stipple: { spacing: 'Distance habituelle entre les parties voisines de la ligne sinueuse. Plus grand = plus léger et plus rapide.' },
     open_fill: { spacing: 'Distance entre les rangs du motif. Plus grand = plus léger et plus rapide.' },
     tartan: { spacing: 'Espacement des rangs de la chaîne et de la trame. Ils se croisent, chacun est donc environ deux fois moins dense qu’un remplissage plein.' },
+    ripple: { spacing: 'Distance entre rangs voisins. Plus grand = plus léger et plus rapide.' },
   },
   choices: {
     repeats: { '1': 'Simple', '2': 'Double', '3': 'Triple (point droit triple)' }, // ui-panels (K1/K2)

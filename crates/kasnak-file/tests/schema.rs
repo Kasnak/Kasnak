@@ -262,6 +262,12 @@ fn rich_design() -> Design {
         StitchKind::Satin(SatinParams { lanes, ..Default::default() }),
         0,
     ));
+    // Ripple (MA-12).
+    d.objects.push(Object::new(
+        Shape::Points { points: vec![] },
+        StitchKind::Ripple(kasnak_core::RippleParams { spiral: true, repeats: 3, ..Default::default() }),
+        0,
+    ));
     d
 }
 

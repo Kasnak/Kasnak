@@ -5,8 +5,9 @@
 //! - font facts for `list_catalog fonts` with `font` (LT-02, LT-15, LT-16: size range, characters,
 //!   licence), so sizes stay in a font's range;
 //! - `shape_objects` ops on engine operations: `text_to_objects` (LT-12), `split_at` (SM-04),
-//!   `batch_applique` (AP-06) — applied by the engine as one undo step and returned as the exact
-//!   difference — and `stamp` (FS-08: shapes pressed into a fill as stamps).
+//!   `batch_applique` (AP-06), `break_into_columns` (MA-16) — applied by the engine as one undo
+//!   step and returned as the exact difference — and `stamp` (FS-08: shapes pressed into a fill
+//!   as stamps).
 
 use crate::diff::diff_commands;
 use crate::exec::{Ctx, Outcome, error_text};
@@ -305,6 +306,27 @@ impl Ctx<'_> {
                 format!("{lbl}: converted to {} objects (one per letter part, grouped)", ids.len())
             },
             |e| e.text_to_objects(id),
+        )?;
+        let len = self.id_len();
+        Ok((
+            json!({"ok": true, "changed": self.changes, "objects": new.iter().map(|i| short_id(*i, len)).collect::<Vec<_>>()}),
+            None,
+        ))
+    }
+
+    /// "Break into columns" (MA-16): a satin shape (or a text's satin letters) becomes the two-rail
+    /// columns it is sewn as, grouped, in one engine step.
+    pub(crate) fn shape_break_into_columns(&mut self, args: &Map<String, Value>) -> Outcome {
+        let ids = self.ids_arg(args)?;
+        let id = *ids.first().ok_or("give the satin object to break into columns")?;
+        if ids.len() > 1 {
+            return Err("break one object at a time".into());
+        }
+        let o = self.editable(id)?;
+        let lbl = label(self.design(), &o);
+        let new = self.engine_step(
+            |ids: &Vec<ObjectId>| format!("{lbl}: broken into {} satin columns (grouped)", ids.len()),
+            |e| e.break_into_columns(id),
         )?;
         let len = self.id_len();
         Ok((

@@ -18,6 +18,7 @@ import type {
   StitchKind,
   StitchKindName,
   StippleParams,
+  RippleParams,
   TartanParams,
   TextSpec,
   UnderlayLayer,
@@ -77,6 +78,9 @@ export const defaultApplique = (): AppliqueParams => ({
 });
 
 export const defaultStipple = (): StippleParams => ({ spacing: 2.5, stitch_length: 2, repeats: 1, style: { type: 'plain' } });
+
+/** Ripple (MA-12), like Rust RippleParams::default. */
+export const defaultRipple = (): RippleParams => ({ spacing: 3, stitch_length: 2.5, spiral: false, repeats: 1 });
 
 export const defaultCross = (): CrossParams => ({ cell: 2.5, repeats: 1, coverage: 0.5, design_grid: true });
 
@@ -189,6 +193,8 @@ export function defaultStitch(kind: StitchKindName): StitchKind {
       return { type: 'motif_fill', ...defaultMotifFill() };
     case 'tartan':
       return { type: 'tartan', ...defaultTartan() };
+    case 'ripple':
+      return { type: 'ripple', ...defaultRipple() };
     case 'manual':
       return { type: 'manual' };
     case 'imported':

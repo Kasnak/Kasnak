@@ -540,6 +540,8 @@ export interface MockEngineOptions {
   fontInfo?: boolean;
   /** Offer `textToObjects` (LT-18). Default: true. */
   textToObjects?: boolean;
+  /** Offer `breakIntoColumns` (MA-16). Default: true. */
+  breakIntoColumns?: boolean;
   /** Offer `convertFont` (LT-04). Default: platform === 'desktop'. */
   convertFont?: boolean;
   /** Offer `exportRoster` (LT-22). Default: true. */
@@ -1655,6 +1657,27 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           : (id: ObjectId) =>
               delay('textToObjects', () => {
                 commit(mockTextToObjects(design, id, MOCK_STITCH_HELPERS));
+                return docState();
+              }),
+      // MA-16: a satin path becomes two columns (the halves of its bounds); the engine splits by its real columns
+      breakIntoColumns:
+        opts.breakIntoColumns === false
+          ? undefined
+          : (id: ObjectId) =>
+              delay('breakIntoColumns', () => {
+                const i = design.objects.findIndex((x) => x.id === id);
+                const o = design.objects[i];
+                if (!o || o.stitch.type !== 'satin' || o.shape.type !== 'path') throw new Error('only satin paths can be broken into columns');
+                const pts = o.shape.path.subpaths.flatMap((sp) => sp.nodes.map((n) => n.p));
+                const xs = pts.map((p) => p.x);
+                const ys = pts.map((p) => p.y);
+                const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+                const xm = (x0 + x1) / 2;
+                const rail = (a: number, b: number, y: number) => ({ subpaths: [{ closed: false, nodes: [{ p: { x: a, y }, kind: 'corner' as const }, { p: { x: b, y }, kind: 'corner' as const }] }] });
+                const cols = [[x0, xm], [xm, x1]].map(([a, b]) => ({ ...clone(o), id: crypto.randomUUID(), shape: { type: 'column' as const, rail_a: rail(a, b, y0), rail_b: rail(a, b, y1), rungs: [] } }));
+                const cmds: Command[] = [{ type: 'remove_objects', ids: [id] }];
+                cols.forEach((object, k) => cmds.push({ type: 'add_object', object, index: i + k }));
+                commit({ type: 'batch', commands: cmds, label: 'Break into columns' });
                 return docState();
               }),
       convertFont:

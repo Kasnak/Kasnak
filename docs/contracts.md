@@ -486,3 +486,30 @@ the new kind or field load, save and sew byte-identically; `DEFAULTS_VERSION` is
   tartan `spacing` 0.4–3 / `stitch_length` 1.5–7 / `angle_deg`, and satin `lanes` (2–4 lanes
   `[{thread, fraction}]`, `[[thread, fraction]]` or `[thread, …]` for equal lanes; `[]` / null =
   one colour). Threads are checked against the palette.
+
+## Ripple fill and break into columns (MA-12, MA-16)
+
+Additive (D-45): no older file has the new kind; designs without it load, save and sew
+byte-identically; `DEFAULTS_VERSION` is unchanged.
+
+- **kasnak-core:** `StitchKind::Ripple(RippleParams)` (`"ripple"`), `RippleParams { spacing,
+  stitch_length, spiral, repeats }` (struct-level `serde(default)`). Defaults: rows 3 mm apart,
+  stitch length 2.5 mm, rings (`spiral: false`), `repeats` 1 (3 = triple run, each stitch forward,
+  back, forward; the MA-12 brief called it passes, but `passes` already means sewing the whole line
+  again in `RunParams`).
+- **kasnak-stitch:** ripple = the contour levels (ring 0 on the outline, then one `spacing` in per
+  ring): one spiral when every level is a single region without holes, else rings, each started at
+  its point nearest the needle; the next ring is the nearest one not sewn yet, reached by one
+  short stitch onto it, other gaps by a travel run inside the shape (a jump only without a route).
+  `Underlay::Auto` = none. `break_into_columns(object, ctx, version) -> Result<Vec<Object>>`: the
+  objects a satin path is sewn as, in sewing order and direction (see the doc comment).
+- **kasnak-engine:** `Engine::break_into_columns(id) -> Result<Vec<ObjectId>>`, one undo step
+  `BREAK_INTO_COLUMNS_LABEL` ("Break into columns"); text objects: the letters as objects, the
+  satin path letters broken into columns. New objects replace the object in place, grouped.
+- **@kasnak/engine-api:** `RippleParams`, `StitchKind` `'ripple'`, `defaultRipple()`,
+  `defaultStitch('ripple')`; `EngineApi.breakIntoColumns?(id): Promise<DocState>` (wasm
+  `breakIntoColumns`, desktop command `break_into_columns { doc, id }`).
+- **kasnak-tools:** `set_stitch_type` / `add_shape` type `ripple` (aliases `ripple_fill`, `echo`,
+  `echo_quilting`; `ripple_spiral` = spiral on); `set_params` ripple `spacing` 1–15,
+  `stitch_length` 1–6, `spiral`, `repeats` 1 / 3 (alias `passes`); `shape_objects` op
+  `break_into_columns` (one object per call).

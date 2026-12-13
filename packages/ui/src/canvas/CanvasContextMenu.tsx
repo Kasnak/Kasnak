@@ -84,7 +84,7 @@ function MenuContent() {
           {/* ui-arrange (K1): groups, shaping, sewing order, select same, stitch settings */}
           {item('arrange.group')}
           {item('arrange.ungroup')}
-          {sub('arr.menu.shape', ['shape.weld', 'shape.subtract', 'shape.subtractBack', 'shape.intersect', 'shape.divide', 'shape.combine', 'shape.breakApart', '-', 'shape.outline', 'shape.knockdown', '-', 'shape.closeStraight', 'shape.closeSmooth', 'shape.simplify', 'shape.removeHoles', 'shape.fillHoles'])}
+          {sub('arr.menu.shape', ['shape.weld', 'shape.subtract', 'shape.subtractBack', 'shape.intersect', 'shape.divide', 'shape.combine', 'shape.breakApart', 'shape.breakColumns', '-', 'shape.outline', 'shape.knockdown', '-', 'shape.closeStraight', 'shape.closeSmooth', 'shape.simplify', 'shape.removeHoles', 'shape.fillHoles'])}
           {sub('arr.menu.order', ['arrange.orderForward', 'arrange.orderBackward', 'arrange.orderStart', 'arrange.orderEnd', '-', 'arrange.blockForward', 'arrange.blockBackward', 'arrange.blockStart', 'arrange.blockEnd', '-', 'arrange.clickOrder'])}
           {sub('arr.menu.selectSame', ['edit.selectSameThread', 'edit.selectSameStitch', 'edit.selectSameSize'])}
           {/* ui-decor (K5): linked copies, branching, fill tools, motif, appliqué batching, styles */}

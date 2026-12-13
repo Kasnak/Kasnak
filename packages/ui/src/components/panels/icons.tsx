@@ -72,6 +72,13 @@ export const STITCH_ICONS: Partial<Record<StitchKindName, ReactNode>> = {
       <path d="M3 8h18M3 10h18M3 16h18M8 3v18M10 3v18M16 3v18" />
     </Svg>
   ),
+  // MA-12: open rows following the outline
+  ripple: (
+    <Svg>
+      <rect x={3} y={3} width={18} height={18} rx={5} strokeDasharray="2.5 1.5" />
+      <rect x={7.5} y={7.5} width={9} height={9} rx={3} strokeDasharray="2.5 1.5" />
+    </Svg>
+  ),
   // ui-decor (K5): motif run (OS-09), motif fill / column (FS-10, FS-11)
   ...MOTIF_STITCH_ICONS,
 };

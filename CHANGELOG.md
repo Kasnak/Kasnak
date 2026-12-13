@@ -42,6 +42,10 @@ the build was made from uncommitted changes.
   (newest 10, your user name removed from paths); a failing screen shows a calm message with Reload,
   and the next start offers to report it. Report a problem builds a report you can copy or open as a
   GitHub issue in your browser. Kasnak never sends anything by itself.
+- Ripple fill (PLAN.md D-88): a light fill of open running-stitch rows that follow the outline inward,
+  3 mm apart, or one spiral; single or triple run, no underlay.
+- Shape › Break into columns: turns a satin shape, or the satin letters of a text, into the two-rail
+  columns it is sewn as, each one editable, in one undo step.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md

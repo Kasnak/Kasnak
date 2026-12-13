@@ -269,7 +269,7 @@ export function sanitizeNeedleLoads(v: unknown): Record<string, (Thread | null)[
 }
 
 // ui-decor (K5): + motif run / fill (CU-08 defaults for the new kinds)
-const STITCH_TYPES: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_run', 'motif_fill'];
+const STITCH_TYPES: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_run', 'motif_fill', 'ripple'];
 
 export function sanitizeNewDefaults(v: unknown): NewDefaults {
   const out: NewDefaults = {};

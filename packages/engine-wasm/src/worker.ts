@@ -72,6 +72,7 @@ interface WasmEngineHandle {
   fontInfo(font: string): string;
   convertFont(fileName: string, bytes: Uint8Array): Uint8Array;
   textToObjects(id: string): string;
+  breakIntoColumns(id: string): string;
   glyphLayout(id: string): string;
   exportRoster(format: string, options: string): Uint8Array;
   exportHoopings(format: string, options: string): Uint8Array;
@@ -184,6 +185,7 @@ const handlers: Handlers = {
     return { kasfont: payload.slice(), name: header.name, notes: header.notes ?? [] };
   },
   textToObjects: (e, id) => json(e.textToObjects(id)),
+  breakIntoColumns: (e, id) => json(e.breakIntoColumns(id)),
   glyphLayout: (e, id) => json(e.glyphLayout(id)),
   exportRoster: (e, format, options) => decodeFilesFrame(e.exportRoster(format, JSON.stringify(options ?? {}))),
   exportHoopings: (e, format, options) => decodeFilesFrame(e.exportHoopings(format, JSON.stringify(options ?? null))),

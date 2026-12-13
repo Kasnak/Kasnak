@@ -18,6 +18,8 @@ import { swatchesEs } from './swatches';
 import { drawEs } from './draw';
 import { quickbarEs } from './quickbar';
 import { crashEs } from './crash';
+// MA-16: break into columns
+import { columnsEs } from './columns';
 
 export const es: Translation = {
   shell: shellEs,
@@ -36,6 +38,7 @@ export const es: Translation = {
   draw: drawEs,
   quickbar: quickbarEs,
   crash: crashEs,
+  columns: columnsEs,
   app: {
     untitled: 'Diseño sin título',
     unsaved: 'Cambios sin guardar',
@@ -574,6 +577,7 @@ export const es: Translation = {
     shape_divide: 'dividir separar aplanar solapamientos piezas',
     shape_combine: 'compuesto fusionar unir varias partes',
     shape_breakApart: 'separar dividir partes islas',
+    shape_breakColumns: 'satén columnas rieles convertir separar editable', // MA-16
     shape_outline: 'desplazar borde contorno alrededor',
     shape_simplify: 'suavizar reducir nodos puntos',
     shape_knockdown: 'toalla felpa polar base pelo aplanado',
@@ -640,7 +644,7 @@ export const es: Translation = {
     fills: 'Rellenos nuevos',
     lines: 'Líneas nuevas',
     width: 'Ancho del satén',
-    fill: { fill: 'Relleno', satin: 'Satén (columnas)', contour: 'Contorno', applique: 'Aplicación', stipple: 'Meandro', cross: 'Punto de cruz', open_fill: 'Relleno abierto', motif_fill: 'Relleno de motivos', lattice: 'Celosía de encaje' }, // ui-panels (K1/K2), ui-decor (K5)
+    fill: { fill: 'Relleno', satin: 'Satén (columnas)', contour: 'Contorno', applique: 'Aplicación', stipple: 'Meandro', cross: 'Punto de cruz', open_fill: 'Relleno abierto', motif_fill: 'Relleno de motivos', lattice: 'Celosía de encaje', ripple: 'Ondas' }, // ui-panels (K1/K2), ui-decor (K5)
     line: { run: 'Puntada recta', triple: 'Puntada recta triple', back: 'Pespunte', stem: 'Punto de tallo', blanket: 'Punto de festón', handmade: 'Aspecto artesanal', satin: 'Línea satén', zigzag: 'Zigzag abierto', motif_run: 'Línea de motivos' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
@@ -704,6 +708,7 @@ export const es: Translation = {
     motif_run: 'Línea de motivos',
     motif_fill: 'Relleno de motivos',
     tartan: 'Tartán',
+    ripple: 'Ondas', // MA-12
   },
   stitchHint: {
     run: 'Una línea de puntadas para contornos y detalles. La triple la hace más marcada.',
@@ -721,6 +726,7 @@ export const es: Translation = {
     motif_run: 'Pequeños motivos (hojas, corazones, olas …) repetidos a lo largo de la línea.',
     motif_fill: 'Pequeños motivos que cubren el área; en una columna de satén la siguen y se escalan con su ancho.',
     tartan: 'Franjas de aspecto tejido de varios hilos, repetidas sobre la forma en ambas direcciones. Cada hilo se borda como un bloque de color.',
+    ripple: 'Filas abiertas de puntada recta que siguen el contorno hacia dentro, o una sola espiral. Entre ellas se ve la tela: fondos ligeros de estilo acolchado.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -759,6 +765,7 @@ export const es: Translation = {
     stipple: { spacing: 'Espaciado de línea' },
     open_fill: { spacing: 'Espaciado de filas' },
     tartan: { spacing: 'Densidad (cada capa)' },
+    ripple: { spacing: 'Espaciado de filas' },
     cross: { repeats: 'Cada brazo' },
   },
   paramHints: {
@@ -796,6 +803,7 @@ export const es: Translation = {
     stipple: { spacing: 'Distancia típica entre partes vecinas de la línea sinuosa. Mayor = más ligero y rápido.' },
     open_fill: { spacing: 'Distancia entre filas del patrón. Mayor = más ligero y rápido.' },
     tartan: { spacing: 'Espaciado de filas de la urdimbre y de la trama. Se cruzan, así que cada una es más o menos la mitad de densa que un relleno sólido.' },
+    ripple: { spacing: 'Distancia entre filas vecinas. Mayor = más ligero y rápido.' },
   },
   choices: {
     repeats: { '1': 'Simple', '2': 'Doble', '3': 'Triple' }, // ui-panels (K1/K2)

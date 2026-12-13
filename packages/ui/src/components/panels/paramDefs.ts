@@ -120,6 +120,13 @@ export const PARAMS: Partial<Record<StitchKindName, ParamDef[]>> = {
     n('spacing', 'mm', 0.4, 2, 0.05, 2, { slider: true, hardMax: 3 }),
     n('stitch_length', 'mm', 1.5, 6, 0.1, 1, { slider: true, hardMax: 7 }),
   ],
+  // MA-12: open running rows (or one spiral) a few mm apart
+  ripple: [
+    n('spacing', 'mm', 1, 8, 0.1, 1, { slider: true, hardMax: 15 }),
+    n('stitch_length', 'mm', 1, 6, 0.1, 1, { slider: true }),
+    { kind: 'bool', key: 'spiral' },
+    { kind: 'choice', key: 'repeats', options: [1, 3] },
+  ],
 };
 
 export const UNDERLAY_KINDS = ['center_run', 'edge_run', 'zig_zag', 'double_zig_zag', 'tatami'] as const;

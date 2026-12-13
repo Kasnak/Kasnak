@@ -49,6 +49,8 @@ describe('K4 / K5 engine calls (desktop)', () => {
     invoke.mockResolvedValue(state);
     expect(await e.textToObjects!('t1')).toEqual(state);
     expect(invoke).toHaveBeenLastCalledWith('text_to_objects', { doc: 'd1', id: 't1' }, undefined);
+    expect(await e.breakIntoColumns!('s1')).toEqual(state);
+    expect(invoke).toHaveBeenLastCalledWith('break_into_columns', { doc: 'd1', id: 's1' }, undefined);
     await e.splitObjectAt!('o1', { x: 1, y: 2 });
     expect(invoke).toHaveBeenLastCalledWith('split_object_at', { doc: 'd1', id: 'o1', point: { x: 1, y: 2 } }, undefined);
     await e.batchApplique!(['a', 'b']);

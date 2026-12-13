@@ -86,7 +86,7 @@ pub(crate) fn params_schema() -> Value {
     for part in [
         json!({
             "length": num("run stitch length mm (1.0–6.0, default 2.0)"),
-            "repeats": int("run: 1 = single, 3 = bean/triple run; stipple / motif_run / motif_fill 1 or 3; cross: each arm 1 or 2 times"),
+            "repeats": int("run: 1 = single, 3 = bean/triple run; stipple / ripple / motif_run / motif_fill 1 or 3; cross: each arm 1 or 2 times"),
             "passes": int("run: sew the whole line this many times (1–9; open lines go back and forth)"),
             "style": {"type": "string", "enum": ["plain", "back", "stem", "blanket", "alternating", "handmade"], "description": "run line look: back = backstitch, stem = rope-like band, blanket = comb teeth (appliqué edge), alternating = single/triple, handmade = irregular"},
             "stem_width": num("stem style band width mm (0.5–4, default 1.2)"),
@@ -95,7 +95,7 @@ pub(crate) fn params_schema() -> Value {
             "flip": flag("blanket style: teeth on the other side; motif_run: motifs mirrored across the line"),
             "every": int("alternating style: every n-th stitch is tripled (2–6, default 2)"),
             "randomness": num("handmade style irregularity 0–1 (default 0.5)"),
-            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, above 1 = open zigzag up to 5; fill/contour 0.25–1.0; default 0.4; stipple 1–15 line distance; open_fill 0.8–15 row distance; tartan 0.4–3 per layer, default 0.8; motif_run: gap between motifs 0–50; motif_fill: sets spacing_x and spacing_y). Smaller = denser"),
+            "spacing": num("density in mm, measured between needle points on the same satin rail / fill rows sewn in the same direction, so neighbouring stitches or rows are half this apart (satin 0.25–0.8, above 1 = open zigzag up to 5; fill/contour 0.25–1.0; default 0.4; stipple 1–15 line distance; open_fill 0.8–15 row distance; tartan 0.4–3 per layer, default 0.8; ripple 1–15 row distance, default 3; motif_run: gap between motifs 0–50; motif_fill: sets spacing_x and spacing_y). Smaller = denser"),
             "auto_spacing": flag("satin: spacing follows the column width (wide denser, narrow more open; `spacing` = value at 2.5 mm). Default on for new satins"),
             "pull_comp": num("pull compensation mm (0–1.0, default 0.2)"),
             "pull_comp_percent": num("satin extra pull compensation as a fraction of width (0–0.5)"),
@@ -122,12 +122,12 @@ pub(crate) fn params_schema() -> Value {
                 "description": "satin multicolour lanes: 2–4 lanes across the column from side A to side B, each sewn as satin in its own thread (one colour block per thread; underlay under the whole column); [] = one colour"}
         }),
         json!({
-            "stitch_length": num("fill (2.0–7.0, default 4.0), contour (1.0–6.0), stipple (1–5, default 2), open_fill (1–12, default 3), tartan (1.5–7, default 3) stitch length mm"),
+            "stitch_length": num("fill (2.0–7.0, default 4.0), contour (1.0–6.0), stipple (1–5, default 2), open_fill (1–12, default 3), tartan (1.5–7, default 3), ripple (1–6, default 2.5) stitch length mm"),
             "stagger": int("fill stagger pattern rows (2–5, default 4)"),
             "min_segment": num("fill: drop row segments shorter than this, mm (0.2–2.0)"),
             "travel_inset": num("fill: travel run inset from the outline, mm (0–2.0)"),
             "random_offset": num("fill random needle points 0–1 (0 = regular, hides needle-point lines)"),
-            "spiral": flag("contour: connect rings into one spiral"),
+            "spiral": flag("contour / ripple: connect rings into one spiral"),
             "inward": flag("contour: sew from the outline inward"),
             "tack_down_width": num("applique tack-down width mm (0.5–4.0)"),
             "cover_width": num("applique cover satin / blanket width mm (1.0–10.0)"),
@@ -182,7 +182,7 @@ pub(crate) fn params_schema() -> Value {
             satin: spacing, auto_spacing, pull_comp, pull_comp_percent, pull_comp_sides, push_comp, short_stitches, split_width, width, centre_line, angle_deg, corner, layers, along, keep_long, rough_edge, density_profile, lanes. \
             fill: angle_deg, spacing, stitch_length, stagger, pull_comp, min_segment, travel_inset, random_offset, rough_edge, density_profile. \
             tartan: sett, mirror, angle_deg (warp rows; weft at +90), spacing (each layer, 0.4–3, default 0.8), stitch_length (default 3). \
-            contour: spacing, stitch_length, spiral, inward. applique: tack_down_width, cover_width, cover_spacing, stops, cover, cut_line. \
+            contour: spacing, stitch_length, spiral, inward. ripple: spacing (row distance), stitch_length, spiral, repeats (1 or 3). applique: tack_down_width, cover_width, cover_spacing, stops, cover, cut_line. \
             stipple: spacing, stitch_length, repeats. cross: cell, repeats, coverage, design_grid. open_fill: pattern, angle_deg, spacing, stitch_length, trapunto. \
             motif_run: motif, size, spacing, flip, alternate, repeats. motif_fill: motif, size, spacing_x, spacing_y, row_offset, angle_deg, repeats. \
             fill extras: radial_centre, guide_curves, texture, stamps, split_lines. applique: fabric. \
@@ -350,14 +350,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_stitch_type",
             "Set stitch type",
-            "Change the stitch type of objects; parameters reset to the new type's defaults unless given in params (the same type keeps its parameters). Closed shapes: any type. Open lines: run types and satin / open_zigzag. Satin columns: satin. Text: run, satin, fill. Run styles (backstitch, stem, blanket, alternating, handmade) and open_zigzag / knockdown / lattice (lace base) are presets. motif_run (lines) and motif_fill (areas, satin columns) repeat a motif (params motif). tartan (closed shapes): woven stripes of several threads (params sett, mirror), one colour block per thread. Or `from`: copy another object's complete stitch settings (type, parameters, underlay, lock stitches, overlap removal, connector) — \"paste stitch settings\".",
+            "Change the stitch type of objects; parameters reset to the new type's defaults unless given in params (the same type keeps its parameters). Closed shapes: any type. Open lines: run types and satin / open_zigzag. Satin columns: satin. Text: run, satin, fill. Run styles (backstitch, stem, blanket, alternating, handmade) and open_zigzag / knockdown / lattice (lace base) are presets. motif_run (lines) and motif_fill (areas, satin columns) repeat a motif (params motif). tartan (closed shapes): woven stripes of several threads (params sett, mirror), one colour block per thread. ripple (closed shapes): light open running-stitch rows following the outline 3 mm apart, or one spiral (params spacing, spiral, repeats). Or `from`: copy another object's complete stitch settings (type, parameters, underlay, lock stitches, overlap removal, connector) — \"paste stitch settings\".",
             obj(
                 json!({
                     "ids": ids_schema(),
                     "type": {"type": "string", "enum": [
                         "run", "bean", "satin", "fill", "contour", "applique", "stipple", "cross", "open_fill",
                         "knockdown", "backstitch", "stem", "blanket", "alternating", "handmade", "open_zigzag",
-                        "lattice", "motif_run", "motif_fill", "tartan"
+                        "lattice", "motif_run", "motif_fill", "tartan", "ripple"
                     ]},
                     "from": {"type": "string", "description": "copy the stitch settings of this object instead of giving a type"},
                     "params": short_params_schema()
@@ -447,7 +447,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                         "description": "custom vertices [[x, y], ...] in mm (polygon: closed, line: open polyline)"},
                     "stitch": {"type": "string", "enum": [
                         "fill", "satin", "run", "bean", "backstitch", "stem", "blanket", "handmade", "open_zigzag",
-                        "contour", "applique", "stipple", "cross", "open_fill", "lattice", "motif_run", "motif_fill", "tartan"
+                        "contour", "applique", "stipple", "cross", "open_fill", "lattice", "motif_run", "motif_fill", "tartan", "ripple"
                     ]},
                     "params": short_params_schema(),
                     "name": {"type": "string"}
@@ -594,13 +594,13 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         destructive(def(
             "shape_objects",
             "Shape objects",
-            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end), text_to_objects (one object per letter, grouped), split_at (`point` on the stitching: two objects), batch_applique (2+ appliqués: placement lines, one stop, tack-downs, covers; overlaps resolved), stamp (the other objects are pressed into the fill — the last fill of ids or `target` — as embossed outlines; `keep` keeps them).",
+            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end), text_to_objects (one object per letter, grouped), split_at (`point` on the stitching: two objects), break_into_columns (a satin shape, or the satin letters of a text, becomes the two-rail satin columns it is sewn as, grouped, same look), batch_applique (2+ appliqués: placement lines, one stop, tack-downs, covers; overlaps resolved), stamp (the other objects are pressed into the fill — the last fill of ids or `target` — as embossed outlines; `keep` keeps them).",
             obj(
                 with_thread(json!({
                     "op": {"type": "string", "enum": [
                         "weld", "subtract", "subtract_back", "intersect", "divide", "combine", "break_apart", "outline",
                         "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown", "reverse",
-                        "text_to_objects", "split_at", "batch_applique", "stamp"
+                        "text_to_objects", "split_at", "batch_applique", "stamp", "break_into_columns"
                     ]},
                     "ids": ids_schema(),
                     "overlap": {"type": "number", "description": "divide / knife / fill_holes overlap mm (0–3)"},

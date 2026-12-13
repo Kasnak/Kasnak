@@ -496,6 +496,8 @@ export interface EngineApi {
   fontInfo?(font: FontRef): Promise<FontInfo>;
   /** Optional (LT-18): replace a text object by its letters as ordinary objects; one undo step. */
   textToObjects?(id: ObjectId): Promise<DocState>;
+  /** Optional (MA-16): replace a satin path (or a text's satin letters) by the two-rail columns it is sewn as, grouped; one undo step. */
+  breakIntoColumns?(id: ObjectId): Promise<DocState>;
   /**
    * Optional (LT-04, D-55): convert a TrueType / OpenType font into a Kasnak embroidery font
    * (.kasfont bytes) with automatic fixes; the user is responsible for the font's licence.

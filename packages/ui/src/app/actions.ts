@@ -108,6 +108,7 @@ import { BRUSH_ICONS, createBrushActions } from '../brushes/actions';
 import { createBuilderActions, SHAPE_BUILDER_ICON } from '../builders/actions';
 import { Bug } from 'lucide-react'; // MA-15: Report a problem
 import { openReportPanel } from '../crash';
+import { createColumnsActions } from '../columns/actions'; // MA-16
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -493,6 +494,8 @@ export function createActions(c: Controller): Action[] {
   list.push(...createDrawActions(c));
   list.push(...createBrushActions(c));
   list.push(...createBuilderActions(c)); // shaping builders
+  // MA-16: break a satin shape into its columns
+  list.push(...createColumnsActions(c));
   return list.filter((a) => a.available !== false);
 }
 

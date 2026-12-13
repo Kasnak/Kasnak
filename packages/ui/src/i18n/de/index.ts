@@ -18,6 +18,8 @@ import { swatchesDe } from './swatches';
 import { drawDe } from './draw';
 import { quickbarDe } from './quickbar';
 import { crashDe } from './crash';
+// MA-16: break into columns
+import { columnsDe } from './columns';
 
 export const de: Translation = {
   shell: shellDe,
@@ -36,6 +38,7 @@ export const de: Translation = {
   draw: drawDe,
   quickbar: quickbarDe,
   crash: crashDe,
+  columns: columnsDe,
   app: {
     untitled: 'Unbenanntes Design',
     unsaved: 'Ungespeicherte Änderungen',
@@ -574,6 +577,7 @@ export const de: Translation = {
     shape_divide: 'teilen trennen überlappungen stücke',
     shape_combine: 'kombinieren zusammengesetzt verbinden mehrteilig',
     shape_breakApart: 'auflösen trennen teile inseln',
+    shape_breakColumns: 'plattstich säulen schienen umwandeln teilen bearbeitbar', // MA-16
     shape_outline: 'versatz rand kontur umriss herum',
     shape_simplify: 'glätten vereinfachen reduzieren knoten punkte',
     shape_knockdown: 'handtuch fleece unterlage flor niederhaltestich',
@@ -640,7 +644,7 @@ export const de: Translation = {
     fills: 'Neue Füllungen',
     lines: 'Neue Linien',
     width: 'Plattstichbreite',
-    fill: { fill: 'Füllung', satin: 'Plattstich (Säulen)', contour: 'Kontur', applique: 'Applikation', stipple: 'Mäanderfüllung', cross: 'Kreuzstich', open_fill: 'Offene Füllung', motif_fill: 'Motivfüllung', lattice: 'Spitzengitter' }, // ui-panels (K1/K2), ui-decor (K5)
+    fill: { fill: 'Füllung', satin: 'Plattstich (Säulen)', contour: 'Kontur', applique: 'Applikation', stipple: 'Mäanderfüllung', cross: 'Kreuzstich', open_fill: 'Offene Füllung', motif_fill: 'Motivfüllung', lattice: 'Spitzengitter', ripple: 'Wellenfüllung' }, // ui-panels (K1/K2), ui-decor (K5)
     line: { run: 'Steppstich', triple: 'Dreifacher Steppstich', back: 'Rückstich', stem: 'Stielstich', blanket: 'Langettenstich', handmade: 'Handgemachter Look', satin: 'Plattstichlinie', zigzag: 'Offener Zickzack', motif_run: 'Motivlinie' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
@@ -704,6 +708,7 @@ export const de: Translation = {
     motif_run: 'Motivlinie',
     motif_fill: 'Motivfüllung',
     tartan: 'Tartan',
+    ripple: 'Wellenfüllung', // MA-12
   },
   stitchHint: {
     run: 'Eine Stichlinie für Umrisse und Details. Dreifach (Bohnenstich) wirkt kräftiger.',
@@ -721,6 +726,7 @@ export const de: Translation = {
     motif_run: 'Kleine Motive (Blätter, Herzen, Wellen …), die entlang der Linie wiederholt werden.',
     motif_fill: 'Kleine Motive, die die Fläche kacheln; auf einer Plattstichsäule folgen sie ihr und skalieren mit ihrer Breite.',
     tartan: 'Gewebt wirkende Streifen aus mehreren Garnen, in beide Richtungen über die Form wiederholt. Jedes Garn wird als ein Farbblock gestickt.',
+    ripple: 'Offene Steppstichreihen, die der Kontur nach innen folgen, oder eine Spirale. Dazwischen bleibt der Stoff sichtbar: leichte Hintergründe im Quilt-Stil.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -759,6 +765,7 @@ export const de: Translation = {
     stipple: { spacing: 'Linienabstand' },
     open_fill: { spacing: 'Reihenabstand' },
     tartan: { spacing: 'Dichte (je Lage)' },
+    ripple: { spacing: 'Reihenabstand' },
     cross: { repeats: 'Jeder Arm' },
   },
   paramHints: {
@@ -796,6 +803,7 @@ export const de: Translation = {
     stipple: { spacing: 'Typischer Abstand zwischen benachbarten Teilen der wandernden Linie. Größer = leichter und schneller.' },
     open_fill: { spacing: 'Abstand zwischen den Musterreihen. Größer = leichter und schneller.' },
     tartan: { spacing: 'Reihenabstand von Kette und Schuss. Sie kreuzen sich, daher ist jede Lage etwa halb so dicht wie eine volle Füllung.' },
+    ripple: { spacing: 'Abstand zwischen benachbarten Reihen. Größer = leichter und schneller.' },
   },
   choices: {
     repeats: { '1': 'Einfach', '2': 'Doppelt', '3': 'Dreifach (Bohnenstich)' }, // ui-panels (K1/K2)

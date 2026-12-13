@@ -429,6 +429,17 @@ export interface TartanParams {
   stitch_length: number;
 }
 
+/** Ripple fill (MA-12): open running rows following the outline inward, or one spiral. */
+export interface RippleParams {
+  /** Distance between rows (mm). */
+  spacing: number;
+  stitch_length: number;
+  /** One spiral instead of rings. */
+  spiral: boolean;
+  /** 1 = single run, 3 = triple run. */
+  repeats: number;
+}
+
 export type StitchKind =
   | ({ type: 'run' } & RunParams)
   | ({ type: 'satin' } & SatinParams)
@@ -441,6 +452,7 @@ export type StitchKind =
   | ({ type: 'motif_run' } & MotifRunParams)
   | ({ type: 'motif_fill' } & MotifFillParams)
   | ({ type: 'tartan' } & TartanParams)
+  | ({ type: 'ripple' } & RippleParams)
   | { type: 'manual' }
   | { type: 'imported' };
 

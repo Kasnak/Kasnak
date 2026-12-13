@@ -81,7 +81,7 @@ fn fast_inset(region: &Polygon, d: f64) -> Option<Polygon> {
 
 /// Offset rings for a contour fill, or `None` when the work budget (vertices offset, summed
 /// over all levels) is exceeded.
-fn levels(polys: &[Polygon], spacing: f64, outward: f64) -> Option<Vec<Vec<Polygon>>> {
+pub(crate) fn levels(polys: &[Polygon], spacing: f64, outward: f64) -> Option<Vec<Vec<Polygon>>> {
     let mut out: Vec<Vec<Polygon>> = Vec::new();
     let base = simplify_polygons(polys);
     let l0 = if outward > 1e-9 { offset_valid(&base, outward, JoinStyle::Round) } else { base };
@@ -132,7 +132,7 @@ fn levels(polys: &[Polygon], spacing: f64, outward: f64) -> Option<Vec<Vec<Polyg
 /// Spiral through aligned rings: ring 0 (the outline) is sewn completely, then every turn
 /// blends ring `k` into ring `k + 1` (matched by monotone nearest-point projection), and
 /// the innermost ring is sewn completely.
-fn spiral_path(rings: &[Vec<Point>], start: Option<Point>, step: f64) -> Vec<Point> {
+pub(crate) fn spiral_path(rings: &[Vec<Point>], start: Option<Point>, step: f64) -> Vec<Point> {
     let mut aligned: Vec<Vec<Point>> = Vec::with_capacity(rings.len());
     for (k, r) in rings.iter().enumerate() {
         let dense = densify(r, true, step);

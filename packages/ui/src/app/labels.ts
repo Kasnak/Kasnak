@@ -120,6 +120,8 @@ const ENGINE_LABELS: Record<string, string> = {
   // ui-fixes (owner report 2026-10-26): the audit found "Undo: Convert text to objects" in English
   // in the Turkish UI (engine label TEXT_TO_OBJECTS_LABEL, kasnak-engine text_ops.rs)
   'Convert text to objects': 'lettering.actions.textToObjects',
+  // MA-16: engine label BREAK_INTO_COLUMNS_LABEL (kasnak-engine columns.rs)
+  'Break into columns': 'columns.actions.breakIntoColumns',
 };
 
 export function displayLabel(t: TFunction, label: string | null): string | null {

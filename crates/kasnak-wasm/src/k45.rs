@@ -165,6 +165,13 @@ impl EngineCore {
         self.state_json()
     }
 
+    /// Break a satin into its columns (MA-16; one undo step, limit-guarded); `DocState` JSON.
+    pub fn break_into_columns(&mut self, id: &str) -> WebResult<String> {
+        let id = parse_id(id)?;
+        self.guarded(|e| e.break_into_columns(id))?;
+        self.state_json()
+    }
+
     /// `GlyphPlacement[]` JSON.
     pub fn glyph_layout_json(&self, id: &str) -> WebResult<String> {
         to_json(&self.engine.glyph_layout(parse_id(id)?)?)

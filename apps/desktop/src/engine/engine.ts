@@ -286,6 +286,7 @@ function documentEngine(doc: string, common: Common): EngineApi {
     // waves K4 / K5 (D-54…D-61)
     fontInfo: (font: FontRef) => call<FontInfo>('font_info', withDoc({ font })),
     textToObjects: (id: ObjectId) => call<DocState>('text_to_objects', withDoc({ id })),
+    breakIntoColumns: (id: ObjectId) => call<DocState>('break_into_columns', withDoc({ id })),
     convertFont: async (fileName: string, bytes: Uint8Array) => {
       const buffer = await callBinary('convert_font', bytes, { [NAME_HEADER]: encodeHeaderValue(fileName) });
       const frame = decodeFrame<{ name: string; notes: string[] }>(buffer);

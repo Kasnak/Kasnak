@@ -29,6 +29,8 @@ import { drawTr } from '../draw/i18n';
 import { quickbarTr } from '../quickbar/i18n';
 // MA-15: crash screen, crash notice, Report a problem
 import { crashTr } from '../crash/i18n';
+// MA-16: break into columns
+import { columnsTr } from '../columns/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -56,6 +58,7 @@ export const tr: Translation = {
   draw: drawTr,
   quickbar: quickbarTr,
   crash: crashTr,
+  columns: columnsTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -593,6 +596,7 @@ export const tr: Translation = {
     shape_divide: 'böl parçala örtüşme',
     shape_combine: 'topla birleştir çok parçalı',
     shape_breakApart: 'ayır parçalar adalar',
+    shape_breakColumns: 'saten sütunlar raylar dönüştür ayır düzenlenebilir', // MA-16
     shape_outline: 'öteleme kenar kontur çerçeve',
     shape_simplify: 'yumuşat azalt nokta düğüm',
     shape_knockdown: 'havlu polar hav taban',
@@ -659,7 +663,7 @@ export const tr: Translation = {
     fills: 'Yeni dolgular',
     lines: 'Yeni çizgiler',
     width: 'Saten genişliği',
-    fill: { fill: 'Dolgu', satin: 'Saten (sütunlar)', contour: 'Kontur', applique: 'Aplike', stipple: 'Kıvrımlı dolgu', cross: 'Kanaviçe', open_fill: 'Açık dolgu', motif_fill: 'Motif dolgu', lattice: 'Dantel ızgarası' }, // ui-panels (K1/K2), ui-decor (K5)
+    fill: { fill: 'Dolgu', satin: 'Saten (sütunlar)', contour: 'Kontur', applique: 'Aplike', stipple: 'Kıvrımlı dolgu', cross: 'Kanaviçe', open_fill: 'Açık dolgu', motif_fill: 'Motif dolgu', lattice: 'Dantel ızgarası', ripple: 'Dalga dolgu' }, // ui-panels (K1/K2), ui-decor (K5)
     line: { run: 'Düz dikiş', triple: 'Üçlü dikiş', back: 'Geri dikiş', stem: 'Sap dikişi', blanket: 'Battaniye dikişi', handmade: 'El işi görünümü', satin: 'Saten çizgi', zigzag: 'Açık zikzak', motif_run: 'Motif çizgisi' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
@@ -723,6 +727,7 @@ export const tr: Translation = {
     motif_run: 'Motif çizgisi',
     motif_fill: 'Motif dolgu',
     tartan: 'Ekose',
+    ripple: 'Dalga dolgu', // MA-12
   },
   stitchHint: {
     run: 'Kontur ve ayrıntılar için tek sıra dikiş. Üçlü dikiş daha kalın görünür.',
@@ -740,6 +745,7 @@ export const tr: Translation = {
     motif_run: 'Çizgi boyunca tekrar eden küçük motifler (yaprak, kalp, dalga …).',
     motif_fill: 'Alana döşenen küçük motifler; saten sütunda sütunu izler ve genişliğiyle ölçeklenir.',
     tartan: 'Birkaç iplikten dokuma görünümlü çizgiler; şekil boyunca iki yönde tekrar eder. Her iplik tek bir renk bloğu olarak dikilir.',
+    ripple: 'Dış hattı içe doğru izleyen açık düz dikiş sıraları ya da tek bir spiral. Aralarından kumaş görünür: hafif, kapitone tarzı zeminler.',
   },
   params: {
     satin: { spacing: 'Sıklık (dikiş aralığı)' },
@@ -777,6 +783,7 @@ export const tr: Translation = {
     stipple: { spacing: 'Çizgi aralığı' },
     open_fill: { spacing: 'Sıra aralığı' },
     tartan: { spacing: 'Sıklık (her katman)' },
+    ripple: { spacing: 'Sıra aralığı' },
     cross: { repeats: 'Her kol' },
   },
   paramHints: {
@@ -814,6 +821,7 @@ export const tr: Translation = {
     stipple: { spacing: 'Kıvrımlı çizginin komşu kısımları arasındaki tipik mesafe. Büyük = daha hafif ve hızlı.' },
     open_fill: { spacing: 'Desen sıraları arası mesafe. Büyük = daha hafif ve hızlı.' },
     tartan: { spacing: 'Çözgü ve atkı sıralarının aralığı. Birbirlerini kestikleri için her biri düz bir dolgunun yaklaşık yarısı kadar sıktır.' },
+    ripple: { spacing: 'Komşu sıralar arasındaki mesafe. Büyük = daha hafif ve hızlı.' },
   },
   choices: {
     repeats: { '1': 'Tekli', '2': 'Çift', '3': 'Üçlü (kalın)' }, // ui-panels (K1/K2)

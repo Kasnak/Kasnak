@@ -157,6 +157,7 @@ pub fn run() {
             engine_k45::font_info,
             engine_k45::convert_font,
             engine_k45::text_to_objects,
+            engine_k45::break_into_columns,
             engine_k45::glyph_layout,
             engine_k45::export_roster,
             engine_k45::export_hoopings,

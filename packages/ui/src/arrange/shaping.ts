@@ -490,7 +490,7 @@ export async function planFillHoles(c: Controller, id: ObjectId, overlap: number
   if (!holes.length) return null;
   const g = geometryOf(c);
   const index = d.objects.indexOf(o);
-  const areaStitch = ['fill', 'contour', 'stipple', 'cross', 'open_fill'].includes(o.stitch.type) ? structuredClone(o.stitch) : defaultStitch('fill');
+  const areaStitch = ['fill', 'contour', 'stipple', 'cross', 'open_fill', 'ripple'].includes(o.stitch.type) ? structuredClone(o.stitch) : defaultStitch('fill');
   const thread = Math.min(s.activeThread, d.palette.length - 1);
   const cmds: Command[] = [];
   for (let k = 0; k < holes.length; k++) {

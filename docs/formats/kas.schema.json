@@ -456,6 +456,18 @@
             "stitch_length": { "type": "number", "default": 3 }
           }
         },
+        {
+          "type": "object",
+          "required": ["type"],
+          "description": "Ripple (MA-12): open running-stitch rows following the outline inward, spacing apart, or one spiral; no underlay unless set.",
+          "properties": {
+            "type": { "const": "ripple" },
+            "spacing": { "type": "number", "default": 3 },
+            "stitch_length": { "type": "number", "default": 2.5 },
+            "spiral": { "type": "boolean", "default": false },
+            "repeats": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1, "description": "1 = single run, 3 = triple run." }
+          }
+        },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "manual" } } },
         { "type": "object", "required": ["type"], "properties": { "type": { "const": "imported" } } }
       ]

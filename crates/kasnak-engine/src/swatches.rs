@@ -285,6 +285,7 @@ fn kind_name(k: &StitchKind) -> &'static str {
         StitchKind::MotifRun(_) => "motif run",
         StitchKind::MotifFill(_) => "motif fill",
         StitchKind::Tartan(_) => "tartan",
+        StitchKind::Ripple(_) => "ripple fill",
         StitchKind::Manual => "manual",
         StitchKind::Imported => "imported",
     }

@@ -641,6 +641,7 @@ class WebSession {
       // waves K4 / K5 (D-54…D-61)
       fontInfo: (font: FontRef) => rpc.call(doc, 'fontInfo', font),
       textToObjects: (id: ObjectId) => rpc.call(doc, 'textToObjects', id),
+      breakIntoColumns: (id: ObjectId) => rpc.call(doc, 'breakIntoColumns', id),
       convertFont: (fileName: string, bytes: Uint8Array) => rpc.call(doc, 'convertFont', fileName, bytes),
       exportRoster: (format: Format, options: { combined: boolean; colorway?: number | null }) =>
         rpc.call(doc, 'exportRoster', format, options),

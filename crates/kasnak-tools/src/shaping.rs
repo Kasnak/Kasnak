@@ -38,6 +38,7 @@ pub(crate) const SHAPE_OPS: &[&str] = &[
     "split_at",
     "batch_applique",
     "stamp",
+    "break_into_columns",
 ];
 
 /// The app's default fabric colour ("natural"), used when no `fabric_color` is given.
@@ -269,6 +270,9 @@ impl Ctx<'_> {
             "split_at" | "split_here" | "split_object" => self.shape_split_at(args),
             "batch_applique" | "batch_appliques" => self.shape_batch_applique(args),
             "stamp" | "emboss" => self.shape_stamp(args),
+            "break_into_columns" | "into_columns" | "break_columns" | "to_columns" => {
+                self.shape_break_into_columns(args)
+            }
             other => Err(format!("unknown op '{other}'. Use one of: {}", SHAPE_OPS.join(", "))),
         }
     }
@@ -872,6 +876,7 @@ impl Ctx<'_> {
                 | StitchKind::Contour(_)
                 | StitchKind::Stipple(_)
                 | StitchKind::Cross(_)
+                | StitchKind::Ripple(_)
                 | StitchKind::OpenFill(_)) => s.clone(),
                 _ => StitchKind::Fill(FillParams::default()),
             };

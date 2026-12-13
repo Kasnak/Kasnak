@@ -47,7 +47,8 @@ prefer moderate density and keep underlay on \"auto\". Values outside the safe r
 and reported in `notes`.
 - More stitch types: stipple (meandering line), cross (cross-stitch), open_fill (light patterns), \
 knockdown (open grid that flattens towel / fleece pile, sewn first), tartan (woven stripes: sett \
-[{width, thread}, …], mirror; one colour block per thread). Run lines: style \
+[{width, thread}, …], mirror; one colour block per thread), ripple (open running rows 3 mm apart \
+following the outline, or spiral: true; repeats 3 = triple run). Run lines: style \
 plain/back/stem/blanket/alternating/handmade, passes. Satin: auto_spacing, pull_comp_sides, push_comp \
 (null = auto), corner, layers (raised), along, keep_long, lanes (2–4 colours across the column). Fill: random_offset. Fill and satin: \
 rough_edge, density_profile (gradient). Applique: cover, cut_line. Every object: connector (after it: \
@@ -58,7 +59,8 @@ visible, locked (unlock only when asked). All via set_params / set_stitch_type.
 - shape_objects op: weld, subtract, subtract_back, intersect, divide, combine (the TOP object = the \
 last sewn keeps its id, settings and place; the others are removed), break_apart, outline (run / \
 bean / satin / ring around objects), simplify, close_path, remove_holes, fill_holes, knife, knockdown, \
-reverse (sewing direction).
+reverse (sewing direction), break_into_columns (a satin shape or a text's satin letters become the \
+two-rail satin columns they are sewn as, grouped; same look, each column editable).
 - edit_groups (group, ungroup, rename, hide, lock …; groups never change the sewing order), \
 edit_guides, edit_palette (remove_unused threads, update a thread's colour).
 

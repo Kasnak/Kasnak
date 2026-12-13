@@ -11,7 +11,7 @@ import { selectedObjects } from '../store/store';
 import { PROD_SETTINGS, type NewDefault, type NewDefaults } from './state';
 
 /** Stitch types whose defaults can be stored (shape-only kinds are left out). */
-export const DEFAULTABLE: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill'];
+export const DEFAULTABLE: StitchKindName[] = ['run', 'satin', 'fill', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'ripple'];
 
 export function canUseAsDefault(o: KObject | undefined): boolean {
   return !!o && DEFAULTABLE.includes(o.stitch.type) && o.shape.type !== 'text' && o.shape.type !== 'stitches';

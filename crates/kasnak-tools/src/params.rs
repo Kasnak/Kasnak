@@ -17,8 +17,8 @@
 use crate::summary::{fmt_num, round1, round2, shape_kind, truncate};
 use kasnak_core::{
     AppliqueParams, Connector, ContourParams, CrossParams, FillParams, GlyphStitch, MotifFillParams,
-    MotifRunParams, Object, OpenFillParams, OpenPattern, Point, RoughEdge, RunParams, RunStyle, SatinParams,
-    Shape, StippleParams, StitchKind, TartanParams, TextSpec, Underlay,
+    MotifRunParams, Object, OpenFillParams, OpenPattern, Point, RippleParams, RoughEdge, RunParams, RunStyle,
+    SatinParams, Shape, StippleParams, StitchKind, TartanParams, TextSpec, Underlay,
 };
 use serde_json::{Map, Value, json};
 
@@ -118,6 +118,13 @@ const APPLIQUE_SPEC: &[PSpec] = &[
 ];
 const STIPPLE_SPEC: &[PSpec] =
     &[("spacing", PKind::F(1.0, 15.0)), ("stitch_length", PKind::F(1.0, 5.0)), ("repeats", PKind::Odd(1, 3))];
+// Ripple (MA-12): rows a few mm apart, single or triple run.
+const RIPPLE_SPEC: &[PSpec] = &[
+    ("spacing", PKind::F(1.0, 15.0)),
+    ("stitch_length", PKind::F(1.0, 6.0)),
+    ("spiral", PKind::Bool),
+    ("repeats", PKind::Odd(1, 3)),
+];
 const CROSS_SPEC: &[PSpec] = &[
     ("cell", PKind::F(1.0, 15.0)),
     ("repeats", PKind::I(1, 2)),
@@ -221,6 +228,7 @@ fn stitch_spec(k: &StitchKind) -> &'static [PSpec] {
         StitchKind::MotifRun(_) => MOTIF_RUN_SPEC,
         StitchKind::MotifFill(_) => MOTIF_FILL_SPEC,
         StitchKind::Tartan(_) => TARTAN_SPEC,
+        StitchKind::Ripple(_) => RIPPLE_SPEC,
         StitchKind::Manual | StitchKind::Imported => &[],
     }
 }
@@ -301,8 +309,11 @@ pub(crate) fn canonical_key(key: &str, kind: &StitchKind) -> String {
             | StitchKind::Contour(_)
             | StitchKind::Stipple(_)
             | StitchKind::OpenFill(_)
-            | StitchKind::Tartan(_),
+            | StitchKind::Tartan(_)
+            | StitchKind::Ripple(_),
         ) => "stitch_length".into(),
+        // Ripple: single / triple run (MA-12 calls it passes).
+        ("passes", StitchKind::Ripple(_)) => "repeats".into(),
         ("column_width", _) => "width".into(),
         // Run style parameters given with their RunStyle field names.
         ("width" | "band_width", StitchKind::Run(_)) => "stem_width".into(),
@@ -1210,6 +1221,11 @@ pub(crate) fn stitch_kind_for(
         "motif_run" | "motif" | "motif_line" | "motifs" => StitchKind::MotifRun(MotifRunParams::default()),
         "motif_fill" | "motif_pattern" | "tiled_motifs" => StitchKind::MotifFill(MotifFillParams::default()),
         "tartan" | "plaid" => StitchKind::Tartan(TartanParams::default()),
+        "ripple" | "ripple_fill" | "echo" | "echo_quilting" => StitchKind::Ripple(RippleParams::default()),
+        "ripple_spiral" => {
+            preset.insert("spiral".into(), json!(true));
+            StitchKind::Ripple(RippleParams { spiral: true, ..Default::default() })
+        }
         "knockdown" => {
             let k = kasnak_core::defaults::knockdown_params();
             if let Ok(Value::Object(m)) = serde_json::to_value(&k) {
@@ -1221,7 +1237,7 @@ pub(crate) fn stitch_kind_for(
             return Err(format!(
                 "unknown stitch type '{type_name}'. Use run, bean, backstitch, stem, blanket, alternating, handmade, \
                  satin, open_zigzag, fill, contour, applique, stipple, cross, open_fill, knockdown, lattice, motif_run, \
-                 motif_fill or tartan"
+                 motif_fill, tartan or ripple"
             ));
         }
     };

@@ -77,6 +77,8 @@ export function availableStitchKinds(obj: KObject, advanced: boolean): StitchKin
   if (advanced && closed) kinds.push('motif_fill');
   // FS-20: tartan (woven stripes of several threads)
   if (advanced && closed) kinds.push('tartan');
+  // MA-12: ripple (open rows following the outline)
+  if (advanced && closed) kinds.push('ripple');
   return kinds;
 }
 

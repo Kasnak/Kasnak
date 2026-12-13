@@ -524,7 +524,7 @@ export function ConnectorField(p: EditProps) {
 
 /** Objects whose hidden parts can be cut away (area stitches and text). */
 export function takesOverlapRemoval(o: KObject): boolean {
-  return ['fill', 'satin', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'tartan'].includes(o.stitch.type) || o.shape.type === 'text';
+  return ['fill', 'satin', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'tartan', 'ripple'].includes(o.stitch.type) || o.shape.type === 'text';
 }
 
 export function RemoveOverlapsRow(p: EditProps) {

@@ -37,6 +37,9 @@ pub enum StitchKind {
     /// Tartan: woven-looking stripes of several threads over a closed shape, one colour block
     /// per thread (FS-20).
     Tartan(TartanParams),
+    /// Ripple: open running-stitch rows following the outline inward, or one spiral; a light,
+    /// decorative fill of a closed path (MA-12).
+    Ripple(RippleParams),
     /// Stitch exactly at the points of `Shape::Points`.
     Manual,
     /// Stitches imported from a machine file (`Shape::Stitches`); sewn as-is.
@@ -64,6 +67,7 @@ impl StitchKind {
             StitchKind::MotifRun(_) => "motif_run",
             StitchKind::MotifFill(_) => "motif_fill",
             StitchKind::Tartan(_) => "tartan",
+            StitchKind::Ripple(_) => "ripple",
             StitchKind::Manual => "manual",
             StitchKind::Imported => "imported",
         }
@@ -558,6 +562,27 @@ pub struct ContourParams {
 impl Default for ContourParams {
     fn default() -> Self {
         ContourParams { spacing: 0.4, stitch_length: 2.5, spiral: true, inward: true }
+    }
+}
+
+/// Ripple fill (MA-12): open running-stitch rows that follow the outline inward, or one spiral.
+/// The fabric shows between the rows. New kind: no older file has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RippleParams {
+    /// Distance between neighbouring rows (mm).
+    pub spacing: f64,
+    /// Stitch length along the rows (mm).
+    pub stitch_length: f64,
+    /// One continuous spiral instead of separate rings.
+    pub spiral: bool,
+    /// 1 = single run, 3 = triple run (each stitch forward, back, forward).
+    pub repeats: u8,
+}
+
+impl Default for RippleParams {
+    fn default() -> Self {
+        RippleParams { spacing: 3.0, stitch_length: 2.5, spiral: false, repeats: 1 }
     }
 }
 

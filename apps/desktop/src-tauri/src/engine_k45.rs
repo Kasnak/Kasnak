@@ -82,6 +82,17 @@ pub async fn text_to_objects(app: AppHandle, doc: String, id: ObjectId) -> CmdRe
     .await
 }
 
+/// `breakIntoColumns(id)`: a satin (or a text's satin letters) as its two-rail columns, one undo
+/// step (MA-16).
+#[tauri::command]
+pub async fn break_into_columns(app: AppHandle, doc: String, id: ObjectId) -> CmdResult<DocState> {
+    with_doc(&app, &doc, "break_into_columns", move |s| {
+        s.engine.break_into_columns(id).map_err(err)?;
+        Ok(s.doc_state())
+    })
+    .await
+}
+
 /// `glyphLayout(id)`: where each letter sits (design mm).
 #[tauri::command]
 pub async fn glyph_layout(app: AppHandle, doc: String, id: ObjectId) -> CmdResult<Vec<GlyphPlacement>> {

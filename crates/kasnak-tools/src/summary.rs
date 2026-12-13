@@ -257,6 +257,9 @@ pub fn key_params(o: &Object) -> Value {
             }
             v
         }
+        StitchKind::Ripple(p) => json!({
+            "spacing": round2(p.spacing), "stitch_length": round2(p.stitch_length), "spiral": p.spiral, "repeats": p.repeats
+        }),
         StitchKind::Cross(p) => {
             let mut v = json!({"cell": round2(p.cell)});
             if p.repeats > 1 {

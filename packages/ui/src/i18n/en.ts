@@ -28,6 +28,8 @@ import { drawEn } from '../draw/i18n';
 import { quickbarEn } from '../quickbar/i18n';
 // MA-15: crash screen, crash notice, Report a problem
 import { crashEn } from '../crash/i18n';
+// MA-16: break into columns
+import { columnsEn } from '../columns/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -55,6 +57,7 @@ export const en = {
   draw: drawEn,
   quickbar: quickbarEn,
   crash: crashEn,
+  columns: columnsEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -593,6 +596,7 @@ export const en = {
     shape_divide: 'split flatten overlaps pieces',
     shape_combine: 'compound merge join multi-part',
     shape_breakApart: 'split separate parts islands',
+    shape_breakColumns: 'satin columns rails convert split editable', // MA-16
     shape_outline: 'offset border contour around outline',
     shape_simplify: 'smooth reduce nodes points',
     shape_knockdown: 'towel fleece base pile knock-down',
@@ -659,7 +663,7 @@ export const en = {
     fills: 'New fills',
     lines: 'New lines',
     width: 'Satin width',
-    fill: { fill: 'Fill', satin: 'Satin (columns)', contour: 'Contour', applique: 'Appliqué', stipple: 'Stipple', cross: 'Cross-stitch', open_fill: 'Open fill', motif_fill: 'Motif fill', lattice: 'Lace lattice' }, // ui-panels (K1/K2), ui-decor (K5)
+    fill: { fill: 'Fill', satin: 'Satin (columns)', contour: 'Contour', applique: 'Appliqué', stipple: 'Stipple', cross: 'Cross-stitch', open_fill: 'Open fill', motif_fill: 'Motif fill', lattice: 'Lace lattice', ripple: 'Ripple' }, // ui-panels (K1/K2), ui-decor (K5)
     line: { run: 'Running stitch', triple: 'Triple run', back: 'Backstitch', stem: 'Stem stitch', blanket: 'Blanket stitch', handmade: 'Hand-made look', satin: 'Satin line', zigzag: 'Open zigzag', motif_run: 'Motif run' }, // ui-panels (K1/K2), ui-decor (K5)
   },
   canvas: {
@@ -723,6 +727,7 @@ export const en = {
     motif_run: 'Motif run',
     motif_fill: 'Motif fill',
     tartan: 'Tartan',
+    ripple: 'Ripple', // MA-12
   },
   stitchHint: {
     run: 'A line of stitches for outlines and details. Triple (bean) makes it bolder.',
@@ -740,6 +745,7 @@ export const en = {
     motif_run: 'Small motifs (leaves, hearts, waves …) repeated along the line.',
     motif_fill: 'Small motifs tiled over the area; on a satin column they follow it and scale with its width.',
     tartan: 'Woven-looking stripes of several threads, repeated across the shape in both directions. Each thread sews as one colour block.',
+    ripple: 'Open running-stitch rows that follow the outline inward, or one spiral. The fabric shows between them: light, quilting-style backgrounds.',
   },
   params: {
     /** Per stitch type overrides (UX F20). */
@@ -778,6 +784,7 @@ export const en = {
     stipple: { spacing: 'Line spacing' },
     open_fill: { spacing: 'Row spacing' },
     tartan: { spacing: 'Density (each layer)' },
+    ripple: { spacing: 'Row spacing' },
     cross: { repeats: 'Each arm' },
   },
   paramHints: {
@@ -815,6 +822,7 @@ export const en = {
     stipple: { spacing: 'Typical distance between neighbouring parts of the wandering line. Larger = lighter and faster.' },
     open_fill: { spacing: 'Distance between pattern rows. Larger = lighter and faster.' },
     tartan: { spacing: 'Row spacing of the warp and of the weft. They cross, so each is about half as dense as a solid fill.' },
+    ripple: { spacing: 'Distance between neighbouring rows. Larger = lighter and faster.' },
   },
   choices: {
     repeats: { '1': 'Single', '2': 'Double', '3': 'Triple (bean)' }, // ui-panels (K1/K2)

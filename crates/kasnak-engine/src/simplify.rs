@@ -139,6 +139,7 @@ fn unitable(o: &Object) -> bool {
             StitchKind::Fill(_)
                 | StitchKind::Contour(_)
                 | StitchKind::Stipple(_)
+                | StitchKind::Ripple(_)
                 | StitchKind::OpenFill(_)
                 | StitchKind::MotifFill(_)
                 | StitchKind::Cross(_)

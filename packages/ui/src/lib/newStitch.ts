@@ -4,13 +4,13 @@
 import { defaultStitch, type RunStyle, type StitchKind } from '@kasnak/engine-api';
 
 // ui-decor (K5): + motif fill (FS-10), lace lattice preset (SP-02), motif run (OS-09)
-export type NewFillKind = 'fill' | 'satin' | 'contour' | 'applique' | 'stipple' | 'cross' | 'open_fill' | 'motif_fill' | 'lattice';
+export type NewFillKind = 'fill' | 'satin' | 'contour' | 'applique' | 'stipple' | 'cross' | 'open_fill' | 'motif_fill' | 'lattice' | 'ripple';
 export type NewLineKind = 'run' | 'triple' | 'back' | 'stem' | 'blanket' | 'handmade' | 'satin' | 'zigzag' | 'motif_run';
 
-export const NEW_FILL_KINDS: NewFillKind[] = ['fill', 'satin', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_fill', 'lattice'];
+export const NEW_FILL_KINDS: NewFillKind[] = ['fill', 'satin', 'contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_fill', 'lattice', 'ripple'];
 export const NEW_LINE_KINDS: NewLineKind[] = ['run', 'triple', 'back', 'stem', 'blanket', 'handmade', 'satin', 'zigzag', 'motif_run'];
 /** Fill kinds that need the advanced-stitches feature. */
-export const ADVANCED_FILLS: NewFillKind[] = ['contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_fill', 'lattice'];
+export const ADVANCED_FILLS: NewFillKind[] = ['contour', 'applique', 'stipple', 'cross', 'open_fill', 'motif_fill', 'lattice', 'ripple'];
 /** ui-decor (K5): line kinds that need the advanced-stitches feature (web lite falls back to a run). */
 export const ADVANCED_LINES: NewLineKind[] = ['motif_run'];
 /** Line kinds that use the width setting (satin columns). */
