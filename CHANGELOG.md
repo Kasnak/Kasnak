@@ -15,6 +15,11 @@ the build was made from uncommitted changes.
 - The design library lists the most recently changed designs first by default (it was by name).
   A sort you picked yourself stays as it is.
 
+### Fixed
+- The satin column's preview shades the band between its two sides again; with curved sides it
+  shaded the bulge of each side instead. Open lines drawn with the pen or pencil are no longer shaded
+  while you draw them.
+
 ## [0.7.1] — 2026-12-13
 
 ### Changed

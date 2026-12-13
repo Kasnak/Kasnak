@@ -661,6 +661,14 @@
   stroke-width: 1.5;
   stroke-dasharray: 5 3;
 }
+/* An open path has no inside: no fill (a satin column shades its band with .k-preview-band). */
+.k-preview-path.open {
+  fill: none;
+}
+.k-preview-band {
+  fill: var(--accent-soft);
+  stroke: none;
+}
 .k-preview-edit {
   fill: none;
   stroke: var(--selection);

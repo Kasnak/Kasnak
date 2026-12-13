@@ -13,6 +13,7 @@ import { Scissors } from 'lucide-react';
 import { currentHoop } from '../store/store';
 import { angleHandle, angleObject, applyToPoint, backdropHandles, computeSelectionBox, handlePoints, pinnedObject } from '../tools/handles';
 import { manualSegments } from '../tools/digitizeTools';
+import { reverseNodes } from '../tools/continuePath';
 import { TraceOverlay } from '../tools/traceOverlay';
 import { ReshapeOverlay } from '../tools/reshapeOverlay';
 import { OvalHoop } from '../shell/OvalHoop'; // ui-shell (HO-03)
@@ -122,16 +123,23 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
             )}
           </g>
         )}
+        {/* Satin column (two rails): shade the band between the rails, not each rail's own chord. */}
+        {preview?.kind === 'path' && preview.nodeRails && preview.path.subpaths.length === 2 && (
+          <path
+            className="k-preview-band"
+            d={pathToSvg({ subpaths: [{ closed: true, nodes: [...preview.path.subpaths[0].nodes, ...reverseNodes(preview.path.subpaths[1].nodes)] }] })}
+          />
+        )}
         {preview?.kind === 'path' && (
           <path
-            className={preview.editing ? 'k-preview-edit' : 'k-preview-path'}
+            className={preview.editing ? 'k-preview-edit' : preview.closed ? 'k-preview-path' : 'k-preview-path open'}
             d={pathToSvg(preview.closed ? { subpaths: preview.path.subpaths.map((sp) => ({ ...sp, closed: true })) } : preview.path)}
             vectorEffect="non-scaling-stroke"
           />
         )}
         {preview?.kind === 'polyline' && (
           <path
-            className="k-preview-path"
+            className={preview.closed ? 'k-preview-path' : 'k-preview-path open'}
             d={polylinesToSvg([{ points: preview.points, closed: preview.closed }])}
             vectorEffect="non-scaling-stroke"
           />
