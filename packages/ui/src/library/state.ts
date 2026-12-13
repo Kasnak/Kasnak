@@ -30,7 +30,7 @@ export interface LibraryPrefs {
 export const LIBRARY_PREFS_SETTING = 'ui.library';
 export const SIDE_MIN = 260;
 export const SIDE_MAX = 640;
-export const DEFAULT_LIBRARY_PREFS: LibraryPrefs = { filters: DEFAULT_FILTERS, sort: 'name', desc: false, tile: 'm', layout: 'grid', width: 340 };
+export const DEFAULT_LIBRARY_PREFS: LibraryPrefs = { filters: DEFAULT_FILTERS, sort: 'modified', desc: true, tile: 'm', layout: 'grid', width: 340 };
 
 export function sanitizeLibraryPrefs(v: unknown): LibraryPrefs {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return DEFAULT_LIBRARY_PREFS;
@@ -38,8 +38,8 @@ export function sanitizeLibraryPrefs(v: unknown): LibraryPrefs {
   const width = typeof o.width === 'number' && Number.isFinite(o.width) ? Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, o.width))) : DEFAULT_LIBRARY_PREFS.width;
   return {
     filters: sanitizeFilters(o.filters),
-    sort: SORT_KEYS.includes(o.sort as SortKey) ? (o.sort as SortKey) : 'name',
-    desc: o.desc === true,
+    sort: SORT_KEYS.includes(o.sort as SortKey) ? (o.sort as SortKey) : DEFAULT_LIBRARY_PREFS.sort,
+    desc: typeof o.desc === 'boolean' ? o.desc : DEFAULT_LIBRARY_PREFS.desc,
     tile: o.tile === 's' || o.tile === 'l' ? o.tile : 'm',
     layout: o.layout === 'list' ? 'list' : 'grid',
     width,

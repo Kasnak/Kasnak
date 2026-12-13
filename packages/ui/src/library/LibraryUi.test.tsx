@@ -114,7 +114,8 @@ describe('design library view (LB-01, LB-02)', () => {
 
   it('selects with click, Ctrl and Shift, keeps keys in the library, opens with Enter in tabs', async () => {
     const entries = ['A', 'B', 'C', 'D'].map((n) => fakeEntry(`C:\\Designs\\${n}.pes`));
-    const { lib } = await renderApp({ entries, settings: ASKED });
+    // listed by name (the default sort is the newest first)
+    const { lib } = await renderApp({ entries, settings: { ...ASKED, 'ui.library': { sort: 'name', desc: false } } });
     const { pane, list } = await openLibrary();
     const opt = (n: string) => within(list).getByRole('option', { name: new RegExp(`^${n},`) });
     fireEvent.click(opt('A'));
@@ -172,7 +173,8 @@ describe('batch conversion, contact sheet, CSV (LB-03 … LB-05)', () => {
 
   it('makes a contact sheet PDF and a CSV list of the selection', async () => {
     const entries = ['Rose', 'Leaf'].map((n) => fakeEntry(`C:\\Designs\\${n}.pes`));
-    const { lib, engine } = await renderApp({ entries });
+    // listed by name (the default sort is the newest first)
+    const { lib, engine } = await renderApp({ entries, settings: { 'ui.library': { sort: 'name', desc: false } } });
     const { pane, list } = await openLibrary();
     fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
     fireEvent.click(within(pane).getByRole('button', { name: 'Contact sheet (PDF)' }));
