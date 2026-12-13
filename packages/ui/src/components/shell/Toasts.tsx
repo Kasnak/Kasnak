@@ -55,17 +55,21 @@ export function Toasts() {
           <div key={toast.id} className={`k-toast ${toast.kind}`}>
             <Icon size={16} aria-hidden className={`sev-${toast.kind === 'success' ? 'ok' : toast.kind}`} />
             <span className="k-toast-msg">{toast.message}</span>
-            {toast.action && (
-              <button
-                type="button"
-                className="k-link-btn"
-                onClick={() => {
-                  toast.action!.run();
-                  c.dismissToast(toast.id);
-                }}
-              >
-                {toast.action.label}
-              </button>
+            {[toast.action, ...(toast.actions ?? [])].map(
+              (action) =>
+                action && (
+                  <button
+                    key={action.label}
+                    type="button"
+                    className="k-link-btn"
+                    onClick={() => {
+                      action.run();
+                      c.dismissToast(toast.id);
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                ),
             )}
             <button type="button" className="k-icon-btn small" aria-label={t('common.dismiss')} onClick={() => c.dismissToast(toast.id)}>
               <X size={13} />

@@ -3,7 +3,7 @@
 import { Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo, WindowApi } from '@kasnak/engine-api';
+import type { CrashStatus, HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo, WindowApi } from '@kasnak/engine-api';
 import { call, callBinary } from './ipc';
 import { createDesktopLibrary, desktopHostK3 } from './library';
 import {
@@ -192,6 +192,12 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
         progress.onmessage = (p) => onProgress?.(p.done, p.total ?? null);
         await call<void>('update_install', { progress });
       },
+    },
+
+    // MA-15: crash logs (src-tauri/src/crash.rs)
+    crashes: {
+      write: (text) => call<void>('crash_report_write', { text }),
+      status: () => call<CrashStatus>('crash_status'),
     },
 
     // wave K3 (D-52, MC-05, OU-14)

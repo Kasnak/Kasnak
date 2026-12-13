@@ -398,8 +398,12 @@ where
     .map_err(|e| format!("internal error: {e}"))?
 }
 
-/// Debug builds log every IPC call to stderr (visible in `tauri dev`).
+/// Debug builds log every IPC call to stderr (visible in `tauri dev`); failures also go to the
+/// crash log's recent lines (MA-15).
 pub fn log_call(name: &str, started: Instant, err: Option<&String>) {
+    if let Some(e) = err {
+        crate::crash::note(format!("{name} failed: {e}"));
+    }
     if cfg!(debug_assertions) {
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         match err {

@@ -127,4 +127,15 @@ describe('desktop host', () => {
     stop();
     invoke.mockReset();
   });
+
+  it('crash logs go through crash_report_write / crash_status (MA-15)', async () => {
+    const host = createDesktopHost({ kasRevisions: new WeakMap(), activeDoc: 'doc-1' });
+    invoke.mockResolvedValueOnce(null);
+    await host.crashes!.write('UI crash: Error: boom');
+    expect(invoke).toHaveBeenCalledWith('crash_report_write', { text: 'UI crash: Error: boom' }, undefined);
+    const status = { os: 'Windows 11 10.0.26100 (x86_64)', folder: 'C:/x/crashes', latest: null, uncleanExit: true };
+    invoke.mockResolvedValueOnce(status);
+    expect(await host.crashes!.status()).toEqual(status);
+    expect(invoke).toHaveBeenLastCalledWith('crash_status', undefined, undefined);
+  });
 });

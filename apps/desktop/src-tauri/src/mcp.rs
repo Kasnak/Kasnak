@@ -204,6 +204,7 @@ pub fn autostart(app: &AppHandle) {
         let mut slot = state.server.lock().await;
         if let Err(e) = start(&app, &mut slot).await {
             eprintln!("kasnak: MCP server not started: {e}");
+            crate::crash::note(format!("MCP server not started: {e}"));
         }
     });
 }

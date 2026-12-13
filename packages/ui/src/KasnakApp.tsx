@@ -43,6 +43,8 @@ import { installElements } from './elements';
 import { FunctionPanelHost, installFunctions, PropsStrip } from './functions';
 // wave Z (D-66): issues on the canvas
 import { IssuesCanvas } from './issues/IssuesCanvas';
+// MA-15: crash logs, the crash screen and the "closed unexpectedly" notice
+import { CrashBoundary, installCrash } from './crash';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -71,9 +73,12 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallFunctions = installFunctions(ctx.controller);
     // D-68: the quiet daily update check (desktop)
     const stopUpdateCheck = scheduleUpdateCheck(ctx.controller);
+    // MA-15: UI errors to the crash log, the notice after a crash
+    const uninstallCrash = installCrash(ctx.controller);
     void ctx.controller.init();
     return () => {
       stopUpdateCheck();
+      uninstallCrash();
       uninstallLibrary();
       uninstallProduction();
       uninstallLettering();
@@ -88,7 +93,9 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     <I18nextProvider i18n={ctx.i18n}>
       <AppContext.Provider value={ctx}>
         <Tooltip.Provider delayDuration={350} skipDelayDuration={200}>
-          <Shell />
+          <CrashBoundary controller={ctx.controller}>
+            <Shell />
+          </CrashBoundary>
         </Tooltip.Provider>
       </AppContext.Provider>
     </I18nextProvider>

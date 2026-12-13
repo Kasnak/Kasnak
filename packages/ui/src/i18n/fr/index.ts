@@ -17,6 +17,7 @@ import { simplifyFr } from './simplify';
 import { swatchesFr } from './swatches';
 import { drawFr } from './draw';
 import { quickbarFr } from './quickbar';
+import { crashFr } from './crash';
 
 export const fr: Translation = {
   shell: shellFr,
@@ -34,6 +35,7 @@ export const fr: Translation = {
   swatches: swatchesFr,
   draw: drawFr,
   quickbar: quickbarFr,
+  crash: crashFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',

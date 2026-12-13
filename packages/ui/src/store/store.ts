@@ -224,6 +224,8 @@ export interface Toast {
   kind: 'info' | 'success' | 'warning' | 'error';
   message: string;
   action?: { label: string; run: () => void };
+  /** More buttons after `action` (MA-15: the crash notice). */
+  actions?: { label: string; run: () => void }[];
 }
 
 export interface SimulatorState {

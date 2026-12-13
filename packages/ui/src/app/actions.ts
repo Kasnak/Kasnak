@@ -106,6 +106,8 @@ import { createDrawActions } from '../draw/actions';
 import { BRUSH_ICONS, createBrushActions } from '../brushes/actions';
 // shaping builders: shape builder, round corners, transform again, rotation centre
 import { createBuilderActions, SHAPE_BUILDER_ICON } from '../builders/actions';
+import { Bug } from 'lucide-react'; // MA-15: Report a problem
+import { openReportPanel } from '../crash';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -462,6 +464,7 @@ export function createActions(c: Controller): Action[] {
     },
     // D-68: desktop only (the web edition updates through its service worker)
     { id: 'help.updates', group: 'help', label: 'menu.checkUpdates', icon: RefreshCw, available: !!c.root.host.updates, run: () => void checkForUpdates(c, true) },
+    { id: 'help.reportProblem', group: 'help', label: 'crash.report.action', icon: Bug, run: () => openReportPanel(c) }, // MA-15
     { id: 'help.about', group: 'help', label: 'menu.about', icon: Info, run: () => c.openDialog({ kind: 'about' }) }, // ui-fn (arrange/digitize), D-65
   ];
   // ui-arrange (K1): groups, sewing order, shaping, selection, stitch settings, threads

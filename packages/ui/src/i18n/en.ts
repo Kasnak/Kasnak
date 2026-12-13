@@ -26,6 +26,8 @@ import { swatchesEn } from '../swatches/i18n';
 import { drawEn } from '../draw/i18n';
 // selection bar Quick zone: its strings live in quickbar/i18n.ts
 import { quickbarEn } from '../quickbar/i18n';
+// MA-15: crash screen, crash notice, Report a problem
+import { crashEn } from '../crash/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -52,6 +54,7 @@ export const en = {
   swatches: swatchesEn,
   draw: drawEn,
   quickbar: quickbarEn,
+  crash: crashEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',

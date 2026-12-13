@@ -226,6 +226,7 @@ also takes `doc` (or the `x-kasnak-doc` header).
 | `host.onOpenFiles(listener)` | event `kasnak://open-files` + `take_open_files` | → paths, read with `read_file` |
 | `host.openUrl(url)` | `open_url` | `http(s)`/`mailto` only, via `tauri-plugin-opener` |
 | `host.startupFile()` | `startup_file` | → **frame** `{name, path}` + file bytes once; then empty body = none |
+| `host.crashes.write(text)` / `status()` | `crash_report_write` / `crash_status` | `{text}` (UI error, cut to 64 KB) / → `{os, folder, latest: {name, path, text} \| null, uncleanExit}` (see Crash logs) |
 | `ai.presets()` / `providers()` | `ai_presets` / `ai_providers` | |
 | `ai.saveProvider(config, apiKey)` | `ai_save_provider` | `apiKey`: string = store, `''` = delete, `null` = keep |
 | `ai.removeProvider(id)` / `testProvider` / `listModels` | `ai_remove_provider` / `ai_test_provider` / `ai_list_models` | `{id}` |
@@ -639,6 +640,34 @@ Then create the GitHub release `v<version>` with the installer and `latest.json`
 `https://github.com/kasnak/kasnak/releases/latest/download/latest.json`. `--base-url` points the
 feed at another host. Without a published feed, install a new build on a PC with
 `Kasnak_<version>_x64-setup.exe /P /UPDATE /R` (no wizard pages).
+
+## Crash logs (MA-15)
+
+Nothing is ever sent by Kasnak itself: logs stay in `<app data>/crashes/` (`%APPDATA%\org.kasnak.desktop\crashes`
+on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, UI in `packages/ui/src/crash/`).
+
+- **Rust panic:** a panic hook (installed first in `setup`) writes `crash-<UTC time>-<ns>.log` and
+  keeps the newest 10: kind, time, version and commit (`KASNAK_COMMIT` from `build.rs`, "dev"
+  outside git), OS and version, the panic message and place, thread, backtrace, and the last 200
+  recent warnings / errors of the run (failed IPC calls, MCP start errors, UI errors; the app has
+  no other log). Panics caught inside a command are logged the same way. The user's account and
+  home folder names in paths become `<user>`.
+- **UI crash:** an error boundary around the editor shows a full-window message ("Kasnak ran into
+  a problem": Reload, Report a problem) and writes the error and component stack through
+  `crash_report_write`; `window.onerror` and unhandled rejections are logged too (each message
+  once, at most 5 per page). Reload keeps the work: desktop documents live in the Rust process
+  and re-attach; the web edition autosaves first and offers the recovery after the reload.
+- **Next start:** a session marker left behind (see Autosave / crash recovery) means the last run
+  closed unexpectedly; `crash_status` says so once and the UI shows a toast with Report a problem /
+  Show logs / dismiss. The update installer's exit is announced (`crashes/expected-exit`) and does
+  not count.
+- **Help ▸ Report a problem…** (also in the command palette) opens the function panel: version,
+  system, the newest crash log (an "include" box, the text can be read first), "What happened?",
+  Copy report, Show logs folder (`revealPath`), Open issue page (GitHub `issues/new` with title and
+  body in the link, cut to 8000 characters; the repository is private for now, so the panel also
+  says to send the copied report by email or message).
+- **Web edition:** the last 10 errors in `localStorage` (`kasnak:crashes`), the same panel without
+  the folder.
 
 ## Known gaps
 

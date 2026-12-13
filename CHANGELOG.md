@@ -38,6 +38,10 @@ the build was made from uncommitted changes.
   **Transform again** (Ctrl+Shift+D) repeats the last move, turn, scale or mirror, copies included, so
   rows and rings of copies build up quickly; the **rotation centre** can be dragged anywhere (click the
   rotate handle to show it) and snaps to points and centres.
+- Crash logs and Help › Report a problem… (PLAN.md D-87): when Kasnak fails it keeps a short log
+  (newest 10, your user name removed from paths); a failing screen shows a calm message with Reload,
+  and the next start offers to report it. Report a problem builds a report you can copy or open as a
+  GitHub issue in your browser. Kasnak never sends anything by itself.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md

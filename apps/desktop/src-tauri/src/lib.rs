@@ -20,6 +20,7 @@
 //!   results (documented in `docs/desktop.md`).
 //! - [`window`]: main window creation, title mirroring (`document.title`), close confirmation.
 //! - [`mcp`]: local MCP server for external AI apps (off by default) on the active document.
+//! - [`crash`]: crash logs (panic hook, UI errors) and the crash notice for "Report a problem".
 //!
 //! Window chrome: the title shows the design name and a dirty marker; closing with
 //! unsaved changes asks for confirmation; window size/position are remembered
@@ -30,6 +31,7 @@
 //! open-document events take the same path.
 
 pub mod ai;
+pub mod crash;
 pub mod engine_cmds;
 pub mod engine_k3;
 pub mod engine_k45;
@@ -83,7 +85,11 @@ pub fn run() {
         .manage(mcp::McpState::default())
         .manage(updates::PendingUpdate::default())
         .setup(|app| {
+            // MA-15: crash logs and the panic hook first, so a failing start is logged too.
+            let crashes = crash::install(app.handle())?;
             let host = host::HostState::init(app.handle())?;
+            crashes.set_last_exit(host.unclean_exit);
+            app.manage(crashes);
             app.manage(host);
             window::create_main_window(app.handle())?;
             mcp::autostart(app.handle());
@@ -189,6 +195,8 @@ pub fn run() {
             host::startup_file,
             host::take_open_files,
             host::open_url,
+            crash::crash_report_write,
+            crash::crash_status,
             ai::ai_presets,
             ai::ai_providers,
             ai::ai_save_provider,

@@ -17,6 +17,7 @@ import { simplifyEs } from './simplify';
 import { swatchesEs } from './swatches';
 import { drawEs } from './draw';
 import { quickbarEs } from './quickbar';
+import { crashEs } from './crash';
 
 export const es: Translation = {
   shell: shellEs,
@@ -34,6 +35,7 @@ export const es: Translation = {
   swatches: swatchesEs,
   draw: drawEs,
   quickbar: quickbarEs,
+  crash: crashEs,
   app: {
     untitled: 'Diseño sin título',
     unsaved: 'Cambios sin guardar',

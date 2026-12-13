@@ -153,6 +153,36 @@ export interface WindowApi {
   onMaximizedChange(listener: (maximized: boolean) => void): () => void;
 }
 
+/** A crash log (MA-15): plain text kept on this computer; Kasnak never sends it anywhere. */
+export interface CrashLog {
+  /** File name, e.g. "crash-2026-12-13T101530Z-0000000000.log". */
+  name: string;
+  /** Desktop: the full path (for `revealPath`). */
+  path?: string;
+  text: string;
+}
+
+export interface CrashStatus {
+  /** OS name and version, e.g. "Windows 11 10.0.26100 (x86_64)". */
+  os: string;
+  /** Desktop: the crash logs folder (for `revealPath`). */
+  folder?: string;
+  /** The newest crash log, or null. */
+  latest: CrashLog | null;
+  /** The previous run closed unexpectedly (true once per crash). */
+  uncleanExit: boolean;
+}
+
+/**
+ * Crash logs for "Report a problem" (desktop, MA-15). The user's name in paths is replaced by
+ * `<user>`. Without it (web) the UI keeps the last 10 errors in localStorage.
+ */
+export interface CrashApi {
+  /** Write a crash log for a UI error (message and stack). */
+  write(text: string): Promise<void>;
+  status(): Promise<CrashStatus>;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
   /** Optional (D-65): the running build. */
@@ -221,6 +251,8 @@ export interface HostApi {
   updates?: UpdatesApi;
   /** Optional (desktop on Windows, D-71): the window has no system title bar; the UI draws one. */
   window?: WindowApi;
+  /** Optional (desktop, MA-15): crash logs; the UI falls back to localStorage. */
+  crashes?: CrashApi;
 }
 
 // ----- AI (desktop only) -----------------------------------------------------------------

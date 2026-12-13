@@ -55,6 +55,8 @@ pub struct HostState {
     startup: Mutex<Option<PathBuf>>,
     /// Files the OS asked the running app to open, waiting for the page.
     open_queue: Mutex<Vec<PathBuf>>,
+    /// The previous run did not exit cleanly (a session marker was left behind; crash notice, MA-15).
+    pub unclean_exit: bool,
 }
 
 impl HostState {
@@ -68,7 +70,7 @@ impl HostState {
         for d in [&config_dir, &sessions_dir, &recovery_dir] {
             fs::create_dir_all(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
         }
-        collect_crashed_sessions(&sessions_dir, &recovery_dir);
+        let unclean_exit = collect_crashed_sessions(&sessions_dir, &recovery_dir);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -88,6 +90,7 @@ impl HostState {
             settings_lock: Mutex::new(()),
             startup: Mutex::new(startup_file_arg(std::env::args_os().skip(1))),
             open_queue: Mutex::new(Vec::new()),
+            unclean_exit,
         })
     }
 
@@ -254,9 +257,10 @@ impl AutosaveStore {
 }
 
 /// Move autosaves of instances that did not exit cleanly into the recovery folder
-/// (`<sid>--<docKey>.kas/.json`).
-fn collect_crashed_sessions(sessions_dir: &Path, recovery_dir: &Path) {
-    let Ok(entries) = fs::read_dir(sessions_dir) else { return };
+/// (`<sid>--<docKey>.kas/.json`). True when there was one.
+fn collect_crashed_sessions(sessions_dir: &Path, recovery_dir: &Path) -> bool {
+    let mut found = false;
+    let Ok(entries) = fs::read_dir(sessions_dir) else { return found };
     for entry in entries.flatten() {
         let lock = entry.path();
         if lock.extension().and_then(|e| e.to_str()) != Some("lock") {
@@ -268,6 +272,7 @@ fn collect_crashed_sessions(sessions_dir: &Path, recovery_dir: &Path) {
         }
         let _ = file.unlock();
         drop(file);
+        found = true;
         let Some(sid) = lock.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
         let move_pair = |kas: &Path, doc_key: &str| {
             if kas.is_file() {
@@ -295,6 +300,7 @@ fn collect_crashed_sessions(sessions_dir: &Path, recovery_dir: &Path) {
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_file(&lock);
     }
+    found
 }
 
 /// Write `bytes` to `path` through a temporary sibling + rename, so a crash never leaves a
@@ -688,7 +694,11 @@ mod tests {
             .unwrap();
         lock.try_lock().unwrap();
 
-        collect_crashed_sessions(&live.sessions_dir, &live.recovery_dir);
+        assert!(collect_crashed_sessions(&live.sessions_dir, &live.recovery_dir), "dead sessions found");
+        assert!(
+            !collect_crashed_sessions(&live.sessions_dir, &live.recovery_dir),
+            "only once; live ones do not count"
+        );
 
         let rec = live.recoveries();
         let keys: Vec<&str> = rec.iter().map(|(m, _)| m.doc_key.as_str()).collect();

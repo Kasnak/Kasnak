@@ -72,10 +72,14 @@ pub async fn update_install(
                 done += chunk as u64;
                 let _ = progress.send(Progress { done, total });
             },
-            || {},
+            // the installer closes Kasnak without a clean exit: not a crash (MA-15)
+            || crate::crash::expect_exit(&app, true),
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::crash::expect_exit(&app, false);
+            e.to_string()
+        })?;
     // Windows never gets here (the plugin exits); elsewhere the new files are in place.
     app.restart()
 }
