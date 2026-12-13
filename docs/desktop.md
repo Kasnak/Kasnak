@@ -670,9 +670,11 @@ TAURI_SIGNING_PRIVATE_KEY=C:/Users/<release user>/.kasnak-release/kasnak-updater
   CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-final CARGO_BUILD_JOBS=4 pnpm --filter @kasnak/desktop tauri build
 node apps/desktop/scripts/updater-feed.mjs D:/KasnakDev/target-desktop-final   # checks the signature, writes latest.json
 ```
-Then create the GitHub release `v<version>` with the installer and `latest.json` as assets
-(`latest.json` last): the app reads
-`https://github.com/kasnak/kasnak/releases/latest/download/latest.json`. `--base-url` points the
+Then create the release `v<version>` in the public repository `Kasnak/kasnak-releases` (D-98; the code
+repository stays private) with the installer, its `.sig` and `latest.json` as assets (`latest.json`
+last): the app reads `https://github.com/Kasnak/kasnak-releases/releases/latest/download/latest.json`.
+Copies older than 0.7.3 still read the old address (the private repository) and need 0.7.3 installed
+once by hand. `--base-url` points the
 feed at another host. Without a published feed, install a new build on a PC with
 `Kasnak_<version>_x64-setup.exe /P /UPDATE /R` (no wizard pages).
 
@@ -709,5 +711,5 @@ on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, U
 - macOS bundle (sidecar, Quick Look) is written but not built or tested.
 - Linux deb and AppImage are built and smoke-tested in headless containers only, not on a real
   desktop; the rpm is not built (see Linux: .deb and AppImage).
-- In-app updates are Windows-only so far (no macOS/Linux update bundles), and the feed only
-  goes live once releases are published on GitHub (`kasnak/kasnak`).
+- In-app updates are Windows-only so far (no macOS/Linux update bundles); the feed is published in
+  `Kasnak/kasnak-releases` since 0.7.3 (D-98).

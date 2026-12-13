@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Kasnak",
   "mainBinaryName": "kasnak-desktop",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "identifier": "org.kasnak.desktop",
   "build": {
     "devUrl": "http://localhost:1420",
@@ -93,7 +93,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI2OTc1Rjk1QTIwQjkwNzkKUldSNWtBdWlsVitYdGxwb25lQXg0MVR3Vmc2dUFXRnFRRDJjd2U3T2llcFRDQWQ4cWwzTzJIQncK",
-      "endpoints": ["https://github.com/kasnak/kasnak/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/Kasnak/kasnak-releases/releases/latest/download/latest.json"]
     }
   }
 }

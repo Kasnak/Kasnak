@@ -9,9 +9,13 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
-## [Unreleased]
+## [0.7.3] — 2026-12-13
 
 ### Changed
+- In-app updates have a public home (PLAN.md D-98): Kasnak looks for new versions in the public
+  repository Kasnak/kasnak-releases, where every release is published with its signature. From
+  0.7.3 on, Help ▸ Check for updates (and the daily check) finds and installs new versions without
+  a setup file sent by hand; older copies need 0.7.3 installed once.
 - The start card on an empty design ("Let’s make something") has a close button; it stays closed for
   that design until Kasnak restarts.
 

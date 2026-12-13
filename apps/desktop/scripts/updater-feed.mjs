@@ -50,7 +50,7 @@ function main(argv) {
   tampered[tampered.length >> 1] ^= 1;
   if (verifyMinisign(tampered, signature, pubkey)) throw new Error('signature check is broken: a changed installer passed');
 
-  const base = (opt('--base-url') ?? `https://github.com/kasnak/kasnak/releases/download/v${version}`).replace(/\/+$/, '');
+  const base = (opt('--base-url') ?? `https://github.com/Kasnak/kasnak-releases/releases/download/v${version}`).replace(/\/+$/, '');
   const feed = {
     version,
     ...(opt('--notes') ? { notes: opt('--notes') } : {}),
