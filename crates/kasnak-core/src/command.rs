@@ -59,6 +59,9 @@ pub enum Command {
     SetStyles { styles: Vec<crate::design::NamedStyle> },
     /// Replace the hidden validation issues (wave Z, D-66).
     SetHiddenIssues { hidden: Vec<crate::design::HiddenIssue> },
+    /// Replace the canvas comments. Attachments to missing objects are dropped (the comment
+    /// stays where it is).
+    SetComments { comments: Vec<crate::design::Comment> },
     /// Several commands applied as **one** undo step.
     Batch {
         commands: Vec<Command>,
@@ -95,6 +98,7 @@ impl Command {
             Command::SetBranches { .. } => "Change branching".into(),
             Command::SetStyles { .. } => "Change styles".into(),
             Command::SetHiddenIssues { .. } => "Hide or show issues".into(),
+            Command::SetComments { .. } => "Change comments".into(),
             Command::Batch { label, commands } => {
                 if label.is_empty() {
                     format!("{} changes", commands.len())

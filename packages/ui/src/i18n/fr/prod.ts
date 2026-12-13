@@ -519,6 +519,14 @@ export const prodFr: ProdStrings = {
       why: 'Plus de 6 couches de fil au même endroit forment une zone dure et en relief : le tissu fronce, l’aiguille dévie ou casse et le fil s’effiloche. Aucun endroit ne devrait dépasser 6 couches (violet sur la carte de densité).',
       cause: 'Les remplissages brodés sous des objets brodés plus tard y gardent leurs points et leur sous-couche (dessins faits à la main ou importés avec d’anciens réglages de points par défaut, ou objets avec « Supprimer la broderie cachée » désactivé), les satins avec sous-couche posés sur des remplissages et les virages serrés en satin. « Réduire les couches de fil » allège ce qui se trouve dessous.',
     },
+    text_below_font_range: {
+      why: "Chaque police a une plage de tailles où elle se brode proprement. En dessous, les colonnes satin de chaque lettre se serrent : les contreformes se ferment, les traits fins s’empilent sur trois épaisseurs et des lettres comme s, e et a deviennent floues.",
+      cause: "La hauteur du texte est sous la plus petite bonne taille de sa police. Kasnak Small est dessinée pour les petits textes et reste lisible jusqu’à 4 mm ; passez-y ou agrandissez les lettres.",
+    },
+    fills_same_direction: {
+      why: "Quand un remplissage repose sur un autre avec presque la même direction de rangs, ses rangs s’enfoncent entre ceux du dessous : la couleur du dessus paraît mince et inégale, et les bords deviennent flous.",
+      cause: "Les rangs des deux remplissages sont à moins de 15° l’un de l’autre. Tourner les rangs du remplissage du dessus (45° le plus souvent) les croise sur ceux du dessous et ils couvrent proprement.",
+    },
     needle_pile: {
       why: 'De nombreuses pénétrations de l’aiguille au même endroit effilochent le fil et peuvent percer le tissu.',
       cause: 'Des arrêts de début et de fin empilés, des points satin ou des points droits répétés au même endroit.',

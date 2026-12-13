@@ -441,6 +441,19 @@ Types mirror the above plus `FontInfo`, `NamedFile`, `MotifInfo`, `HoopingPlan`.
   `run_validation` marks hidden issues `hidden: true` and counts them.
 - `diff_commands` (open / new / batch) now carries `hidden_issues` (`SetHiddenIssues`).
 
+## Canvas comments
+
+- **kasnak-core:** `Design::comments: Vec<Comment { id, at, text, object, resolved, author, created }>`
+  (`CommentAuthor::{User, Assistant}`, `CommentId`), omitted from the JSON when empty (old files and
+  goldens unchanged); `Command::SetComments { comments }` ("Change comments").
+- **kasnak-engine:** a comment attached to an object follows the object's transform changes
+  (`UpdateObject`, also linked copies); comments of deleted objects are detached and keep their place;
+  comment-only commands keep the planned pattern (no replanning). Comments never reach generation,
+  planning, machine files, renders, reports or statistics.
+- **kasnak-tools:** `list_comments` (read only), `add_comment`, `resolve_comment`; open comments in
+  `design_context`; `diff_commands` carries `comments` (`SetComments`, last).
+- **@kasnak/engine-api:** `Design.comments?: DesignComment[]`, `{ type: 'set_comments', comments }`.
+
 ## In-app updates (D-68)
 
 - **@kasnak/engine-api:** `HostApi.updates?: UpdatesApi` (desktop): `check()` → `UpdateInfo | null`

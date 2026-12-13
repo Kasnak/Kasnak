@@ -32,6 +32,8 @@ import { quickbarEn } from '../quickbar/i18n';
 import { crashEn } from '../crash/i18n';
 // MA-16: break into columns
 import { columnsEn } from '../columns/i18n';
+// canvas comments (pins): their strings live in comments/i18n.ts
+import { commentsEn } from '../comments/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -61,6 +63,7 @@ export const en = {
   quickbar: quickbarEn,
   crash: crashEn,
   columns: columnsEn,
+  comments: commentsEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',
@@ -326,6 +329,8 @@ export const en = {
     splitLines: 'Split lines',
     stamp: 'Stamp',
     shapeBuilder: 'Shape builder', // shaping builders
+    // canvas comments
+    comment: 'Comment',
   },
   hints: {
     ...brushHintsEn,

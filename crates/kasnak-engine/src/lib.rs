@@ -32,6 +32,7 @@ mod applique_fabric;
 mod assets;
 mod colorway;
 mod columns;
+mod comments;
 mod density;
 mod ends;
 mod envelope;
@@ -379,7 +380,7 @@ impl Engine {
         let old = self.revision;
         self.revision += 1;
         if keeps_pattern {
-            // Colorways (D-49) never change the main pattern or its colour blocks: keep them.
+            // Colorways (D-49) and comments never change the main pattern or its colour blocks: keep them.
             if let Some((rev, _)) = &mut self.pattern
                 && *rev == old
             {
@@ -1260,10 +1261,11 @@ impl Engine {
     }
 }
 
-/// Does `cmd` change nothing but the colorways (a `SetColorways`, or a batch of them)?
+/// Does `cmd` change nothing but the colorways or the comments (a `SetColorways` /
+/// `SetComments`, or a batch of them)?
 fn only_colorways(cmd: &Command) -> bool {
     match cmd {
-        Command::SetColorways { .. } => true,
+        Command::SetColorways { .. } | Command::SetComments { .. } => true,
         Command::Batch { commands, .. } => !commands.is_empty() && commands.iter().all(only_colorways),
         _ => false,
     }
@@ -1435,8 +1437,11 @@ pub fn encode_commands(cmds: &[StitchCmd]) -> Vec<u8> {
 /// [`Engine::apply`] works on a copy so the document stays unchanged.
 pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
     apply_inner(design, cmd)?;
+    comments::detach_missing(design);
     // D-59: linked copies follow their source after every command (same undo step).
+    let attached = comments::attached_transforms(design);
     links::sync_links(design);
+    comments::follow(design, &attached);
     Ok(())
 }
 
@@ -1453,7 +1458,8 @@ fn apply_inner(design: &mut Design, cmd: Command) -> Result<()> {
             let slot = design
                 .object_mut(object.id)
                 .ok_or_else(|| Error::Invalid(format!("no object {}", object.id)))?;
-            *slot = object;
+            let old = std::mem::replace(slot, object);
+            comments::follow(design, &HashMap::from([(old.id, old.transform)]));
         }
         Command::RemoveObjects { ids } => {
             let remove: HashSet<ObjectId> = ids.into_iter().collect();
@@ -1499,6 +1505,7 @@ fn apply_inner(design: &mut Design, cmd: Command) -> Result<()> {
         Command::SetBranches { branches } => design.branches = branches,
         Command::SetStyles { styles } => design.styles = styles,
         Command::SetHiddenIssues { hidden } => design.hidden_issues = hidden,
+        Command::SetComments { comments } => design.comments = comments,
         Command::Batch { commands, .. } => {
             for c in commands {
                 apply_inner(design, c)?;

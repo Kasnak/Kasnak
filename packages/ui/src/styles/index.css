@@ -9863,3 +9863,125 @@ rect.k-decor-knob:hover {
   white-space: nowrap;
 }
 /* ===== end MA-01 ===== */
+
+/* ===== canvas comments (pins): comments/ — notes on the canvas, never sewn or exported ===== */
+.k-comments-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* a round bubble whose square corner (bottom left) marks the spot; the same size at every zoom */
+.k-comments-layer .k-comment-pin {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 12px 12px 12px 3px;
+  transform: translateY(-100%);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.k-comments-layer .k-comment-pin:hover {
+  box-shadow: 0 0 0 1px var(--text-3), var(--shadow);
+}
+.k-comments-layer .k-comment-pin.open {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+.k-comments-layer .k-comment-pin.dragging {
+  cursor: grabbing;
+}
+/* written by the AI assistant: accent colour and a sparkle */
+.k-comments-layer .k-comment-pin.assistant {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 1px var(--accent-hover), var(--shadow);
+}
+.k-comments-layer .k-comment-pin.assistant.open {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent), var(--shadow);
+}
+.k-comments-layer .k-comment-pin.resolved {
+  opacity: 0.55;
+}
+.k-comment-ai {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  color: var(--accent-text);
+}
+:root[data-k-touch] .k-comments-layer .k-comment-pin {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 16px 16px 16px 4px;
+}
+.k-comment-pop {
+  width: 280px;
+}
+.k-comment-pop textarea {
+  font: inherit;
+  color: inherit;
+}
+.k-comment-pop .k-field-hint {
+  margin: 4px 0 8px;
+}
+.k-comment-actions {
+  display: flex;
+  gap: 6px;
+}
+.k-comment-actions > :last-child {
+  margin-left: auto;
+}
+.k-comments-popover {
+  width: 340px;
+}
+.k-comments-show {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.k-comments-popover .k-segmented {
+  margin-bottom: 6px;
+}
+.k-comment-num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px 10px 10px 3px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.k-comment-num.assistant {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.k-comment-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.k-comments-list .k-warning-item.resolved {
+  opacity: 0.6;
+}
+/* ===== end canvas comments ===== */

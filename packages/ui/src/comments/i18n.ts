@@ -1,0 +1,88 @@
+// Canvas comments: strings. English first; Turkish below with the same keys (checked by
+// i18n.test.ts); German, Spanish and French in i18n/{de,es,fr}/comments.ts.
+
+export const commentsEn = {
+  title: 'Comments',
+  hint: 'Click to pin a comment · on an object it is attached and moves with it · drag a pin to move it',
+  pin: 'Comment {{n}}',
+  assistant: 'AI assistant',
+  placeholder: 'A note for yourself or the AI assistant…',
+  text: 'Comment text',
+  keys: 'Enter saves · Shift+Enter new line · Esc cancels',
+  attachedTo: 'Attached to {{name}}',
+  save: 'Save',
+  resolve: 'Resolve',
+  reopen: 'Reopen',
+  delete: 'Delete',
+  button_one: '{{count}} open comment, show list',
+  button_other: '{{count}} open comments, show list',
+  showPins: 'Show on canvas',
+  filter: 'Which comments',
+  filters: {
+    open: 'Open',
+    resolved: 'Resolved',
+    all: 'All',
+  },
+  empty: {
+    open: 'No open comments.',
+    resolved: 'No resolved comments.',
+    all: 'No comments yet.',
+  },
+  cmd: {
+    add: 'Add comment',
+    edit: 'Edit comment',
+    move: 'Move comment',
+    attach: 'Attach comment',
+    detach: 'Detach comment',
+    resolve: 'Resolve comment',
+    reopen: 'Reopen comment',
+    delete: 'Delete comment',
+    change: 'Change comments',
+  },
+  actions: {
+    show: 'Show or hide comments',
+  },
+};
+
+export const commentsTr: typeof commentsEn = {
+  title: 'Yorumlar',
+  hint: 'Yorum iğnelemek için tıklayın · bir nesnenin üstündeyse ona bağlanır ve onunla taşınır · taşımak için iğneyi sürükleyin',
+  pin: 'Yorum {{n}}',
+  assistant: 'Yapay zekâ asistanı',
+  placeholder: 'Kendiniz ya da yapay zekâ asistanı için bir not…',
+  text: 'Yorum metni',
+  keys: 'Enter kaydeder · Shift+Enter yeni satır · Esc vazgeçer',
+  attachedTo: '{{name}} nesnesine bağlı',
+  save: 'Kaydet',
+  resolve: 'Çözüldü',
+  reopen: 'Yeniden aç',
+  delete: 'Sil',
+  button_one: '{{count}} açık yorum, listeyi göster',
+  button_other: '{{count}} açık yorum, listeyi göster',
+  showPins: 'Tuvalde göster',
+  filter: 'Hangi yorumlar',
+  filters: {
+    open: 'Açık',
+    resolved: 'Çözülen',
+    all: 'Tümü',
+  },
+  empty: {
+    open: 'Açık yorum yok.',
+    resolved: 'Çözülen yorum yok.',
+    all: 'Henüz yorum yok.',
+  },
+  cmd: {
+    add: 'Yorum ekle',
+    edit: 'Yorumu düzenle',
+    move: 'Yorumu taşı',
+    attach: 'Yorumu bağla',
+    detach: 'Yorumun bağını kaldır',
+    resolve: 'Yorumu çözüldü say',
+    reopen: 'Yorumu yeniden aç',
+    delete: 'Yorumu sil',
+    change: 'Yorumları değiştir',
+  },
+  actions: {
+    show: 'Yorumları göster veya gizle',
+  },
+};

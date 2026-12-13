@@ -59,6 +59,7 @@ import {
   dist,
   distToPolyline,
   IDENTITY_AFFINE,
+  invert,
   pointInPolygon,
   rectsIntersect,
 } from '../lib/geometry';
@@ -900,7 +901,21 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           return 'Change styles';
         case 'set_hidden_issues':
           return 'Hide or show issues';
+        case 'set_comments':
+          return 'Change comments';
       }
+    };
+
+    // Canvas comments (mirrors the engine): attached ones follow their object's transform; a
+    // comment whose object is gone is detached and stays where it was.
+    const followComments = (d: Design, before: KObject, after: KObject): void => {
+      const inv = invert(before.transform ?? IDENTITY_AFFINE);
+      if (!inv || JSON.stringify(before.transform ?? null) === JSON.stringify(after.transform ?? null)) return;
+      for (const cm of d.comments ?? []) if (cm.object === after.id) cm.at = applyAffine(after.transform ?? IDENTITY_AFFINE, applyAffine(inv, cm.at));
+    };
+    const detachComments = (d: Design): void => {
+      const ids = new Set(d.objects.map((o) => o.id));
+      for (const cm of d.comments ?? []) if (cm.object && !ids.has(cm.object)) cm.object = null;
     };
 
     // Mirrors Rust Design::prune_groups (D-43): stale members, missing parents, empty groups.
@@ -931,12 +946,15 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
         case 'update_object': {
           const i = d.objects.findIndex((o) => o.id === c.object.id);
           if (i < 0) throw new Error('object not found');
+          const before = d.objects[i];
           d.objects[i] = clone(c.object);
+          followComments(d, before, d.objects[i]);
           break;
         }
         case 'remove_objects':
           d.objects = d.objects.filter((o) => !c.ids.includes(o.id));
           pruneGroups(d);
+          detachComments(d);
           break;
         case 'reorder': {
           const map = new Map(d.objects.map((o) => [o.id, o]));
@@ -988,6 +1006,10 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           break;
         case 'set_hidden_issues':
           d.hidden_issues = clone(c.hidden);
+          break;
+        case 'set_comments':
+          d.comments = clone(c.comments);
+          detachComments(d);
           break;
         case 'batch':
           for (const sub of c.commands) applyTo(d, sub);

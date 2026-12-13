@@ -65,6 +65,10 @@ the build was made from uncommitted changes.
 - Two new checks with one-click fixes (PLAN.md D-94): lettering below its font's size range ("Use
   Kasnak Small for this size"), and a fill lying on another fill with nearly the same row direction
   ("Turn the rows 45°").
+- Comments on the canvas (PLAN.md D-95): the Comment tool (Shift+N) pins a note anywhere or on an
+  object, where it follows the object. Pins are never sewn, exported or shown in Final look; a
+  Comments list in the status bar jumps to each one, filters open and resolved ones and hides the
+  pins. The AI assistant reads your pins and can answer with its own.
 
 ### Changed
 - New designs sew same-colour objects in one colour block when nothing sewn between them overlaps

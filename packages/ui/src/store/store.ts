@@ -113,7 +113,9 @@ export type ToolId =
   | 'pathEraser'
   | 'joinBrush'
   // shaping builders: merge / remove areas of overlapping shapes (builders/shapeBuilderTool.ts)
-  | 'shapeBuilder';
+  | 'shapeBuilder'
+  // canvas comments (pins), never sewn — comments/tool.ts
+  | 'comment';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 /** Interface style (D-69): canvas first (floating panels), guided (labelled tool tabs), studio (dense, docked). */

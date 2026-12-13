@@ -520,6 +520,14 @@ export const prodEs: ProdStrings = {
       why: 'Más de 6 capas de hilo en un mismo punto forman una zona dura y abultada: la tela se frunce, la aguja se desvía o se rompe y el hilo se deshilacha. Ningún punto debería tener más de 6 capas (morado en el mapa de densidad).',
       cause: 'Los rellenos bordados debajo de objetos posteriores conservan ahí sus puntadas y su refuerzo (diseños hechos a mano o importados con valores de puntada antiguos, u objetos con «Quitar bordado oculto» desactivado), satenes con refuerzo sobre rellenos y curvas cerradas de satén. «Reducir capas de hilo» aligera lo que queda debajo.',
     },
+    text_below_font_range: {
+      why: "Cada fuente tiene un rango de tamaños en el que se borda limpia. Por debajo, las columnas de satén de cada letra se amontonan: los huecos se cierran, los trazos finos se apilan tres veces y letras como s, e y a se emborronan.",
+      cause: "La altura del texto está por debajo del menor tamaño bueno de su fuente. Kasnak Small está dibujada para texto pequeño y se lee hasta 4 mm; cambia a ella o haz las letras más altas.",
+    },
+    fills_same_direction: {
+      why: "Cuando un relleno queda sobre otro con casi la misma dirección de filas, sus filas se hunden entre las de abajo: el color de arriba se ve fino y a manchas y los bordes se emborronan.",
+      cause: "Las filas de ambos rellenos están a menos de 15°. Girar las filas del relleno de arriba (lo habitual, 45°) las cruza sobre las de abajo y cubren limpio.",
+    },
     needle_pile: {
       why: 'Muchas penetraciones de aguja en un mismo punto deshilachan el hilo y pueden abrir un agujero en la tela.',
       cause: 'Remates iniciales y finales apilados, puntos de satén o puntadas rectas repetidas sobre el mismo lugar.',

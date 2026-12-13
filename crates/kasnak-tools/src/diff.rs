@@ -79,6 +79,10 @@ pub(crate) fn diff_commands(before: &Design, after: &Design) -> Vec<Command> {
     if before.hidden_issues != after.hidden_issues {
         out.push(Command::SetHiddenIssues { hidden: after.hidden_issues.clone() });
     }
+    // Last: attached comments follow object moves above, so set them exactly as in `after`.
+    if before.comments != after.comments || (!out.is_empty() && !after.comments.is_empty()) {
+        out.push(Command::SetComments { comments: after.comments.clone() });
+    }
     out
 }
 
@@ -100,6 +104,16 @@ mod tests {
     fn diff_replays_exactly() {
         let mut a = Design::new();
         a.objects = vec![obj("a"), obj("b"), obj("c")];
+        // A comment on an object that moves: the replay keeps it exactly as in `b`.
+        a.comments.push(kasnak_core::Comment {
+            id: ObjectId::new_v4(),
+            at: kasnak_core::Point::new(1.0, 1.0),
+            text: "note".into(),
+            object: Some(a.objects[2].id),
+            resolved: false,
+            author: Default::default(),
+            created: None,
+        });
         let mut b = a.clone();
         b.meta.name = "New".into();
         b.objects.remove(1);
@@ -125,6 +139,7 @@ mod tests {
             redwork: false,
         });
         b.hidden_issues.push(kasnak_core::HiddenIssue { code: "hoop_too_small".into(), object: None });
+        b.objects[2].transform = kasnak_core::Affine::translate(5.0, 0.0);
         let cmds = diff_commands(&a, &b);
         let mut replay = a.clone();
         kasnak_engine::apply_command(&mut replay, Command::Batch { commands: cmds, label: String::new() })

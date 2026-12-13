@@ -109,6 +109,9 @@ import { createBuilderActions, SHAPE_BUILDER_ICON } from '../builders/actions';
 import { Bug } from 'lucide-react'; // MA-15: Report a problem
 import { openReportPanel } from '../crash';
 import { createColumnsActions } from '../columns/actions'; // MA-16
+// canvas comments (pins)
+import { MapPinPlus } from 'lucide-react';
+import { createCommentActions } from '../comments/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -168,6 +171,8 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   stamp: StampIcon,
   ...BRUSH_ICONS,
   shapeBuilder: SHAPE_BUILDER_ICON, // shaping builders
+  // canvas comments
+  comment: MapPinPlus,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -496,6 +501,8 @@ export function createActions(c: Controller): Action[] {
   list.push(...createBuilderActions(c)); // shaping builders
   // MA-16: break a satin shape into its columns
   list.push(...createColumnsActions(c));
+  // canvas comments (pins): the Comment tool, show / hide the pins
+  list.push(...createCommentActions(c));
   return list.filter((a) => a.available !== false);
 }
 

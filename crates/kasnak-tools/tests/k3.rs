@@ -80,7 +80,7 @@ fn with_colorway(mut d: Design) -> Design {
 #[test]
 fn k3_tools_are_defined() {
     let defs = definitions(&ToolOptions { vision: true, files: true });
-    assert_eq!(defs.len(), 45, "{:?}", defs.iter().map(|d| &d.name).collect::<Vec<_>>());
+    assert_eq!(defs.len(), 48, "{:?}", defs.iter().map(|d| &d.name).collect::<Vec<_>>());
     let has = |tool: &str, prop: &str| {
         defs.iter().find(|d| d.name == tool).unwrap().input_schema["properties"][prop].is_object()
     };

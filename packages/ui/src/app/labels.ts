@@ -128,6 +128,8 @@ const ENGINE_LABELS: Record<string, string> = {
   'Convert text to objects': 'lettering.actions.textToObjects',
   // MA-16: engine label BREAK_INTO_COLUMNS_LABEL (kasnak-engine columns.rs)
   'Break into columns': 'columns.actions.breakIntoColumns',
+  // canvas comments: the engine's label of `set_comments` (e.g. written by the AI assistant)
+  'Change comments': 'comments.cmd.change',
 };
 
 export function displayLabel(t: TFunction, label: string | null): string | null {

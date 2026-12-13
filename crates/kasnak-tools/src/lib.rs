@@ -62,6 +62,9 @@
 //! `simplify_design` (`dry_run`), `make_swatches`, `hide_issue` / `unhide_issue` and
 //! `set_check_limits` (`review.rs`).
 //!
+//! Canvas comments (`comments.rs`): `list_comments`, `add_comment` (the assistant's own pin, also as a
+//! reply) and `resolve_comment`; open comments are listed in the design summary.
+//!
 //! ## Frozen public API (do not change signatures without the PM; additions are fine)
 //! [`ToolDef`], [`ToolOptions`], [`ToolOutput`], [`definitions`], [`call`], [`instructions`],
 //! [`design_context`].
@@ -71,6 +74,7 @@
 
 mod arrange;
 mod batch;
+mod comments;
 mod decor;
 mod defs;
 mod diff;

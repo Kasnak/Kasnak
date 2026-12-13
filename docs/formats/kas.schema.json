@@ -75,7 +75,13 @@
         "roster": { "oneOf": [{ "$ref": "#/$defs/Roster" }, { "type": "null" }] },
         "links": { "type": "array", "items": { "$ref": "#/$defs/Link" }, "default": [], "description": "Linked copies kept in sync (D-59)." },
         "branches": { "type": "array", "items": { "$ref": "#/$defs/BranchUnit" }, "default": [], "description": "Branching / redwork units (D-61)." },
-        "styles": { "type": "array", "items": { "$ref": "#/$defs/NamedStyle" }, "default": [], "description": "Named stitch styles (D-61)." }
+        "styles": { "type": "array", "items": { "$ref": "#/$defs/NamedStyle" }, "default": [], "description": "Named stitch styles (D-61)." },
+        "comments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Comment" },
+          "default": [],
+          "description": "Notes pinned on the canvas for the user and the AI assistant; never sewn, exported, rendered or counted. Omitted when empty."
+        }
       }
     },
     "DesignMeta": {
@@ -581,6 +587,23 @@
           "description": "Objects directly in this group; an object is in at most one group."
         },
         "collapsed": { "type": "boolean", "default": false }
+      }
+    },
+    "Comment": {
+      "description": "A note pinned on the canvas. Its number on the canvas is its position in Design.comments + 1.",
+      "type": "object",
+      "required": ["id", "at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Uuid" },
+        "at": { "$ref": "#/$defs/Point", "description": "Pin position (mm); follows the attached object when it moves." },
+        "text": { "type": "string", "default": "" },
+        "object": {
+          "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }],
+          "description": "The object the comment is about; omitted when pinned on the design. Deleting the object detaches the comment."
+        },
+        "resolved": { "type": "boolean", "default": false, "description": "Omitted when false." },
+        "author": { "enum": ["user", "assistant"], "default": "user" },
+        "created": { "type": ["string", "null"], "default": null, "description": "RFC 3339 time it was written; omitted when unknown." }
       }
     },
     "Guide": {

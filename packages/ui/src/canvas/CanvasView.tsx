@@ -31,6 +31,7 @@ import { applySavedCalibration } from './trueSize';
 import { Minimap } from './Minimap';
 import { GuideEditor, StackChooser, TrueSizePanel } from './K1Widgets';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
+import { CommentsLayer } from '../comments/CommentsLayer'; // canvas comments (pins)
 
 applySavedCalibration();
 
@@ -424,6 +425,8 @@ export function CanvasView() {
         <CanvasBackground />
         <canvas ref={canvasRef} className="k-canvas-stitches" />
         <CanvasOverlay />
+        {/* canvas comments: pins above the overlay, under the rulers and the canvas bars */}
+        <CommentsLayer />
         {showRulers && <Rulers />}
         <ToolOptionsBar tool={tool} />
         <SelectionBar />

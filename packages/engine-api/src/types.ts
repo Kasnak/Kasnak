@@ -744,6 +744,24 @@ export interface Design {
   styles?: NamedStyle[];
   /** Issues the user decided to leave (wave Z, D-66). */
   hidden_issues?: HiddenIssue[];
+  /** Notes pinned on the canvas; never sewn, exported or rendered. Missing = none. */
+  comments?: DesignComment[];
+}
+
+/** A note pinned on the canvas (`Design.comments`). Its canvas number is its list position + 1. */
+export interface DesignComment {
+  /** UUID. */
+  id: string;
+  /** Pin position (design mm); follows the attached object when the object moves. */
+  at: Point;
+  text: string;
+  /** The object it is about; cleared (detached) when the object is deleted. */
+  object?: ObjectId | null;
+  resolved?: boolean;
+  /** Missing = 'user'. */
+  author?: 'user' | 'assistant';
+  /** RFC 3339, when known. */
+  created?: string | null;
 }
 
 /** A hidden validation issue: warning code + object (null = design-wide). */
@@ -788,6 +806,7 @@ export type Command =
   | { type: 'set_branches'; branches: BranchUnit[] }
   | { type: 'set_styles'; styles: NamedStyle[] }
   | { type: 'set_hidden_issues'; hidden: HiddenIssue[] }
+  | { type: 'set_comments'; comments: DesignComment[] }
   | { type: 'batch'; commands: Command[]; label: string };
 
 // ----- profiles --------------------------------------------------------------------------

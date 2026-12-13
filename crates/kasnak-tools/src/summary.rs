@@ -929,6 +929,7 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String {
         s.push_str(&format!("Guides: {}\n", list.join(", ")));
     }
     k45_context(design, id_len, &mut s);
+    crate::comments::comments_context(design, id_len, &mut s);
     let selected: Vec<String> = selection
         .iter()
         .filter_map(|id| design.object(*id))

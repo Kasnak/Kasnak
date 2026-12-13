@@ -30,6 +30,8 @@ import { createPenGroupTool } from '../draw/pointTools';
 // brushes: fill brush, smooth brush, path eraser, join brush
 import { createBrushToolById } from '../brushes/tools';
 import { createShapeBuilderTool } from '../builders/shapeBuilderTool'; // shaping builders
+// canvas comments (pins)
+import { createCommentTool } from '../comments/tool';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -95,6 +97,8 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createBrushToolById(ctx, id);
     case 'shapeBuilder':
       return createShapeBuilderTool(ctx);
+    case 'comment':
+      return createCommentTool(ctx);
   }
 }
 

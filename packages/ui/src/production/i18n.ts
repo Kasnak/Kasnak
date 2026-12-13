@@ -520,6 +520,14 @@ export const prodEn = {
       why: 'More than 6 layers of thread on one spot make a hard, raised patch: the fabric puckers, the needle deflects or breaks and the thread shreds. No spot should have more than 6 layers (purple in the density map).',
       cause: 'Fills sewn under later objects keep their stitching and underlay there (hand-made and imported designs made with older stitch defaults, or objects with “Remove hidden stitching” off), satins with underlay on top of fills, and tight satin turns. “Reduce thread stacks” lightens what lies under them.',
     },
+    text_below_font_range: {
+      why: "Every lettering font has a size range it sews cleanly in. Below it the satin columns of each letter crowd together: counters close up, thin strokes pile three deep, and letters like s, e and a blur.",
+      cause: "The text's height is under its font's smallest good size. Kasnak Small is drawn for small text and stays legible down to 4 mm; switch to it, or make the letters taller.",
+    },
+    fills_same_direction: {
+      why: "When a fill lies on another fill with nearly the same row direction, its rows sink into the rows underneath, so the top colour looks thin and patchy and the edges blur.",
+      cause: "Both fills have rows within 15° of each other. Turning the upper fill's rows (45° is usual) makes them lie across the lower ones and cover cleanly.",
+    },
     needle_pile: {
       why: 'Many needle drops in one spot fray the thread and can cut a hole in the fabric.',
       cause: 'Stacked tie-ins and tie-offs, satin points or repeated runs over the same place.',
@@ -1092,6 +1100,14 @@ export const prodTr: ProdStrings = {
     thread_stack: {
       why: 'Bir noktada 6 kattan fazla iplik sert, kabarık bir yama yapar: kumaş büzülür, iğne sapar veya kırılır, iplik yıpranıp kopar. Hiçbir noktada 6 kattan fazla iplik olmamalı (yoğunluk haritasında mor).',
       cause: 'Sonra dikilen nesnelerin altında kalan dolgular orada dikişlerini ve alt dikişlerini korur (eski dikiş varsayılanlarıyla elle yapılmış veya içe aktarılmış tasarımlar ya da “Gizli dikişleri kaldır” kapalı nesneler); dolguların üstündeki alt dikişli satenler ve dar saten dönüşleri de katları artırır. “İplik katlarını azalt” altlarında kalanı hafifletir.',
+    },
+    text_below_font_range: {
+      why: "Her yazı tipinin temiz dikildiği bir boyut aralığı vardır. Bunun altında harflerin saten sütunları birbirine sıkışır: iç boşluklar kapanır, ince çizgiler üç kat üst üste biner, s, e, a gibi harfler bulanıklaşır.",
+      cause: "Yazının yüksekliği yazı tipinin en küçük iyi boyutunun altında. Kasnak Small küçük yazı için çizilmiştir ve 4 mm'ye kadar okunur kalır; ona geçin ya da harfleri büyütün.",
+    },
+    fills_same_direction: {
+      why: "Bir dolgu, sıraları neredeyse aynı yönde olan başka bir dolgunun üstünde durursa sıraları alttaki sıraların arasına gömülür; üstteki renk ince ve yamalı görünür, kenarlar bulanıklaşır.",
+      cause: "İki dolgunun sıraları arasında 15°'den az fark var. Üstteki dolgunun sıralarını döndürmek (genelde 45°) onları alttakilerin üzerine çapraz yatırır ve temiz örter.",
     },
     needle_pile: {
       why: 'Aynı noktaya çok sayıda iğne batışı ipliği yıpratır ve kumaşta delik açabilir.',

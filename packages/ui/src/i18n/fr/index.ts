@@ -21,6 +21,7 @@ import { quickbarFr } from './quickbar';
 import { crashFr } from './crash';
 // MA-16: break into columns
 import { columnsFr } from './columns';
+import { commentsFr } from './comments';
 
 export const fr: Translation = {
   shell: shellFr,
@@ -41,6 +42,7 @@ export const fr: Translation = {
   quickbar: quickbarFr,
   crash: crashFr,
   columns: columnsFr,
+  comments: commentsFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',
@@ -306,6 +308,7 @@ export const fr: Translation = {
     splitLines: 'Lignes de coupe',
     stamp: 'Tampon',
     shapeBuilder: 'Générateur de formes', // shaping builders
+    comment: 'Commentaire',
   },
   hints: {
     ...brushHintsFr,

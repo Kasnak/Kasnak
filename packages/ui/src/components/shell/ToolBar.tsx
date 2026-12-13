@@ -20,7 +20,7 @@ import { BRUSH_TOOLS } from '../../brushes/tools';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
-  { id: 'select', tools: ['select', 'nodes', 'knife', 'shapeBuilder', 'hand', 'measure', 'eyedropper'] },
+  { id: 'select', tools: ['select', 'nodes', 'knife', 'shapeBuilder', 'hand', 'measure', 'eyedropper', 'comment'] },
   { id: 'shapes', tools: ['rect', 'ellipse', 'ring', 'polygon', 'star'] },
   { id: 'lines', tools: ['line', 'pen', 'freehand', 'fillBrush', 'smoothBrush', 'pathEraser', 'joinBrush', 'satin', 'column', 'openShape'] },
   { id: 'fills', tools: ['closedShape', 'hole', 'angleLines', 'region'] },

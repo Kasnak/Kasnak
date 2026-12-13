@@ -122,6 +122,24 @@ variants) has a default, so old or hand-written files may omit them.
 }
 ```
 
+**Comments** (`comments`, omitted when empty, so files without them are unchanged) are notes
+pinned on the canvas for the user and the AI assistant. They are never sewn, exported to
+machine files, rendered (PNG, thumbnail, preview, reports) or counted in the statistics:
+
+```json
+"comments": [
+  { "id": "0c1d6a2e-3f4b-4c5d-8e9f-a0b1c2d3e4f5", "at": { "x": 12.5, "y": -4 },
+    "text": "make this brighter", "object": "6f1b1c2e-8b7a-4c55-9f61-0c7a2c3f9e10",
+    "author": "user", "created": "2026-12-13T10:00:00Z" }
+]
+```
+
+`at` is the pin position (mm); a pin's number on the canvas is its position in the list + 1.
+`object` (optional) attaches the comment to an object: the pin follows the object's transform
+changes, and deleting the object clears `object` (the pin stays where it was). `resolved`
+(default false) and `created` (RFC 3339, optional) are omitted when unset; `author` is `user`
+or `assistant`. One command (`set_comments`) replaces the list, one undo step per change.
+
 Numbers are always finite: JSON has no NaN/infinity (serde writes them as `null`, which
 cannot be read back), so `save_kas` refuses a design containing them instead of writing a
 file that would not open.

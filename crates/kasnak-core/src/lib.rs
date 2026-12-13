@@ -26,9 +26,9 @@ pub mod thread;
 
 pub use command::Command;
 pub use design::{
-    Anchor, Backdrop, Basting, BranchUnit, Colorway, DESIGN_FORMAT_VERSION, Design, DesignMeta,
-    DesignSettings, Group, GroupId, Guide, GuideOrientation, HiddenIssue, Hooping, HoopingSettings, Link,
-    LinkKind, MirrorAxis, Motif, MotifKind, NamedStyle, Roster,
+    Anchor, Backdrop, Basting, BranchUnit, Colorway, Comment, CommentAuthor, CommentId,
+    DESIGN_FORMAT_VERSION, Design, DesignMeta, DesignSettings, Group, GroupId, Guide, GuideOrientation,
+    HiddenIssue, Hooping, HoopingSettings, Link, LinkKind, MirrorAxis, Motif, MotifKind, NamedStyle, Roster,
 };
 pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};

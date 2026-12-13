@@ -417,6 +417,44 @@ pub struct Design {
     /// `hidden: true`, but neither "Fix all" nor an AI agent touches them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_issues: Vec<HiddenIssue>,
+    /// Notes pinned on the canvas for the user and the AI assistant: never sewn, exported,
+    /// rendered or counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
+}
+
+/// Comment identifier.
+pub type CommentId = uuid::Uuid;
+
+/// Who wrote a [`Comment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentAuthor {
+    #[default]
+    User,
+    Assistant,
+}
+
+/// A note pinned on the canvas. Its number on the canvas is its position in
+/// `Design::comments` + 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: CommentId,
+    /// Pin position (design mm). Follows the attached object when the object moves.
+    pub at: crate::geom::Point,
+    #[serde(default)]
+    pub text: String,
+    /// The object the comment is about (`None` = pinned on the design). Deleting the object
+    /// detaches the comment; it stays where it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectId>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resolved: bool,
+    #[serde(default)]
+    pub author: CommentAuthor,
+    /// RFC 3339 time it was written, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
 }
 
 /// One hidden validation issue: its warning code and the object it is about (`None` for a
@@ -501,6 +539,7 @@ impl Design {
             branches: Vec::new(),
             styles: Vec::new(),
             hidden_issues: Vec::new(),
+            comments: Vec::new(),
         }
     }
 
@@ -896,13 +935,23 @@ mod tests {
         });
         d.roster = Some(Roster { columns: vec!["name".into()], rows: vec![vec!["Ece".into()]] });
         d.settings.basting = Basting::First;
+        d.comments.push(Comment {
+            id: uuid::Uuid::new_v4(),
+            at: crate::geom::Point::new(3.0, 4.0),
+            text: "make this brighter".into(),
+            object: Some(id),
+            resolved: true,
+            author: CommentAuthor::Assistant,
+            created: Some("2026-12-13T10:00:00Z".into()),
+        });
         let json = serde_json::to_string(&d).unwrap();
         let back: Design = serde_json::from_str(&json).unwrap();
         assert_eq!(back, d);
         let plain = serde_json::to_string(&Design::new()).unwrap();
-        for key in
-            ["hoopings", "motifs", "roster", "links", "branches", "styles", "basting", "hooping", "lace"]
-        {
+        for key in [
+            "hoopings", "motifs", "roster", "links", "branches", "styles", "basting", "hooping", "lace",
+            "comments",
+        ] {
             assert!(!plain.contains(&format!("\"{key}\"")), "{key} must not be written when unused");
         }
     }

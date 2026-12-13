@@ -32,6 +32,8 @@ import { quickbarTr } from '../quickbar/i18n';
 import { crashTr } from '../crash/i18n';
 // MA-16: break into columns
 import { columnsTr } from '../columns/i18n';
+// canvas comments (pins)
+import { commentsTr } from '../comments/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -61,6 +63,7 @@ export const tr: Translation = {
   quickbar: quickbarTr,
   crash: crashTr,
   columns: columnsTr,
+  comments: commentsTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -326,6 +329,8 @@ export const tr: Translation = {
     splitLines: 'Bölme çizgileri',
     stamp: 'Damga',
     shapeBuilder: 'Şekil oluşturucu', // shaping builders
+    // canvas comments
+    comment: 'Yorum',
   },
   hints: {
     ...brushHintsTr,

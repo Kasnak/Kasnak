@@ -520,6 +520,14 @@ export const prodDe: ProdStrings = {
       why: 'Mehr als 6 Fadenlagen an einer Stelle ergeben eine harte, erhabene Stelle: Der Stoff kräuselt sich, die Nadel wird abgelenkt oder bricht und der Faden franst aus. Keine Stelle sollte mehr als 6 Lagen haben (Lila in der Dichtekarte).',
       cause: 'Füllungen unter später gestickten Objekten behalten dort ihre Stiche und Unterlage (von Hand erstellte und importierte Designs mit älteren Stichstandards oder Objekte mit ausgeschaltetem „Verdeckte Stiche entfernen“), Plattstiche mit Unterlage auf Füllungen und enge Plattstich-Kurven. „Fadenlagen reduzieren“ macht leichter, was darunter liegt.',
     },
+    text_below_font_range: {
+      why: "Jede Schrift hat einen Größenbereich, in dem sie sauber stickt. Darunter drängen sich die Plattstichsäulen der Buchstaben: Innenräume schließen sich, dünne Striche liegen dreifach übereinander, und Buchstaben wie s, e und a verschwimmen.",
+      cause: "Die Schrifthöhe liegt unter der kleinsten guten Größe der Schrift. Kasnak Small ist für kleine Schrift gezeichnet und bleibt bis 4 mm lesbar; wechseln Sie zu ihr oder vergrößern Sie die Buchstaben.",
+    },
+    fills_same_direction: {
+      why: "Liegt eine Füllung auf einer anderen mit fast gleicher Stichrichtung, sinken ihre Reihen zwischen die darunterliegenden: Die obere Farbe wirkt dünn und fleckig, die Kanten verschwimmen.",
+      cause: "Die Reihen beider Füllungen liegen weniger als 15° auseinander. Drehen Sie die Reihen der oberen Füllung (meist um 45°), dann liegen sie quer und decken sauber.",
+    },
     needle_pile: {
       why: 'Viele Nadeleinstiche an einer Stelle scheuern den Faden durch und können ein Loch in den Stoff schneiden.',
       cause: 'Übereinandergelegte Anfangs- und Endvernähungen, Plattstichspitzen oder wiederholte Steppstiche über derselben Stelle.',

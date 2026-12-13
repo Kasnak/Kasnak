@@ -268,6 +268,24 @@ fn rich_design() -> Design {
         StitchKind::Ripple(kasnak_core::RippleParams { spiral: true, repeats: 3, ..Default::default() }),
         0,
     ));
+    // Canvas comments: one with every member, one with only the required ones.
+    let comment = |object, resolved, author, created| kasnak_core::Comment {
+        id: kasnak_core::ObjectId::new_v4(),
+        at: Point::new(1.0, 2.0),
+        text: "make this brighter".into(),
+        object,
+        resolved,
+        author,
+        created,
+    };
+    let first = d.objects[0].id;
+    d.comments.push(comment(
+        Some(first),
+        true,
+        kasnak_core::CommentAuthor::Assistant,
+        Some("2026-12-13T10:00:00Z".into()),
+    ));
+    d.comments.push(comment(None, false, kasnak_core::CommentAuthor::User, None));
     d
 }
 

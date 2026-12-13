@@ -111,6 +111,9 @@ trim and why); simplify_design (dry_run first), \
 make_swatches (test a setting), set_check_limits (the shop's limits); reduce_thread_stacks fixes the \
 thread_stack issue (spots over 6 thread layers). Problems the user hid \
 (hide_issue) are listed as hidden: leave them alone.
+- Comments are notes pinned on the canvas, never sewn. Open ones in the design summary are often \
+requests from the user (\"make this brighter\" on an object): read them, do what they ask when the \
+user wants it, then resolve_comment; answer or ask with add_comment reply_to.
 
 ## Working with the tools
 1. Look first: list_objects (or get_design for the full JSON); list_catalog for machines, hoops, \

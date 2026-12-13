@@ -212,6 +212,9 @@ pub fn design_context(design: &Design, selection: &[ObjectId]) -> String;
 | `shape_objects` | D | `op`, `ids`, `overlap`, `distance`, `style`, `width`, `tolerance`, `smooth`, `line`, thread, `fabric_color`, `name`, `point`, `target`, `keep` | The app's Shape menu (§5a) on `kasnak_engine::shaping`, plus `reverse` (SQ-13, §5b) and K4/K5 `text_to_objects`, `split_at`, `batch_applique`, `stamp` (§5c). |
 | `edit_groups` | | `op` (group, ungroup, rename, hide, show, lock, unlock, collapse, expand, branch, redwork, unbranch), `ids`, `group`, `name`, `parent` | Groups (AR-08, D-43) as one `SetGroups` (hide / lock: the group's objects); branch / redwork / unbranch (SQ-09, SQ-10, D-61) as one `SetBranches` (§5c). |
 | `edit_guides` | | `op` (add, move, remove, clear, centre), `orientation`, `position`, `to`, `guides` | Guide lines (CV-05) as one `SetGuides`. |
+| `list_comments` | R | `status` (open, resolved, all; default all) | Canvas comments (`Design.comments`): `n` (the pin number = list position + 1), short `id`, `text`, `at`, `object` + `object_label`, `resolved`, `author` (user / assistant), `created`; open / resolved counts. |
+| `add_comment` | | `text`, `at` [x, y], `object`, `reply_to` (number or id) | The assistant's own pin (`author: assistant`, `created` = now on native), one `SetComments` ("Add comment"). Placed at `at`, else beside the comment it replies to (+4, +4 mm, on the same object), else on the object's centre. |
+| `resolve_comment` | | `comment` (number or id), `resolved` (default true; false reopens) | One `SetComments` ("Resolve comment" / "Reopen comment"); nothing applied when already so. |
 | `edit_palette` | | `op` (remove_unused, update, add, split, shuffle, convert, needles, suggest_needles), `palette_index`, `color`, `name`, `brand`, `code`, `ids`, `colorway`, `chart`, `needles`, `loaded`, `apply` | CO-09 remove unused threads (objects remapped in the same step, one thread always stays), change / add a palette thread; K3 (§5b): split a thread, shuffle colours, convert to a chart, needle map and suggestion. |
 | `edit_colorways` | | `op` (add, duplicate, rename, delete, move, set_threads, set_fabric, make_main), `colorway`, `name`, `chart`, `from`, `to`, `threads`, `fabric_color` | Colorways (CO-08, D-49), one `SetColorways` (+ palette / settings for make_main) per call (§5b). |
 | `edit_hoopings` | | `op` (auto, add, update, remove, clear, move_order, repeat, plan), `hooping` (1 = sewn first), `hoop`, `center`, `rotation_deg`, `dx`, `dy`, `name`, `to`, `count`, `direction`, `step` | Multi-hooping (HO-07…HO-11, D-58), one `SetHoopings` per change; every call returns the engine plan (§5c). |
@@ -413,6 +416,10 @@ symmetry", "Wreath", "Array", "Change linked copies", "Unlink copies", "Branch",
   (`Design.hidden_issues`), **`set_check_limits`** (a built-in machine is first copied into the
   design as "<model> (custom)").
 - `run_validation` marks and counts hidden issues.
+- **Canvas comments:** notes pinned on the canvas (`Design.comments`, never sewn). The design
+  summary lists the open ones (number, object or place, text; "(yours)" for the assistant's), so the
+  assistant notices requests such as "make this brighter" on an object; `list_comments`,
+  `add_comment` (also `reply_to`) and `resolve_comment` read and answer them.
 ### Safe parameter ranges (clamped; clamping is reported to the model in `notes`)
 
 Density (`spacing`) follows PLAN D-33: measured between needle points on the same satin rail /

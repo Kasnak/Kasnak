@@ -16,6 +16,7 @@ import { useLengthUnit } from '../common/useLengthUnit';
 // wave Z (D-66): the issues list (fixes, Fix all, hide, going through them)
 import { IssuesList } from '../../issues/IssuesList';
 import { useIssues } from '../../issues/issues';
+import { CommentsButton } from '../../comments/CommentsList'; // canvas comments: the list next to the issues
 
 export function SeverityIcon({ severity, size = 14 }: { severity: Warning['severity']; size?: number }) {
   const { t } = useTranslation();
@@ -102,6 +103,7 @@ export function StatusBar() {
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
+      <CommentsButton />
       {mcpOn && (
         <button
           type="button"

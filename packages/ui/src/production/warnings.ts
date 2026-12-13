@@ -51,8 +51,11 @@ export const WHY_CODES = [
   'piece_too_short',
   'needle_pile',
   'gap_too_narrow',
-  // D-81: spots over the thread-layer cap
+  // D-93: spots over the thread-layer cap
   'thread_stack',
+  // D-94: lettering below its font's range, stacked fills sewing the same way
+  'text_below_font_range',
+  'fills_same_direction',
 ] as const;
 
 export type WhyCode = (typeof WHY_CODES)[number];

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 pub(crate) fn is_read_only(name: &str, options: &ToolOptions) -> bool {
     match name {
         "list_objects" | "get_object" | "get_design" | "get_stats" | "run_validation" | "list_catalog"
-        | "render_preview" | "review_design" | "measure_stitching" | "get_cuts" => true,
+        | "render_preview" | "review_design" | "measure_stitching" | "get_cuts" | "list_comments" => true,
         "export_design" => !files_enabled(options),
         _ => false,
     }
@@ -925,6 +925,41 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                     "object": {"type": "string", "description": "the object it is about (omit for design-wide problems)"}
                 }),
                 &["code"],
+            ),
+        ),
+        def(
+            "list_comments",
+            "List comments",
+            "Notes pinned on the canvas by the user (requests such as 'make this brighter') or by you; never sewn. n = the number shown on the pin.",
+            obj(
+                json!({"status": {"type": "string", "enum": ["open", "resolved", "all"], "description": "default all"}}),
+                &[],
+            ),
+        ),
+        def(
+            "add_comment",
+            "Add comment",
+            "Pin your own note on the canvas (never sewn), e.g. to answer a comment (reply_to: placed beside it, on the same object) or to point at something. Placed at `at`, else on the object's centre.",
+            obj(
+                json!({
+                    "text": {"type": "string"},
+                    "at": {"type": "array", "items": {"type": "number"}, "description": "[x, y] mm"},
+                    "object": {"type": "string", "description": "attach to this object (the pin follows it)"},
+                    "reply_to": {"type": "string", "description": "the comment's number or id"}
+                }),
+                &["text"],
+            ),
+        ),
+        def(
+            "resolve_comment",
+            "Resolve comment",
+            "Mark a comment done when you did what it asks (resolved false reopens it).",
+            obj(
+                json!({
+                    "comment": {"type": "string", "description": "its number (n) or id"},
+                    "resolved": {"type": "boolean", "description": "default true"}
+                }),
+                &["comment"],
             ),
         ),
         def(
