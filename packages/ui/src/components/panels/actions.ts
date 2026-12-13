@@ -42,6 +42,7 @@ export function createPanelActions(c: Controller): Action[] {
   });
   return [
     unit('view.units.mm', 'mm', 'unitsPref.actionMm'),
+    unit('view.units.cm', 'cm', 'unitsPref.actionCm'),
     unit('view.units.in', 'in', 'unitsPref.actionIn'),
     unit('view.units.inFrac', 'in-frac', 'unitsPref.actionInFrac'),
     {

@@ -12,6 +12,7 @@ import { useApp, useController } from '../app/context';
 import { Modal } from '../components/common/Modal';
 import { Disclosure, Segmented, Select } from '../components/common/controls';
 import { productName } from '../lib/preview';
+import { isInch } from '../lib/units';
 import { EMPTY_COLORWAYS, activeColorwayIndex, patternForColorway } from './colorways';
 import { CheckRow } from './controls';
 import { recordExport, savedToast, withBusy } from './exports';
@@ -62,7 +63,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
   const [notes, setNotes] = useState(designNotes);
   const [sections, setSections] = useState<Partial<Record<ReportSectionKey, boolean>>>(() => ({ ...settings.sections[initialKind ?? 'worksheet'] }));
   const [page, setPage] = useState<'a4' | 'letter'>(settings.page);
-  const [units, setUnits] = useState<'mm' | 'inch'>(settings.units ?? (lengthUnit === 'mm' ? 'mm' : 'inch'));
+  const [units, setUnits] = useState<'mm' | 'inch'>(settings.units ?? (isInch(lengthUnit) ? 'inch' : 'mm'));
   const [mockupMode, setMockupMode] = useState<MockupMode>(chosenMockup ? 'preview' : 'auto');
   const [garmentId, setGarmentId] = useState(GARMENTS[0].id);
   const [company, setCompany] = useState(settings.company);

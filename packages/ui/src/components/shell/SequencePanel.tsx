@@ -189,6 +189,17 @@ export function SequencePanel() {
   const toggle = (o: KObject, field: 'visible' | 'locked') =>
     void c.updateObjects([o.id], (x) => ({ ...x, [field]: !x[field] }), cmdLabel(field === 'visible' ? 'cmd.visibility' : 'cmd.lock'));
 
+  /** A colour block's eye / lock: per object (blocks may cut through groups), one undo step.
+   *  None hidden (locked) → hide (lock) all; some or all → show (unlock) all. */
+  const toggleBlock = (objs: KObject[], field: 'visible' | 'locked') => {
+    const value = field === 'visible' ? !objs.every((o) => o.visible) : !objs.some((o) => o.locked);
+    void c.updateObjects(
+      objs.map((o) => o.id),
+      (x) => ({ ...x, [field]: value }),
+      cmdLabel(field === 'visible' ? 'arr.cmd.blockVisibility' : 'arr.cmd.blockLock'),
+    );
+  };
+
   const renderCard = (o: KObject): ReactNode => {
     const i = indexOf.get(o.id) ?? 0;
     const sel = selection.includes(o.id);
@@ -459,6 +470,12 @@ ${t('sequence.appliqueHint')}` : o.name}
             const th = palette[b.thread];
             const soloed = solo?.thread === b.thread;
             const dimmed = !!solo && !soloed;
+            const name = th?.name ?? '?';
+            const all = b.objects.length;
+            const hidden = b.objects.filter((o) => !o.visible).length;
+            const locked = b.objects.filter((o) => o.locked).length;
+            const hideKey = !hidden ? 'arr.block.hide' : hidden === all ? 'arr.block.show' : 'arr.block.showMixed';
+            const lockKey = !locked ? 'arr.block.lock' : locked === all ? 'arr.block.unlock' : 'arr.block.unlockMixed';
             return (
               <div className={`k-color-block${dimmed ? ' k-arr-dimmed' : ''}`} key={`${bi}-${b.start}`} style={{ ['--block-color' as string]: th?.color ?? '#888' }}>
                 <button
@@ -471,8 +488,29 @@ ${t('sequence.appliqueHint')}` : o.name}
                   <span className="k-chip-dot" style={{ background: th?.color, color: contrastText(th?.color ?? '#888') }}>
                     {b.thread + 1}
                   </span>
-                  <span className="k-color-block-name">{th?.name ?? '?'}</span>
+                  <span className="k-color-block-name">{name}</span>
                 </button>
+                {/* hide / lock the whole block; shown on hover and focus, and while any object is hidden or locked */}
+                <span className={`k-color-block-actions${hidden || locked ? ' active' : ''}`}>
+                  <button
+                    type="button"
+                    className={`k-mini-btn${hidden === all ? ' on' : hidden ? ' mixed' : ''}`}
+                    aria-label={t(hideKey, { name })}
+                    title={t(hideKey, { name })}
+                    onClick={() => toggleBlock(b.objects, 'visible')}
+                  >
+                    {hidden === all ? <EyeOff size={12} /> : <Eye size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    className={`k-mini-btn${locked === all ? ' on' : locked ? ' mixed' : ''}`}
+                    aria-label={t(lockKey, { name })}
+                    title={t(lockKey, { name })}
+                    onClick={() => toggleBlock(b.objects, 'locked')}
+                  >
+                    <Lock size={12} />
+                  </button>
+                </span>
                 <div className="k-color-block-items">
                   {filmSegments(design, b.objects).map((s, k) => (
                     <Fragment key={s.kind === 'obj' ? s.o.id : `g${bi}.${k}`}>{renderSeg(s, `g${bi}.${k}`)}</Fragment>

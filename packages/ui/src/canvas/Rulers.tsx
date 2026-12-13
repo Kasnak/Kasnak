@@ -1,9 +1,15 @@
 // Top and left rulers in the user's length unit (origin = hoop centre). Guides (CV-05) are marked
-// on them; dragging out of a ruler makes a guide (handled by CanvasView / tools/guides.ts).
+// on them; dragging out of a ruler makes a guide (handled by CanvasView / tools/guides.ts). The
+// corner square holds a gear: a non-modal popover with the ruler settings (unit, rulers, grid).
 
-import { memo } from 'react';
+import { memo, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useApp } from '../app/context';
+import * as Popover from '@radix-ui/react-popover';
+import { Settings } from 'lucide-react';
+import { useApp, useController } from '../app/context';
+import { SwitchRow } from '../components/common/controls';
+import { UnitsPicker } from '../components/panels/UnitsPicker';
+import { GridFields } from '../components/dialogs/SimpleDialogs';
 import { gridSteps, visibleRect } from '../lib/view';
 import { formatLength, isInch, niceLengthStep } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
@@ -75,8 +81,8 @@ export const Rulers = memo(function Rulers() {
   }
 
   return (
-    // Decoration only: screen readers skip the ruler numbers (UX F29).
-    <div className="k-rulers" aria-hidden="true">
+    // Decoration only: screen readers skip the ruler numbers (UX F29); the corner gear is a real button.
+    <div className="k-rulers">
       <svg className="k-ruler k-ruler-top" width={viewport.width} height={RULER_SIZE} aria-hidden="true">
         <rect width={viewport.width} height={RULER_SIZE} className="k-ruler-bg" />
         <path d={xd} className="k-ruler-ticks" />
@@ -107,7 +113,38 @@ export const Rulers = memo(function Rulers() {
             </text>
           ))}
       </svg>
-      <div className="k-ruler-corner" />
+      <RulerCorner />
+    </div>
+  );
+});
+
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/** The gear in the ruler corner and its popover: the app-wide length unit, rulers and grid. */
+const RulerCorner = memo(function RulerCorner() {
+  const { t } = useTranslation();
+  const c = useController();
+  const showRulers = useApp((s) => s.showRulers);
+  const showGrid = useApp((s) => s.showGrid);
+  return (
+    // Clicks on the gear or in its popover (React bubbles through the portal) never reach the canvas.
+    <div className="k-ruler-corner" onPointerDown={stop} onDoubleClick={stop} onContextMenu={stop}>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button type="button" className="k-ruler-gear" aria-label={t('shell.ruler.settings')} title={t('shell.ruler.settings')}>
+            <Settings size={13} aria-hidden />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="k-popover k-ruler-popover" side="bottom" align="start" sideOffset={4} collisionPadding={8} aria-label={t('shell.ruler.title')}>
+            <h4 className="k-popover-title">{t('shell.ruler.title')}</h4>
+            <UnitsPicker showHint={false} />
+            <SwitchRow label={t('view.rulers')} checked={showRulers} onChange={(v) => c.setPref('showRulers', v)} />
+            <SwitchRow label={t('view.grid')} checked={showGrid} onChange={(v) => c.setPref('showGrid', v)} />
+            <GridFields />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 });

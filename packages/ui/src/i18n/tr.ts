@@ -113,7 +113,7 @@ export const tr: Translation = {
     error: 'Yapay zekâ uygulaması erişimi: {{message}}',
     tokenRegenerated: 'Yeni erişim belirteci oluşturuldu. Yapay zekâ uygulamalarınızda güncelleyin.',
   },
-  units: { mm: 'mm', mm2: 'mm²', in: 'inç' }, // ui-panels (K1/K2)
+  units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'inç' }, // ui-panels (K1/K2)
   time: {
     hm: '{{h}} sa {{m}} dk',
     m: '{{m}} dk',
@@ -1679,13 +1679,16 @@ export const tr: Translation = {
     mm: 'mm',
     in: 'inç',
     inFrac: 'inç ⅛',
+    cm: 'cm',
     mmHint: 'Milimetre, örn. 12,5',
     inHint: 'Ondalık inç, örn. 0,49',
     inFracHint: 'Uygun yerlerde inç kesirleri, örn. 1 3/16; ince ayarlar ondalık',
+    cmHint: 'Santimetre, örn. 1,25',
     hint: 'Yalnızca uzunlukların gösterimini ve girişini değiştirir. Tasarımlar her zaman milimetre olarak saklanır; birim de yazabilirsiniz, örn. “5 mm” veya “1/2 in”.',
     actionMm: 'Birim: milimetre',
     actionIn: 'Birim: ondalık inç',
     actionInFrac: 'Birim: inç kesirleri',
+    actionCm: 'Birim: santimetre',
   },
   hoops: {
     mine: 'Kasnaklarım',
@@ -1992,6 +1995,8 @@ export const tr: Translation = {
       expandGroup: 'Grubu genişlet',
       groupVisibility: 'Grubu göster/gizle',
       groupLock: 'Grubu kilitle/aç',
+      blockVisibility: 'Renk bloğunu göster/gizle',
+      blockLock: 'Renk bloğunu kilitle/aç',
       showAll: 'Tümünü göster',
       unlockAll: 'Tüm kilitleri aç',
       hideUnselected: 'Seçili olmayanları gizle',
@@ -2047,6 +2052,14 @@ export const tr: Translation = {
       apply: 'Sırayı uygula',
       undo: 'Son tıklamayı geri al',
       badge: '{{n}}. tıklanan.',
+    },
+    block: {
+      hide: '{{name}} rengindeki tüm nesneleri gizle',
+      show: '{{name}} rengindeki tüm nesneleri göster',
+      showMixed: '{{name}} rengindeki tüm nesneleri göster (bazıları gizli)',
+      lock: '{{name}} rengindeki tüm nesneleri kilitle',
+      unlock: '{{name}} rengindeki tüm nesnelerin kilidini aç',
+      unlockMixed: '{{name}} rengindeki tüm nesnelerin kilidini aç (bazıları kilitli)',
     },
     solo: {
       hint: 'Tıklama: yalnızca bu iplik · Alt+tıklama: diğer iplikleri gizle',

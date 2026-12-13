@@ -1,4 +1,4 @@
-// Length unit preference (CV-07): millimetres, decimal inches or inch fractions. Changes how every
+// Length unit preference (CV-07): millimetres, centimetres, decimal inches or inch fractions. Changes how every
 // length field, ruler and readout shows values; designs are always stored in millimetres.
 
 import { useTranslation } from 'react-i18next';
@@ -19,6 +19,7 @@ export function UnitsPicker({ showHint = true }: { showHint?: boolean }) {
           value={unit}
           options={[
             { value: 'mm', label: t('unitsPref.mm'), description: t('unitsPref.mmHint') },
+            { value: 'cm', label: t('unitsPref.cm'), description: t('unitsPref.cmHint') },
             { value: 'in', label: t('unitsPref.in'), description: t('unitsPref.inHint') },
             { value: 'in-frac', label: t('unitsPref.inFrac'), description: t('unitsPref.inFracHint') },
           ]}

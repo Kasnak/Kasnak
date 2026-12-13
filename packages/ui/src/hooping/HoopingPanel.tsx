@@ -14,7 +14,7 @@ import { useApp, useController } from '../app/context';
 import { NumberField, Segmented, Select, SwitchRow } from '../components/common/controls';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import { formatInt, formatNum } from '../lib/format';
-import { formatLength } from '../lib/units';
+import { formatLength, unitSymbol } from '../lib/units';
 import { hoopChoices } from '../lib/userHoops';
 import { warningText } from '../app/labels';
 import { currentMachine } from '../store/store';
@@ -59,7 +59,7 @@ function useHoopSize() {
   const unit = useLengthUnit();
   return (h: { width: number; height: number; shape?: string }) => {
     const f = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: 0 });
-    return `${f(h.width)} × ${f(h.height)} ${unit === 'mm' ? t('units.mm') : t('units.in')}${h.shape === 'oval' ? ` · ${t('hoops.oval')}` : ''}`;
+    return `${f(h.width)} × ${f(h.height)} ${t(`units.${unitSymbol(unit)}`)}${h.shape === 'oval' ? ` · ${t('hoops.oval')}` : ''}`;
   };
 }
 

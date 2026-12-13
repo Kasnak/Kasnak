@@ -11,7 +11,7 @@ import { Pencil, Plus, RotateCw, Star, Trash2 } from 'lucide-react';
 import type { Hoop } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { currentMachine } from '../../store/store';
-import { formatLength } from '../../lib/units';
+import { formatLength, isInch, unitSymbol } from '../../lib/units';
 import { addUserHoop, chooseHoop, hoopChoices, hoopInputErrors, newUserHoop, removeUserHoop, saveUserHoop, setHoopPrefs, toggleFavouriteHoop, turnHoopPatch, type HoopChoice, type HoopShape } from '../../lib/userHoops';
 import { cmdLabel } from '../../app/labels';
 import { HOOP_PRESETS, presetHoopName } from '../../machines/hoopPresets';
@@ -34,7 +34,7 @@ export function HoopSection() {
   const current = all.find((x) => x.hoop.id === currentId);
   const size = (h: Hoop) => {
     const f = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: 0 });
-    return `${f(h.width)} × ${f(h.height)} ${unit === 'mm' ? t('units.mm') : t('units.in')}${h.shape === 'oval' ? ` · ${t('hoops.oval')}` : ''}`;
+    return `${f(h.width)} × ${f(h.height)} ${t(`units.${unitSymbol(unit)}`)}${h.shape === 'oval' ? ` · ${t('hoops.oval')}` : ''}`;
   };
   const label = (x: HoopChoice) => (x.source === 'machine' ? x.hoop.name : `${x.hoop.name} (${size(x.hoop)})`) + (x.favourite ? ' ★' : '');
   const group = (x: HoopChoice) => {
@@ -198,7 +198,7 @@ export function HoopForm({ initial, onSave, onCancel }: { initial?: Hoop; onSave
   const nameId = useId(); // the add and edit forms (and the top bar's) can be open together
   const unit = useLengthUnit();
   const [preset, setPreset] = useState('');
-  const mm = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: unit === 'mm' ? 0 : 2 });
+  const mm = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: isInch(unit) ? 2 : 0 });
   const pickPreset = (v: string) => {
     setPreset(v);
     const p = HOOP_PRESETS[Number(v)];
@@ -228,7 +228,7 @@ export function HoopForm({ initial, onSave, onCancel }: { initial?: Hoop; onSave
           value={preset}
           options={[
             { value: '', label: t('machineList.presetCustom') },
-            ...HOOP_PRESETS.map((p, i) => ({ value: String(i), label: `${p.name} · ${mm(p.width)} × ${mm(p.height)} ${unit === 'mm' ? t('units.mm') : t('units.in')}`, group: p.system })),
+            ...HOOP_PRESETS.map((p, i) => ({ value: String(i), label: `${p.name} · ${mm(p.width)} × ${mm(p.height)} ${t(`units.${unitSymbol(unit)}`)}`, group: p.system })),
           ]}
           onChange={pickPreset}
         />

@@ -92,7 +92,7 @@ export const es: Translation = {
     error: 'Acceso de las apps de IA: {{message}}',
     tokenRegenerated: 'Token nuevo creado. Actualízalo en tus apps de IA.',
   },
-  units: { mm: 'mm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
+  units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
   time: {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
@@ -1659,13 +1659,16 @@ export const es: Translation = {
     mm: 'mm',
     in: 'pulgada',
     inFrac: 'pulgada ⅛',
+    cm: 'cm',
     mmHint: 'Milímetros, p. ej. 12.5',
     inHint: 'Pulgadas decimales, p. ej. 0.49',
     inFracHint: 'Fracciones de pulgada cuando encajan, p. ej. 1 3/16; los ajustes finos en decimales',
+    cmHint: 'Centímetros, p. ej. 1.25',
     hint: 'Solo cambia cómo se muestran y se escriben las longitudes. Los diseños siempre se guardan en milímetros; también puedes escribir una unidad, p. ej. “5 mm” o “1/2 in”.',
     actionMm: 'Unidades: milímetros',
     actionIn: 'Unidades: pulgadas decimales',
     actionInFrac: 'Unidades: fracciones de pulgada',
+    actionCm: 'Unidades: centímetros',
   },
   hoops: {
     mine: 'Mis bastidores',
@@ -1972,6 +1975,8 @@ export const es: Translation = {
       expandGroup: 'Expandir grupo',
       groupVisibility: 'Mostrar/ocultar grupo',
       groupLock: 'Bloquear/desbloquear grupo',
+      blockVisibility: 'Mostrar/ocultar bloque de color',
+      blockLock: 'Bloquear/desbloquear bloque de color',
       showAll: 'Mostrar todo',
       unlockAll: 'Desbloquear todo',
       hideUnselected: 'Ocultar no seleccionados',
@@ -2027,6 +2032,14 @@ export const es: Translation = {
       apply: 'Aplicar orden',
       undo: 'Deshacer último clic',
       badge: 'Clic n.º {{n}}.',
+    },
+    block: {
+      hide: 'Ocultar todos los objetos {{name}}',
+      show: 'Mostrar todos los objetos {{name}}',
+      showMixed: 'Mostrar todos los objetos {{name}} (algunos están ocultos)',
+      lock: 'Bloquear todos los objetos {{name}}',
+      unlock: 'Desbloquear todos los objetos {{name}}',
+      unlockMixed: 'Desbloquear todos los objetos {{name}} (algunos están bloqueados)',
     },
     solo: {
       hint: 'Clic: mostrar solo este hilo · Alt+clic: ocultar los demás hilos',

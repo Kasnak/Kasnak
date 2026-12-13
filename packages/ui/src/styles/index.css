@@ -825,6 +825,26 @@
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
+.k-ruler-gear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ruler-text);
+  cursor: pointer;
+}
+.k-ruler-gear:hover,
+.k-ruler-gear[data-state='open'] {
+  background: var(--hover);
+  color: var(--text);
+}
+.k-ruler-popover {
+  width: 300px;
+}
 
 .k-tool-options {
   position: absolute;
@@ -3742,6 +3762,42 @@ p.k-field-hint {
 }
 .k-color-block.k-arr-dimmed {
   opacity: 0.55;
+}
+/* colour block head: hide / lock the whole block, over the head's right end like the card buttons */
+.k-color-block {
+  position: relative;
+}
+.k-color-block-actions {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  display: flex;
+  gap: 1px;
+  background: var(--panel-2);
+  border-radius: var(--radius-xs);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.k-color-block:hover .k-color-block-actions,
+.k-color-block-actions:focus-within,
+.k-color-block-actions.active {
+  opacity: 1;
+}
+/* some of the block hidden / locked: the icon with a dot */
+.k-mini-btn.mixed {
+  position: relative;
+  color: var(--text-2);
+}
+.k-mini-btn.mixed::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--panel-2);
 }
 
 /* group rows in the film (AR-08): a header line (chevron · name · eye · lock) above the members */

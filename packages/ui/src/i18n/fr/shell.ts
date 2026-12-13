@@ -74,6 +74,10 @@ export const shellFr: ShellStrings = {
     lines: 'lignes',
     origin: 'La grille part du centre du cadre. L’aimantation à la grille utilise cet espacement.',
   },
+  ruler: {
+    settings: 'Réglages des règles',
+    title: 'Règles et grille',
+  },
   show: {
     button: 'Afficher',
     title: 'Afficher sur le plan de travail',

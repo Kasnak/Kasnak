@@ -113,7 +113,7 @@ export const en = {
     error: 'AI app access: {{message}}',
     tokenRegenerated: 'New token made. Update it in your AI apps.',
   },
-  units: { mm: 'mm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
+  units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
   time: {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
@@ -1682,13 +1682,16 @@ export const en = {
     mm: 'mm',
     in: 'inch',
     inFrac: 'inch ⅛',
+    cm: 'cm',
     mmHint: 'Millimetres, e.g. 12.5',
     inHint: 'Decimal inches, e.g. 0.49',
     inFracHint: 'Inch fractions where they fit, e.g. 1 3/16; fine settings in decimals',
+    cmHint: 'Centimetres, e.g. 1.25',
     hint: 'Only changes how lengths are shown and typed. Designs are always stored in millimetres; you can also type a unit, e.g. “5 mm” or “1/2 in”.',
     actionMm: 'Units: millimetres',
     actionIn: 'Units: decimal inches',
     actionInFrac: 'Units: inch fractions',
+    actionCm: 'Units: centimetres',
   },
   hoops: {
     mine: 'My hoops',
@@ -1995,6 +1998,8 @@ export const en = {
       expandGroup: 'Expand group',
       groupVisibility: 'Show/hide group',
       groupLock: 'Lock/unlock group',
+      blockVisibility: 'Show/hide colour block',
+      blockLock: 'Lock/unlock colour block',
       showAll: 'Show all',
       unlockAll: 'Unlock all',
       hideUnselected: 'Hide unselected',
@@ -2050,6 +2055,14 @@ export const en = {
       apply: 'Apply order',
       undo: 'Undo last click',
       badge: 'Clicked {{n}}.',
+    },
+    block: {
+      hide: 'Hide all {{name}} objects',
+      show: 'Show all {{name}} objects',
+      showMixed: 'Show all {{name}} objects (some are hidden)',
+      lock: 'Lock all {{name}} objects',
+      unlock: 'Unlock all {{name}} objects',
+      unlockMixed: 'Unlock all {{name}} objects (some are locked)',
     },
     solo: {
       hint: 'Click: show this thread alone · Alt+click: hide the other threads',

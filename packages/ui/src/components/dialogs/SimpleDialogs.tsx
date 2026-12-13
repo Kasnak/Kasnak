@@ -97,13 +97,40 @@ export function StylePicker() {
   );
 }
 
+/** Grid spacing (CV-04): automatic, or fixed with a major line every n lines (Settings, the ruler corner's popover). */
+export function GridFields() {
+  const { t } = useTranslation();
+  const c = useController();
+  const grid = useApp((s) => s.gridPrefs);
+  return (
+    <>
+      <SwitchRow label={t('shell.grid.auto')} checked={grid.auto} hint={t('shell.grid.autoHint')} onChange={(v) => setGridPrefs(c, { auto: v })} />
+      {!grid.auto && (
+        <>
+          <NumberField label={t('shell.grid.spacing')} value={grid.spacing} min={0.5} max={100} step={0.5} decimals={2} unit="mm" onCommit={(v) => setGridPrefs(c, { spacing: v })} />
+          <NumberField
+            label={t('shell.grid.majorEvery')}
+            value={grid.majorEvery}
+            min={2}
+            max={20}
+            step={1}
+            decimals={0}
+            unit={t('shell.grid.lines')}
+            onCommit={(v) => setGridPrefs(c, { majorEvery: Math.round(v) })}
+          />
+        </>
+      )}
+      <p className="k-field-hint">{t('shell.grid.origin')}</p>
+    </>
+  );
+}
+
 export function SettingsDialog({ onClose, section }: { onClose: () => void; section?: 'mcp' }) {
   const { t } = useTranslation();
   const c = useController();
   const theme = useApp((s) => s.theme);
   const uiScale = useApp((s) => s.uiScale);
   const touchMode = useApp((s) => s.touchMode);
-  const grid = useApp((s) => s.gridPrefs);
   const quickCount = useApp((s) => s.quickStrip.length);
   const customKeys = useApp((s) => Object.keys(s.shortcutOverrides).length);
   return (
@@ -139,23 +166,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
       <UnitsPicker />
       <QuickZoneSetting />
       <h4 className="k-settings-heading">{t('shell.grid.title')}</h4>
-      <SwitchRow label={t('shell.grid.auto')} checked={grid.auto} hint={t('shell.grid.autoHint')} onChange={(v) => setGridPrefs(c, { auto: v })} />
-      {!grid.auto && (
-        <>
-          <NumberField label={t('shell.grid.spacing')} value={grid.spacing} min={0.5} max={100} step={0.5} decimals={2} unit="mm" onCommit={(v) => setGridPrefs(c, { spacing: v })} />
-          <NumberField
-            label={t('shell.grid.majorEvery')}
-            value={grid.majorEvery}
-            min={2}
-            max={20}
-            step={1}
-            decimals={0}
-            unit={t('shell.grid.lines')}
-            onCommit={(v) => setGridPrefs(c, { majorEvery: Math.round(v) })}
-          />
-        </>
-      )}
-      <p className="k-field-hint">{t('shell.grid.origin')}</p>
+      <GridFields />
       <h4 className="k-settings-heading">{t('shell.ui.shortcuts')}</h4>
       <FieldRow label={t('shell.ui.shortcuts')}>
         <button type="button" className="k-btn small" onClick={() => c.openDialog({ kind: 'shortcuts', edit: true })}>

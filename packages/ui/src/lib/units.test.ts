@@ -6,6 +6,7 @@ import {
   fromUnit,
   inchDecimals,
   inchFraction,
+  isInch,
   lengthStep,
   niceLengthStep,
   parseLength,
@@ -14,6 +15,7 @@ import {
   sanitizeLengthUnit,
   stepLength,
   toUnit,
+  unitSymbol,
   usesFractions,
 } from './units';
 
@@ -35,6 +37,20 @@ describe('units', () => {
     expect(inchDecimals(1)).toBe(3);
     expect(inchDecimals(2)).toBe(4);
     expect(inchDecimals(5)).toBe(4);
+  });
+
+  it('centimetres: one more decimal than mm, typed numbers in cm, an explicit unit wins', () => {
+    expect(sanitizeLengthUnit('cm')).toBe('cm');
+    expect(isInch('cm')).toBe(false);
+    expect(unitSymbol('cm')).toBe('cm');
+    expect(toUnit(12.5, 'cm')).toBeCloseTo(1.25);
+    expect(fromUnit(1.25, 'cm')).toBeCloseTo(12.5);
+    expect(formatLength(12.5, 'cm', { decimals: 1 })).toBe('1.25');
+    expect(sp(formatLength(12.5, 'cm', { locale: 'tr', decimals: 1, withUnit: true }))).toBe('1,25 cm');
+    expect(parseLength('2,5', 'cm')).toBeCloseTo(25);
+    expect(parseLength('5 mm', 'cm')).toBe(5);
+    expect(parseLength('1 in', 'cm')).toBeCloseTo(25.4);
+    expect(stepLength(10, 1, 1, 'cm')).toBe(11);
   });
 
   it('formats millimetres and decimal inches with the locale', () => {

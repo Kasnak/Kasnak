@@ -92,7 +92,7 @@ export const de: Translation = {
     error: 'Zugriff für KI-Apps: {{message}}',
     tokenRegenerated: 'Neues Token erstellt. Aktualisieren Sie es in Ihren KI-Apps.',
   },
-  units: { mm: 'mm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
+  units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
   time: {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
@@ -1659,13 +1659,16 @@ export const de: Translation = {
     mm: 'mm',
     in: 'Zoll',
     inFrac: 'Zoll ⅛',
+    cm: 'cm',
     mmHint: 'Millimeter, z. B. 12,5',
     inHint: 'Dezimale Zoll, z. B. 0,49',
     inFracHint: 'Zollbrüche, wo sie passen, z. B. 1 3/16; feine Einstellungen dezimal',
+    cmHint: 'Zentimeter, z. B. 1,25',
     hint: 'Ändert nur, wie Längen angezeigt und eingegeben werden. Designs werden immer in Millimetern gespeichert; Sie können auch eine Einheit eintippen, z. B. „5 mm“ oder „1/2 in“.',
     actionMm: 'Einheiten: Millimeter',
     actionIn: 'Einheiten: dezimale Zoll',
     actionInFrac: 'Einheiten: Zollbrüche',
+    actionCm: 'Einheiten: Zentimeter',
   },
   hoops: {
     mine: 'Meine Stickrahmen',
@@ -1972,6 +1975,8 @@ export const de: Translation = {
       expandGroup: 'Gruppe ausklappen',
       groupVisibility: 'Gruppe ein-/ausblenden',
       groupLock: 'Gruppe sperren/entsperren',
+      blockVisibility: 'Farbblock ein-/ausblenden',
+      blockLock: 'Farbblock sperren/entsperren',
       showAll: 'Alle anzeigen',
       unlockAll: 'Alle entsperren',
       hideUnselected: 'Nicht ausgewählte ausblenden',
@@ -2027,6 +2032,14 @@ export const de: Translation = {
       apply: 'Reihenfolge anwenden',
       undo: 'Letzten Klick rückgängig machen',
       badge: 'Angeklickt als {{n}}.',
+    },
+    block: {
+      hide: 'Alle {{name}}-Objekte ausblenden',
+      show: 'Alle {{name}}-Objekte einblenden',
+      showMixed: 'Alle {{name}}-Objekte einblenden (einige sind ausgeblendet)',
+      lock: 'Alle {{name}}-Objekte sperren',
+      unlock: 'Alle {{name}}-Objekte entsperren',
+      unlockMixed: 'Alle {{name}}-Objekte entsperren (einige sind gesperrt)',
     },
     solo: {
       hint: 'Klick: nur dieses Garn anzeigen · Alt+Klick: die anderen Garne ausblenden',

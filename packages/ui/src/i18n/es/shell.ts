@@ -74,6 +74,10 @@ export const shellEs: ShellStrings = {
     lines: 'líneas',
     origin: 'La cuadrícula empieza en el centro del bastidor. El ajuste a la cuadrícula usa este espaciado.',
   },
+  ruler: {
+    settings: 'Ajustes de las reglas',
+    title: 'Reglas y cuadrícula',
+  },
   show: {
     button: 'Mostrar',
     title: 'Mostrar en el lienzo',

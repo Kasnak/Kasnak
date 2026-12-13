@@ -104,6 +104,41 @@ describe('sewing order panel (ui-arrange)', () => {
     await screen.findByText('Only Red is drawn');
   });
 
+  it('a colour block head hides / locks all its objects in one undo step, per object across groups; mixed → all', async () => {
+    const objs = [sq(0, 'A', 2), sq(20, 'B', 2), sq(40, 'C', 2), sq(60, 'D', 3)];
+    // the group cuts through the Red and Royal Blue blocks: only its Red member follows the Red head
+    const { engine } = await renderApp(design(objs, [{ id: 'g', name: 'Mixed', parent: null, members: [objs[2].id, objs[3].id] }]));
+    const flags = (f: 'visible' | 'locked') => engine.mock.getDesign().objects.map((o) => o[f]);
+    const blockBtn = (name: string) => within(film()).getByRole('button', { name });
+
+    fireEvent.click(blockBtn('Hide all Red objects'));
+    await waitFor(() => expect(flags('visible')).toEqual([false, false, false, true]));
+    expect(blockBtn('Show all Red objects').classList.contains('on')).toBe(true);
+    await screen.findByRole('button', { name: 'Undo Show/hide colour block' });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true }); // one step brings all three back
+    await waitFor(() => expect(flags('visible')).toEqual([true, true, true, true]));
+
+    // some hidden: a mixed state; the click shows all
+    fireEvent.click(within(card('B')).getByRole('button', { name: 'Hide' }));
+    const mixed = await within(film()).findByRole('button', { name: 'Show all Red objects (some are hidden)' });
+    expect(mixed.classList.contains('mixed')).toBe(true);
+    fireEvent.click(mixed);
+    await waitFor(() => expect(flags('visible')).toEqual([true, true, true, true]));
+    await within(film()).findByRole('button', { name: 'Hide all Red objects' });
+
+    // the lock, the same way
+    fireEvent.click(blockBtn('Lock all Red objects'));
+    await waitFor(() => expect(flags('locked')).toEqual([true, true, true, false]));
+    await screen.findByRole('button', { name: 'Undo Lock/unlock colour block' });
+    fireEvent.click(within(card('A')).getByRole('button', { name: 'Unlock' }));
+    const mixedLock = await within(film()).findByRole('button', { name: 'Unlock all Red objects (some are locked)' });
+    expect(mixedLock.classList.contains('mixed')).toBe(true);
+    fireEvent.click(mixedLock);
+    await waitFor(() => expect(flags('locked')).toEqual([false, false, false, false]));
+    // the Royal Blue head is its own: nothing hidden or locked there
+    expect(blockBtn('Hide all Royal Blue objects')).toBeTruthy();
+  });
+
   it('"sew in click order": badges, Enter applies one reorder', async () => {
     const objs = [sq(0, 'One'), sq(20, 'Two'), sq(40, 'Three')];
     const { engine } = await renderApp(design(objs));

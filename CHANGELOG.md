@@ -11,6 +11,14 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- Hide or lock a whole colour (PLAN.md D-97): each colour block in the sewing-order strip has an eye
+  and a lock that act on every object of that colour in one undo step (a half state shows when only
+  some are hidden or locked).
+- A gear in the corner where the rulers meet opens the ruler settings: lengths in mm, cm, inches or
+  inch fractions, rulers and grid on or off, grid spacing. Centimetres are new and reach the rulers,
+  size fields and readouts; stitch settings such as row spacing stay in millimetres.
+
 ### Changed
 - The design library lists the most recently changed designs first by default (it was by name).
   A sort you picked yourself stays as it is.

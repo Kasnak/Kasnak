@@ -6,6 +6,7 @@
 
 import type { ReportKind, ReportRequest } from '@kasnak/engine-api';
 import { errorMessage, safeFileStem } from '../lib/format';
+import { isInch } from '../lib/units';
 import type { Controller } from '../store/controller';
 import { suggestedStem } from '../store/store';
 import { PROD_SETTINGS, REPORT_SECTIONS, type ReportSectionKey, type ReportSettings } from './state';
@@ -51,7 +52,7 @@ export function buildReportRequest(c: Controller, choice: ReportChoice): ReportR
   const s = c.store.getState();
   const settings = s.production.report;
   const sections = { ...settings.sections[choice.kind], ...(choice.sections ?? {}) };
-  const units = choice.units ?? settings.units ?? (s.lengthUnit === 'mm' ? 'mm' : 'inch');
+  const units = choice.units ?? settings.units ?? (isInch(s.lengthUnit) ? 'inch' : 'mm');
   const req: ReportRequest = {
     kind: choice.kind,
     colorway: choice.colorway,

@@ -10,7 +10,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { MachineProfile } from '@kasnak/engine-api';
 import { useApp } from '../app/context';
-import { formatLength } from '../lib/units';
+import { formatLength, unitSymbol } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import { GENERIC_BRAND, groupByClass, largestHoop, machineMatches, machineName } from './machineList';
 
@@ -43,7 +43,7 @@ export function MachineBrowser({ value, onPick, mine = [], fromDesign = null, au
     const h = largestHoop(m);
     if (!h) return '';
     const f = (v: number) => formatLength(v, unit, { locale: i18n.language, decimals: 0 });
-    return ` · ${t('machineList.largest', { size: `${f(h.width)} × ${f(h.height)} ${unit === 'mm' ? t('units.mm') : t('units.in')}` })}`;
+    return ` · ${t('machineList.largest', { size: `${f(h.width)} × ${f(h.height)} ${t(`units.${unitSymbol(unit)}`)}` })}`;
   };
   const option = (m: MachineProfile, main: string) => (
     <button

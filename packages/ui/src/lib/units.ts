@@ -1,5 +1,5 @@
 // Length units (CV-07). The engine always works in millimetres (D-11); the UI shows and accepts
-// lengths in the user's unit: millimetres, decimal inches or inch fractions. Pure helpers shared
+// lengths in the user's unit: millimetres, centimetres, decimal inches or inch fractions. Pure helpers shared
 // by number fields (NumberInput), rulers, the grid, the status bar and on-canvas readouts.
 //
 //   formatLength(12.7, 'in')            → "0.5"
@@ -10,9 +10,9 @@
 // The preference itself is the store field `lengthUnit` (host setting `ui.units`); React code
 // reads it with `useLengthUnit()` from components/common/useLengthUnit.ts.
 
-export type LengthUnit = 'mm' | 'in' | 'in-frac';
+export type LengthUnit = 'mm' | 'cm' | 'in' | 'in-frac';
 
-export const LENGTH_UNITS: readonly LengthUnit[] = ['mm', 'in', 'in-frac'];
+export const LENGTH_UNITS: readonly LengthUnit[] = ['mm', 'cm', 'in', 'in-frac'];
 export const DEFAULT_LENGTH_UNIT: LengthUnit = 'mm';
 /** Host setting key of the preference. */
 export const LENGTH_UNIT_SETTING = 'ui.units';
@@ -30,22 +30,27 @@ export function sanitizeLengthUnit(v: unknown): LengthUnit {
 }
 
 export function isInch(unit: LengthUnit): boolean {
-  return unit !== 'mm';
+  return unit === 'in' || unit === 'in-frac';
 }
 
-/** Millimetres → the display unit's number (mm or inches). */
+/** Millimetres per one display unit. */
+function mmPer(unit: LengthUnit): number {
+  return isInch(unit) ? MM_PER_INCH : unit === 'cm' ? 10 : 1;
+}
+
+/** Millimetres → the display unit's number (mm, cm or inches). */
 export function toUnit(mm: number, unit: LengthUnit): number {
-  return isInch(unit) ? mm / MM_PER_INCH : mm;
+  return mm / mmPer(unit);
 }
 
-/** A number in the display unit (mm or inches) → millimetres. */
+/** A number in the display unit (mm, cm or inches) → millimetres. */
 export function fromUnit(value: number, unit: LengthUnit): number {
-  return isInch(unit) ? value * MM_PER_INCH : value;
+  return value * mmPer(unit);
 }
 
-/** Unit symbol shown next to values: "mm" or "in" (callers may translate it). */
-export function unitSymbol(unit: LengthUnit): 'mm' | 'in' {
-  return isInch(unit) ? 'in' : 'mm';
+/** Unit symbol shown next to values: "mm", "cm" or "in" (callers may translate it: `units.<symbol>`). */
+export function unitSymbol(unit: LengthUnit): 'mm' | 'cm' | 'in' {
+  return unit === 'in-frac' ? 'in' : unit;
 }
 
 /** Decimal places for inches given a field's millimetre precision (0 → 2, 1 → 3, 2+ → 4). */
@@ -61,7 +66,7 @@ export function usesFractions(unit: LengthUnit, stepMm: number = FINE_STEP_MM): 
 export interface FormatLengthOptions {
   /** BCP 47 locale for the decimal separator. Default 'en'. */
   locale?: string;
-  /** Precision in millimetres (decimal places); inches use `inchDecimals(decimals)`. Default 1. */
+  /** Precision in millimetres (decimal places); centimetres one more, inches `inchDecimals(decimals)`. Default 1. */
   decimals?: number;
   /** Append the unit symbol ("12.5 mm", "1 3/16 in"). Default false. */
   withUnit?: boolean;
@@ -107,7 +112,7 @@ export function formatLength(mm: number, unit: LengthUnit, opts: FormatLengthOpt
     if (f !== null) return f + suffix;
   }
   const value = toUnit(mm, unit);
-  const places = isInch(unit) ? inchDecimals(decimals) : Math.max(0, decimals);
+  const places = isInch(unit) ? inchDecimals(decimals) : Math.max(0, decimals + (unit === 'cm' ? 1 : 0));
   const text = new Intl.NumberFormat(locale, {
     maximumFractionDigits: places,
     minimumFractionDigits: opts.fixed ? places : 0,
@@ -153,7 +158,7 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
   if (v === null) return null;
   if (explicit === 'cm') return v * 10;
   if (explicit === 'mm') return v;
-  return explicit === 'in' || isInch(unit) ? v * MM_PER_INCH : v;
+  return explicit === 'in' ? v * MM_PER_INCH : fromUnit(v, unit);
 }
 
 /** 1-2-5 series value ≥ x (x > 0). */

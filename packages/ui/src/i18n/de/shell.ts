@@ -74,6 +74,10 @@ export const shellDe: ShellStrings = {
     lines: 'Linien',
     origin: 'Das Raster beginnt in der Mitte des Stickrahmens. Das Einrasten am Raster verwendet diesen Abstand.',
   },
+  ruler: {
+    settings: 'Lineal-Einstellungen',
+    title: 'Lineale und Raster',
+  },
   show: {
     button: 'Anzeigen',
     title: 'Auf der Arbeitsfläche anzeigen',

@@ -75,6 +75,10 @@ export const shellEn = {
     lines: 'lines',
     origin: 'The grid starts at the hoop centre. Snapping to the grid uses this spacing.',
   },
+  ruler: {
+    settings: 'Ruler settings',
+    title: 'Rulers and grid',
+  },
   show: {
     button: 'Show',
     title: 'Show on the canvas',
@@ -413,6 +417,10 @@ export const shellTr: ShellStrings = {
     majorEvery: 'Kalın çizgi her',
     lines: 'çizgide bir',
     origin: 'Izgara kasnak merkezinden başlar. Izgaraya yaslama bu aralığı kullanır.',
+  },
+  ruler: {
+    settings: 'Cetvel ayarları',
+    title: 'Cetveller ve ızgara',
   },
   show: {
     button: 'Göster',

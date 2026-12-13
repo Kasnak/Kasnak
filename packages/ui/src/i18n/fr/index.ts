@@ -92,7 +92,7 @@ export const fr: Translation = {
     error: 'Accès des applications d’IA : {{message}}',
     tokenRegenerated: 'Nouveau jeton créé. Mettez-le à jour dans vos applications d’IA.',
   },
-  units: { mm: 'mm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
+  units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' }, // ui-panels (K1/K2)
   time: {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
@@ -1659,13 +1659,16 @@ export const fr: Translation = {
     mm: 'mm',
     in: 'pouce',
     inFrac: 'pouce ⅛',
+    cm: 'cm',
     mmHint: 'Millimètres, par ex. 12.5',
     inHint: 'Pouces décimaux, par ex. 0.49',
     inFracHint: 'Fractions de pouce quand elles conviennent, par ex. 1 3/16 ; réglages fins en décimales',
+    cmHint: 'Centimètres, par ex. 1.25',
     hint: 'Ne change que l’affichage et la saisie des longueurs. Les dessins sont toujours enregistrés en millimètres ; vous pouvez aussi saisir une unité, par ex. « 5 mm » ou « 1/2 in ».',
     actionMm: 'Unités : millimètres',
     actionIn: 'Unités : pouces décimaux',
     actionInFrac: 'Unités : fractions de pouce',
+    actionCm: 'Unités : centimètres',
   },
   hoops: {
     mine: 'Mes cadres',
@@ -1972,6 +1975,8 @@ export const fr: Translation = {
       expandGroup: 'Développer le groupe',
       groupVisibility: 'Afficher/masquer le groupe',
       groupLock: 'Verrouiller/déverrouiller le groupe',
+      blockVisibility: 'Afficher/masquer le bloc de couleur',
+      blockLock: 'Verrouiller/déverrouiller le bloc de couleur',
       showAll: 'Tout afficher',
       unlockAll: 'Tout déverrouiller',
       hideUnselected: 'Masquer les non sélectionnés',
@@ -2027,6 +2032,14 @@ export const fr: Translation = {
       apply: 'Appliquer l’ordre',
       undo: 'Annuler le dernier clic',
       badge: 'Cliqué en {{n}}.',
+    },
+    block: {
+      hide: 'Masquer tous les objets {{name}}',
+      show: 'Afficher tous les objets {{name}}',
+      showMixed: 'Afficher tous les objets {{name}} (certains sont masqués)',
+      lock: 'Verrouiller tous les objets {{name}}',
+      unlock: 'Déverrouiller tous les objets {{name}}',
+      unlockMixed: 'Déverrouiller tous les objets {{name}} (certains sont verrouillés)',
     },
     solo: {
       hint: 'Clic : afficher ce fil seul · Alt+clic : masquer les autres fils',

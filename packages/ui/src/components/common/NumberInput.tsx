@@ -2,14 +2,17 @@
 // Accepts both "." and "," as decimal separator (Turkish uses a comma).
 //
 // Lengths (CV-07): a field whose unit is millimetres (`unit` = "mm", or `length`) shows and accepts
-// the user's unit preference — mm, decimal inches or inch fractions — while every prop and callback
+// the user's unit preference — mm, cm, decimal inches or inch fractions — while every prop and callback
 // stays in millimetres (the engine works in mm, D-11). Typed units win ("5mm", "1/2 in").
 // Multi-selections pass `mixed` to show an empty field with a "Mixed" placeholder.
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatLength, isInch, parseLength, roundLength, stepLength, toUnit, usesFractions, type LengthUnit } from '../../lib/units';
+import { FINE_STEP_MM, formatLength, parseLength, roundLength, stepLength, toUnit, unitSymbol, usesFractions, type LengthUnit } from '../../lib/units';
 import { useLengthUnit } from './useLengthUnit';
+
+/** Largest range (mm) of a field that stays in mm when the unit is centimetres (stitch settings). */
+const CM_FINE_MAX_MM = 25;
 
 export interface NumberInputProps {
   value: number;
@@ -70,20 +73,24 @@ export function NumberInput({
   const { t, i18n } = useTranslation();
   const pref = useLengthUnit();
   const isLength = length ?? isMmUnit(unit, t('units.mm'));
-  const lu: LengthUnit = isLength ? pref : 'mm';
-  const inch = isInch(lu);
+  // In centimetres, stitch settings (fine steps or a small range: spacing, length, compensation,
+  // satin width) stay in millimetres: "0,04 cm" is no unit an embroiderer reads.
+  const cmFine = pref === 'cm' && (step < FINE_STEP_MM - 1e-9 || (max !== undefined && max <= CM_FINE_MAX_MM));
+  const lu: LengthUnit = isLength && !cmFine ? pref : 'mm';
+  // shown in another unit than the props' millimetres (cm or inches)
+  const conv = lu !== 'mm';
   // Fine fields (density, compensation) show decimal inches even in fraction mode.
   const shownUnit: LengthUnit = lu === 'in-frac' && !usesFractions(lu, step) ? 'in' : lu;
-  const unitText = inch ? t('units.in') : unit;
+  const unitText = conv ? t(`units.${unitSymbol(lu)}`) : unit;
   const locale = i18n.language;
 
   const fmt = (v: number) =>
-    inch
+    conv
       ? formatLength(v, shownUnit, { locale, decimals, denominator: 64, fractionTolerance: 0.5 * 10 ** -decimals })
       : new Intl.NumberFormat(locale, { maximumFractionDigits: decimals, useGrouping: false }).format(v);
   const parse = (s: string) => (isLength ? parseLength(s, shownUnit) : parseNumber(s));
   const clamp = (v: number) => {
-    if (!inch) return clampStep(v, min, max, decimals);
+    if (!conv) return clampStep(v, min, max, decimals);
     let x = v;
     if (min !== undefined) x = Math.max(min, x);
     if (max !== undefined) x = Math.min(max, x);
@@ -135,7 +142,7 @@ export function NumberInput({
     timer.current = setTimeout(() => commit(pending.current), 700);
   };
 
-  const shown = (v: number | undefined) => (v === undefined ? undefined : inch ? Math.round(toUnit(v, lu) * 10000) / 10000 : v);
+  const shown = (v: number | undefined) => (v === undefined ? undefined : conv ? Math.round(toUnit(v, lu) * 10000) / 10000 : v);
 
   return (
     <span className={`k-number${disabled ? ' disabled' : ''}${mixed ? ' mixed' : ''}`}>

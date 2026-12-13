@@ -11,7 +11,7 @@ import { PaletteEditor } from './PaletteEditor';
 import { BackdropSection } from './BackdropSection';
 import { NewStitchSection } from './NewStitchPickers';
 import { formatInt, formatNum } from '../../lib/format';
-import { formatLength } from '../../lib/units';
+import { formatLength, unitSymbol } from '../../lib/units';
 import { durationText } from '../../app/time';
 import { HoopSection } from './HoopSection';
 import { FabricSection } from './FabricSection';
@@ -83,7 +83,7 @@ export function DesignPanel() {
           <dl className="k-stats-grid">
             <dt>{t('status.size')}</dt>
             <dd>
-              {len(stats.width_mm)} × {len(stats.height_mm)} {unit === 'mm' ? t('units.mm') : t('units.in')}
+              {len(stats.width_mm)} × {len(stats.height_mm)} {t(`units.${unitSymbol(unit)}`)}
             </dd>
             <dt>{t('status.stitches')}</dt>
             <dd>{formatInt(stats.stitch_count, i18n.language)}</dd>
