@@ -106,7 +106,12 @@ export type ToolId =
   // ui-decor (K5): guide curves (FS-06), split lines (FS-09), stamp (FS-08) — tools/decorLinesTool.ts, tools/stampTool.ts
   | 'guideCurves'
   | 'splitLines'
-  | 'stamp';
+  | 'stamp'
+  // brushes: fill brush, smooth brush, path eraser, join brush (brushes/tools.ts)
+  | 'fillBrush'
+  | 'smoothBrush'
+  | 'pathEraser'
+  | 'joinBrush';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 /** Interface style (D-69): canvas first (floating panels), guided (labelled tool tabs), studio (dense, docked). */

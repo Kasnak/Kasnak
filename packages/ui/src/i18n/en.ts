@@ -2,6 +2,7 @@
 
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellEn } from '../shell/i18n';
+import { brushesEn, brushHintsEn, brushToolsEn } from '../brushes/i18n';
 // ui-library (K3): the library strings live in library/i18n.ts
 import { libraryEn } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
@@ -28,6 +29,7 @@ import { quickbarEn } from '../quickbar/i18n';
 export const en = {
   // ui-shell (K1/K2)
   shell: shellEn,
+  brushes: brushesEn,
   // ui-library (K3)
   library: libraryEn,
   // ui-production (K3)
@@ -260,6 +262,7 @@ export const en = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    ...brushToolsEn,
     closedShape: 'Closed shape (points)',
     openShape: 'Open shape (points)',
     nextPoint: 'Next point',
@@ -313,6 +316,7 @@ export const en = {
     stamp: 'Stamp',
   },
   hints: {
+    ...brushHintsEn,
     closedShape: 'Click: corner · right click or Alt+click: curve · drag: pull a curve handle · Shift = 0/45/90° · Alt = no snapping · click the first point or press Enter to close · Backspace / Ctrl+Z undo a point',
     openShape: 'Click: corner · right click or Alt+click: curve · drag: pull a curve handle · Shift = 0/45/90° · Alt = no snapping · Enter or double-click to finish · Backspace / Ctrl+Z undo a point',
     closedShapeDone: 'Shape added · press H to draw a hole inside it · Enter to finish · click to start the next shape',

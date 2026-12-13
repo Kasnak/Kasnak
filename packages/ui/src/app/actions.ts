@@ -103,6 +103,7 @@ import { checkForUpdates } from './updates';
 // wave Z (D-66): go through the issues, quicker to sew, test swatches
 import { createIssueActions } from '../issues/actions';
 import { createDrawActions } from '../draw/actions';
+import { BRUSH_ICONS, createBrushActions } from '../brushes/actions';
 
 /** ui-arrange (K1): 'shape' = shaping commands (weld, subtract, outline…; menu.shape). */
 export type ActionGroup = 'file' | 'edit' | 'arrange' | 'shape' | 'view' | 'tools' | 'help';
@@ -160,6 +161,7 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   guideCurves: GuideIcon,
   splitLines: SplitIcon,
   stamp: StampIcon,
+  ...BRUSH_ICONS,
 };
 
 export function createActions(c: Controller): Action[] {
@@ -483,6 +485,7 @@ export function createActions(c: Controller): Action[] {
   // wave Z (D-66)
   list.push(...createIssueActions(c));
   list.push(...createDrawActions(c));
+  list.push(...createBrushActions(c));
   return list.filter((a) => a.available !== false);
 }
 

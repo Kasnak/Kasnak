@@ -16,12 +16,13 @@ import { ElementsToolButtons } from '../../elements/ToolButtons';
 import { openAutoDigitize } from '../panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
 import { DecorateToolButton } from './DecorateMenu'; // ui-fn (arrange/digitize)
 import { PenToolButton } from '../../draw/PenToolButton';
+import { BRUSH_TOOLS } from '../../brushes/tools';
 
 /** Tool groups, top to bottom: select / edit · shapes · lines & satin · fills · lettering · special. */
 const GROUPS: { id: string; tools: ToolId[] }[] = [
   { id: 'select', tools: ['select', 'nodes', 'knife', 'hand', 'measure', 'eyedropper'] },
   { id: 'shapes', tools: ['rect', 'ellipse', 'ring', 'polygon', 'star'] },
-  { id: 'lines', tools: ['line', 'pen', 'freehand', 'satin', 'column', 'openShape'] },
+  { id: 'lines', tools: ['line', 'pen', 'freehand', 'fillBrush', 'smoothBrush', 'pathEraser', 'joinBrush', 'satin', 'column', 'openShape'] },
   { id: 'fills', tools: ['closedShape', 'hole', 'angleLines', 'region'] },
   { id: 'lettering', tools: ['text'] },
   { id: 'special', tools: ['manual', 'applique'] },
@@ -75,7 +76,8 @@ export function ToolBar() {
     (id !== 'applique' || c.engine.features.advancedStitches) &&
     (id !== 'region' || (c.regionSupported && (hasBackdrop || tool === 'region'))) &&
     // K1: the knife needs the engine's geometry operations
-    (id !== 'knife' || !!c.engine.geometry);
+    (id !== 'knife' || !!c.engine.geometry) &&
+    (!BRUSH_TOOLS.has(id) || !!c.engine.geometry);
   return (
     <aside className="k-toolbar" aria-label={t('tools.title')}>
       <div

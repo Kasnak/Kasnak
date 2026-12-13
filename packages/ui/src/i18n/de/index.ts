@@ -3,6 +3,7 @@
 
 import type { Translation } from '../en';
 import { shellDe } from './shell';
+import { brushesDe, brushHintsDe, brushToolsDe } from './brushes';
 import { libraryDe } from './library';
 import { prodDe } from './prod';
 import { hoopingDe } from './hooping';
@@ -18,6 +19,7 @@ import { quickbarDe } from './quickbar';
 
 export const de: Translation = {
   shell: shellDe,
+  brushes: brushesDe,
   library: libraryDe,
   prod: prodDe,
   hooping: hoopingDe,
@@ -242,6 +244,7 @@ export const de: Translation = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    ...brushToolsDe,
     closedShape: 'Geschlossene Form (Punkte)',
     openShape: 'Offene Form (Punkte)',
     nextPoint: 'Nächster Punkt',
@@ -295,6 +298,7 @@ export const de: Translation = {
     stamp: 'Stempel',
   },
   hints: {
+    ...brushHintsDe,
     closedShape: 'Klick: Ecke · Rechtsklick oder Alt+Klick: Kurve · Ziehen: Kurvenanfasser ziehen · Shift = 0/45/90° · Alt = kein Einrasten · ersten Punkt anklicken oder Enter zum Schließen · Backspace / Ctrl+Z macht einen Punkt rückgängig',
     openShape: 'Klick: Ecke · Rechtsklick oder Alt+Klick: Kurve · Ziehen: Kurvenanfasser ziehen · Shift = 0/45/90° · Alt = kein Einrasten · Enter oder Doppelklick zum Beenden · Backspace / Ctrl+Z macht einen Punkt rückgängig',
     closedShapeDone: 'Form hinzugefügt · H drücken, um ein Loch hineinzuzeichnen · Enter zum Beenden · Klicken, um die nächste Form zu beginnen',

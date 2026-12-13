@@ -3,6 +3,7 @@
 
 import type { Translation } from '../en';
 import { shellEs } from './shell';
+import { brushesEs, brushHintsEs, brushToolsEs } from './brushes';
 import { libraryEs } from './library';
 import { prodEs } from './prod';
 import { hoopingEs } from './hooping';
@@ -18,6 +19,7 @@ import { quickbarEs } from './quickbar';
 
 export const es: Translation = {
   shell: shellEs,
+  brushes: brushesEs,
   library: libraryEs,
   prod: prodEs,
   hooping: hoopingEs,
@@ -242,6 +244,7 @@ export const es: Translation = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    ...brushToolsEs,
     closedShape: 'Forma cerrada (puntos)',
     openShape: 'Forma abierta (puntos)',
     nextPoint: 'Punto siguiente',
@@ -295,6 +298,7 @@ export const es: Translation = {
     stamp: 'Sello',
   },
   hints: {
+    ...brushHintsEs,
     closedShape: 'Clic: esquina · clic derecho o Alt+clic: curva · arrastrar: tirar de un manejador de curva · Shift = 0/45/90° · Alt = sin imán · haz clic en el primer punto o pulsa Enter para cerrar · Backspace / Ctrl+Z deshacen un punto',
     openShape: 'Clic: esquina · clic derecho o Alt+clic: curva · arrastrar: tirar de un manejador de curva · Shift = 0/45/90° · Alt = sin imán · Enter o doble clic para terminar · Backspace / Ctrl+Z deshacen un punto',
     closedShapeDone: 'Forma añadida · pulsa H para dibujar un agujero dentro · Enter para terminar · haz clic para empezar la siguiente forma',

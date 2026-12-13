@@ -27,6 +27,11 @@ the build was made from uncommitted changes.
   name; files already there are never replaced (a new one gets " (2)"). On the web each file downloads,
   or all of them as one ZIP. Limits a format cannot hold are shown on its row. A format that fails
   does not stop the others.
+- Four brushes next to the pencil (PLAN.md D-85): the **fill brush** (B) paints fills in the active
+  thread that merge with touching fills of the same thread (Alt erases); the **smooth brush**
+  (Shift+S) takes the wobble out of the part of a line you brush; the **path eraser** (X) cuts away the
+  brushed part of a line (on a fill it cuts a notch); the **join brush** (Shift+J) joins two open ends
+  or closes a line.
 
 ### Changed
 - Image to design caps thread stacks at 6 layers, so the density view shows no purple (PLAN.md

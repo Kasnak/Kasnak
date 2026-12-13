@@ -44,6 +44,8 @@ export interface Tool {
   cancel(): void;
   /** Called once when the tool becomes active (after the previous tool was disposed). */
   activate?(): void;
+  /** The pointer left the canvas (hide a hover cursor). */
+  leave?(): void;
   /** Called once when the tool is switched away from. */
   dispose?(): void;
   /** i18n key of the hint shown in the tool hint bar. */

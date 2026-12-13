@@ -25,6 +25,7 @@ import { formatLength } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import type { ToolPreview } from '../store/store';
 import { useMarkerIssues } from '../issues/issues'; // wave Z (D-66)
+import { BrushLayer } from '../brushes/BrushLayer';
 
 const svgMatrix = (m: Affine) => `matrix(${m.join(' ')})`;
 
@@ -196,6 +197,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
       <DecorLayer toScreen={toScreen} viewport={viewport} />
       {/* ui-elements (K4): dashed box of the frame / monogram being previewed (elements/ElementsLayer.tsx) */}
       <ElementsLayer toScreen={toScreen} />
+      <BrushLayer toScreen={toScreen} />
       {preview?.kind === 'marks' && <MarksOverlay marks={preview} toScreen={toScreen} />}
       {preview?.kind === 'measure' && <MeasureLabel a={preview.a} b={preview.b} toScreen={toScreen} locale={i18n.language} />}
 

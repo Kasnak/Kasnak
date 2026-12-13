@@ -27,6 +27,8 @@ import { createDecorLinesTool } from './decorLinesTool';
 import { createStampTool } from './stampTool';
 // IN-04 / IN-17: the pen and its point tools (add, delete, convert point) share the pen id
 import { createPenGroupTool } from '../draw/pointTools';
+// brushes: fill brush, smooth brush, path eraser, join brush
+import { createBrushToolById } from '../brushes/tools';
 
 export function createTool(id: ToolId, ctx: ToolContext): Tool {
   switch (id) {
@@ -85,6 +87,11 @@ export function createTool(id: ToolId, ctx: ToolContext): Tool {
       return createDecorLinesTool(ctx, id);
     case 'stamp':
       return createStampTool(ctx);
+    case 'fillBrush':
+    case 'smoothBrush':
+    case 'pathEraser':
+    case 'joinBrush':
+      return createBrushToolById(ctx, id);
   }
 }
 

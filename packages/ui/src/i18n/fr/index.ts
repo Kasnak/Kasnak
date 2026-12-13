@@ -3,6 +3,7 @@
 
 import type { Translation } from '../en';
 import { shellFr } from './shell';
+import { brushesFr, brushHintsFr, brushToolsFr } from './brushes';
 import { libraryFr } from './library';
 import { prodFr } from './prod';
 import { hoopingFr } from './hooping';
@@ -18,6 +19,7 @@ import { quickbarFr } from './quickbar';
 
 export const fr: Translation = {
   shell: shellFr,
+  brushes: brushesFr,
   library: libraryFr,
   prod: prodFr,
   hooping: hoopingFr,
@@ -242,6 +244,7 @@ export const fr: Translation = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    ...brushToolsFr,
     closedShape: 'Forme fermée (nœuds)',
     openShape: 'Forme ouverte (nœuds)',
     nextPoint: 'Nœud suivant',
@@ -295,6 +298,7 @@ export const fr: Translation = {
     stamp: 'Tampon',
   },
   hints: {
+    ...brushHintsFr,
     closedShape: 'Clic : angle · clic droit ou Alt+clic : courbe · glisser : tirer une poignée de courbe · Shift = 0/45/90° · Alt = sans magnétisme · cliquez sur le premier nœud ou appuyez sur Enter pour fermer · Backspace / Ctrl+Z annulent un nœud',
     openShape: 'Clic : angle · clic droit ou Alt+clic : courbe · glisser : tirer une poignée de courbe · Shift = 0/45/90° · Alt = sans magnétisme · Enter ou double-clic pour terminer · Backspace / Ctrl+Z annulent un nœud',
     closedShapeDone: 'Forme ajoutée · appuyez sur H pour dessiner un trou à l’intérieur · Enter pour terminer · cliquez pour commencer la forme suivante',

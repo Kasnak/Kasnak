@@ -23,6 +23,8 @@ import { RegionModeChip } from '../shell/RegionModeChip'; // ui-shell (IN-20)
 import { EnvelopeChip, LettersChip } from '../lettering/LetteringChip'; // ui-lettering (K4)
 import { DECOR_TOOLS, DecorToolChip } from '../decor/DecorToolChip'; // ui-decor (K5)
 import { TransformBar } from './TransformBar'; // ui-fixes (owner report 2026-10-26)
+import { BrushOptions } from '../brushes/BrushOptions';
+import { BRUSH_TOOLS } from '../brushes/tools';
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -84,13 +86,13 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
 
   const showSkew = tool === 'select' && hasSelection;
   // Which "new stitch" pickers a drawing tool uses (closed shapes → fills, open paths → lines).
-  const fillsPicker = ['rect', 'ellipse', 'polygon', 'star', 'closedShape', 'line', 'pen', 'freehand'].includes(tool);
+  const fillsPicker = ['rect', 'ellipse', 'polygon', 'star', 'closedShape', 'line', 'pen', 'freehand', 'fillBrush'].includes(tool);
   const linesPicker = ['openShape', 'line', 'pen', 'freehand'].includes(tool);
   // Line / satin line place points too, but Alt there only places freely and they don't snap to image edges.
   const lineTool = tool === 'line' || tool === 'satin';
   const pointTool = tool === 'closedShape' || tool === 'openShape' || lineTool;
   const hasOptions =
-    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope' || DECOR_TOOLS.has(tool); // ui-lettering (K4), ui-decor (K5)
+    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope' || DECOR_TOOLS.has(tool) || BRUSH_TOOLS.has(tool); // ui-lettering (K4), ui-decor (K5)
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -173,6 +175,7 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
       {tool === 'envelope' && <EnvelopeChip />}
       {/* ui-decor (K5): guide curves, split lines, stamp */}
       {DECOR_TOOLS.has(tool) && <DecorToolChip />}
+      {BRUSH_TOOLS.has(tool) && <BrushOptions />}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">

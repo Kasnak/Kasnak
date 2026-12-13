@@ -3,6 +3,7 @@
 import type { Translation } from './en';
 // ui-shell (K1/K2): the shell strings live in shell/i18n.ts
 import { shellTr } from '../shell/i18n';
+import { brushesTr, brushHintsTr, brushToolsTr } from '../brushes/i18n';
 // ui-library (K3): the library strings live in library/i18n.ts
 import { libraryTr } from '../library/i18n';
 // ui-production (K3): the production / threads / output strings live in production/i18n.ts
@@ -29,6 +30,7 @@ import { quickbarTr } from '../quickbar/i18n';
 export const tr: Translation = {
   // ui-shell (K1/K2)
   shell: shellTr,
+  brushes: brushesTr,
   // ui-library (K3)
   library: libraryTr,
   // ui-production (K3)
@@ -261,6 +263,7 @@ export const tr: Translation = {
     gotoTabKeys: '{{mod}}+1…9',
   },
   tools: {
+    ...brushToolsTr,
     closedShape: 'Kapalı şekil (noktalarla)',
     openShape: 'Açık şekil (noktalarla)',
     nextPoint: 'Sonraki nokta',
@@ -314,6 +317,7 @@ export const tr: Translation = {
     stamp: 'Damga',
   },
   hints: {
+    ...brushHintsTr,
     closedShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · sürükleme: eğri tutamacı · Shift = 0/45/90° · Alt = yapışma yok · kapatmak için ilk noktaya tıklayın veya Enter · Backspace / Ctrl+Z noktayı geri alır',
     openShape: 'Tıklama: köşe · sağ tıklama veya Alt+tıklama: eğri · sürükleme: eğri tutamacı · Shift = 0/45/90° · Alt = yapışma yok · bitirmek için Enter veya çift tıklama · Backspace / Ctrl+Z noktayı geri alır',
     closedShapeDone: 'Şekil eklendi · içine delik çizmek için H · bitirmek için Enter · yeni şekil için tıklayın',

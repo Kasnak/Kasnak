@@ -367,6 +367,7 @@ export function CanvasView() {
 
   const onPointerLeave = () => {
     controller.pointerWorld = null;
+    tool.leave?.();
     if (toolId === 'select') void controller.setHover(null);
   };
 
