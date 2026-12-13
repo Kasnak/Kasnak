@@ -9,7 +9,7 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
-## [Unreleased]
+## [0.7.0] — 2026-12-13
 
 ### Added
 - Final look ("Son hali", PLAN.md D-82): a labelled button next to Export (Alt+Shift+P) opens the

@@ -1,6 +1,6 @@
 {
   "name": "@kasnak/garments",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Original recolourable garment and product artwork (SVG, millimetres) with real-size embroidery placements for the product preview (PLAN.md D-37).",
