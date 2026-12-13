@@ -135,6 +135,8 @@ export const letteringEs: LetteringStrings = {
     use: 'Usar {{value}} mm',
     canvasSmall: 'Demasiado pequeño para esta fuente ({{min}}–{{max}} mm)',
     canvasLarge: 'Demasiado grande para esta fuente ({{min}}–{{max}} mm)',
+    useSmall: 'Usar Kasnak Small para este tamaño',
+    switchedSmall: 'Se eligió Kasnak Small: borda con más claridad las letras de menos de {{min}} mm. Puede elegir otra fuente cuando quiera.',
   },
   layout: {
     vertical: 'Vertical (letras apiladas)',

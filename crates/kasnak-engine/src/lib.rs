@@ -59,7 +59,7 @@ mod validate;
 
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines, fabric_by_id};
 use kasnak_core::{
-    CmdKind, Command, Design, Error, FabricProfile, LockSettings, LockStyle, MachineProfile, Object,
+    CmdKind, Command, Design, Error, FabricProfile, FontRef, LockSettings, LockStyle, MachineProfile, Object,
     ObjectId, ObjectStitches, Point, Polyline, Rect, Result, Shape, StitchCmd, StitchKind, StitchPattern,
     Thread,
 };
@@ -724,6 +724,21 @@ impl Engine {
                 }
             })
             .collect();
+        // Lettering the small-text font sews better (`text_below_font_range`).
+        let small = FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
+        let small_range = self.font_info(&small).ok().map(|i| (i.min_height_mm, i.max_height_mm));
+        let font_mins: Vec<Option<f64>> = checked
+            .iter()
+            .map(|(_, sewn, _)| {
+                let Shape::Text(spec) = &sewn.shape else { return None };
+                let (lo, hi) = small_range?;
+                let cap = spec.height_mm * geometry::transform_scale(sewn);
+                if spec.font == small || !(lo - 1e-6..=hi + 1e-6).contains(&cap) {
+                    return None;
+                }
+                self.font_info(&spec.font).ok().map(|i| i.min_height_mm)
+            })
+            .collect();
         let input = validate::ValidateInput {
             design: &design,
             machine: &machine,
@@ -734,10 +749,12 @@ impl Engine {
             objects: checked
                 .iter()
                 .zip(narrow)
-                .map(|((_, sewn, r), narrow)| validate::ObjectResult {
+                .zip(font_mins)
+                .map(|(((_, sewn, r), narrow), font_min)| validate::ObjectResult {
                     object: sewn.as_ref(),
                     stitches: r.0.clone().map_err(|e| e.message()),
                     narrow,
+                    font_min,
                 })
                 .collect(),
             resequenced,
@@ -1548,6 +1565,11 @@ pub fn pattern_to_objects(pattern: &StitchPattern, name: &str) -> (Vec<Object>, 
             CmdKind::Stop => pieces.push((thread, Vec::new())),
             CmdKind::Stitch | CmdKind::Jump | CmdKind::Trim if c.x.is_finite() && c.y.is_finite() => {
                 if let Some(last) = pieces.last_mut() {
+                    // The needle drop right after a cut is reached by a move, not by thread (VP3
+                    // stores the move and that first stitch as one record): keep the move.
+                    if c.kind == CmdKind::Stitch && last.1.last().is_some_and(|p| p.kind == CmdKind::Trim) {
+                        last.1.push(StitchCmd::new(c.x, c.y, CmdKind::Jump));
+                    }
                     last.1.push(*c);
                 }
             }

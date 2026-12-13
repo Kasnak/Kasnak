@@ -841,6 +841,16 @@ impl Ctx<'_> {
                 }
             }
         }
+        if let Some(v) = args.get("sew_as_listed").filter(|v| !v.is_null()) {
+            let on = boolean(v).ok_or("sew_as_listed must be true or false")?;
+            if on == settings.groups_colors() {
+                changes.push(
+                    if on { "Sew exactly as listed" } else { "Group thread colours where layering allows" }
+                        .into(),
+                );
+                settings.sew_as_listed = Some(on);
+            }
+        }
         Ok(())
     }
 

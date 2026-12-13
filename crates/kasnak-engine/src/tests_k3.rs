@@ -41,6 +41,10 @@ fn three_blocks() -> Engine {
             run_line(Point::new(-20.0, 20.0), Point::new(20.0, 25.0), 2),
         ],
     );
+    // Three colour blocks as listed (colour grouping, defaults 6, would join the two red ones).
+    let mut settings = e.design().settings.clone();
+    settings.sew_as_listed = Some(true);
+    e.apply(Command::SetSettings { settings }).unwrap();
     e
 }
 

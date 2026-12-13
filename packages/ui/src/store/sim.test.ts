@@ -7,7 +7,7 @@ import { createMockEngine } from '../testing/mockEngine';
 import { rectanglePath } from '../lib/shapes';
 import { makePathObject } from '../lib/objects';
 import { decodeBuffer, encodeBuffer } from '../lib/stitchBuffer';
-import { blockRanges, buildTimeline, needleAt, progressAt, simEvents, timeAt, timeModelFor } from '../lib/sim';
+import { blockRanges, buildTimeline, needleAt, objectRanges, progressAt, simEvents, timeAt, timeModelFor } from '../lib/sim';
 import { Controller, SETTINGS } from './controller';
 import { createAppStore } from './store';
 
@@ -54,6 +54,29 @@ describe('time model', () => {
     // the needle moves along the stitch being sewn (renderer's needleState)
     expect(needleAt(d, 1.5)).toEqual({ x: 8.5, y: 6 });
     expect(needleAt(d, 4)).toEqual({ x: 10, y: 6 });
+  });
+
+  it('object starts: an object sewn before one listed earlier (colour grouping) is still found', () => {
+    const d = decodeBuffer(
+      encodeBuffer([
+        { x: 0, y: 0, kind: 0, block: 0 }, // a
+        { x: 1, y: 0, kind: 0, block: 0 },
+        { x: 5, y: 0, kind: 0, block: 0 }, // c: listed last, sewn second
+        { x: 6, y: 0, kind: 0, block: 0 },
+        { x: 9, y: 0, kind: 0, block: 1 }, // b
+        { x: 10, y: 0, kind: 0, block: 1 },
+      ]),
+    );
+    const objs = [
+      { id: 'a', first: { x: 0, y: 0 } },
+      { id: 'b', first: { x: 9, y: 0 } },
+      { id: 'c', first: { x: 5, y: 0 } },
+    ];
+    expect(objectRanges(d, objs).map((r) => [r.id, r.start])).toEqual([
+      ['a', 0],
+      ['c', 2],
+      ['b', 4],
+    ]);
   });
 
   it('the simulated total equals stats().estimated_seconds (within 1 %)', async () => {

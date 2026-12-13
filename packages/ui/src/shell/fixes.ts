@@ -7,6 +7,7 @@
 // (issues/issues.ts), which also takes a fix back when it did not help.
 
 import type { Command, Connector, Design, KObject, ObjectId, Rect, StitchKindName, Warning } from '@kasnak/engine-api';
+import { SMALL_TEXT_FONT } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { currentHoop, currentMachine, pickHoop } from '../store/store';
 import { cmdLabel } from '../app/labels';
@@ -209,6 +210,21 @@ export function fixesFor(c: Controller, w: Warning, all: readonly Warning[]): Fi
       const min = machine?.check_limits?.smallest_letters ?? 4;
       const bigger = (h: number) => (k > 1 && Number.isFinite(k) ? Math.round(h * k * 10) / 10 : Math.max(h, min));
       if (w.object) out.push(objFix(c, 'biggerText', 'issues.fix.biggerText', w.object, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, height_mm: bigger(o.shape.height_mm) } } : o), 'issues.cmd.textSize'));
+      break;
+    }
+    // Zigzag head-to-head: lettering below its font's range, stacked fills with parallel rows
+    case 'text_below_font_range':
+      if (w.object) {
+        out.push(objFix(c, 'smallFont', 'lettering.size.useSmall', w.object, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, font: { source: 'builtin', name: SMALL_TEXT_FONT } } } : o), 'cmd.text'));
+        // "… or make it 6.5 mm."
+        const min = Number(/make it ([\d.]+) mm\.$/.exec(w.message)?.[1] ?? NaN);
+        if (min > 0) out.push(objFix(c, 'biggerText', 'issues.fix.biggerText', w.object, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, height_mm: Math.max(o.shape.height_mm, min) } } : o), 'issues.cmd.textSize'));
+      }
+      break;
+    case 'fills_same_direction': {
+      // "… Turn "Star" to 90°."
+      const angle = Number(/ to (-?[\d.]+)°\.$/.exec(w.message)?.[1] ?? NaN);
+      if (w.object && Number.isFinite(angle)) out.push(objFix(c, 'turnFill', 'issues.fix.turnFill', w.object, (o) => (o.stitch.type === 'fill' ? { ...o, stitch: { ...o.stitch, angle_deg: angle } } : o), 'cmd.fillAngle'));
       break;
     }
     case 'imported_scaled':

@@ -904,6 +904,16 @@ pub(crate) fn apply_params(
             }
             continue;
         }
+        if let Some(tj) = text_json.as_mut().filter(|_| key == "font") {
+            let name = v.as_str().ok_or("font must be a font name (see list_catalog fonts)")?;
+            let new =
+                serde_json::to_value(crate::lettering::font_by_name(name)?).map_err(|e| e.to_string())?;
+            if tj.get("font") != Some(&new) {
+                diffs.push(format!("font → {}", name.trim()));
+                tj["font"] = new;
+            }
+            continue;
+        }
         // Text objects: text properties first (`angle_deg` is the glyph angle of the text).
         if let (Some(tj), Some((_, kind))) = (text_json.as_mut(), TEXT_SPEC.iter().find(|(k, _)| *k == key)) {
             let new = coerce(&key, *kind, v, notes)?;
@@ -977,6 +987,7 @@ pub(crate) fn apply_params(
                     allowed.push(k);
                 }
             }
+            allowed.push("font");
         }
         allowed.extend(crate::params_k45::keys_for(o));
         allowed.push("underlay");

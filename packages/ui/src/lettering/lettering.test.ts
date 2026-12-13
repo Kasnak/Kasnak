@@ -3,7 +3,7 @@
 // and the controller against the mock engine.
 
 import { describe, expect, it } from 'vitest';
-import { defaultStitch, defaultTextSpec, newObject, type Design, type KObject, type TextSpec } from '@kasnak/engine-api';
+import { defaultStitch, defaultTextSpec, newObject, type Design, type FontInfo, type KObject, type TextSpec } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { mockTextGlyphs } from '../testing/mockLettering';
@@ -23,7 +23,7 @@ import { clusterPolylines, combineProbes, estimateLayout, lettersOnCanvas, place
 import { measureLayout, previewText, probeLayout } from './probe';
 import { addRow, cellText, moveRow, normalizedRoster, parseTable, pasteTable, placeholders, removeRows, rosterColumns, rowPreviewCommand, setCell, storedRoster } from './roster';
 import { crc32, createZip, uniqueNames } from './zip';
-import { addMyFont, applyFont, charGroup, fontCategory, fontFromKey, fontKey, loadFontInfo, sizeStatus, toggleFavourite } from './fonts';
+import { addMyFont, applyFont, charGroup, fontCategory, fontFromKey, fontKey, loadFontInfo, markNewText, sizeStatus, smallFontForNewText, toggleFavourite } from './fonts';
 import { canConvertText, convertTextToObjects, exportRoster, resetLetters, saveRoster, setEnvelope, setPlaceholder, toggleGuide } from './commands';
 import { installLettering, loadLetteringPrefs } from './install';
 import { LETTERING_SETTINGS, fromBase64, sanitizeFavourites, sanitizeMyFonts, toBase64 } from './state';
@@ -510,6 +510,21 @@ describe('guides (OS-13), convert to objects (LT-18), fonts (LT-02, LT-15, LT-04
     expect(sizeStatus(20, info)).toBe('ok');
     expect(sizeStatus(90, info)).toBe('large');
     expect(sizeStatus(5, null)).toBeNull();
+    await done();
+  });
+
+  it('new text below the default font’s range starts in Kasnak Small, once; other text never switches', async () => {
+    const t = text('Ada');
+    const { c, obj, done } = await setup([t]);
+    const sans = { name: 'kasnak-sans', min_height_mm: 6.5, max_height_mm: 53, chars: [], kind: 'stroke', license: null } as unknown as FontInfo;
+    const small = { ...sans, name: 'kasnak-small', min_height_mm: 4, max_height_mm: 14 } as FontInfo;
+    const o = obj(t.id);
+    expect(smallFontForNewText(c, o, 5, sans, small)).toBeNull(); // not added in this session
+    markNewText(c, o.id);
+    expect(smallFontForNewText(c, o, 8, sans, small)).toBeNull(); // in range
+    expect(smallFontForNewText(c, o, 3, sans, small)).toBeNull(); // below Kasnak Small too
+    expect(smallFontForNewText(c, o, 5, sans, small)).toEqual({ source: 'builtin', name: 'kasnak-small' });
+    expect(smallFontForNewText(c, o, 5, sans, small)).toBeNull(); // only once
     await done();
   });
 

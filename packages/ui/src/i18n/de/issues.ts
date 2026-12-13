@@ -41,6 +41,7 @@ export const issuesDe: typeof issuesEn = {
     biggerText: 'Buchstaben vergrößern',
     reduceThreadStacks: 'Fadenlagen reduzieren',
     reduceThreadStacksHint: 'Macht leichter, was unter den dicksten Stapeln liegt (die Auswahl oder, wenn nichts ausgewählt ist, das ganze Design). Bleibt nur, wenn es die Lagen senkt.',
+    turnFill: 'Reihen um 45° drehen',
   },
   cmd: {
     hide: 'Problem ausblenden',

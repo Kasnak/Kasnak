@@ -40,6 +40,7 @@ export const issuesFr: typeof issuesEn = {
     biggerText: 'Agrandir les lettres',
     reduceThreadStacks: 'Réduire les couches de fil',
     reduceThreadStacksHint: 'Allège ce qui se trouve sous les empilements les plus épais (la sélection ou, si rien n’est sélectionné, tout le dessin). Conservé seulement s’il réduit les couches.',
+    turnFill: 'Tourner les rangs de 45°',
   },
   cmd: {
     hide: 'Masquer le problème',

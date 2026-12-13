@@ -7,7 +7,7 @@ use crate::locks::lock_points;
 use crate::pins::apply_pins;
 use crate::prepare::{EPS, Op, Prepared};
 use crate::route::{CoverGrid, travel_stitches};
-use crate::sequence::{Node, order_block, overlap_pairs};
+use crate::sequence::{Node, group_colors, order_block, overlap_pairs};
 use crate::units::{LineGraph, RUN_ROUTE_DETOUR, RUN_ROUTE_MAX_MM, Redwork, unit_map};
 use kasnak_core::{
     Anchor, Basting, CmdKind, Connector, Design, FunctionPin, LockSettings, MachineProfile, Object, ObjectId,
@@ -337,18 +337,20 @@ pub(crate) fn thread_for(design: &Design, object: Option<&Object>) -> Thread {
 
 /// The colour blocks [`crate::plan`] makes from `objects`: for each block of the planned
 /// pattern (`StitchPattern::threads[b]`), the indices into `objects` of the objects sewn in it,
-/// in input order. Objects without a needle drop are in no block. Uses the planner's own rules
-/// (consecutive objects with equal threads share a block; reordering within blocks never moves
-/// an object to another block), so `color_blocks(..).len() == plan(..).threads.len()`.
+/// in sewing order (input order, or the colour grouping of defaults 6). Objects without a needle
+/// drop are in no block. Uses the planner's own rules (consecutive objects with equal threads
+/// share a block; reordering within blocks never moves an object to another block), so `color_blocks(..).len() == plan(..).threads.len()`.
 ///
 /// With a basting run sewn `First` (HO-10) the plan starts with a block of its own in the first
 /// block's thread; it is listed with the members of the first block (whose thread it uses).
 pub fn color_blocks(design: &Design, objects: &[&ObjectStitches]) -> Vec<Vec<usize>> {
+    let order: Vec<usize> = group_colors(design, objects).unwrap_or_else(|| (0..objects.len()).collect());
     let by_id: std::collections::HashMap<kasnak_core::ObjectId, &Object> =
         design.objects.iter().map(|o| (o.id, o)).collect();
     let mut blocks: Vec<Vec<usize>> = Vec::new();
     let mut last: Option<Thread> = None;
-    for (i, os) in objects.iter().enumerate() {
+    for i in order {
+        let os = objects[i];
         if Prepared::from_cmds(&os.stitches).is_none() {
             continue;
         }
@@ -408,6 +410,15 @@ pub(crate) fn plan_impl(
     options: &PlanOptions,
     extras: Option<&PlanExtras>,
 ) -> Result<StitchPattern> {
+    // Defaults 6: same-thread colour blocks joined where layering allows.
+    let grouped: Vec<&ObjectStitches>;
+    let objects = match group_colors(design, objects) {
+        Some(order) => {
+            grouped = order.into_iter().map(|i| objects[i]).collect();
+            &grouped[..]
+        }
+        None => objects,
+    };
     let own;
     let extras = match extras {
         Some(e) => Some(e).filter(|e| !e.is_empty()),

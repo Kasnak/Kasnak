@@ -982,6 +982,8 @@ export const es: Translation = {
     // ui-panels (K1/K2)
     travelLength: 'Largo de la puntada de recorrido',
     travelLengthHint: 'Puntada más larga de los recorridos ocultos entre partes. Una más corta los oculta mejor bajo las puntadas superiores, pero añade puntadas.',
+    sewAsListed: 'Bordar exactamente en el orden de la lista',
+    sewAsListedHint: 'Desactivado: los objetos del mismo hilo se bordan juntos cuando nada bordado entre ellos los solapa, con menos cambios de color. Activado: todo se borda en el orden de la lista.',
   },
   machine: {
     title: 'Máquina y bastidor',
@@ -1109,6 +1111,8 @@ export const es: Translation = {
       // ui-decor (K5, SP-02)
       lace_island: 'Encaje independiente: una parte no está unida al resto y se caerá.',
       lace_one_direction: 'Encaje independiente: aquí las puntadas van en una sola dirección; añade una capa cruzada.',
+      text_below_font_range: 'Las letras son más pequeñas de lo que esta fuente borda bien; Kasnak Small está hecha para este tamaño.',
+      fills_same_direction: 'Un relleno está sobre otro cuyas filas van en la misma dirección: las filas se hunden unas en otras.',
       // ui-fn (arrange/digitize): every other code the engine sends (app/warningCodes.test.ts)
       invalid_machine: 'El perfil de máquina tiene valores inutilizables; se usan valores seguros en su lugar.',
       backdrop_missing: 'Falta la imagen de referencia; añade la imagen de nuevo o quítala.',
@@ -1131,6 +1135,8 @@ export const es: Translation = {
       fill_too_small: 'El relleno mide solo {{w}} × {{h}} mm; los rellenos menores de {{min}} mm se bordan como un nudo. Usa satén o puntada recta, o quítalo.',
       fill_too_narrow: 'El relleno es más estrecho que {{min}} mm en {{count}} lugar(es) (unos {{width}} mm); ensánchalo ahí o bórdalo como satén.',
       letters_too_small: 'Las mayúsculas miden {{cap}} mm de alto; las letras de menos de {{min}} mm se cierran. Hazlas más grandes.',
+      text_below_font_range: 'Las letras miden {{cap}} mm de alto; esta fuente borda bien desde {{min}} mm y las letras más pequeñas se cierran. Usa Kasnak Small para este tamaño o hazlas de {{min}} mm.',
+      fills_same_direction: 'Este relleno está sobre otro cuyas filas van en la misma dirección: las filas se hunden unas en otras y ambas tiran hacia el mismo lado. Gíralo a {{angle}}°.',
       near_hoop_edge: 'El diseño queda a {{gap}} mm del borde del bastidor; deja libres al menos {{min}} mm.',
       gap_too_narrow: 'Dos áreas bordadas están a solo {{gap}} mm; la tela de menos de {{min}} mm entre áreas bordadas se cierra cuando las puntadas tiran. Sepáralas o haz que se superpongan.',
       jump_not_trimmed: '{{count}} salto(s) de más de {{min}} mm no se cortan (el más largo, {{longest}} mm).',

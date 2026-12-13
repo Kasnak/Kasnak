@@ -982,6 +982,8 @@ export const fr: Translation = {
     // ui-panels (K1/K2)
     travelLength: 'Longueur des points de déplacement',
     travelLengthHint: 'Plus long point des déplacements cachés entre les parties. Plus court, il les cache mieux sous les points du dessus mais ajoute des points.',
+    sewAsListed: 'Broder exactement dans l’ordre de la liste',
+    sewAsListedHint: 'Désactivé : les objets du même fil sont brodés ensemble quand rien de brodé entre eux ne les chevauche, ce qui évite des changements de couleur. Activé : tout est brodé dans l’ordre de la liste.',
   },
   machine: {
     title: 'Machine et cadre',
@@ -1109,6 +1111,8 @@ export const fr: Translation = {
       // ui-decor (K5, SP-02)
       lace_island: 'Dentelle autoportante : une partie n’est pas reliée au reste et va se détacher.',
       lace_one_direction: 'Dentelle autoportante : points dans une seule direction ici ; ajoutez une couche croisée.',
+      text_below_font_range: 'Les lettres sont plus petites que ce que cette police brode bien ; Kasnak Small est faite pour cette taille.',
+      fills_same_direction: 'Un remplissage repose sur un autre dont les rangs vont dans le même sens : les rangs s’enfoncent les uns dans les autres.',
       // ui-fn (arrange/digitize): every other code the engine sends (app/warningCodes.test.ts)
       invalid_machine: 'Le profil de machine contient des valeurs inutilisables ; des valeurs sûres sont utilisées à la place.',
       backdrop_missing: 'L’image de calque est introuvable ; ajoutez de nouveau l’image ou supprimez-la.',
@@ -1131,6 +1135,8 @@ export const fr: Translation = {
       fill_too_small: 'Le remplissage ne mesure que {{w}} × {{h}} mm ; les remplissages plus petits que {{min}} mm se brodent comme un nœud. Utilisez du satin ou un point droit, ou supprimez-le.',
       fill_too_narrow: 'Le remplissage est plus étroit que {{min}} mm à {{count}} endroit(s) (environ {{width}} mm) ; élargissez-le à ces endroits ou brodez-le en satin.',
       letters_too_small: 'Les capitales mesurent {{cap}} mm de haut ; les lettres de moins de {{min}} mm se referment. Agrandissez-les.',
+      text_below_font_range: 'Les lettres mesurent {{cap}} mm de haut ; cette police brode bien à partir de {{min}} mm et les lettres plus petites se referment. Utilisez Kasnak Small pour cette taille ou passez-les à {{min}} mm.',
+      fills_same_direction: 'Ce remplissage repose sur un autre dont les rangs vont dans le même sens : les rangs s’enfoncent les uns dans les autres et tirent du même côté. Tournez-le à {{angle}}°.',
       near_hoop_edge: 'Le dessin arrive à {{gap}} mm du bord du cadre ; laissez au moins {{min}} mm de libre.',
       gap_too_narrow: 'Deux zones brodées ne sont qu’à {{gap}} mm l’une de l’autre ; un tissu de moins de {{min}} mm entre des zones brodées se referme quand les points tirent. Écartez-les ou faites-les se chevaucher.',
       jump_not_trimmed: '{{count}} saut(s) de plus de {{min}} mm ne sont pas coupés (le plus long : {{longest}} mm).',

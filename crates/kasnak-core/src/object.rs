@@ -221,6 +221,9 @@ impl LetterOrder {
 
 /// Name of the built-in font used by default (always available, also on the web).
 pub const DEFAULT_BUILTIN_FONT: &str = "kasnak-sans";
+/// The built-in font made for small lettering (4–14 mm): offered, and picked for new text, below
+/// the range of the chosen font.
+pub const SMALL_TEXT_FONT: &str = "kasnak-small";
 
 /// Which font a text object uses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

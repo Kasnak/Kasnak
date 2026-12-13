@@ -64,8 +64,11 @@ export const WARNING_ARGS: Record<string, RegExp[]> = {
   needle_pile: [/pile up in (?<count>\d+) spots? \(up to (?<most>\d+) in/],
   // the objects' names are left out: an unnamed one reads "Fill object" in the engine's English
   gap_too_narrow: [/is only (?<gap>[\d.]+) mm from .*?; cloth narrower than (?<min>[\d.]+) mm/],
-  // D-81: one design-wide warning for spots over the thread-layer cap (crates/kasnak-engine/src/validate.rs)
+  // D-93: one design-wide warning for spots over the thread-layer cap (crates/kasnak-engine/src/validate.rs)
   thread_stack: [/over (?<max>\d+) layers deep in (?<count>\d+) spots? \((?<area>[\d.]+) mm² in all, up to (?<most>\d+) layers near \((?<x>-?[\d.]+), (?<y>-?[\d.]+)\) mm\)/],
+  // Zigzag head-to-head: lettering below its font's range, stacked fills with parallel rows
+  text_below_font_range: [/is (?<cap>[\d.]+) mm high; its font sews well from (?<min>[\d.]+) mm/],
+  fills_same_direction: [/ to (?<angle>-?[\d.]+)°\.$/],
 };
 
 /** The values of a warning's message (numbers in the reader's format), or null when it can't be read. */

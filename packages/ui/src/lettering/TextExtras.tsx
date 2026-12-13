@@ -14,7 +14,7 @@ import type { Mutator } from '../components/panels/useObjectEdit';
 import { formatNum } from '../lib/format';
 import { viewPalette } from '../production/colorways';
 import { convertTextToObjects, resetLetters, setPlaceholder, withSpec } from './commands';
-import { sizeStatus, useFontInfo } from './fonts';
+import { isSmallFont, SMALL_FONT, sizeStatus, useFontInfo } from './fonts';
 import { ThreadSwatches } from './controls';
 import { placeholders } from './roster';
 // ui-fn (hooping/roster/font): the name list opens in the function panel
@@ -45,15 +45,25 @@ export function SizeRange({ obj, commit }: Pick<EditProps, 'obj' | 'commit'>) {
   const c = useController();
   const spec = obj.shape.type === 'text' ? obj.shape : null;
   const info = useFontInfo(c, spec?.font ?? null);
+  const smallInfo = useFontInfo(c, SMALL_FONT);
   if (!spec || !info || !(info.max_height_mm > 0)) return null;
   const st = sizeStatus(spec.height_mm, info);
   const min = formatNum(info.min_height_mm, i18n.language);
   const max = formatNum(info.max_height_mm, i18n.language);
   if (st === 'ok') return <p className="k-field-hint k-lt-range">{t('lettering.size.good', { min, max })}</p>;
   const target = st === 'small' ? info.min_height_mm : info.max_height_mm;
+  // Below the font's range: the small-text font, when it covers this height (Zigzag head-to-head)
+  const small = st === 'small' && !isSmallFont(spec.font) && sizeStatus(spec.height_mm, smallInfo) === 'ok';
   return (
     <p className="k-banner warning k-lt-range" role="note">
       {t(st === 'small' ? 'lettering.size.tooSmall' : 'lettering.size.tooLarge', { min, max })}{' '}
+      {small && (
+        <>
+          <button type="button" className="k-link-btn" onClick={() => commit(patchSpec({ font: SMALL_FONT }), cmdLabel('cmd.text'))}>
+            {t('lettering.size.useSmall')}
+          </button>{' '}
+        </>
+      )}
       <button type="button" className="k-link-btn" onClick={() => commit(patchSpec({ height_mm: target }), cmdLabel('cmd.text'))}>
         {t('lettering.size.use', { value: formatNum(target, i18n.language) })}
       </button>

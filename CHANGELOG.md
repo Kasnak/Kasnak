@@ -62,8 +62,17 @@ the build was made from uncommitted changes.
   sizes; turn a hoop 90°; the size the machine can really sew is shown under the hoop.
 - "N spots over 6 thread layers" check with a one-click fix, Reduce thread stacks (PLAN.md D-93):
   it thins the stacks of any design, old ones included, in one undo step; also an AI tool.
+- Two new checks with one-click fixes (PLAN.md D-94): lettering below its font's size range ("Use
+  Kasnak Small for this size"), and a fill lying on another fill with nearly the same row direction
+  ("Turn the rows 45°").
 
 ### Changed
+- New designs sew same-colour objects in one colour block when nothing sewn between them overlaps
+  (PLAN.md D-94, defaults version 6): fewer colour changes and trims (a badge: 3 → 2 changes,
+  10 → 6 trims). Design ▸ "Sew exactly as listed" keeps your own order; existing designs keep theirs.
+- New lettering typed below the default font's size range starts in Kasnak Small, which stays
+  legible down to 4 mm.
+- Machine files with cuts (VP3) no longer show a line after each cut in the preview.
 - New designs no longer sew fill hidden under objects sewn later (PLAN.md D-93, defaults version 6),
   whether drawn, imported, made by the assistant or by image to design; shading and two-colour
   blends stay whole. On a hand-drawn illustration the area over 6 layers went from 678 mm² to none,

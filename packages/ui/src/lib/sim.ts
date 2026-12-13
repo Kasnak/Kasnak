@@ -140,26 +140,31 @@ export interface ObjectRange {
 /**
  * Where each object starts in the planned stream: the first command at its first stitch
  * position, searched forward from the previous object's start (the planner adds jumps, trims
- * and lock stitches between objects). `objects` are in sewing order with their first stitch.
+ * and lock stitches between objects). `objects` are in list order with their first stitch; an
+ * object the planner sews earlier (colour grouping, defaults 6) is found before the cursor. Sorted
+ * by start.
  */
 export function objectRanges(d: DecodedStitches, objects: { id: string; first: Point | null }[], tolerance = 0.06): ObjectRange[] {
   const out: ObjectRange[] = [];
+  const taken = new Set<number>();
   let cursor = 0;
+  const scan = (p: Point, from: number, to: number): number => {
+    for (let i = from; i < to; i++) {
+      if (d.kind[i] !== CMD_STITCH || taken.has(i)) continue;
+      if (Math.abs(d.x[i] - p.x) <= tolerance && Math.abs(d.y[i] - p.y) <= tolerance) return i;
+    }
+    return -1;
+  };
   for (const o of objects) {
     if (!o.first) continue;
-    let found = -1;
-    for (let i = cursor; i < d.count; i++) {
-      if (d.kind[i] !== CMD_STITCH) continue;
-      if (Math.abs(d.x[i] - o.first.x) <= tolerance && Math.abs(d.y[i] - o.first.y) <= tolerance) {
-        found = i;
-        break;
-      }
-    }
+    let found = scan(o.first, cursor, d.count);
+    if (found < 0) found = scan(o.first, 0, cursor);
     if (found < 0) continue;
     out.push({ id: o.id, start: found });
-    cursor = found + 1;
+    taken.add(found);
+    if (found >= cursor) cursor = found + 1;
   }
-  return out;
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /** The object being sewn at `progress` (last object starting at or before it; before the first one, the first). */

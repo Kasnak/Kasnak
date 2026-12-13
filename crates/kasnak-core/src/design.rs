@@ -85,6 +85,11 @@ pub struct DesignSettings {
     /// lattice or neighbouring stitching; new fills default to a lace-friendly base.
     #[serde(skip_serializing_if = "is_false")]
     pub lace: bool,
+    /// "Sew exactly as listed": `Some(true)` sews objects in list order; `Some(false)` lets the
+    /// planner join same-thread colour blocks where nothing sewn between them overlaps them.
+    /// `None` = by defaults version: grouped from defaults 6 on, as listed before (D-45).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sew_as_listed: Option<bool>,
 }
 
 fn default_basting_margin() -> f64 {
@@ -286,7 +291,15 @@ impl Default for DesignSettings {
             basting_margin: default_basting_margin(),
             hooping: HoopingSettings::default(),
             lace: false,
+            sew_as_listed: None,
         }
+    }
+}
+
+impl DesignSettings {
+    /// Does the planner join same-thread colour blocks (see [`DesignSettings::sew_as_listed`])?
+    pub fn groups_colors(&self) -> bool {
+        !self.sew_as_listed.unwrap_or(self.defaults_version < 6)
     }
 }
 
@@ -892,6 +905,21 @@ mod tests {
         {
             assert!(!plain.contains(&format!("\"{key}\"")), "{key} must not be written when unused");
         }
+    }
+
+    #[test]
+    fn colour_grouping_follows_the_defaults_version_unless_set() {
+        let new = DesignSettings::default();
+        assert!(new.groups_colors(), "new designs group colours");
+        assert!(!serde_json::to_string(&new).unwrap().contains("sew_as_listed"));
+        // A design from before defaults 6 sews as listed until the user turns grouping on.
+        let mut old: DesignSettings = serde_json::from_str(r#"{"defaults_version": 5}"#).unwrap();
+        assert!(!old.groups_colors());
+        old.sew_as_listed = Some(false);
+        let back: DesignSettings = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        assert!(back.groups_colors());
+        let listed = DesignSettings { sew_as_listed: Some(true), ..DesignSettings::default() };
+        assert!(!listed.groups_colors());
     }
 
     #[test]

@@ -488,12 +488,26 @@ pub(crate) fn analyse(s: &Stream, regions: Option<&Regions>) -> Analysis {
             }
             if reg.radius > 0.0 {
                 for l in &reg.lines {
-                    let n = l.points.len();
+                    let pts = &l.points;
+                    let n = pts.len();
                     let count = if l.closed && n > 2 { n } else { n.saturating_sub(1) };
-                    // Satin centre lines end flat (round joins inside).
+                    // Satin centre lines end flat (round joins inside). A join near an end still
+                    // reaches past it: leave out cells beyond an end that lie nearest that end.
+                    let past = |q: Point, end: Point, next: Point| {
+                        let d = q.dist(end);
+                        (q - end).dot(next - end) < 0.0
+                            && d <= reg.radius
+                            && (0..count).all(|i| dist_seg(q, pts[i], pts[(i + 1) % n]) >= d - 1e-9)
+                    };
+                    let open = !l.closed && count > 0;
                     for i in 0..count {
                         let caps = [l.closed || i > 0, l.closed || i + 1 < count];
-                        grid.stroke(l.points[i], l.points[(i + 1) % n], reg.radius, caps, &mut mark);
+                        grid.stroke(pts[i], pts[(i + 1) % n], reg.radius, caps, |c| {
+                            let q = grid.centre(c % grid.w, c / grid.w);
+                            if !(open && (past(q, pts[0], pts[1]) || past(q, pts[n - 1], pts[n - 2]))) {
+                                mark(c);
+                            }
+                        });
                     }
                 }
             }

@@ -135,6 +135,8 @@ export const letteringFr: LetteringStrings = {
     use: 'Utiliser {{value}} mm',
     canvasSmall: 'Trop petit pour cette police ({{min}}–{{max}} mm)',
     canvasLarge: 'Trop grand pour cette police ({{min}}–{{max}} mm)',
+    useSmall: 'Utiliser Kasnak Small pour cette taille',
+    switchedSmall: 'Kasnak Small choisie : elle brode plus nettement les lettres de moins de {{min}} mm. Vous pouvez choisir une autre police à tout moment.',
   },
   layout: {
     vertical: 'Vertical (lettres empilées)',

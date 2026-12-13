@@ -25,6 +25,8 @@ import type {
 } from './types';
 
 export const DEFAULT_BUILTIN_FONT = 'kasnak-sans';
+/** Built-in font made for small lettering (4–14 mm); see `SMALL_TEXT_FONT` in kasnak-core. */
+export const SMALL_TEXT_FONT = 'kasnak-small';
 
 export const defaultRun = (): RunParams => ({ length: 2, repeats: 1, style: { type: 'plain' }, passes: 1 });
 

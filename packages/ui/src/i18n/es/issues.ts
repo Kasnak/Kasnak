@@ -41,6 +41,7 @@ export const issuesEs: typeof issuesEn = {
     biggerText: 'Hacer las letras más grandes',
     reduceThreadStacks: 'Reducir capas de hilo',
     reduceThreadStacksHint: 'Aligera lo que queda debajo de las acumulaciones más gruesas (la selección o, si no hay nada seleccionado, todo el diseño). Solo se mantiene si reduce las capas.',
+    turnFill: 'Girar las filas 45°',
   },
   cmd: {
     hide: 'Ocultar problema',

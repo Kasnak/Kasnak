@@ -368,7 +368,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_params",
             "Set stitch parameters",
-            "Change some parameters of objects' current stitch type (and text properties and effects of text objects: border, shadow, vertical, letters …), plus object settings every object has: name, visible, locked, connector, remove_overlaps, skip_hidden_edge_run (fills), angle_lines, guide, envelope, pins, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
+            "Change some parameters of objects' current stitch type (and text properties and effects of text objects: font, border, shadow, vertical, letters …), plus object settings every object has: name, visible, locked, connector, remove_overlaps, skip_hidden_edge_run (fills), angle_lines, guide, envelope, pins, lock stitches, underlay. Only the given keys change; values are clamped to safe ranges. ids [\"all\"] = every object (e.g. show all / unlock all).",
             obj(json!({"ids": ids_schema(), "params": params_schema()}), &["params"]),
         ),
         def(
@@ -501,7 +501,7 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "set_design_settings",
             "Design settings",
-            "Change design settings: name / author / notes, machine profile (or custom_machine: your own profile stored in the design), hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), fabric_color (main colours), thread chart, travel / trim thresholds, travel stitch length, start / end point, basting, multi-hooping settings, free-standing lace mode, and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
+            "Change design settings: name / author / notes, machine profile (or custom_machine: your own profile stored in the design), hoop (a machine hoop, or custom_hoop: your own size and shape stored in the design), fabric (built-in, or custom_fabric: a tuned copy stored in the design), fabric_color (main colours), thread chart, travel / trim thresholds, travel stitch length, start / end point, basting, multi-hooping settings, free-standing lace mode, sew exactly as listed (colour grouping off), and update_defaults (switch an older design to the current stitch defaults). Ids come from list_catalog.",
             obj(
                 json!({
                     "name": {"type": "string", "description": "design title"},
@@ -563,7 +563,8 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                         "registration_marks": {"type": "boolean", "description": "crosshairs for aligning the next hooping (default true)"},
                         "baste_each": {"type": "boolean", "description": "baste every hooping (default true)"}
                     }},
-                    "lace": {"type": "boolean", "description": "free-standing lace: validation checks that every area holds together"}
+                    "lace": {"type": "boolean", "description": "free-standing lace: validation checks that every area holds together"},
+                    "sew_as_listed": {"type": "boolean", "description": "true: sew objects exactly in list order; false: sew same-thread objects together where nothing sewn between them overlaps them (fewer colour changes; the default of new designs)"}
                 }),
                 &[],
             ),

@@ -163,6 +163,9 @@ pub(crate) struct ObjectResult<'a> {
     pub stitches: std::result::Result<Arc<ObjectStitches>, String>,
     /// [`narrow_parts`] of the object (fills only; the engine caches it with the stitches).
     pub narrow: Narrow,
+    /// Text the small-text font would sew better: the smallest height its own font sews well
+    /// (`Some` only when the small-text font covers the text's height and is not its font).
+    pub font_min: Option<f64>,
 }
 
 /// Parts of a fill narrower than the limit: (count, estimated width of the largest, its centre).
@@ -263,7 +266,7 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
                 Some(o.id),
                 object_anchor(o),
             )),
-            Ok(s) => object_checks(o, s, r.narrow, machine, &limits, input.pattern, &mut out),
+            Ok(s) => object_checks(r, s, machine, &limits, input.pattern, &mut out),
         }
     }
     // Guides are never stitched (OS-13): no warnings about them.
@@ -290,6 +293,7 @@ pub(crate) fn validate(input: &ValidateInput) -> Vec<Warning> {
     planned_stream_checks(input, &mut out);
     cut_checks(input, &limits, &mut out);
     gap_checks(input, limits.narrowest_gap, &mut out);
+    fill_direction_checks(input, &mut out);
     pile_checks(input, &mut out);
     density_checks(input, limits.density, &mut out);
     thread_stack_checks(input, &mut out);
@@ -608,14 +612,14 @@ pub(crate) fn narrow_parts(o: &Object, limit: f64) -> Narrow {
 }
 
 fn object_checks(
-    o: &Object,
+    r: &ObjectResult,
     s: &ObjectStitches,
-    narrow: Narrow,
     machine: &MachineProfile,
     limits: &Limits,
     pattern: &StitchPattern,
     out: &mut Vec<Warning>,
 ) {
+    let (o, narrow, font_min) = (r.object, r.narrow, r.font_min);
     let count = s.stitch_count();
     if count == 0 {
         out.push(warn(
@@ -718,6 +722,18 @@ fn object_checks(
                      it larger or use a font made for small text.",
                     label(o),
                     limits.smallest_letters
+                ),
+                Some(o.id),
+                Some(b.center()),
+            ));
+        } else if let Some(min) = font_min.filter(|m| cap.is_finite() && cap + 1e-6 < *m) {
+            out.push(warn(
+                Severity::Warning,
+                "text_below_font_range",
+                format!(
+                    "Lettering {} is {cap:.1} mm high; its font sews well from {min:.1} mm and smaller \
+                     letters fill in. Use Kasnak Small for this size, or make it {min:.1} mm.",
+                    label(o)
                 ),
                 Some(o.id),
                 Some(b.center()),
@@ -1053,6 +1069,136 @@ fn gap_checks(input: &ValidateInput, limit: f64, out: &mut Vec<Warning>) {
             ));
         }
     }
+}
+
+/// Fill rows lying on an earlier fill's rows at less than this angle (degrees) sink into them.
+pub const SAME_DIRECTION_DEG: f64 = 15.0;
+/// The turn the fix gives the upper fill (degrees).
+pub const FILL_TURN_DEG: f64 = 45.0;
+/// Cell size (mm) for the stacked-fill overlap.
+const STACK_CELL_MM: f64 = 0.5;
+
+/// Cells (`STACK_CELL_MM`) the thread of `s` covers, sorted: needle drops and points every cell
+/// along stitches up to 10 mm (longer moves are not thread).
+fn thread_cells(s: &ObjectStitches) -> Vec<u64> {
+    let key = |p: Point| {
+        let c = |v: f64| (v / STACK_CELL_MM).floor().clamp(-1.0e9, 1.0e9) as i64;
+        pack(c(p.x), c(p.y))
+    };
+    let mut cells = Vec::new();
+    let mut prev: Option<Point> = None;
+    for c in &s.stitches {
+        if c.kind != CmdKind::Stitch || !c.pos().is_finite() {
+            prev = None;
+            continue;
+        }
+        let p = c.pos();
+        if let Some(q) = prev.filter(|q| q.dist(p) <= 10.0) {
+            let n = (q.dist(p) / STACK_CELL_MM).ceil() as usize;
+            cells.extend((1..n).map(|k| key(q.lerp(p, k as f64 / n as f64))));
+        }
+        cells.push(key(p));
+        prev = Some(p);
+    }
+    cells.sort_unstable();
+    cells.dedup();
+    cells
+}
+
+/// Direction (degrees in 0..180) most of the thread of `s` runs in: stitch lengths in 1° bins,
+/// summed over ±3°. `None` without stitches longer than 0.5 mm.
+fn row_direction(s: &ObjectStitches) -> Option<f64> {
+    let mut bins = [0.0f64; 180];
+    let mut prev: Option<Point> = None;
+    for c in &s.stitches {
+        if c.kind != CmdKind::Stitch {
+            prev = None;
+            continue;
+        }
+        let p = c.pos();
+        if let Some(q) = prev {
+            let len = q.dist(p);
+            if len > 0.5 && len <= 10.0 {
+                let a = (p.y - q.y).atan2(p.x - q.x).to_degrees().rem_euclid(180.0);
+                bins[(a as usize).min(179)] += len;
+            }
+        }
+        prev = Some(p);
+    }
+    let window = |i: usize| (0..7).map(|k| bins[(i + 180 + k - 3) % 180]).sum::<f64>();
+    let best = (0..180).max_by(|&a, &b| window(a).total_cmp(&window(b)))?;
+    (window(best) > 0.0).then_some(best as f64 + 0.5)
+}
+
+/// Angle between two row directions (degrees, 0..=90).
+fn direction_gap(a: f64, b: f64) -> f64 {
+    let d = (a - b).rem_euclid(180.0);
+    d.min(180.0 - d)
+}
+
+/// Tatami fills sewn on an earlier tatami fill whose rows run within [`SAME_DIRECTION_DEG`] of
+/// theirs (a quarter of the upper fill's thread or more lies on it, at least 4 mm²): the rows
+/// sink into each other and both pull the same way. One info per upper fill, suggesting its
+/// angle turned by [`FILL_TURN_DEG`] (the message ends "to N°.", read by the fixes).
+fn fill_direction_checks(input: &ValidateInput, out: &mut Vec<Warning>) {
+    let fills: Vec<(&Object, f64, f64, Vec<u64>)> = input
+        .objects
+        .iter()
+        .filter_map(|r| {
+            let StitchKind::Fill(p) = &r.object.stitch else { return None };
+            if !matches!(r.object.shape, Shape::Path { .. })
+                || p.radial_centre.is_some()
+                || !p.guide_curves.is_empty()
+            {
+                return None;
+            }
+            let s = r.stitches.as_ref().ok()?;
+            Some((r.object, p.angle_deg, row_direction(s)?, thread_cells(s)))
+        })
+        .collect();
+    let min_cells = (4.0 / (STACK_CELL_MM * STACK_CELL_MM)) as usize;
+    for (j, (upper, angle, dir, cells)) in fills.iter().enumerate() {
+        let shared = |other: &[u64]| {
+            let (mut a, mut b, mut n) = (0, 0, 0);
+            while a < cells.len() && b < other.len() {
+                match cells[a].cmp(&other[b]) {
+                    std::cmp::Ordering::Less => a += 1,
+                    std::cmp::Ordering::Greater => b += 1,
+                    std::cmp::Ordering::Equal => (a, b, n) = (a + 1, b + 1, n + 1),
+                }
+            }
+            n
+        };
+        let under = fills[..j]
+            .iter()
+            .filter(|(_, _, d, _)| direction_gap(*dir, *d) < SAME_DIRECTION_DEG)
+            .map(|(lower, _, _, c)| (shared(c), *lower))
+            .filter(|(n, _)| *n >= min_cells && 4 * n >= cells.len())
+            .max_by_key(|(n, _)| *n);
+        if let Some((_, lower)) = under {
+            let turned = (angle + FILL_TURN_DEG).rem_euclid(180.0);
+            out.push(warn(
+                Severity::Info,
+                "fills_same_direction",
+                format!(
+                    "Fill {} lies on {} with its rows running the same way: the rows sink into each \
+                     other and both pull the same way. Turn {} to {}°.",
+                    label(upper),
+                    label(lower),
+                    label(upper),
+                    fmt_angle(turned)
+                ),
+                Some(upper.id),
+                None,
+            ));
+        }
+    }
+}
+
+/// An angle for messages: whole degrees, or one decimal.
+fn fmt_angle(a: f64) -> String {
+    let r = (a * 10.0).round() / 10.0;
+    if r.fract() == 0.0 { format!("{r:.0}") } else { format!("{r:.1}") }
 }
 
 /// Grid-based thread coverage (mm of thread per mm²) over 2 × 2 mm windows.

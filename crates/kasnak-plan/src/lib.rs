@@ -87,6 +87,13 @@
 //! Short straight travel (step 3) and cuts (step 4) are unchanged. Auto-digitize also pins the
 //! entry / exit of neighbouring fills and satins of one thread where they come closest
 //! (`kasnak-engine`), so many joins become direct stitches.
+//!
+//! ## Defaults v6: colour grouping
+//! When `settings.groups_colors()` (defaults 6 unless "sew exactly as listed",
+//! `settings.sew_as_listed`), [`plan`] and [`color_blocks`] first join same-thread colour blocks
+//! where layering allows (`sequence::group_colors`): an object never moves past an earlier one it
+//! overlaps or one of its own thread, objects with explicit connectors or pins stay in place, and
+//! the listed order is kept unless a colour change is saved. Older designs plan as before.
 
 mod extras;
 mod field;

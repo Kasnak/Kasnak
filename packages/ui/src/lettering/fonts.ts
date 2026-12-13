@@ -2,7 +2,8 @@
 // embroidery fonts, and the engine's font facts (`fontInfo`, cached per document).
 
 import { useEffect, useState } from 'react';
-import type { EngineApi, FontInfo, FontRef } from '@kasnak/engine-api';
+import type { EngineApi, FontInfo, FontRef, KObject } from '@kasnak/engine-api';
+import { DEFAULT_BUILTIN_FONT, SMALL_TEXT_FONT } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { cmdLabel } from '../app/labels';
 import { errorMessage } from '../lib/format';
@@ -196,4 +197,34 @@ export async function applyFont(c: Controller, ids: string[], key: string): Prom
   if (!font) return false;
   const f = font;
   return c.updateObjects(ids, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, font: o.shape.font.source === 'system' && f.source === 'system' ? { ...f, bold: o.shape.font.bold, italic: o.shape.font.italic } : f } } : o), cmdLabel('lettering.cmd.font'), { endPreview: true });
+}
+
+// ----- small lettering (Zigzag head-to-head) ---------------------------------------------------------
+
+/** The built-in font made for small lettering: offered, and picked for new text, below a font's range. */
+export const SMALL_FONT: FontRef = { source: 'builtin', name: SMALL_TEXT_FONT };
+export const isSmallFont = (f: FontRef): boolean => f.source === 'builtin' && f.name === SMALL_TEXT_FONT;
+
+/** Text objects added in this session that may still switch to the small-text font. */
+const newTexts = new WeakMap<Controller, Set<string>>();
+
+/** A text object was just added with the default font (text tool, "Add text"). */
+export function markNewText(c: Controller, id: string): void {
+  let s = newTexts.get(c);
+  if (!s) newTexts.set(c, (s = new Set()));
+  s.add(id);
+}
+
+/**
+ * The small-text font for new text `obj` given height `height` (once): when the text still has the
+ * default font, the height is below that font's range (`info`) and inside the small font's
+ * (`smallInfo`). Else null. Existing text (loaded or edited before) never switches.
+ */
+export function smallFontForNewText(c: Controller, obj: KObject, height: number, info: FontInfo | null | undefined, smallInfo: FontInfo | null | undefined): FontRef | null {
+  const ids = newTexts.get(c);
+  const spec = obj.shape.type === 'text' ? obj.shape : null;
+  if (!spec || !ids?.has(obj.id) || spec.font.source !== 'builtin' || spec.font.name !== DEFAULT_BUILTIN_FONT) return null;
+  if (sizeStatus(height, info) !== 'small' || sizeStatus(height, smallInfo) !== 'ok') return null;
+  ids.delete(obj.id);
+  return SMALL_FONT;
 }

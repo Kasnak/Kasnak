@@ -1000,6 +1000,9 @@ export const tr: Translation = {
     // ui-panels (K1/K2)
     travelLength: 'Geçiş dikişi uzunluğu',
     travelLengthHint: 'Parçalar arasındaki gizli geçiş dikişlerinin en uzun dikişi. Kısa değer üst dikişlerin altında daha iyi gizlenir ama dikiş sayısını artırır.',
+    // Zigzag karşılaştırması: renk gruplama
+    sewAsListed: 'Tam listedeki sırayla dik',
+    sewAsListedHint: 'Kapalı: aynı iplikteki nesneler, aralarında dikilen hiçbir şey üstlerine binmiyorsa birlikte dikilir; renk değişimi azalır. Açık: her şey listedeki sırayla dikilir.',
   },
   machine: {
     title: 'Makine ve kasnak',
@@ -1127,6 +1130,8 @@ export const tr: Translation = {
       // ui-decor (K5, SP-02)
       lace_island: 'Bağımsız dantel: bir parça geri kalana bağlı değil ve düşecek.',
       lace_one_direction: 'Bağımsız dantel: burada dikişler tek yönde; çapraz bir katman ekleyin.',
+      text_below_font_range: 'Harfler bu yazı tipinin iyi dikildiği boyuttan küçük; Kasnak Small bu boyut için yapıldı.',
+      fills_same_direction: 'Bir dolgu, sıraları aynı yönde giden başka bir dolgunun üstünde: sıralar birbirine gömülür.',
       // ui-fn (arrange/digitize): motorun gönderdiği diğer tüm kodlar (app/warningCodes.test.ts)
       invalid_machine: 'Makine profilinde kullanılamayan değerler var; yerine güvenli değerler kullanılıyor.',
       backdrop_missing: 'Referans görsel bulunamadı; görseli yeniden ekleyin veya kaldırın.',
@@ -1149,6 +1154,8 @@ export const tr: Translation = {
       fill_too_small: 'Dolgu yalnızca {{w}} × {{h}} mm; {{min}} mm’den küçük dolgular düğüm gibi dikilir. Saten veya düz dikiş kullanın ya da kaldırın.',
       fill_too_narrow: 'Dolgu {{count}} yerde {{min}} mm’den dar (yaklaşık {{width}} mm); orayı genişletin veya saten olarak dikin.',
       letters_too_small: 'Büyük harfler {{cap}} mm yüksekliğinde; {{min}} mm’den alçak harfler kapanır. Büyütün.',
+      text_below_font_range: 'Harfler {{cap}} mm yüksekliğinde; bu yazı tipi {{min}} mm’den itibaren iyi dikilir, daha küçük harfler dolar. Bu boyut için Kasnak Small kullanın ya da {{min}} mm yapın.',
+      fills_same_direction: 'Bu dolgu, sıraları aynı yönde giden başka bir dolgunun üstünde: sıralar birbirine gömülür ve ikisi de aynı yöne çeker. {{angle}}° yapın.',
       near_hoop_edge: 'Tasarım kasnak kenarına {{gap}} mm yaklaşıyor; en az {{min}} mm boş bırakın.',
       gap_too_narrow: 'İki dikişli alan arasında yalnızca {{gap}} mm var; dikişli alanlar arasında {{min}} mm’den dar kumaş, dikişler çektikçe kapanır. Onları birbirinden uzaklaştırın veya üst üste bindirin.',
       jump_not_trimmed: '{{min}} mm’den uzun {{count}} atlama kesilmiyor (en uzunu {{longest}} mm).',

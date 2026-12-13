@@ -122,19 +122,24 @@ fn pad(rows: Vec<Vec<String>>, n: usize) -> Result<Vec<Vec<String>>, String> {
         .collect())
 }
 
-/// Facts about a font for the model (size range, characters, licence).
-pub(crate) fn font_info_json(engine: &Engine, name: &str) -> Result<Value, String> {
+/// A font by name: a built-in font, an installed family, or an embedded font asset.
+pub(crate) fn font_by_name(name: &str) -> Result<FontRef, String> {
     let fonts = Engine::fonts();
     let t = name.trim();
-    let font = if let Some(b) = fonts.builtin.iter().find(|b| b.eq_ignore_ascii_case(t)) {
-        FontRef::Builtin { name: b.clone() }
+    if let Some(b) = fonts.builtin.iter().find(|b| b.eq_ignore_ascii_case(t)) {
+        Ok(FontRef::Builtin { name: b.clone() })
     } else if let Some(s) = fonts.system.iter().find(|s| s.eq_ignore_ascii_case(t)) {
-        FontRef::System { family: s.clone(), bold: false, italic: false }
+        Ok(FontRef::System { family: s.clone(), bold: false, italic: false })
     } else if t.starts_with(kasnak_engine::FONT_ASSET_PREFIX) {
-        FontRef::Embedded { asset: t.to_string() }
+        Ok(FontRef::Embedded { asset: t.to_string() })
     } else {
-        return Err(format!("unknown font '{t}'. Built-in fonts: {}", fonts.builtin.join(", ")));
-    };
+        Err(format!("unknown font '{t}'. Built-in fonts: {}", fonts.builtin.join(", ")))
+    }
+}
+
+/// Facts about a font for the model (size range, characters, licence).
+pub(crate) fn font_info_json(engine: &Engine, name: &str) -> Result<Value, String> {
+    let font = font_by_name(name)?;
     let info = engine.font_info(&font).map_err(|e| error_text(&e))?;
     let chars: String = info.chars.iter().collect();
     Ok(json!({
@@ -152,6 +157,15 @@ pub(crate) fn font_info_json(engine: &Engine, name: &str) -> Result<Value, Strin
 /// A font's recommended height range, if known (for notes when adding text).
 pub(crate) fn font_range(engine: &Engine, font: &FontRef) -> Option<(f64, f64)> {
     engine.font_info(font).ok().map(|i| (i.min_height_mm, i.max_height_mm))
+}
+
+/// Font for new text of `height` mm when none is asked for: the default, or the small-text font
+/// below the default font's range where that one sews well (existing text is never changed).
+pub(crate) fn font_for_new_text(engine: &Engine, height: f64) -> FontRef {
+    let small = FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
+    let below = font_range(engine, &FontRef::default()).is_some_and(|(lo, _)| height < lo - 1e-9);
+    let fits = font_range(engine, &small).is_some_and(|(lo, hi)| height >= lo - 1e-9 && height <= hi + 1e-9);
+    if below && fits { small } else { FontRef::default() }
 }
 
 impl Ctx<'_> {

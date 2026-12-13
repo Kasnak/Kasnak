@@ -159,7 +159,8 @@ expanded to its glyphs, travel parts left out):
 - closed paths with fill, satin, contour, appliqué, stipple, cross, open fill or motif fill:
   their subpaths, filled even-odd;
 - satin centre lines (open paths, or closed with `centre_line`): the path with half the column
-  width, ending flat at the path ends;
+  width, ending flat at the path ends (method changed 2026-12-13: before, round joins next to an
+  end reached past it and wide satins read high, e.g. +41 mm² filled and bare on a 12 mm S-curve);
 - columns: rail A followed by rail B reversed (two closed rails: a ring);
 - everything else (runs, manual points, imported stitches): the path itself (zero width).
 

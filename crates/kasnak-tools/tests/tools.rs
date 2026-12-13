@@ -482,6 +482,40 @@ fn text_objects_and_locked_objects() {
 }
 
 #[test]
+fn small_lettering_uses_kasnak_small() {
+    let small = kasnak_core::FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
+    let font_of = |e: &Engine, id: &str| {
+        let oid = kasnak_tools::summary::resolve_object(e.design(), id).unwrap();
+        let Shape::Text(t) = &e.design().object(oid).unwrap().shape else { panic!() };
+        t.font.clone()
+    };
+    let mut e = Engine::new();
+    // New text below the default font's range starts in Kasnak Small, and says so.
+    let out = result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 5})));
+    let id = out["id"].as_str().unwrap().to_string();
+    assert_eq!(font_of(&e, &id), small);
+    assert!(out["notes"].to_string().contains(kasnak_core::SMALL_TEXT_FONT), "{out}");
+    // In range, or a font asked for: as given.
+    let at10 = result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 10})));
+    assert_eq!(font_of(&e, at10["id"].as_str().unwrap()), kasnak_core::FontRef::default());
+    let sans =
+        result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 5, "font": "kasnak-sans"})));
+    let sans = sans["id"].as_str().unwrap().to_string();
+    assert_eq!(font_of(&e, &sans), kasnak_core::FontRef::default());
+    // The check names the one-step fix, which works.
+    let v = result(&ok(&mut e, &[], "run_validation", json!({})));
+    let issue =
+        v["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "text_below_font_range").unwrap();
+    assert_eq!(issue["object"], json!(sans));
+    assert!(issue["fix"].as_str().unwrap().contains("font \"kasnak-small\""), "{issue}");
+    ok(&mut e, &[], "set_params", json!({"ids": [sans.clone()], "params": {"font": "kasnak-small"}}));
+    assert_eq!(font_of(&e, &sans), small);
+    assert!(
+        run(&mut e, &[], "set_params", json!({"ids": [sans], "params": {"font": "no-such-font"}})).is_err()
+    );
+}
+
+#[test]
 fn satin_angle_fixed_and_automatic() {
     let mut d = Design::new();
     let border = Object::new(

@@ -135,6 +135,8 @@ export const letteringEn = {
     use: 'Use {{value}} mm',
     canvasSmall: 'Too small for this font ({{min}}–{{max}} mm)',
     canvasLarge: 'Too large for this font ({{min}}–{{max}} mm)',
+    useSmall: 'Use Kasnak Small for this size',
+    switchedSmall: 'Kasnak Small chosen: it sews letters below {{min}} mm more clearly. You can pick another font at any time.',
   },
   layout: {
     vertical: 'Vertical (letters stacked)',
@@ -402,6 +404,8 @@ export const letteringTr: LetteringStrings = {
     use: '{{value}} mm kullan',
     canvasSmall: 'Bu yazı tipi için çok küçük ({{min}}–{{max}} mm)',
     canvasLarge: 'Bu yazı tipi için çok büyük ({{min}}–{{max}} mm)',
+    useSmall: 'Bu boyut için Kasnak Small kullan',
+    switchedSmall: 'Kasnak Small seçildi: {{min}} mm altındaki harfleri daha net diker. İstediğiniz zaman başka yazı tipi seçebilirsiniz.',
   },
   layout: {
     vertical: 'Dikey (harfler alt alta)',

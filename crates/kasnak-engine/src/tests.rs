@@ -266,8 +266,41 @@ fn preview_pattern_leaves_document_untouched() {
 // ----- auto-sequence -----------------------------------------------------------------------
 
 #[test]
+fn new_designs_group_colours_at_planning() {
+    let mut e = Engine::new();
+    let ids: Vec<ObjectId> = [2usize, 3, 2, 3]
+        .iter()
+        .enumerate()
+        .map(|(k, t)| add(&mut e, rect_fill(k as f64 * 30.0, 0.0, 10.0, 10.0, *t)))
+        .collect();
+    let colour_changes = |e: &mut Engine| e.stitch_pattern().unwrap().color_change_count();
+    assert_eq!(colour_changes(&mut e), 1);
+    assert_eq!(e.block_palette_slots().unwrap(), vec![Some(2), Some(3)]);
+    assert_eq!(e.stats().unwrap().color_changes, 1);
+    // The list keeps its order; only the sewing order is grouped.
+    assert_eq!(e.design().objects.iter().map(|o| o.id).collect::<Vec<_>>(), ids);
+    // "Sew exactly as listed".
+    let mut settings = e.design().settings.clone();
+    settings.sew_as_listed = Some(true);
+    e.apply(Command::SetSettings { settings: settings.clone() }).unwrap();
+    assert_eq!(colour_changes(&mut e), 3);
+    // A design from before defaults 6 sews as listed until grouping is turned on (D-45).
+    settings.sew_as_listed = None;
+    settings.defaults_version = 5;
+    e.apply(Command::SetSettings { settings: settings.clone() }).unwrap();
+    assert_eq!(colour_changes(&mut e), 3);
+    settings.sew_as_listed = Some(false);
+    e.apply(Command::SetSettings { settings }).unwrap();
+    assert_eq!(colour_changes(&mut e), 1);
+}
+
+#[test]
 fn auto_sequence_is_one_undo_step() {
     let mut e = Engine::new();
+    // The manual step on a design sewn as listed (planning would group these colours itself).
+    let mut settings = e.design().settings.clone();
+    settings.sew_as_listed = Some(true);
+    e.apply(Command::SetSettings { settings }).unwrap();
     let ids: Vec<ObjectId> = [2usize, 3, 2, 3]
         .iter()
         .enumerate()
@@ -668,6 +701,43 @@ fn pattern_to_objects_imports_blocks() {
 }
 
 #[test]
+fn machine_file_cut_then_move_is_not_sewn() {
+    // Two runs 20 mm apart with a cut between: VP3 stores the move after the cut and the next
+    // needle drop as one record, which reads back as a stitch right after the trim.
+    let mut commands = vec![StitchCmd::stitch(Point::new(0.0, 0.0))];
+    commands.extend((1..=5).map(|i| StitchCmd::stitch(Point::new(i as f64, 0.0))));
+    commands.push(StitchCmd::new(5.0, 0.0, CmdKind::Trim));
+    commands.push(StitchCmd::jump(Point::new(5.0, 10.0)));
+    commands.extend((0..=5).map(|i| StitchCmd::stitch(Point::new(5.0 + i as f64, 10.0))));
+    commands.push(StitchCmd::new(10.0, 10.0, CmdKind::End));
+    let pattern = StitchPattern { commands, threads: vec![], name: String::new() };
+    let mut e = Engine::new();
+    let bytes = kasnak_formats::write(Format::Vp3, &pattern, &e.machine()).unwrap();
+    let read = kasnak_formats::read(Format::Vp3, &bytes).unwrap();
+    let after = read.commands.iter().position(|c| c.kind == CmdKind::Trim).unwrap() + 1;
+    assert_eq!(read.commands[after].kind, CmdKind::Stitch, "VP3 merges the move into the next stitch");
+    e.import_machine_file("cut.vp3", &bytes).unwrap();
+    let p = e.stitch_pattern().unwrap();
+    // The cut stays between the two runs.
+    let at = |q: Point| p.commands.iter().position(|c| c.kind == CmdKind::Stitch && c.pos() == q).unwrap();
+    let between = &p.commands[at(Point::new(5.0, 0.0))..at(Point::new(5.0, 10.0))];
+    assert!(between.iter().any(|c| c.kind == CmdKind::Trim), "{:?}", p.commands);
+    assert_eq!(p.stitch_count(), pattern.stitch_count(), "no stitches sewn across the cut");
+    // Nothing is drawn between the runs: the preview walk sees no stitch longer than 1 mm.
+    let mut pen: Option<Point> = None;
+    for c in &p.commands {
+        match c.kind {
+            CmdKind::Stitch => {
+                assert!(pen.is_none_or(|q| q.dist(c.pos()) <= 1.0 + 1e-9), "thread drawn to {:?}", c.pos());
+                pen = Some(c.pos());
+            }
+            CmdKind::Jump | CmdKind::Trim => pen = None,
+            _ => {}
+        }
+    }
+}
+
+#[test]
 fn encode_commands_flags() {
     let cmds = vec![
         StitchCmd::stitch(Point::new(1.0, 2.0)),
@@ -717,7 +787,7 @@ fn validate_stitch_lengths_directly() {
         machine_adjusted: Vec::new(),
         fabric_known: true,
         pattern: &pattern,
-        objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None }],
+        objects: vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None, font_min: None }],
         resequenced: None,
         backdrop_missing: None,
         lace: Vec::new(),
@@ -742,6 +812,7 @@ fn validate_stitch_lengths_directly() {
             object: &empty,
             stitches: Ok(Arc::new(ObjectStitches::new(empty.id, vec![]))),
             narrow: None,
+            font_min: None,
         }],
         resequenced: None,
         backdrop_missing: None,
@@ -895,7 +966,7 @@ fn validate_checks_the_planned_stream() {
     // The same stitches reported for their object are not repeated.
     let o = imported(vec![], 0);
     let s = Arc::new(ObjectStitches::new(o.id, cmds[..4].to_vec()));
-    let w = run(vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None }]);
+    let w = run(vec![validate::ObjectResult { object: &o, stitches: Ok(s), narrow: None, font_min: None }]);
     assert_eq!(w.iter().filter(|w| w.code == "stitch_too_short").count(), 1);
     assert_eq!(w.iter().filter(|w| w.code == "stitch_too_long").count(), 1);
     assert!(w.iter().all(|w| w.object == Some(o.id) || !w.code.starts_with("stitch_too")));

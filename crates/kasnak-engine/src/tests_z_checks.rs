@@ -157,6 +157,44 @@ fn small_lettering_is_reported() {
 }
 
 #[test]
+fn lettering_below_its_font_range_offers_the_small_font() {
+    // The default font sews well from 6.5 mm; Kasnak Small covers 4–14 mm.
+    let mut e = engine_with(vec![text(5.0)]);
+    let w = e.validate().unwrap().into_iter().find(|w| w.code == "text_below_font_range").expect("flagged");
+    assert!(w.message.contains("Kasnak Small") && w.message.contains("6.5 mm"), "{}", w.message);
+    assert!(!has(&mut engine_with(vec![text(8.0)]), "text_below_font_range"));
+    // Below the machine's smallest letters only that is reported.
+    let mut e = engine_with(vec![text(4.5)]);
+    assert!(has(&mut e, "letters_too_small") && !has(&mut e, "text_below_font_range"));
+    // Kasnak Small itself is not flagged.
+    let mut small = text(5.0);
+    if let Shape::Text(s) = &mut small.shape {
+        s.font = kasnak_core::FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
+    }
+    assert!(!has(&mut engine_with(vec![small]), "text_below_font_range"));
+}
+
+#[test]
+fn stacked_fills_sewing_the_same_way_are_reported() {
+    let lower = fill(0.0, 0.0, 30.0, 30.0, 0);
+    let upper = fill(10.0, 10.0, 10.0, 10.0, 1);
+    let mut e = engine_with(vec![lower.clone(), upper.clone()]);
+    let w = e.validate().unwrap().into_iter().find(|w| w.code == "fills_same_direction").expect("flagged");
+    assert_eq!((w.object, w.severity), (Some(upper.id), Severity::Info));
+    let turned = (FillParams::default().angle_deg + validate::FILL_TURN_DEG).rem_euclid(180.0);
+    assert!(w.message.ends_with(&format!(" to {turned:.0}°.")), "{}", w.message);
+    // Turned as suggested, the rows cross.
+    let mut upper_turned = upper.clone();
+    if let StitchKind::Fill(p) = &mut upper_turned.stitch {
+        p.angle_deg = turned;
+    }
+    assert!(!has(&mut engine_with(vec![lower.clone(), upper_turned]), "fills_same_direction"));
+    // Side by side, touching only along an edge: not stacked.
+    let side = vec![fill(0.0, 0.0, 10.0, 10.0, 0), fill(10.0, 0.0, 10.0, 10.0, 1)];
+    assert!(!has(&mut engine_with(side), "fills_same_direction"));
+}
+
+#[test]
 fn design_near_the_hoop_edge_is_reported() {
     let hoop = Engine::new().hoop().expect("default hoop");
     let edge = hoop.width / 2.0;

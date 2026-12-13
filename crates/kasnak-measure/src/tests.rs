@@ -111,6 +111,32 @@ fn known_fill() {
     assert!((s.outside_max_mm - 3.0).abs() < 0.01, "{s:?}");
 }
 
+#[test]
+fn wide_satin_curve_ends_flat() {
+    // A 10 mm satin line on a quarter circle of radius 20 mm, drawn in 1 mm steps, and a satin
+    // sewn exactly over its band (rails at radius 15 and 25, 0.2 mm steps on the outer rail).
+    let arc = |r: f64, a: f64| Point::new(r * a.cos(), r * a.sin());
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let centre: Vec<Point> = (0..=31).map(|i| arc(20.0, quarter * i as f64 / 31.0)).collect();
+    let mut d = Design::default();
+    let params = kasnak_core::SatinParams { width: 10.0, ..Default::default() };
+    d.objects.push(Object::new(
+        Shape::Path { path: Path::polyline(&centre, false) },
+        StitchKind::Satin(params),
+        0,
+    ));
+    let cmds: Vec<StitchCmd> = (0..=400)
+        .map(|k| {
+            let p = arc(if k % 2 == 0 { 14.9 } else { 25.1 }, quarter * k as f64 / 400.0);
+            st(p.x, p.y)
+        })
+        .collect();
+    let s = measure(&pattern(cmds), Some(&d), None).shape.unwrap();
+    // The band is θ/2 · (25² − 15²) = 314 mm²; round joins next to the ends must not add caps.
+    assert!((s.filled_area_mm2 - 314.2).abs() < 5.0, "{s:?}");
+    assert!(s.bare_cloth_mm2 < 1.0, "{s:?}");
+}
+
 fn run(x0: f64, x1: f64, step: f64) -> Vec<StitchCmd> {
     let n = ((x1 - x0) / step).round() as usize;
     (0..=n).map(|i| st(x0 + i as f64 * step, 0.0)).collect()

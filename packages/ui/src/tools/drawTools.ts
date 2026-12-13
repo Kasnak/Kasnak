@@ -18,6 +18,7 @@ import { closeNodes, commitContinued, continuedPreview, hitContinueEnd, hitJoinE
 import { autoCurveNode } from './reshapeGeometry';
 import { tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
+import { markNewText } from '../lettering/fonts';
 
 /**
  * Snap a pointer for drawing (`bypass`: the held modifier that places freely). With `from` (the
@@ -329,6 +330,7 @@ export function createTextTool(ctx: ToolContext): Tool {
       obj.transform = translation(e.world.x, e.world.y);
       void ctx.controller.addObjects([obj], cmdLabel('cmd.add', { name: obj.name })).then((ok) => {
         if (!ok) return;
+        markNewText(ctx.controller, obj.id);
         ctx.controller.setTool('select');
         ctx.store.setState({ focusField: 'text' });
       });

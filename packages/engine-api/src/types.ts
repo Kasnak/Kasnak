@@ -583,6 +583,8 @@ export interface DesignSettings {
   hooping?: HoopingSettings;
   /** Free-standing lace design (SP-02, D-60). */
   lace?: boolean;
+  /** "Sew exactly as listed": true = list order; false = same-thread colour blocks joined where nothing between overlaps them. Missing = by defaults version (grouped from 6 on). */
+  sew_as_listed?: boolean | null;
 }
 
 /** Alternative colour version of a design (CO-08, D-49). The palette is the main colorway. */

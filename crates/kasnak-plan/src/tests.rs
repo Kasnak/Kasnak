@@ -220,6 +220,7 @@ fn no_trims_without_trimmer_but_locks_remain() {
 #[test]
 fn color_blocks_and_threads() {
     let mut d = Design::new();
+    d.settings.sew_as_listed = Some(true); // blocks as listed (colour grouping: below)
     let threads = [0usize, 0, 2, 2, 0];
     let mut stitches = Vec::new();
     for (k, t) in threads.iter().enumerate() {
@@ -247,6 +248,7 @@ fn color_blocks_and_threads() {
 #[test]
 fn color_blocks_match_the_plan() {
     let mut d = Design::new();
+    d.settings.sew_as_listed = Some(true);
     d.palette.push(d.palette[0].clone()); // index 10 = same thread as index 0
     let threads = [0usize, 10, 2, 2, 0, 3];
     let mut stitches = Vec::new();
@@ -264,6 +266,11 @@ fn color_blocks_match_the_plan() {
     assert_eq!(blocks, vec![vec![0, 1], vec![2], vec![4], vec![5]]);
     let pat = run_plan(&d, &stitches, &machine());
     assert_eq!(pat.threads.len(), blocks.len());
+    // Grouped (defaults 6): object 4 joins the first block.
+    d.settings.sew_as_listed = None;
+    let blocks = color_blocks(&d, &refs);
+    assert_eq!(blocks, vec![vec![0, 1, 4], vec![2], vec![5]]);
+    assert_eq!(run_plan(&d, &stitches, &machine()).threads.len(), blocks.len());
     assert!(color_blocks(&d, &[]).is_empty());
 }
 
@@ -609,6 +616,57 @@ fn auto_sequence_small_inputs() {
     let o = fill(0);
     d.objects.push(o.clone());
     assert_eq!(auto_sequence(&d, &[]), vec![o.id]);
+}
+
+/// The badge of the Zigzag head-to-head: navy fill, gold rim on its edge, white star on the
+/// fill, gold text on the fill beside the star (touching neither the rim nor the star).
+fn badge() -> (Design, Vec<ObjectStitches>) {
+    let mut d = Design::new();
+    let (navy, rim, star, text) = (fill(3), run(5), fill(1), fill(5));
+    let s = vec![
+        square(&navy, 0.0, 0.0, 40.0),
+        ObjectStitches::new(rim.id, line(p(0.0, 0.0), p(40.0, 0.0), 2.0)),
+        square(&star, 15.0, 15.0, 10.0),
+        square(&text, 5.0, 30.0, 6.0),
+    ];
+    d.objects = vec![navy, rim, star, text];
+    (d, s)
+}
+
+#[test]
+fn planning_groups_colors_where_layering_allows() {
+    let (mut d, s) = badge();
+    let m = machine();
+    let grouped = run_plan(&d, &s, &m);
+    check_invariants(&grouped);
+    // navy → gold (rim + text) → white: one colour change fewer than listed.
+    assert_eq!(grouped.color_change_count(), 2, "{:?}", grouped.threads);
+    assert_eq!(grouped.threads[1], d.palette[5]);
+    let refs: Vec<&ObjectStitches> = s.iter().collect();
+    assert_eq!(color_blocks(&d, &refs), vec![vec![0], vec![1, 3], vec![2]]);
+
+    // "Sew exactly as listed", and designs from before defaults 6, keep the listed order.
+    d.settings.sew_as_listed = Some(true);
+    assert_eq!(run_plan(&d, &s, &m).color_change_count(), 3);
+    assert_eq!(color_blocks(&d, &refs).len(), 4);
+    d.settings.sew_as_listed = None;
+    d.settings.defaults_version = 5;
+    assert_eq!(run_plan(&d, &s, &m).color_change_count(), 3);
+    d.settings.sew_as_listed = Some(false);
+    assert_eq!(run_plan(&d, &s, &m).color_change_count(), 2);
+}
+
+#[test]
+fn planning_groups_colors_only_without_overlap() {
+    // The gold text now lies on the white star: it must stay after it.
+    let (d, mut s) = badge();
+    s[3] = square(&d.objects[3], 18.0, 18.0, 4.0);
+    assert_eq!(run_plan(&d, &s, &machine()).color_change_count(), 3);
+
+    // An explicit connector keeps its object and the next one in place.
+    let (mut d, s) = badge();
+    d.objects[2].connector = kasnak_core::Connector::Stop;
+    assert_eq!(run_plan(&d, &s, &machine()).color_change_count(), 3);
 }
 
 /// 100k stitches across 200 objects must plan well under a second (release build).

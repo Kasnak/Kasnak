@@ -56,6 +56,25 @@ pub(crate) fn issue_json(w: &kasnak_engine::Warning, id_len: usize) -> Value {
     if w.hidden {
         v["hidden"] = json!(true);
     }
+    if let Some(id) = w.object {
+        let id = short_id(id, id_len);
+        let fix = match w.code.as_str() {
+            "text_below_font_range" => Some(format!(
+                "use Kasnak Small for this size: set_params ids [\"{id}\"] font \"{}\"",
+                kasnak_core::SMALL_TEXT_FONT
+            )),
+            // The engine's message ends "Turn … to N°."
+            "fills_same_direction" => w
+                .message
+                .rsplit_once(" to ")
+                .and_then(|(_, a)| a.strip_suffix("°."))
+                .map(|a| format!("turn the upper fill: set_params ids [\"{id}\"] angle_deg {a}")),
+            _ => None,
+        };
+        if let Some(f) = fix {
+            v["fix"] = json!(f);
+        }
+    }
     v
 }
 
@@ -1496,20 +1515,18 @@ impl<'a> Ctx<'a> {
             _ => Baseline::Straight,
         };
         let font = match args.get("font").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            None => FontRef::default(),
-            Some(name) => {
-                let fonts = Engine::fonts();
-                if let Some(b) = fonts.builtin.iter().find(|b| b.eq_ignore_ascii_case(name)) {
-                    FontRef::Builtin { name: b.clone() }
-                } else if let Some(s) = fonts.system.iter().find(|s| s.eq_ignore_ascii_case(name)) {
-                    FontRef::System { family: s.clone(), bold: false, italic: false }
-                } else {
-                    return Err(format!(
-                        "unknown font '{name}'. Built-in fonts: {}",
-                        fonts.builtin.join(", ")
+            None => {
+                let font = crate::lettering::font_for_new_text(self.engine, height);
+                if font != FontRef::default() {
+                    notes.push(format!(
+                        "font {}: {} mm is below the default font's range and this font sews small letters clearly",
+                        kasnak_core::SMALL_TEXT_FONT,
+                        fmt_num(height)
                     ));
                 }
+                font
             }
+            Some(name) => crate::lettering::font_by_name(name)?,
         };
         let angle_deg = match args.get("angle_deg").or_else(|| args.get("angle")) {
             None => None,

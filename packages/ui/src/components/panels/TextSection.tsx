@@ -18,6 +18,8 @@ import { CharPicker } from '../../lettering/CharPicker';
 import { remapOverrides } from '../../lettering/glyphs';
 import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
 import { GLYPH_STITCH_ICONS } from '../../lettering/controls';
+import { SMALL_FONT, smallFontForNewText, useFontInfo } from '../../lettering/fonts';
+import { formatNum } from '../../lib/format';
 
 /** Lettering stitches in the picker (D-64: 'outline' = hollow letters, both edges run twice). */
 const GLYPH_STITCHES: GlyphStitch[] = ['auto', 'satin', 'fill', 'run', 'outline'];
@@ -47,13 +49,15 @@ export function TextSection({
   commit: (m: Mutator, label: string) => void;
   cancel: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useController();
   const focusField = useApp((s) => s.focusField);
   const spec = obj.shape.type === 'text' ? obj.shape : null;
   const [text, setText] = useState(spec?.text ?? '');
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fontInfo = useFontInfo(c, spec?.font ?? null);
+  const smallInfo = useFontInfo(c, SMALL_FONT);
   /** Last cursor / selection in the text field (symbols are inserted there). */
   const caret = useRef<{ a: number; b: number } | null>(null);
 
@@ -178,7 +182,12 @@ export function TextSection({
         unit={t('units.mm')}
         slider
         onPreview={(v) => preview(set({ height_mm: v }))}
-        onCommit={(v) => commit(set({ height_mm: v }), label)}
+        onCommit={(v) => {
+          // New text typed below the default font's range starts in the small-text font.
+          const font = smallFontForNewText(c, obj, v, fontInfo, smallInfo);
+          commit(set(font ? { height_mm: v, font } : { height_mm: v }), label);
+          if (font && fontInfo) c.toast('info', t('lettering.size.switchedSmall', { min: formatNum(fontInfo.min_height_mm, i18n.language) }));
+        }}
         onCancel={cancel}
       />
       <SizeRange obj={obj} commit={commit} />

@@ -364,6 +364,113 @@ fn closure_size(
     count
 }
 
+/// Colour grouping at planning (defaults 6, `DesignSettings::groups_colors`): the sewing order
+/// of `objects` with same-thread colour blocks joined where layering allows, as indices into
+/// `objects`, or `None` when that saves no colour change (the listed order is then kept as is).
+///
+/// A greedy list schedule: the next object is the first listed one that is free in the thread
+/// already on the machine, else the first listed one that is free. An object is free when every
+/// object listed before it that it overlaps (shared 0.5 mm cells, as auto-sequence) and every
+/// earlier object of its own thread is sewn. Objects with an explicit connector or function
+/// pins, and the object after an explicit connector, stay in their place with everything on
+/// either side; designs with branch units keep their order.
+pub(crate) fn group_colors(design: &Design, objects: &[&ObjectStitches]) -> Option<Vec<usize>> {
+    if !design.settings.groups_colors() || !design.branches.is_empty() || objects.len() < 3 {
+        return None;
+    }
+    let by_id: HashMap<ObjectId, &kasnak_core::Object> = design.objects.iter().map(|o| (o.id, o)).collect();
+    let object = |i: usize| by_id.get(&objects[i].object).copied();
+    // Thread of each object with a needle drop (the planner skips the others).
+    let threads: Vec<Option<Thread>> = (0..objects.len())
+        .map(|i| Prepared::from_cmds(&objects[i].stitches).map(|_| thread_for(design, object(i))))
+        .collect();
+    let blocks = |order: &mut dyn Iterator<Item = usize>| {
+        let mut last: Option<&Thread> = None;
+        let mut count = 0;
+        for i in order {
+            if let Some(t) = &threads[i] {
+                if last != Some(t) {
+                    count += 1;
+                }
+                last = Some(t);
+            }
+        }
+        count
+    };
+    let listed = blocks(&mut (0..objects.len()));
+    let mut distinct: Vec<&Thread> = Vec::new();
+    for t in threads.iter().flatten() {
+        if !distinct.contains(&t) {
+            distinct.push(t);
+        }
+    }
+    if listed <= distinct.len() {
+        return None; // every thread is sewn in one block already
+    }
+    let explicit = |i: usize| {
+        object(i).is_some_and(|o| o.connector != kasnak_core::Connector::Auto || !o.pins.is_empty())
+    };
+    let pinned: Vec<bool> = (0..objects.len()).map(|i| explicit(i) || (i > 0 && explicit(i - 1))).collect();
+
+    let cmds: Vec<&[kasnak_core::StitchCmd]> = objects.iter().map(|s| s.stitches.as_slice()).collect();
+    let mut preds: Vec<usize> = vec![0; objects.len()];
+    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); objects.len()];
+    let mut link = |a: usize, b: usize| {
+        preds[b] += 1;
+        succs[a].push(b);
+    };
+    for (a, b) in overlap_pairs(&cmds) {
+        link(a as usize, b as usize);
+    }
+    let mut last_of: Vec<(&Thread, usize)> = Vec::new();
+    for (i, t) in threads.iter().enumerate() {
+        let Some(t) = t else { continue };
+        match last_of.iter_mut().find(|(c, _)| *c == t) {
+            Some(e) => {
+                link(e.1, i);
+                e.1 = i;
+            }
+            None => last_of.push((t, i)),
+        }
+    }
+
+    let mut order = Vec::with_capacity(objects.len());
+    let mut current: Option<&Thread> = None;
+    let mut start = 0;
+    while start < objects.len() {
+        // A pinned object is a barrier: schedule the stretch before it, then the object itself.
+        let end = (start..objects.len()).find(|&i| pinned[i]).unwrap_or(objects.len());
+        let mut left: Vec<usize> = (start..end).collect();
+        while !left.is_empty() {
+            let free = |i: usize| preds[i] == 0;
+            // The first one left is always free: every edge points down the list.
+            let k = left
+                .iter()
+                .position(|&i| free(i) && threads[i].is_some() && threads[i].as_ref() == current)
+                .unwrap_or(0);
+            let i = left.remove(k);
+            for &s in &succs[i] {
+                preds[s] = preds[s].saturating_sub(1);
+            }
+            if let Some(t) = &threads[i] {
+                current = Some(t);
+            }
+            order.push(i);
+        }
+        if end < objects.len() {
+            for &s in &succs[end] {
+                preds[s] = preds[s].saturating_sub(1);
+            }
+            if let Some(t) = &threads[end] {
+                current = Some(t);
+            }
+            order.push(end);
+        }
+        start = end + 1;
+    }
+    (blocks(&mut order.iter().copied()) < listed).then_some(order)
+}
+
 pub(crate) fn auto_sequence_impl(design: &Design, objects: &[&ObjectStitches]) -> Vec<ObjectId> {
     let all: Vec<ObjectId> = design.objects.iter().map(|o| o.id).collect();
     let by_id: HashMap<ObjectId, &ObjectStitches> = objects.iter().map(|s| (s.object, *s)).collect();

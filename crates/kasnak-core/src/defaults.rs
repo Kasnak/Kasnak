@@ -42,6 +42,9 @@ pub const HIDDEN_STITCHING_VERSION: u32 = 6;
 //     under objects sewn later, whatever made it (drawn, imported, AI tools, auto-digitize);
 //     shading (gradient density, two-colour blends) stays whole and shows through; scraps left by
 //     the cut under 1.5 mm² go. Older designs sew as before until the user updates them.
+//     Also in 6 — colour grouping (Zigzag head-to-head): the planner joins same-thread colour blocks where nothing sewn
+//     between them overlaps them (`DesignSettings::sew_as_listed` unset = grouped). Older designs sew
+//     in list order until the user turns grouping on.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

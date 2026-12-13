@@ -982,6 +982,8 @@ export const de: Translation = {
     // ui-panels (K1/K2)
     travelLength: 'Stichlänge der Verbindungsstiche',
     travelLengthHint: 'Längster Stich der verdeckten Verbindungsstiche zwischen den Teilen. Kürzer verbirgt sie besser unter den Deckstichen, erhöht aber die Stichzahl.',
+    sewAsListed: 'Genau in Listenreihenfolge sticken',
+    sewAsListedHint: 'Aus: Objekte mit demselben Garn werden zusammen gestickt, wenn nichts dazwischen Gesticktes sie überlappt; das spart Farbwechsel. An: alles wird in der Reihenfolge der Liste gestickt.',
   },
   machine: {
     title: 'Maschine und Stickrahmen',
@@ -1109,6 +1111,8 @@ export const de: Translation = {
       // ui-decor (K5, SP-02)
       lace_island: 'Freistehende Spitze: Ein Teil ist nicht mit dem Rest verbunden und fällt heraus.',
       lace_one_direction: 'Freistehende Spitze: Hier nur Stiche in einer Richtung; fügen Sie eine kreuzende Lage hinzu.',
+      text_below_font_range: 'Die Buchstaben sind kleiner, als diese Schriftart gut stickt; Kasnak Small ist für diese Größe gemacht.',
+      fills_same_direction: 'Eine Füllung liegt auf einer anderen, deren Reihen in dieselbe Richtung laufen: Die Reihen sinken ineinander.',
       // ui-fn (arrange/digitize): every other code the engine sends (app/warningCodes.test.ts)
       invalid_machine: 'Das Maschinenprofil enthält unbrauchbare Werte; stattdessen werden sichere Werte verwendet.',
       backdrop_missing: 'Das Vorlagenbild fehlt; fügen Sie das Bild erneut hinzu oder entfernen Sie es.',
@@ -1131,6 +1135,8 @@ export const de: Translation = {
       fill_too_small: 'Die Füllung misst nur {{w}} × {{h}} mm; Füllungen unter {{min}} mm werden zu einem Knoten. Verwenden Sie Plattstich oder einen Steppstich oder entfernen Sie sie.',
       fill_too_narrow: 'Die Füllung ist an {{count}} Stelle(n) schmaler als {{min}} mm (etwa {{width}} mm); machen Sie sie dort breiter oder sticken Sie sie als Plattstich.',
       letters_too_small: 'Die Großbuchstaben sind {{cap}} mm hoch; Buchstaben unter {{min}} mm laufen zu. Machen Sie sie größer.',
+      text_below_font_range: 'Die Buchstaben sind {{cap}} mm hoch; diese Schriftart stickt ab {{min}} mm gut, kleinere Buchstaben laufen zu. Verwenden Sie Kasnak Small für diese Größe oder machen Sie sie {{min}} mm hoch.',
+      fills_same_direction: 'Diese Füllung liegt auf einer anderen, deren Reihen in dieselbe Richtung laufen: Die Reihen sinken ineinander und ziehen in dieselbe Richtung. Drehen Sie sie auf {{angle}}°.',
       near_hoop_edge: 'Das Design kommt bis auf {{gap}} mm an den Rahmenrand heran; halten Sie mindestens {{min}} mm frei.',
       gap_too_narrow: 'Zwei bestickte Flächen sind nur {{gap}} mm voneinander entfernt; Stoff, der zwischen bestickten Flächen schmaler als {{min}} mm ist, schließt sich, wenn die Stiche ziehen. Rücken Sie sie auseinander oder lassen Sie sie überlappen.',
       jump_not_trimmed: '{{count}} Sprungstich(e) über {{min}} mm werden nicht geschnitten (längster {{longest}} mm).',

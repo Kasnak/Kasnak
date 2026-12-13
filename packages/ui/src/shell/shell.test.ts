@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DensityGrid, DocState, Warning } from '@kasnak/engine-api';
+import { defaultStitch, defaultTextSpec, newObject } from '@kasnak/engine-api';
 import type { SegmentList } from '@kasnak/renderer';
 import { blocksAt } from './density';
 import { getGarment } from '@kasnak/garments';
@@ -442,6 +443,30 @@ describe('one-click fixes', () => {
     await c.settled();
     expect(store.getState().design?.objects.map((o) => o.name)).toEqual(['Big']);
     expect(store.getState().doc.undoLabel).toBe('k:cmd.delete');
+    uninstall();
+    c.dispose();
+  });
+
+  it('small lettering: Kasnak Small, or the font’s smallest size; stacked fills: turn the upper rows', async () => {
+    const { c, store, uninstall } = await setup();
+    const text = newObject({ type: 'text', ...defaultTextSpec(), text: 'Ab', height_mm: 5 }, defaultStitch('satin'), 0, 'T');
+    const lower = square(0, 30, 'Lower');
+    const upper = square(10, 10, 'Upper');
+    await c.addObjects([text, lower, upper], 'Add');
+    await c.settled();
+    const small: Warning = { ...warn('text_below_font_range', text.id), message: 'Lettering "T" is 5.0 mm high; its font sews well from 6.5 mm and smaller letters fill in. Use Kasnak Small for this size, or make it 6.5 mm.' };
+    expect(fixesFor(c, small, [small]).map((f) => f.id)).toEqual(['smallFont', 'biggerText', 'select']);
+    await fixesFor(c, small, [small])[0].run();
+    await c.settled();
+    const t = store.getState().design!.objects.find((o) => o.id === text.id)!;
+    expect(t.shape.type === 'text' && t.shape.font).toEqual({ source: 'builtin', name: 'kasnak-small' });
+    const stacked: Warning = { ...warn('fills_same_direction', upper.id), severity: 'info', message: 'Fill "Upper" lies on "Lower" with its rows running the same way: the rows sink into each other and both pull the same way. Turn "Upper" to 135°.' };
+    const turn = fixesFor(c, stacked, [stacked])[0];
+    expect(turn.id).toBe('turnFill');
+    await turn.run();
+    await c.settled();
+    const u = store.getState().design!.objects.find((o) => o.id === upper.id)!;
+    expect(u.stitch.type === 'fill' && u.stitch.angle_deg).toBe(135);
     uninstall();
     c.dispose();
   });

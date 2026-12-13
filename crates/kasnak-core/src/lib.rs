@@ -34,8 +34,8 @@ pub use error::{Error, Result};
 pub use geom::{Affine, Point, Rect};
 pub use object::{
     Baseline, BorderStitch, Connector, DEFAULT_BUILTIN_FONT, Envelope, FontRef, FunctionPin, GlyphOverride,
-    GlyphStitch, LetterOrder, Object, ObjectId, PinKind, ShadowStitch, Shape, TextAlign, TextBorder,
-    TextShadow, TextSpec,
+    GlyphStitch, LetterOrder, Object, ObjectId, PinKind, SMALL_TEXT_FONT, ShadowStitch, Shape, TextAlign,
+    TextBorder, TextShadow, TextSpec,
 };
 pub use params::{
     AppliqueCover, AppliqueFabric, AppliqueParams, ContourParams, CornerStyle, CrossParams, DensityProfile,

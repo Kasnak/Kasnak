@@ -149,6 +149,12 @@ export function DesignPanel() {
               onCommit={(v) => void c.setSettings({ trim_threshold: v })}
             />
           )}
+          <SwitchRow
+            label={t('design.sewAsListed')}
+            hint={t('design.sewAsListedHint')}
+            checked={st.sew_as_listed ?? st.defaults_version < 6}
+            onChange={(v) => void c.setSettings({ sew_as_listed: v })}
+          />
           <Disclosure title={t('props.advanced')}>
             <TravelLengthField />
           </Disclosure>

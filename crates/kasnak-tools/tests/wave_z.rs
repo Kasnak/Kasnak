@@ -21,6 +21,7 @@ fn fill(x: f64, w: f64, thread: usize, name: &str) -> Object {
 fn engine() -> Engine {
     let mut d = Design::new();
     d.objects = vec![fill(-30.0, 20.0, 0, "Left"), fill(10.0, 20.0, 1, "Right"), fill(0.0, 1.5, 0, "Dot")];
+    d.settings.sew_as_listed = Some(true); // the dot keeps its own colour block
     Engine::with_design(d)
 }
 

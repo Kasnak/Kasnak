@@ -55,6 +55,7 @@ import { regionOptions, regionRefusalToast } from '../shell/imageTrack';
 import * as production from '../production/hooks';
 // ui-decor (K5): linked-copy followers (D-59), motif of new motif objects (D-60)
 import { decorFollowers, decorNewStitch } from '../decor/install';
+import { markNewText } from '../lettering/fonts';
 import type { AiTurn } from '@kasnak/engine-api';
 // ui-library (K3): machine-file import options (IO-07), PDF / AI import (IO-02), readable formats (OU-02)
 import type { LibraryHooks } from '../library/types';
@@ -1209,6 +1210,7 @@ export class Controller {
     obj.transform = translation(s.view.centerX, s.view.centerY);
     const ok = await this.addObjects([obj], cmdLabel('cmd.add', { name: obj.name }));
     if (ok) {
+      markNewText(this, obj.id);
       this.setTool('select');
       this.set({ focusField: 'text' });
     }

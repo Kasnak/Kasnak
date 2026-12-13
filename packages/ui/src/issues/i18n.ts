@@ -41,6 +41,7 @@ export const issuesEn = {
     biggerText: 'Make the letters bigger',
     reduceThreadStacks: 'Reduce thread stacks',
     reduceThreadStacksHint: 'Lightens what lies under the deepest stacks (the selection, or the whole design when nothing is selected). Kept only when it lowers them.',
+    turnFill: 'Turn the rows 45°',
   },
   cmd: {
     hide: 'Hide issue',
@@ -121,6 +122,7 @@ export const issuesTr: typeof issuesEn = {
     biggerText: 'Harfleri büyüt',
     reduceThreadStacks: 'İplik katlarını azalt',
     reduceThreadStacksHint: 'En kalın yığınların altında kalanı hafifletir (seçim; hiçbir şey seçili değilse tüm tasarım). Yalnızca katları azaltırsa kalır.',
+    turnFill: 'Sıraları 45° döndür',
   },
   cmd: {
     hide: 'Sorunu gizle',

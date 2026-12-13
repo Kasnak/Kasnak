@@ -1002,6 +1002,9 @@ export const en = {
     // ui-panels (K1/K2)
     travelLength: 'Travel stitch length',
     travelLengthHint: 'Longest stitch of the hidden travel runs between parts. Shorter hides them better under the top stitches but adds stitches.',
+    // Zigzag head-to-head: colour grouping
+    sewAsListed: 'Sew exactly as listed',
+    sewAsListedHint: 'Off: objects of the same thread are sewn together where nothing sewn between them overlaps them, saving colour changes. On: everything sews in the order of the list.',
   },
   machine: {
     title: 'Machine and hoop',
@@ -1129,6 +1132,8 @@ export const en = {
       // ui-decor (K5, SP-02)
       lace_island: 'Free-standing lace: a part is not joined to the rest and will fall out.',
       lace_one_direction: 'Free-standing lace: stitches in one direction only here; add a crossing layer.',
+      text_below_font_range: 'The letters are smaller than this font sews well; Kasnak Small is made for this size.',
+      fills_same_direction: 'A fill lies on another fill with its rows running the same way: the rows sink into each other.',
       // ui-fn (arrange/digitize): every other code the engine sends (app/warningCodes.test.ts)
       invalid_machine: 'The machine profile has unusable values; safe values are used instead.',
       backdrop_missing: 'The tracing image is missing; add the image again or remove it.',
@@ -1151,6 +1156,8 @@ export const en = {
       fill_too_small: 'The fill is only {{w}} × {{h}} mm; fills smaller than {{min}} mm sew as a knot. Use satin or a running stitch, or remove it.',
       fill_too_narrow: 'The fill is narrower than {{min}} mm in {{count}} place(s) (about {{width}} mm); widen it there or sew it as satin.',
       letters_too_small: 'The capitals are {{cap}} mm high; letters lower than {{min}} mm close up. Make them larger.',
+      text_below_font_range: 'The letters are {{cap}} mm high; this font sews well from {{min}} mm and smaller letters fill in. Use Kasnak Small for this size, or make them {{min}} mm.',
+      fills_same_direction: 'This fill lies on another fill with its rows running the same way: the rows sink into each other and both pull the same way. Turn it to {{angle}}°.',
       near_hoop_edge: 'The design comes within {{gap}} mm of the hoop edge; keep at least {{min}} mm free.',
       gap_too_narrow: 'Two stitched areas are only {{gap}} mm apart; fabric narrower than {{min}} mm between stitched areas closes up when the stitches pull in. Move them apart or let them overlap.',
       jump_not_trimmed: '{{count}} jump(s) longer than {{min}} mm are not trimmed (longest {{longest}} mm).',
