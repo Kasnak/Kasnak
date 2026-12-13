@@ -544,6 +544,8 @@ installed deb: `kasnak-mcp --help` and `--version`, an MCP stdio `initialize` + 
 `update-mime-database` registered `application/x-kasnak-design`. Screenshots and stderr are kept
 next to the bundles (`smoke-*.png`, `smoke-stderr.txt`).
 
+**Re-checked (2026-12-13, 0.7.0).** The deb in a fresh `ubuntu:22.04` container (the same Xvfb run): it stayed up for 20 s, opened the sample design, and `kasnak-mcp --version` and `kasnak thumbnail` worked; stderr only shows the missing accessibility bus.
+
 Not verified: a real desktop session (window manager and title bar, HiDPI, Wayland, dialogs,
 double-clicking a `.kas` and thumbnails in a file manager), the keyring (Secret Service) and the
 rpm.
