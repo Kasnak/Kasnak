@@ -46,3 +46,13 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 # MA-15: the Windows version in crash logs (already in the tree through Tauri).
 windows-version = "0.1"
+# D-68: updates without the setup (file_update.rs): the files zip (as in kasnak-file), the
+# Uninstall entry's version, the elevated swap. All three are already in the tree.
+zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2"] }
+windows-registry = "0.6"
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+] }

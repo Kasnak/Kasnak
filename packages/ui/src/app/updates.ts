@@ -1,6 +1,7 @@
 // D-68: in-app updates (desktop). Help ▸ Check for updates…, and a quiet check once a day at
-// start (Settings can turn it off). Installing closes Kasnak and runs the signed installer with a
-// progress bar only; it is refused while a design has unsaved changes, so nothing is lost.
+// start (Settings can turn it off). Installing downloads the signed update and Kasnak restarts as
+// the new version (Windows: only the program files are swapped, no setup window); it is refused
+// while a design has unsaved changes, so nothing is lost.
 
 import type { Controller } from '../store/controller';
 import { errorMessage } from '../lib/format';
@@ -45,7 +46,7 @@ export async function installUpdate(c: Controller): Promise<void> {
       const busy = !total ? c.t('updates.downloading') : done >= total ? c.t('updates.installing') : c.t('updates.downloadingPct', { pct: Math.floor((done / total) * 100) });
       c.store.setState({ busy });
     });
-    // Windows: Kasnak has closed by now; the installer opens it again.
+    // Kasnak is restarting as the new version by now.
   } catch (e) {
     c.store.setState({ busy: null });
     c.toast('error', c.t('updates.failed', { message: errorMessage(e) }));

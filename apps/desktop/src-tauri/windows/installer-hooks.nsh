@@ -72,6 +72,8 @@
   !insertmacro KASNAK_NOTIFY_SHELL
   !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_THUMB_DLL}"
   !insertmacro KASNAK_REMOVE_IN_USE "${KASNAK_MCP_EXE}"
+  ; old program files an in-app update could not delete yet (D-68, src-tauri/src/file_update.rs)
+  Delete /REBOOTOK "$INSTDIR\*.old"
 !macroend
 
 ; Tauri's unassociate writes back the .kas class it saved when associating: empty after a first

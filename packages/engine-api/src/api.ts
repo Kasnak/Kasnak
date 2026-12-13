@@ -131,8 +131,9 @@ export interface UpdatesApi {
   check(): Promise<UpdateInfo | null>;
   /**
    * Download the update found by the last `check`, verify its signature and install it: Kasnak
-   * closes, the installer shows only a progress bar and opens Kasnak again. `onProgress` gets the
-   * bytes so far and the total when known. Rejects on a failed download or signature.
+   * restarts as the new version (Windows: the program files are swapped in, no setup window).
+   * `onProgress` gets the bytes so far and the total when known. Rejects on a failed download,
+   * signature or swap (nothing changed).
    */
   install(onProgress?: (done: number, total: number | null) => void): Promise<void>;
 }

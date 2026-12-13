@@ -9,7 +9,7 @@
 //!   `crash_report_write`.
 //! - The user's name in paths becomes `<user>` before anything is written.
 //! - "Closed unexpectedly": the previous run left its session marker behind (see `host.rs`) and did
-//!   not announce an expected exit (an update installer closing the app, [`expect_exit`]).
+//!   not announce an expected exit (an update closing the app to restart it, [`expect_exit`]).
 //!   `crash_status` reports it once.
 
 use crate::framing::rfc3339_utc;
@@ -30,7 +30,7 @@ pub const KEEP: usize = 10;
 pub const RECENT_LINES: usize = 200;
 /// Largest UI error text written (the rest is cut).
 const MAX_UI_TEXT: usize = 64 * 1024;
-/// Written when Kasnak is about to be closed on purpose without a clean exit (update installer).
+/// Written when Kasnak is about to be closed on purpose without a clean exit (an update).
 const EXPECTED_EXIT: &str = "expected-exit";
 
 static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
@@ -229,7 +229,7 @@ impl CrashState {
     }
 }
 
-/// Kasnak is about to be closed on purpose without a clean exit (the update installer): the next
+/// Kasnak is about to be closed on purpose without a clean exit (an update): the next
 /// start must not say it closed unexpectedly.
 pub fn expect_exit(app: &AppHandle, expected: bool) {
     if let Some(state) = app.try_state::<CrashState>() {

@@ -493,8 +493,8 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   - Update and repair show the progress page (it stays, with its details) and then the Finish page
     with "Run Kasnak" checked; after an update the desktop-shortcut box is hidden (update mode
     writes no shortcuts). A running Kasnak is closed only after the user agrees.
-  - Passive and silent runs are unchanged: the in-app updater's `/P /UPDATE /R` shows only the
-    progress bar and opens Kasnak again; `/S` shows nothing. They never see the page.
+  - Passive and silent runs are unchanged: `/P /UPDATE /R` (the in-app updater of 0.7.3 / 0.7.4)
+    shows only the progress bar and opens Kasnak again; `/S` shows nothing. They never see the page.
   - Verified (2026-12-13, Windows 11, Turkish UI, test identity `KasnakSetupTest` 1.0.0 / 1.0.1
     built by `tauri build` / `tauri bundle`, just for me, setups run on a separate hidden desktop
     and driven by window messages): first install shows Welcome, License, "Kullanıcı seçimi",
@@ -700,16 +700,75 @@ QA note: a dev instance started while the installed Kasnak runs needs its own We
 
 ## Updates (D-68)
 
-The app updates itself through `tauri-plugin-updater` (`src-tauri/src/updates.rs`, host
-`updates` in `src/engine/host.ts`, UI in `packages/ui/src/app/updates.ts`): Help ▸ Check for
-updates, and a quiet check once a day, 8 s after start (Settings ▸ "Check for updates" turns it
-off; settings `updates.auto`, `updates.lastCheck`). "Update now" is refused while a document has
-unsaved changes; otherwise the installer is downloaded, its signature checked against
-`plugins.updater.pubkey` in `tauri.conf.json`, and run as `setup.exe /P /UPDATE /R` (passive:
-a progress bar, no pages; Kasnak opens again). The setup updates the installed Kasnak in its own
-mode: no UAC prompt for a just-for-me install, one for an install for everyone. The plugin exits
-the app as the installer starts; the next start finds the old session marker with no autosaves in
-it.
+The app updates itself through `tauri-plugin-updater` (`src-tauri/src/updates.rs`,
+`src-tauri/src/file_update.rs`, host `updates` in `src/engine/host.ts`, UI in
+`packages/ui/src/app/updates.ts`): Help ▸ Check for updates, and a quiet check once a day, 8 s after
+start (Settings ▸ "Check for updates" turns it off; settings `updates.auto`, `updates.lastCheck`).
+"Update now" is refused while a document has unsaved changes. A download whose signature does not
+match `plugins.updater.pubkey` in `tauri.conf.json` is refused before anything changes.
+
+**Windows: only the program files, no setup window.** The app reads the feed key
+`windows-x86_64-files`: `Kasnak_<version>_x64-files.zip` with exactly `kasnak-desktop.exe`,
+`kasnak-mcp.exe` and `kasnak_thumbnail.dll` (everything the setup puts in Kasnak's folder except
+`uninstall.exe`, which stays from the last full install). After the download (progress in the UI):
+1. The zip is unpacked into `<local app data>\update\` (`%LOCALAPPDATA%\org.kasnak.desktop\update`);
+   a zip with any other content is refused.
+2. The swap, in the folder of the running exe: per file, the live file is renamed to `<file>.old`
+   (Windows allows renaming a running exe or a DLL Explorer has loaded; while an older `.old` can't
+   be deleted, `<file>.1.old`, …) and the new one is copied in. Any failure puts every file back, so
+   the install is never half-updated. Then `DisplayVersion` of
+   `Software\Microsoft\Windows\CurrentVersion\Uninstall\<productName>` is set (Settings ▸ Apps and the
+   setup's maintenance page read it), in HKCU (just for me) or HKLM (for everyone; the 32-bit view,
+   where the 32-bit setup wrote it): whichever entry's `InstallLocation` is this folder.
+3. A folder the user can't write (Program Files, an install for everyone): the app runs its own exe
+   as administrator (`ShellExecuteExW` "runas": one UAC prompt) with the hidden arguments
+   `--apply-update <staging> <productName> <version>` and waits. That process only does step 2 and
+   exits: no window, never starts Kasnak; an error goes to `update\apply-error.txt` for the app to
+   show. Declining the prompt: "... the Windows prompt was declined: nothing was changed".
+4. Restart: the app starts the new `kasnak-desktop.exe --after-update=<pid>` (path taken before the
+   swap) and exits cleanly (`crashes/expected-exit` is written as well, in case it is killed first).
+   The new process waits up to 10 s for that pid before the single-instance check, which would
+   otherwise hand the start to the exiting process.
+5. Every start deletes leftover `.old` files of those three files and the `update` folder,
+   ignoring failures: a file still in use goes next time; a per-machine `.old` a normal user can't
+   delete goes with the next elevated swap, or with the uninstaller (`installer-hooks.nsh`).
+
+The feed key `windows-x86_64` (the setup) stays: Kasnak 0.7.3 / 0.7.4 read it and update once more
+through `setup.exe /P /UPDATE /R`. macOS and Linux: the plugin installs the bundle, then the app
+restarts. The three file names are a contract with every installed copy (`FILES` in
+`file_update.rs`, the zip in `updater-feed.mjs`): a release that adds, removes or renames a program
+file can't be a files update for older copies (they refuse the zip); it needs a new feed key and the
+setup for those copies.
+
+- Verified, just for me (2026-12-13, Windows 11; test identity `KasnakSetupTest` 1.0.0 / 1.0.1 with
+  a throwaway key, feed written by `updater-feed.mjs --config <test config> --base-url
+  http://127.0.0.1:<port>` and served locally, app driven through WebView2 remote debugging on a
+  hidden desktop, single-instance on): a zip with one changed byte was refused ("The signature
+  verification failed"), nothing changed (hashes, file IDs, `DisplayVersion`, no `update` folder).
+  The good zip: no setup or uninstaller process at any point; the old process exited and
+  `kasnak-desktop.exe --after-update=<old pid>` came up as 1.0.1 by itself (`plugin:app|version`);
+  all three files new (new NTFS file IDs, the exe's hash that of the zip), `uninstall.exe`
+  untouched, HKCU `DisplayVersion` 1.0.1, a setting saved under 1.0.0 still there, no `.old` files
+  and no `update` folder after that start. A second start while Kasnak runs exits at once (handed
+  over); one with `--after-update=<pid of the running app>` exited after 10.05 s (the wait comes
+  first). `kasnak-desktop.exe --apply-update <staging> KasnakSetupTest <version>`, run directly
+  while the app ran: a staging folder missing `kasnak-mcp.exe` gave exit code 1, the error in
+  `apply-error.txt` and nothing changed; a complete one swapped the files (`.old` files left beside
+  them), set `DisplayVersion`, started nothing; the next start removed the `.old` files.
+- Manual test, for everyone (needs a UAC click; not run by an agent). Same test identity, feed and
+  key, on a PC or VM, never over a real Kasnak:
+  1. Install test 1.0.0 "For everyone" (`C:\Program Files\KasnakSetupTest`, HKLM). Serve the 1.0.1
+     zip and feed, start the app as a normal user, Help ▸ Check for updates ▸ Update now.
+  2. One UAC prompt, for the app's own `kasnak-desktop.exe`. Allow it: no other window; the app
+     closes and opens again as 1.0.1, not elevated (Task Manager ▸ Details ▸ Elevated: No); the
+     three files in Program Files are the zip's (hashes); `reg query
+     "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\KasnakSetupTest" /v
+     DisplayVersion` says 1.0.1; Settings ▸ Apps shows 1.0.1.
+  3. The `.old` files stay in Program Files (a normal user can't delete them). Serve 1.0.2 and
+     update again: they are gone afterwards, the new `.old` files take their place.
+  4. Serve 1.0.3 and decline the UAC prompt: the error says the prompt was declined and nothing was
+     changed; files, `DisplayVersion` and the running app unchanged.
+  5. Uninstall from Settings ▸ Apps: the folder goes, `.old` files included, and the HKLM entry.
 
 **Signing key.** `C:\Users\<release user>\.kasnak-release\kasnak-updater.key` (no password; never
 in the repository; keep a backup offline). `bundle.createUpdaterArtifacts` is on, so
@@ -717,15 +776,30 @@ in the repository; keep a backup offline). `bundle.createUpdaterArtifacts` is on
 installer. A local test build without the key:
 `--config {bundle:{createUpdaterArtifacts:false}}`.
 
-**Release.**
+**Release** (D-100: all three systems side by side, about 10 minutes instead of 17).
 ```bash
-TAURI_SIGNING_PRIVATE_KEY=C:/Users/<release user>/.kasnak-release/kasnak-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= \
-  CARGO_TARGET_DIR=D:/KasnakDev/target-desktop-final CARGO_BUILD_JOBS=4 pnpm --filter @kasnak/desktop tauri build
-node apps/desktop/scripts/updater-feed.mjs D:/KasnakDev/target-desktop-final   # checks the signature, writes latest.json
+export TAURI_SIGNING_PRIVATE_KEY=C:/Users/<release user>/.kasnak-release/kasnak-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
+export KASNAK_MAC=<user>@<mac host>   # a Mac with ~/kasnak-build/build-mac.sh (SSH key login)
+sh apps/desktop/scripts/release.sh   # → target-desktop-final/release/bundle/{nsis,linux,macos}/ + latest.json; logs in target-desktop-final/release-logs/
 ```
-Then create the release `v<version>` in the public repository `Kasnak/kasnak-releases` (D-98; the code
-repository stays private) with the installer, its `.sig` and `latest.json` as assets (`latest.json`
-last): the app reads `https://github.com/Kasnak/kasnak-releases/releases/latest/download/latest.json`.
+`release.sh` runs the Windows build here (`KASNAK_WINDOWS_JOBS`, default 6), the Linux build in
+Docker (`build-linux.sh`, `KASNAK_LINUX_JOBS`, default 6; it used 2) and the macOS build on the Mac
+(the commit goes over as a git bundle; the Mac packs `Kasnak.app` as
+`Kasnak_<version>_aarch64.app.tar.gz` and both that and the dmg come back here) at the same time,
+then runs `updater-feed.mjs`. Only this PC holds the key: the Mac and Docker builds are unsigned and
+the feed script signs their update files here.
+The feed script zips the three program files from where the setup took them
+(`<target dir>/release/kasnak-desktop.exe`, `src-tauri/sidecar/kasnak-mcp.exe`,
+`src-tauri/windows/kasnak_thumbnail.dll`) with Windows' own `tar.exe`, signs the zip with
+`tauri signer sign --app-version <version>` (the key from the same environment: text or a path)
+and writes `Kasnak_<version>_x64-files.zip` + `.sig` and `latest.json` next to the setup in
+`release/bundle/nsis/`. It also signs the macOS app archive (`darwin-aarch64`), the AppImage
+(`linux-x86_64-appimage`) and the .deb (`linux-x86_64-deb`) when they are there (the updater looks
+for `<os>-<arch>-<bundle type>` first): on macOS the updater swaps `Kasnak.app` and restarts, an
+AppImage replaces itself, and a .deb install runs `dpkg -i` through `pkexec` (one password prompt). Then create the release `v<version>` in the public repository
+`Kasnak/kasnak-releases` (D-98; the code repository stays private) with the setup, the files zip,
+both `.sig` files, the dmg, the Mac app archive, the .deb, the AppImage and `latest.json` as assets (`latest.json` last): the app reads
+`https://github.com/Kasnak/kasnak-releases/releases/latest/download/latest.json`.
 Copies older than 0.7.3 still read the old address (the private repository) and need 0.7.3 installed
 once by hand. `--base-url` points the
 feed at another host. Without a published feed, install a new build on a PC with
@@ -749,7 +823,7 @@ on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, U
   and re-attach; the web edition autosaves first and offers the recovery after the reload.
 - **Next start:** a session marker left behind (see Autosave / crash recovery) means the last run
   closed unexpectedly; `crash_status` says so once and the UI shows a toast with Report a problem /
-  Show logs / dismiss. The update installer's exit is announced (`crashes/expected-exit`) and does
+  Show logs / dismiss. An update's exit is announced (`crashes/expected-exit`) and does
   not count.
 - **Help ▸ Report a problem…** (also in the command palette) opens the function panel: version,
   system, the newest crash log (an "include" box, the text can be read first), "What happened?",
@@ -764,5 +838,6 @@ on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, U
 - macOS bundle (sidecar, Quick Look) is written but not built or tested.
 - Linux deb and AppImage are built and smoke-tested in headless containers only, not on a real
   desktop; the rpm is not built (see Linux: .deb and AppImage).
-- In-app updates are Windows-only so far (no macOS/Linux update bundles); the feed is published in
-  `Kasnak/kasnak-releases` since 0.7.3 (D-98).
+- In-app updates on macOS and Linux (D-100) use the updater plugin's own install and are not yet
+  tested on a real Mac or Linux desktop; the feed is published in `Kasnak/kasnak-releases` since
+  0.7.3 (D-98).

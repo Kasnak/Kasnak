@@ -9,6 +9,21 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.7.5] — 2026-12-13
+
+### Changed
+- Windows (PLAN.md D-100): updating from inside Kasnak no longer runs the setup. Kasnak downloads only its new
+  program files (signed, as before), swaps them in while it runs and restarts by itself as the new
+  version: no installer window. An install for everyone asks once for administrator rights. If
+  anything goes wrong, the old files are put back and nothing changes. Settings and designs are
+  kept. Kasnak 0.7.3 and 0.7.4 still update once more through the setup.
+- macOS and Linux update themselves too: Help ▸ Check for updates finds the new version, Kasnak
+  replaces its app (Mac) or AppImage and restarts; a .deb install asks for your password once.
+  Every update is signed and checked first. Mac and Linux copies from 0.7.3 on find it by
+  themselves; older ones need it installed once by hand.
+- Release builds for Windows, Linux and macOS run side by side, and the Linux build uses more
+  cores: a release takes about 10 minutes instead of 17.
+
 ## [0.7.4] — 2026-12-13
 
 ### Changed

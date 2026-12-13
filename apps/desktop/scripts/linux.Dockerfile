@@ -20,6 +20,8 @@ ENV PATH=/root/.cargo/bin:$PATH \
     APPIMAGE_EXTRACT_AND_RUN=1
 
 FROM toolchain AS build
+# Parallel compile jobs: build-linux.sh passes KASNAK_LINUX_JOBS (default 6).
+ARG JOBS=6
 WORKDIR /src
 COPY . .
 # No updater signing key here: updater artifacts off (docs/desktop.md, Updates).
@@ -27,7 +29,8 @@ RUN --mount=type=cache,id=kasnak-linux-cargo,target=/root/.cargo/registry \
     --mount=type=cache,id=kasnak-linux-target,target=/src/target \
     --mount=type=cache,id=kasnak-linux-home-cache,target=/root/.cache \
     --mount=type=cache,id=kasnak-linux-pnpm,target=/root/.local/share/pnpm \
-    rm -rf target/release/bundle \
+    export CARGO_BUILD_JOBS=$JOBS \
+ && rm -rf target/release/bundle \
  && pnpm install --frozen-lockfile \
  && pnpm --filter @kasnak/desktop tauri build --bundles deb,appimage \
       --config '{"bundle":{"createUpdaterArtifacts":false}}' \

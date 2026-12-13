@@ -21,6 +21,8 @@
 //! - [`window`]: main window creation, title mirroring (`document.title`), close confirmation.
 //! - [`mcp`]: local MCP server for external AI apps (off by default) on the active document.
 //! - [`crash`]: crash logs (panic hook, UI errors) and the crash notice for "Report a problem".
+//! - [`updates`], [`file_update`] (Windows): signed in-app updates; on Windows only the program
+//!   files are swapped in, then the app restarts.
 //!
 //! Window chrome: the title shows the design name and a dirty marker; closing with
 //! unsaved changes asks for confirmation; window size/position are remembered
@@ -36,6 +38,8 @@ pub mod engine_cmds;
 pub mod engine_k3;
 pub mod engine_k45;
 pub mod engine_z;
+#[cfg(windows)]
+pub mod file_update;
 pub mod framing;
 pub mod host;
 pub mod library;
@@ -53,6 +57,16 @@ pub const MULTI_INSTANCE_ENV: &str = "KASNAK_MULTI_INSTANCE";
 
 /// Start the desktop app.
 pub fn run() {
+    #[cfg(windows)]
+    {
+        // Before anything else: the elevated update swap never starts the app, and a restart
+        // after an update waits for the old process before the single-instance check.
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        if let Some(code) = file_update::apply_from_args(&args) {
+            std::process::exit(code);
+        }
+        file_update::wait_for_old(&args);
+    }
     let mut builder = tauri::Builder::default();
     if std::env::var_os(MULTI_INSTANCE_ENV).is_none() {
         // Must be the first plugin: a second launch hands its arguments to the running app
@@ -91,6 +105,8 @@ pub fn run() {
             crashes.set_last_exit(host.unclean_exit);
             app.manage(crashes);
             app.manage(host);
+            #[cfg(windows)]
+            file_update::cleanup(app.handle());
             window::create_main_window(app.handle())?;
             mcp::autostart(app.handle());
             // Warm the font list (system font enumeration can take a moment).
