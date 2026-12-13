@@ -573,6 +573,8 @@ export const fr: Translation = {
     percentTip: '100 % correspond à la taille réelle',
     rendering: 'Dessin des points…',
     webNote: 'Vue à plat : la vue réaliste du fil se trouve dans l’application de bureau.',
+    allStitches: 'Afficher tous les points',
+    allStitchesHint: 'Désactivé : seuls les points visibles sur la pièce finie, le fil fermé comme une fois brodé. Activé : chaque point comme sur le canevas (sous-couche, déplacements et points d’arrêt compris).',
   },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {

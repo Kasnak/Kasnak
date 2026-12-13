@@ -192,6 +192,8 @@ function documentEngine(doc: string, common: Common): EngineApi {
     pattern: async (): Promise<PatternData> => decodePattern(await callBinary('pattern', withDoc())),
     previewPattern: async (command: Command): Promise<PatternData> =>
       decodePattern(await callBinary('preview_pattern', withDoc({ command }))),
+    topPattern: async (command?: Command | null): Promise<PatternData> =>
+      decodePattern(await callBinary('top_pattern', withDoc({ command: command ?? null }))),
     objectStitches: (id: ObjectId) => callBinary('object_stitches', withDoc({ id })),
     objectOutlines: (id: ObjectId) => call<Polyline[]>('object_outlines', withDoc({ id })),
     objectBounds: () => call<Record<ObjectId, Rect>>('object_bounds', withDoc()),

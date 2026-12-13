@@ -573,6 +573,8 @@ export const es: Translation = {
     percentTip: '100 % es el tamaño real',
     rendering: 'Dibujando las puntadas…',
     webNote: 'Vista plana: la vista realista del hilo está en la aplicación de escritorio.',
+    allStitches: 'Mostrar todas las puntadas',
+    allStitchesHint: 'Desactivado: solo las puntadas que muestra la pieza terminada, con el hilo cerrado como al bordar. Activado: cada puntada como en el lienzo (también refuerzo, recorridos y remates).',
   },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {

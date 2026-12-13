@@ -11,17 +11,28 @@
 //           2 = a_color  (vec4: normalized RGBA8; per instance)
 //           3 = a_run    (float: run number, see segments.ts; per instance)
 
+import { SPREAD_GLSL } from '../spread';
+
 /**
  * Shared vertex shader of the line program (flat stitches, jumps, loose threads, highlights,
  * overlay). Partial segment: instance `u_partialIndex` ends at `u_partialEnd` (the needle) —
  * this is how fractional progress animates without touching the buffers.
+ * Spread (D-96): with `u_spread` the thread half width comes from the instance's alpha byte
+ * (`spread.ts`); `u_base` draws the matte bands instead: square ends at the needle points, and
+ * instances whose band is not wider than their thread are collapsed. With a depth step in
+ * `u_runDepth` the line sits at its run's depth, like the realistic threads.
  */
 export const LINE_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_corner;
 layout(location = 1) in vec4 a_seg;
 layout(location = 2) in vec4 a_color;
+layout(location = 3) in float a_run;
 
+uniform float u_base;      // > 0: spread bands
+uniform float u_spread;    // > 0: per-instance thread width (alpha byte)
+uniform vec2 u_runDepth;   // (run scale, depth step); step 0 = no depth
+uniform float u_halfWidthPx;
 uniform vec2 u_center;     // view centre, mm
 uniform vec2 u_clipPerMm;  // (2 zoom / cssWidth, -2 zoom / cssHeight)
 uniform float u_pxPerMm;   // device px per mm
@@ -37,7 +48,8 @@ flat out float v_lenPx;
 flat out vec3 v_color;
 flat out float v_sag;      // signed sag at the middle of the segment, device px
 flat out float v_fade;
-
+flat out float v_halfW;    // spread: band or thread half width, device px
+${SPREAD_GLSL}
 void main() {
   vec2 p0 = a_seg.xy;
   vec2 p1 = gl_InstanceID == u_partialIndex ? u_partialEnd : a_seg.zw;
@@ -49,15 +61,21 @@ void main() {
   // Loose threads sag "down" the screen (the side whose normal points to +y).
   float side = (nrm.y > 0.0 || (nrm.y == 0.0 && nrm.x > 0.0)) ? 1.0 : -1.0;
   float sag = side * min(u_sagPx, 0.06 * lenPx);
-  float along = mix(-u_radiusPx, lenPx + u_radiusPx, a_corner.x);
-  float across = a_corner.y * (u_radiusPx + abs(sag));
+  vec2 hw = u_spread > 0.0 ? spreadHalfWidths(a_color.a, u_halfWidthPx, u_pxPerMm) : vec2(0.0, u_halfWidthPx);
+  float halfW = u_base > 0.0 ? hw.x : hw.y;
+  float radius = u_base > 0.0 ? (hw.x > hw.y ? hw.x + 1.0 : 0.0) : (u_spread > 0.0 ? hw.y + 1.0 : u_radiusPx);
+  float cap = u_base > 0.0 ? 0.0 : radius;
+  float along = mix(-cap, lenPx + cap, a_corner.x);
+  float across = a_corner.y * (radius + abs(sag));
   vec2 world = p0 + (dir * along + nrm * across + u_offsetPx) / u_pxPerMm;
-  gl_Position = vec4((world - u_center) * u_clipPerMm, 0.0, 1.0);
+  float z = u_runDepth.y > 0.0 ? (1.0 - (floor(a_run * u_runDepth.x) + 1.0) * u_runDepth.y) * 2.0 - 1.0 : 0.0;
+  gl_Position = vec4((world - u_center) * u_clipPerMm, z, 1.0);
   v_local = vec2(along, across);
   v_lenPx = lenPx;
   v_color = a_color.rgb;
   v_sag = sag;
   v_fade = u_fadeCount > 0.0 ? (float(gl_InstanceID) + 1.0) / u_fadeCount : 1.0;
+  v_halfW = halfW;
 }
 `;
 
@@ -69,6 +87,7 @@ flat in float v_lenPx;
 flat in vec3 v_color;
 flat in float v_sag;
 flat in float v_fade;
+flat in float v_halfW;
 
 uniform float u_halfWidthPx; // line half width, device px (>= 0.5)
 uniform vec4 u_override;     // rgb + weight; weight 0 = instance colour, 1 = override colour
@@ -76,10 +95,22 @@ uniform float u_alpha;       // global opacity
 uniform vec2 u_dash;         // (on length, period) in device px; period 0 = solid
 uniform float u_glowPx;      // > 0: draw a soft halo of this radius instead of the line
 uniform float u_shade;       // 0..1: round-thread shading (darker rims, small highlight)
+uniform float u_base;        // > 0: spread band (D-96): matte, a shade darker, square ends
+uniform float u_spread;      // > 0: per-instance thread half width (v_halfW)
 
 out vec4 o_color;
 
+// Thread seen between the threads on top: in their shade.
+const float BASE_SHADE = 0.78;
+
 void main() {
+  if (u_base > 0.0) {
+    float b = clamp(v_halfW + 0.5 - abs(v_local.y), 0.0, 1.0) * u_alpha;
+    if (b < 0.002) discard;
+    o_color = vec4(v_color * BASE_SHADE * b, b);
+    return;
+  }
+  float hwPx = u_spread > 0.0 ? v_halfW : u_halfWidthPx;
   float t = clamp(v_local.x, 0.0, v_lenPx);
   float u = v_lenPx > 0.0 ? t / v_lenPx : 0.0;
   float centre = v_sag * 4.0 * u * (1.0 - u);  // parabolic sag, 0 at both ends
@@ -87,10 +118,10 @@ void main() {
   float dist = length(vec2(v_local.x - t, across));
   float cov;
   if (u_glowPx > 0.0) {
-    float g = 1.0 - clamp((dist - u_halfWidthPx) / u_glowPx, 0.0, 1.0);
+    float g = 1.0 - clamp((dist - hwPx) / u_glowPx, 0.0, 1.0);
     cov = g * g;
   } else {
-    cov = clamp(u_halfWidthPx + 0.5 - dist, 0.0, 1.0);
+    cov = clamp(hwPx + 0.5 - dist, 0.0, 1.0);
   }
   if (u_dash.y > 0.0) {
     float m = mod(v_local.x, u_dash.y);
@@ -100,9 +131,11 @@ void main() {
   if (a < 0.002) discard;
   vec3 rgb = mix(v_color, u_override.rgb, u_override.a);
   if (u_shade > 0.0) {
-    float s = clamp(across / max(u_halfWidthPx, 0.5), -1.0, 1.0);
+    float s = clamp(across / max(hwPx, 0.5), -1.0, 1.0);
     float crown = sqrt(1.0 - s * s);
-    vec3 lit = rgb * (0.55 + 0.5 * crown) + vec3(0.35) * pow(max(crown - 0.25 * s, 0.0), 12.0);
+    // Spread threads overlap: a highlight centred across keeps them alike whichever way they were sewn.
+    float tilt = u_spread > 0.0 ? 0.0 : 0.25;
+    vec3 lit = rgb * (0.55 + 0.5 * crown) + vec3(0.35) * pow(max(crown - tilt * s, 0.0), 12.0);
     rgb = mix(rgb, lit, u_shade);
   }
   o_color = vec4(rgb * a, a);
@@ -121,6 +154,7 @@ uniform vec2 u_center;
 uniform vec2 u_clipPerMm;
 uniform float u_pxPerMm;
 uniform float u_halfWidthPx;     // thread half width, device px
+uniform float u_spread;          // > 0: per-instance thread width (alpha byte, D-96)
 uniform vec2 u_shadowOffsetPx;   // device px (x right, y down)
 uniform float u_shadowBlurPx;
 uniform vec2 u_runDepth;         // (run scale, depth step): depth = 1 - (floor(run * scale) + 1) * step
@@ -134,7 +168,8 @@ flat out vec3 v_color;
 flat out vec2 v_dir;
 flat out float v_shadow;
 flat out float v_seed;
-
+flat out float v_halfW;
+${SPREAD_GLSL}
 float hash(uint x) {
   x ^= x >> 16u; x *= 0x7feb352du;
   x ^= x >> 15u; x *= 0x846ca68bu;
@@ -150,7 +185,8 @@ void main() {
   vec2 nrm = vec2(-dir.y, dir.x);
   float lenPx = lenMm * u_pxPerMm;
   bool shadow = a_corner.z < 0.5;
-  float r = u_halfWidthPx + 1.0 + (shadow ? u_shadowBlurPx : 0.0);
+  float halfW = u_spread > 0.0 ? spreadHalfWidths(a_color.a, u_halfWidthPx, u_pxPerMm).y : u_halfWidthPx;
+  float r = halfW + 1.0 + (shadow ? u_shadowBlurPx : 0.0);
   float along = mix(-r, lenPx + r, a_corner.x);
   float across = a_corner.y * r;
   vec2 offPx = dir * along + nrm * across;
@@ -167,6 +203,7 @@ void main() {
   v_dir = dir;
   v_shadow = shadow ? 1.0 : 0.0;
   v_seed = hash(uint(gl_InstanceID + u_instanceBase) * 2654435761u + 1013904223u);
+  v_halfW = halfW;
 }
 `;
 
@@ -197,7 +234,8 @@ flat in vec2 v_dir;
 flat in float v_shadow;
 flat in float v_seed;
 
-uniform float u_halfWidthPx;
+flat in float v_halfW;     // thread half width, device px (spread: per instance)
+uniform float u_spread;
 uniform float u_pxPerMm;
 uniform float u_alpha;
 uniform float u_detail;      // 0..1 shading detail (thread width in px)
@@ -222,14 +260,14 @@ void main() {
   float dist = length(off);
 
   if (v_shadow > 0.5) {
-    float a = (1.0 - smoothstep(u_halfWidthPx - u_shadowBlurPx, u_halfWidthPx + u_shadowBlurPx, dist))
+    float a = (1.0 - smoothstep(v_halfW - u_shadowBlurPx, v_halfW + u_shadowBlurPx, dist))
               * u_shadowAlpha * u_alpha;
     if (a < 0.003) discard;
     o_color = vec4(0.0, 0.0, 0.0, a);
     return;
   }
 
-  float cov = clamp(u_halfWidthPx + 0.5 - dist, 0.0, 1.0);
+  float cov = clamp(v_halfW + 0.5 - dist, 0.0, 1.0);
   float alpha = cov * u_alpha;
   if (alpha < 0.002) discard;
 
@@ -255,7 +293,7 @@ void main() {
 
   // ---- Detailed: cylinder cross-section.
   vec2 nrm = vec2(-v_dir.y, v_dir.x);
-  vec2 q = off / max(u_halfWidthPx, 0.5);         // (along, across) on the unit cross-section
+  vec2 q = off / max(v_halfW, 0.5);         // (along, across) on the unit cross-section
   float r2 = min(dot(q, q), 1.0);
   float s = clamp(q.y, -1.0, 1.0);
 
@@ -273,13 +311,16 @@ void main() {
   N = normalize(N);
 
   // Fibres follow the twist: tilt the tangent around the cylinder by the twist angle.
-  float tw = TWIST_ANGLE * u_texDetail;
+  // Spread threads: fibres along the axis, so neither half of an overlapped thread glints more.
+  float tw = (u_spread > 0.0 ? 0.0 : TWIST_ANGLE) * u_texDetail;
   vec3 C = vec3(nrm * cos(theta), -sin(theta));
   vec3 Tf = normalize(vec3(v_dir, 0.0) * cos(tw) + C * sin(tw));
   float tfh = dot(Tf, HALF_VEC);
   float kk = pow(sqrt(max(1.0 - tfh * tfh, 0.0)), 24.0) * mix(0.55, 1.0, N.z);
 
-  float ndl = dot(N, LIGHT);
+  // Spread threads overlap their neighbours: light from straight above lights both rims alike,
+  // so the half left showing looks the same whichever way the rows were sewn (no section bands).
+  float ndl = dot(N, u_spread > 0.0 ? vec3(0.0, 0.0, 1.0) : LIGHT);
   float diffuse = 0.48 + 0.66 * clamp(ndl * 0.75 + 0.25, 0.0, 1.0);
   // Centre the tight highlight across the thread (overlapping satin threads would otherwise hide
   // it on one side of a column) and keep its strength direction-dependent via p48.

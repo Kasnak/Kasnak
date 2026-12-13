@@ -84,6 +84,7 @@ export interface WorkerMethods {
   autoSequence: { args: []; result: DocState };
   pattern: { args: []; result: PatternData };
   previewPattern: { args: [command: Command]; result: PatternData };
+  topPattern: { args: [command: Command | null]; result: PatternData };
   objectStitches: { args: [id: ObjectId]; result: ArrayBuffer };
   objectOutlines: { args: [id: ObjectId]; result: Polyline[] };
   objectBounds: { args: []; result: Record<ObjectId, Rect> };

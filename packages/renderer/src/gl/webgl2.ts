@@ -19,7 +19,9 @@ import {
   looseProgress,
   packInstances,
   type LooseThreadList,
+  type SegmentList,
 } from '../segments';
+import { spreadOf, writeSpread } from '../spread';
 import {
   buildSimulationIndex,
   createNeedleState,
@@ -85,6 +87,9 @@ interface LineProgram {
   dash: Loc;
   glowPx: Loc;
   shade: Loc;
+  base: Loc;
+  spread: Loc;
+  runDepth: Loc;
 }
 
 interface ThreadProgram {
@@ -104,6 +109,7 @@ interface ThreadProgram {
   partialIndex: Loc;
   partialEnd: Loc;
   instanceBase: Loc;
+  spread: Loc;
 }
 
 interface MarkerProgram {
@@ -268,6 +274,9 @@ function createLineProgram(gl: WebGL2RenderingContext): LineProgram {
     dash: u('u_dash'),
     glowPx: u('u_glowPx'),
     shade: u('u_shade'),
+    base: u('u_base'),
+    spread: u('u_spread'),
+    runDepth: u('u_runDepth'),
   };
 }
 
@@ -291,6 +300,7 @@ function createThreadProgram(gl: WebGL2RenderingContext): ThreadProgram {
     partialIndex: u('u_partialIndex'),
     partialEnd: u('u_partialEnd'),
     instanceBase: u('u_instanceBase'),
+    spread: u('u_spread'),
   };
 }
 
@@ -417,6 +427,11 @@ interface LineDraw {
   shade: number;
   fadeCount: number;
   partialIndex: number;
+  /** Spread (D-96): `base` 1 = draw the bands instead of the lines; `spread` 1 = thread widths per instance. */
+  base: number;
+  spread: number;
+  /** Lines at their run's depth (spread drawing). */
+  depth: boolean;
 }
 
 function resetLineDraw(d: LineDraw, halfWidthPx: number, alpha: number): LineDraw {
@@ -436,6 +451,9 @@ function resetLineDraw(d: LineDraw, halfWidthPx: number, alpha: number): LineDra
   d.shade = 0;
   d.fadeCount = 0;
   d.partialIndex = -1;
+  d.base = 0;
+  d.spread = 0;
+  d.depth = false;
   return d;
 }
 
@@ -456,6 +474,9 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
   let requestedDpr = 1;
 
   let stitches: LayerData = EMPTY_LAYER;
+  // Spread bands (D-96): worked out from the stitch segments once, when first asked for.
+  let stitchList: SegmentList | null = null;
+  let spreadDone = false;
   let jumps: LayerData = EMPTY_LAYER;
   let loose: LooseThreadList = EMPTY_LOOSE;
   let looseInstances = new ArrayBuffer(0);
@@ -596,6 +617,14 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     upload(gl, gpu.outlines, outlineData.lines);
     upload(gl, gpu.outlineHalos, outlineData.halos);
     applyCanvasSize();
+  }
+
+  /** Spread bands into the stitch instances (and the GPU) when `spread` is on and they are missing. */
+  function ensureSpread(): void {
+    if (options.spread !== true || spreadDone || !stitchList) return;
+    writeSpread(stitches.instances, spreadOf(stitchList));
+    spreadDone = true;
+    if (gpu && !lost) upload(gl, gpu.stitches, stitches.instances);
   }
 
   /** Build (and upload) the display-filter layers that are switched on and not built yet. */
@@ -761,10 +790,23 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
 
     // 1. Stitches. Realistic: shadow + thread quads per instance; the depth test keeps a run's
     //    shadow off its own stitches (see segments.ts "runs"). Hidden by the "stitches" filter.
+    //    Spread (D-96): every band first, then the threads, both at their run's depth, so a run's
+    //    band lies under its own threads and hides the threads of earlier runs.
     if (nStitches > 0 && options.showStitches !== false) {
       const partial = stitchProg.partial ? stitchProg.full : -1;
+      const spread = options.spread === true && spreadDone;
+      if (spread) {
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        useLine(g.line);
+        resetLineDraw(ld, s.threadHalfWidthPx, s.patternAlpha);
+        ld.base = 1;
+        ld.spread = 1;
+        ld.depth = true;
+        drawLine(g.line, g.stitches.vao, nStitches);
+      }
       if (realistic) {
-        useThread(realistic, s.threadHalfWidthPx, s.shadowAlpha, s.patternAlpha, 0, 0, 0, 0, partial, 0);
+        useThread(realistic, s.threadHalfWidthPx, s.shadowAlpha, s.patternAlpha, 0, 0, 0, 0, partial, 0, spread ? 1 : 0);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.bindVertexArray(g.stitches.vao);
@@ -774,7 +816,10 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         useLine(g.line);
         resetLineDraw(ld, s.threadHalfWidthPx, s.patternAlpha).partialIndex = partial;
         ld.shade = s.flatShade; // flat thread look (CV-09)
+        ld.depth = spread;
+        ld.spread = spread ? 1 : 0;
         drawLine(g.line, g.stitches.vao, nStitches);
+        gl.disable(gl.DEPTH_TEST);
       }
     }
 
@@ -909,7 +954,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       ld.overrideWeight = 1;
       drawLine(g.line, g.overlay.vao, overlay.count);
       if (realistic) {
-        useThread(realistic, s.overlayHalfWidthPx, 0, overlayA, overlayR, overlayG, overlayB, 1, -1, 0);
+        useThread(realistic, s.overlayHalfWidthPx, 0, overlayA, overlayR, overlayG, overlayB, 1, -1, 0, 0);
         gl.bindVertexArray(g.overlay.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, THREAD_QUAD_OFFSET_BYTES, overlay.count);
       } else {
@@ -955,9 +1000,11 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     overrideWeight: number,
     partialIndex: number,
     instanceBase: number,
+    spread: number,
   ): void {
     const s = frame;
     gl.useProgram(th.program);
+    gl.uniform1f(th.spread, spread);
     gl.uniform2f(th.center, view.centerX, view.centerY);
     gl.uniform2f(th.clipPerMm, clipX, clipY);
     gl.uniform1f(th.pxPerMm, s.pxPerMm);
@@ -995,6 +1042,9 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
     gl.uniform1f(p.shade, ld.shade);
     gl.uniform1f(p.fadeCount, ld.fadeCount);
     gl.uniform1i(p.partialIndex, ld.partialIndex);
+    gl.uniform1f(p.base, ld.base);
+    gl.uniform1f(p.spread, ld.spread);
+    gl.uniform2f(p.runDepth, ld.depth ? runScale : 0, ld.depth ? runStep : 0);
     gl.bindVertexArray(vao);
     gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, THREAD_QUAD_OFFSET_BYTES, count);
   }
@@ -1024,6 +1074,8 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       pointData = new ArrayBuffer(0);
       markerData = new ArrayBuffer(0);
       stitches = { instances: packInstances(segs.stitches, palette), cmd: segs.stitches.cmd, count: segs.stitches.count };
+      stitchList = segs.stitches;
+      spreadDone = false;
       jumps = { instances: packInstances(segs.jumps, palette), cmd: segs.jumps.cmd, count: segs.jumps.count };
       loose = segs.loose;
       looseInstances = packInstances(segs.loose, palette);
@@ -1040,6 +1092,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         upload(gl, gpu.markers, markerData);
       }
       ensureFilterLayers();
+      ensureSpread();
     },
 
     setOverlay(buffer: StitchBufferSource | null, color: string): void {
@@ -1098,6 +1151,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
         recentRgb = [c[0] / 255, c[1] / 255, c[2] / 255];
       }
       if (next.needlePoints === true || next.functionMarkers === true) ensureFilterLayers();
+      if (next.spread === true) ensureSpread();
     },
 
     resize(width: number, height: number, devicePixelRatio: number): void {
@@ -1125,6 +1179,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, gl: WebGL2Render
       canvas.removeEventListener('webglcontextrestored', onRestored, false);
       freeGpu();
       stitches = EMPTY_LAYER;
+      stitchList = null;
       jumps = EMPTY_LAYER;
       loose = EMPTY_LOOSE;
       looseInstances = new ArrayBuffer(0);

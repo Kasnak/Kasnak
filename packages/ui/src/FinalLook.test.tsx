@@ -192,6 +192,22 @@ describe('final look', () => {
     }
   });
 
+  it('shows the final product by default (the top stitching), and every stitch on request', async () => {
+    const engine = await renderApp();
+    const { dlg } = await openFinalLook();
+    await waitFor(() => expect(engine.mock.calls).toContain('topPattern'));
+    const all = within(dlg).getByRole('switch', { name: 'Show all stitches' });
+    expect(all.getAttribute('aria-checked')).toBe('false');
+    expect(within(dlg).getByText(/Off: only the stitching the finished piece shows/)).toBeTruthy();
+    const asked = engine.mock.calls.filter((c) => c === 'topPattern').length;
+    fireEvent.click(all);
+    expect(all.getAttribute('aria-checked')).toBe('true');
+    // back to the final product: the top stitching of this pattern is kept, not fetched again
+    fireEvent.click(all);
+    expect(all.getAttribute('aria-checked')).toBe('false');
+    expect(engine.mock.calls.filter((c) => c === 'topPattern').length).toBe(asked);
+  });
+
   it('web edition: the best render there, with a one-line note about the desktop app', async () => {
     await renderApp({ platform: 'web' });
     const { dlg } = await openFinalLook();

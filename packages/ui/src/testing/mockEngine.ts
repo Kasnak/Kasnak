@@ -1382,6 +1382,14 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
           syncLinks(d); // ui-decor (K5)
           return patternData(d);
         }),
+      // D-96: the mock sews no underlay, travel or locks, so the top stitching is the pattern
+      topPattern: (c) =>
+        delay('topPattern', () => {
+          const d = clone(design);
+          if (c) applyTo(d, c);
+          syncLinks(d);
+          return patternData(d);
+        }),
       objectStitches: (id) =>
         delay('objectStitches', () => {
           const o = design.objects.find((x) => x.id === id);

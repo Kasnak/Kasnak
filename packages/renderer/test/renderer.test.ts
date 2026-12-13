@@ -183,6 +183,38 @@ describe('createStitchRenderer: WebGL2 path', () => {
     r.dispose();
   });
 
+  it('spread (D-96): bands once when switched on, then a band pass before the threads at run depth, no uploads per frame', () => {
+    const { gl, calls } = mockGl();
+    const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));
+    r.resize(200, 100, 1);
+    r.setPattern(PATTERN, ['#ff0000', '#00ff00']);
+    calls.length = 0;
+    r.setOptions({ spread: true });
+    expect(calls.filter((c) => c.name === 'bufferData')).toHaveLength(1); // the stitch layer, with its bands
+    r.setOptions({ spread: true });
+    for (const mode of ['flat', 'realistic'] as const) {
+      r.setOptions({ mode });
+      calls.length = 0;
+      r.render();
+      expect(calls.some((c) => c.name === 'bufferData')).toBe(false);
+      const draws = calls.filter((c) => c.name === 'drawElementsInstanced').map((c) => [c.args[1], c.args[4]]);
+      expect(draws).toEqual([
+        [6, 4], // bands
+        [mode === 'flat' ? 6 : 12, 4], // threads
+      ]);
+      const base = calls.filter((c) => c.name === 'uniform1f' && (c.args[0] as { name: string }).name === 'u_base').map((c) => c.args[1]);
+      expect(base[0]).toBe(1);
+      const spreadOn = calls.filter((c) => c.name === 'uniform1f' && (c.args[0] as { name: string }).name === 'u_spread').map((c) => c.args[1]);
+      expect(spreadOn.every((v) => v === 1)).toBe(true);
+      expect(calls.some((c) => c.name === 'enable' && c.args[0] === calls.find((x) => x.name === 'disable')?.args[0])).toBe(true);
+    }
+    r.setOptions({ spread: false, mode: 'flat' });
+    calls.length = 0;
+    r.render();
+    expect(calls.filter((c) => c.name === 'drawElementsInstanced')).toHaveLength(1);
+    r.dispose();
+  });
+
   it('dispose deletes GL objects and makes further calls no-ops', () => {
     const { gl, calls } = mockGl();
     const r = createStitchRenderer(asCanvas(fakeCanvas({ webgl2: gl })));

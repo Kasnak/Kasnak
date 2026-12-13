@@ -141,6 +141,17 @@ pub async fn preview_pattern(app: AppHandle, doc: String, command: Command) -> C
     .await
 }
 
+/// The stitching the finished piece shows (D-96: no underlay, travel or locks), as a pattern
+/// frame; `command` (optional) as in `preview_pattern`. Document unchanged.
+#[tauri::command]
+pub async fn top_pattern(app: AppHandle, doc: String, command: Option<Command>) -> CmdResult<Response> {
+    with_doc(&app, &doc, "top_pattern", move |s| {
+        let p = s.engine.top_pattern(command).map_err(err)?;
+        pattern_frame(s.engine.revision(), &p)
+    })
+    .await
+}
+
 /// One object's stitches: bare 12-byte records (color block 0).
 #[tauri::command]
 pub async fn object_stitches(app: AppHandle, doc: String, id: ObjectId) -> CmdResult<Response> {

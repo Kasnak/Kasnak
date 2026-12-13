@@ -61,6 +61,7 @@ r.requestRender();                                // or r.render() for an immedi
 | `src/markers.ts` | pure: display-filter layers — needle points, function markers (trim / stop / colour change), outline packing (§9) |
 | `src/color.ts` | pure: hex parsing, per-block palette with fallbacks |
 | `src/style.ts` | pure: per-frame style (widths, fades, alphas) written into a reused object; option merging |
+| `src/spread.ts` | pure: final-product spread — thread spacing per stitch, band / thread widths, GLSL decoder (§11) |
 | `src/view.ts` | pure: view math (`fitView`, `zoomAt`, `panBy`, `worldToScreen`, `screenToWorld`) |
 | `src/gl/shaders.ts` | GLSL ES 3.00 sources |
 | `src/gl/webgl2.ts` | thin GL glue: programs, VAOs, uploads, draw calls, context loss |
@@ -205,6 +206,8 @@ confirm 60 fps at 1920×1080 on such hardware (Benchmark loop checkbox in the de
   `functionMarkers`, `flatShading`; method `setOutlines(lines | null)` with type `OutlineLine`;
   helpers `buildNeedlePoints`, `buildFunctionMarkers`, `markerCountAtProgress`, `packOutlines`,
   type `PointList`.
+- Final product (§11, D-96): option `spread`; helpers `spreadOf`, `coreWidth`, `bandWidth`,
+  `SPREAD_FACTOR`, `CORE_FACTOR`, `SPREAD_OPEN_MM`.
 
 ## 7. Limits and known gaps
 
@@ -372,3 +375,30 @@ appliqué's placement stop.
 - **Canvas2D:** the pieces are drawn directly every frame.
 - Helpers for other 2D surfaces: `drawFabricPieces(ctx, pieces, view, cssW, cssH, dpr)`,
   `drawFabricPiecesWith(ctx, pieces, pxPerMm, tx, ty)`, `visibleFabrics`, `planFabricRaster`.
+
+## 11. Final product: spread thread (PLAN.md D-96)
+`setOptions({ spread: true })` draws the stitches as a sewn piece shows them (Final look). The
+pattern is the engine's `topPattern` (no underlay, travel or lock stitches); the renderer adds how
+thread lies once sewn (`src/spread.ts`, unit-tested):
+
+- **Spacing** of each stitch (once per pattern, ~110 ms for 30,000 stitches in Node): the nearest
+  stitches of the same run lying within 20° of parallel beside its midpoint, one on each side, the
+  nearer of the two; skipped: its own neighbours in the stream (a satin's return stitch, the next
+  stitch of a fill row) and stitches on the same line (bean stitch). Fanning stitches count the far
+  end. A satin (the stitch turns back over itself) has half the distance to its next stitch in the
+  same direction. Neighbours on one side only (outlines, edge rows) or threads over 0.65 mm apart
+  (light fills, ripple, stipple) = no spread. Stored in the alpha byte of the stitch instances
+  (`spacing / 0.65 × 255`; colours are opaque, so the byte was unused).
+- **Thread:** never thinner than the thread, 1.08 × the spacing where rows lie open, so they close
+  up and nothing sewn before shows between them. Spread threads are lit evenly across (diffuse light
+  from straight above, flat highlight centred): packed rows (fills sew adjacent rows half the
+  spacing apart, D-33) overlap, and the half left showing then looks the same whichever way a fill
+  section was sewn, so sections no longer show as light and dark bands.
+- **Band:** a matte band of the thread colour (× 0.78), 1.15 × two spacings wide with square ends,
+  drawn under the threads (`LINE` program, `u_base`): it fills the triangles at a satin's edges, the
+  gaps at round thread ends and uneven rows.
+- **Order:** all bands first, then all threads, both at their run's depth (`LEQUAL`): a run's band
+  lies under its own threads and hides the threads of earlier runs; realistic drop shadows still
+  fall only on earlier runs. Flat mode uses the same depth pass.
+- Running stitches and details without spread keep the thread width and get no band. Canvas2D
+  ignores `spread` (threads only).

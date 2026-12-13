@@ -10,6 +10,10 @@
 // (`view`); export draws the whole scene into a larger canvas. Stitches come from cached rasters
 // (raster.ts): the whole design once, then the visible part at screen resolution after zooming
 // stops, so close-ups are sharp and the view never waits for the renderer.
+//
+// Final product (D-96, default): only the stitching the finished piece shows (the engine's
+// `topPattern`: no underlay, travel or lock stitches), its fill and satin rows closed up as sewn
+// thread lies (the renderer's spread bands). "Show all stitches" draws every stitch as the canvas does.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +28,7 @@ import {
   productViews,
   type Garment,
 } from '@kasnak/garments';
-import type { Point } from '@kasnak/engine-api';
+import type { PatternData, Point } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { currentFabricPieces } from '../../decor/fabric';
 import { unionRects } from '../../lib/geometry';
@@ -47,12 +51,13 @@ import {
 } from '../../lib/preview';
 import { documentName } from '../../store/store';
 import { Modal } from '../common/Modal';
-import { NumberField, Segmented } from '../common/controls';
+import { NumberField, Segmented, SwitchRow } from '../common/controls';
 import { NumberInput } from '../common/NumberInput';
 import { drawFabric, rasterPpm, StitchRaster, type Raster } from './raster';
 // ui-production (K3, OU-05): this mock-up on the customer approval sheet
 import { BadgeCheck } from 'lucide-react';
 import { sendMockupToApproval } from '../../production/mockup';
+import { colorwayViewCommand } from '../../production/colorways';
 
 type Mode = 'fabric' | 'product' | 'photo';
 /** The scene the view opens on. */
@@ -130,6 +135,21 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
   const [opener] = useState(() => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => () => void setTimeout(() => opener?.isConnected && opener.focus(), 0), [opener]);
   const rmode = realistic ? 'realistic' : 'flat';
+  // Final product (D-96): the top stitching, fetched once per pattern; every stitch on request.
+  const [allStitches, setAllStitches] = useState(false);
+  const [top, setTop] = useState<{ of: PatternData; p: PatternData } | null>(null);
+  useEffect(() => {
+    if (!pattern || allStitches || !c.engine.topPattern || top?.of === pattern) return;
+    let alive = true;
+    c.engine
+      .topPattern(colorwayViewCommand(c.store.getState()))
+      .catch(() => pattern) // shortcut: on an engine error every stitch is closed up instead
+      .then((p) => alive && setTop({ of: pattern, p }));
+    return () => void (alive = false);
+  }, [c, pattern, allStitches, top]);
+  // While the top stitching comes (a big design on the web: a second or two), every stitch, closed up.
+  const topPending = !allStitches && !!c.engine.topPattern && top?.of !== pattern;
+  const stitches = allStitches || topPending || !top ? pattern : top.p;
   /** The fabric scene's area: the design with a margin of fabric around it. */
   const fabricArea = useMemo(() => {
     if (!design) return { minX: -50, minY: -50, maxX: 50, maxY: 50 };
@@ -199,6 +219,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
   const layerRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const raster = useRef(new StitchRaster());
+  raster.current.spread = !allStitches; // the final product: rows closed up as sewn (D-96)
   const [, setTick] = useState(0);
   const redraw = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => () => raster.current.dispose(), []);
@@ -310,25 +331,25 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
 
   /** The design's stitches on `l` through `m` (design mm → canvas px). */
   const drawStitches = (l: CanvasRenderingContext2D, m: Matrix, w: number, h: number, forExport: boolean) => {
-    if (!pattern || !design) return;
+    if (!stitches || !design) return;
     const rb = { minX: design.minX - 2, minY: design.minY - 2, maxX: design.maxX + 2, maxY: design.maxY + 2 }; // pull compensation, thread width
     const scale = Math.hypot(m[0], m[1]);
     const R = raster.current;
     const layers: Raster[] = [];
     if (forExport) {
-      const r = R.render('export', pattern, rb, scale, rmode);
+      const r = R.render('export', stitches, rb, scale, rmode);
       if (r) layers.push(r);
     } else {
-      const base = R.get('base', pattern, rmode);
+      const base = R.get('base', stitches, rmode);
       if (base) layers.push(base);
-      else R.schedule('base', pattern, rb, Math.min(BASE_PPM, BASE_PX / Math.max(rb.maxX - rb.minX, rb.maxY - rb.minY)), rmode, redraw, 30);
+      else R.schedule('base', stitches, rb, Math.min(BASE_PPM, BASE_PX / Math.max(rb.maxX - rb.minX, rb.maxY - rb.minY)), rmode, redraw, 30);
       // Closer than the whole-design raster: the visible part at screen resolution, once zooming stops.
       const vis = base && scale > base.ppm * 1.1 ? visibleArea(m, 0, 0, w, h, rb) : null;
       if (vis) {
         const area = visibleArea(m, -0.15 * w, -0.15 * h, 1.15 * w, 1.15 * h, rb)!;
-        const d = R.get('detail', pattern, rmode);
+        const d = R.get('detail', stitches, rmode);
         if (d) layers.push(d);
-        if (!d || !contains(d.area, vis) || d.ppm < rasterPpm(area, scale) * 0.85) R.schedule('detail', pattern, area, scale, rmode, redraw);
+        if (!d || !contains(d.area, vis) || d.ppm < rasterPpm(area, scale) * 0.85) R.schedule('detail', stitches, area, scale, rmode, redraw);
       }
     }
     l.setTransform(...m);
@@ -346,7 +367,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
       ctx.fillRect(0, 0, w, h);
     }
     if (sc.base) ctx.drawImage(sc.base.img, sc.fit.ox, sc.fit.oy, sc.base.w * sc.fit.zoom, sc.base.h * sc.fit.zoom);
-    if (pattern && design && sc.m) {
+    if (stitches && design && sc.m) {
       const layer = !forExport && layerRef.current ? layerRef.current : document.createElement('canvas');
       if (!forExport) layerRef.current = layer;
       layer.width = w;
@@ -623,7 +644,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
       const sc = scene(w, h, 0, true);
       ctx.setTransform(s, 0, 0, s, 0, 0);
       ctx.drawImage(photo.img, 0, 0);
-      if (pattern && design && sc.m) {
+      if (stitches && design && sc.m) {
         const exp = document.createElement('canvas');
         exp.width = w;
         exp.height = h;
@@ -648,7 +669,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
   const colours = [...new Set([...garment.defaultColors, ...FABRIC_COLORS.map((f) => f.hex)])];
   const colourName = (hex: string) => FABRIC_COLORS.find((f) => f.hex.toLowerCase() === hex.toLowerCase())?.name[lang] ?? hex;
   const designSize = design ? { w: Math.round((design.maxX - design.minX) * 10) / 10, h: Math.round((design.maxY - design.minY) * 10) / 10 } : null;
-  const busy = !!(pattern && design && (mode !== 'photo' || photo) && !raster.current.get('base', pattern, rmode));
+  const busy = !!(pattern && design && (mode !== 'photo' || photo) && (topPending || !stitches || !raster.current.get('base', stitches, rmode)));
   const shown = scene(W, H, PAD, false);
   const percent = shown.m ? Math.round((Math.hypot(shown.m[0], shown.m[1]) / (PX_PER_MM * dpr)) * 100) : null;
 
@@ -891,6 +912,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
               )}
             </>
           )}
+          <SwitchRow label={t('finalLook.allStitches')} hint={t('finalLook.allStitchesHint')} checked={allStitches} onChange={setAllStitches} />
           <p className="k-field-hint">{t('finalLook.panHint')}</p>
           <div className="k-preview-actions">
             <Segmented<'1600' | '4000'>
@@ -902,12 +924,12 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
               ]}
               onChange={setExportSize}
             />
-            <button type="button" className="k-btn primary" disabled={exporting || !design || (mode === 'photo' && !photo)} aria-busy={exporting} onClick={() => void exportPng()}>
+            <button type="button" className="k-btn primary" disabled={exporting || !design || topPending || (mode === 'photo' && !photo)} aria-busy={exporting} onClick={() => void exportPng()}>
               {exporting ? <LoaderCircle size={15} className="k-spin" aria-hidden /> : <Download size={15} aria-hidden />}
               {exporting ? t('preview.exporting') : t('preview.export')}
             </button>
             {/* ui-production (K3, OU-05) */}
-            <button type="button" className="k-btn" disabled={exporting || !design || (mode === 'photo' && !photo)} onClick={() => void onApprovalSheet()} title={t('prod.report.useMockupHint')}>
+            <button type="button" className="k-btn" disabled={exporting || !design || topPending || (mode === 'photo' && !photo)} onClick={() => void onApprovalSheet()} title={t('prod.report.useMockupHint')}>
               <BadgeCheck size={15} aria-hidden /> {t('prod.report.useMockup')}
             </button>
           </div>

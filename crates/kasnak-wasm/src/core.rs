@@ -433,6 +433,17 @@ impl EngineCore {
         frame_pattern(self.engine.revision(), &pattern)
     }
 
+    /// The stitching the finished piece shows (D-96: no underlay, travel or locks), framed;
+    /// `command` (JSON, empty or `null` = none) is applied to a scratch copy first.
+    pub fn top_pattern_frame(&mut self, command: &str) -> WebResult<Vec<u8>> {
+        let cmd = match command.trim() {
+            "" | "null" => None,
+            json => Some(parse_command(json)?),
+        };
+        let pattern = self.engine.top_pattern(cmd)?;
+        frame_pattern(self.engine.revision(), &pattern)
+    }
+
     /// One object's stitches in the binary stitch format (color block 0).
     pub fn object_stitches(&mut self, id: &str) -> WebResult<Vec<u8>> {
         let id = parse_id(id)?;

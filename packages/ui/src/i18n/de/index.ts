@@ -573,6 +573,8 @@ export const de: Translation = {
     percentTip: '100 % ist die echte Größe',
     rendering: 'Stiche werden gezeichnet…',
     webNote: 'Flache Ansicht: Die realistische Garnansicht gibt es in der Desktop-App.',
+    allStitches: 'Alle Stiche zeigen',
+    allStitchesHint: 'Aus: nur die Stiche, die das fertige Stück zeigt, das Garn geschlossen wie gestickt. An: jeder Stich wie auf der Arbeitsfläche (auch Unterlage, Verbindungs- und Vernähstiche).',
   },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {

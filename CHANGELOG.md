@@ -9,6 +9,14 @@ features, the last number with fixes. The version is shown in Help ▸ About, in
 Windows' Settings ▸ Apps and in the installer's file name. A "+" after the commit in About means
 the build was made from uncommitted changes.
 
+## [0.7.1] — 2026-12-13
+
+### Changed
+- Final look shows the finished piece (PLAN.md D-96): only the stitching you see once it is sewn
+  (no underlay, travel or lock stitches peeking through), with fills and satins closed up the way
+  sewn thread lies, in every scene and in the exported PNG. "Show all stitches" switches back to
+  every stitch as on the canvas. The canvas and machine files are unchanged.
+
 ## [0.7.0] — 2026-12-13
 
 ### Added

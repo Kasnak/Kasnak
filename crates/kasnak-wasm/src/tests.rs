@@ -148,6 +148,14 @@ fn pattern_preview_and_analysis() {
     assert!(pf.commands.len() > f.commands.len());
     assert_eq!(core.state().revision, rev);
 
+    // D-96: the top stitching (no underlay, travel or locks): fewer commands, same revision
+    let top = decode_frame(&core.top_pattern_frame("").unwrap()).unwrap().commands.len();
+    assert!(top > 0 && top < f.commands.len(), "{top} vs {}", f.commands.len());
+    let with = core.top_pattern_frame(&add(fill_square(20.0, 0.0, 10.0))).unwrap();
+    assert!(decode_frame(&with).unwrap().commands.len() > top);
+    assert!(core.top_pattern_frame("{").is_err());
+    assert_eq!(core.state().revision, rev);
+
     let obj = core.object_stitches(&id.to_string()).unwrap();
     assert!(!obj.is_empty() && obj.len().is_multiple_of(12));
 

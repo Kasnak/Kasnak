@@ -111,6 +111,7 @@ pub fn run() {
             engine_cmds::mark_saved,
             engine_cmds::pattern,
             engine_cmds::preview_pattern,
+            engine_cmds::top_pattern,
             engine_cmds::object_stitches,
             engine_cmds::object_outlines,
             engine_cmds::object_bounds,

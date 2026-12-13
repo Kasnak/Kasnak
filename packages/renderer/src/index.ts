@@ -74,6 +74,7 @@ export {
   type FabricRasterPlan,
 } from './fabric';
 export { DEFAULT_THREAD_WIDTH_MM } from './style';
+export { bandWidth, CORE_FACTOR, coreWidth, SPREAD_FACTOR, SPREAD_OPEN_MM, spreadOf } from './spread';
 export { fitView, isValidView, panBy, screenToWorld, worldToScreen, zoomAt, type Vec2 } from './view';
 
 /** Options for `createStitchRenderer` (addition to the contract). */

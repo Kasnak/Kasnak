@@ -595,6 +595,8 @@ export const en = {
     percentTip: '100 % is the real size',
     rendering: 'Drawing the stitches…',
     webNote: 'Flat view: the realistic thread view is in the desktop app.',
+    allStitches: 'Show all stitches',
+    allStitchesHint: 'Off: only the stitching the finished piece shows, the thread closed up as sewn. On: every stitch as on the canvas (underlay, travel and lock stitches too).',
   },
   /** Extra search words for the command palette, by action id (dots → underscores). */
   keywords: {

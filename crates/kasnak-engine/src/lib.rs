@@ -55,6 +55,7 @@ mod split;
 mod stats;
 mod swatches;
 mod text_ops;
+mod top;
 mod usage;
 mod validate;
 
@@ -1634,6 +1635,8 @@ mod tests_multi;
 mod tests_plan;
 #[cfg(test)]
 mod tests_shaping;
+#[cfg(test)]
+mod tests_top;
 #[cfg(test)]
 mod tests_z_checks;
 #[cfg(test)]

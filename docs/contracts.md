@@ -530,3 +530,26 @@ byte-identically; `DEFAULTS_VERSION` is unchanged.
   `echo_quilting`; `ripple_spiral` = spiral on); `set_params` ripple `spacing` 1–15,
   `stitch_length` 1–6, `spiral`, `repeats` 1 / 3 (alias `passes`); `shape_objects` op
   `break_into_columns` (one object per call).
+
+## Final look: the finished piece (D-96)
+
+Drawing only: machine files, the planned pattern and every count are unchanged (engine test
+`tests_top::top_pattern_leaves_the_sewn_pattern_and_machine_files_byte_identical`).
+
+- **kasnak-engine:** `Engine::top_pattern(cmd: Option<Command>) -> Result<StitchPattern>`: every
+  visible object generated as sewn but without underlay (text without its lettering underlay), in
+  sewing order (the sewing view: guides left out, multi-thread text in parts), joined by jumps; a
+  colour change where the next object's thread differs; ends with `End`. No travel, locks, trims,
+  basting or marks. `cmd` is applied to a scratch copy first (the active colourway's palette). The
+  generated objects go through the preview cache; the document, its cache and planned pattern are
+  untouched (`src/top.rs`).
+- **@kasnak/engine-api:** `EngineApi.topPattern?(command?: Command | null): Promise<PatternData>`
+  (desktop command `top_pattern { doc, command }`, wasm `topPattern(commandJson | "")`, both a
+  pattern frame like `pattern`).
+- **@kasnak/renderer:** `ExtendedRenderOptions.spread?: boolean` (default false): fill and satin
+  threads at least the thread width and 1.08 × their spacing, lit evenly across, over a matte band
+  1.15 × two spacings wide, later runs on top; running stitches unchanged (docs/renderer.md §11). Helpers `spreadOf`, `coreWidth`,
+  `bandWidth`, `SPREAD_FACTOR`, `CORE_FACTOR`, `SPREAD_OPEN_MM`.
+- **UI:** Final look draws `topPattern` with `spread` in every scene and in its PNG export; the
+  "Show all stitches" switch (`finalLook.allStitches`) draws the canvas pattern as before. Engines
+  without `topPattern` get the full pattern with `spread`.

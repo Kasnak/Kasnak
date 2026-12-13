@@ -1,7 +1,8 @@
 // Final look: stitch rasters and the woven fabric (drawn in code, no image assets).
 //
 // StitchRaster renders the design's stitches (realistic on desktop, flat with thread shading on
-// the web) into 2D canvases with one offscreen renderer. Each slot keeps one raster: `base` (the
+// the web) into 2D canvases with one offscreen renderer; with `spread` on (the final product,
+// D-96) fill and satin rows close up as sewn thread does. Each slot keeps one raster: `base` (the
 // whole design at a moderate resolution, drawn scaled while zooming), `detail` (the visible part
 // at screen resolution, rendered once zooming stops) and `export`. `schedule` debounces a render
 // so wheel zooming and dragging never wait for the renderer.
@@ -23,6 +24,7 @@ export interface Raster {
   ppm: number;
   pattern: PatternData;
   mode: RasterMode;
+  spread: boolean;
   key: string;
 }
 
@@ -45,11 +47,13 @@ export class StitchRaster {
   private pending = new Map<RasterSlot, { key: string; timer: ReturnType<typeof setTimeout> }>();
   /** Appliqué fabric under the stitches (realistic render). */
   fabrics: readonly FabricPiece[] | null = null;
+  /** Spread bands: rows of fills and satins closed up (the final product, D-96). */
+  spread = false;
 
-  /** The slot's raster when it was made for this pattern and mode. */
+  /** The slot's raster when it was made for this pattern, mode and spread. */
   get(slot: RasterSlot, pattern: PatternData, mode: RasterMode): Raster | null {
     const r = this.slots.get(slot);
-    return r && r.pattern === pattern && r.mode === mode ? r : null;
+    return r && r.pattern === pattern && r.mode === mode && r.spread === this.spread ? r : null;
   }
 
   /** Render now; the same pattern, mode, area and scale come back from the cache. */
@@ -79,7 +83,7 @@ export class StitchRaster {
       this.fabricsSent = fabrics;
     }
     r.setView({ centerX: area.minX + bw / 2, centerY: area.minY + bh / 2, zoom: ppm });
-    r.setOptions({ mode, showJumps: false, progress: undefined, background: undefined, flatShading: mode === 'flat' ? FLAT_THREAD_SHADING : 0 });
+    r.setOptions({ mode, showJumps: false, progress: undefined, background: undefined, flatShading: mode === 'flat' ? FLAT_THREAD_SHADING : 0, spread: this.spread });
     r.render();
     const out = this.slots.get(slot)?.canvas ?? document.createElement('canvas');
     out.width = w;
@@ -93,7 +97,7 @@ export class StitchRaster {
     if (!ctx) return null;
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(this.glCanvas, 0, 0, w, h);
-    const made: Raster = { canvas: out, area, ppm, pattern, mode, key };
+    const made: Raster = { canvas: out, area, ppm, pattern, mode, spread: this.spread, key };
     this.slots.set(slot, made);
     return made;
   }
@@ -103,13 +107,13 @@ export class StitchRaster {
     const key = `${areaKey(area)}|${rasterPpm(area, pxPerMm).toFixed(2)}`;
     if (this.get(slot, pattern, mode)?.key === key) return; // made already: never loop
     const p = this.pending.get(slot);
-    if (p?.key === `${key}|${mode}`) return;
+    if (p?.key === `${key}|${mode}|${this.spread}`) return;
     if (p) clearTimeout(p.timer);
     const timer = setTimeout(() => {
       this.pending.delete(slot);
       if (this.render(slot, pattern, area, pxPerMm, mode)) done();
     }, delay);
-    this.pending.set(slot, { key: `${key}|${mode}`, timer });
+    this.pending.set(slot, { key: `${key}|${mode}|${this.spread}`, timer });
   }
 
   dispose(): void {

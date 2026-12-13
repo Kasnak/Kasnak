@@ -109,6 +109,13 @@ export interface ExtendedRenderOptions extends RenderOptions {
    * width (`threadWidthMm` × zoom). Default 0 = solid colour. Ignored by realistic mode and Canvas2D.
    */
   flatShading?: number;
+  /**
+   * Final-product drawing (D-96): a matte band of thread colour under every fill and satin stitch,
+   * as wide as its rows are apart (see `spread.ts`), so surfaces close up as sewn thread does;
+   * the threads keep their width and look on top, running stitches get no band. Later runs hide
+   * earlier ones. Default false. WebGL2 only (Canvas2D draws the threads alone).
+   */
+  spread?: boolean;
 }
 
 /** A vector outline drawn by `setOutlines` (display filter CV-10): world mm points. */

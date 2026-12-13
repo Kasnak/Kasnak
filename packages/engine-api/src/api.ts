@@ -552,6 +552,15 @@ export interface EngineApi {
   measure?(): Promise<StitchMetrics>;
   /** Optional: every trim of the current pattern with where and why. */
   cuts?(): Promise<CutInfo[]>;
+
+  // ----- D-96 -----
+  /**
+   * Optional: the stitching the finished piece shows, for the Final look view. Every visible
+   * object generated without underlay, in sewing order, joined by jumps: no travel, lock stitches
+   * or trims (colour blocks as the threads change). `command` as in `previewPattern` (the active
+   * colourway's palette). Drawing only: never planned, exported or counted.
+   */
+  topPattern?(command?: Command | null): Promise<PatternData>;
 }
 
 /** Options of `simplifyDesign`; a missing / null field leaves that aspect alone. */

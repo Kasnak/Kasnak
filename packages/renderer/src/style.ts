@@ -25,6 +25,7 @@ export const DEFAULT_OPTIONS: Readonly<ExtendedRenderOptions> = {
   needlePoints: false,
   functionMarkers: false,
   flatShading: 0,
+  spread: false,
 };
 
 /** Everything the back ends need for one frame, in device pixels. */
@@ -194,6 +195,7 @@ export function mergeOptions(target: ExtendedRenderOptions, next: Partial<Extend
   if (typeof next.showStitches === 'boolean') target.showStitches = next.showStitches;
   if (typeof next.needlePoints === 'boolean') target.needlePoints = next.needlePoints;
   if (typeof next.functionMarkers === 'boolean') target.functionMarkers = next.functionMarkers;
+  if (typeof next.spread === 'boolean') target.spread = next.spread;
   if ('flatShading' in next) {
     const v = next.flatShading;
     target.flatShading = typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;

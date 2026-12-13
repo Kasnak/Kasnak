@@ -94,6 +94,15 @@ describe('K4 / K5 engine calls (desktop)', () => {
     expect(p.revision).toBe(4);
     expect(new Float32Array(p.buffer)[0]).toBe(1.5);
     expect(invoke).toHaveBeenLastCalledWith('hooping_pattern', { doc: 'd1', index: 1 }, undefined);
+
+    // D-96: the top stitching for Final look, with or without a colourway command
+    invoke.mockResolvedValueOnce(buf({ revision: 4, threads: [{ color: '#ff0000', name: 'Red' }], commands: 1 }, record));
+    expect((await e.topPattern!()).revision).toBe(4);
+    expect(invoke).toHaveBeenLastCalledWith('top_pattern', { doc: 'd1', command: null }, undefined);
+    const command = { type: 'set_palette' as const, palette: [] };
+    invoke.mockResolvedValueOnce(buf({ revision: 4, threads: [], commands: 1 }, record));
+    await e.topPattern!(command);
+    expect(invoke).toHaveBeenLastCalledWith('top_pattern', { doc: 'd1', command }, undefined);
   });
 
   it('motifs: built-ins asked once, motif from an object', async () => {

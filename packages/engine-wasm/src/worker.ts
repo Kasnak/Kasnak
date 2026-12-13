@@ -37,6 +37,7 @@ interface WasmEngineHandle {
   autoSequence(): string;
   pattern(): Uint8Array;
   previewPattern(command: string): Uint8Array;
+  topPattern(command: string): Uint8Array;
   objectStitches(id: string): Uint8Array;
   objectOutlines(id: string): string;
   objectBounds(): string;
@@ -135,6 +136,7 @@ const handlers: Handlers = {
   autoSequence: (e) => json(e.autoSequence()),
   pattern: (e) => decodePatternFrame(e.pattern()),
   previewPattern: (e, command) => decodePatternFrame(e.previewPattern(JSON.stringify(command))),
+  topPattern: (e, command) => decodePatternFrame(e.topPattern(command ? JSON.stringify(command) : '')),
   objectStitches: (e, id) => ownBuffer(e.objectStitches(id)),
   objectOutlines: (e, id) => json(e.objectOutlines(id)),
   objectBounds: (e) => json(e.objectBounds()),

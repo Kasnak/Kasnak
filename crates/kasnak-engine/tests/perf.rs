@@ -113,3 +113,20 @@ fn colorway_switch_50k_under_20ms() {
     assert!(edit_and_switch.as_millis() < 20, "colorway edit + switch took {edit_and_switch:?}");
     assert!(switch.as_millis() < 20, "colorway switch took {switch:?}");
 }
+
+/// D-96: Final look's top stitching (every object again without underlay, no planning). Cold =
+/// first call after an edit (generation through the preview cache), warm = the view reopened.
+#[test]
+#[ignore]
+fn top_pattern_50k() {
+    let mut e = Engine::new();
+    build_50k(&mut e);
+    let n = e.stitch_pattern().unwrap().stitch_count();
+    let t = Instant::now();
+    let top = e.top_pattern(None).unwrap();
+    let cold = t.elapsed();
+    let warm = best_of(5, || e.top_pattern(None).unwrap());
+    eprintln!("design: {n} stitches; top stitching: {} stitches", top.stitch_count());
+    eprintln!("top pattern: cold {cold:?}, warm {warm:?}");
+    assert!(cold.as_millis() < 1000, "top pattern took {cold:?}");
+}

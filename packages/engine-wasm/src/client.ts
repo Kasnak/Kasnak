@@ -578,6 +578,7 @@ class WebSession {
 
       pattern: () => rpc.call(doc, 'pattern'),
       previewPattern: (command: Command) => rpc.call(doc, 'previewPattern', command),
+      topPattern: (command?: Command | null) => rpc.call(doc, 'topPattern', command ?? null),
       objectStitches: (id: ObjectId) => rpc.call(doc, 'objectStitches', id),
       objectOutlines: (id: ObjectId) => rpc.call(doc, 'objectOutlines', id),
       objectBounds: () => rpc.call(doc, 'objectBounds'),

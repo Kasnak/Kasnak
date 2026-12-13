@@ -595,6 +595,8 @@ export const tr: Translation = {
     percentTip: '%100 gerçek boyuttur',
     rendering: 'Dikişler çiziliyor…',
     webNote: 'Düz görünüm: gerçekçi iplik görünümü masaüstü uygulamasında.',
+    allStitches: 'Tüm dikişleri göster',
+    allStitchesHint: 'Kapalı: yalnızca bitmiş üründe görünen dikişler, iplik dikildiği gibi kapanmış. Açık: tuvaldeki gibi her dikiş (alt dikiş, geçiş ve kilit dikişleri de).',
   },
   keywords: {
     // ui-arrange (K1)

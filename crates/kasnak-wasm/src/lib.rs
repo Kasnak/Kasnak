@@ -33,6 +33,7 @@
 //!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
 //!   (see `k45.rs`; file lists as [`frame_files`]).
 //! - Wave Z (D-66): `simplifyDesign`, `makeSwatches` (both pure), `measure`, `cuts` (see `z.rs`).
+//! - Final look (D-96): `topPattern` (the top stitching, a pattern frame).
 //! - Built-in fonts (D-63): the wasm32 build does not compile the converted built-in fonts in
 //!   (kasnak-text `external-fonts`); the worker registers the `.kasfont` files with
 //!   `registerBuiltinFont` before it reports ready (`builtinFontFiles`, `missingBuiltinFonts`).
@@ -226,6 +227,12 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = previewPattern)]
     pub fn preview_pattern(&mut self, command: &str) -> JsResult<Vec<u8>> {
         js(self.core.preview_pattern_frame(command))
+    }
+
+    /// The stitching the finished piece shows (D-96), as a frame; `command` JSON or empty.
+    #[wasm_bindgen(js_name = topPattern)]
+    pub fn top_pattern(&mut self, command: &str) -> JsResult<Vec<u8>> {
+        js(self.core.top_pattern_frame(command))
     }
 
     /// One object's stitch buffer (12 bytes/command, color block 0).

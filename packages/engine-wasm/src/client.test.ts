@@ -356,6 +356,8 @@ describe('waves K4 / K5 (D-54…D-61)', () => {
     expect(last().args[0]).toMatchObject({ settings: { overlap: 2 } });
     await a.hoopingPattern!(1);
     expect(last()).toMatchObject({ method: 'hoopingPattern', args: [1] });
+    await a.topPattern!();
+    expect(last()).toMatchObject({ method: 'topPattern', args: [null] });
     await a.glyphLayout!('t1');
     expect(last()).toMatchObject({ method: 'glyphLayout', args: ['t1'] });
     await a.exportHoopings!('pes');
