@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.7.6] — 2026-12-14
+
 ### Added
 - Image to embroidery: a new style, **Portrait (faceless)** (PLAN.md D-101). From an ordinary photo of one or more
   people it makes a low-detail design like the "faceless portrait" shirts: the background is
