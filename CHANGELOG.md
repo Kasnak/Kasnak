@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.7.7] — 2026-12-14
+
 ### Added
 - Portrait (faceless): a **Detail** slider from 1 to 5 (PLAN.md D-102). 1 keeps only the
   shapes (hair, skin, clothes); 2 adds glasses and full beards; 3, the default, adds moustaches,
