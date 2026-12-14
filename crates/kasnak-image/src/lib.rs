@@ -65,8 +65,9 @@
 //!
 //! Portrait (faceless) style: [`DigitizeStyle::Portrait`] runs a person-segmentation model
 //! (cargo feature `portrait-model`, enabled by the desktop app and the CLI) instead of steps 2–8;
-//! see the `portrait` module. [`AutoDigitizeOptions::height_mm`] sets the design height
-//! instead of the width (any style).
+//! see the `portrait` module; [`AutoDigitizeOptions::portrait_detail`] sets its level of detail
+//! (1–5). [`AutoDigitizeOptions::height_mm`] sets the design height instead of the width (any
+//! style).
 
 mod adjust;
 mod chart;
@@ -158,6 +159,11 @@ pub struct AutoDigitizeOptions {
     /// Final design height in mm; when set, `width_mm` is ignored and the width follows the
     /// aspect ratio. `None` = `width_mm` sets the size. `auto_digitize` only.
     pub height_mm: Option<f64>,
+    /// Portrait style only: detail level 1–5. 1 = silhouettes (hair, skin, garments); 2 = +
+    /// glasses and full beards; 3 = + small facial hair (moustache, goatee) and detail lines;
+    /// 4–5 = more detail lines and smaller accessories. The face stays featureless at every
+    /// level. `None` = 3; other values are an error.
+    pub portrait_detail: Option<u8>,
 }
 
 impl Default for AutoDigitizeOptions {
@@ -182,6 +188,7 @@ impl Default for AutoDigitizeOptions {
             region_mode: RegionMode::Fill,
             outlines_only: false,
             height_mm: None,
+            portrait_detail: None,
         }
     }
 }
@@ -364,6 +371,8 @@ struct Settings {
     outline_width_mm: f64,
     /// Design height (mm) instead of the width.
     height_mm: Option<f64>,
+    /// Portrait detail level, 1–5.
+    portrait_detail: u8,
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
@@ -388,6 +397,11 @@ impl Settings {
         {
             return Err(Error::Invalid(format!("height_mm must be between 0 and 10000 mm, got {hm}")));
         }
+        if let Some(d) = o.portrait_detail
+            && !(1..=5).contains(&d)
+        {
+            return Err(Error::Invalid(format!("portrait_detail must be between 1 and 5, got {d}")));
+        }
         Ok(Settings {
             width_mm: o.width_mm,
             k,
@@ -402,6 +416,7 @@ impl Settings {
             outline_style: o.outline_style,
             outline_width_mm,
             height_mm: o.height_mm,
+            portrait_detail: o.portrait_detail.unwrap_or(3),
         })
     }
     /// Target working pixel size (mm).
@@ -2397,5 +2412,14 @@ mod tests {
         assert_eq!(s.min_region_mm2, 0.0);
         o.max_colors = 1000;
         assert_eq!(Settings::new(&o).unwrap().k, MAX_COLORS);
+        assert_eq!(Settings::new(&o).unwrap().portrait_detail, 3);
+        for d in 1..=5 {
+            o.portrait_detail = Some(d);
+            assert_eq!(Settings::new(&o).unwrap().portrait_detail, d);
+        }
+        for d in [0, 6, 255] {
+            o.portrait_detail = Some(d);
+            assert!(matches!(Settings::new(&o), Err(Error::Invalid(_))), "{d}");
+        }
     }
 }

@@ -5478,6 +5478,14 @@ p.k-field-hint {
   gap: 8px;
   font-size: var(--fs-sm);
 }
+/* the words under a slider's two ends (portrait detail: Less … More) */
+.k-digitize-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
 .k-digitize-palette {
   display: flex;
   flex-direction: column;

@@ -166,9 +166,10 @@ function AutoDigitizeBody() {
   const options = useMemo<Partial<AutoDigitizeOptions>>(
     () => ({
       width_mm: width,
-      ...(portrait ? { height_mm: portraitHeight } : {}),
+      ...(portrait ? { height_mm: portraitHeight, portrait_detail: prefs.portrait_detail } : {}),
       max_colors: autoColors ? 0 : Math.max(1, colors),
-      detail,
+      // the portrait has its own level; the percentage (maybe set under another style) doesn't apply
+      detail: portrait ? 0.5 : detail,
       remove_background: removeBg,
       min_region_mm2: minRegion,
       style,
@@ -453,18 +454,38 @@ function AutoDigitizeBody() {
           {adjustField('sharpen', 0)}
           <p className="k-field-hint">{t('shell.image.adjustHint')}</p>
         </div>
-        <NumberField
-          label={t('digitize.detail')}
-          hint={t('digitize.detailHint')}
-          value={Math.round(detail * 100)}
-          min={0}
-          max={100}
-          step={5}
-          decimals={0}
-          unit="%"
-          slider
-          onCommit={(v) => setDetail(v / 100)}
-        />
+        {portrait ? (
+          <>
+            <NumberField
+              label={t('digitize.portraitDetail')}
+              value={prefs.portrait_detail}
+              min={1}
+              max={5}
+              step={1}
+              decimals={0}
+              slider
+              onCommit={(v) => c.setDigitizePrefs({ portrait_detail: Math.round(v) })}
+            />
+            <div className="k-digitize-ends" aria-hidden>
+              <span>{t('digitize.portraitDetailLess')}</span>
+              <span>{t('digitize.portraitDetailMore')}</span>
+            </div>
+            <p className="k-field-hint">{t('digitize.portraitDetailHint')}</p>
+          </>
+        ) : (
+          <NumberField
+            label={t('digitize.detail')}
+            hint={t('digitize.detailHint')}
+            value={Math.round(detail * 100)}
+            min={0}
+            max={100}
+            step={5}
+            decimals={0}
+            unit="%"
+            slider
+            onCommit={(v) => setDetail(v / 100)}
+          />
+        )}
         {/* the portrait always drops the background and makes its own detail lines */}
         {!portrait && <SwitchRow label={t('digitize.removeBg')} checked={removeBg} onChange={setRemoveBg} />}
         {!portrait && info?.background && (

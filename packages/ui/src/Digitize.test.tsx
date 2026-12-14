@@ -30,7 +30,11 @@ describe('digitize prefs', () => {
       outline_color: '#abcdef',
       outline_width_mm: 0.9,
       line_art: 'auto',
+      portrait_detail: 3,
     });
+    // the portrait detail level: an integer 1–5, else the default 3
+    expect(sanitizeDigitizePrefs({ portrait_detail: 5 }).portrait_detail).toBe(5);
+    for (const bad of [0, 6, 2.5, '4', null]) expect(sanitizeDigitizePrefs({ portrait_detail: bad }).portrait_detail).toBe(3);
   });
 });
 
@@ -107,6 +111,81 @@ describe('image → embroidery options', () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]).toMatchObject({ style: 'portrait', height_mm: 90 });
     expect(engine.mock.settings.get(SETTINGS.digitize)).toMatchObject({ style: 'portrait' });
+  });
+
+  it('portrait detail is its own 1–5 level: sent with a neutral percentage, remembered', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    const previews: Partial<AutoDigitizeOptions>[] = [];
+    const origPreview = engine.previewColors!.bind(engine);
+    engine.previewColors = (img, o) => {
+      previews.push(o);
+      return origPreview(img, o);
+    };
+    const seen: Partial<AutoDigitizeOptions>[] = [];
+    const orig = engine.autoDigitize.bind(engine);
+    engine.autoDigitize = (img, o) => {
+      seen.push(o);
+      return orig(img, o);
+    };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    engine.mock.nextOpenFile = { name: 'us.jpg', bytes: png(300, 400) };
+    fireEvent.click(screen.getAllByRole('button', { name: /Image to embroidery/ })[0]);
+    const dlg = await screen.findByRole('complementary', { name: 'Image to embroidery' });
+    fireEvent.click(within(dlg).getByRole('button', { name: /Choose an image/ }));
+    await within(dlg).findByText('us.jpg');
+    // a percentage set under another style must not reach the portrait
+    const percent = within(dlg).getByRole('slider', { name: 'Detail' }) as HTMLInputElement;
+    expect(percent.max).toBe('100');
+    fireEvent.change(percent, { target: { value: '80' } });
+    fireEvent.pointerUp(percent);
+    await waitFor(() => expect(previews.at(-1)).toMatchObject({ detail: 0.8 }));
+
+    fireEvent.click(within(within(dlg).getByRole('radiogroup', { name: 'Style' })).getByRole('radio', { name: 'Portrait (faceless)' }));
+    const level = within(dlg).getByRole('slider', { name: 'Detail' }) as HTMLInputElement;
+    expect([level.min, level.max, level.step, level.value]).toEqual(['1', '5', '1', '3']);
+    expect(within(dlg).getAllByRole('slider', { name: 'Detail' })).toHaveLength(1); // the percentage one is gone
+    expect(within(dlg).getByText('Less')).toBeTruthy();
+    expect(within(dlg).getByText('More')).toBeTruthy();
+    expect(within(dlg).getByText(/1: shapes only/)).toBeTruthy();
+    await waitFor(() => expect(previews.at(-1)).toMatchObject({ style: 'portrait', portrait_detail: 3, detail: 0.5 }));
+
+    fireEvent.change(level, { target: { value: '5' } });
+    fireEvent.pointerUp(level);
+    await waitFor(() => expect(previews.at(-1)).toMatchObject({ style: 'portrait', portrait_detail: 5, detail: 0.5 }));
+    expect(engine.mock.settings.get(SETTINGS.digitize)).toMatchObject({ style: 'portrait', portrait_detail: 5 });
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole('button', { name: /Make embroidery/ }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({ style: 'portrait', portrait_detail: 5, detail: 0.5 });
+  });
+
+  it('other styles keep the percentage detail and send no portrait level', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.digitize]: { style: 'logo', portrait_detail: 5 } } });
+    const seen: Partial<AutoDigitizeOptions>[] = [];
+    const orig = engine.autoDigitize.bind(engine);
+    engine.autoDigitize = (img, o) => {
+      seen.push(o);
+      return orig(img, o);
+    };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    engine.mock.nextOpenFile = { name: 'logo.png', bytes: png(200, 100) };
+    fireEvent.click(screen.getAllByRole('button', { name: /Image to embroidery/ })[0]);
+    const dlg = await screen.findByRole('complementary', { name: 'Image to embroidery' });
+    fireEvent.click(within(dlg).getByRole('button', { name: /Choose an image/ }));
+    await within(dlg).findByText('logo.png');
+    expect((within(dlg).getByRole('slider', { name: 'Detail' }) as HTMLInputElement).max).toBe('100');
+    expect(within(dlg).queryByText('Less')).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole('button', { name: /Make embroidery/ }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({ style: 'logo', detail: 0.5 });
+    expect(seen[0]).not.toHaveProperty('portrait_detail');
   });
 
   it('the region tool uses the same contour choices', async () => {

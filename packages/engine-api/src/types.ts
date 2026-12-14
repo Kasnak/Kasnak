@@ -1004,6 +1004,8 @@ export interface AutoDigitizeOptions {
   outlines_only?: boolean;
   /** Design height in mm instead of the width (the width follows the picture); missing / null = width_mm. */
   height_mm?: number | null;
+  /** Portrait only: detail level 1–5 (1 = silhouettes only, 5 = most lines and accessories; the face stays faceless); missing / null = 3. */
+  portrait_detail?: number | null;
 }
 
 /** Click-to-digitize mode (IN-20). */

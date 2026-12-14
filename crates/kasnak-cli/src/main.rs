@@ -281,6 +281,10 @@ enum Cmd {
         /// Level of detail from 0.0 (simple shapes) to 1.0 (fine detail).
         #[arg(long, default_value_t = 0.5, value_name = "X")]
         detail: f64,
+        /// Portrait detail level: 1 silhouettes, 2 + glasses and beards, 3 + moustaches and
+        /// lines (default), 4–5 more lines.
+        #[arg(long, value_name = "1-5", value_parser = clap::value_parser!(u8).range(1..=5))]
+        portrait_detail: Option<u8>,
         /// Keep the image background instead of removing it.
         #[arg(long)]
         keep_background: bool,
@@ -537,6 +541,7 @@ fn run(cli: Cli) -> Result<()> {
             style,
             colors,
             detail,
+            portrait_detail,
             keep_background,
             outlines,
             design,
@@ -565,6 +570,7 @@ fn run(cli: Cli) -> Result<()> {
                 },
                 max_colors: colors,
                 detail: detail.clamp(0.0, 1.0),
+                portrait_detail,
                 remove_background: !keep_background,
                 outlines,
                 ..Default::default()
@@ -1329,6 +1335,25 @@ mod tests {
             cli.command,
             Cmd::Digitize { style: StyleArg::Portrait, width: None, height: None, .. }
         ));
+        let cli = Cli::try_parse_from([
+            "kasnak",
+            "digitize",
+            "me.jpg",
+            "-o",
+            "me.pes",
+            "--style",
+            "portrait",
+            "--portrait-detail",
+            "5",
+        ])
+        .unwrap();
+        assert!(matches!(cli.command, Cmd::Digitize { portrait_detail: Some(5), .. }));
+        for bad in ["0", "6", "2.5"] {
+            assert!(
+                Cli::try_parse_from(["kasnak", "digitize", "a.png", "-o", "a.pes", "--portrait-detail", bad])
+                    .is_err()
+            );
+        }
         assert!(
             Cli::try_parse_from([
                 "kasnak", "digitize", "a.png", "-o", "a.pes", "--width", "50", "--height", "60"

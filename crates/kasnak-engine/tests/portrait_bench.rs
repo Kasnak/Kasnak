@@ -9,6 +9,11 @@
 //! `KASNAK_PORTRAIT_SHEET_SKIP` (';'-separated file stems) leaves photos out of the contact sheet
 //! (their numbers are still printed).
 //!
+//! `KASNAK_PORTRAIT_DETAIL` (comma list of detail levels, e.g. `1,3,5`) digitizes every photo at
+//! each level and writes `<name>.d<level>.png` / `.kas` / `.flat.png` and `contact.d<level>.png`;
+//! unset = the default level, files without the suffix. `KASNAK_PORTRAIT_OUT` writes into that
+//! folder instead of `out`.
+//!
 //! `KASNAK_PORTRAIT_BENCH=D:/KasnakBench/portrait cargo test -p kasnak-engine --features portrait-model --release --test portrait_bench -- --ignored --nocapture`
 #![cfg(feature = "portrait-model")]
 
@@ -34,7 +39,7 @@ fn portrait_bench() {
         return;
     };
     let dir = PathBuf::from(dir);
-    let out = dir.join("out");
+    let out = std::env::var("KASNAK_PORTRAIT_OUT").map_or_else(|_| dir.join("out"), PathBuf::from);
     std::fs::create_dir_all(&out).unwrap();
     let mut photos: Vec<PathBuf> = std::fs::read_dir(dir.join("photos"))
         .unwrap()
@@ -53,9 +58,13 @@ fn portrait_bench() {
     warm.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     kasnak_image::portrait_classes(&png).unwrap();
     println!("model load + first run: {} ms", t.elapsed().as_millis());
-    println!("| photo | inference ms | total ms | threads | stitches | layer max | 7+ spots |");
-    println!("|---|---:|---:|---:|---:|---:|---:|");
-    let mut pairs: Vec<(RgbaImage, RgbaImage)> = Vec::new();
+    let levels: Vec<Option<u8>> = match std::env::var("KASNAK_PORTRAIT_DETAIL") {
+        Ok(v) => v.split(',').map(|l| Some(l.trim().parse().expect("detail levels 1-5"))).collect(),
+        Err(_) => vec![None],
+    };
+    println!("| photo | level | inference ms | total ms | threads | stitches | layer max | 7+ spots |");
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|");
+    let mut pairs: Vec<Vec<(RgbaImage, RgbaImage)>> = vec![Vec::new(); levels.len()];
     let skip: Vec<String> = std::env::var("KASNAK_PORTRAIT_SHEET_SKIP")
         .unwrap_or_default()
         .split(';')
@@ -64,56 +73,66 @@ fn portrait_bench() {
     for path in &photos {
         let name = path.file_stem().unwrap().to_string_lossy().to_string();
         let bytes = std::fs::read(path).unwrap();
-        let mut e = Engine::new();
-        let options = AutoDigitizeOptions {
-            style: kasnak_image::DigitizeStyle::Portrait,
-            max_colors: 0,
-            height_mm: Some(90.0),
-            ..Default::default()
-        };
-        let t = Instant::now();
-        let result = e.auto_digitize(&bytes, &options);
-        let total = t.elapsed().as_millis();
-        if let Err(err) = result {
-            println!("| {name} | – | {total} | error: {err} | | | |");
-            continue;
-        }
         let t = Instant::now();
         let classes = kasnak_image::portrait_classes(&bytes).unwrap();
         let t_classes = t.elapsed().as_millis();
         let t = Instant::now();
         let (w, h, rgba) = kasnak_image::decode_rgba(&bytes).unwrap();
         let t_decode = t.elapsed().as_millis();
-        let stats = e.stats().unwrap();
-        let layers = e.density_grid(1.0).unwrap().layers.iter().copied().max().unwrap_or(0);
-        let spots = e.thread_stacks().unwrap().len();
-        println!(
-            "| {name} | {} | {total} | {} | {} | {layers} | {spots} |",
-            t_classes.saturating_sub(t_decode),
-            stats.distinct_threads,
-            stats.stitch_count
-        );
-        std::fs::write(out.join(format!("{name}.kas")), e.save_kas().unwrap()).unwrap();
-        let preview = e
-            .render_png(&RenderOptions {
+        let photo = RgbaImage::from_raw(w, h, rgba).unwrap();
+        for (li, &level) in levels.iter().enumerate() {
+            let suffix = level.map(|l| format!(".d{l}")).unwrap_or_default();
+            let mut e = Engine::new();
+            let options = AutoDigitizeOptions {
+                style: kasnak_image::DigitizeStyle::Portrait,
+                max_colors: 0,
+                height_mm: Some(90.0),
+                portrait_detail: level,
+                ..Default::default()
+            };
+            let t = Instant::now();
+            let result = e.auto_digitize(&bytes, &options);
+            let total = t.elapsed().as_millis();
+            let lv = level.map_or("–".to_string(), |l| l.to_string());
+            if let Err(err) = result {
+                println!("| {name} | {lv} | – | {total} | error: {err} | | | |");
+                continue;
+            }
+            let stats = e.stats().unwrap();
+            let layers = e.density_grid(1.0).unwrap().layers.iter().copied().max().unwrap_or(0);
+            let spots = e.thread_stacks().unwrap().len();
+            println!(
+                "| {name} | {lv} | {} | {total} | {} | {} | {layers} | {spots} |",
+                t_classes.saturating_sub(t_decode),
+                stats.distinct_threads,
+                stats.stitch_count
+            );
+            std::fs::write(out.join(format!("{name}{suffix}.kas")), e.save_kas().unwrap()).unwrap();
+            let preview = e
+                .render_png(&RenderOptions {
+                    width_px: 3 * CELL.0,
+                    height_px: 3 * CELL.1,
+                    background: Some(Rgb::new(250, 248, 244)),
+                    realistic: true,
+                    padding_px: 24,
+                    ..Default::default()
+                })
+                .unwrap();
+            std::fs::write(out.join(format!("{name}{suffix}.png")), &preview).unwrap();
+            // Flat threads: tells colour areas from the realistic render's thread sheen.
+            let flat = RenderOptions {
                 width_px: 3 * CELL.0,
                 height_px: 3 * CELL.1,
-                background: Some(Rgb::new(250, 248, 244)),
-                realistic: true,
+                realistic: false,
                 padding_px: 24,
                 ..Default::default()
-            })
-            .unwrap();
-        std::fs::write(out.join(format!("{name}.png")), &preview).unwrap();
-        // Flat threads: tells colour areas from the realistic render's thread sheen.
-        let flat = RenderOptions {
-            width_px: 3 * CELL.0,
-            height_px: 3 * CELL.1,
-            realistic: false,
-            padding_px: 24,
-            ..Default::default()
-        };
-        std::fs::write(out.join(format!("{name}.flat.png")), e.render_png(&flat).unwrap()).unwrap();
+            };
+            std::fs::write(out.join(format!("{name}{suffix}.flat.png")), e.render_png(&flat).unwrap())
+                .unwrap();
+            if !skip.iter().any(|s| s == &name) {
+                pairs[li].push((fit(&photo), fit(&image::load_from_memory(&preview).unwrap().to_rgba8())));
+            }
+        }
         // The model's classes, coloured.
         let palette =
             [[245, 245, 245], [40, 30, 25], [230, 180, 150], [250, 210, 120], [60, 110, 200], [200, 60, 160]];
@@ -129,12 +148,15 @@ fn portrait_bench() {
             imageops::FilterType::Nearest,
         );
         cls_img.save(out.join(format!("{name}.classes.png"))).unwrap();
-        let photo = RgbaImage::from_raw(w, h, rgba).unwrap();
-        if !skip.iter().any(|s| s == &name) {
-            pairs.push((fit(&photo), fit(&image::load_from_memory(&preview).unwrap().to_rgba8())));
-        }
     }
-    // Contact sheet: three photo + preview pairs per row.
+    for (pairs, level) in pairs.iter().zip(&levels) {
+        let suffix = level.map(|l| format!(".d{l}")).unwrap_or_default();
+        contact_sheet(pairs, &out.join(format!("contact{suffix}.png")));
+    }
+}
+
+/// Contact sheet: three photo + preview pairs per row.
+fn contact_sheet(pairs: &[(RgbaImage, RgbaImage)], path: &std::path::Path) {
     let cols = 3u32;
     let rows = (pairs.len() as u32).div_ceil(cols).max(1);
     let mut sheet = RgbaImage::from_pixel(cols * 2 * CELL.0, rows * CELL.1, Rgba([255, 255, 255, 255]));
@@ -153,6 +175,6 @@ fn portrait_bench() {
             (cy + (CELL.1 - preview.height()) / 2) as i64,
         );
     }
-    sheet.save(out.join("contact.png")).unwrap();
-    println!("contact sheet: {}", out.join("contact.png").display());
+    sheet.save(path).unwrap();
+    println!("contact sheet: {}", path.display());
 }

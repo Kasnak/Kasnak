@@ -18,9 +18,16 @@
 //! 3. **Upsample** the class probabilities to the working resolution by joint bilateral
 //!    upsampling guided by the photo's colours, so hair and shoulders follow the photo's edges,
 //!    not 256-px blocks; a small mode filter smooths the labels.
-//! 4. **Regions**: dark photos get their lightness stretched over the people first ([`level`]).
+//! 4. **Glasses** ([`find_glasses`], module `glasses`): found again in the photo around each
+//!    face at up to full resolution (the model sees frames only in fragments): two mirrored lens
+//!    rims, the bridge and the temple arms, or nothing when no credible pair of rims is there.
+//!    "Others" fragments on the head go ([`head_fragments`]): in the eye band they become face
+//!    skin; of the hair's, the skin's or the wall's colour they join that part.
+//! 5. **Regions**: dark photos get their lightness stretched over the people first ([`level`]).
 //!    Hair → one colour (its darker tones), beards included ([`beards`]: the model calls them
-//!    face skin), face and body skin → one colour (holes in the face filled: eyes, brows, glasses;
+//!    face skin; a goatee and its moustache from detail level 3 as an accent on top of the
+//!    skin, not a region), face and body skin → one colour (holes
+//!    in the face filled: eyes, brows, glasses;
 //!    a natural skin hue and chroma kept under colour casts), clothes → garments ([`garments`]: fine k-means colours in CIELAB as `quantize`,
 //!    then touching areas merged while their mean colours are shades of each other — lightness
 //!    counts half, shading is not a new garment — and small areas merged into their most
@@ -28,18 +35,24 @@
 //!    Islands under the minimum area go, thin slivers merge. Touching colours closer than
 //!    [`NEIGHBOUR_MIN_DE00`] are pushed apart in lightness, colours on one chart thread (or
 //!    closer than ΔE00 8) merge, and at most [`AUTO_REGION_COLORS`] region colours stay.
-//! 5. **Detail lines**: Canny-style edges of the blurred lightness inside each region (never in
-//!    or near the face, not near the region's own border), long and not wiggly (prints, lace),
+//! 6. **Detail lines** (from detail level 3): Canny-style edges of the blurred lightness inside
+//!    each region (never in or near the face, not near the region's own border), long and not
+//!    wiggly (prints, lace),
 //!    the strongest first within a length budget per region (∝ √area; shorter lines allowed in
 //!    skin: fingers); plus every boundary between two touching parts that ended on the same
 //!    thread. Each is a single running stitch in a contrasting shade of its region
 //!    (lighter on dark colours, darker on light ones); a shade close to a colour of the design
 //!    uses that thread, and over [`AUTO_THREADS`] threads the lines take their region's thread.
-//! 6. **Stitching** (`build_objects`): tatami fills with underlay, one fill angle per colour (all
+//! 7. **Stitching** (`build_objects`): tatami fills with underlay, one fill angle per colour (all
 //!    pieces of the hair or the skin alike; touching colours differ), satin columns only for narrow garment strips (straps,
 //!    belts),
-//!    sewn clothes → skin → hair → accessories, detail lines last, with the usual overlaps. The
-//!    engine then applies the 6-layer cap.
+//!    sewn clothes → skin → hair → accessories, then the facial-hair accent, the glasses (a
+//!    triple run for wire frames, a narrow satin for thick ones) and the detail lines, with the
+//!    usual overlaps. The engine then applies the 6-layer cap.
+//!
+//! The detail level (`AutoDigitizeOptions::portrait_detail`, [`LEVELS`]) decides what is drawn:
+//! 1 silhouettes only, 2 + glasses and full beards, 3 + small facial hair and the detail lines,
+//! 4–5 more lines and smaller regions. The face never gets eyes, a nose or a mouth.
 
 use crate::chart::ChartMatcher;
 use crate::classify::{self, ClassParams, RegionClass};
@@ -52,7 +65,9 @@ use crate::{
     Settings, Vectorize, assign_threads, build_objects, chain_line_objects, color_index_in, contour_objects,
     curve_run_length, guide_objects, lerp, merge_thin_regions, no_content, object_points, piece_object,
 };
-use kasnak_core::{Object, Point, Result, RunParams, StitchKind, Thread};
+use kasnak_core::{
+    Connector, Object, Path, Point, Result, RunParams, SatinParams, Shape, StitchKind, Thread,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Model classes.
@@ -159,6 +174,153 @@ const SHADE_UP: f32 = 30.0;
 const SHADE_DOWN: f32 = 30.0;
 /// A line shade closer than this (ΔE00) to a colour of the design uses that colour's thread.
 const SHADE_REUSE_DE00: f64 = 15.0;
+/// Small facial hair (a goatee, and a moustache with it) lies within this share of the face's
+/// width above its chin (below the nose, under the eyes and the lower rims of glasses) with its
+/// centre within [`SMALL_HAIR_CENTRE`] of the face's centre line; a goatee reaches within
+/// [`CHIN_REACH`] of the chin, a moustache is at least [`MOUSTACHE_WIDTH`] wide and
+/// [`MOUSTACHE_ASPECT`] times as wide as tall (all shares of the face width).
+const MOUTH_ZONE: f64 = 0.6;
+const SMALL_HAIR_CENTRE: f64 = 0.1;
+const CHIN_REACH: f64 = 0.06;
+/// A goatee runs from under the lower lip to the chin: at least this tall (share of the face
+/// width; a shadow under the lip is flatter).
+const GOATEE_HEIGHT: f64 = 0.2;
+const MOUSTACHE_WIDTH: f64 = 0.25;
+const MOUSTACHE_ASPECT: f64 = 1.5;
+/// Small facial hair is no more colourful than this share of the skin's median chroma (measured:
+/// hair 0.1–0.85 (a sparse moustache over skin the most), lips 1.15–1.45); lips are also at
+/// least this much redder (hue, degrees) than the skin (measured: 29–33° against 45–54°).
+const SMALL_HAIR_CHROMA: f32 = 0.9;
+const LIP_HUE_DEG: f32 = 8.0;
+/// Small facial hair is measured against the face's median lightness, or its median in each of
+/// this many column bands where lighter.
+const BEARD_BANDS: usize = 8;
+/// A face whose eye band holds at least this share of the face's area in "others" pixels (the
+/// model's fragments of a frame) needs less evidence for glasses.
+const GLASSES_HINT_SHARE: f64 = 0.003;
+/// Eye band of a face (shares of its height from the top): the lens centres lie in it, and
+/// "others" pixels in it are glasses fragments (removed: the glasses are drawn from the photo).
+const EYE_BAND: (f64, f64) = (0.15, 0.7);
+/// Glasses: running-stitch length of wire frames (a triple run; short, so small rims stay
+/// round), and the satin width of thick frames: 1.5 times their size on the design, within
+/// these bounds (a frame to scale is under 1 mm and would read as a thin line).
+const GLASSES_RUN_MM: f64 = 1.2;
+const GLASSES_SATIN_SCALE: f64 = 1.5;
+const GLASSES_SATIN_MM: (f64, f64) = (1.0, 1.5);
+/// A satin frame (with its pull compensation) leaves at least this share of the lens height
+/// open, so a lens never closes into a bar; when even the narrowest satin cannot, the frame is a
+/// triple run. Lenses narrower than [`GLASSES_MIN_LENS_MM`] are too small to sew; a bridge or
+/// an arm shorter than [`GLASSES_PIECE_MIN_MM`] once trimmed would be a blob and is left out.
+const GLASSES_OPENING: f64 = 0.6;
+const GLASSES_MIN_LENS_MM: f64 = 3.0;
+const GLASSES_PIECE_MIN_MM: f64 = 1.5;
+/// Nodes per lens rim of the glasses' paths (their outline is a clean curve already).
+const GLASSES_RIM_NODES: usize = 24;
+/// Width (mm) a wire frame's triple run looks in the preview.
+const GLASSES_WIRE_MM: f64 = 0.6;
+
+/// Thresholds of a detail level (`AutoDigitizeOptions::portrait_detail`, 1–5); more detail
+/// never means less content.
+struct Level {
+    /// Glasses found in the photo are sewn.
+    glasses: bool,
+    /// Beards: smallest share of the face (`None`: no facial hair).
+    beard_share: Option<f64>,
+    /// Small facial hair in the mouth area ([`MOUTH_ZONE`]): smallest share of the face.
+    small_hair_share: Option<f64>,
+    /// Detail lines: budget per region and shortest line relative to level 3 (0: no lines).
+    line_budget: f64,
+    line_len: f64,
+    /// Regions with more edge pixels than this share get no interior lines.
+    edge_density_max: f64,
+    /// Smallest region (and accessory) relative to level 3.
+    region_scale: f64,
+}
+
+const LEVELS: [Level; 5] = [
+    // 1: silhouettes only: hair, skin, garments.
+    Level {
+        glasses: false,
+        beard_share: None,
+        small_hair_share: None,
+        line_budget: 0.0,
+        line_len: 1.0,
+        edge_density_max: EDGE_DENSITY_MAX,
+        region_scale: 2.0,
+    },
+    // 2: + glasses and full beards.
+    Level {
+        glasses: true,
+        beard_share: Some(BEARD_MIN_SHARE),
+        small_hair_share: None,
+        line_budget: 0.0,
+        line_len: 1.0,
+        edge_density_max: EDGE_DENSITY_MAX,
+        region_scale: 1.5,
+    },
+    // 3: + moustaches, goatees and the detail lines.
+    Level {
+        glasses: true,
+        beard_share: Some(BEARD_MIN_SHARE),
+        small_hair_share: Some(0.01),
+        line_budget: 1.0,
+        line_len: 1.0,
+        edge_density_max: EDGE_DENSITY_MAX,
+        region_scale: 1.0,
+    },
+    // 4–5: more and shorter lines (folds, collars, sleeve edges), in busier regions too, and
+    // smaller accessories.
+    Level {
+        glasses: true,
+        beard_share: Some(BEARD_MIN_SHARE),
+        small_hair_share: Some(0.01),
+        line_budget: 1.6,
+        line_len: 0.75,
+        edge_density_max: 0.11,
+        region_scale: 0.7,
+    },
+    Level {
+        glasses: true,
+        beard_share: Some(BEARD_MIN_SHARE),
+        small_hair_share: Some(0.01),
+        line_budget: 2.4,
+        line_len: 0.55,
+        edge_density_max: 0.14,
+        region_scale: 0.5,
+    },
+];
+
+fn level_of(s: &Settings) -> &'static Level {
+    &LEVELS[(s.portrait_detail.clamp(1, 5) - 1) as usize]
+}
+
+mod glasses;
+pub(crate) use glasses::Crop;
+
+/// Glasses of one face (working pixels): rims (closed), bridge and temple arms (open), with the
+/// frame width; wire frames are sewn as a triple run, thick ones as a narrow satin.
+pub(crate) struct Glasses {
+    pub pieces: Vec<LinePiece>,
+    pub thick: bool,
+    pub color: Lab,
+    /// Lens width and height.
+    pub lens_px: (f64, f64),
+}
+
+impl Glasses {
+    /// On a design of `px_mm` mm per working pixel: lenses wide enough to sew as glasses.
+    fn sewn(&self, px_mm: f64) -> bool {
+        self.lens_px.0 * px_mm >= GLASSES_MIN_LENS_MM
+    }
+    /// Satin width (mm) of thick frames; `None`: a triple run (wire frames, or lenses too small
+    /// for the narrowest satin to leave them open).
+    fn satin_mm(&self, px_mm: f64) -> Option<f64> {
+        let w = self.pieces.first().map_or(0.0, |p| p.width_px) * px_mm;
+        let open = (1.0 - GLASSES_OPENING) * self.lens_px.1 * px_mm - 2.0 * SatinParams::default().pull_comp;
+        let w = (GLASSES_SATIN_SCALE * w).clamp(GLASSES_SATIN_MM.0, GLASSES_SATIN_MM.1).min(open);
+        (self.thick && w >= GLASSES_SATIN_MM.0).then_some(w)
+    }
+}
 
 /// What a colour is; also the sewing order of the regions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -178,6 +340,9 @@ pub(crate) struct Analysis {
     pub parts: Vec<Part>,
     /// Detail lines (working pixels) and the colour of the region each lies in.
     pub lines: Vec<(usize, LinePiece)>,
+    pub glasses: Vec<Glasses>,
+    /// Small facial hair (working pixels) and its colour: sewn on top of the skin.
+    pub facial_hair: Option<(Vec<usize>, Lab)>,
 }
 
 fn pct(v: &mut [f32], p: f64) -> f32 {
@@ -285,15 +450,106 @@ fn fill_skin_holes(cls: &mut [u8], w: usize, h: usize, body_hole_px: usize) {
     }
 }
 
+/// "Others" on the head that are no accessory: a piece touching a face or the hair that lies
+/// mostly in `eyes` (glasses fragments: glasses are drawn from the photo) becomes face skin; one
+/// of the hair's colour (closer than [`ACCESSORY_MERGE_DE00`]: a dark cap, a temple of the
+/// glasses) becomes hair, of the skin's colour skin, of the wall's colour (stubble at the head's
+/// edge) the head part around it. A hat or a hair clip of its own colour stays.
+fn head_fragments(cls: &mut [u8], lab: &[Lab], w: usize, h: usize, eyes: &[bool]) {
+    let n = w * h;
+    let median = |pred: &dyn Fn(u8) -> bool| robust_color(lab, (0..n).filter(|&i| pred(cls[i])), 0.5);
+    let hair = median(&|c| c == C_HAIR);
+    let skin = median(&|c| c == C_FACE || c == C_BODY);
+    let mut seen = vec![false; n];
+    for start in 0..n {
+        if seen[start] || cls[start] != C_OTHER {
+            continue;
+        }
+        let mut comp = vec![start];
+        seen[start] = true;
+        let (mut votes, mut wall, mut on_head) = ([0usize; 6], Vec::new(), false);
+        let mut k = 0;
+        while k < comp.len() {
+            let (x, y) = (comp[k] % w, comp[k] / w);
+            k += 1;
+            for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if xx >= w || yy >= h {
+                    continue;
+                }
+                let j = yy * w + xx;
+                match cls[j] {
+                    C_OTHER if !seen[j] => {
+                        seen[j] = true;
+                        comp.push(j);
+                    }
+                    C_OTHER => {}
+                    C_BG => wall.push(j),
+                    c => {
+                        votes[c as usize] += 1;
+                        on_head |= c == C_FACE || c == C_HAIR;
+                    }
+                }
+            }
+        }
+        if !on_head {
+            continue;
+        }
+        let Some(c) = robust_color(lab, comp.iter().copied(), 0.5) else { continue };
+        let wall = robust_color(lab, wall.into_iter(), 0.5);
+        let like = |o: Option<Lab>| o.is_some_and(|o| ciede2000(o, c) < ACCESSORY_MERGE_DE00);
+        let skin_class = if votes[C_BODY as usize] > votes[C_FACE as usize] { C_BODY } else { C_FACE };
+        let to = if 2 * comp.iter().filter(|&&i| eyes[i]).count() >= comp.len() {
+            C_FACE
+        } else if like(hair) {
+            C_HAIR
+        } else if like(skin) {
+            skin_class
+        } else if like(wall) {
+            if votes[C_HAIR as usize] > votes[C_FACE as usize] + votes[C_BODY as usize] {
+                C_HAIR
+            } else {
+                skin_class
+            }
+        } else {
+            continue;
+        };
+        for &i in &comp {
+            cls[i] = to;
+        }
+    }
+}
+
 /// Beards: the model labels a beard as face skin, but in this style it is dark like hair. In the
 /// lower part of every face (below [`BEARD_FROM`] of its height) pixels at least [`BEARD_DL`]
 /// darker than the face's median lightness seed the beard; it grows through the lower face's
 /// greyish pixels (chroma under [`BEARD_GREY_CHROMA`] of the face's: grey beards); gaps up to
 /// [`BEARD_CLOSE_MM`] are closed, every hole it encloses (the mouth, grey streaks) is filled and
-/// the outline is smoothed, so it reads as one shape. A beard of at least `min_px` and
-/// [`BEARD_MIN_SHARE`] of the face becomes hair. The upper face is never touched, so shadows
-/// there never turn into hair.
-fn beards(cls: &mut [u8], lab: &[Lab], w: usize, h: usize, min_px: usize, px_mm: f64) {
+/// the outline is smoothed, so it reads as one shape. A beard of at least `min_px` and the
+/// level's share of the face becomes hair.
+///
+/// A second pass (levels with small facial hair) finds a goatee and its moustache and returns
+/// them (working pixels) as an accent sewn on top of the skin, so they change neither the hair's
+/// colour nor the skin's area. Seeds are darker than the lighter of the face's median and its
+/// column band's (a face lit from one side) and, like the growth, no more colourful than
+/// [`SMALL_HAIR_CHROMA`] of the skin; after the closing the lips (redder than the skin, by
+/// [`LIP_HUE_DEG`]) are taken out and thin bridges at the mouth's corners cut, so the moustache
+/// and the goatee stay apart around the mouth. A goatee (the level's small share, reaching the
+/// chin) is kept, and with it a moustache (a wide bar, made symmetric about the face's centre
+/// line); both centred, near the chin ([`MOUTH_ZONE`]). The upper face and `keep_out` (the
+/// glasses' frames) are never touched, so shadows there never turn into hair.
+#[allow(clippy::too_many_arguments)]
+fn beards(
+    cls: &mut [u8],
+    lab: &[Lab],
+    w: usize,
+    h: usize,
+    min_px: usize,
+    px_mm: f64,
+    lv: &Level,
+    keep_out: &[bool],
+) -> Vec<usize> {
+    let mut accent = Vec::new();
+    let Some(beard_share) = lv.beard_share else { return accent };
     let n = w * h;
     let r = ((BEARD_CLOSE_MM / px_mm).round() as usize).max(1);
     let mut seen = vec![false; n];
@@ -328,79 +584,205 @@ fn beards(cls: &mut [u8], lab: &[Lab], w: usize, h: usize, min_px: usize, px_mm:
         let mut lower = vec![false; lw * lh];
         for &i in &face {
             in_face[local(i)] = true;
-            lower[local(i)] = (i / w) as f64 >= cut;
+            lower[local(i)] = (i / w) as f64 >= cut && !keep_out[i];
         }
         let mut l: Vec<f32> = face.iter().map(|&i| lab[i].l).collect();
         let mut c: Vec<f32> = face.iter().map(|&i| lab[i].chroma()).collect();
-        let (median_l, median_c) = (pct(&mut l, 0.5), pct(&mut c, 0.5));
-        let dark: Vec<bool> =
-            (0..lw * lh).map(|j| lower[j] && lab[global(j)].l <= median_l - BEARD_DL).collect();
-        let grey: Vec<bool> = (0..lw * lh)
-            .map(|j| lower[j] && lab[global(j)].chroma() <= BEARD_GREY_CHROMA * median_c)
+        let mut hue: Vec<f32> = face.iter().map(|&i| lab[i].b.atan2(lab[i].a).to_degrees()).collect();
+        let (median_l, median_c, skin_hue) = (pct(&mut l, 0.5), pct(&mut c, 0.5), pct(&mut hue, 0.5));
+        // Column-band reference of the second pass.
+        let fw = x1 - x0;
+        let mut bands: Vec<Vec<f32>> = vec![Vec::new(); BEARD_BANDS];
+        for &i in &face {
+            bands[((i % w - x0) * BEARD_BANDS / fw).min(BEARD_BANDS - 1)].push(lab[i].l);
+        }
+        let band_l: Vec<f32> = bands
+            .iter_mut()
+            .map(|v| if v.is_empty() { median_l } else { pct(v, 0.5).max(median_l) })
             .collect();
-        // Seeds (dark, closed by a pixel), grown through dark and grey lower-face pixels.
-        let seeds = crate::erode(&crate::dilate(&dark, lw, lh, 1), lw, lh, 1);
-        let mut beard = vec![false; lw * lh];
-        let mut stack: Vec<usize> = (0..lw * lh).filter(|&j| seeds[j] && lower[j]).collect();
-        for &j in &stack {
-            beard[j] = true;
-        }
-        while let Some(j) = stack.pop() {
-            let (x, y) = (j % lw, j / lw);
-            for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
-                if xx >= lw || yy >= lh {
-                    continue;
-                }
-                let q = yy * lw + xx;
-                if !beard[q] && lower[q] && (dark[q] || grey[q]) {
-                    beard[q] = true;
-                    stack.push(q);
-                }
+        let band_ref = |x: usize| {
+            let t = (x.saturating_sub(x0) as f32 + 0.5) / fw as f32 * BEARD_BANDS as f32 - 0.5;
+            let k = (t.floor().max(0.0) as usize).min(BEARD_BANDS - 1);
+            band_l[k] + (band_l[(k + 1).min(BEARD_BANDS - 1)] - band_l[k]) * (t - k as f32).clamp(0.0, 1.0)
+        };
+        let lips: Vec<bool> = (0..lw * lh)
+            .map(|j| {
+                let p = lab[global(j)];
+                lower[j]
+                    && p.chroma() > SMALL_HAIR_CHROMA * median_c
+                    && p.b.atan2(p.a).to_degrees() <= skin_hue - LIP_HUE_DEG
+            })
+            .collect();
+        let (mouth_top, centre_x, f) =
+            (y1 as f64 - MOUTH_ZONE * fw as f64, 0.5 * (x0 + x1) as f64, fw as f64);
+        // Two passes: beards against the face's median; then (from level 3) the accent.
+        let mut bearded = false;
+        for small_pass in [false, true] {
+            let Some(small_share) = (if small_pass { lv.small_hair_share } else { Some(0.0) }) else { break };
+            // A full beard already holds the goatee and the moustache.
+            if small_pass && bearded {
+                break;
             }
-        }
-        if !beard.iter().any(|&b| b) {
-            continue;
-        }
-        // One shape: close the gaps, fill what it encloses, smooth the outline; lower face only.
-        let mut shape = crate::erode(&crate::dilate(&beard, lw, lh, r), lw, lh, r);
-        fill_enclosed(&mut shape, lw, lh);
-        let smooth = mode_filter_n(&shape.iter().map(|&b| b as u8).collect::<Vec<u8>>(), lw, lh, r, 2);
-        let shape: Vec<bool> = (0..lw * lh).map(|j| smooth[j] == 1 && lower[j]).collect();
-        // Each separate piece must be a beard of its own size.
-        let mut done = vec![false; lw * lh];
-        for s0 in 0..lw * lh {
-            if done[s0] || !shape[s0] {
-                continue;
+            let hairlike = |j: usize| !small_pass || lab[global(j)].chroma() <= SMALL_HAIR_CHROMA * median_c;
+            let reference = |j: usize| if small_pass { band_ref(global(j) % w) } else { median_l };
+            let dark: Vec<bool> = (0..lw * lh)
+                .map(|j| lower[j] && hairlike(j) && lab[global(j)].l <= reference(j) - BEARD_DL)
+                .collect();
+            let grey: Vec<bool> = (0..lw * lh)
+                .map(|j| lower[j] && lab[global(j)].chroma() <= BEARD_GREY_CHROMA * median_c)
+                .collect();
+            // Seeds (dark, closed by a pixel), grown through dark and grey lower-face pixels.
+            let seeds = crate::erode(&crate::dilate(&dark, lw, lh, 1), lw, lh, 1);
+            let mut beard = vec![false; lw * lh];
+            let mut stack: Vec<usize> = (0..lw * lh).filter(|&j| seeds[j] && lower[j]).collect();
+            for &j in &stack {
+                beard[j] = true;
             }
-            let mut blob = vec![s0];
-            done[s0] = true;
-            let mut k = 0;
-            while k < blob.len() {
-                let (x, y) = (blob[k] % lw, blob[k] / lw);
-                k += 1;
+            while let Some(j) = stack.pop() {
+                let (x, y) = (j % lw, j / lw);
                 for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
                     if xx >= lw || yy >= lh {
                         continue;
                     }
                     let q = yy * lw + xx;
-                    if !done[q] && shape[q] {
-                        done[q] = true;
-                        blob.push(q);
+                    if !beard[q] && lower[q] && (dark[q] || grey[q]) {
+                        beard[q] = true;
+                        stack.push(q);
                     }
                 }
             }
-            let in_face_px = blob.iter().filter(|&&j| in_face[j]).count();
-            if in_face_px >= min_px.max((BEARD_MIN_SHARE * face.len() as f64) as usize) {
+            if !beard.iter().any(|&b| b) {
+                continue;
+            }
+            // One shape: close the gaps, fill what it encloses, smooth the outline; lower face
+            // only. The accent loses the lips and the thin bridges around the mouth first.
+            let mut shape = crate::erode(&crate::dilate(&beard, lw, lh, r), lw, lh, r);
+            fill_enclosed(&mut shape, lw, lh);
+            if small_pass {
+                let open = (r / 2).max(1);
+                let no_lips: Vec<bool> = (0..lw * lh).map(|j| shape[j] && !lips[j]).collect();
+                shape = crate::dilate(&crate::erode(&no_lips, lw, lh, open), lw, lh, open);
+            }
+            let smooth = mode_filter_n(&shape.iter().map(|&b| b as u8).collect::<Vec<u8>>(), lw, lh, r, 2);
+            let shape: Vec<bool> =
+                (0..lw * lh).map(|j| smooth[j] == 1 && lower[j] && !(small_pass && lips[j])).collect();
+            // Separate pieces, each with its size in the face and its box.
+            let describe = |blob: Vec<usize>| {
+                let mut b = [usize::MAX, usize::MAX, 0, 0];
                 for &j in &blob {
-                    let i = global(j);
-                    // Holes it fills may hold other classes (the mouth as "others"); never the background.
-                    if cls[i] != C_BG {
-                        cls[i] = C_HAIR;
+                    let (x, y) = (j % lw + lx0, j / lw + ly0);
+                    b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+                }
+                let in_face_px = blob.iter().filter(|&&j| in_face[j]).count();
+                (blob, in_face_px, b)
+            };
+            let mut done = vec![false; lw * lh];
+            let mut pieces: Vec<(Vec<usize>, usize, [usize; 4])> = Vec::new();
+            for s0 in 0..lw * lh {
+                if done[s0] || !shape[s0] {
+                    continue;
+                }
+                let mut blob = vec![s0];
+                done[s0] = true;
+                let mut k = 0;
+                while k < blob.len() {
+                    let (x, y) = (blob[k] % lw, blob[k] / lw);
+                    k += 1;
+                    for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                        if xx >= lw || yy >= lh {
+                            continue;
+                        }
+                        let q = yy * lw + xx;
+                        if !done[q] && shape[q] {
+                            done[q] = true;
+                            blob.push(q);
+                        }
                     }
+                }
+                pieces.push(describe(blob));
+            }
+            let share = |s: f64| min_px.max((s * face.len() as f64) as usize);
+            if !small_pass {
+                for (blob, _, _) in pieces.iter().filter(|p| p.1 >= share(beard_share)) {
+                    bearded = true;
+                    for &j in blob {
+                        let i = global(j);
+                        // Holes it fills may hold other classes (the mouth as "others"); never
+                        // the background.
+                        if cls[i] != C_BG {
+                            cls[i] = C_HAIR;
+                        }
+                    }
+                }
+                continue;
+            }
+            // Small facial hair: centred, near the chin, not a beard's size.
+            let small = |p: &(Vec<usize>, usize, [usize; 4])| {
+                let b = p.2;
+                p.1 >= min_px
+                    && p.1 < share(beard_share)
+                    && b[1] as f64 >= mouth_top
+                    && (0.5 * (b[0] + b[2]) as f64 - centre_x).abs() <= SMALL_HAIR_CENTRE * f
+            };
+            let goatee = |p: &(Vec<usize>, usize, [usize; 4])| {
+                small(p)
+                    && p.1 >= share(small_share)
+                    && p.2[3] as f64 >= y1 as f64 - CHIN_REACH * f
+                    && (p.2[3] - p.2[1]) as f64 >= GOATEE_HEIGHT * f
+            };
+            // A moustache is symmetric: its half on a lit cheek, too light to seed, is completed
+            // from the other half (about the face's centre line) when it reaches that line.
+            let mirrored = |blob: &[usize]| {
+                let mut both: BTreeSet<usize> = blob.iter().copied().collect();
+                for &j in blob {
+                    let xm = 2.0 * centre_x - (j % lw + lx0) as f64 - 1.0;
+                    if xm >= lx0 as f64 && (xm as usize) < lx0 + lw && lower[j / lw * lw + xm as usize - lx0]
+                    {
+                        both.insert(j / lw * lw + xm as usize - lx0);
+                    }
+                }
+                describe(both.into_iter().collect())
+            };
+            let Some(top) = pieces.iter().filter(|p| goatee(p)).map(|p| p.2[1]).min() else { continue };
+            // ... a wide bar above the goatee, reaching the centre line.
+            let moustache = |p: &(Vec<usize>, usize, [usize; 4])| {
+                let b = p.2;
+                let reaches = b[0] as f64 <= centre_x + SMALL_HAIR_CENTRE * f
+                    && b[2] as f64 >= centre_x - SMALL_HAIR_CENTRE * f;
+                let m = mirrored(&p.0);
+                let (bw, bh) = ((m.2[2] - m.2[0]) as f64, (m.2[3] - m.2[1]) as f64);
+                (reaches
+                    && small(&m)
+                    && m.2[3] <= top + 2
+                    && bw >= MOUSTACHE_WIDTH * f
+                    && bw >= MOUSTACHE_ASPECT * bh)
+                    .then_some(m)
+            };
+            // The kept pieces, smoothed once more (the mirrored half brings its own edges).
+            let mut kept = vec![0u8; lw * lh];
+            for p in &pieces {
+                let piece = if goatee(p) { Some(p.clone()) } else { moustache(p) };
+                for &j in piece.iter().flat_map(|p| &p.0) {
+                    kept[j] = 1;
+                }
+            }
+            let kept = mode_filter_n(&kept, lw, lh, r, 2);
+            let kept: Vec<u16> =
+                (0..lw * lh).map(|j| if kept[j] == 1 && lower[j] && !lips[j] { 0 } else { BG }).collect();
+            // Crumbs the smoothing cut off go.
+            let parts = segment::segment(&kept, lw, lh);
+            for j in 0..lw * lh {
+                let region = &parts.regions[parts.id[j] as usize];
+                if !region.is_bg()
+                    && region.area as usize >= (share(small_share) / 2).max(min_px)
+                    && cls[global(j)] != C_BG
+                {
+                    accent.push(global(j));
                 }
             }
         }
     }
+    accent
 }
 
 /// Set every hole of `mask` (unset pixels not connected to the image border).
@@ -831,15 +1213,154 @@ fn garments(work: &Working, cls: &[u8], min_px: f64) -> (Vec<u16>, Vec<Lab>) {
     (out, colors)
 }
 
+/// Call `f` for every working pixel within `r` pixels of the polyline `pts`.
+fn paint_line(w: usize, h: usize, pts: &[(f64, f64)], closed: bool, r: f64, mut f: impl FnMut(usize)) {
+    let n = pts.len();
+    let ri = r.ceil() as isize;
+    for k in 0..if closed { n } else { n.saturating_sub(1) } {
+        let (a, b) = (pts[k], pts[(k + 1) % n]);
+        let steps = ((b.0 - a.0).hypot(b.1 - a.1).ceil() as usize).max(1);
+        for j in 0..=steps {
+            let t = j as f64 / steps as f64;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            for dy in -ri..=ri {
+                for dx in -ri..=ri {
+                    let (xx, yy) = (x.floor() as isize + dx, y.floor() as isize + dy);
+                    let (cx, cy) = (xx as f64 + 0.5 - x, yy as f64 + 0.5 - y);
+                    if xx >= 0
+                        && yy >= 0
+                        && (xx as usize) < w
+                        && (yy as usize) < h
+                        && cx.hypot(cy) <= r.max(0.5)
+                    {
+                        f(yy as usize * w + xx as usize);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Glasses of every face (when the level sews them), searched in `hires` (the photo around a
+/// working-pixel rectangle, for a face of the given width); fragments of a frame the model saw
+/// in the face's eye band (in `raw`, the classes before smoothing, which keeps them) lower the
+/// evidence needed. First the head's "others" fragments go ([`head_fragments`]; those in an eye
+/// band are glasses fragments), so the arms end on the head as it will be sewn.
+#[allow(clippy::too_many_arguments)]
+fn find_glasses(
+    cls: &mut [u8],
+    raw: &[u8],
+    lab: &[Lab],
+    w: usize,
+    h: usize,
+    lv: &Level,
+    hires: &dyn Fn([f64; 4], f64) -> Option<Crop>,
+) -> Vec<Glasses> {
+    let n = w * h;
+    let mut eyes = vec![false; n];
+    let mut found = Vec::new();
+    let mut spots = Vec::new();
+    let mut seen = vec![false; n];
+    for start in 0..n {
+        if seen[start] || cls[start] != C_FACE {
+            continue;
+        }
+        let mut face = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < face.len() {
+            let (x, y) = (face[k] % w, face[k] / w);
+            k += 1;
+            for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if xx < w && yy < h && !seen[yy * w + xx] && cls[yy * w + xx] == C_FACE {
+                    seen[yy * w + xx] = true;
+                    face.push(yy * w + xx);
+                }
+            }
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
+        for &i in &face {
+            (x0, y0, x1, y1) = (x0.min(i % w), y0.min(i / w), x1.max(i % w + 1), y1.max(i / w + 1));
+        }
+        let (fw, fh) = ((x1 - x0) as f64, (y1 - y0) as f64);
+        if fw < 8.0 {
+            continue;
+        }
+        let band = (y0 as f64 + EYE_BAND.0 * fh, y0 as f64 + EYE_BAND.1 * fh);
+        let (bx0, bx1) =
+            ((x0 as f64 - 0.15 * fw).max(0.0) as usize, ((x1 as f64 + 0.15 * fw) as usize).min(w));
+        let (by0, by1) = (band.0 as usize, (band.1.ceil() as usize).min(h));
+        let mut hint = 0;
+        for y in by0..by1 {
+            for x in bx0..bx1 {
+                eyes[y * w + x] = true;
+                hint += usize::from(raw[y * w + x] == C_OTHER);
+            }
+        }
+        let in_band = face.iter().filter(|&&i| (by0..by1).contains(&(i / w)));
+        let centre =
+            in_band.clone().map(|&i| (i % w) as f64 + 0.5).sum::<f64>() / in_band.count().max(1) as f64;
+        let hinted = hint as f64 >= GLASSES_HINT_SHARE * face.len() as f64;
+        spots.push((fw, band, bx0, bx1, centre, hinted));
+    }
+    // Fragments go first, so the glasses' arms end on the head as it will be sewn.
+    head_fragments(cls, lab, w, h, &eyes);
+    if !lv.glasses {
+        return found;
+    }
+    for (fw, band, bx0, bx1, centre, hinted) in spots {
+        // The rims reach up to a lens height (≤ 0.3 face widths) beyond their centres.
+        let rect = [bx0 as f64, (band.0 - 0.3 * fw).max(0.0), bx1 as f64, (band.1 + 0.3 * fw).min(h as f64)];
+        let Some(crop) = hires(rect, fw) else { continue };
+        let at_work = |i: usize| {
+            let (x, y) = crop.to_work(((i % crop.w) as f64 + 0.5, (i / crop.w) as f64 + 0.5));
+            (x.floor().clamp(0.0, (w - 1) as f64) as usize, y.floor().clamp(0.0, (h - 1) as f64) as usize)
+        };
+        let class_at = |i: usize| {
+            let (x, y) = at_work(i);
+            cls[y * w + x]
+        };
+        let mask: Vec<bool> =
+            (0..crop.w * crop.h).map(|i| matches!(class_at(i), C_FACE | C_HAIR | C_OTHER)).collect();
+        let head: Vec<bool> = (0..crop.w * crop.h).map(|i| matches!(class_at(i), C_FACE | C_HAIR)).collect();
+        let to_crop = |v: f64, o: f64, s: f64| (v - o) / s;
+        let spot = glasses::Face {
+            mask: &mask,
+            head: &head,
+            centre_x: to_crop(centre, crop.origin.0, crop.step.0),
+            width: fw / crop.step.0,
+            band: (to_crop(band.0, crop.origin.1, crop.step.1), to_crop(band.1, crop.origin.1, crop.step.1)),
+            hinted,
+        };
+        if let Some(g) = glasses::detect(&crop, &spot) {
+            let pieces = g
+                .pieces
+                .into_iter()
+                .map(|p| LinePiece {
+                    pts: p.pts.iter().map(|&q| crop.to_work((q.0 + 0.5, q.1 + 0.5))).collect(),
+                    closed: p.closed,
+                    width_px: p.width_px * crop.step.0,
+                })
+                .collect();
+            let lens_px = (g.lens_px.0 * crop.step.0, g.lens_px.1 * crop.step.1);
+            found.push(Glasses { pieces, thick: g.thick, color: g.color, lens_px });
+        }
+    }
+    found
+}
+
 /// Colour analysis of the working image `work` with model classes `cls` (`px_mm`: estimated
-/// working pixel size).
+/// working pixel size; `hires`: the photo around a working-pixel rectangle for a face of the
+/// given width, for glasses).
 pub(crate) fn analyze(
     s: &Settings,
     work: &Working,
     mut cls: Vec<u8>,
     px_mm: f64,
     chart: Option<&ChartMatcher>,
+    hires: &dyn Fn([f64; 4], f64) -> Option<Crop>,
 ) -> Result<Analysis> {
+    let lv = level_of(s);
     let (w, h) = (work.w, work.h);
     let n = w * h;
     for (c, &o) in cls.iter_mut().zip(&work.opaque) {
@@ -848,12 +1369,22 @@ pub(crate) fn analyze(
         }
     }
     let r = ((SMOOTH_MM / px_mm).round() as usize).clamp(1, 4);
-    cls = mode_filter(&cls, w, h, r);
+    let raw = std::mem::take(&mut cls);
+    cls = mode_filter(&raw, w, h, r);
+    let glasses = find_glasses(&mut cls, &raw, &work.lab, w, h, lv, hires);
+    drop(raw);
     fill_skin_holes(&mut cls, w, h, (BODY_HOLE_MM2 / (px_mm * px_mm)) as usize);
     let leveled = level(work, &cls);
     let work = leveled.as_ref().unwrap_or(work);
-    beards(&mut cls, &work.lab, w, h, (BEARD_MIN_MM2 / (px_mm * px_mm)) as usize, px_mm);
-    let min_px = (s.min_region_mm2.max(lerp(6.0, 1.5, s.detail)) / (px_mm * px_mm)).max(1.0);
+    let mut frames = vec![false; n];
+    for p in glasses.iter().flat_map(|g| &g.pieces) {
+        paint_line(w, h, &p.pts, p.closed, 0.5 * p.width_px + 1.0, |i| frames[i] = true);
+    }
+    let accent =
+        beards(&mut cls, &work.lab, w, h, (BEARD_MIN_MM2 / (px_mm * px_mm)) as usize, px_mm, lv, &frames);
+    let facial_hair = robust_color(&work.lab, accent.iter().copied(), HAIR_L_PCT).map(|c| (accent, c));
+    let min_px =
+        (s.min_region_mm2.max(lerp(6.0, 1.5, s.detail)) * lv.region_scale / (px_mm * px_mm)).max(1.0);
 
     // Colours and the label image.
     let mut centers: Vec<Lab> = Vec::new();
@@ -955,9 +1486,13 @@ pub(crate) fn analyze(
     let parts_seg = seg;
     let seg = segment::segment(&merged, w, h);
 
-    // Detail lines: boundaries between parts that ended on one thread, then edges.
+    // Detail lines (none on the lowest levels): boundaries between parts that ended on one
+    // thread, then edges.
+    if lv.line_budget <= 0.0 {
+        return Ok(Analysis { seg, centers, parts, lines: Vec::new(), glasses, facial_hair });
+    }
     let to_ref = &to;
-    let min_len_px = lerp(8.0, 4.0, s.detail) / px_mm;
+    let min_len_px = lerp(8.0, 4.0, s.detail) / px_mm * lv.line_len;
     let same_thread = |a: u32, b: u32| {
         let (ra, rb) = (a as usize, b as usize);
         a != lines::OUTSIDE
@@ -998,8 +1533,8 @@ pub(crate) fn analyze(
         if parts.get(c as usize) == Some(&Part::Skin) { SKIN_LINE_SHARE * min_len_px } else { min_len_px }
     };
     let hair = |c: u16| parts.get(c as usize) == Some(&Part::Hair);
-    out.extend(edge_lines(s, work, &seg, &allowed, px_mm, &min_len_of, &hair));
-    Ok(Analysis { seg, centers, parts, lines: out })
+    out.extend(edge_lines(s, lv, work, &seg, &allowed, px_mm, &min_len_of, &hair));
+    Ok(Analysis { seg, centers, parts, lines: out, glasses, facial_hair })
 }
 
 /// Separable Gaussian blur.
@@ -1033,11 +1568,13 @@ fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
 /// region (strong = the region's [`EDGE_PCT`] percentile, at least a step of [`EDGE_MIN_DL`]),
 /// only at least [`EDGE_INSET_MM`] inside the region and where `allowed`; centre lines at least
 /// `min_len_px(colour)` long, about as wide or tall and smooth (not a squiggle of a print), the
-/// best (length × strength) first within a budget per region. A region dense with edges (lace,
-/// a print; [`EDGE_DENSITY_MAX`]) gets none, unless `textured(colour)` (hair: its strands).
+/// best (length × strength) first within a budget per region (scaled by the level). A region
+/// dense with edges (lace, a print; the level's density, [`EDGE_DENSITY_MAX`] by default) gets
+/// none, unless `textured(colour)` (hair: its strands).
 #[allow(clippy::too_many_arguments)]
 fn edge_lines(
     s: &Settings,
+    lv: &Level,
     work: &Working,
     seg: &Segmentation,
     allowed: &[bool],
@@ -1125,7 +1662,7 @@ fn edge_lines(
     let busy: Vec<bool> = (0..nreg)
         .map(|r| {
             let strong = per[r].iter().filter(|&&m| m >= min_grad).count();
-            !textured(seg.regions[r].color) && strong as f64 > EDGE_DENSITY_MAX * interior[r].max(1) as f64
+            !textured(seg.regions[r].color) && strong as f64 > lv.edge_density_max * interior[r].max(1) as f64
         })
         .collect();
     let high: Vec<f32> = per
@@ -1186,7 +1723,7 @@ fn edge_lines(
         })
         .collect();
     pieces.sort_by(|a, b| b.2.total_cmp(&a.2));
-    let budget_factor = lerp(0.8, 1.8, s.detail);
+    let budget_factor = lerp(0.8, 1.8, s.detail) * lv.line_budget;
     let mut spent = vec![0f64; nreg];
     let mut out = Vec::new();
     for (r, len, _, p) in pieces {
@@ -1265,6 +1802,86 @@ pub(crate) fn line_colors(
     out
 }
 
+/// `pts` without the length `cut` at each end that lies on one of the points `rims`.
+fn trim_at_rims(pts: &[(f64, f64)], rims: &[(f64, f64)], cut: f64) -> Vec<(f64, f64)> {
+    let on_rim = |p: (f64, f64)| rims.iter().any(|q| (q.0 - p.0).hypot(q.1 - p.1) <= 2.0);
+    let from_start = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
+        let mut left = cut;
+        for k in 1..pts.len() {
+            let (a, b) = (pts[k - 1], pts[k]);
+            let l = (b.0 - a.0).hypot(b.1 - a.1);
+            if l > left {
+                let t = left / l;
+                let mut out = vec![(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)];
+                out.extend_from_slice(&pts[k..]);
+                return out;
+            }
+            left -= l;
+        }
+        Vec::new()
+    };
+    let mut out = pts.to_vec();
+    if out.first().is_some_and(|&p| on_rim(p)) {
+        out = from_start(&out);
+    }
+    if out.last().is_some_and(|&p| on_rim(p)) {
+        out.reverse();
+        out = from_start(&out);
+        out.reverse();
+    }
+    out
+}
+
+/// Thread of each accent on the face (facial hair, glasses; index into `centers`, extended as
+/// needed) of the given colours, after the regions' and the detail lines' threads (`shade`, from
+/// [`line_colors`]): the closest design colour within [`ACCESSORY_MERGE_DE00`] (the accessory
+/// rule), else its own colour while under `max_threads`, else the closest design colour. Never
+/// the skin's or one close to it (accents on the face must show): a colour that close becomes
+/// the skin's line shade.
+#[allow(clippy::too_many_arguments)]
+fn accent_threads(
+    centers: &mut Vec<Lab>,
+    seg: &Segmentation,
+    parts: &[Part],
+    lines: &[(usize, LinePiece)],
+    shade: &[usize],
+    colors: &[Lab],
+    max_threads: usize,
+    chart: Option<&ChartMatcher>,
+) -> Vec<usize> {
+    let regions = || seg.regions.iter().filter(|r| !r.is_bg());
+    let mut used: BTreeSet<usize> = regions().map(|r| r.color as usize).collect();
+    used.extend(lines.iter().map(|(c, _)| shade[*c]));
+    let skin = regions()
+        .filter(|r| parts.get(r.color as usize) == Some(&Part::Skin))
+        .max_by_key(|r| r.area)
+        .map(|r| centers[r.color as usize]);
+    let shows = |x: Lab| skin.is_none_or(|s| ciede2000(s, x) >= NEIGHBOUR_MIN_DE00);
+    colors
+        .iter()
+        .map(|&color| {
+            let c = match skin {
+                Some(s) if !shows(color) => line_shade(s),
+                _ => color,
+            };
+            let closest = |only_showing: bool, centers: &[Lab]| {
+                used.iter()
+                    .copied()
+                    .filter(|&u| !only_showing || shows(centers[u]))
+                    .min_by(|&a, &b| ciede2000(centers[a], c).total_cmp(&ciede2000(centers[b], c)))
+            };
+            let t = match closest(true, centers) {
+                Some(u) if ciede2000(centers[u], c) < ACCESSORY_MERGE_DE00 => u,
+                _ if used.len() < max_threads => color_index_in(centers, c, chart),
+                Some(u) => u,
+                None => closest(false, centers).unwrap_or_else(|| color_index_in(centers, c, chart)),
+            };
+            used.insert(t);
+            t
+        })
+        .collect()
+}
+
 /// Fill angle per region: one per colour, so all pieces of one colour (the hair on both sides of
 /// a face, the skin of arms and hands) look like one fill; touching colours at least 30° apart
 /// where possible (greedy, largest colour first), each as close as possible to the preferred angle
@@ -1335,7 +1952,7 @@ pub(crate) fn objects(
     chart: Option<&ChartMatcher>,
     outlines_only: bool,
 ) -> Result<(Vec<Object>, Vec<Thread>)> {
-    let Analysis { seg, mut centers, parts, lines } = a;
+    let Analysis { seg, mut centers, parts, lines, glasses, facial_hair } = a;
     let (w, h) = (seg.w, seg.h);
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0, 0);
     for r in seg.regions.iter().filter(|r| !r.is_bg()) {
@@ -1393,6 +2010,53 @@ pub(crate) fn objects(
             piece_object(p, StitchKind::Run(run), &vec, &to_mm, t, name)
         })
         .collect();
+    // Glasses on top of the face: wire frames a triple run, thick ones a narrow satin; smooth
+    // paths through their points (no tracing: they are clean curves).
+    let glasses: Vec<Glasses> = glasses.into_iter().filter(|g| g.sewn(px_mm)).collect();
+    let colors: Vec<Lab> = facial_hair.iter().map(|f| f.1).chain(glasses.iter().map(|g| g.color)).collect();
+    let accents = accent_threads(&mut centers, &seg, &parts, &lines, &shade, &colors, max_threads, chart);
+    let (hair_thread, frame_threads) = accents.split_at(usize::from(facial_hair.is_some()));
+    // Small facial hair on top of the skin: its own little regions, stitched like the others.
+    if let (Some((px, _)), Some(&t)) = (&facial_hair, hair_thread.first()) {
+        let mut labels = vec![BG; w * h];
+        for &i in px {
+            labels[i] = t as u16;
+        }
+        let accent = segment::segment(&labels, w, h);
+        let accent_classes = classify::classify(&accent, px_mm, &class_params());
+        objects.extend(build_objects(s, &accent, &accent_classes, &centers, px_mm, &to_mm, &[], None));
+    }
+    for (g, &t) in glasses.iter().zip(frame_threads) {
+        let name = format!("{} glasses", color::color_name(centers[t]));
+        let satin = g.satin_mm(px_mm);
+        let rims: Vec<(f64, f64)> =
+            g.pieces.iter().filter(|p| p.closed).flat_map(|p| p.pts.iter().copied()).collect();
+        for p in &g.pieces {
+            let stitch = match satin {
+                Some(width) => {
+                    StitchKind::Satin(SatinParams { width, centre_line: true, ..SatinParams::default() })
+                }
+                None => {
+                    let length = curve_run_length(&p.pts, p.closed, px_mm, GLASSES_RUN_MM);
+                    StitchKind::Run(RunParams { length, repeats: 3, ..Default::default() })
+                }
+            };
+            let every = if p.closed { (p.pts.len() / GLASSES_RIM_NODES).max(1) } else { 1 };
+            // A satin bridge or arm stops at the rim's satin edge instead of piling onto it.
+            let trimmed = match satin {
+                Some(width) if !p.closed => trim_at_rims(&p.pts, &rims, 0.5 * width / px_mm),
+                _ => p.pts.clone(),
+            };
+            // A short arm left after the trim would be a blob.
+            let length: f64 = trimmed.windows(2).map(|q| (q[1].0 - q[0].0).hypot(q[1].1 - q[0].1)).sum();
+            if trimmed.len() < 2 || !p.closed && length * px_mm < GLASSES_PIECE_MIN_MM {
+                continue;
+            }
+            let pts: Vec<Point> = trimmed.iter().step_by(every).map(&to_mm).collect();
+            let path = Path { subpaths: vec![crate::trace::smooth_nodes(&pts, p.closed, 180.0, &[])] };
+            line_objects.push(Object::new(Shape::Path { path }, stitch, t).with_name(name.clone()));
+        }
+    }
     if s.outlines {
         let contour =
             s.outline_color.map(color::rgb8_to_lab).unwrap_or(color::rgb8_to_lab(crate::CONTOUR_RGB));
@@ -1404,6 +2068,11 @@ pub(crate) fn objects(
     objects.extend(chain_line_objects(line_objects, last_thread, start));
     for o in objects.iter_mut().filter(|o| matches!(o.stitch, StitchKind::Fill(_))) {
         o.skip_hidden_edge_run = Some(true);
+    }
+    // Everything on the facial hair's or the glasses' thread ends with a trim: no short
+    // connecting stitch runs over the face onto them (the hair often ends a few millimetres away).
+    for o in objects.iter_mut().filter(|o| accents.contains(&o.thread)) {
+        o.connector = Connector::Trim;
     }
     Ok(assign_threads(objects, &centers, chart))
 }
@@ -1569,14 +2238,56 @@ mod with_model {
         out
     }
 
+    /// The photo around a working-image rectangle (working pixels; `bbox` and `sc`: the working
+    /// image's source rectangle and working pixels per source pixel), reduced so a face of
+    /// `face_w` working pixels is at most twice [`glasses::FACE_PX`] wide; `None` for a face too
+    /// small in the photo.
+    fn photo_crop(img: &Decoded, bbox: PxRect, sc: (f64, f64), r: [f64; 4], face_w: f64) -> Option<Crop> {
+        let face_src = face_w / sc.0;
+        if face_src < glasses::MIN_FACE_PX {
+            return None;
+        }
+        let f = ((face_src / glasses::FACE_PX).floor() as usize).max(1);
+        let src =
+            |v: f64, o: usize, s: f64, max: usize| ((o as f64 + v / s).round().max(0.0) as usize).min(max);
+        let rect = PxRect {
+            x0: src(r[0], bbox.x0, sc.0, img.width),
+            y0: src(r[1], bbox.y0, sc.1, img.height),
+            x1: src(r[2], bbox.x0, sc.0, img.width),
+            y1: src(r[3], bbox.y0, sc.1, img.height),
+        };
+        if rect.width() < 8 || rect.height() < 8 {
+            return None;
+        }
+        let px = box_reduce(img, rect, f);
+        let lab = (0..px.w * px.h)
+            .map(|i| {
+                let (c, a) = px.straight(i);
+                let c = c.map(|v| v * a + 255.0 * (1.0 - a));
+                color::rgb_to_lab(c[0], c[1], c[2])
+            })
+            .collect();
+        Some(Crop {
+            w: px.w,
+            h: px.h,
+            lab,
+            origin: ((rect.x0 - bbox.x0) as f64 * sc.0, (rect.y0 - bbox.y0) as f64 * sc.1),
+            step: (f as f64 * sc.0, f as f64 * sc.1),
+        })
+    }
+
+    /// The working image, its classes, the estimated pixel size, and the working image's source
+    /// rectangle and scale (working pixels per source pixel).
+    type Prepared = (Working, Vec<u8>, f64, PxRect, (f64, f64));
+
     /// Segmentation, crop and working image of a photo; `max_px` limits the working image
-    /// (the preview). Returns the working image, its classes and the estimated pixel size.
+    /// (the preview).
     fn prepare_portrait(
         img: &Decoded,
         s: &Settings,
         adjust: Option<&Adjust>,
         max_px: Option<(usize, usize)>,
-    ) -> Result<(Working, Vec<u8>, f64)> {
+    ) -> Result<Prepared> {
         let full = PxRect { x0: 0, y0: 0, x1: img.width, y1: img.height };
         let whole = grid(img, full)?;
         let bbox = people_box(img, &whole)?;
@@ -1602,7 +2313,7 @@ mod with_model {
         let mut cls = upsample(&work, &g, (bbox.x0 as f64, bbox.y0 as f64), sc);
         drop_strays(&mut cls, work.w, work.h, [bbox.x0 == 0, bbox.y0 == 0, bbox.x1 == img.width]);
         let px_mm = long_mm / (work.w.max(work.h) as f64);
-        Ok((work, cls, px_mm))
+        Ok((work, cls, px_mm, bbox, sc))
     }
 
     /// Portrait auto-digitize of a decoded (cropped) photo.
@@ -1613,8 +2324,8 @@ mod with_model {
         chart: Option<&ChartMatcher>,
         outlines_only: bool,
     ) -> Result<(Vec<Object>, Vec<Thread>)> {
-        let (work, cls, px_mm) = prepare_portrait(img, s, adjust, None)?;
-        let a = analyze(s, &work, cls, px_mm, chart)?;
+        let (work, cls, px_mm, bbox, sc) = prepare_portrait(img, s, adjust, None)?;
+        let a = analyze(s, &work, cls, px_mm, chart, &|r, fw| photo_crop(img, bbox, sc, r, fw))?;
         drop(work);
         objects(s, a, chart, outlines_only)
     }
@@ -1626,9 +2337,9 @@ mod with_model {
         adjust: Option<&Adjust>,
         chart: Option<&ChartMatcher>,
     ) -> Result<ColorPreview> {
-        let (work, cls, px_mm) =
+        let (work, cls, px_mm, bbox, sc) =
             prepare_portrait(img, s, adjust, Some((PREVIEW_MAX_SIDE, PREVIEW_MAX_PIXELS)))?;
-        let a = analyze(s, &work, cls, px_mm, chart)?;
+        let a = analyze(s, &work, cls, px_mm, chart, &|r, fw| photo_crop(img, bbox, sc, r, fw))?;
         let (w, h) = (work.w, work.h);
         drop(work);
         let mut centers = a.centers.clone();
@@ -1652,6 +2363,23 @@ mod with_model {
                     let i = (y.floor() as usize).min(h - 1) * w + (x.floor() as usize).min(w - 1);
                     color_at[i] = Some(shade[*c]);
                 }
+            }
+        }
+        let glasses: Vec<&Glasses> = a.glasses.iter().filter(|g| g.sewn(px_mm)).collect();
+        let colors: Vec<Lab> =
+            a.facial_hair.iter().map(|f| f.1).chain(glasses.iter().map(|g| g.color)).collect();
+        let accents =
+            accent_threads(&mut centers, &a.seg, &a.parts, &a.lines, &shade, &colors, max_threads, chart);
+        let (hair_thread, frames) = accents.split_at(usize::from(a.facial_hair.is_some()));
+        if let (Some((px, _)), Some(&t)) = (&a.facial_hair, hair_thread.first()) {
+            for &i in px {
+                color_at[i] = Some(t);
+            }
+        }
+        for (g, &t) in glasses.iter().zip(frames) {
+            let r = 0.5 * g.satin_mm(px_mm).unwrap_or(GLASSES_WIRE_MM) / px_mm;
+            for p in &g.pieces {
+                paint_line(w, h, &p.pts, p.closed, r, |i| color_at[i] = Some(t));
             }
         }
         let mut rgba = vec![0u8; w * h * 4];
@@ -1701,13 +2429,33 @@ mod tests {
     const H: usize = 320;
 
     fn settings() -> Settings {
+        level_settings(3)
+    }
+
+    fn level_settings(level: u8) -> Settings {
         Settings::new(&AutoDigitizeOptions {
             style: DigitizeStyle::Portrait,
             width_mm: 60.0,
             max_colors: 0,
+            portrait_detail: Some(level),
             ..Default::default()
         })
         .unwrap()
+    }
+
+    /// The working image itself as the photo around a rectangle.
+    fn work_crop(work: &Working) -> impl Fn([f64; 4], f64) -> Option<Crop> + '_ {
+        move |r, _| {
+            let (x0, y0) = (r[0].floor().max(0.0) as usize, r[1].floor().max(0.0) as usize);
+            let (x1, y1) = ((r[2].ceil() as usize).min(work.w), (r[3].ceil() as usize).min(work.h));
+            (x1 > x0 && y1 > y0).then(|| Crop {
+                w: x1 - x0,
+                h: y1 - y0,
+                lab: (y0..y1).flat_map(|y| (x0..x1).map(move |x| work.lab[y * work.w + x])).collect(),
+                origin: (x0 as f64, y0 as f64),
+                step: (1.0, 1.0),
+            })
+        }
     }
 
     /// A synthetic photo and its class map: dark hair over a face (two "eyes" the model called
@@ -1761,7 +2509,7 @@ mod tests {
         let s = settings();
         let (work, cls) = scene();
         let px_mm = 60.0 / 120.0;
-        let a = analyze(&s, &work, cls, px_mm, None).unwrap();
+        let a = analyze(&s, &work, cls, px_mm, None, &work_crop(&work)).unwrap();
         // Hair, skin, black shirt, blue trousers.
         let used: BTreeSet<u16> = a.seg.regions.iter().filter(|r| !r.is_bg()).map(|r| r.color).collect();
         assert_eq!(used.len(), 4, "{:?}", a.centers);
@@ -1877,7 +2625,7 @@ mod tests {
                 lab[y * w + x] = Lab::new(62.0, 12.0, 16.0);
             }
         }
-        beards(&mut cls, &lab, w, h, 10, 0.5);
+        beards(&mut cls, &lab, w, h, 10, 0.5, &LEVELS[2], &vec![false; w * h]);
         assert_eq!(cls[47 * w + 20], C_HAIR);
         assert_eq!(cls[12 * w + 20], C_FACE);
         assert_eq!(cls[33 * w + 10], C_FACE);
@@ -1907,7 +2655,7 @@ mod tests {
                 }
             }
         }
-        beards(&mut cls, &lab, w, h, 10, 0.5);
+        beards(&mut cls, &lab, w, h, 10, 0.5, &LEVELS[2], &vec![false; w * h]);
         assert_eq!(cls[50 * w + 30], C_HAIR, "the ring");
         assert_eq!(cls[60 * w + 41], C_HAIR, "the grey streak");
         assert_eq!(cls[60 * w + 30], C_HAIR, "the enclosed mouth");
@@ -2015,6 +2763,183 @@ mod tests {
         assert!(
             keep_person(100, 1000, false) && !keep_person(20, 1000, false) && !keep_person(100, 1000, true)
         );
+    }
+
+    /// A face (200 px wide) on a light wall over a navy shirt, eyes and brows in it, the model's
+    /// "others" fragments around the left eye and on the bridge, and with `frame` (px) two dark
+    /// rings, a bridge and arms.
+    fn glasses_scene(frame: Option<f64>) -> (Working, Vec<u8>) {
+        let (w, h) = (300, 380);
+        let skin = Lab::new(70.0, 14.0, 18.0);
+        let mut lab = vec![Lab::new(92.0, 0.0, 0.0); w * h];
+        let mut cls = vec![C_BG; w * h];
+        let e = |x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64| {
+            ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2)
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (xf, yf, i) = (x as f64, y as f64, y * w + x);
+                if y >= 320 {
+                    (lab[i], cls[i]) = (Lab::new(25.0, 2.0, -20.0), C_CLOTHES);
+                }
+                if e(xf, yf, 150.0, 190.0, 100.0, 135.0) > 1.0 {
+                    continue;
+                }
+                (lab[i], cls[i]) = (skin, C_FACE);
+                if e(xf, yf, 106.0, 170.0, 12.0, 5.0) <= 1.0 || e(xf, yf, 194.0, 170.0, 12.0, 5.0) <= 1.0 {
+                    lab[i] = Lab::new(25.0, 2.0, 2.0);
+                }
+                if e(xf, yf, 106.0, 136.0, 20.0, 4.0) <= 1.0 || e(xf, yf, 194.0, 136.0, 20.0, 4.0) <= 1.0 {
+                    lab[i] = Lab::new(30.0, 6.0, 8.0);
+                }
+                let ring =
+                    |cx: f64, t: f64| (e(xf, yf, cx, 170.0, 38.0, 25.0).sqrt() - 1.0).abs() * 31.0 <= 0.5 * t;
+                let bridge = |t: f64| (138.0..162.0).contains(&xf) && (yf - 158.0).abs() <= 0.5 * t;
+                let arm = |t: f64| (xf < 70.0 || xf > 230.0) && (yf - 160.0).abs() <= 0.5 * t;
+                if let Some(t) = frame
+                    && (ring(106.0, t) || ring(194.0, t) || bridge(t) || arm(t))
+                {
+                    lab[i] = Lab::new(15.0, 1.0, 1.0);
+                }
+                // The model's fragments: the left rim's outer half and the bridge.
+                if ring(106.0, 4.0) && xf < 90.0 || bridge(4.0) {
+                    cls[i] = C_OTHER;
+                }
+            }
+        }
+        let n = w * h;
+        (Working { w, h, lab, opaque: vec![true; n], fg: vec![true; n], bg: None, upscale: 1.0 }, cls)
+    }
+
+    #[test]
+    fn glasses_come_from_the_photo_and_no_fragment_is_left() {
+        let px_mm = 0.1;
+        let no_other = |a: &Analysis| {
+            a.seg.regions.iter().filter(|r| !r.is_bg()).all(|r| a.parts[r.color as usize] != Part::Other)
+        };
+        for frame in [1.5, 6.0] {
+            let (work, cls) = glasses_scene(Some(frame));
+            let a = analyze(&level_settings(3), &work, cls.clone(), px_mm, None, &work_crop(&work)).unwrap();
+            assert_eq!(a.glasses.len(), 1, "frame {frame}");
+            let g = &a.glasses[0];
+            assert_eq!(g.pieces.iter().filter(|p| p.closed).count(), 2);
+            assert_eq!(g.thick, frame > 4.0);
+            assert!(no_other(&a), "no fragment left");
+            let s = level_settings(3);
+            let (objects, threads) = objects(&s, a, None, false).unwrap();
+            let frames: Vec<usize> =
+                (0..objects.len()).filter(|&i| objects[i].name.contains("glasses")).collect();
+            assert!(frames.len() >= 3, "rims and bridge");
+            let last_fill = objects.iter().rposition(|o| matches!(o.stitch, StitchKind::Fill(_))).unwrap();
+            assert!(frames.iter().all(|&i| i > last_fill), "on top of the face");
+            assert!(threads[objects[frames[0]].thread].color.r < 100, "dark frames");
+            for &i in &frames {
+                assert_eq!(matches!(objects[i].stitch, StitchKind::Satin(_)), frame > 4.0);
+            }
+            // Level 1 sews no glasses; nor are they invented on the same face without rings.
+            let a = analyze(&level_settings(1), &work, cls, px_mm, None, &work_crop(&work)).unwrap();
+            assert!(a.glasses.is_empty() && no_other(&a));
+        }
+        let (work, cls) = glasses_scene(None);
+        let a = analyze(&level_settings(3), &work, cls, px_mm, None, &work_crop(&work)).unwrap();
+        assert!(a.glasses.is_empty() && no_other(&a));
+    }
+
+    #[test]
+    fn head_fragments_take_the_head_class_a_hat_stays() {
+        let (w, h) = (40, 40);
+        let skin = Lab::new(70.0, 14.0, 18.0);
+        let mut cls = vec![C_BG; w * h];
+        let mut lab = vec![Lab::new(92.0, 0.0, 0.0); w * h];
+        let mut eyes = vec![false; w * h];
+        for y in 10..40 {
+            for x in 10..30 {
+                let i = y * w + x;
+                (cls[i], lab[i]) = if y < 16 { (C_HAIR, Lab::new(20.0, 4.0, 6.0)) } else { (C_FACE, skin) };
+                eyes[i] = (20..26).contains(&y);
+            }
+        }
+        let mut put = |x0: usize, x1: usize, y0: usize, y1: usize, l: Lab| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    (cls[y * w + x], lab[y * w + x]) = (C_OTHER, l);
+                }
+            }
+        };
+        put(12, 18, 9, 11, Lab::new(91.0, 0.0, 1.0)); // stubble against the wall, wall-coloured
+        put(20, 28, 8, 12, Lab::new(45.0, 60.0, 40.0)); // a red hair clip
+        put(14, 17, 22, 24, Lab::new(50.0, 40.0, -30.0)); // a frame fragment in the eye band
+        put(29, 31, 30, 32, Lab::new(50.0, 40.0, -30.0)); // an earring
+        head_fragments(&mut cls, &lab, w, h, &eyes);
+        assert_eq!(cls[10 * w + 15], C_HAIR);
+        assert_eq!(cls[10 * w + 24], C_OTHER);
+        assert_eq!(cls[23 * w + 15], C_FACE);
+        assert_eq!(cls[31 * w + 30], C_OTHER);
+    }
+
+    #[test]
+    fn a_goatee_and_moustache_from_level_3_without_lips_or_eyes() {
+        let (w, h) = (120, 160);
+        let skin = Lab::new(70.0, 14.0, 18.0);
+        let mut cls = vec![C_BG; w * h];
+        let mut lab = vec![skin; w * h];
+        let hair = Lab::new(25.0, 5.0, 6.0);
+        for y in 0..h {
+            for x in 0..w {
+                if ((x as f64 - 60.0) / 52.0).powi(2) + ((y as f64 - 80.0) / 72.0).powi(2) <= 1.0 {
+                    cls[y * w + x] = C_FACE;
+                }
+                let at = |x0: usize, x1: usize, y0: usize, y1: usize| {
+                    (x0..x1).contains(&x) && (y0..y1).contains(&y)
+                };
+                // A moustache over red lips, a goatee from under them to the chin; a dark eye
+                // in the lower half of a tall (bald) face.
+                if at(40, 80, 112, 119) || at(52, 68, 127, 160) || at(30, 40, 84, 88) {
+                    lab[y * w + x] = hair;
+                }
+                if at(44, 76, 119, 127) {
+                    lab[y * w + x] = Lab::new(45.0, 30.0, 15.0);
+                }
+            }
+        }
+        let run = |lv: &Level| {
+            let mut c = cls.clone();
+            let accent = beards(&mut c, &lab, w, h, 10, 0.5, lv, &vec![false; w * h]);
+            assert!(c.iter().zip(&cls).all(|(a, b)| a == b), "the accent leaves the classes alone");
+            let has = |x: usize, y: usize| accent.contains(&(y * w + x));
+            (has(60, 115), has(60, 140), has(60, 123), has(35, 86))
+        };
+        assert_eq!(run(&LEVELS[0]), (false, false, false, false));
+        assert_eq!(run(&LEVELS[1]), (false, false, false, false));
+        assert_eq!(run(&LEVELS[2]), (true, true, false, false), "moustache, goatee, no lips, no eye");
+        assert_eq!(run(&LEVELS[4]), (true, true, false, false));
+    }
+
+    #[test]
+    fn more_detail_never_means_less() {
+        let (work, cls) = scene();
+        let mut last = (0usize, 0f64, 0usize);
+        for level in 1..=5 {
+            let s = level_settings(level);
+            let a = analyze(&s, &work, cls.clone(), 0.5, None, &work_crop(&work)).unwrap();
+            let length: f64 = a
+                .lines
+                .iter()
+                .map(|(_, p)| p.pts.windows(2).map(|q| (q[1].0 - q[0].0).hypot(q[1].1 - q[0].1)).sum::<f64>())
+                .sum();
+            if level <= 2 {
+                assert!(a.lines.is_empty(), "level {level}");
+            }
+            let n_lines = a.lines.len();
+            let (objects, _) = objects(&s, a, None, false).unwrap();
+            let now = (n_lines, length, objects.len());
+            assert!(
+                now.0 >= last.0 && now.1 >= last.1 - 1e-9 && now.2 >= last.2,
+                "level {level}: {now:?} after {last:?}"
+            );
+            last = now;
+        }
+        assert!(last.0 > 0);
     }
 
     #[test]

@@ -11,6 +11,25 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- Portrait (faceless): a **Detail** slider from 1 to 5 (PLAN.md D-102). 1 keeps only the
+  shapes (hair, skin, clothes); 2 adds glasses and full beards; 3, the default, adds moustaches,
+  goatees and the thin detail lines; 4 and 5 add more lines (folds, collars, sleeve edges) and
+  keep smaller accessories. The face never gets eyes, a nose or a mouth. In the CLI:
+  `kasnak digitize --style portrait --portrait-detail 1-5`.
+- Portrait (faceless): **glasses**. They are found in the photo itself, both lenses, the bridge
+  and the arms to the ears, made symmetric, and sewn on top of the face: thin metal frames as a
+  triple running stitch, thick frames as a narrow satin (at most 1.5 mm). The lenses stay open,
+  so the face shows through, and the arms end at the head's outline. When the photo has no clear
+  pair of glasses, none are drawn.
+
+### Fixed
+- Portrait (faceless): glasses no longer turn into a dark or grey blob at the temple, and
+  short-cropped hair against a light wall no longer leaves a white patch on top of the head.
+- Portrait (faceless): a goatee, and the moustache with it, now show (at detail 3 and up) as
+  clean shapes stitched on top of the face, without the lips; before, facial hair smaller than a
+  full beard was dropped.
+
 ## [0.7.6] — 2026-12-14
 
 ### Added
