@@ -135,7 +135,7 @@ export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pa
 export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7, sides: 'both' });
 
 /** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
-export const DEFAULTS_VERSION = 6; // Rust is at 6: hidden stitching removed by default (D-81)
+export const DEFAULTS_VERSION = 7; // Rust is at 7: fills without seams or hidden lines (D-103)
 
 /** From this defaults version a missing `remove_overlaps` / `skip_hidden_edge_run` means on. */
 export const HIDDEN_STITCHING_VERSION = 6;

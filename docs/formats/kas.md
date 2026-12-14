@@ -81,7 +81,7 @@ planned stitch pattern, which only the engine has: it passes
 `save_kas_with_extras` omit them.
 
 `defaults_version` mirrors `design.json` → `settings.defaults_version` (the source of truth;
-current generation `kasnak_core::defaults::DEFAULTS_VERSION` = 1). It records which
+current generation `kasnak_core::defaults::DEFAULTS_VERSION` = 7). It records which
 generation of default stitch parameters the design was made with, so that tuning the
 defaults later applies to new designs only. A design written before the field existed is
 loaded as the manifest summary's value, else generation 1 (never silently as the current

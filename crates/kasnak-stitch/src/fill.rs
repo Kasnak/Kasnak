@@ -71,6 +71,11 @@ pub(crate) struct FillSpec {
     /// Defaults v5 (wave Z, D-66): travel reaches the inset outline only inside the shape
     /// ([`Router::strict_joins`]), and a top fill ends next to its exit ([`split_for_exit`]).
     pub v5: bool,
+    /// Direction (radians) of the straight rows sewn later over this layer (underlay under a
+    /// tatami top): its hidden travel crosses them ([`cross_rows`]).
+    pub cover: Option<f64>,
+    /// Defaults v7 (D-103): avoid seams between cells ([`RouteSpec::seams`]); top fills only.
+    pub seams: bool,
 }
 
 impl FillSpec {
@@ -90,6 +95,8 @@ impl FillSpec {
             travel_len: env.travel_len(),
             hidden: false,
             v5: env.version >= 5,
+            cover: None,
+            seams: env.version >= SEAM_VERSION,
         }
     }
 }
@@ -947,6 +954,8 @@ pub(crate) fn tatami_fx(
         hidden: spec.hidden,
         outside_tol: spec.pull_comp.max(0.0) + 0.15,
         v5: spec.v5,
+        cover: spec.cover.map(|c| c - spec.angle),
+        seams: spec.seams && !spec.hidden,
     };
     let entry_l = entry.map(|p| frame.to_local(p));
     let exit_l = exit.map(|p| frame.to_local(p));
@@ -968,6 +977,43 @@ pub(crate) struct RouteSpec {
     /// Defaults v5 (wave Z, D-66): [`Router::strict_joins`], and the travel to the exit counts
     /// like any other travel (it is sewn only when hidden; the route prefers ending at the exit).
     pub v5: bool,
+    /// Direction (radians, local frame) of straight rows sewn later over these cells: hidden
+    /// travel crosses them ([`cross_rows`]).
+    pub cover: Option<f64>,
+    /// Defaults v7 (D-103): a cell sewn after a neighbour it shares a split line with starts at
+    /// that line instead of ending there ([`SEAM_WEIGHT`]).
+    pub seams: bool,
+}
+
+/// Cost (mm of travel) per mm of split line along which a cell would end beside rows already
+/// sewn: its last row stays uncovered there and shows as a light seam along the rows. A seam
+/// over 6 mm outweighs a trim (`JUMP_COST`); shorter lines hardly show.
+const SEAM_WEIGHT: f64 = 10.0;
+/// Defaults version from which top fills avoid such seams ([`RouteSpec::seams`]).
+pub(crate) const SEAM_VERSION: u32 = 7;
+
+/// For every cell, the cells across its first row (`[0]`, the row before it) and across its last
+/// row (`[1]`, the row after it), with the length of the split line they share (local frame).
+fn cell_sides(cells: &[Cell]) -> Vec<[Vec<(usize, f64)>; 2]> {
+    let mut by_first: std::collections::HashMap<i64, Vec<usize>> = Default::default();
+    for (i, c) in cells.iter().enumerate() {
+        if let Some(s) = c.spans.first() {
+            by_first.entry(s.k).or_default().push(i);
+        }
+    }
+    let shared = |a: &RowSpan, b: &RowSpan| (a.x1.min(b.x1) - a.x0.max(b.x0)).max(0.0);
+    let mut sides: Vec<[Vec<(usize, f64)>; 2]> = vec![Default::default(); cells.len()];
+    for (i, c) in cells.iter().enumerate() {
+        let Some(last) = c.spans.last() else { continue };
+        for &j in by_first.get(&(last.k + 1)).into_iter().flatten() {
+            let len = shared(last, &cells[j].spans[0]);
+            if len > 0.0 {
+                sides[i][1].push((j, len));
+                sides[j][0].push((i, len));
+            }
+        }
+    }
+    sides
 }
 
 /// The needle points of a cell for each orientation of [`ORIENTS`] (local coordinates).
@@ -1092,6 +1138,14 @@ pub(crate) fn route_cells_in(
             Some(x) => route_cost(ex, x, &all_sewn).0,
         }
     };
+    // Seam cost of sewing cell `c` in orientation `v` after the cells in `sewn`: it ends at its
+    // first row when the rows are reversed, else at its last.
+    let sides = if rs.seams { cell_sides(&cells[..n]) } else { Vec::new() };
+    let seam = |c: usize, v: usize, sewn: &[bool]| -> f64 {
+        let Some(side) = sides.get(c) else { return 0.0 };
+        let end = if ORIENTS[v].0 { 0 } else { 1 };
+        SEAM_WEIGHT * side[end].iter().filter(|(d, _)| sewn[*d]).map(|(_, len)| len).sum::<f64>()
+    };
     // One-step lookahead: cheapest connection from `from` to one of the next cells
     // (`skip` is the candidate cell itself; `left` = unsewn cells after it).
     let lookahead =
@@ -1124,7 +1178,10 @@ pub(crate) fn route_cells_in(
                 let mut cands: Vec<(f64, usize, usize)> = (0..n)
                     .filter(|&c| !st.sewn[c])
                     .flat_map(|c| (0..4).map(move |v| (c, v)))
-                    .filter_map(|(c, v)| ends(c, v).map(|(en, _)| (st.cur.map_or(0.0, |p| p.dist(en)), c, v)))
+                    .filter_map(|(c, v)| {
+                        ends(c, v)
+                            .map(|(en, _)| (st.cur.map_or(0.0, |p| p.dist(en)) + seam(c, v, &st.sewn), c, v))
+                    })
                     .collect();
                 if st.cur.is_some() {
                     cands.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1132,7 +1189,9 @@ pub(crate) fn route_cells_in(
                 }
                 for (_, c, v) in cands {
                     let Some((en, ex)) = ends(c, v) else { continue };
-                    let mut cost = st.cost + st.cur.map_or(0.0, |p| route_cost(p, en, &st.sewn).0);
+                    let mut cost = st.cost
+                        + st.cur.map_or(0.0, |p| route_cost(p, en, &st.sewn).0)
+                        + seam(c, v, &st.sewn);
                     if last_step {
                         cost += exit_cost(ex);
                     }
@@ -1174,10 +1233,23 @@ pub(crate) fn route_cells_in(
             },
             (None, Some(p)) => {
                 let k = if last_step && exit_l.is_some() { 4 } else { route_k };
-                grid.nearest_k(p, k, |(c, _)| Some(c) != reserved || last_step)
+                let mut near: Vec<(usize, usize)> = grid
+                    .nearest_k(p, k, |(c, _)| Some(c) != reserved || last_step)
                     .into_iter()
                     .map(|(_, _, t)| t)
-                    .collect()
+                    .collect();
+                // A cell that would end on a seam is also tried the other way round.
+                for i in 0..near.len() {
+                    let (c, v) = near[i];
+                    if seam(c, v, &sewn) > 0.0 {
+                        for w in (0..4).filter(|&w| ORIENTS[w].0 != ORIENTS[v].0) {
+                            if !near.contains(&(c, w)) {
+                                near.push((c, w));
+                            }
+                        }
+                    }
+                }
+                near
             }
         };
         let mut chosen: Option<Choice> = None;
@@ -1187,6 +1259,7 @@ pub(crate) fn route_cells_in(
                 Some(p) => route_cost(p, en, &sewn),
                 None => (0.0, None),
             };
+            cost += seam(c, v, &sewn);
             if planned.is_none() {
                 if last_step {
                     cost += exit_cost(ex);
@@ -1204,6 +1277,10 @@ pub(crate) fn route_cells_in(
         let pts = repair_connections(&variants[c][v], &router, rs);
         match (cur, route) {
             (Some(p), Some(path)) => {
+                let path = match rs.cover {
+                    Some(c) => cross_rows(p, &path, c, &router, rs.travel_len),
+                    None => path,
+                };
                 let mut all = travel_stitches(p, &path, rs.travel_len);
                 if all.last().is_some_and(|l| pts.first().is_some_and(|f| l.dist(*f) < 1e-9)) {
                     all.pop();
@@ -1228,37 +1305,114 @@ pub(crate) fn route_cells_in(
         // v5: no travel on top of finished rows; the fill ends here instead.
         && (!rs.v5 || vis <= MAX_VISIBLE)
     {
+        let path = match rs.cover {
+            Some(c) => cross_rows(p, &path, c, &router, rs.travel_len),
+            None => path,
+        };
         plan.push(Link::Stitch, travel_stitches(p, &path, rs.travel_len));
     }
     plan
 }
 
+/// Hidden travel within this angle of the rows covering it lies between two rows instead of
+/// being crossed and tacked down by them, and can show between them (light thread on a face).
+const MIN_CROSS_DEG: f64 = 30.0;
+/// Legs of hidden travel up to this long (mm) stay straight whatever their angle: about one
+/// travel stitch, held down by its own needle holes.
+const MAX_PARALLEL_LEG: f64 = 4.0;
+/// Teeth that replace a leg along the rows cross them at least this steeply: margin over
+/// [`MIN_CROSS_DEG`] for rows that are offset or bend a little.
+const TOOTH_CROSS_DEG: f64 = 45.0;
+/// Defaults version from which hidden travel under rows crosses them ([`append_under_rows`]);
+/// designs made earlier sew byte-identically (D-31).
+pub(crate) const CROSS_ROWS_VERSION: u32 = 7;
+
 /// Append `next` to `plan` when the connection will be covered by later stitches (underlay →
 /// underlay / top): a straight stitch if it stays inside `polys`, else travel along the
 /// outline, else a jump.
 pub(crate) fn append_hidden(plan: &mut Plan, next: Plan, polys: &[Polygon], travel_len: f64) {
+    append_under_rows(plan, next, polys, travel_len, None);
+}
+
+/// [`append_hidden`] under rows along `rows` (radians) when known: legs of the connection that
+/// would lie between those rows are sewn as teeth across them ([`cross_rows`]).
+pub(crate) fn append_under_rows(
+    plan: &mut Plan,
+    next: Plan,
+    polys: &[Polygon],
+    travel_len: f64,
+    rows: Option<f64>,
+) {
     let (Some(a), Some(b)) = (plan.end(), next.start()) else {
         plan.append(next, Link::Jump);
         return;
     };
     let router = Router::new(polys, 0.0);
-    if a.dist(b) <= crate::common::DIRECT_GAP || router.inside(a, b) {
-        plan.append(next, Link::Stitch);
+    let straight = a.dist(b) <= crate::common::DIRECT_GAP || router.inside(a, b);
+    let path = if straight {
+        Some(vec![b])
+    } else {
+        router
+            .candidates(a, b, f64::INFINITY)
+            .into_iter()
+            .min_by(|x, y| kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y)))
+    };
+    let Some(mut path) = path else {
+        plan.append(next, Link::Jump);
         return;
+    };
+    if let Some(angle) = rows {
+        path = cross_rows(a, &path, angle, &router, travel_len);
     }
-    let best = router
-        .candidates(a, b, f64::INFINITY)
-        .into_iter()
-        .min_by(|x, y| kasnak_geom::polyline::length(x).total_cmp(&kasnak_geom::polyline::length(y)));
-    match best {
-        Some(path) => {
-            let mut walk = travel_stitches(a, &path, travel_len);
-            walk.pop(); // `b` is the first point of `next`
-            plan.push(Link::Stitch, walk);
-            plan.append(next, Link::Stitch);
+    // A straight connection stays one direct stitch (split by post-processing).
+    if !straight || path.len() > 1 {
+        let mut walk = travel_stitches(a, &path, travel_len);
+        walk.pop(); // `b` is the first point of `next`
+        plan.push(Link::Stitch, walk);
+    }
+    plan.append(next, Link::Stitch);
+}
+
+/// `path` (from `a`, as [`Router::candidates`]) with every leg longer than
+/// [`MAX_PARALLEL_LEG`] that runs within [`MIN_CROSS_DEG`] of rows along `angle` replaced by
+/// teeth crossing the rows at [`TOOTH_CROSS_DEG`] or more, legs at most `travel_len` long. Each
+/// tooth goes to whichever side of the leg keeps it inside the shape (holes included); a tooth
+/// that fits on neither side stays straight.
+fn cross_rows(a: Point, path: &[Point], angle: f64, router: &Router, travel_len: f64) -> Vec<Point> {
+    let frame = Frame::new(angle);
+    let normal = frame.axis().perp();
+    let min_tan = MIN_CROSS_DEG.to_radians().tan();
+    let tooth_tan = TOOTH_CROSS_DEG.to_radians().tan();
+    let mut out = Vec::with_capacity(path.len());
+    let mut s = a;
+    for &e in path {
+        let d = frame.to_local(e - s);
+        let (along, across) = (d.x.abs(), d.y.abs());
+        if s.dist(e) > MAX_PARALLEL_LEG && across < min_tan * along {
+            // Per leg of a tooth: advance `u` along the rows, apex `rise · u` off the leg; the
+            // leg's own drift `slope · u` makes one side steeper and the other shallower.
+            let slope = across / along;
+            let rise = tooth_tan + slope;
+            let u_max = travel_len / (1.0 + (rise + slope).powi(2)).sqrt();
+            let teeth = (along / (2.0 * u_max)).ceil().max(1.0) as usize;
+            let h = rise * along / (2 * teeth) as f64;
+            for j in 0..teeth {
+                let p0 = s.lerp(e, j as f64 / teeth as f64);
+                let p1 = if j + 1 == teeth { e } else { s.lerp(e, (j + 1) as f64 / teeth as f64) };
+                let mid = p0.lerp(p1, 0.5);
+                let apex = [h, -h]
+                    .into_iter()
+                    .map(|o| mid + normal * o)
+                    .find(|&q| router.inside(p0, q) && router.inside(q, p1));
+                out.extend(apex);
+                out.push(p1);
+            }
+        } else {
+            out.push(e);
         }
-        None => plan.append(next, Link::Jump),
+        s = e;
     }
+    out
 }
 
 /// Replace jumps of a finished plan by travel that the stitches sewn after it cover: candidate
@@ -1544,11 +1698,14 @@ pub(crate) fn generate_resolved(
         let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), light));
         // No edge run along outlines that objects sewn later cover (`skip_hidden_edge_run`).
         let hidden = k5.hidden.as_deref();
+        // Hidden travel crosses straight top rows; curved rows and rays have no one direction.
+        let rows = (warp.is_none() && k5.radial.is_none() && env.version >= CROSS_ROWS_VERSION)
+            .then_some(spec.angle);
         let mut ul = if k5.radial.is_some() {
             let _fast = FastRouting::on();
-            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden)
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden, rows)
         } else {
-            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden)
+            underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, hidden, rows)
         };
         if k5.radial.is_some() {
             // Radial fills (D-60): the top covers all of the underlay, so its pieces (edge runs
@@ -1559,7 +1716,7 @@ pub(crate) fn generate_resolved(
             plan = top;
         } else {
             plan = ul;
-            append_hidden(&mut plan, top, polys, env.travel_len());
+            append_under_rows(&mut plan, top, polys, env.travel_len(), rows);
         }
     }
     if !open.is_empty() {
@@ -1591,6 +1748,8 @@ mod tests {
             travel_len: 3.0,
             hidden: false,
             v5: false,
+            cover: None,
+            seams: false,
         }
     }
 
@@ -1712,5 +1871,190 @@ mod tests {
         let last = pts[pts.len() - 1];
         assert!((last.x - 20.0).abs() < 0.6, "ends on the right edge: {last:?}");
         assert_ne!(old.pieces, new.pieces);
+    }
+
+    fn needle_points(plan: &Plan) -> Vec<Point> {
+        plan.pieces
+            .iter()
+            .flat_map(|pc| match pc {
+                crate::common::Piece::Path { points, .. } => points.clone(),
+                _ => Vec::new(),
+            })
+            .collect()
+    }
+
+    /// Needle points from `a` to `b` of the hidden join between a layer ending at `a` and one
+    /// starting at `b` (2.5 mm travel).
+    fn joined(a: Point, b: Point, polys: &[Polygon], rows: Option<f64>) -> Vec<Point> {
+        let mut plan = Plan::single(vec![a]);
+        append_under_rows(&mut plan, Plan::single(vec![b]), polys, 2.5, rows);
+        needle_points(&plan)
+    }
+
+    /// Every stitch of a hidden join stays inside `polys` (never across a hole), is a travel
+    /// stitch (at most 2.5 mm), and crosses rows along `angle` at [`MIN_CROSS_DEG`] or more
+    /// unless it runs on the outline, under the row ends.
+    fn assert_crosses_rows(pts: &[Point], polys: &[Polygon], angle: f64) {
+        let router = Router::new(polys, 0.0);
+        let on_outline = |q: Point| router.index.nearest(q, 1e-6).is_some();
+        let frame = Frame::new(angle);
+        for w in pts.windows(2) {
+            let (s, e) = (w[0], w[1]);
+            let outline = on_outline(s) && on_outline(e) && on_outline(s.lerp(e, 0.5));
+            assert!(outline || router.inside(s, e), "{s:?} -> {e:?} leaves the shape");
+            assert!(s.dist(e) <= 2.5 + 1e-6, "{s:?} -> {e:?} is {:.2} mm", s.dist(e));
+            let d = frame.to_local(e - s);
+            let deg = d.y.abs().atan2(d.x.abs()).to_degrees();
+            assert!(outline || deg >= MIN_CROSS_DEG, "{s:?} -> {e:?} lies {deg:.1}° off the rows");
+        }
+    }
+
+    /// Longest run of consecutive stitches within [`MIN_CROSS_DEG`] of rows along `angle` (mm).
+    fn longest_run_along(pts: &[Point], angle: f64) -> f64 {
+        let frame = Frame::new(angle);
+        let (mut run, mut best) = (0.0_f64, 0.0_f64);
+        for w in pts.windows(2) {
+            let d = frame.to_local(w[1] - w[0]);
+            run = if d.y.abs() < MIN_CROSS_DEG.to_radians().tan() * d.x.abs() {
+                run + w[0].dist(w[1])
+            } else {
+                0.0
+            };
+            best = best.max(run);
+        }
+        best
+    }
+
+    #[test]
+    fn hidden_join_along_the_rows_crosses_them() {
+        // The reported face: the join from the underlay to the top runs 45 mm at 90° under top
+        // rows at 79°. Without the rows it is one straight stitch lying between two rows.
+        let polys = polygons_from_rings(&[vec![p(0., 0.), p(60., 0.), p(60., 60.), p(0., 60.)]]);
+        let rows = 79f64.to_radians();
+        let (a, b) = (p(30.0, 5.0), p(30.0, 50.0));
+        assert_eq!(joined(a, b, &polys, None), vec![a, b]);
+        let new = joined(a, b, &polys, Some(rows));
+        assert_eq!((new[0], new[new.len() - 1]), (a, b));
+        assert_crosses_rows(&new, &polys, rows);
+        // Short and small: about 1.5 × the straight length, travel stitches of 2.5 mm at most.
+        let len: f64 = new.windows(2).map(|w| w[0].dist(w[1])).sum();
+        assert!(len < 1.6 * a.dist(b), "{len:.1} mm");
+        // Joins that cross the rows already, or are short, stay one direct stitch.
+        assert_eq!(joined(p(10.0, 30.0), p(50.0, 26.0), &polys, Some(rows)).len(), 2);
+        assert_eq!(joined(p(30.0, 30.0), p(30.5, 33.5), &polys, Some(rows)).len(), 2);
+    }
+
+    #[test]
+    fn hidden_join_keeps_clear_of_a_hole() {
+        // The straight join runs along the rows 0.8 mm below a hole: every tooth goes the other
+        // way.
+        let polys = polygons_from_rings(&[
+            vec![p(0., 0.), p(60., 0.), p(60., 20.), p(0., 20.)],
+            vec![p(15., 10.8), p(45., 10.8), p(45., 18.), p(15., 18.)],
+        ]);
+        let new = joined(p(2.0, 10.0), p(58.0, 10.0), &polys, Some(0.0));
+        assert!(new.len() > 10, "{new:?}");
+        assert_crosses_rows(&new, &polys, 0.0);
+        assert!(new.iter().all(|q| !(q.x > 15.0 && q.x < 45.0 && q.y > 10.8)), "{new:?}");
+    }
+
+    #[test]
+    fn hidden_join_round_a_concave_corner_crosses_the_rows() {
+        // L shape, rows along y: the join goes round the inner corner along the outline; the
+        // bottom edge crosses the rows, the left edge runs along them and gets teeth inside.
+        let polys = polygons_from_rings(&[vec![
+            p(0., 0.),
+            p(40., 0.),
+            p(40., 10.),
+            p(10., 10.),
+            p(10., 40.),
+            p(0., 40.),
+        ]]);
+        let rows = std::f64::consts::FRAC_PI_2;
+        let (a, b) = (p(34.0, 0.0), p(0.0, 34.0));
+        let old = joined(a, b, &polys, None);
+        assert!(longest_run_along(&old, rows) > 30.0);
+        let new = joined(a, b, &polys, Some(rows));
+        assert_eq!((new[0], new[new.len() - 1]), (a, b));
+        assert_crosses_rows(&new, &polys, rows);
+        assert!(longest_run_along(&new, rows) < MAX_PARALLEL_LEG);
+    }
+
+    #[test]
+    fn underlay_travel_crosses_the_top_rows() {
+        // Underlay rows along x under top rows along y. Its travel from the entry corner to the
+        // far end of the rows (or on to the exit) runs along the top rows unless told about them.
+        let polys = polygons_from_rings(&[vec![p(0., 0.), p(30., 0.), p(30., 30.), p(0., 30.)]]);
+        let ul = FillSpec { spacing: 2.0, hidden: true, ..spec(0.0) };
+        let (entry, exit) = (Some(p(0.0, 0.0)), Some(p(28.0, 1.0)));
+        let rows = std::f64::consts::FRAC_PI_2;
+        let old = needle_points(&tatami(&polys, &ul, entry, exit));
+        assert!(longest_run_along(&old, rows) > 20.0, "{:.1}", longest_run_along(&old, rows));
+        let new = needle_points(&tatami(&polys, &FillSpec { cover: Some(rows), ..ul }, entry, exit));
+        assert!(longest_run_along(&new, rows) < MAX_PARALLEL_LEG, "{:.1}", longest_run_along(&new, rows));
+        assert!(new.iter().all(|q| q.x > -0.01 && q.x < 30.01 && q.y > -0.01 && q.y < 30.01), "{new:?}");
+    }
+
+    /// Length (mm) of rows sewn after every row beside them (rows along x, `spacing` apart): a
+    /// cell ending beside finished rows leaves its last row uncovered there, a light seam.
+    fn seam_len(plan: &Plan, spacing: f64) -> f64 {
+        // Rows: runs of needle points at one y, in sewing order.
+        let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+        let pts = needle_points(plan);
+        let mut i = 0;
+        while i < pts.len() {
+            let mut j = i + 1;
+            while j < pts.len() && (pts[j].y - pts[i].y).abs() < 1e-9 {
+                j += 1;
+            }
+            let (lo, hi) = pts[i..j]
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.x), b.max(q.x)));
+            if hi - lo > 0.5 {
+                rows.push((pts[i].y, lo, hi));
+            }
+            i = j;
+        }
+        let mut seam = 0.0;
+        for (r, &(y, lo, hi)) in rows.iter().enumerate() {
+            let beside = |dir: f64| {
+                let near: Vec<usize> = (0..rows.len())
+                    .filter(|&o| {
+                        (rows[o].0 - (y + dir * spacing)).abs() < 1e-6
+                            && rows[o].1.max(lo) < rows[o].2.min(hi)
+                    })
+                    .collect();
+                !near.is_empty() && near.iter().all(|&o| o < r)
+            };
+            if beside(1.0) && beside(-1.0) {
+                seam += hi - lo;
+            }
+        }
+        seam
+    }
+
+    #[test]
+    fn cells_meet_without_a_seam() {
+        // A hole splits the rows into a cell below it, one on each side and one above. Without
+        // seam avoidance a side cell ends beside rows sewn before it (an uncovered row, a light
+        // line along the rows); with it every cell starts at the split lines it shares with
+        // finished cells, at no extra jump.
+        let polys = polygons_from_rings(&[
+            vec![p(0., 0.), p(40., 0.), p(40., 30.), p(0., 30.)],
+            vec![p(15., 10.), p(25., 10.), p(25., 20.), p(15., 20.)],
+        ]);
+        let jumps = |plan: &Plan| {
+            plan.pieces
+                .iter()
+                .filter(|pc| matches!(pc, crate::common::Piece::Path { link: Link::Jump, .. }))
+                .count()
+        };
+        for entry in [None, Some(p(0.0, 0.0)), Some(p(40.0, 30.0))] {
+            let old = tatami(&polys, &spec(0.0), entry, None);
+            let new = tatami(&polys, &FillSpec { seams: true, ..spec(0.0) }, entry, None);
+            assert!(seam_len(&old, 0.4) > 10.0, "{entry:?}: {:.1}", seam_len(&old, 0.4));
+            assert_eq!(seam_len(&new, 0.4), 0.0, "{entry:?}");
+            assert!(jumps(&new) <= jumps(&old), "{entry:?}");
+        }
     }
 }

@@ -29,6 +29,16 @@ the build was made from uncommitted changes.
 - Portrait (faceless): a goatee, and the moustache with it, now show (at detail 3 and up) as
   clean shapes stitched on top of the face, without the lips; before, facial hair smaller than a
   full beard was dropped.
+- Fills no longer show a thin light line along their rows, as seen across faces and shirts in
+  portraits (PLAN.md D-103). Where a hole or notch splits a fill into sections, the section sewn
+  later now starts beside the finished one instead of ending there, so its last row no longer
+  lies uncovered on top. A few designs get a cut or two more where that is the only way round.
+- Large fills no longer leave a long straight thread lying along their rows underneath. Where
+  the needle travels under the top rows (inside the underlay, or from it to the start of the
+  top layer), it now crosses the rows in short zig-zag steps so they tack it down, instead of
+  lying between two rows where it could peek out on the fabric, especially with light thread.
+- Both fixes come with new stitch defaults (version 7) for new designs. Designs you already
+  saved sew exactly as before until you choose "Update to current defaults".
 
 ## [0.7.6] — 2026-12-14
 

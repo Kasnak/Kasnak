@@ -225,7 +225,8 @@ fn mostly_hidden(ring: &[Point], covers: &[Polygon], index: &PolygonIndex) -> bo
 }
 
 /// One layer. `hidden` (later covers): runs around the outline leave out rings that lie mostly
-/// inside them.
+/// inside them. `cover`: see [`area_layers`].
+#[allow(clippy::too_many_arguments)]
 fn area_layer(
     polys: &[Polygon],
     l: &UnderlayLayer,
@@ -234,6 +235,7 @@ fn area_layer(
     exit: Option<Point>,
     env: &Env,
     hidden: Option<&[Polygon]>,
+    cover: Option<f64>,
 ) -> Plan {
     // Input polygons are valid (resolved by the overlay): fast offset path.
     let shape =
@@ -253,6 +255,8 @@ fn area_layer(
         travel_len: env.travel_len(),
         hidden: true,
         v5: env.version >= 5,
+        cover,
+        seams: false,
     };
     match l.kind {
         UnderlayKind::CenterRun | UnderlayKind::EdgeRun => match hidden {
@@ -266,7 +270,7 @@ fn area_layer(
         UnderlayKind::DoubleZigZag => {
             let second = tatami(&shape, &spec(l.angle_offset_deg + 90.0), None, exit);
             let mut first = tatami(&shape, &spec(l.angle_offset_deg), entry, second.start());
-            crate::fill::append_hidden(&mut first, second, &shape, env.travel_len());
+            crate::fill::append_under_rows(&mut first, second, &shape, env.travel_len(), cover);
             first
         }
     }
@@ -275,6 +279,9 @@ fn area_layer(
 /// Underlay layers on an area. The first layer starts near `entry`, every layer ends near
 /// the start of the next, and the last ends near `exit` (the top stitches' start). `hidden`: see
 /// [`area_layer`] (`None` everywhere but fills with `Object::skip_hidden_edge_run`).
+/// `cover`: direction (radians) of the straight top rows, when they have one; travel hidden
+/// under them crosses them (`fill::cross_rows`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn area_layers(
     polys: &[Polygon],
     layers: &[UnderlayLayer],
@@ -283,13 +290,14 @@ pub(crate) fn area_layers(
     exit: Option<Point>,
     env: &Env,
     hidden: Option<&[Polygon]>,
+    cover: Option<f64>,
 ) -> Plan {
     let mut plans: Vec<Plan> = Vec::new();
     let mut next_start = exit;
     for (i, layer) in layers.iter().enumerate().rev() {
         let l = sanitize(layer, env);
         let e = if i == 0 { entry } else { None };
-        let p = area_layer(polys, &l, top_angle, e, next_start, env, hidden);
+        let p = area_layer(polys, &l, top_angle, e, next_start, env, hidden, cover);
         if !p.is_empty() {
             next_start = p.start();
             plans.push(p);
@@ -301,7 +309,7 @@ pub(crate) fn area_layers(
         if out.is_empty() {
             out = p;
         } else {
-            crate::fill::append_hidden(&mut out, p, polys, env.travel_len());
+            crate::fill::append_under_rows(&mut out, p, polys, env.travel_len(), cover);
         }
     }
     out

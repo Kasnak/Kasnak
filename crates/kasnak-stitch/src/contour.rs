@@ -372,7 +372,7 @@ pub(crate) fn generate(
         let top = if top.is_empty() { outline_run(&polys, length, entry, exit) } else { top };
         let layers = underlay::resolve(u, || underlay::auto_contour(env.strength, &polys));
         let angle = principal_axis(&polys).map_or(0.0, |a| a.angle);
-        let ul = underlay::area_layers(&polys, &layers, angle, entry, top.start(), env, None);
+        let ul = underlay::area_layers(&polys, &layers, angle, entry, top.start(), env, None, None);
         if ul.is_empty() {
             plan = top;
         } else {

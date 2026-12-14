@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 6;
+pub const DEFAULTS_VERSION: u32 = 7;
 
 /// First defaults version whose objects remove the stitching hidden under objects sewn later
 /// unless they say otherwise (`Object::removes_overlaps`, `Object::skips_hidden_edge_run`).
@@ -45,6 +45,11 @@ pub const HIDDEN_STITCHING_VERSION: u32 = 6;
 //     Also in 6 — colour grouping (Zigzag head-to-head): the planner joins same-thread colour blocks where nothing sewn
 //     between them overlaps them (`DesignSettings::sew_as_listed` unset = grouped). Older designs sew
 //     in list order until the user turns grouping on.
+// 7 — tatami fills without seams or hidden lines (D-103): travel hidden under straight rows
+//     crosses them in short teeth instead of lying between two of them, and a cell of a fill sewn
+//     after a neighbour it shares a split line with starts at that line, so its last row is not
+//     left uncovered beside finished rows (a light line along the rows). Older designs sew as
+//     before until the user updates them.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

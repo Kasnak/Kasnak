@@ -80,8 +80,10 @@ fn no_jump_uncut(pat: &StitchPattern) {
 }
 
 #[test]
-fn version_6_is_current() {
-    assert_eq!(crate::planner::HIDDEN_TRAVEL_VERSION, kasnak_core::defaults::DEFAULTS_VERSION);
+fn version_6_is_released() {
+    // Defaults v7 (D-103) changed fills only; the v6 planner rules stay as they are.
+    assert_eq!(crate::planner::HIDDEN_TRAVEL_VERSION, 6);
+    const { assert!(kasnak_core::defaults::DEFAULTS_VERSION >= 6) };
 }
 
 #[test]

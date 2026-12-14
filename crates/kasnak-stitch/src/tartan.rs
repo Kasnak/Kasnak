@@ -152,7 +152,8 @@ pub(crate) fn generate(
         if let Some((_, first)) = blocks.first_mut()
             && !layers.is_empty()
         {
-            let mut ul = underlay::area_layers(&polys, &layers, warp.angle, entry, first.start(), env, None);
+            let mut ul =
+                underlay::area_layers(&polys, &layers, warp.angle, entry, first.start(), env, None, None);
             if !ul.is_empty() {
                 append_hidden(&mut ul, std::mem::take(first), &polys, env.travel_len());
                 *first = ul;

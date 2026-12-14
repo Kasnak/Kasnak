@@ -2554,6 +2554,9 @@ fn fixed_scan(
         hidden,
         outside_tol: pull_max.max(o.pull_abs).max(0.0) + 0.15,
         v5: env.version >= 5,
+        // Hidden passes lie under the top, whose stitches run along the rows (local x).
+        cover: (hidden && env.version >= crate::fill::CROSS_ROWS_VERSION).then_some(0.0),
+        seams: false,
     };
     let entry_l = entry.map(|p| frame.to_local(p));
     let exit_l = exit.map(|p| frame.to_local(p));
@@ -2610,6 +2613,8 @@ fn fixed_area(
     let layers = underlay::resolve(u, || underlay::auto_column(width, env.strength, env.v2()));
     let mut plans: Vec<Plan> = Vec::new();
     let mut next_start = top.start();
+    // Hidden joins cross the top stitches (straight ones only, not along angle lines).
+    let rows = (warp.is_none() && env.version >= crate::fill::CROSS_ROWS_VERSION).then_some(angle);
     // Raised satin: lighter, inset fixed scans between underlay and top (hidden travel).
     for j in (0..style.padding).rev() {
         let remaining = f64::from(style.padding - j);
@@ -2650,7 +2655,7 @@ fn fixed_area(
             UnderlayKind::DoubleZigZag => {
                 let second = fixed_scan(&shape, angle, &zig, true, 0.0, None, next_start, env, None);
                 let mut first = fixed_scan(&shape, angle, &zig, true, 0.5, e, second.start(), env, None);
-                crate::fill::append_hidden(&mut first, second, &shape, env.travel_len());
+                crate::fill::append_under_rows(&mut first, second, &shape, env.travel_len(), rows);
                 first
             }
         };
@@ -2665,13 +2670,13 @@ fn fixed_area(
         if plan.is_empty() {
             plan = p;
         } else {
-            crate::fill::append_hidden(&mut plan, p, polys, env.travel_len());
+            crate::fill::append_under_rows(&mut plan, p, polys, env.travel_len(), rows);
         }
     }
     if plan.is_empty() {
         return top;
     }
-    crate::fill::append_hidden(&mut plan, top, polys, env.travel_len());
+    crate::fill::append_under_rows(&mut plan, top, polys, env.travel_len(), rows);
     plan
 }
 
@@ -3007,6 +3012,8 @@ fn fill_fallback(
         travel_len: env.travel_len(),
         hidden: false,
         v5: env.version >= 5,
+        cover: None,
+        seams: env.version >= crate::fill::SEAM_VERSION,
     };
     let spec = match pull_sides {
         Some(s) => crate::fill::FillSpec { pull_comp: 0.5 * (s[0] + s[1]), ..spec },
@@ -3015,12 +3022,13 @@ fn fill_fallback(
     let top = crate::fill::tatami(polys, &spec, entry, exit);
     let top = if top.is_empty() { crate::fill::outline_run(polys, 2.5, entry, exit) } else { top };
     let layers = underlay::resolve(u, || underlay::auto_fill(env.strength, polys, env.v2(), false));
-    let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, None);
+    let rows = (env.version >= crate::fill::CROSS_ROWS_VERSION).then_some(spec.angle);
+    let ul = underlay::area_layers(polys, &layers, spec.angle, entry, top.start(), env, None, rows);
     if ul.is_empty() {
         return top;
     }
     let mut plan = ul;
-    crate::fill::append_hidden(&mut plan, top, polys, env.travel_len());
+    crate::fill::append_under_rows(&mut plan, top, polys, env.travel_len(), rows);
     plan
 }
 

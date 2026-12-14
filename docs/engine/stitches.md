@@ -15,7 +15,9 @@ See "Motifs and patterned fills" at the end for the rest of the wave-K5 API.
 
 `generate(o, ctx)` is `generate_with(o, ctx, 1)`. The engine passes the design's
 `settings.defaults_version`: **1** (and 0) = exactly the generation of designs made before
-D-48; **≥ 2** = the defaults tuned to the professional reference (see "Defaults v2" below).
+D-48; **≥ 2** = the defaults tuned to the professional reference (see "Defaults v2" below);
+**≥ 7** (D-103) = tatami fills without hidden lines or seams (*Hidden travel under rows* and
+*Cells meet without seams* below). Designs saved at an older version sew byte-identically.
 
 ## Output contract
 
@@ -64,7 +66,9 @@ D-48; **≥ 2** = the defaults tuned to the professional reference (see "Default
    start, then the top stitches (intermediate representation: paths of needle points linked
    by stitch or jump, plus stops). Underlay → underlay → top connections run hidden: a
    straight stitch when it stays inside the shape, else a walk along the outline, else a
-   jump — never a straight line across a notch.
+   jump — never a straight line across a notch. **Defaults v7** (`fill::CROSS_ROWS_VERSION`):
+   under straight top rows (tatami fill, satin's tatami fallback, fixed-angle satin without
+   angle lines) hidden travel crosses the rows — see *Hidden travel under rows* below.
 4. **Commands + post-processing** (`post.rs`).
 
 ### Density convention (PLAN D-33)
@@ -230,7 +234,9 @@ screen). The zig-zag between consecutive lines adds the usual slant of
    (visible); a jump costs 60 + 3 × its length. Travel stitches are 3 mm long. **Quality
    rule (PLAN §6.4):** a route visible on top for more than 1 mm, or no route at all,
    becomes a jump (trim if ≥ trim threshold). Underlay fills are sewn before the top, so
-   their travel is never penalised and they need no extra trims.
+   their travel is never penalised and they need no extra trims; from defaults v7 it crosses
+   the top rows (*Hidden travel under rows*). **Defaults v7:** a top fill also scores seams
+   (*Cells meet without seams*).
 6. **Entry:** the fill starts exactly at the pinned entry (clamped into the shape) and
    travels to the first cell (hidden under the fill). **Exit:** the cell nearest the exit is
    sewn last in the orientation ending nearest it, then a short travel to the exit if it is
@@ -301,6 +307,50 @@ layers are inset with bevel joins (exact, also in concave corners), generated
 last-to-first so each ends near the start of the next and the last ends near the top
 stitches' start; the hidden connections between them follow the outline where a straight
 stitch would leave the shape (no needle drop outside an L or a comb).
+
+### Hidden travel under rows (defaults v7)
+
+Travel hidden under rows sewn later is tacked down only where those rows cross it. Run along
+them, it lies between two rows and can peek out there, most of all on light thread (the case
+that found it: a 33 mm run at 11° to the rows under a one-colour skin fill, the underlay's own
+travel to its exit). From defaults v7 every hidden route under **straight** top rows — the
+underlay's own travel between cells and to its exit, the joins underlay → underlay → top, and
+the hidden passes of a fixed-angle satin — is checked leg by leg (`fill::cross_rows`): a leg
+longer than 4 mm (`MAX_PARALLEL_LEG`) within 30° (`MIN_CROSS_DEG`) of the rows becomes a row
+of teeth that cross them at 45° or more (`TOOTH_CROSS_DEG`), each leg at most one travel stitch
+long. Each tooth goes to the side of the leg where it stays inside the shape (holes included);
+a tooth that fits on neither side stays straight. Legs that already cross the rows and short
+legs are unchanged. Curved rows (angle lines, guide curves), radial, contour, stipple,
+cross-stitch, open, ripple and tartan tops keep the plain shortest route.
+
+### Cells meet without seams (defaults v7)
+
+Rows split by a hole or a notch form cells (step 3 above); two cells share a split line where
+the last row of one lies next to the first row of the other, at the normal row spacing (there is
+no gap). Each row sewn after its neighbour lies half on it, so normally only half of every row
+shows. A cell sewn *towards* a split line whose other side is already sewn ends with a row that
+nothing covers: it shows whole, as a light line along the rows across the fill (realistic
+previews, and on fabric). From defaults v7 (`fill::SEAM_VERSION`) the top-fill router
+(`route_cells`, beam search and greedy alike) adds `SEAM_WEIGHT` = 10 mm of cost per mm of split
+line along which a cell would end beside finished rows, and tries such a cell the other way
+round as well, so the cell sewn later starts at the split line and sews away from it. A seam
+longer than 6 mm costs more than a trim; shorter ones, and seams that only a trim or visible
+travel could avoid, stay. Row positions, row ends, pull compensation, outlines and holes are
+unchanged; only the cell order and direction differ. Underlay, satin and radial routing are
+unchanged.
+
+**Measured** (92 designs at v7 against v6: the 69 QA designs, the 16 benchmark SVGs, 3
+synthetic fills, 4 portraits): seams 65 → 20 and 1,250 → 311 mm in all; 29 hidden legs turned
+into teeth in 12 designs; stitches 413,454 → 413,657 (+0.05 %); cuts 371 → 385 (portraits
++1 to +4 each, a rectangular frame and a rectangle with a hole +2 each, the comb and 9-hole QA
+fills −1 each); no visible travel; the portraits keep at most 6 thread layers (`kasnak measure`).
+The light lines on the portrait faces and shirts are gone.
+
+**Not covered (weak spots):** travel inside a top fill that runs along its own later rows
+(10 legs over 4 mm in `fill_comb` and the badge) keeps its route, since teeth there could show
+on rows already sewn; jumps inside an object that the planner (`kasnak-plan`) turns into
+hidden travel do not know the rows' direction either; seams under 6 mm that only a trim could
+avoid, and seams of a cell sandwiched between two finished cells, stay.
 
 ## Wave K2 stitch-quality effects (D-45)
 
