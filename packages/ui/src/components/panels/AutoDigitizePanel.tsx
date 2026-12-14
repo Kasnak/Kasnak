@@ -380,18 +380,36 @@ function AutoDigitizeBody() {
           {!portraitOk && <div className="k-field-hint">{t('digitize.portraitDesktop')}</div>}
         </div>
         {portrait ? (
-          <NumberField
-            label={t('digitize.height')}
-            hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
-            value={portraitHeight}
-            min={20}
-            max={Math.max(50, hoop?.height ?? 400)}
-            step={1}
-            decimals={0}
-            unit={t('units.mm')}
-            slider
-            onCommit={setPortraitHeight}
-          />
+          <>
+            <NumberField
+              label={t('digitize.height')}
+              hint={hoop ? t('digitize.widthHint', { w: hoop.width, h: hoop.height }) : undefined}
+              value={portraitHeight}
+              min={20}
+              max={Math.max(50, hoop?.height ?? 400)}
+              step={1}
+              decimals={0}
+              unit={t('units.mm')}
+              slider
+              onCommit={setPortraitHeight}
+            />
+            {/* right under the style, so the preview stays in view while the level changes */}
+            <NumberField
+              label={t('digitize.portraitDetail')}
+              value={prefs.portrait_detail}
+              min={1}
+              max={5}
+              step={1}
+              decimals={0}
+              slider
+              onCommit={(v) => c.setDigitizePrefs({ portrait_detail: Math.round(v) })}
+            />
+            <div className="k-digitize-ends" aria-hidden>
+              <span>{t('digitize.portraitDetailLess')}</span>
+              <span>{t('digitize.portraitDetailMore')}</span>
+            </div>
+            <p className="k-field-hint">{t('digitize.portraitDetailHint')}</p>
+          </>
         ) : (
           <NumberField
             label={t('digitize.width')}
@@ -454,25 +472,7 @@ function AutoDigitizeBody() {
           {adjustField('sharpen', 0)}
           <p className="k-field-hint">{t('shell.image.adjustHint')}</p>
         </div>
-        {portrait ? (
-          <>
-            <NumberField
-              label={t('digitize.portraitDetail')}
-              value={prefs.portrait_detail}
-              min={1}
-              max={5}
-              step={1}
-              decimals={0}
-              slider
-              onCommit={(v) => c.setDigitizePrefs({ portrait_detail: Math.round(v) })}
-            />
-            <div className="k-digitize-ends" aria-hidden>
-              <span>{t('digitize.portraitDetailLess')}</span>
-              <span>{t('digitize.portraitDetailMore')}</span>
-            </div>
-            <p className="k-field-hint">{t('digitize.portraitDetailHint')}</p>
-          </>
-        ) : (
+        {!portrait && (
           <NumberField
             label={t('digitize.detail')}
             hint={t('digitize.detailHint')}
