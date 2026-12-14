@@ -217,6 +217,8 @@ const GLASSES_PIECE_MIN_MM: f64 = 1.5;
 /// Nodes per lens rim of the glasses' paths (their outline is a clean curve already).
 const GLASSES_RIM_NODES: usize = 24;
 /// Width (mm) a wire frame's triple run looks in the preview.
+// Used only where the model runs; the unit tests build this module without it.
+#[cfg_attr(not(feature = "portrait-model"), allow(dead_code))]
 const GLASSES_WIRE_MM: f64 = 0.6;
 
 /// Thresholds of a detail level (`AutoDigitizeOptions::portrait_detail`, 1–5); more detail

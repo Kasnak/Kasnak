@@ -372,6 +372,8 @@ struct Settings {
     /// Design height (mm) instead of the width.
     height_mm: Option<f64>,
     /// Portrait detail level, 1–5.
+    // Read only by the portrait module; builds without the model still validate it.
+    #[cfg_attr(not(feature = "portrait-model"), allow(dead_code))]
     portrait_detail: u8,
 }
 

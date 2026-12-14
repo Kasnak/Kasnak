@@ -20,6 +20,8 @@ use std::f64::consts::{PI, TAU};
 
 /// The photo around a face is reduced towards this face width (pixels): a thin wire frame stays
 /// about 2 px wide.
+// Used only where the model runs; the unit tests build this module without it.
+#[cfg_attr(not(feature = "portrait-model"), allow(dead_code))]
 pub(crate) const FACE_PX: f64 = 200.0;
 /// Faces narrower than this in the photo (pixels) are too small to find glasses on.
 pub(crate) const MIN_FACE_PX: f64 = 60.0;
