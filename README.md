@@ -24,7 +24,7 @@ them to your machine's format.
 - Open native format `.kas` with thumbnails in Windows Explorer
 
 The logo above is stitched by Kasnak itself: open [`assets/logo/kasnak-logo.kas`](assets/logo/kasnak-logo.kas)
-to see how it is made, or to sew it.
+to see how it is made.
 
 ## Download
 
