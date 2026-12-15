@@ -818,7 +818,7 @@ benchmark pass before each release:
 | Workflow | Steps for the task, live preview instead of dialogs, one undo step, palette + shortcut + MCP tool, EN/TR | Fewer or equal steps than the reference for the same result; every documented option of the reference has an equivalent |
 
 ### 13.3 Sew-out tuning (Phase 9, at the end)
-- Build a **test-swatch design** (`tests/sewout/swatches.kas`): matrices of density × pull compensation × underlay for satin and fill, plus lettering at 5, 8 and 12 mm.
+- **Test design** for the Pfaff Creative 1.5 (`tests/sewout/`, built by `build.mjs`, one hooping of 240 × 150 mm): steps of satin and fill density, satin width, pull compensation and underlay direction (D-48), a fill with a hole (D-103), a radial fill, lettering at 5, 8 and 14 mm, run and outline lettering (D-64), and a small second file without cut commands (does the machine cut by itself at long moves and colour changes?). `checklist.pdf` says what to look at. Not covered: aligning two hoopings.
 - Sew on the main fabrics (§12.2), photograph, score, adjust defaults and fabric profiles.
 - Testers: maintainer (Pfaff Creative 1.5, optional) + community volunteers with other machines.
 - **Optional early smoke test** (Phase 1): load one simple VP3 on the Pfaff to confirm the machine accepts our file. It is not tuning, just format acceptance.
