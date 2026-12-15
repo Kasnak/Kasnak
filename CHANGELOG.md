@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.7.9] — 2026-12-16
+
 ### Changed
 - A **new icon**: a leaf in an embroidery hoop, stitched by Kasnak itself. Very small sizes show only the hoop
   and the leaf, so it stays clear in the taskbar.

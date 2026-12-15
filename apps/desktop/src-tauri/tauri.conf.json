@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Kasnak",
   "mainBinaryName": "kasnak-desktop",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "identifier": "org.kasnak.desktop",
   "build": {
     "devUrl": "http://localhost:1420",
