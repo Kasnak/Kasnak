@@ -33,10 +33,30 @@ function StartupError({ error }: { error: unknown }) {
   );
 }
 
+function InsecureAddress() {
+  const href = window.location.href.replace(/^http:/, 'https:');
+  return (
+    <div className="kasnak-boot" role="alert">
+      <img src="./icons/icon.svg" alt="" />
+      <p>
+        <strong>Kasnak needs a secure address.</strong>
+      </p>
+      <p>
+        Open it here: <a href={href}>{href}</a>
+      </p>
+    </div>
+  );
+}
+
 async function boot(): Promise<void> {
   const container = document.getElementById('root');
   if (!container) throw new Error('missing #root element');
   const root = createRoot(container);
+  // Over plain http browsers leave out what Kasnak builds on: object ids, the offline copy, locks between tabs.
+  if (!window.isSecureContext) {
+    root.render(<InsecureAddress />);
+    return;
+  }
   let engine: WasmEngineApi | null = null;
   // Dev: when HMR re-runs this module, unmount and stop the old worker first.
   import.meta.hot?.dispose(() => {
