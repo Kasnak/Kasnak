@@ -106,6 +106,17 @@ describe('per-document autosave (tabs)', () => {
     expect((await host.currentAutosave('doc-b'))?.name).toBe('B');
   });
 
+  it('knows a reload of this tab from another closed tab', async () => {
+    sessionStorage.clear();
+    const other = createWebHost();
+    await other.autosave('Other tab', new Uint8Array([1]), 'a');
+    sessionStorage.clear(); // a different browser tab has its own sessionStorage
+    const before = createWebHost();
+    await before.autosave('Mine', new Uint8Array([2]), 'b');
+    const recs = await createWebHost().takeRecoveries();
+    expect(Object.fromEntries(recs.map((r) => [r.name, r.reloaded]))).toEqual({ Mine: true, 'Other tab': false });
+  });
+
   it('takeRecoveries returns every document of closed sessions, each once', async () => {
     const closed = createWebHost();
     await closed.autosave('Tab 1', new Uint8Array([1]), 'k1');

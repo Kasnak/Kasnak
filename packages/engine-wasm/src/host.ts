@@ -376,6 +376,14 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
   const store = autosaveStore(options.dbName ?? 'kasnak-web', prefix);
   const sessionId = newSessionId();
   holdSessionLock(sessionId);
+  /** The session this browser tab had before a reload (sessionStorage lives as long as the tab). */
+  let previous: string | null = null;
+  try {
+    previous = sessionStorage.getItem(`${prefix}session`);
+    sessionStorage.setItem(`${prefix}session`, sessionId);
+  } catch {
+    // storage disabled: a reload is treated like any closed session
+  }
 
   const settingKey = (key: string) => `${prefix}setting:${key}`;
   /** Store key of this session's autosave for `docKey` (legacy single autosave without). */
@@ -455,19 +463,16 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
       }
     },
 
+    /** Rejects when the browser refuses to store it, so nothing is thrown away on the strength of it. */
     async autosave(name: string, kas: Uint8Array, docKey?: string): Promise<void> {
-      try {
-        await store.put({
-          session: keyFor(docKey),
-          owner: sessionId,
-          docKey: docKey ?? null,
-          name,
-          savedAt: new Date().toISOString(),
-          bytes: new Uint8Array(kas),
-        });
-      } catch {
-        // best effort
-      }
+      await store.put({
+        session: keyFor(docKey),
+        owner: sessionId,
+        docKey: docKey ?? null,
+        name,
+        savedAt: new Date().toISOString(),
+        bytes: new Uint8Array(kas),
+      });
     },
 
     async takeRecovery(): Promise<RecoveryInfo | null> {
@@ -489,7 +494,7 @@ export function createWebHost(options: WebHostOptions = {}): WebHost {
           // Legacy records get a key of their own so clearRecovery(docKey) can drop them.
           const docKey = docKeyOf(r) ?? `recovered-${ownerOf(r)}`;
           await adopt(r, docKey);
-          out.push({ docKey, savedAt: r.savedAt, name: r.name, bytes: r.bytes });
+          out.push({ docKey, savedAt: r.savedAt, name: r.name, bytes: r.bytes, reloaded: ownerOf(r) === previous });
         }
         return out;
       } catch {

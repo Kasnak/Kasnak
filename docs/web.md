@@ -440,7 +440,7 @@ sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 
 - The `.wasm` is imported with `?url` (hashed asset, never inlined) and passed to the glue's
   `init({ module_or_path })`; servers must send `application/wasm` for streaming compile (the
   glue falls back to `WebAssembly.instantiate` otherwise).
-- `base: './'`: the site works under any path (e.g. `https://kasnak.org/app/`).
+- `base: './'`: the site works under any path; it is published at `https://app.kasnak.org/`.
 - Browser targets: Chrome/Edge 105+, Firefox 115+, Safari 16+ (module workers + wasm).
 
 ## PWA / hosting
@@ -452,7 +452,12 @@ sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 
   is network-first (new deployments show up immediately online) with the cached shell offline;
   other same-origin GETs are cache-first. Old `kasnak-web-<hash>` caches are deleted on
   activate. Registered only in production builds.
-- Hosting: any static host (GitHub Pages, Netlify, nginx). Serve `.wasm` as `application/wasm`;
+- **Updates (D-108):** `Kasnak/app.kasnak.org` publishes `main` when its version changes. `vite.config.ts` writes
+  the version into `index.html`; `apps/web/src/updates.ts` reads it from the server (`cache: 'no-store'`, which
+  `sw.js` lets through) and offers it with the D-104 button. Installing = `autosave(true)`, then a reload.
+- **Autosave:** within 2 s of a change and when the page is hidden. `takeRecoveries()` marks the autosaves of the
+  same browser tab (`sessionStorage`) as `reloaded`: the UI restores those without asking.
+- Hosting: any static host works (GitHub Pages is used). Serve `.wasm` as `application/wasm`;
   cache `assets/*` forever (hashed names), `index.html` and `sw.js` with `no-cache`.
 
 ## Known gaps / TODO

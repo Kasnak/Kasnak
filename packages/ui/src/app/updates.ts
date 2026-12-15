@@ -1,4 +1,4 @@
-// D-68: in-app updates (desktop). Help ▸ Check for updates…, and a quiet check at start and every
+// D-68: in-app updates (desktop; the web edition has the same button and reloads the page instead). Help ▸ Check for updates…, and a quiet check at start and every
 // few hours (Settings can turn it off); a found update shows a button in the top bar (D-104).
 // Installing downloads the signed update and Kasnak restarts as the new version (Windows: only the
 // program files are swapped, no setup window); it is refused while a design has unsaved changes, so
@@ -43,18 +43,23 @@ export async function checkForUpdates(c: Controller, manual: boolean): Promise<v
 export async function installUpdate(c: Controller): Promise<void> {
   const updates = c.root.host.updates;
   if (!updates) return;
-  if (c.anyDirty()) {
+  c.store.setState({ busy: c.t(updates.reloads ? 'updates.reloading' : 'updates.downloading') });
+  // Web: every open design is kept and comes back after the reload. Desktop: nothing may be unsaved.
+  if (updates.reloads ? !(await c.autosave(true)) : c.anyDirty()) {
+    c.store.setState({ busy: null });
     c.toast('warning', c.t('updates.saveFirst'));
     return;
   }
-  c.store.setState({ busy: c.t('updates.downloading') });
+  c.reloading = !!updates.reloads;
   try {
     await updates.install((done, total) => {
+      if (updates.reloads) return;
       const busy = !total ? c.t('updates.downloading') : done >= total ? c.t('updates.installing') : c.t('updates.downloadingPct', { pct: Math.floor((done / total) * 100) });
       c.store.setState({ busy });
     });
     // Kasnak is restarting as the new version by now.
   } catch (e) {
+    c.reloading = false;
     c.store.setState({ busy: null });
     c.toast('error', c.t('updates.failed', { message: errorMessage(e) }));
   }

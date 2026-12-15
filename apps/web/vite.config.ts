@@ -23,6 +23,14 @@ function fnv1a(s: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** The version in the page itself, so an open page can see that the server has a newer one (src/updates.ts). */
+function versionMeta(version: string): Plugin {
+  return {
+    name: 'kasnak-web-version',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'kasnak-version', content: version }, injectTo: 'head' }],
+  };
+}
+
 /**
  * Emit `sw.js`: precaches the app shell, every hashed build asset (JS, CSS, worker, .wasm) and
  * the icons, so Kasnak Web works offline after the first visit. See docs/web.md.
@@ -69,7 +77,8 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
+  // The update check asks the server itself, never a cache.
+  if (req.method !== 'GET' || req.cache === 'no-store') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
@@ -109,13 +118,15 @@ self.addEventListener('fetch', (event) => {
   };
 }
 
+const build = buildInfo(new URL('./package.json', import.meta.url));
+
 // Kasnak Web (lite edition). Static site: `pnpm --filter @kasnak/web build` → apps/web/dist.
 export default defineConfig({
-  // Relative asset URLs: the site can be hosted under any path (e.g. https://kasnak.org/app/).
+  // Relative asset URLs: the site can be hosted under any path (published at https://app.kasnak.org).
   base: './',
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), versionMeta(build.version), serviceWorker()],
   // D-65: version, commit and build time, shown in Help ▸ About.
-  define: { __KASNAK_BUILD__: JSON.stringify(buildInfo(new URL('./package.json', import.meta.url))) },
+  define: { __KASNAK_BUILD__: JSON.stringify(build) },
   clearScreen: false,
   server: {
     port: 5173,

@@ -188,7 +188,7 @@ function Shell() {
   // unsaved changes guard when the page/window closes (any tab; also the desktop close probe)
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (c.anyDirty()) {
+      if (c.anyDirty() && !c.reloading) {
         e.preventDefault();
         e.returnValue = '';
       }

@@ -1,13 +1,13 @@
 // Tabs (D-39): several documents, per-tab state, cross-tab clipboard, close prompts, recovery.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Design, KObject } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { rectanglePath } from '../lib/shapes';
 import { makePathObject } from '../lib/objects';
 import { CLIPBOARD_PREFIX, makeClipboard, mergeThreads, parseClipboard, serializeClipboard } from '../lib/clipboard';
-import { Controller, SETTINGS } from './controller';
+import { AUTOSAVE_SOON_MS, Controller, SETTINGS } from './controller';
 import { createAppStore, isDirty } from './store';
 import { displayLabel } from '../app/labels';
 
@@ -296,6 +296,48 @@ describe('tabs (D-39)', () => {
     expect(s.tabs.every((t) => t.dirty || t.id === s.activeTab)).toBe(true);
     expect(r.engine.mock.clearedRecoveries).toEqual(expect.arrayContaining(['old-1', 'old-2']));
     r.c.dispose();
+  });
+
+  it('a reloaded page carries on without asking, and drops the old copies only once it has new ones', async () => {
+    const d = createMockEngine().mock.getDesign();
+    d.objects = [square()];
+    const item = (docKey: string, name: string, savedAt: string) => ({ docKey, name, savedAt, bytes: kas(d), reloaded: true });
+    const recoveries = [item('old-2', 'Tulip', '2026-12-16T10:00:02Z'), item('old-1', 'Rose', '2026-12-16T10:00:01Z')];
+    const r = await setup({ recoveries });
+    await r.c.settled();
+    expect(r.store.getState().dialog).toBeNull();
+    expect(r.store.getState().tabs.map((t) => t.title)).toEqual(['Rose', 'Tulip']);
+    expect(r.engine.mock.autosaves.map((a) => a.name)).toEqual(['Rose', 'Tulip']);
+    expect(r.engine.mock.clearedRecoveries).toEqual(expect.arrayContaining(['old-1', 'old-2']));
+    r.c.dispose();
+  });
+
+  it('keeps the old copy when the restored design cannot be stored', async () => {
+    const d = createMockEngine().mock.getDesign();
+    d.objects = [square()];
+    const { engine, store, c } = await setup({ recoveries: [{ docKey: 'old-1', name: 'Rose', savedAt: new Date().toISOString(), bytes: kas(d) }] });
+    const dlg = store.getState().dialog;
+    if (dlg?.kind !== 'recovery') throw new Error();
+    engine.host.autosave = () => Promise.reject(new Error('quota'));
+    await c.restoreRecovery(dlg.info);
+    expect(store.getState().design?.objects).toHaveLength(1);
+    expect(engine.mock.clearedRecoveries).not.toContain('old-1');
+    c.dispose();
+  });
+
+  it('web: a change is autosaved within seconds, and at once when the page is hidden', async () => {
+    const { engine, c } = await setup({ platform: 'web' });
+    await c.addObjects([square()], 'Add');
+    await c.settled();
+    expect(engine.mock.autosaves).toHaveLength(0);
+    await vi.waitFor(() => expect(engine.mock.autosaves).toHaveLength(1), { timeout: AUTOSAVE_SOON_MS + 1500 });
+    await c.addObjects([square(40)], 'Add');
+    await c.settled();
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(engine.mock.autosaves).toHaveLength(2), { timeout: 500 });
+    visible.mockRestore();
+    c.dispose();
   });
 
   it('declining recovery clears every autosave', async () => {

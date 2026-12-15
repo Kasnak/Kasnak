@@ -7,7 +7,7 @@ import { makePathObject } from '../lib/objects';
 import { Controller, SETTINGS } from '../store/controller';
 import { createAppStore } from '../store/store';
 import { createActions } from './actions';
-import { CHECK_EVERY_MS, checkForUpdates, scheduleUpdateCheck, skipUpdate, STARTUP_CHECK_DELAY_MS, UPDATE_SETTINGS } from './updates';
+import { CHECK_EVERY_MS, checkForUpdates, installUpdate, scheduleUpdateCheck, skipUpdate, STARTUP_CHECK_DELAY_MS, UPDATE_SETTINGS } from './updates';
 
 function fakeUpdates(found: UpdateInfo | null | Error) {
   const calls: string[] = [];
@@ -135,5 +135,48 @@ describe('in-app updates (D-68)', () => {
     const web = await setup(undefined);
     expect(createActions(web.c).some((a) => a.id === 'help.updates')).toBe(false);
     web.c.dispose();
+  });
+});
+
+describe('web updates: the page reloads and nothing is lost', () => {
+  const web = (install = vi.fn(async () => undefined)) => ({ install, updates: { reloads: true, check: async () => ({ version: '9.9.9' }), install } as UpdatesApi });
+  const square = () => makePathObject(rectanglePath({ x: 0, y: 0 }, { x: 10, y: 10 }), 0, 'A');
+
+  it('keeps every open design, saved ones too, then reloads without asking', async () => {
+    const w = web();
+    const { engine, c } = await setup(w.updates);
+    await c.addObjects([square()], 'Add');
+    await c.settled();
+    expect(c.anyDirty()).toBe(true);
+    await c.save();
+    await c.settled();
+    expect(c.anyDirty()).toBe(false);
+    await c.newTab();
+    await c.addObjects([square()], 'Add');
+    await c.settled();
+    w.install.mockImplementation(async () => {
+      // by the time the page reloads, both designs are stored
+      expect(new Set(engine.mock.autosaves.map((a) => a.docKey)).size).toBe(2);
+      expect(c.reloading).toBe(true);
+      return undefined;
+    });
+    await installUpdate(c);
+    expect(w.install).toHaveBeenCalledTimes(1);
+    expect(toasts(c).some((x) => x.kind === 'warning')).toBe(false);
+    c.dispose();
+  });
+
+  it('does not reload when a design could not be stored', async () => {
+    const w = web();
+    const { engine, store, c } = await setup(w.updates);
+    await c.addObjects([square()], 'Add');
+    await c.settled();
+    engine.host.autosave = () => Promise.reject(new Error('quota'));
+    await installUpdate(c);
+    expect(w.install).not.toHaveBeenCalled();
+    expect(c.reloading).toBe(false);
+    expect(store.getState().busy).toBeNull();
+    expect(toasts(c).at(-1)?.message).toContain('Save or close');
+    c.dispose();
   });
 });

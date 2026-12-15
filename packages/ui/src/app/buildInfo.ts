@@ -8,6 +8,7 @@ import { version as packageVersion } from '../../package.json';
 
 export const LICENCE = 'AGPL-3.0-or-later';
 export const WEBSITE = 'https://kasnak.org';
+export const SOURCE = 'https://github.com/Kasnak/Kasnak';
 export { packageVersion };
 
 export interface ShownBuild {

@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { createWasmEngine, DESKTOP_APP_URL, type WasmEngineApi } from '@kasnak/engine-wasm';
 import { App } from './App';
 import { registerServiceWorker } from './pwa';
+import { webUpdates } from './updates';
 
 declare global {
   interface Window {
@@ -58,6 +59,7 @@ async function boot(): Promise<void> {
       console.info(`[kasnak] wasm engine ${engine.version} ready`);
     }
     engine.host.buildInfo = __KASNAK_BUILD__; // D-65
+    if (import.meta.env.PROD) engine.host.updates = webUpdates(__KASNAK_BUILD__.version);
     root.render(<App engine={engine} />);
   } catch (error) {
     console.error('[kasnak] engine failed to start', error);

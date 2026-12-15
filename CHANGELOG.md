@@ -11,6 +11,17 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Kasnak Web** at https://app.kasnak.org, always on the newest version (PLAN.md D-108). A page that stays open
+  shows the same "Update to …" button as the desktop app; it keeps every open design and opens them again.
+- Help ▸ About links to the source code.
+
+### Fixed
+- Kasnak Web: designs survive a reload. Changes are autosaved within two seconds and when the page is hidden (before:
+  once a minute), and a reloaded page carries on where it was without asking.
+- Restored work can no longer be lost by a second reload: the old copy goes only once the new one is stored.
+- Closing the "Restore unsaved work?" question keeps the work and asks again next time; only Discard throws it away.
+
 ## [0.7.9] — 2026-12-16
 
 ### Changed

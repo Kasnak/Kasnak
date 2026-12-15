@@ -111,6 +111,8 @@ export const SETTINGS = {
 export const DEFAULT_THREAD_NAMES = ['Black', 'White', 'Red', 'Royal Blue', 'Green', 'Yellow', 'Orange', 'Purple', 'Brown', 'Grey'];
 
 const AUTOSAVE_MS = 60_000;
+/** Web: a page can be reloaded or closed at any moment, so a change is autosaved within this time. */
+export const AUTOSAVE_SOON_MS = 2000;
 // ui-library (K3, OU-02): every machine format the engine reads (new formats appear automatically)
 const MACHINE_EXTS = READABLE_MACHINE_EXTENSIONS;
 
@@ -175,6 +177,9 @@ export class Controller {
   private toastId = 0;
   private aiMsgId = 0;
   private autosaveTimer: ReturnType<typeof setInterval> | null = null;
+  private stopAutosaveSoon: (() => void) | null = null;
+  /** The page is about to reload with every design kept: no "leave site?" question. */
+  reloading = false;
   private hoverGen = 0;
   private disposed = false;
   private initGen = 0;
@@ -366,10 +371,13 @@ export class Controller {
     try {
       const items = await this.takeRecoveries();
       if (stale()) return;
-      if (items.length) {
-        recovered = true;
-        this.openDialog({ kind: 'recovery', info: items[0], items });
-      }
+      // A reloaded page carries on where it was; work from a closed or crashed session is offered.
+      const reloaded = items.filter((i) => i.reloaded).sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+      const left = items.filter((i) => !i.reloaded);
+      recovered = items.length > 0;
+      if (reloaded.length) await this.restoreRecoveries(reloaded);
+      if (stale()) return;
+      if (left.length) this.openDialog({ kind: 'recovery', info: left[0], items: left });
     } catch {
       /* no recovery available */
     }
@@ -378,11 +386,35 @@ export class Controller {
     if (stale()) return;
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS);
+    this.stopAutosaveSoon?.();
+    this.stopAutosaveSoon = this.root.platform === 'web' ? this.autosaveSoon() : null;
+  }
+
+  /** Web: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
+  private autosaveSoon(): () => void {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = this.store.subscribe((s, prev) => {
+      if (s.doc.revision === prev.doc.revision || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void this.autosave();
+      }, AUTOSAVE_SOON_MS);
+    });
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void this.autosave();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHide);
+    };
   }
 
   dispose(): void {
     this.disposed = true;
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
+    this.stopAutosaveSoon?.();
     if (this.pasteTimer) clearTimeout(this.pasteTimer);
     for (const session of this.sessions) {
       session.unsubscribe?.();
@@ -2265,24 +2297,30 @@ export class Controller {
   }
 
   async restoreRecovery(info: RecoveryItem): Promise<void> {
-    this.closeDialog();
-    await this.restoreOne(info, false);
-    await this.waitForBounds();
-    this.zoomToFit();
+    await this.restoreRecoveries([info], true);
   }
 
-  /** Restore every autosave, each in its own tab (the first one into the current tab when it is untouched). */
-  async restoreRecoveries(items: RecoveryItem[]): Promise<void> {
+  /**
+   * Restore every autosave, each in its own tab (the first one into the current tab when it is untouched, or
+   * always with `replace`). An old copy goes only after the restored design has an autosave of its own, so a
+   * reload in between loses nothing.
+   */
+  async restoreRecoveries(items: RecoveryItem[], replace = false): Promise<void> {
     this.closeDialog();
+    const restored: RecoveryItem[] = [];
     for (let i = 0; i < items.length; i++) {
-      await this.restoreOne(items[i], i > 0 || !this.isUntouched());
+      if (await this.restoreOne(items[i], i > 0 || (!replace && !this.isUntouched()))) restored.push(items[i]);
       await this.waitForBounds();
       this.zoomToFit();
     }
+    if (!restored.length) return;
+    this.toast('success', this.t('recovery.restored'));
+    if (!(await this.autosave())) return;
+    for (const { docKey } of restored) if (docKey !== undefined) void this.root.host.clearRecovery(docKey).catch(() => undefined);
   }
 
-  private async restoreOne(info: RecoveryItem, newTab: boolean): Promise<void> {
-    await this.run(async () => {
+  private restoreOne(info: RecoveryItem, newTab: boolean): Promise<boolean> {
+    return this.run(async () => {
       try {
         if (newTab && this.tabsSupported) await this.newSessionLocked();
         const name = info.name.toLowerCase().endsWith('.kas') ? info.name : `${info.name || 'recovered'}.kas`;
@@ -2290,11 +2328,10 @@ export class Controller {
         this.set({ file: { name: baseName(name), path: null } });
         await this.syncDocument(null, []);
         this.set({ savedRevision: -1 });
-        // The restored copy autosaves under this document's key from now on.
-        if (info.docKey !== undefined) void this.root.host.clearRecovery(info.docKey).catch(() => undefined);
-        this.toast('success', this.t('recovery.restored'));
+        return true;
       } catch (e) {
         this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
+        return false;
       }
     });
   }
@@ -2305,20 +2342,27 @@ export class Controller {
     for (const key of new Set(keys)) void this.root.host.clearRecovery(key).catch(() => undefined);
   }
 
-  /** Autosave every unsaved document (each under its own key with tabs). */
-  async autosave(): Promise<void> {
+  /**
+   * Autosave every unsaved document (each under its own key with tabs); `all` also takes saved ones with
+   * something in them. Returns whether everything is stored.
+   */
+  async autosave(all = false): Promise<boolean> {
+    let ok = true;
     for (const session of [...this.sessions]) {
       const st = this.stateOf(session);
-      if (!isDirty(st) || st.doc.revision === session.lastAutosaveRevision) continue;
+      const wanted = isDirty(st) || (all && !!st.design?.objects.length);
+      // `all` writes again even when nothing changed: saving a file drops its autosave.
+      if (!wanted || (!all && st.doc.revision === session.lastAutosaveRevision)) continue;
       try {
         const revision = st.doc.revision;
         const bytes = await this.run(() => session.engine.saveKas());
         await this.root.host.autosave(documentName(st, this.t('app.untitled')), bytes, session.engine.documentId);
         session.lastAutosaveRevision = revision;
       } catch {
-        /* autosave is best effort */
+        ok = false; // the next autosave tries again
       }
     }
+    return ok;
   }
 
   async finishWelcome(machineId: string | null, template: KObject[] | null, palette: Thread[] | null, templateName?: string): Promise<void> {

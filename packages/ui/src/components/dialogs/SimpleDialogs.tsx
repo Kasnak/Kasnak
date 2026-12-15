@@ -33,7 +33,7 @@ export function LanguageSelect() {
   );
 }
 
-/** D-68: the quiet update check (desktop). */
+/** D-68: the quiet update check. */
 function UpdatesSwitch() {
   const { t } = useTranslation();
   const c = useController();
@@ -45,7 +45,7 @@ function UpdatesSwitch() {
     setOn(v);
     void c.root.host.saveSetting(UPDATE_SETTINGS.auto, v).catch(() => undefined);
   };
-  return <SwitchRow label={t('updates.auto')} checked={on} hint={t('updates.autoHint')} onChange={change} />;
+  return <SwitchRow label={t('updates.auto')} checked={on} hint={t(c.root.host.updates?.reloads ? 'updates.autoHintWeb' : 'updates.autoHint')} onChange={change} />;
 }
 
 /** D-69: the interface style, three cards with a sketch of each layout. */
@@ -235,7 +235,8 @@ export function UnsavedDialog({ resolve }: { resolve: (c: ConfirmChoice) => void
 
 /**
  * Unsaved work from the last session (UX F26): neutral wording, every design with its name and
- * time, a checkbox each; the chosen ones open in their own tabs, the others are discarded.
+ * time, a checkbox each; the chosen ones open in their own tabs, the others are discarded. Closing the
+ * question answers nothing: the work is kept and offered again next time.
  */
 export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: RecoveryItem[] }) {
   const { t, i18n } = useTranslation();
@@ -260,7 +261,7 @@ export function RecoveryDialog({ info, items }: { info: RecoveryInfo; items?: Re
   return (
     <Modal
       open
-      onClose={() => c.declineRecovery(all)}
+      onClose={() => c.closeDialog()}
       title={t('recovery.title')}
       description={many ? t('recovery.descriptionMany', { count: all.length }) : t('recovery.description', { name: info.name || t('app.untitled'), when: when(info.savedAt) })}
       size="sm"

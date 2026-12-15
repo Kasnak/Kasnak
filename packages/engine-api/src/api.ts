@@ -100,6 +100,8 @@ export interface RecoveryInfo {
   savedAt: string;
   name: string;
   bytes: Uint8Array;
+  /** Web: left by this same browser tab, i.e. the page was reloaded. It comes back without asking. */
+  reloaded?: boolean;
 }
 
 /** Which build of Kasnak is running (D-65), shown in Help ▸ About and Settings. */
@@ -127,6 +129,8 @@ export interface UpdateInfo {
  * refused before it runs.
  */
 export interface UpdatesApi {
+  /** Web: installing reloads the page. The UI keeps every open design first, and they open again by themselves. */
+  reloads?: boolean;
   /** Ask the update feed. null = this is the newest version. Rejects when the feed can't be reached. */
   check(): Promise<UpdateInfo | null>;
   /**
@@ -248,7 +252,7 @@ export interface HostApi {
    * design given as .kas bytes; the editor keeps its document.
    */
   openPersonalise?(kas: Uint8Array, name: string): Promise<void>;
-  /** Optional (desktop, D-68): signed in-app updates. The web edition updates through its service worker. */
+  /** Optional: in-app updates. Desktop: signed downloads (D-68); web: a reload when the site has a newer version. */
   updates?: UpdatesApi;
   /** Optional (desktop on Windows, D-71): the window has no system title bar; the UI draws one. */
   window?: WindowApi;
