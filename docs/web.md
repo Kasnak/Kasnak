@@ -445,8 +445,8 @@ sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 
 
 ## PWA / hosting
 
-- `public/manifest.webmanifest` + icons (the desktop team's original hoop icon, resized; maskable
-  variant padded to the safe zone).
+- `public/manifest.webmanifest` + icons (the app icon, written by the desktop app's `scripts/icons.mjs`; the
+  maskable variant has it at 72 % on its cloth colour).
 - `sw.js` is generated at build time (`vite.config.ts` plugin) with the list of every build
   output: install precaches the shell, JS, CSS, worker, `.wasm`, manifest and icons; navigation
   is network-first (new deployments show up immediately online) with the cached shell offline;

@@ -28,7 +28,7 @@ apps/desktop/
    ├─ windows/installer-hooks.nsh  NSIS hooks: thumbnail provider + kasnak-mcp.exe
    ├─ linux/                 kasnak.thumbnailer + MIME type XML
    ├─ capabilities/          core + dialog permissions for the main window
-   ├─ icons/                 kasnak-icon.svg (source) → kasnak-icon-1024.png → `tauri icon`
+   ├─ icons/                 every size, built by scripts/icons.mjs from kasnak-icon-1024.png and kasnak-icon-small-1024.png
    └─ src/
       ├─ lib.rs              builder, plugins (single instance first), events, command list
       ├─ session.rs          Documents: one Mutex<Session{Engine, file, saved snapshot}> per tab
@@ -543,10 +543,11 @@ CARGO_TARGET_DIR=D:/KasnakDev/target-desktop CARGO_BUILD_JOBS=4 pnpm --filter @k
   host or the given target only.
 - Linux: `.deb` and AppImage, built in Docker (next section). The rpm is configured but not built.
 - WebView2 is bootstrapped by the installer when missing (Tauri default `downloadBootstrapper`).
-- Icons: edit `src-tauri/icons/kasnak-icon.svg`, then
-  `pnpm --filter @kasnak/desktop tauri icon src-tauri/icons/kasnak-icon.svg --png 1024 -o <tmp>`,
-  copy the PNG to `kasnak-icon-1024.png` and run `tauri icon src-tauri/icons/kasnak-icon-1024.png`
-  (delete the generated `android/` and `ios/` folders). The web app reuses this icon.
+- Icons (D-107): the stitched logo (`assets/logo/kasnak-logo.kas`). `kasnak-icon-1024.png` is used from
+  70 px up; below that `kasnak-icon-small-1024.png`, only hoop and leaf, because the details turn to mush.
+  After changing one, run `pnpm --filter @kasnak/desktop exec node scripts/icons.mjs`: it writes every PNG,
+  the .ico, the .icns and the web edition's PNGs. `kasnak-icon.svg` is the same mark as a vector: copy it to
+  `apps/web/public/icons/icon.svg`; the app's top bar and About draw it in `packages/ui/.../shell/Logo.tsx`.
 
 ### Linux: .deb and AppImage (Docker)
 

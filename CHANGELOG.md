@@ -12,6 +12,8 @@ the build was made from uncommitted changes.
 ## [Unreleased]
 
 ### Changed
+- A **new icon**: a leaf in an embroidery hoop, stitched by Kasnak itself. Very small sizes show only the hoop
+  and the leaf, so it stays clear in the taskbar.
 - Kasnak's code and releases are now in one public place, github.com/Kasnak/Kasnak, and new versions look
   for updates there.
 
