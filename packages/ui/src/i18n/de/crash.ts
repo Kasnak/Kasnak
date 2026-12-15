@@ -27,6 +27,6 @@ export const crashDe: typeof crashEn = {
     showFolder: 'Protokollordner anzeigen',
     openIssue: 'Issue-Seite öffnen',
     privacy: 'Kasnak sendet von sich aus nichts. „Issue-Seite öffnen“ öffnet GitHub in Ihrem Browser mit ausgefülltem Bericht; Sie entscheiden, ob Sie ihn absenden.',
-    private: 'Die Issue-Seite ist vorerst privat: Sie können den Bericht auch kopieren und per E-Mail oder Nachricht senden.',
+    public: 'Die Issue-Seite ist öffentlich und erfordert ein GitHub-Konto. Sie können den Bericht auch kopieren und per E-Mail oder Nachricht senden.',
   },
 };

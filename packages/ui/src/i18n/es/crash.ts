@@ -27,6 +27,6 @@ export const crashEs: typeof crashEn = {
     showFolder: 'Mostrar carpeta de registros',
     openIssue: 'Abrir página de incidencias',
     privacy: 'Kasnak no envía nada por sí mismo. «Abrir página de incidencias» abre GitHub en tu navegador con el informe rellenado; tú decides si publicarlo.',
-    private: 'Por ahora la página de incidencias es privada: también puedes copiar el informe y enviarlo por correo o mensaje.',
+    public: 'La página de incidencias es pública y requiere una cuenta de GitHub. También puedes copiar el informe y enviarlo por correo o mensaje.',
   },
 };

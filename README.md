@@ -1,10 +1,14 @@
+<p align="center">
+  <img src="assets/logo/kasnak-logo.png" width="240" alt="Kasnak logo: a satin leaf in an embroidery hoop">
+</p>
+
 # Kasnak
 
 **Kasnak** (Turkish for *embroidery hoop*) is a free, open-source embroidery design tool.
 Create machine-embroidery designs from shapes, text or images, with AI assistance, and export
 them to your machine's format.
 
-- **Desktop app** for Windows (macOS and Linux builds are prepared) — Tauri + React, Rust engine
+- **Desktop app** for Windows, macOS (Apple Silicon) and Linux — Tauri + React, Rust engine
 - **Kasnak Web**: a lighter edition that runs entirely in your browser (WASM, works offline)
 - **Stitch types:** running/bean, satin (turning or fixed angle; columns, satin lines, border
   loops), tatami fill, contour/spiral fill, applique, manual stitches
@@ -19,7 +23,22 @@ them to your machine's format.
 - **Machine formats:** DST, VP3, PES, JEF, EXP (read and write); EMB files show their preview
 - Open native format `.kas` with thumbnails in Windows Explorer
 
-> Status: early development (0.1). See [`PLAN.md`](PLAN.md) for the master plan, decisions and
+The logo above is stitched by Kasnak itself: open [`assets/logo/kasnak-logo.kas`](assets/logo/kasnak-logo.kas)
+to see how it is made, or to sew it.
+
+## Download
+
+Get the newest version from [Releases](https://github.com/Kasnak/Kasnak/releases):
+
+- **Windows:** `Kasnak_<version>_x64-setup.exe`
+- **macOS (Apple Silicon):** `Kasnak_<version>_aarch64.dmg` (not yet signed: the first time, right-click
+  the app and choose Open). Not every version has a Mac build; take the newest one that does.
+- **Linux:** `Kasnak_<version>_amd64.deb` or `Kasnak_<version>_amd64.AppImage`
+
+Kasnak looks for updates when it starts and every few hours, and installs one when you agree. Every
+update is signed and checked before it is installed. Settings can turn this off.
+
+> Status: in active development, before 1.0. See [`PLAN.md`](PLAN.md) for the master plan, decisions and
 > roadmap, and [`docs/`](docs/) for architecture, formats, algorithms and the team handbook.
 
 ## Repository layout

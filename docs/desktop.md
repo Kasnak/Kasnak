@@ -798,12 +798,14 @@ and writes `Kasnak_<version>_x64-files.zip` + `.sig` and `latest.json` next to t
 `release/bundle/nsis/`. It also signs the macOS app archive (`darwin-aarch64`), the AppImage
 (`linux-x86_64-appimage`) and the .deb (`linux-x86_64-deb`) when they are there (the updater looks
 for `<os>-<arch>-<bundle type>` first): on macOS the updater swaps `Kasnak.app` and restarts, an
-AppImage replaces itself, and a .deb install runs `dpkg -i` through `pkexec` (one password prompt). Then create the release `v<version>` in the public repository
-`Kasnak/kasnak-releases` (D-98; the code repository stays private) with the setup, the files zip,
+AppImage replaces itself, and a .deb install runs `dpkg -i` through `pkexec` (one password prompt). Then create the release `v<version>` in this
+repository (`Kasnak/Kasnak`, public since D-106) with the setup, the files zip,
 both `.sig` files, the dmg, the Mac app archive, the .deb, the AppImage and `latest.json` as assets (`latest.json` last): the app reads
-`https://github.com/Kasnak/kasnak-releases/releases/latest/download/latest.json`.
-Copies older than 0.7.3 still read the old address (the private repository) and need 0.7.3 installed
-once by hand. `--base-url` points the
+`https://github.com/Kasnak/Kasnak/releases/latest/download/latest.json`.
+Kasnak 0.7.3 to 0.7.8 read `Kasnak/kasnak-releases` (D-98) instead: the first release after 0.7.8 must
+also put its `latest.json` (the same file, its links point here) on a release there, or those copies
+never hear of it. Keep that repository online (archived is fine): a copy that skipped that update
+still asks there. `--base-url` points the
 feed at another host. Without a published feed, install a new build on a PC with
 `Kasnak_<version>_x64-setup.exe /P /UPDATE /R` (no wizard pages).
 
@@ -830,8 +832,8 @@ on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, U
 - **Help ▸ Report a problem…** (also in the command palette) opens the function panel: version,
   system, the newest crash log (an "include" box, the text can be read first), "What happened?",
   Copy report, Show logs folder (`revealPath`), Open issue page (GitHub `issues/new` with title and
-  body in the link, cut to 8000 characters; the repository is private for now, so the panel also
-  says to send the copied report by email or message).
+  body in the link, cut to 8000 characters; the panel says the page is public and
+  offers to send the copied report by email or message instead).
 - **Web edition:** the last 10 errors in `localStorage` (`kasnak:crashes`), the same panel without
   the folder.
 
@@ -841,5 +843,4 @@ on Windows) until the user copies one into a report (`src-tauri/src/crash.rs`, U
 - Linux deb and AppImage are built and smoke-tested in headless containers only, not on a real
   desktop; the rpm is not built (see Linux: .deb and AppImage).
 - In-app updates on macOS and Linux (D-100) use the updater plugin's own install and are not yet
-  tested on a real Mac or Linux desktop; the feed is published in `Kasnak/kasnak-releases` since
-  0.7.3 (D-98).
+  tested on a real Mac or Linux desktop.

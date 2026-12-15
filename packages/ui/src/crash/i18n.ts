@@ -28,7 +28,7 @@ export const crashEn = {
     showFolder: 'Show logs folder',
     openIssue: 'Open issue page',
     privacy: 'Kasnak sends nothing by itself. “Open issue page” opens GitHub in your browser with the report filled in; you decide whether to post it.',
-    private: 'The issue page is private for now: you can also copy the report and send it by email or message.',
+    public: 'The issue page is public and needs a GitHub account. You can also copy the report and send it by email or message.',
   },
 };
 
@@ -58,6 +58,6 @@ export const crashTr: typeof crashEn = {
     showFolder: 'Kayıt klasörünü göster',
     openIssue: 'Sorun sayfasını aç',
     privacy: 'Kasnak kendiliğinden hiçbir şey göndermez. “Sorun sayfasını aç”, raporu doldurulmuş olarak GitHub’ı tarayıcınızda açar; gönderip göndermemeye siz karar verirsiniz.',
-    private: 'Sorun sayfası şimdilik özel: raporu kopyalayıp e-posta veya mesajla da gönderebilirsiniz.',
+    public: 'Sorun sayfası herkese açıktır ve GitHub hesabı gerektirir. Raporu kopyalayıp e-posta veya mesajla da gönderebilirsiniz.',
   },
 };

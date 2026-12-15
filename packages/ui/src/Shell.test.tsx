@@ -50,7 +50,7 @@ describe('update button (D-104)', () => {
     const more = () => fireEvent.keyDown(screen.getByRole('button', { name: 'More about this update' }), { key: 'Enter' });
     more();
     fireEvent.click(await screen.findByRole('menuitem', { name: "What's new in 9.9.9" }));
-    expect(openUrl).toHaveBeenCalledWith('https://github.com/Kasnak/kasnak-releases/releases/tag/v9.9.9');
+    expect(openUrl).toHaveBeenCalledWith('https://github.com/Kasnak/Kasnak/releases/tag/v9.9.9');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     more();
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Skip this version' }));

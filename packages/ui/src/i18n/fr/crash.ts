@@ -27,6 +27,6 @@ export const crashFr: typeof crashEn = {
     showFolder: 'Afficher le dossier des journaux',
     openIssue: 'Ouvrir la page des tickets',
     privacy: 'Kasnak n’envoie rien de lui-même. « Ouvrir la page des tickets » ouvre GitHub dans votre navigateur avec le rapport rempli ; vous décidez de le publier ou non.',
-    private: 'La page des tickets est privée pour l’instant : vous pouvez aussi copier le rapport et l’envoyer par e-mail ou message.',
+    public: 'La page des tickets est publique et demande un compte GitHub. Vous pouvez aussi copier le rapport et l’envoyer par e-mail ou message.',
   },
 };

@@ -114,7 +114,7 @@ export function ReportBody() {
         </p>
       )}
       <p className="k-field-hint">{t('crash.report.privacy')}</p>
-      <p className="k-field-hint">{t('crash.report.private')}</p>
+      <p className="k-field-hint">{t('crash.report.public')}</p>
     </div>
   );
 }

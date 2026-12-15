@@ -106,7 +106,7 @@ function main(argv) {
   const filesSignature = readFileSync(`${filesZip}.sig`, 'utf8').trim();
   if (!verifyMinisign(readFileSync(filesZip), filesSignature, pubkey)) throw new Error(`${filesZip}: signature does not match the update key in tauri.conf.json`);
 
-  const base = (opt('--base-url') ?? `https://github.com/Kasnak/kasnak-releases/releases/download/v${version}`).replace(/\/+$/, '');
+  const base = (opt('--base-url') ?? `https://github.com/Kasnak/Kasnak/releases/download/v${version}`).replace(/\/+$/, '');
   const feed = {
     version,
     ...(opt('--notes') ? { notes: opt('--notes') } : {}),

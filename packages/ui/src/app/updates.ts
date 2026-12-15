@@ -12,7 +12,7 @@ export const UPDATE_SETTINGS = { auto: 'updates.auto', skip: 'updates.skip' } as
 
 /** Kasnak often stays open for days, so the quiet check repeats. */
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
-const RELEASES = 'https://github.com/Kasnak/kasnak-releases/releases/tag/v';
+const RELEASES = 'https://github.com/Kasnak/Kasnak/releases/tag/v';
 /** The start-up check waits so it never slows the first screen. */
 export const STARTUP_CHECK_DELAY_MS = 8000;
 /** An update notice stays longer than an ordinary toast. */
