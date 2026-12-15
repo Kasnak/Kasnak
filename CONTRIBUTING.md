@@ -15,7 +15,17 @@ Kasnak is written from scratch. By contributing you confirm that:
 
 ## Workflow
 
-- Small pull requests, one topic each. Conventional Commits (`feat:`, `fix:`, `docs:` …).
+1. For anything bigger than a small fix, open an issue first, so nobody works on something that does not fit.
+2. Fork the repository (maintainers: a branch here) and start from the newest `main`: `feat/…`, `fix/…`, `docs/…`.
+3. Open a pull request and fill in the template: what changed, why, how you tested it. A draft is fine for early
+   feedback.
+4. A maintainer reviews it. Push more commits to the same branch to answer; no need to rebase or squash.
+5. It is merged with *Squash and merge*: one commit on `main` per pull request. Nobody pushes to `main` directly,
+   maintainers included.
+
+AI tools are welcome. You are responsible for what they write: read it, test it, and follow [`AGENTS.md`](AGENTS.md).
+
+- Small pull requests, one topic each. The title is a Conventional Commit (`feat:`, `fix:`, `docs:` …).
 - Sign off your commits (`git commit -s`, Developer Certificate of Origin).
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass; frontend: `pnpm typecheck`
   and `pnpm test`.
