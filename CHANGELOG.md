@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.7.8] — 2026-12-15
+
 ### Added
 - An **update button** in the top bar while a newer Kasnak is out ("Update to 0.7.8"): one click
   downloads it and restarts. Its menu shows what's new or skips that version. Kasnak now looks for
