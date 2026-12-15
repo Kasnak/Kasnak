@@ -445,6 +445,7 @@ fn rows_layer(spacing: f64) -> UnderlayLayer {
         stitch_length: 5.5,
         inset: 0.5,
         angle_offset_deg: 90.0,
+        ..Default::default()
     }
 }
 
@@ -472,6 +473,7 @@ fn underlay_on_stack(o: &Object) -> Underlay {
         stitch_length: 2.0,
         inset: 0.4,
         angle_offset_deg: 90.0,
+        ..Default::default()
     };
     Underlay::Manual { layers: vec![edge] }
 }

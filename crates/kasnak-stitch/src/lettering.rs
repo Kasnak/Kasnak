@@ -73,7 +73,14 @@ pub fn run_length(height_mm: f64) -> f64 {
 }
 
 fn layer(kind: UnderlayKind, inset: f64) -> UnderlayLayer {
-    UnderlayLayer { kind, spacing: 2.0, stitch_length: 2.0, inset, angle_offset_deg: 90.0 }
+    UnderlayLayer {
+        kind,
+        spacing: 2.0,
+        stitch_length: 2.0,
+        inset,
+        angle_offset_deg: 90.0,
+        ..Default::default()
+    }
 }
 
 /// Underlay of lettering satin columns and whether their stitching ends back at the column

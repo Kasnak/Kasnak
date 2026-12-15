@@ -466,6 +466,8 @@ export interface UnderlayLayer {
   stitch_length: number;
   inset: number;
   angle_offset_deg: number;
+  /** Edge run / double zig-zag of a satin: mm left free at its start and end (joints in letters). */
+  clear_ends?: [number, number];
 }
 
 /** Tagged with "mode". */

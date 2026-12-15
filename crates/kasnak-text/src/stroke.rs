@@ -143,6 +143,16 @@ pub(crate) fn lettering_underlay(text: &Underlay, width: f64) -> (Option<Underla
     (underlay, if returns { Parity::Return } else { Parity::Far })
 }
 
+/// Keep the edge runs and zig-zags of a lettering underlay out of the joints at the ends of a stroke
+/// (`supported` mm, [`builtin::StrokeEnd::supported`]); the centre run still reaches them.
+pub(crate) fn clear_joints(underlay: Underlay, supported: [f64; 2]) -> Underlay {
+    let Underlay::Manual { mut layers } = underlay else { return underlay };
+    for l in &mut layers {
+        l.clear_ends = supported;
+    }
+    Underlay::Manual { layers }
+}
+
 /// Objects of one glyph: strokes in routed order with hidden travel runs between them.
 fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Underlay) -> Vec<Part> {
     let (stroke_underlay, parity) = match mode {
@@ -164,7 +174,7 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                 column: None,
                 hollow: None,
             }),
-            Piece::Stroke { path, closed_loop } => {
+            Piece::Stroke { path, closed_loop, supported } => {
                 let stitch = match mode {
                     StrokeMode::Satin { width } => StitchKind::Satin(SatinParams {
                         width,
@@ -185,7 +195,7 @@ fn glyph_parts(glyph: &Glyph, sc: &StrokeScale, mode: StrokeMode, underlay: &Und
                 parts.push(Part {
                     path,
                     stitch,
-                    underlay: stroke_underlay.clone(),
+                    underlay: stroke_underlay.clone().map(|u| clear_joints(u, supported)),
                     travel: false,
                     column: None,
                     hollow: None,
@@ -202,10 +212,11 @@ pub(crate) fn shape_lines(
     text: &str,
     spec: &TextSpec,
     underlay: &Underlay,
+    joined: bool,
 ) -> Vec<ShapedLine> {
     let mode = stroke_mode(spec);
     let min_len = if matches!(mode, StrokeMode::Run { .. }) { MIN_RUN_STROKE_MM } else { 0.0 };
-    let sc = StrokeScale::new(font, spec.height_mm, mode.width(), min_len);
+    let sc = StrokeScale { joined, ..StrokeScale::new(font, spec.height_mm, mode.width(), min_len) };
     let tab = font.glyph(' ').map(|g| g.advance * 4.0).unwrap_or(1120.0);
 
     text.split('\n')
@@ -233,6 +244,7 @@ pub(crate) fn shape_lines(
                             .f(sc.width)
                             .f(sc.min_len)
                             .f(spec.height_mm)
+                            .u(u64::from(sc.joined))
                             .s(&format!("{underlay:?}"));
                         crate::cache::parts(&key, || {
                             let satin = glyph_parts(&cluster_glyph(font, cl), &sc, mode, underlay);
@@ -291,10 +303,10 @@ mod tests {
     fn run_mode_merges_connected_strokes() {
         let font = builtin::font("kasnak-sans").unwrap();
         let spec = TextSpec { text: "Z".into(), glyph_stitch: GlyphStitch::Run, ..TextSpec::default() };
-        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto);
+        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto, true);
         assert_eq!(lines[0][0].parts.len(), 1, "Z is one continuous run");
         let spec = TextSpec { glyph_stitch: GlyphStitch::Satin, ..spec };
-        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto);
+        let lines = shape_lines(font, "Z", &spec, &Underlay::Auto, true);
         let strokes = lines[0][0].parts.iter().filter(|p| !p.travel).count();
         assert_eq!(strokes, 3, "Z is three satin columns");
     }

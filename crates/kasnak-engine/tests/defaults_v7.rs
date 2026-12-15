@@ -1,5 +1,5 @@
 //! Defaults v7 (PLAN.md D-103): designs saved at v6 sew byte-identically; "Update to current
-//! defaults" brings them to v7, whose fills cross their rows with hidden travel and meet
+//! defaults" brings them the v7 fills, which cross their rows with hidden travel and meet
 //! without seams between cells.
 
 use kasnak_core::CmdKind;
@@ -65,7 +65,6 @@ fn update_to_current_defaults_brings_v7_fills() {
         let mut e = qa_at(name, 6);
         e.upgrade_defaults().unwrap();
         assert_eq!(e.design().settings.defaults_version, kasnak_core::defaults::DEFAULTS_VERSION);
-        assert_eq!(kasnak_core::defaults::DEFAULTS_VERSION, 7);
         assert_eq!(digest(&mut e), digest(&mut qa_at(name, 7)), "{name}");
     }
 }

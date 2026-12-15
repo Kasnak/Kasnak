@@ -11,6 +11,21 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- Kasnak's code and releases are now in one public place, github.com/Kasnak/Kasnak, and new versions look
+  for updates there.
+
+### Fixed
+- **Letters sew with much less thread where strokes cross or meet** (t, f, x, H, A…): up to 13 layers on
+  one spot before, about 8 at most now in the default font. The letters look the same. The serif, script,
+  brush and hand fonts improve too, but some of their letters still have thick spots.
+- Running-stitch letters no longer get 0.1 mm stitches inside, which could break the thread.
+- Importing an SVG, PDF or DXF drawing uses a thread you already have in the same colour instead of adding
+  a second one, so the machine no longer stops for it.
+
+The two lettering fixes apply to new designs. A saved design sews exactly as before until you choose
+"Update to current defaults".
+
 ## [0.7.8] — 2026-12-15
 
 ### Added

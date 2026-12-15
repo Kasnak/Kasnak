@@ -128,7 +128,44 @@ pub fn expand_text_with_assets(
             }
         }
     }
+    if defaults_version >= NO_HOPS_VERSION {
+        drop_hops(&mut glyphs);
+    }
     Ok(glyphs)
+}
+
+/// First defaults version in which the halves of a stroke cut at a crossing just meet.
+pub const JOINED_STROKES_VERSION: u32 = 8;
+/// First defaults version whose hidden travel inside letters makes no hops ([`drop_hops`]).
+pub const NO_HOPS_VERSION: u32 = 8;
+/// Travel points closer than this (mm) to the one before or to the end are left out (the
+/// shortest stitch of most machine profiles).
+const MIN_HOP_MM: f64 = 0.3;
+
+/// Hidden travel passes the joint of two strokes and then the start of the next one, which can lie
+/// 0.1 mm beside it: one tiny stitch. Keep the ends (the strokes' own needle points) and leave out
+/// points nearer than a stitch; travel that is no longer than that goes (the planner joins it).
+fn drop_hops(objects: &mut Vec<Object>) {
+    objects.retain_mut(|o| {
+        if !effects::is_travel(o) {
+            return true;
+        }
+        let Shape::Path { path } = &mut o.shape else { return true };
+        let [sub] = path.subpaths.as_mut_slice() else { return true };
+        let (Some(first), Some(end)) = (sub.nodes.first().map(|n| n.p), sub.nodes.last().map(|n| n.p)) else {
+            return true;
+        };
+        let (last, mut kept, mut i) = (sub.nodes.len() - 1, first, 0);
+        sub.nodes.retain(|n| {
+            let keep = i == 0 || i == last || (n.p.dist(kept) >= MIN_HOP_MM && n.p.dist(end) >= MIN_HOP_MM);
+            if keep {
+                kept = n.p;
+            }
+            i += 1;
+            keep
+        });
+        sub.nodes.len() > 2 || first.dist(end) >= MIN_HOP_MM
+    });
 }
 
 /// Where every letter of a text object sits, for the per-letter handles of the lettering UI
@@ -153,8 +190,8 @@ pub fn letter_layout_with_assets(
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets)?;
-    let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets);
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, true)?;
+    let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, true);
     effects::letter_layout(object, spec, lines, &shaper)
 }
 
@@ -169,10 +206,11 @@ fn expand_text_v2(object: &Object, assets: fonts::AssetLookup, defaults_version:
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets)?;
+    let joined = defaults_version >= JOINED_STROKES_VERSION;
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, joined)?;
     if !effects::is_plain(spec, &lines, defaults_version) {
         // Wave K4 features (overrides, effects, vertical text, letter order, outline columns).
-        let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets);
+        let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, joined);
         return effects::expand(object, spec, lines, &shaper, defaults_version);
     }
     let placements = layout::place_lines(&lines, spec)?;

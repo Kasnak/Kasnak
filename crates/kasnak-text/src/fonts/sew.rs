@@ -14,7 +14,7 @@ use super::latin;
 use super::model::{FLATTEN_TOL, KGlyph, KasFont, SAMPLE_STEP};
 use crate::builtin::{Parity, Stroke};
 use crate::layout::{ColumnRails, Part, ShapedGlyph, ShapedLine};
-use crate::stroke::{lettering_underlay, run_length};
+use crate::stroke::{clear_joints, lettering_underlay, run_length};
 
 /// Distance (font units) within which stroke ends are joined (as in the built-in fonts).
 const JOIN_TOL: f64 = 4.0;
@@ -47,6 +47,8 @@ pub(crate) struct Scale {
     pub min_width: f64,
     /// Accent lift (font units) so heavier strokes never close the gap to the letter.
     pub lift: f64,
+    /// Halves of a cut stroke just meet (`Split::joined`, defaults v8).
+    pub joined: bool,
 }
 
 impl Scale {
@@ -58,6 +60,7 @@ impl Scale {
             weight: spec.weight,
             min_width: font.style.min_width_mm,
             lift: 0.0,
+            joined: true,
         };
         let m = font.median_width;
         s.lift = (s.width(m) / scale - m).max(0.0);
@@ -93,7 +96,8 @@ pub(crate) fn mode(font: &KasFont, spec: &TextSpec) -> Mode {
 #[derive(Debug, Clone, PartialEq)]
 enum Piece {
     /// A satin column: centre line, width at every point, closed loop or not.
-    Column { centre: Vec<Point>, widths: Vec<f64>, closed: bool },
+    /// `supported`: joint length at its start and end (`StrokeEnd::supported`, mm; 0 before v8).
+    Column { centre: Vec<Point>, widths: Vec<f64>, closed: bool, supported: [f64; 2] },
     /// A running stitch along a centre line.
     Run { pts: Vec<Point>, closed: bool },
     /// Hidden travel under later strokes.
@@ -121,6 +125,8 @@ fn sequence(kg: &KGlyph, sc: &Scale, mode: Mode, parity: Parity) -> Vec<Piece> {
     let mut out = Vec::with_capacity(strokes.len() * 2);
     let mut pen: Option<Point> = None;
     let mut pen_node: Option<Point> = None;
+    let width = |i: usize, p: Point| kg.profiles.get(i).map_or(0.0, |w| sc.width(w.at(p)) / sc.scale);
+    let ends = if sc.joined && mode == Mode::Satin { glyph.ends(route, &width) } else { Vec::new() };
     for step in &route.steps {
         let Some(stroke) = strokes.get(step.stroke) else { continue };
         if stroke.segs.is_empty() {
@@ -139,12 +145,19 @@ fn sequence(kg: &KGlyph, sc: &Scale, mode: Mode, parity: Parity) -> Vec<Piece> {
         let widths_units: Vec<f64> = font_pts.iter().map(|&p| profile.at(p)).collect();
         let mut centre: Vec<Point> = font_pts.iter().map(|&p| sc.map(p, s.lift)).collect();
         let mut widths: Vec<f64> = widths_units.iter().map(|&w| sc.width(w)).collect();
+        let mut supported = [0.0; 2];
         if !closed && centre.len() >= 2 {
             let (t0, t1) = end_tangents(&centre);
             let (mut e0, mut e1) = match mode {
                 Mode::Satin => (ext[0] * widths[0], ext[1] * widths[widths.len() - 1]),
                 Mode::Run { .. } => (0.0, 0.0),
             };
+            if let Some(&[a, b]) = ends.get(step.stroke) {
+                let (a, b) = if step.reversed { (b, a) } else { (a, b) };
+                let (w0, w1) = (widths[0], widths[widths.len() - 1]);
+                (e0, e1) = (a.extension(w0), b.extension(w1));
+                supported = [a.supported(w0), b.supported(w1)];
+            }
             if let Mode::Run { .. } = mode {
                 let len: f64 = centre.windows(2).map(|w| w[0].dist(w[1])).sum();
                 if len < MIN_RUN_STROKE_MM {
@@ -189,7 +202,7 @@ fn sequence(kg: &KGlyph, sc: &Scale, mode: Mode, parity: Parity) -> Vec<Piece> {
         pen = Some(if returns { first } else { last });
         pen_node = Some(if returns { s.start } else { s.end() });
         out.push(match mode {
-            Mode::Satin => Piece::Column { centre, widths, closed },
+            Mode::Satin => Piece::Column { centre, widths, closed, supported },
             Mode::Run { .. } => Piece::Run { pts: centre, closed },
         });
     }
@@ -339,8 +352,10 @@ fn glyph_parts(kg: &KGlyph, sc: &Scale, mode: Mode, underlay: &Underlay, font: &
                 column: None,
                 hollow: None,
             }),
-            Piece::Column { centre, widths, closed } => {
-                parts.push(column_part(&centre, &widths, closed, underlay, font.style.pull_comp_mm));
+            Piece::Column { centre, widths, closed, supported } => {
+                let mut part = column_part(&centre, &widths, closed, underlay, font.style.pull_comp_mm);
+                part.underlay = part.underlay.map(|u| clear_joints(u, supported));
+                parts.push(part);
             }
             Piece::Run { pts, closed } => {
                 let Mode::Run { repeats, length } = mode else { continue };
@@ -484,9 +499,10 @@ pub(crate) fn shape_lines(
     text: &str,
     spec: &TextSpec,
     underlay: &Underlay,
+    joined: bool,
 ) -> Vec<ShapedLine> {
     let mode = mode(font, spec);
-    let sc = Scale::new(font, spec);
+    let sc = Scale { joined, ..Scale::new(font, spec) };
     let (mode_tag, repeats, run_len) = match mode {
         Mode::Satin => (0, 0, 0.0),
         Mode::Run { repeats, length } => (1, u64::from(repeats), length),
@@ -503,6 +519,7 @@ pub(crate) fn shape_lines(
         .u(repeats)
         .f(run_len)
         .u(u64::from(spec.glyph_stitch == GlyphStitch::Outline))
+        .u(u64::from(sc.joined))
         .s(&format!("{underlay:?}"));
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
     if spec.glyph_stitch == GlyphStitch::Outline {

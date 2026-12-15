@@ -677,12 +677,16 @@ impl Design {
     /// Append `threads` to the palette and return the index mapping
     /// (`mapping[i]` = new palette index of `threads[i]`). Identical threads (same color,
     /// name, brand and code) are reused; a thread that only shares the color with an existing
-    /// entry is added, so brand/catalogue information is never lost.
+    /// entry is added, so brand/catalogue information is never lost. A plain color (an SVG, PDF
+    /// or DXF color, named by its own hex code) has none to lose: it reuses the entry of that color.
     pub fn merge_threads(&mut self, threads: &[Thread]) -> Vec<usize> {
         threads
             .iter()
             .map(|t| {
-                if let Some(i) = self.palette.iter().position(|p| p == t) {
+                let plain = t.brand.is_none() && t.code.is_none() && t.name == t.color.to_hex();
+                let same = self.palette.iter().position(|p| p == t);
+                let reused = same.or_else(|| self.palette.iter().position(|p| plain && p.color == t.color));
+                if let Some(i) = reused {
                     i
                 } else {
                     self.palette.push(t.clone());
@@ -725,6 +729,17 @@ mod tests {
         assert_eq!(map[0], 2, "identical thread reused");
         assert_eq!(map[1], map[2]);
         assert_eq!(d.palette[map[1]], poppy, "same color, different thread: kept");
+    }
+
+    #[test]
+    fn merge_threads_reuses_the_color_of_a_plain_import() {
+        let mut d = Design::new();
+        let n = d.palette.len();
+        let red = d.palette[2].color;
+        let other = crate::thread::Rgb::new(1, 2, 3);
+        let map = d.merge_threads(&[Thread::new(red, red.to_hex()), Thread::new(other, other.to_hex())]);
+        assert_eq!(map, vec![2, n], "a color code reuses the red; a new color is added");
+        assert_eq!(d.palette.len(), n + 1);
     }
 
     #[test]

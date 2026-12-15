@@ -57,7 +57,94 @@ pub(crate) struct Glyph {
     plans: [Option<RoutePlan>; 2],
 }
 
+/// How one end of a stroke is sewn from defaults v8 on ([`Glyph::ends`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum StrokeEnd {
+    /// The stroke was cut here to route the glyph: its other half goes on.
+    Cut,
+    /// Its own end, extended by this fraction of the stroke width; `joint`: on or at another stroke.
+    Own { ext: f64, joint: bool },
+}
+
+/// The halves of a cut stroke run into each other by this share of the width, at most
+/// [`MAX_CUT_OVERLAP_MM`] each, so push compensation opens no gap between them.
+const CUT_OVERLAP: f64 = 0.1;
+const MAX_CUT_OVERLAP_MM: f64 = 0.25;
+
+impl StrokeEnd {
+    /// Extension past the end (mm) of a stroke `width` mm wide there.
+    pub(crate) fn extension(self, width: f64) -> f64 {
+        match self {
+            StrokeEnd::Cut => (CUT_OVERLAP * width).min(MAX_CUT_OVERLAP_MM),
+            StrokeEnd::Own { ext, .. } => ext * width,
+        }
+    }
+
+    /// Length (mm) at the extended end where other strokes of the glyph carry the stitching: edge
+    /// underlay stays out of it.
+    pub(crate) fn supported(self, width: f64) -> f64 {
+        match self {
+            StrokeEnd::Own { joint: false, .. } => 0.0,
+            _ => width / 2.0 + self.extension(width),
+        }
+    }
+}
+
 impl Glyph {
+    /// The ends of the strokes a route refers to (the pieces when it split them).
+    ///
+    /// The halves of a cut stroke just meet, and a stroke that ends on another one's body is not
+    /// extended when that body covers its end (`width(stroke, point)`, font units): not a thin serif,
+    /// which leaves the corners of a stem to the stem. v7 and older judge the pieces by themselves (`Split::ext`, kept for every other end): that takes a
+    /// crossing for four strokes ending at one point and runs each half a width past it, four columns
+    /// on one spot, up to 13 thread layers in a `t`.
+    pub(crate) fn ends(&self, route: &Route, width: &dyn Fn(usize, Point) -> f64) -> Vec<[StrokeEnd; 2]> {
+        let polys: Vec<Vec<Point>> = self.strokes.iter().map(|s| s.flatten(0.5)).collect();
+        let own = |i: usize, end: usize, ext: f64| {
+            let p = if end == 0 { self.strokes[i].start } else { self.strokes[i].end() };
+            let joint = (0..polys.len()).filter(|&j| j != i).any(|j| {
+                let s = &self.strokes[j];
+                s.start.dist(p) <= JOIN_TOL
+                    || s.end().dist(p) <= JOIN_TOL
+                    || on_body(&polys[j], p, JOIN_TOL, 2.0 * JOIN_TOL)
+            });
+            let w = width(i, p);
+            let covered = (0..polys.len())
+                .any(|j| j != i && width(j, p) >= 0.8 * w && on_body(&polys[j], p, JOIN_TOL, w / 2.0));
+            StrokeEnd::Own { ext: if covered { self.ext[i][end] } else { ext }, joint }
+        };
+        match &route.split {
+            None => {
+                (0..polys.len()).map(|i| [own(i, 0, self.ext[i][0]), own(i, 1, self.ext[i][1])]).collect()
+            }
+            Some(s) => (0..s.origin.len())
+                .map(|k| {
+                    let i = s.origin[k];
+                    // The other half of a cut stroke; a loose stub too short to fill the corner is none.
+                    let end = |other: Option<usize>, e: usize| match other
+                        .filter(|&o| s.origin.get(o) == Some(&i))
+                    {
+                        None => own(i, e, s.ext[k][e]),
+                        Some(o) => {
+                            let p = if e == 0 { s.strokes[k].start } else { s.strokes[k].end() };
+                            let len: f64 =
+                                s.strokes[o].flatten(0.5).windows(2).map(|w| w[0].dist(w[1])).sum();
+                            let far = if e == 0 { o.checked_sub(1) } else { Some(o + 1) };
+                            let loose = far.is_none_or(|f| s.origin.get(f) != Some(&i))
+                                && matches!(own(i, e, 0.0), StrokeEnd::Own { joint: false, .. });
+                            if loose && len < width(i, p) / 2.0 {
+                                StrokeEnd::Own { ext: s.ext[k][e], joint: true }
+                            } else {
+                                StrokeEnd::Cut
+                            }
+                        }
+                    };
+                    [end(k.checked_sub(1), 0), end(Some(k + 1), 1)]
+                })
+                .collect(),
+        }
+    }
+
     pub(crate) fn new(advance: f64, strokes: Vec<Stroke>) -> Glyph {
         let ext = analyse_ends(&strokes);
         let (min_x, max_x) = strokes
@@ -455,8 +542,8 @@ fn is_axis_aligned(d: Point) -> bool {
     d.x.abs() < s || d.y.abs() < s
 }
 
-/// True if `p` lies on the polyline away from its two ends.
-fn on_body(poly: &[Point], p: Point, tol: f64) -> bool {
+/// True if `p` lies on the polyline more than `clear` from its two ends.
+fn on_body(poly: &[Point], p: Point, tol: f64, clear: f64) -> bool {
     let total: f64 = poly.windows(2).map(|w| w[0].dist(w[1])).sum();
     let mut acc = 0.0;
     for w in poly.windows(2) {
@@ -466,7 +553,7 @@ fn on_body(poly: &[Point], p: Point, tol: f64) -> bool {
         let t = if len > 1e-12 { ((p - a).dot(d) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
         let q = a + d * t;
         let u = acc + len * t;
-        if q.dist(p) <= tol && u > 2.0 * tol && u < total - 2.0 * tol {
+        if q.dist(p) <= tol && u > clear && u < total - clear {
             return true;
         }
         acc += len;
@@ -515,8 +602,10 @@ pub(crate) fn analyse_ends(strokes: &[Stroke]) -> Vec<[f64; 2]> {
             *slot = v;
             continue;
         }
-        let t_junction =
-            polys.iter().enumerate().any(|(j, poly)| j != e.stroke && on_body(poly, e.p, JOIN_TOL));
+        let t_junction = polys
+            .iter()
+            .enumerate()
+            .any(|(j, poly)| j != e.stroke && on_body(poly, e.p, JOIN_TOL, 2.0 * JOIN_TOL));
         if t_junction {
             *slot = 0.0;
             continue;
@@ -606,6 +695,8 @@ pub(crate) struct StrokeScale {
     pub width: f64,
     /// Minimum length (mm) of a stroke; shorter strokes (dots) are lengthened.
     pub min_len: f64,
+    /// Halves of a cut stroke just meet (`Split::joined`, defaults v8).
+    pub joined: bool,
 }
 
 impl StrokeScale {
@@ -613,7 +704,7 @@ impl StrokeScale {
     /// the stitched letters span exactly `cap_height_mm`.
     pub(crate) fn new(font: &StrokeFont, cap_height_mm: f64, width_mm: f64, min_len: f64) -> Self {
         let skeleton = (cap_height_mm - width_mm).max(cap_height_mm * 0.25);
-        StrokeScale { scale: skeleton / font.metrics.cap_height, width: width_mm, min_len }
+        StrokeScale { scale: skeleton / font.metrics.cap_height, width: width_mm, min_len, joined: true }
     }
 
     /// Font units (Y up) → glyph-local millimetres (Y down, origin at the pen on the baseline).
@@ -637,7 +728,8 @@ impl StrokeScale {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Piece {
     /// A pen stroke. `closed_loop`: a closed centre line (O, 0, rings), sewn as a border loop.
-    Stroke { path: Path, closed_loop: bool },
+    /// `supported`: [`StrokeEnd::supported`] at its start and end (mm; 0 before defaults v8).
+    Stroke { path: Path, closed_loop: bool, supported: [f64; 2] },
     /// A hidden travel run under strokes that are sewn later.
     Travel { path: Path },
 }
@@ -658,12 +750,21 @@ pub(crate) fn glyph_sequence(glyph: &Glyph, sc: &StrokeScale, parity: Parity) ->
         Some(split) => (&split.strokes, &split.ext),
         None => (&glyph.strokes, &glyph.ext),
     };
+    let ends =
+        if sc.joined && sc.width > 0.0 { glyph.ends(route, &|_, _| sc.width / sc.scale) } else { Vec::new() };
     for step in &route.steps {
         let Some(stroke) = strokes.get(step.stroke) else { continue };
         if stroke.segs.is_empty() {
             continue;
         }
-        let ext = exts[step.stroke];
+        let (mut ext, mut supported) = (exts[step.stroke], [0.0; 2]);
+        if let Some(e) = ends.get(step.stroke) {
+            ext = e.map(|e| e.extension(sc.width) / sc.width);
+            supported = e.map(|e| e.supported(sc.width));
+        }
+        if step.reversed {
+            supported.reverse();
+        }
         let (s, ext) =
             if step.reversed { (stroke.reversed(), [ext[1], ext[0]]) } else { (stroke.clone(), ext) };
         let closed_loop = s.is_loop(JOIN_TOL);
@@ -699,7 +800,7 @@ pub(crate) fn glyph_sequence(glyph: &Glyph, sc: &StrokeScale, parity: Parity) ->
         let returns = closed_loop || parity == Parity::Return;
         pen = Some(if returns { first } else { last });
         pen_node = Some(if returns { s.start } else { s.end() });
-        out.push(Piece::Stroke { path, closed_loop });
+        out.push(Piece::Stroke { path, closed_loop, supported });
     }
     out
 }
@@ -841,7 +942,7 @@ mod tests {
         let sc = StrokeScale::new(font, 10.0, 1.0, 0.0);
         let g = Glyph::new(200.0, dsl::parse("M 100 0 L 100 700").unwrap());
         let pieces = glyph_sequence(&g, &sc, Parity::Return);
-        let [Piece::Stroke { path, closed_loop: false }] = &pieces[..] else { panic!("{pieces:?}") };
+        let [Piece::Stroke { path, closed_loop: false, .. }] = &pieces[..] else { panic!("{pieces:?}") };
         let b = path.bounds();
         // Stem spans the full cap height (baseline 0 to -10 mm, Y down).
         assert!((b.min.y + 10.0).abs() < 1e-9 && b.max.y.abs() < 1e-9, "{b:?}");
@@ -855,7 +956,7 @@ mod tests {
         let sc = StrokeScale::new(font, 10.0, 1.3, 0.0);
         let o = font.glyph('O').unwrap();
         let pieces = glyph_sequence(o, &sc, Parity::Return);
-        let [Piece::Stroke { path, closed_loop: true }] = &pieces[..] else { panic!("{pieces:?}") };
+        let [Piece::Stroke { path, closed_loop: true, .. }] = &pieces[..] else { panic!("{pieces:?}") };
         assert!(path.is_closed());
         // E: four columns joined by travel along the stem, which is sewn last.
         let e = font.glyph('E').unwrap();

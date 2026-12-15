@@ -44,7 +44,7 @@ pub(crate) fn is_pass(kind: UnderlayKind) -> bool {
 }
 
 fn layer(kind: UnderlayKind, spacing: f64, stitch_length: f64, inset: f64) -> UnderlayLayer {
-    UnderlayLayer { kind, spacing, stitch_length, inset, angle_offset_deg: 90.0 }
+    UnderlayLayer { kind, spacing, stitch_length, inset, angle_offset_deg: 90.0, ..Default::default() }
 }
 
 /// Automatic layers for a satin column of the given (median) width. Defaults v2 (D-48):
@@ -96,6 +96,7 @@ fn tatami_layer(spacing: f64) -> UnderlayLayer {
         stitch_length: 3.0,
         inset: 0.5,
         angle_offset_deg: 90.0,
+        ..Default::default()
     }
 }
 
@@ -133,6 +134,7 @@ pub(crate) fn auto_fill(
             stitch_length: FILL_ROW_LENGTH_V2,
             inset: rows_inset,
             angle_offset_deg: 90.0,
+            ..Default::default()
         };
         return vec![edge, rows];
     }
@@ -156,6 +158,11 @@ pub(crate) fn auto_contour(strength: UnderlayStrength, polys: &[Polygon]) -> Vec
     }
 }
 
+/// The layer for the column sewn in the other direction.
+pub(crate) fn turned(l: &UnderlayLayer) -> UnderlayLayer {
+    UnderlayLayer { clear_ends: [l.clear_ends[1], l.clear_ends[0]], ..l.clone() }
+}
+
 /// Clamp a layer's parameters into sane ranges.
 pub(crate) fn sanitize(l: &UnderlayLayer, env: &Env) -> UnderlayLayer {
     UnderlayLayer {
@@ -164,6 +171,7 @@ pub(crate) fn sanitize(l: &UnderlayLayer, env: &Env) -> UnderlayLayer {
         stitch_length: env.stitch_len(l.stitch_length, 2.5),
         inset: num(l.inset, -2.0, 20.0, 0.4),
         angle_offset_deg: num(l.angle_offset_deg, -3600.0, 3600.0, 90.0),
+        clear_ends: l.clear_ends.map(|v| num(v, 0.0, 100.0, 0.0)),
     }
 }
 
@@ -183,7 +191,7 @@ pub(crate) fn column_layer(
     match l.kind {
         UnderlayKind::CenterRun => (run_points(&col.centre(), col.closed, len), far),
         UnderlayKind::EdgeRun => {
-            let c = col.inset(l.inset);
+            let Some(c) = col.inset(l.inset).without_ends(l.clear_ends) else { return (Vec::new(), false) };
             if col.closed {
                 let mut pts = run_points(&c.a, true, len);
                 pts.extend(run_points(&c.b, true, len));
@@ -201,7 +209,7 @@ pub(crate) fn column_layer(
             (satin_stitches_fx(&c, &zig(l.spacing), &SatinFx::plain(env)), far)
         }
         UnderlayKind::DoubleZigZag => {
-            let c = col.inset(l.inset);
+            let Some(c) = col.inset(l.inset).without_ends(l.clear_ends) else { return (Vec::new(), false) };
             let mut pts = satin_stitches_fx(&c, &zig(l.spacing), &SatinFx::plain(env));
             let back = if col.closed { c.clone() } else { c.reversed() };
             pts.extend(satin_stitches_fx(

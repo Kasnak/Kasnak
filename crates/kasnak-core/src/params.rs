@@ -824,6 +824,14 @@ pub struct UnderlayLayer {
     pub inset: f64,
     /// Angle relative to the top stitches (degrees); used by tatami underlay.
     pub angle_offset_deg: f64,
+    /// Edge run and double zig-zag of a satin column: length (mm) left free at its start and end.
+    /// Set by lettering where a stroke meets another one, whose stitching supports it there.
+    #[serde(skip_serializing_if = "no_clear_ends")]
+    pub clear_ends: [f64; 2],
+}
+
+fn no_clear_ends(v: &[f64; 2]) -> bool {
+    *v == [0.0; 2]
 }
 
 impl Default for UnderlayLayer {
@@ -834,6 +842,7 @@ impl Default for UnderlayLayer {
             stitch_length: 2.5,
             inset: 0.4,
             angle_offset_deg: 90.0,
+            clear_ends: [0.0; 2],
         }
     }
 }

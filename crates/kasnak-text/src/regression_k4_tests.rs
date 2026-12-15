@@ -72,6 +72,8 @@ pub(crate) fn fingerprint(objects: &[Object]) -> (u64, u64) {
             &format!("{o:?}\n")
                 .replace(", lean_deg: 0.0, zigzag: Auto, top: Plain, lanes: []", "")
                 .replace(", skip_hidden_edge_run: None", "")
+                // No cleared ends (D-105, text from defaults v8 only): as recorded.
+                .replace(", clear_ends: [0.0, 0.0]", "")
                 // Unset `remove_overlaps` (defaults v6 optional field) sews as the recorded `false`.
                 .replace("remove_overlaps: None", "remove_overlaps: false"),
         );

@@ -119,6 +119,33 @@ satin with `SatinParams::centre_line = true` (a seamless border loop, stitch tea
 closed run in running-stitch mode. Every other stroke is an open path whose ends are apart
 (`kasnak-stitch` would treat an open path with touching ends as closed).
 
+### Joints from defaults v8 (D-105)
+
+Up to v7 the pieces of a split glyph (see "Sewing route") were judged by the table above as if they were
+strokes of their own. A crossing then looked like four strokes ending at one point, so each half of both
+strokes ran `w/2` past it: four columns on one spot, up to 13 thread layers in a `t`. From v8
+(`Glyph::ends`):
+
+- the two halves of a cut stroke **just meet**: each runs 0.1 `w` (at most 0.25 mm) into the other, so
+  push compensation opens no gap. A loose stub shorter than `w/2` fills no corner: that end keeps its v7
+  extension;
+- an end on another stroke's body is not extended when that body covers it: at least 0.8 as wide and
+  running on by `w/2` both ways. On a thin serif the stem keeps its extension and makes the corner;
+- at every end that meets another stroke, the **edge run and the double zig-zag stop short** of the joint
+  by `w/2` plus the extension (`UnderlayLayer::clear_ends`); the centre run still reaches it. Left out
+  when no more than the column's width would remain;
+- hidden travel leaves out points nearer than 0.3 mm to the one before or to its end (`drop_hops`): the
+  needle no longer steps on a joint and then 0.1 mm beside it.
+
+Measured, single letters at 12 mm, worst of 16 grid positions (69 characters, letters at 9 layers or more
+v7 → v8): sans 6 → 0, block 7 → 0, geometric 8 → 0, condensed 7 → 0, rounded 5 → 0, small 7 → 0, serif
+23 → 10, slab 23 → 6, script 14 → 11, brush 18 → 11, hand 24 → 22. Default font: `t` 13.7 → 8.1, `x`
+13.3 → 7.9, `H` 10.3 → 6.7. Stitches under 0.3 mm in run lettering: 67–805 per font → 0–20. Covered area
+lost: about 0.1 % in the sans fonts, at most 1.2 % in the serif.
+
+Still open: the converted serif, script, brush and hand fonts keep spots over 9 layers where several
+joints lie close together (script `8`, brush `t`).
+
 ### Sewing route (stroke order, direction, hidden travel)
 
 Goal: no trims inside a connected letter, at most one per detached part (accent, dot).

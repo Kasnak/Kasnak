@@ -143,6 +143,33 @@ impl Column {
         Column { a, b, closed: self.closed }
     }
 
+    /// The column without `ends` mm (along its centre) at its start and end; `None` when nothing
+    /// longer than it is wide is left. Closed columns have no ends.
+    pub fn without_ends(self, ends: [f64; 2]) -> Option<Column> {
+        if self.closed || ends == [0.0; 2] {
+            return Some(self);
+        }
+        let mut cum = vec![0.0];
+        for w in self.centre().windows(2) {
+            cum.push(cum[cum.len() - 1] + w[0].dist(w[1]));
+        }
+        let (s0, s1) = (ends[0], cum[cum.len() - 1] - ends[1]);
+        if s1 - s0 <= self.median_width() {
+            return None;
+        }
+        let cut = |rail: &[Point]| -> Vec<Point> {
+            let at = |s: f64| {
+                let i = cum.partition_point(|&c| c < s).clamp(1, cum.len() - 1);
+                let len = cum[i] - cum[i - 1];
+                rail[i - 1]
+                    .lerp(rail[i], if len > 0.0 { ((s - cum[i - 1]) / len).clamp(0.0, 1.0) } else { 0.0 })
+            };
+            let inner = cum.iter().zip(rail).filter(|(c, _)| **c > s0 && **c < s1).map(|(_, p)| *p);
+            std::iter::once(at(s0)).chain(inner).chain(std::iter::once(at(s1))).collect()
+        };
+        Some(Column { a: cut(&self.a), b: cut(&self.b), closed: false })
+    }
+
     /// Area covered by the quads between consecutive pairs.
     pub fn quad_area(&self) -> f64 {
         let n = self.len();
@@ -2240,6 +2267,7 @@ pub(crate) fn column_sequence_fx(
         pts.extend_from_slice(&v[skip.min(v.len())..]);
     };
     for layer in layers {
+        let layer = if reversed { &underlay::turned(layer) } else { layer };
         let (lp, flips) = underlay::column_layer(&c, layer, o.angle, env);
         push(lp, &mut pts);
         if flips && !c.closed {
@@ -2419,6 +2447,9 @@ pub(crate) fn sequence_columns_traced(
             grid.remove(*p, i);
         }
         let mut col = if rev { cols[i].reversed() } else { cols[i].clone() };
+        let turned: Vec<UnderlayLayer> =
+            if rev { layers[i].iter().map(underlay::turned).collect() } else { Vec::new() };
+        let under = if rev { &turned } else { &layers[i] };
         let mut rot = None;
         if col.closed
             && let Some(p) = cur.or(if last_step { exit } else { None })
@@ -2446,10 +2477,10 @@ pub(crate) fn sequence_columns_traced(
             };
             // A fixed angle re-samples the column once for both sides.
             let top = o.angle.map(|a| fixed_angle_column(&col, a));
-            let s1 = column_sequence_fx(&col, &layers[i], o, top.as_ref(), env, &fx, style);
+            let s1 = column_sequence_fx(&col, under, o, top.as_ref(), env, &fx, style);
             let s2 = column_sequence_fx(
                 &col.swapped(),
-                &layers[i],
+                under,
                 o,
                 top.map(|t| t.swapped()).as_ref(),
                 env,
@@ -3039,6 +3070,20 @@ mod tests {
 
     fn p(x: f64, y: f64) -> Point {
         Point::new(x, y)
+    }
+
+    #[test]
+    fn a_column_without_its_ends() {
+        let c = || Column {
+            a: vec![p(0.0, 0.0), p(5.0, 0.0), p(10.0, 0.0)],
+            b: vec![p(0.0, 2.0), p(5.0, 2.0), p(10.0, 2.0)],
+            closed: false,
+        };
+        let cut = c().without_ends([1.0, 3.0]).unwrap();
+        assert_eq!(cut.a, vec![p(1.0, 0.0), p(5.0, 0.0), p(7.0, 0.0)]);
+        assert_eq!(cut.b, vec![p(1.0, 2.0), p(5.0, 2.0), p(7.0, 2.0)]);
+        assert_eq!(c().without_ends([0.0; 2]).unwrap().a, c().a, "nothing to leave out");
+        assert!(c().without_ends([4.0, 4.5]).is_none(), "what is left is shorter than the column is wide");
     }
 
     fn env() -> Env {

@@ -485,7 +485,8 @@
         "spacing": { "type": "number", "default": 2 },
         "stitch_length": { "type": "number", "default": 2.5 },
         "inset": { "type": "number", "default": 0.4 },
-        "angle_offset_deg": { "type": "number", "default": 90 }
+        "angle_offset_deg": { "type": "number", "default": 90 },
+        "clear_ends": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "default": [0, 0], "description": "Edge run and double zig-zag of a satin column: mm left free at its start and end (joints in letters)." }
       }
     },
     "Underlay": {

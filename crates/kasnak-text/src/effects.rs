@@ -529,7 +529,7 @@ pub(crate) fn expand(
     Ok(out)
 }
 
-fn is_travel(o: &Object) -> bool {
+pub(crate) fn is_travel(o: &Object) -> bool {
     o.name.ends_with(crate::TRAVEL_SUFFIX)
 }
 

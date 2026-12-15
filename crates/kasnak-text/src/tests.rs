@@ -290,7 +290,7 @@ fn stems_span_exactly_the_cap_height() {
 }
 
 fn line_width(text: &str, s: TextSpec) -> f64 {
-    let lines = stroke::shape_lines(sans(), text, &s, &kasnak_core::Underlay::Auto);
+    let lines = stroke::shape_lines(sans(), text, &s, &kasnak_core::Underlay::Auto, true);
     layout::pen_positions(&lines[0], s.letter_spacing, TextAlign::Left).1
 }
 

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 7;
+pub const DEFAULTS_VERSION: u32 = 8;
 
 /// First defaults version whose objects remove the stitching hidden under objects sewn later
 /// unless they say otherwise (`Object::removes_overlaps`, `Object::skips_hidden_edge_run`).
@@ -50,6 +50,9 @@ pub const HIDDEN_STITCHING_VERSION: u32 = 6;
 //     after a neighbour it shares a split line with starts at that line, so its last row is not
 //     left uncovered beside finished rows (a light line along the rows). Older designs sew as
 //     before until the user updates them.
+// 8 — lettering joints (D-105): the halves of a stroke cut at a crossing just meet instead of lying
+//     over each other, edge underlay stays out of joints, and hidden travel between strokes makes no
+//     0.1 mm stitch. Older designs sew as before until the user updates them.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {
