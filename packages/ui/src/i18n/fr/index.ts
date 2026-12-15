@@ -221,7 +221,11 @@ export const fr: Translation = {
     installing: 'Installation de la mise à jour : Kasnak se rouvrira tout seul.',
     failed: 'La mise à jour ne s’est pas installée : {{message}}',
     auto: 'Rechercher des mises à jour',
-    autoHint: 'Une fois par jour au démarrage de Kasnak. Les mises à jour sont signées : Kasnak n’installe que les siennes.',
+    autoHint: 'Au démarrage de Kasnak et toutes les quelques heures. Les mises à jour sont signées : Kasnak n’installe que les siennes.',
+    button: 'Mettre à jour vers {{version}}',
+    more: 'Plus sur cette mise à jour',
+    whatsNew: 'Nouveautés de la version {{version}}',
+    skip: 'Ignorer cette version',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

@@ -221,7 +221,11 @@ export const de: Translation = {
     installing: 'Das Update wird installiert: Kasnak öffnet sich danach von selbst.',
     failed: 'Das Update wurde nicht installiert: {{message}}',
     auto: 'Nach Updates suchen',
-    autoHint: 'Einmal täglich beim Start von Kasnak. Updates sind signiert: Kasnak installiert nur seine eigenen.',
+    autoHint: 'Beim Start von Kasnak und alle paar Stunden. Updates sind signiert: Kasnak installiert nur seine eigenen.',
+    button: 'Auf {{version}} aktualisieren',
+    more: 'Mehr zu diesem Update',
+    whatsNew: 'Neu in {{version}}',
+    skip: 'Diese Version überspringen',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

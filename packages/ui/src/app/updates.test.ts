@@ -7,7 +7,7 @@ import { makePathObject } from '../lib/objects';
 import { Controller, SETTINGS } from '../store/controller';
 import { createAppStore } from '../store/store';
 import { createActions } from './actions';
-import { checkForUpdates, scheduleUpdateCheck, STARTUP_CHECK_DELAY_MS, UPDATE_SETTINGS } from './updates';
+import { CHECK_EVERY_MS, checkForUpdates, scheduleUpdateCheck, skipUpdate, STARTUP_CHECK_DELAY_MS, UPDATE_SETTINGS } from './updates';
 
 function fakeUpdates(found: UpdateInfo | null | Error) {
   const calls: string[] = [];
@@ -46,7 +46,7 @@ describe('in-app updates (D-68)', () => {
     const { c, store } = await setup(f.updates);
     const seen: (string | null)[] = [];
     const unsub = store.subscribe((s) => seen.push(s.busy));
-    await checkForUpdates(c, false);
+    await checkForUpdates(c, true);
     const notice = toasts(c).at(-1);
     expect(notice?.message).toBe('Kasnak 9.9.9 is ready to install.');
     expect(notice?.action?.label).toBe('Update now');
@@ -85,25 +85,47 @@ describe('in-app updates (D-68)', () => {
     offline.c.dispose();
   });
 
-  it('checks at start once a day unless turned off', async () => {
-    const run = async (settings: Record<string, unknown>) => {
+  it('a quiet check shows the button without a message, and a skipped version stays hidden', async () => {
+    let version = '9.9.9';
+    const updates: UpdatesApi = { check: async () => ({ version }), install: async () => undefined };
+    const { c, store } = await setup(updates);
+    const shown = () => store.getState().update;
+    await checkForUpdates(c, false);
+    expect(shown()).toBe('9.9.9');
+    expect(toasts(c)).toHaveLength(0);
+
+    skipUpdate(c, '9.9.9');
+    expect(shown()).toBeNull();
+    await checkForUpdates(c, false);
+    expect(shown()).toBeNull();
+    // Asking from the menu finds it again; so does the next version.
+    await checkForUpdates(c, true);
+    expect(shown()).toBe('9.9.9');
+    skipUpdate(c, '9.9.9');
+    version = '9.9.10';
+    await checkForUpdates(c, false);
+    expect(shown()).toBe('9.9.10');
+    c.dispose();
+  });
+
+  it('checks at every start and every few hours unless turned off', async () => {
+    const checks = async (settings: Record<string, unknown>) => {
       const f = fakeUpdates(null);
-      const { c, engine } = await setup(f.updates, settings);
+      const { c } = await setup(f.updates, settings);
       vi.useFakeTimers();
       const stop = scheduleUpdateCheck(c);
       await vi.advanceTimersByTimeAsync(STARTUP_CHECK_DELAY_MS + 10);
+      const atStart = f.calls.length;
+      await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS);
+      const later = f.calls.length;
       stop();
+      await vi.advanceTimersByTimeAsync(2 * CHECK_EVERY_MS);
       vi.useRealTimers();
-      const last = await engine.host.loadSetting<number>(UPDATE_SETTINGS.lastCheck);
       c.dispose();
-      return { checked: f.calls.includes('check'), last };
+      return [atStart, later, f.calls.length];
     };
-    const first = await run({});
-    expect(first.checked).toBe(true);
-    expect(typeof first.last).toBe('number');
-    expect((await run({ [UPDATE_SETTINGS.lastCheck]: Date.now() - 60_000 })).checked).toBe(false);
-    expect((await run({ [UPDATE_SETTINGS.lastCheck]: Date.now() - 25 * 3600_000 })).checked).toBe(true);
-    expect((await run({ [UPDATE_SETTINGS.auto]: false })).checked).toBe(false);
+    expect(await checks({})).toEqual([1, 2, 2]);
+    expect(await checks({ [UPDATE_SETTINGS.auto]: false })).toEqual([0, 0, 0]);
   });
 
   it('shows Help ▸ Check for updates only where the host can update', async () => {

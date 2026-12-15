@@ -1,7 +1,7 @@
 // ui-shell (K1/K2) in the full app: quick strip, custom shortcuts, Show popover, history panel,
 // F1 help, one-click fixes, UI scale / touch, oval hoop, garment underlay, density legend.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Design } from '@kasnak/engine-api';
 import { KasnakApp } from './KasnakApp';
@@ -29,6 +29,34 @@ async function renderApp(opts: MockEngineOptions = {}) {
 }
 
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key, ...init });
+
+describe('update button (D-104)', () => {
+  it('shows once an update is found; installs, opens what is new, and skips', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    const install = vi.fn(async () => undefined);
+    const openUrl = vi.spyOn(engine.host, 'openUrl');
+    engine.host.updates = { check: async () => ({ version: '9.9.9' }), install };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: /^Update to/ })).toBeNull();
+
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('textbox', { name: /Type a command|search/i });
+    fireEvent.change(input, { target: { value: 'check for updates' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Update to 9.9.9' }));
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+
+    const more = () => fireEvent.keyDown(screen.getByRole('button', { name: 'More about this update' }), { key: 'Enter' });
+    more();
+    fireEvent.click(await screen.findByRole('menuitem', { name: "What's new in 9.9.9" }));
+    expect(openUrl).toHaveBeenCalledWith('https://github.com/Kasnak/kasnak-releases/releases/tag/v9.9.9');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    more();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Skip this version' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update to 9.9.9' })).toBeNull());
+  });
+});
 
 describe('quick strip (CU-05)', () => {
   it('pins from the command palette (Alt+Enter), runs, and unpins from its context menu', async () => {

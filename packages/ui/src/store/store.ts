@@ -350,6 +350,8 @@ export interface AppState {
   toasts: Toast[];
   /** Label of a long-running operation (spinner overlay), null when idle. */
   busy: string | null;
+  /** Version of the update to offer in the top bar (D-104), null when there is none. */
+  update: string | null;
   /** Object to focus in the properties panel (e.g. text field after placing text). */
   focusField: string | null;
   /** MCP status (D-32) when the engine offers it. */
@@ -570,6 +572,7 @@ export function initialState(): AppState {
     dialog: null,
     toasts: [],
     busy: null,
+    update: null,
     focusField: null,
     mcp: null,
     tabs: [],

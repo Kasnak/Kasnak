@@ -9,10 +9,11 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, ChevronRight, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Play, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleArrowUp, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Play, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
 import { useActions, useShortcut } from '../../app/useActions';
+import { installUpdate, showReleaseNotes, skipUpdate } from '../../app/updates';
 // ui-shell (K1/K2): quick strip (CU-05), Show items (CV-10), pin from menus
 import { QuickStrip, togglePin } from './QuickStrip';
 import { ShowMenuItems } from './ShowPopover';
@@ -247,6 +248,7 @@ export function TopBar() {
   const machineId = useApp((s) => s.design?.settings.machine ?? '');
   const fabricId = useApp((s) => s.design?.settings.fabric ?? '');
   const hoopId = useApp((s) => s.design?.settings.hoop ?? '');
+  const update = useApp((s) => s.update);
   const web = c.engine.platform === 'web';
   const openDesktopSite = () => void c.engine.host.openUrl('https://kasnak.org');
 
@@ -257,7 +259,7 @@ export function TopBar() {
   // D-69: canvas first and guided keep the menus behind one button (the logo, or a labelled Menu button)
   const uiStyle = useApp((s) => s.uiStyle);
   const folded = level >= 4 || uiStyle !== 'studio';
-  const measureKey = `${width}|${uiStyle}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}`;
+  const measureKey = `${width}|${uiStyle}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}|${update}`;
   const lastKey = useRef('');
   useLayoutEffect(() => {
     const el = barRef.current;
@@ -393,6 +395,7 @@ export function TopBar() {
         {level < 3 && <QuickStrip />}
       </div>
       <div className="k-topbar-right">
+        {update && <UpdateButton version={update} text={level < 6} />}
         {web && level < 1 && (
           <button type="button" className="k-desktop-link" onClick={openDesktopSite}>
             {t('web.getDesktop')}
@@ -461,6 +464,38 @@ export function TopBar() {
         </Tip>
       </div>
     </header>
+  );
+}
+
+/** D-104: shown only while a newer Kasnak is out. */
+function UpdateButton({ version, text }: { version: string; text: boolean }) {
+  const { t } = useTranslation();
+  const c = useController();
+  const label = t('updates.button', { version });
+  return (
+    <div className="k-update">
+      <Tip label={label}>
+        <button type="button" className={`k-btn primary${text ? '' : ' icon'}`} aria-label={label} onClick={() => void installUpdate(c)}>
+          <CircleArrowUp size={16} aria-hidden />
+          {text && label}
+        </button>
+      </Tip>
+      <Menu.Root modal={false}>
+        <Menu.Trigger className="k-btn primary" aria-label={t('updates.more')}>
+          <ChevronDown size={14} aria-hidden />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content className="k-menu" align="end" sideOffset={4} collisionPadding={8}>
+            <Menu.Item className="k-menu-item" onSelect={() => showReleaseNotes(c, version)}>
+              <span className="k-menu-label">{t('updates.whatsNew', { version })}</span>
+            </Menu.Item>
+            <Menu.Item className="k-menu-item" onSelect={() => skipUpdate(c, version)}>
+              <span className="k-menu-label">{t('updates.skip')}</span>
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
   );
 }
 

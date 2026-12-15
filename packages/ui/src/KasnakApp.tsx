@@ -71,7 +71,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallElements = installElements(ctx.controller);
     // ui-fixes (owner report 2026-10-26)
     const uninstallFunctions = installFunctions(ctx.controller);
-    // D-68: the quiet daily update check (desktop)
+    // D-68: the quiet update check (desktop)
     const stopUpdateCheck = scheduleUpdateCheck(ctx.controller);
     // MA-15: UI errors to the crash log, the notice after a crash
     const uninstallCrash = installCrash(ctx.controller);

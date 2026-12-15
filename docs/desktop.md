@@ -702,9 +702,11 @@ QA note: a dev instance started while the installed Kasnak runs needs its own We
 
 The app updates itself through `tauri-plugin-updater` (`src-tauri/src/updates.rs`,
 `src-tauri/src/file_update.rs`, host `updates` in `src/engine/host.ts`, UI in
-`packages/ui/src/app/updates.ts`): Help ▸ Check for updates, and a quiet check once a day, 8 s after
-start (Settings ▸ "Check for updates" turns it off; settings `updates.auto`, `updates.lastCheck`).
-"Update now" is refused while a document has unsaved changes. A download whose signature does not
+`packages/ui/src/app/updates.ts`): Help ▸ Check for updates, and a quiet check 8 s after every start
+and every 6 hours while Kasnak is open (Settings ▸ "Check for updates" turns it off, setting
+`updates.auto`). A found update shows a button in the top bar, "Update to <version>" (D-104); its
+menu opens the release page or skips that version (setting `updates.skip`; Help ▸ Check for updates
+still finds it). Installing is refused while a document has unsaved changes. A download whose signature does not
 match `plugins.updater.pubkey` in `tauri.conf.json` is refused before anything changes.
 
 **Windows: only the program files, no setup window.** The app reads the feed key

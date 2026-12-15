@@ -1,28 +1,35 @@
-// D-68: in-app updates (desktop). Help ▸ Check for updates…, and a quiet check once a day at
-// start (Settings can turn it off). Installing downloads the signed update and Kasnak restarts as
-// the new version (Windows: only the program files are swapped, no setup window); it is refused
-// while a design has unsaved changes, so nothing is lost.
+// D-68: in-app updates (desktop). Help ▸ Check for updates…, and a quiet check at start and every
+// few hours (Settings can turn it off); a found update shows a button in the top bar (D-104).
+// Installing downloads the signed update and Kasnak restarts as the new version (Windows: only the
+// program files are swapped, no setup window); it is refused while a design has unsaved changes, so
+// nothing is lost.
 
 import type { Controller } from '../store/controller';
 import { errorMessage } from '../lib/format';
 import { shownBuild } from './buildInfo';
 
-export const UPDATE_SETTINGS = { auto: 'updates.auto', lastCheck: 'updates.lastCheck' } as const;
+export const UPDATE_SETTINGS = { auto: 'updates.auto', skip: 'updates.skip' } as const;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Kasnak often stays open for days, so the quiet check repeats. */
+export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const RELEASES = 'https://github.com/Kasnak/kasnak-releases/releases/tag/v';
 /** The start-up check waits so it never slows the first screen. */
 export const STARTUP_CHECK_DELAY_MS = 8000;
 /** An update notice stays longer than an ordinary toast. */
 const NOTICE_MS = 20000;
 
-/** Ask the update feed. `manual` (Help menu) also reports "up to date" and failures. */
+/**
+ * Ask the update feed; a found update shows the top bar button. `manual` (Help menu) also reports
+ * the result, and finds a skipped version again.
+ */
 export async function checkForUpdates(c: Controller, manual: boolean): Promise<void> {
   const host = c.root.host;
   if (!host.updates) return;
   try {
     const found = await host.updates.check();
-    void host.saveSetting(UPDATE_SETTINGS.lastCheck, Date.now()).catch(() => undefined);
-    if (found) {
+    const skipped = !!found && !manual && (await host.loadSetting<string>(UPDATE_SETTINGS.skip).catch(() => null)) === found.version;
+    if (!skipped) c.store.setState({ update: found?.version ?? null });
+    if (found && manual) {
       c.toast('info', c.t('updates.available', { version: found.version }), { label: c.t('updates.install'), run: () => void installUpdate(c) }, NOTICE_MS);
     } else if (manual) {
       c.toast('success', c.t('updates.upToDate', { version: shownBuild(host).version }));
@@ -53,20 +60,30 @@ export async function installUpdate(c: Controller): Promise<void> {
   }
 }
 
-/** The quiet start-up check: at most once a day, unless turned off. Returns the cancel function. */
+/** The release page: what changed, and the installers. */
+export function showReleaseNotes(c: Controller, version: string): void {
+  void c.root.host.openUrl(RELEASES + version).catch(() => undefined);
+}
+
+/** Hide the button until a newer version is out. */
+export function skipUpdate(c: Controller, version: string): void {
+  c.store.setState({ update: null });
+  void c.root.host.saveSetting(UPDATE_SETTINGS.skip, version).catch(() => undefined);
+}
+
+/** The quiet check at start and every few hours, unless turned off. Returns the cancel function. */
 export function scheduleUpdateCheck(c: Controller): () => void {
   const host = c.root.host;
   if (!host.updates) return () => undefined;
-  const timer = setTimeout(() => {
-    void (async () => {
-      const [auto, last] = await Promise.all([
-        host.loadSetting<boolean>(UPDATE_SETTINGS.auto).catch(() => null),
-        host.loadSetting<number>(UPDATE_SETTINGS.lastCheck).catch(() => null),
-      ]);
-      if (auto === false) return;
-      if (typeof last === 'number' && Date.now() - last < DAY_MS && Date.now() >= last) return;
-      await checkForUpdates(c, false);
-    })();
-  }, STARTUP_CHECK_DELAY_MS);
-  return () => clearTimeout(timer);
+  const check = async () => {
+    // Read each time: the switch in Settings works without a restart.
+    const auto = await host.loadSetting<boolean>(UPDATE_SETTINGS.auto).catch(() => null);
+    if (auto !== false) await checkForUpdates(c, false);
+  };
+  const first = setTimeout(() => void check(), STARTUP_CHECK_DELAY_MS);
+  const repeat = setInterval(() => void check(), CHECK_EVERY_MS);
+  return () => {
+    clearTimeout(first);
+    clearInterval(repeat);
+  };
 }

@@ -242,7 +242,11 @@ export const en = {
     installing: 'Installing the update: Kasnak opens again by itself.',
     failed: 'The update did not install: {{message}}',
     auto: 'Check for updates',
-    autoHint: 'Once a day when Kasnak starts. Updates are signed: Kasnak installs only its own.',
+    autoHint: 'When Kasnak starts and every few hours. Updates are signed: Kasnak installs only its own.',
+    button: 'Update to {{version}}',
+    more: 'More about this update',
+    whatsNew: "What's new in {{version}}",
+    skip: 'Skip this version',
   },
   // ui-fn (arrange/digitize), D-65: Help ▸ About Kasnak, the version in Settings
   about: {

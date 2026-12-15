@@ -242,7 +242,11 @@ export const tr: Translation = {
     installing: 'Güncelleme yükleniyor: Kasnak kendiliğinden yeniden açılır.',
     failed: 'Güncelleme yüklenemedi: {{message}}',
     auto: 'Güncellemeleri denetle',
-    autoHint: 'Kasnak açılırken günde bir kez. Güncellemeler imzalıdır: Kasnak yalnızca kendi güncellemelerini yükler.',
+    autoHint: 'Kasnak açılırken ve birkaç saatte bir. Güncellemeler imzalıdır: Kasnak yalnızca kendi güncellemelerini yükler.',
+    button: '{{version}} sürümüne güncelle',
+    more: 'Bu güncelleme için seçenekler',
+    whatsNew: '{{version}} sürümündeki yenilikler',
+    skip: 'Bu sürümü atla',
   },
   // ui-fn (arrange/digitize), D-65: Yardım ▸ Kasnak hakkında, Ayarlar'daki sürüm
   about: {

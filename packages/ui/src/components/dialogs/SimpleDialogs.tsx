@@ -33,7 +33,7 @@ export function LanguageSelect() {
   );
 }
 
-/** D-68: the daily update check at start (desktop). */
+/** D-68: the quiet update check (desktop). */
 function UpdatesSwitch() {
   const { t } = useTranslation();
   const c = useController();

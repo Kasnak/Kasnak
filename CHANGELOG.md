@@ -11,6 +11,11 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- An **update button** in the top bar while a newer Kasnak is out ("Update to 0.7.8"): one click
+  downloads it and restarts. Its menu shows what's new or skips that version. Kasnak now looks for
+  updates at every start and every 6 hours while it is open, not once a day (PLAN.md D-104).
+
 ## [0.7.7] — 2026-12-14
 
 ### Added
