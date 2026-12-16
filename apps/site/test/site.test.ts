@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readExp } from '../src/exp';
 import { fromPattern } from '../src/engine';
 import { TR } from '../src/i18n';
-import { osOf, pickAssets } from '../src/releases';
+import { isPhone, pickAssets } from '../src/releases';
 import manifest from '../src/sew.json';
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -46,11 +46,11 @@ describe('downloads', () => {
     expect(a.deb).toBeUndefined();
   });
 
-  it('knows the visitor’s system', () => {
-    expect(osOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('win');
-    expect(osOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('mac');
-    expect(osOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('phone'); // iPad
-    expect(osOf('Mozilla/5.0 (Linux; Android 15)')).toBe('phone');
-    expect(osOf('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
+  it('knows a phone or tablet', () => {
+    expect(isPhone('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(false);
+    expect(isPhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe(false);
+    expect(isPhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe(true); // iPad
+    expect(isPhone('Mozilla/5.0 (Linux; Android 15)')).toBe(true);
+    expect(isPhone('Mozilla/5.0 (X11; Linux x86_64)')).toBe(false);
   });
 });

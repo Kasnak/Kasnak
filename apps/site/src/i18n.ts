@@ -83,9 +83,7 @@ export const UI = {
   en: {
     title: 'Kasnak: free embroidery design software',
     pause: 'Pause the sewing', resume: 'Resume the sewing', dark: 'Dark theme', light: 'Light theme',
-    getFor: (os: string) => `Download for ${os}`,
-    version: (v: string, mb: string) => `Version ${v}, ${mb}.`,
-    also: { win: 'Also for Mac and Linux.', mac: 'Also for Windows and Linux.', linux: 'Also for Windows and Mac.' },
+    version: (v: string) => `Version ${v}`,
     phone: 'Kasnak is made for a computer. On a phone you can look around in the browser edition.',
     stitches: 'stitches', wide: 'wide', min: 'min to sew',
     loading: 'Loading Kasnak’s engine, about 3 MB…', tooLong: 'Type at least one letter.',
@@ -98,9 +96,7 @@ export const UI = {
   tr: {
     title: 'Kasnak: ücretsiz nakış tasarım programı',
     pause: 'Dikişi duraklat', resume: 'Dikişi sürdür', dark: 'Koyu tema', light: 'Açık tema',
-    getFor: (os: string) => `${os} için indirin`,
-    version: (v: string, mb: string) => `Sürüm ${v}, ${mb}.`,
-    also: { win: 'Mac ve Linux için de var.', mac: 'Windows ve Linux için de var.', linux: 'Windows ve Mac için de var.' },
+    version: (v: string) => `Sürüm ${v}`,
     phone: 'Kasnak bilgisayar için yapıldı. Telefonda tarayıcı sürümüne göz atabilirsiniz.',
     stitches: 'dikiş', wide: 'genişlik', min: 'dk sürer',
     loading: 'Kasnak motoru yükleniyor, yaklaşık 3 MB…', tooLong: 'En az bir harf yazın.',

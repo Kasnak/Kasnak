@@ -31,9 +31,7 @@ export async function latestAssets(): Promise<Assets> {
   }
 }
 
-export type Os = 'win' | 'mac' | 'linux' | 'phone';
-export function osOf(ua: string, touchPoints = 0): Os {
-  if (/Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/.test(ua) && touchPoints > 1)) return 'phone';
-  if (/Mac/.test(ua)) return 'mac';
-  return /Linux|X11/.test(ua) ? 'linux' : 'win';
+/** Phones and tablets; an iPad calls itself a Mac, but has a touch screen. */
+export function isPhone(ua: string, touchPoints = 0): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/.test(ua) && touchPoints > 1);
 }

@@ -1,6 +1,6 @@
 import { LEAVES, TR, UI, type Lang } from './i18n';
 import MACHINES from './machines.json';
-import { latestAssets, osOf, type Asset, type Assets, type Kind } from './releases';
+import { isPhone, latestAssets, type Asset, type Assets, type Kind } from './releases';
 import { isRunning, setRunning, Sewer, startSewing, still, stitchesOf, THREAD } from './sew';
 
 const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -114,21 +114,13 @@ $('#ma-q').oninput = () => { limit = PAGE; find(); };
 
 // ----- downloads
 let assets: Assets = {};
-const os = osOf(navigator.userAgent, navigator.maxTouchPoints);
 const mb = (a: Asset) => `${num(a.bytes / 1e6)} MB`;
 function downloads() {
   $$<HTMLAnchorElement>('[data-asset]').forEach((a) => { const f = assets[a.dataset.asset as Kind]; if (f) a.href = f.url; });
   $$('[data-size]').forEach((s) => { const a = assets[s.dataset.size as Kind]; s.textContent = a ? `${a.version}, ${mb(a)}` : ''; });
-  const get = $<HTMLAnchorElement>('#get'), web = $('#try-web'), note = $('#get-note');
-  if (os === 'phone') {
-    get.hidden = true; web.classList.add('primary'); note.textContent = ui().phone;
-    return;
-  }
-  const file = assets[({ win: 'exe', mac: 'dmg', linux: 'deb' } as const)[os]];
-  get.textContent = ui().getFor({ win: 'Windows', mac: 'Mac', linux: 'Linux' }[os]);
-  // Linux has two files, and the Mac app needs its first-start note: send those to the list
-  get.href = os === 'win' && file ? file.url : '#download';
-  note.textContent = (file ? ui().version(file.version, mb(file)) + ' ' : '') + ui().also[os];
+  if (isPhone(navigator.userAgent, navigator.maxTouchPoints)) {
+    $('#get').hidden = true; $('#try-web').classList.add('primary'); $('#get-note').textContent = ui().phone;
+  } else $('#get-note').textContent = assets.exe ? ui().version(assets.exe.version) : ''; // every release has a Windows file
 }
 void latestAssets().then((a) => { assets = a; downloads(); });
 
