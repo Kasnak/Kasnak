@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-16
+
 ### Added
 - **Chinese, Japanese and Korean lettering**, with nine fonts made for embroidery (PLAN.md D-112): simplified and
   traditional Chinese (plain, brush, regular script), Japanese (plain, brush) and Korean (plain, serif, pen). Every
