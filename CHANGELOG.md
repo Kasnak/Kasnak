@@ -11,6 +11,8 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.7.10] — 2026-12-16
+
 ### Changed
 - **Right-click curve points round like in an embroidery program**: three clicks make a true arc, right clicks
   around a circle give a circle, and the line leaves a corner already turning. In Closed / Open shape, Line, Satin
