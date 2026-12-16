@@ -1397,6 +1397,7 @@ export const tr: Translation = {
       studio: { name: 'Stüdyo', desc: 'Sabit paneller, tam menü çubuğu ve uzun çalışmalar için sık düzen. En iyisi koyu temada.' },
     },
     about: 'Kasnak özgür ve açık kaynaklı bir yazılımdır (AGPL-3.0). Hesap yok, izleme yok.',
+    aboutWeb: 'app.kasnak.org ziyaretleri çerez kullanmadan sayar; tasarımlarınızla ilgili hiçbir şey göndermez.',
     beta: 'beta',
     betaNote: 'Beta olarak işaretli diller makineyle çevrildi. Düzeltmelerinizi bekliyoruz.',
   },

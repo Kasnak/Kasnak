@@ -21,7 +21,7 @@ Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build;
 | **renderer** | `packages/renderer`, `docs/renderer.md` | WebGL2 stitch renderer (flat + realistic) |
 | **ui** | `packages/ui`, `docs/ui.md` | Shared React UI used by desktop and web |
 | **desktop** | `apps/desktop/**` (incl. `src-tauri`), `docs/desktop.md` | Tauri desktop app: IPC adapter, host services, AI wiring, packaging |
-| **web** | `crates/kasnak-wasm`, `packages/engine-wasm`, `apps/web/**`, `docs/web.md` | WASM bindings, worker adapter, web lite app |
+| **web** | `crates/kasnak-wasm`, `packages/engine-wasm`, `apps/web/**`, `apps/site/**`, `docs/web.md` | WASM bindings, worker adapter, web lite app, website |
 | **mcp** | `crates/kasnak-mcp`, `docs/mcp.md` | MCP server library + `kasnak-mcp` binary (stdio, local HTTP, app bridge) |
 | **visual** | `packages/garments`, `docs/garments.md` | Original garment/product artwork and placement data for the product preview |
 | **ux** | `docs/ux/**` | UX review of the whole app; reports findings, does not change code |

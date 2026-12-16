@@ -3,6 +3,7 @@ import { createWasmEngine, DESKTOP_APP_URL, type WasmEngineApi } from '@kasnak/e
 import { App } from './App';
 import { registerServiceWorker } from './pwa';
 import { webUpdates } from './updates';
+import { countVisit } from './visits';
 
 declare global {
   interface Window {
@@ -88,4 +89,5 @@ async function boot(): Promise<void> {
 }
 
 registerServiceWorker();
+countVisit();
 void boot();
