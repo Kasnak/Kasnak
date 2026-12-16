@@ -1,23 +1,12 @@
-import { LEAVES, TR, UI, type Lang } from './i18n';
+import { $, lang, ui } from './frame';
+import { LEAVES, type UI } from './i18n';
 import MACHINES from './machines.json';
 import { isPhone, latestAssets, type Asset, type Assets, type Kind } from './releases';
-import { isRunning, setRunning, Sewer, startSewing, still, stitchesOf, THREAD } from './sew';
+import { Sewer, stitchesOf, THREAD } from './sew';
 
-const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
 const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll<T>(s)];
-const root = document.documentElement;
-const save = (k: string, v: string) => { try { localStorage.setItem(`kasnak-site:${k}`, v); } catch { /* private mode: the choice lasts for this visit */ } };
-
-let lang = root.lang as Lang;
-const ui = () => UI[lang];
 const num = (n: number, digits = 0) => n.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-// ----- the flowers along the bottom, added before sewing starts; smaller on a phone so they stand apart
-const small = innerWidth <= 760 ? 0.62 : 1;
-$('#garden').innerHTML = ([['karanfil', 1, 3.4, 0, 0.8], ['lale', 18, 3, 0, 0.74], ['karanfil', 35, 2.4, 1, 0.7], ['lale', 50, 2.5, 2, 0.86], ['karanfil', 65, 3, 2, 0.78], ['lale', 82, 3.4, 1, 0.7]] as const)
-  .map(([n, x, k, way, at]) => `<span class="sew" data-sew="${n}" data-scale="${k * small}" data-way="${way}" data-start="${at}" data-loop style="left:${x}%"></span>`).join('');
-
-startSewing();
 const sewer = (id: string) => Sewer.all.find((s) => s.el.id === id)!;
 
 // ----- hero counter
@@ -73,7 +62,7 @@ $('#leaf-list').onchange = (e) => { leaf = +(e.target as HTMLInputElement).value
 const tabs = $$<HTMLButtonElement>('#steps button');
 const showShot = () => {
   const name = tabs.find((t) => t.ariaSelected === 'true')!.dataset.shot as keyof (typeof UI)['en']['shots'], img = $<HTMLImageElement>('#shot');
-  img.src = `./img/${name}-${lang}.webp`; img.alt = ui().shots[name];
+  img.src = `/img/${name}-${lang}.webp`; img.alt = ui().shots[name];
 };
 const choose = (t: HTMLButtonElement) => { tabs.forEach((x) => { x.ariaSelected = String(x === t); x.tabIndex = x === t ? 0 : -1; }); showShot(); };
 tabs.forEach((t, i) => {
@@ -124,39 +113,10 @@ function downloads() {
 }
 void latestAssets().then((a) => { assets = a; downloads(); });
 
-// ----- language, theme, pause
-const EN = new Map<Element, string>();
-const swap = (attr: string, read: (e: Element) => string, write: (e: Element, v: string) => void) => $$(`[${attr}]`).forEach((e) => {
-  const key = e.getAttribute(attr)!;
-  if (!EN.has(e)) EN.set(e, read(e));
-  write(e, lang === 'tr' ? TR[key] : EN.get(e)!);
-});
-function labels() {
-  const p = $('#pause'), t = $('#theme'), dark = root.dataset.theme === 'dark';
-  p.hidden = still;
-  p.title = p.ariaLabel = isRunning() ? ui().pause : ui().resume;
-  $('path', p).setAttribute('d', isRunning() ? 'M6 4v10M12 4v10' : 'M6 3.5l8 5.5-8 5.5z');
-  t.title = t.ariaLabel = dark ? ui().light : ui().dark;
-  $('path', t).setAttribute('d', dark ? 'M9 6a3 3 0 100 6 3 3 0 000-6zM9 1.5V3M9 15v1.5M1.5 9H3M15 9h1.5M3.7 3.7l1 1M13.3 13.3l1 1M14.3 3.7l-1 1M4.7 13.3l-1 1' : 'M14.5 10.8A6 6 0 017.2 3.5a6 6 0 107.3 7.3z');
-  $('meta[name=theme-color]').setAttribute('content', dark ? '#151412' : '#efebe3');
-}
-function translate() {
-  root.lang = lang;
-  document.title = ui().title;
-  swap('data-t', (e) => e.innerHTML, (e, v) => { e.innerHTML = v; });
-  swap('data-t-label', (e) => e.getAttribute('aria-label')!, (e, v) => e.setAttribute('aria-label', v));
-  swap('data-t-alt', (e) => e.getAttribute('alt')!, (e, v) => e.setAttribute('alt', v));
-  const other = $('#lang');
-  other.textContent = lang === 'en' ? 'Türkçe' : 'English'; other.lang = lang === 'en' ? 'tr' : 'en';
-  const pick = (name: string, i: number) => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? String(i);
-  const font = pick('font', 0), thread = pick('thread', 0), at = lang === 'en' ? 1 : 2;
-  $('#try-fonts').innerHTML = FONTS.map((f, i) => `<label><input type="radio" name="font" value="${f[0]}"${font === f[0] || font === String(i) ? ' checked' : ''}><span>${f[at]}</span></label>`).join('');
-  $('#try-threads').innerHTML = THREADS.map((t, i) => `<label title="${t[at]}"><input type="radio" name="thread" value="${t[0]}" aria-label="${t[at]}"${thread === t[0] || thread === String(i) ? ' checked' : ''}><span class="spool" style="--c:${t[0]}"></span></label>`).join('');
-  $('#leaf-list').innerHTML = LEAVES.map((l, i) => `<label><input type="radio" name="leaf" value="${i}"${i === leaf ? ' checked' : ''}><span>${l[lang][0]}</span></label>`).join('');
-  $('#count-all').textContent = num(stitchesOf('demet'));
-  showStats(); leafText(); showShot(); find(); downloads(); labels();
-}
-$('#lang').onclick = () => { lang = lang === 'en' ? 'tr' : 'en'; save('lang', lang); translate(); };
-$('#theme').onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; save('theme', root.dataset.theme); labels(); };
-$('#pause').onclick = () => { setRunning(!isRunning()); labels(); };
-translate();
+// ----- the choices
+const at = lang === 'en' ? 1 : 2;
+$('#try-fonts').innerHTML = FONTS.map((f, i) => `<label><input type="radio" name="font" value="${f[0]}"${i ? '' : ' checked'}><span>${f[at]}</span></label>`).join('');
+$('#try-threads').innerHTML = THREADS.map((t, i) => `<label title="${t[at]}"><input type="radio" name="thread" value="${t[0]}" aria-label="${t[at]}"${i ? '' : ' checked'}><span class="spool" style="--c:${t[0]}"></span></label>`).join('');
+$('#leaf-list').innerHTML = LEAVES.map((l, i) => `<label><input type="radio" name="leaf" value="${i}"${i ? '' : ' checked'}><span>${l[lang][0]}</span></label>`).join('');
+$('#count-all').textContent = num(stitchesOf('demet'));
+showStats(); leafText(); showShot(); find(); downloads();

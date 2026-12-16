@@ -79,6 +79,16 @@ describe('title bar (D-71)', () => {
   });
 });
 
+describe('the page title on the web (D-114)', () => {
+  it("is the page's own until there is a design", async () => {
+    document.title = 'changed by an earlier test';
+    await renderApp({ platform: 'web' });
+    await waitFor(() => expect(document.title).toBe('')); // what the test page had when the UI loaded
+    fireEvent.click(screen.getByRole('button', { name: /Add text/ }));
+    await waitFor(() => expect(document.title).toBe('• Untitled design — Kasnak'));
+  });
+});
+
 describe('Open containing folder (D-71)', () => {
   const openMenu = async () => {
     fireEvent.contextMenu(designTab());

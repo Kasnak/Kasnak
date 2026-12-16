@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { readExp } from '../src/exp';
 import { fromPattern } from '../src/engine';
 import { TR } from '../src/i18n';
+import MACHINES from '../src/machines.json';
+import { english, fileOf, PAGES, turkish } from '../src/pages';
 import { isPhone, pickAssets } from '../src/releases';
 import manifest from '../src/sew.json';
 
@@ -28,11 +30,34 @@ describe('sewn artwork', () => {
   });
 });
 
+const home = readFileSync(at('../index.html'), 'utf8');
+const page = (p: string): string => english(readFileSync(at(`../${fileOf(p)}`), 'utf8'), p, home);
+
 describe('translation', () => {
   it('has Turkish for every marked element, and nothing unused', () => {
-    const html = readFileSync(at('../index.html'), 'utf8');
-    const used = new Set([...html.matchAll(/data-t(?:-label|-alt)?="([^"]+)"/g)].map((m) => m[1]));
+    const used = new Set(Object.keys(PAGES).flatMap((p) => [...page(p).matchAll(/data-t(?:-label|-alt|-content)?="([^"]+)"/g)].map((m) => m[1])));
     expect([...used].sort()).toEqual(Object.keys(TR).sort());
+  });
+
+  it('makes a Turkish page that keeps readers in Turkish', () => {
+    for (const p of Object.keys(PAGES)) {
+      const tr = turkish(page(p), p);
+      expect(tr).toContain('<html lang="tr"');
+      expect(tr).toContain(`href="${p}" hreflang="en" lang="en">English<`);
+      // every other link inside the site leads to a Turkish page
+      const links = [...tr.matchAll(/<a [^>]*href="(\/[^"#]*)[^"]*"(?! hreflang)/g)].map((m) => m[1]);
+      expect(links.filter((l) => !Object.values(PAGES).includes(l))).toEqual([]);
+      expect(tr).toContain(`property="og:url" content="https://kasnak.org${PAGES[p]}"`);
+      expect(tr).not.toContain('-en.webp"');
+    }
+  });
+});
+
+describe('machines', () => {
+  it('lists them all, and the number in the text is right', () => {
+    const html = page('/machines/');
+    expect(html.match(/<tr><td>/g)).toHaveLength(MACHINES.length);
+    expect(html).toContain(`these ${MACHINES.length} machines from ${new Set(MACHINES.map((m) => m[0])).size} brands`);
   });
 });
 

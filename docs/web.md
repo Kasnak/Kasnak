@@ -334,8 +334,8 @@ members are offered by presence: `geometry` and `densityGrid` yes; `previewColor
 Limits are a product choice, not copy protection (PLAN.md §10). The UI hides what is missing;
 the adapter enforces only what the UI cannot know in advance:
 
-- **Files always open** (`openFile` of `.kas`, machine files, SVG): viewing and converting is a
-  lite feature, so a 60k-stitch DST opens, renders and exports.
+- **Files always open** (`openFile` of `.kas`, machine files, SVG), so a 60k-stitch DST opens and renders. The
+  export dialog refuses a design over 30,000 stitches and offers the desktop app.
 - **`apply` refuses growth beyond a limit** with `LimitError` and leaves the document untouched:
   a command that adds objects so the count exceeds 50, or that changes objects/settings so the
   planned stitch count exceeds 30,000 *and* grows. Designs already over a limit can still be

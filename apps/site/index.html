@@ -3,36 +3,55 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kasnak: free embroidery design software</title>
-    <meta name="description" content="Kasnak turns shapes, names and pictures into stitches and saves the file your embroidery machine reads. Free and open source, for Windows, Mac, Linux and the browser." />
-    <meta name="theme-color" content="#efebe3" />
-    <link rel="canonical" href="https://kasnak.org/" />
-    <link rel="icon" type="image/png" sizes="64x64" href="./img/icon-64.png" />
-    <link rel="apple-touch-icon" href="./img/logo-256.png" />
-    <meta property="og:title" content="Kasnak: free embroidery design software" />
-    <meta property="og:description" content="Turn shapes, names and pictures into stitches your embroidery machine can sew." />
+    <title data-t="home.title">Kasnak: free embroidery design and digitizing software</title>
+    <meta name="description" content="Free, open-source embroidery digitizing software for Windows, Mac and Linux. Turn shapes, names and pictures into stitches and save DST, PES, JEF, VP3 or EXP." data-t-content="home.desc" />
+    <meta property="og:title" content="Kasnak: free embroidery design and digitizing software" data-t-content="home.title" />
+    <meta property="og:description" content="Free, open-source embroidery digitizing software for Windows, Mac and Linux. Turn shapes, names and pictures into stitches and save DST, PES, JEF, VP3 or EXP." data-t-content="home.desc" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://kasnak.org/" />
+    <meta property="og:site_name" content="Kasnak" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:image" content="https://kasnak.org/img/share.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
-      // before first paint: the saved theme and language, else what the device asks for
+      // Turkish visitors start on the Turkish page until they choose English there (no choice by browser on any other page)
       (function (d) {
-        var get = function (k) { try { return localStorage.getItem('kasnak-site:' + k); } catch (e) { return null; } };
-        d.dataset.theme = get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        d.lang = get('lang') || (/^tr/i.test(navigator.language) ? 'tr' : 'en');
+        try {
+          if (d.lang === 'en' && (localStorage.getItem('kasnak-site:lang') || navigator.language.slice(0, 2)) === 'tr') {
+            sessionStorage.setItem('kasnak-site:from', document.referrer);
+            location.replace('/tr/' + location.search + location.hash);
+          } else if (sessionStorage.getItem('kasnak-site:from') !== null) {
+            // the visitor count should see where they came from, not our own page
+            var from = sessionStorage.getItem('kasnak-site:from');
+            sessionStorage.removeItem('kasnak-site:from');
+            window.goatcounter = { referrer: function () { return from; } };
+          }
+        } catch (e) { /* no storage: stay here */ }
       })(document.documentElement);
     </script>
-    <link rel="stylesheet" href="/src/style.css" />
+    <!-- shared: the other pages borrow this part (pages.ts) -->
+    <meta name="theme-color" content="#efebe3" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/img/icon-64.png" />
+    <link rel="apple-touch-icon" href="/img/logo-256.png" />
+    <script>
+      // before first paint: the saved theme, else what the device asks for
+      (function (d) {
+        var saved;
+        try { saved = localStorage.getItem('kasnak-site:theme'); } catch (e) { /* no storage */ }
+        d.dataset.theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      })(document.documentElement);
+    </script>
     <!-- visitor statistics without cookies; a fixed version, so the browser refuses a changed script -->
     <script data-goatcounter="https://kasnak.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
+    <link rel="stylesheet" href="/src/style.css" />
+    <!-- /shared -->
   </head>
   <body>
     <a class="skip" href="#top" data-t="skip">Skip to the content</a>
 
     <header class="bar">
       <div class="wrap">
-        <a class="lockup" href="#top"><img src="./img/logo-128.png" width="36" height="36" alt="" />Kasnak</a>
+        <a class="lockup" href="#top"><img src="/img/logo-128.png" width="36" height="36" alt="" />Kasnak</a>
         <nav id="nav" data-t-label="nav" aria-label="Sections">
           <a href="#how" data-t="nav.how">How it works</a>
           <a href="#stitches" data-t="nav.stitches">Stitches</a>
@@ -43,7 +62,7 @@
         <div class="tools">
           <button class="ib" id="pause" type="button"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 4v10M12 4v10" /></svg></button>
           <button class="ib" id="theme" type="button"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M14.5 10.8A6 6 0 017.2 3.5a6 6 0 107.3 7.3z" /></svg></button>
-          <button class="ib text" id="lang" type="button" lang="tr">Türkçe</button>
+          <a class="ib text" id="lang" href="/tr/" hreflang="tr" lang="tr">Türkçe</a>
           <a class="btn sm gh" href="https://github.com/Kasnak/Kasnak" aria-label="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg><span>GitHub</span></a>
           <a class="btn primary sm" href="#download" data-t="nav.download">Download</a>
         </div>
@@ -129,10 +148,10 @@
       <section id="pictures" class="wrap">
         <div class="head plain">
           <h2 data-t="pic.h">Turn a picture into stitches</h2>
-          <p class="lead" data-t="pic.p">Drop in a drawing, a logo or a photo. Kasnak chooses the thread colours, the stitch directions and the sewing order, and you can change any of them.</p>
+          <p class="lead" data-t="pic.p">Drop in a drawing, a logo or a photo, and Kasnak digitizes it: it chooses the thread colours, the stitch directions and the sewing order. You can change any of them.</p>
         </div>
         <div class="panel pic">
-          <figure><figcaption data-t="pic.a">Your picture</figcaption><img src="./img/picture.webp" width="900" height="900" loading="lazy" alt="A flat drawing of a cut pomegranate with two leaves" data-t-alt="pic.alt" /></figure>
+          <figure><figcaption data-t="pic.a">Your picture</figcaption><img src="/img/picture.webp" width="900" height="900" loading="lazy" alt="A flat drawing of a cut pomegranate with two leaves" data-t-alt="pic.alt" /></figure>
           <figure><figcaption data-t="pic.b">What your machine sews</figcaption><div class="cloth"><span class="sew" aria-hidden="true" data-sew="nar" data-fit="box" data-start=".94" data-rate="160"></span></div></figure>
           <p class="mono">11,271 <span data-t="unit.st">stitches</span> &nbsp; 4 <span data-t="unit.th">threads</span> &nbsp; 80 × 96 mm</p>
         </div>
@@ -151,6 +170,7 @@
           <p class="small" id="ma-count" role="status"></p>
           <div class="table"><table><thead><tr><th scope="col" data-t="ma.c1">Machine</th><th scope="col" data-t="ma.c2">Saves as</th><th scope="col" data-t="ma.c3">Largest hoop, mm</th></tr></thead><tbody id="ma-rows"></tbody></table></div>
         </div>
+        <p class="after"><a href="/machines/" data-t="ma.all">All 247 machines with their file formats and hoops</a></p>
       </section>
 
       <section id="free" class="wrap">
@@ -179,7 +199,7 @@
         <div class="head plain"><h2 data-t="faq.h">Questions</h2></div>
         <div class="qa">
           <details><summary data-t="faq.1q">How do I get the design to my machine?</summary><p data-t="faq.1a">Save it in your machine’s format to a USB stick and open it on the machine. Kasnak picks the format when you choose your machine.</p></details>
-          <details><summary data-t="faq.2q">Can Kasnak open my old designs?</summary><p data-t="faq.2a">Yes, if they are DST, PES, JEF, VP3 or EXP files. For EMB files Kasnak shows the preview picture only, because their stitches are encrypted. Export those as DST from the program that made them.</p></details>
+          <details><summary data-t="faq.2q">Can Kasnak open my old designs?</summary><p data-t="faq.2a">Yes, if they are DST, PES, JEF, VP3 or EXP files. You can even <a href="/open-embroidery-files/">open and convert them in your browser</a>. For EMB files Kasnak shows the preview picture only, because their stitches are encrypted. Export those as DST from the program that made them.</p></details>
           <details><summary data-t="faq.3q">Should I use the desktop app or the browser?</summary><p data-t="faq.3a">The desktop app has everything, including pictures, your computer’s fonts and the realistic thread view. The browser edition is good for a quick try or a borrowed computer.</p></details>
           <details><summary data-t="faq.4q">Is Kasnak finished?</summary><p data-t="faq.4a">Not yet. It is before version 1.0 and changes often. Sew a test on scrap fabric before you sew on something you care about.</p></details>
           <details><summary data-t="faq.5q">Which languages does it speak?</summary><p data-t="faq.5a">English and Turkish. German, French and Spanish are there as a beta.</p></details>
