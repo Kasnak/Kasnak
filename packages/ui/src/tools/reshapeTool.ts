@@ -25,9 +25,10 @@ import type { Controller } from '../store/controller';
 import { createAutoScroller } from './autoScroll';
 import { snapWorldToEdge } from './edgeSnap';
 import { angleObject, HANDLE_HIT_PX, stateAngleHandle } from './handles';
-import { autoCurveNode, bendSegment, cornerNode, insertNode, mirrorHandle, nearestOnLine, nearestOnPath } from './reshapeGeometry';
+import { curveNodes, sharpenNode } from './arcs';
+import { bendSegment, insertNode, mirrorHandle, nearestOnLine, nearestOnPath } from './reshapeGeometry';
 import type { ReshapePreview } from './reshapeModel';
-import { tensionFor } from './spline';
+import { roundnessOf, tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import type { CanvasPointer, Tool, ToolContext, ToolMenuItem } from './types';
 import { isWeakSnap, showSnapHint, snapPoint } from './snap';
@@ -690,14 +691,11 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const ns = selectedNodes();
     if (!ns.length || !geo.path) return false;
     flushNudge();
-    const t = tension();
-    for (const { sp, i } of ns) {
-      const sub = geo.path.subpaths[sp];
-      const n = sub?.nodes[i];
-      if (!n) continue;
-      if (curve) autoCurveNode(sub.nodes, i, sub.closed, t);
-      else cornerNode(n);
-    }
+    geo.path.subpaths.forEach((sub, sp) => {
+      const which = ns.filter((r) => r.sp === sp && sub.nodes[r.i]).map((r) => r.i);
+      if (curve) curveNodes(sub.nodes, which, sub.closed, roundnessOf(tension()));
+      else for (const i of which) sharpenNode(sub.nodes, i, sub.closed);
+    });
     invalidate();
     publish();
     commit('cmd.nodeType');
@@ -1266,15 +1264,14 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         } else if (s.overlayBuffer !== prev.overlayBuffer || s.bounds !== prev.bounds) publish();
         // Smoothness slider: re-shape the selected curve points with the new tension.
         if (s.tracePrefs.smoothness !== prev.tracePrefs.smoothness && geo.path) {
-          const t = tension();
+          const chosen = selectedNodes();
           let any = false;
-          for (const { sp, i } of selectedNodes()) {
-            const sub = geo.path.subpaths[sp];
-            if (sub?.nodes[i] && sub.nodes[i].kind !== 'corner') {
-              autoCurveNode(sub.nodes, i, sub.closed, t);
-              any = true;
-            }
-          }
+          geo.path.subpaths.forEach((sub, sp) => {
+            const which = chosen.filter((r) => r.sp === sp && sub.nodes[r.i] && sub.nodes[r.i].kind !== 'corner').map((r) => r.i);
+            if (!which.length) return;
+            curveNodes(sub.nodes, which, sub.closed, roundnessOf(tension()));
+            any = true;
+          });
           if (any) {
             invalidate();
             publish();

@@ -15,8 +15,8 @@ import { cmdLabel } from '../app/labels';
 import { showSnapHint, snapPoint } from './snap';
 import { roundedRectPath } from './roundedRect';
 import { closeNodes, commitContinued, continuedPreview, hitContinueEnd, hitJoinEnd, joinContinued, reverseNodes, type ContinueBase } from './continuePath';
-import { autoCurveNode } from './reshapeGeometry';
-import { tensionFor } from './spline';
+import { curveNodes } from './arcs';
+import { roundnessOf, tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import { markNewText } from '../lettering/fonts';
 
@@ -133,13 +133,11 @@ export function createPenTool(ctx: ToolContext): Tool {
     subpaths: [{ closed, nodes: list.map((n) => ({ ...n })) }],
   });
 
-  /** Copies of `list` where the automatic points get handles from their neighbours now (the spline.ts rule). */
+  /** Copies of `list` where the automatic points get handles from their neighbours now (tools/arcs.ts). */
   const resolved = (list: PathNode[], closed = false): PathNode[] => {
     const out = list.map((n) => ({ ...n }));
-    const t = tensionFor(ctx.state().tracePrefs.smoothness);
-    list.forEach((n, i) => {
-      if (auto.has(n) && !n.h_in && !n.h_out) autoCurveNode(out, i, closed, t);
-    });
+    const which = list.flatMap((n, i) => (auto.has(n) && !n.h_in && !n.h_out ? [i] : []));
+    curveNodes(out, which, closed, roundnessOf(tensionFor(ctx.state().tracePrefs.smoothness)));
     return out;
   };
 
@@ -230,7 +228,9 @@ export function createPenTool(ctx: ToolContext): Tool {
       const n: PathNode = { p: place(e), kind: 'corner' };
       if (e.button === 2) auto.add(n);
       nodes.push(n);
-      dragging = true;
+      // a right click is always a plain curve point: only the left button pulls handles
+      dragging = e.button === 0;
+      cursor = null;
       update();
     },
     move(e) {

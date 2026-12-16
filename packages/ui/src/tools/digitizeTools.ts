@@ -190,7 +190,9 @@ export function createColumnTool(ctx: ToolContext): Tool {
       const last = pts[pts.length - 1];
       if (last && dist(ctx.toScreen(last.p), e.screen) < 4) return;
       pts.push({ p: e.world, curve: e.button === 2 });
-      dragging = true;
+      // a right click is always a plain curve point: only the left button pulls handles
+      dragging = e.button === 0;
+      cursor = null;
       update();
     },
     move(e) {

@@ -11,6 +11,12 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- **Right-click curve points round like in an embroidery program**: three clicks make a true arc, right clicks
+  around a circle give a circle, and the line leaves a corner already turning. In Closed / Open shape, Line, Satin
+  line, the satin column, the pen and Reshape (PLAN.md D-110). Shapes already drawn do not change.
+- A right click is always a plain curve point, also when the mouse slips; only the left button pulls handles.
+
 ### Added
 - **Kasnak Web** at https://app.kasnak.org, always on the newest version (PLAN.md D-108). A page that stays open
   shows the same "Update to …" button as the desktop app; it keeps every open design and opens them again.
