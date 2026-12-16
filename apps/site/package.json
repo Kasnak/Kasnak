@@ -1,0 +1,24 @@
+{
+  "name": "@kasnak/site",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "The Kasnak website (kasnak.org): one static page, no server.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kasnak/engine-api": "workspace:*",
+    "@kasnak/engine-wasm": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.7"
+  }
+}
