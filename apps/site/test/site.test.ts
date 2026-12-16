@@ -53,6 +53,15 @@ describe('translation', () => {
   });
 });
 
+describe('fonts', () => {
+  it('gives the number the engine has', () => {
+    // the font files, and Kasnak Sans and Kasnak Block, which are code (crates/kasnak-text/src/builtin)
+    const count = readdirSync(at('../../../crates/kasnak-text/assets/fonts')).filter((f) => f.endsWith('.kasfont')).length + 2;
+    expect(home).toContain(`one of ${count} built-in fonts`);
+    expect(TR['how.1p']).toContain(`${count} hazır yazı tipi`);
+  });
+});
+
 describe('machines', () => {
   it('lists them all, and the number in the text is right', () => {
     const html = page('/machines/');
