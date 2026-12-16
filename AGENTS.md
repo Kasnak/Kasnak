@@ -12,8 +12,8 @@ read [`PLAN.md`](PLAN.md) and [`docs/TEAM.md`](docs/TEAM.md).
 4. UI changes: a picture before and after. Stitch changes: numbers before and after, and proof that designs
    already saved still sew the same (`defaults_version`, PLAN.md D-31).
 5. Open it with `gh pr create` and the template. A maintainer merges it with **Squash and merge**; the title
-   becomes the commit on `main`, so write it as a Conventional Commit. `main` publishes: the web edition goes
-   live from it.
+   becomes the commit on `main`, so write it as a Conventional Commit. A merge that raises the version
+   number puts the web edition online (PLAN.md D-108); other merges wait for the next version.
 6. Several agents can share one checkout. Stage your own files by path, never `git add -A`, and never stash,
    reset or switch a branch under someone else: use `git worktree add`.
 

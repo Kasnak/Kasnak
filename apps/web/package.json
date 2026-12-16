@@ -1,6 +1,6 @@
 {
   "name": "@kasnak/web",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Kasnak Web lite edition (WASM engine, no server).",
