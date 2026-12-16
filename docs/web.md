@@ -452,7 +452,8 @@ sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 
   is network-first (new deployments show up immediately online) with the cached shell offline;
   other same-origin GETs are cache-first. Old `kasnak-web-<hash>` caches are deleted on
   activate. Registered only in production builds.
-- **Updates (D-108):** `Kasnak/app.kasnak.org` publishes `main` when its version changes. `vite.config.ts` writes
+- **Updates (D-108):** `Kasnak/app.kasnak.org` publishes `main` when its version changes: the
+  last step of a release starts it (docs/desktop.md, Release), and a half-hourly check is the backup. `vite.config.ts` writes
   the version into `index.html`; `apps/web/src/updates.ts` reads it from the server (`cache: 'no-store'`, which
   `sw.js` lets through) and offers it with the D-104 button. Installing = `autosave(true)`, then a reload.
 - **Autosave:** within 2 s of a change and when the page is hidden. `takeRecoveries()` marks the autosaves of the

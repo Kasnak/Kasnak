@@ -803,6 +803,13 @@ AppImage replaces itself, and a .deb install runs `dpkg -i` through `pkexec` (on
 repository (`Kasnak/Kasnak`, public since D-106) with the setup, the files zip,
 both `.sig` files, the dmg, the Mac app archive, the .deb, the AppImage and `latest.json` as assets (`latest.json` last): the app reads
 `https://github.com/Kasnak/Kasnak/releases/latest/download/latest.json`.
+
+**Last step of every release: put the web edition online.** Once the version is on `main`:
+```bash
+gh workflow run publish.yml --repo Kasnak/app.kasnak.org   # about 7 minutes; then https://app.kasnak.org has the new version
+```
+Do not wait for the half-hourly check there: GitHub had not started it once in its first ten hours.
+
 Kasnak 0.7.3 to 0.7.8 read `Kasnak/kasnak-releases` (D-98) instead: the first release after 0.7.8 must
 also put its `latest.json` (the same file, its links point here) on a release there, or those copies
 never hear of it. Keep that repository online (archived is fine): a copy that skipped that update
