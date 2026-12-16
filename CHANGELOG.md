@@ -26,6 +26,8 @@ the build was made from uncommitted changes.
 - Kasnak Web: designs survive a reload. Changes are autosaved within two seconds and when the page is hidden (before:
   once a minute), and a reloaded page carries on where it was without asking.
 - Restored work can no longer be lost by a second reload: the old copy goes only once the new one is stored.
+- Desktop: opening a file no longer deletes the autosaves of the other tabs, nor unsaved work from a crash that was
+  not restored yet (for example when Kasnak was started by double-clicking a design).
 - Closing the "Restore unsaved work?" question keeps the work and asks again next time; only Discard throws it away.
 
 ## [0.7.9] — 2026-12-16

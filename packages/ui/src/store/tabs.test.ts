@@ -340,6 +340,35 @@ describe('tabs (D-39)', () => {
     c.dispose();
   });
 
+  it('opening a file keeps the autosaves of the other tabs and the work of a crashed session', async () => {
+    const d = createMockEngine().mock.getDesign();
+    d.objects = [square()];
+    // Started by double-clicking a design after a crash: the crashed work is still offered.
+    const started = createMockEngine({
+      platform: 'desktop',
+      settings: { [SETTINGS.firstRun]: true },
+      recoveries: [{ docKey: 'old-1', name: 'Rose', savedAt: new Date().toISOString(), bytes: kas(d) }],
+    });
+    started.host.startupFile = async () => ({ name: 'tulip.kas', bytes: kas(d), path: 'C:/x/tulip.kas' });
+    const store = createAppStore();
+    const first = new Controller(started, store, createI18n('en'));
+    await first.init();
+    await first.settled();
+    expect(store.getState().dialog?.kind).toBe('recovery');
+    first.dispose();
+
+    const { engine, c } = await setup();
+    await c.addObjects([square()], 'Add');
+    await c.autosave();
+    const unsaved = c.engine.documentId;
+    expect(engine.mock.autosaves.map((a) => a.docKey)).toEqual([unsaved]);
+    await c.openPicked('tulip.kas', kas(d), 'C:/x/tulip.kas');
+    await c.openPicked('broken.kas', new Uint8Array([1]), 'C:/x/broken.kas');
+    expect(engine.mock.clearedRecoveries).not.toContain(undefined);
+    expect(engine.mock.clearedRecoveries).not.toContain(unsaved);
+    c.dispose();
+  });
+
   it('declining recovery clears every autosave', async () => {
     const d1 = createMockEngine().mock.getDesign();
     const now = new Date().toISOString();

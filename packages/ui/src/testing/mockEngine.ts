@@ -750,8 +750,11 @@ export function createMockEngine(opts: MockEngineOptions = {}): MockEngine {
     },
     async clearRecovery(docKey) {
       clearedRecoveries.push(docKey);
-      if (docKey === undefined) recovery = null;
-      else recoveries = recoveries.filter((r) => r.docKey !== docKey);
+      if (docKey !== undefined) recoveries = recoveries.filter((r) => r.docKey !== docKey);
+      else {
+        recovery = null;
+        if (platform === 'desktop') recoveries = []; // host.rs: no key = every document
+      }
     },
     ...(tabs
       ? {
