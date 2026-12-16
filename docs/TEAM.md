@@ -1,5 +1,8 @@
 # Kasnak team handbook
 
+> Since the repository is public (2026-12-16), every change comes in as a pull request: see
+> [`AGENTS.md`](../AGENTS.md). Where this handbook says "the PM commits", read "the PM opens the pull request".
+
 Read this **and** `PLAN.md` before writing code. `PLAN.md` says *what* we build; this file says
 *how the team works* and *who owns what*.
 
