@@ -31,6 +31,7 @@ to `kasnak.github.io`.
   runs the real engine for "Type a name"; it loads on first use (about 3 MB).
 - **Downloads:** versions, sizes and links come from GitHub when the page opens (`src/releases.ts`). Nothing to change for a
   release; if GitHub does not answer, the page shows no version and links to the release page.
+- **Visitors:** counted by GoatCounter (https://kasnak.goatcounter.com, private), without cookies. `localhost` is not counted.
 - **Pictures:** `public/img/{edit,sew,final}-{en,tr}.webp` are screenshots of Kasnak Web.
 - **Artwork:** `design/` draws the motifs and has Kasnak stitch them. Set `KASNAK_MCP` to a `kasnak-mcp` build and
   run `motifs.mjs`, `leaves.mjs` and `word.mjs` in an empty folder; copy the `.exp` files to `src/sew/`, then run
