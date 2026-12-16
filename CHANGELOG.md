@@ -22,6 +22,15 @@ the build was made from uncommitted changes.
   form, columns from right to left.
 - Command line: `kasnak census --chars` checks the characters you give.
 
+### Fixed
+- **The `8` of Kasnak Script** was sewn as two solid lumps, up to 47 threads on top of each other; it now has its two open
+  loops. The same for `ð` in Kasnak Serif and Kasnak Bubble and for the tail of `y` in Kasnak Script (PLAN.md D-113).
+- The thread from one part of a letter to the next, for example from `Â` to its accent or between the feet of the script
+  `M`, is now cut or hidden instead of sewn across the open cloth: a third of the visible thread is left. Letters with
+  accents get a few more cuts.
+- Designs already saved sew as before. To get both corrections in one, open it and choose *Update* under "Made with older
+  stitch defaults" in the Design panel.
+
 ## [0.7.10] — 2026-12-16
 
 ### Changed

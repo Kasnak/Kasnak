@@ -30,29 +30,29 @@ use model::KasFont;
 /// Asset lookup of a design: asset name → bytes (`None` = missing).
 pub(crate) type AssetLookup<'a> = &'a dyn Fn(&str) -> Option<Arc<Vec<u8>>>;
 
-/// Shape `text` (lines separated by `\n`) with any font reference. `joined`: the halves of strokes cut
-/// at a crossing just meet (defaults v8).
+/// Shape `text` (lines separated by `\n`) with any font reference, as designs of `defaults_version` sew it.
 pub(crate) fn shape(
     font: &FontRef,
     text: &str,
     spec: &TextSpec,
     underlay: &Underlay,
     assets: AssetLookup,
-    joined: bool,
+    defaults_version: u32,
 ) -> Result<Vec<ShapedLine>> {
     match font {
         FontRef::Builtin { name } => {
             if let Some(f) = crate::builtin::font(name) {
+                let joined = defaults_version >= crate::JOINED_STROKES_VERSION;
                 return Ok(crate::stroke::shape_lines(f, text, spec, underlay, joined));
             }
             match registry::font(name) {
-                Some(f) => Ok(sew::shape_lines(f, text, spec, underlay, joined)),
+                Some(f) => Ok(sew::shape_lines(f, text, spec, underlay, defaults_version)),
                 None => Err(registry::not_available(name)),
             }
         }
         FontRef::System { family, bold, italic } => crate::shape_system(family, *bold, *italic, text, spec),
         FontRef::Embedded { asset } => match embedded(asset, assets)? {
-            Embedded::Kas(f) => Ok(sew::shape_lines(&f, text, spec, underlay, joined)),
+            Embedded::Kas(f) => Ok(sew::shape_lines(&f, text, spec, underlay, defaults_version)),
             Embedded::Outline(bytes) => crate::outline::shape_lines(&bytes, 0, false, text, spec),
         },
     }

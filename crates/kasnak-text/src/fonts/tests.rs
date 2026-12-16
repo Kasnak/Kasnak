@@ -170,7 +170,8 @@ fn cluster_char_ranges_follow_the_line() {
         text_object("a\u{301}b c", FontRef::Builtin { name: "kasnak-serif".into() }, 10.0, GlyphStitch::Auto);
     let Shape::Text(spec) = &o.shape else { unreachable!() };
     let font = registry::font("kasnak-serif").unwrap();
-    let lines = super::sew::shape_lines(font, &spec.text, spec, &o.underlay, true);
+    let lines =
+        super::sew::shape_lines(font, &spec.text, spec, &o.underlay, kasnak_core::defaults::DEFAULTS_VERSION);
     let ranges: Vec<_> = lines[0].iter().map(|g| g.chars.clone()).collect();
     assert_eq!(ranges, vec![0..2, 2..3, 3..4, 4..5]);
     // a + combining acute = the precomposed á.
