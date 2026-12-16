@@ -47,7 +47,7 @@ pub(crate) fn shape(
             }
             match registry::font(name) {
                 Some(f) => Ok(sew::shape_lines(f, text, spec, underlay, joined)),
-                None => Err(Error::Invalid(format!("unknown built-in font \"{name}\""))),
+                None => Err(registry::not_available(name)),
             }
         }
         FontRef::System { family, bold, italic } => crate::shape_system(family, *bold, *italic, text, spec),
@@ -197,7 +197,7 @@ pub(crate) fn facts(font: &FontRef, assets: AssetLookup) -> Result<FontFacts> {
     match font {
         FontRef::Builtin { name } => match registry::font(name) {
             Some(f) => Ok(kas_facts(f)),
-            None => Err(Error::Invalid(format!("unknown built-in font \"{name}\""))),
+            None => Err(registry::not_available(name)),
         },
         FontRef::System { family, .. } => {
             Err(Error::Unsupported(format!("system font \"{family}\" is described by font_info")))

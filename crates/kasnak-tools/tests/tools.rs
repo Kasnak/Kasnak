@@ -498,6 +498,11 @@ fn small_lettering_uses_kasnak_small() {
     // In range, or a font asked for: as given.
     let at10 = result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 10})));
     assert_eq!(font_of(&e, at10["id"].as_str().unwrap()), kasnak_core::FontRef::default());
+    // Chinese, Japanese and Korean text gets a font that has its characters, and says so (D-112).
+    let korean = result(&ok(&mut e, &[], "add_text", json!({"text": "사랑", "height_mm": 15})));
+    let font = kasnak_core::FontRef::Builtin { name: "kasnak-korean".into() };
+    assert_eq!(font_of(&e, korean["id"].as_str().unwrap()), font);
+    assert!(korean["notes"].to_string().contains("kasnak-korean"), "{korean}");
     let sans =
         result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 5, "font": "kasnak-sans"})));
     let sans = sans["id"].as_str().unwrap().to_string();

@@ -160,8 +160,12 @@ pub(crate) fn font_range(engine: &Engine, font: &FontRef) -> Option<(f64, f64)> 
 }
 
 /// Font for new text of `height` mm when none is asked for: the default, or the small-text font
-/// below the default font's range where that one sews well (existing text is never changed).
-pub(crate) fn font_for_new_text(engine: &Engine, height: f64) -> FontRef {
+/// below the default font's range where that one sews well; Chinese, Japanese and Korean text gets a font
+/// that has its characters (existing text is never changed).
+pub(crate) fn font_for_new_text(engine: &Engine, text: &str, height: f64) -> FontRef {
+    if let Some(name) = kasnak_text::font_for_script(text) {
+        return FontRef::Builtin { name: name.into() };
+    }
     let small = FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
     let below = font_range(engine, &FontRef::default()).is_some_and(|(lo, _)| height < lo - 1e-9);
     let fits = font_range(engine, &small).is_some_and(|(lo, hi)| height >= lo - 1e-9 && height <= hi + 1e-9);

@@ -123,6 +123,19 @@ pub fn missing_builtin_fonts() -> String {
     serde_json::to_string(&kasnak_text::missing_builtin_fonts()).unwrap_or_else(|_| "[]".into())
 }
 
+/// `[[name, file], …]` JSON: the large fonts (Chinese, Japanese, Korean) the host loads when a text
+/// asks for one.
+#[wasm_bindgen(js_name = onDemandFontFiles)]
+pub fn on_demand_font_files() -> String {
+    serde_json::to_string(&kasnak_text::on_demand_font_files()).unwrap_or_else(|_| "[]".into())
+}
+
+/// `string[]` JSON: large fonts asked for since the last call and not registered yet.
+#[wasm_bindgen(js_name = takeWantedFonts)]
+pub fn take_wanted_fonts() -> String {
+    serde_json::to_string(&kasnak_text::take_wanted_fonts()).unwrap_or_else(|_| "[]".into())
+}
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
@@ -460,6 +473,12 @@ impl WasmEngine {
     }
 
     // ----- waves K4 / K5 (D-54…D-61) ------------------------------------------------------
+
+    /// A font was registered after the start: text is laid out again.
+    #[wasm_bindgen(js_name = fontsLoaded)]
+    pub fn fonts_loaded(&mut self) {
+        self.core.engine.fonts_loaded();
+    }
 
     /// `FontInfo` JSON of a `FontRef` (JSON).
     #[wasm_bindgen(js_name = fontInfo)]

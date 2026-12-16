@@ -260,6 +260,7 @@ pub(crate) fn shape_lines(
                         parts,
                         chars: cl.chars.clone(),
                         outline: None,
+                        cell: None,
                     }
                 })
                 .collect()

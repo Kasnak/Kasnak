@@ -1,10 +1,10 @@
 // Built-in fonts of the web build (D-63): fetched next to the .wasm, registered before 'ready'.
 import { describe, expect, it } from 'vitest';
-import { fetchFonts, fileOf, registerFonts, type FontGlue } from './fonts';
+import { fetchFonts, fileOf, fontsForText, LargeFonts, registerFonts, type FontGlue } from './fonts';
 
 const ok = (bytes: number[]) => new Response(new Uint8Array(bytes));
 
-function glue(bundled: boolean, expected: [string, string][]) {
+function glue(bundled: boolean, expected: [string, string][], large: [string, string][] = [], wanted: string[] = []) {
   const registered = new Map<string, Uint8Array>();
   const g: FontGlue & { registered: typeof registered } = {
     registered,
@@ -14,6 +14,8 @@ function glue(bundled: boolean, expected: [string, string][]) {
       if (bytes[0] !== 0x4b) throw new Error('invalid input: not a Kasnak font');
       registered.set(name, bytes);
     },
+    onDemandFontFiles: () => JSON.stringify(large),
+    takeWantedFonts: () => JSON.stringify(wanted.splice(0)),
     missingBuiltinFonts: () => JSON.stringify(bundled ? [] : expected.map(([n]) => n).filter((n) => !registered.has(n))),
   };
   return g;
@@ -63,5 +65,36 @@ describe('built-in fonts of the web build', () => {
     expect(() => registerFonts(broken, new Map([['a.kasfont', new Uint8Array([0])]]))).toThrow(/not a Kasnak font/);
     // A module with the fonts compiled in needs nothing.
     expect(registerFonts(glue(true, [['font-a', 'a.kasfont']]), new Map())).toBe(0);
+  });
+
+  it('loads a large font when the engine asks for it, and waits before it tries a failed one again', async () => {
+    const wanted = ['kasnak-japanese'];
+    const g = glue(false, [], [['kasnak-japanese', 'j.kasfont'], ['kasnak-korean', 'k.kasfont']], wanted);
+    let now = 0;
+    let online = false;
+    const calls: string[] = [];
+    const fonts = new LargeFonts(g, { '../pkg/fonts/j.kasfont': '/x/j-1.kasfont', '../pkg/fonts/k.kasfont': '/x/k-1.kasfont' }, async (url) => {
+      calls.push(url);
+      if (!online) throw new Error('offline');
+      return ok([0x4b]);
+    }, () => now);
+    expect(await fonts.loadWanted()).toBe(false);
+    expect(calls).toEqual(['/x/j-1.kasfont', '/x/j-1.kasfont']);
+    online = true;
+    wanted.push('kasnak-japanese');
+    expect(await fonts.loadWanted()).toBe(false);
+    expect(calls).toHaveLength(2);
+    now = 20_000;
+    wanted.push('kasnak-japanese');
+    expect(await fonts.loadWanted()).toBe(true);
+    expect([...g.registered.keys()]).toEqual(['kasnak-japanese']);
+    expect(await fonts.load(['kasnak-sans'])).toBe(false);
+  });
+
+  it('knows which large fonts a text may need', () => {
+    expect(fontsForText('Anna 2026')).toEqual([]);
+    expect(fontsForText('愛してる')).toEqual(['kasnak-japanese']);
+    expect(fontsForText('사랑')).toEqual(['kasnak-korean']);
+    expect(fontsForText('愛')).toHaveLength(3);
   });
 });

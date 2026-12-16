@@ -172,6 +172,13 @@ fn lettering_below_its_font_range_offers_the_small_font() {
         s.font = kasnak_core::FontRef::Builtin { name: kasnak_core::SMALL_TEXT_FONT.into() };
     }
     assert!(!has(&mut engine_with(vec![small]), "text_below_font_range"));
+    // Nor is Japanese text: Kasnak Small does not have its characters.
+    let mut japanese = text(8.0);
+    if let Shape::Text(s) = &mut japanese.shape {
+        s.text = "さくら".into();
+        s.font = kasnak_core::FontRef::Builtin { name: "kasnak-japanese".into() };
+    }
+    assert!(!has(&mut engine_with(vec![japanese]), "text_below_font_range"));
 }
 
 #[test]

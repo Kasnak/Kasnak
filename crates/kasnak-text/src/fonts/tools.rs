@@ -311,6 +311,8 @@ pub(crate) fn params_from_env(mut p: crate::convert::strokify::Params) -> crate:
             "smooth" => p.smooth = v,
             "min_coverage" => p.min_coverage = v,
             "monoline" => p.monoline = Some(v),
+            "density" => p.density = Some(v),
+            "crowded" => p.crowded = v > 0.0,
             "width_scale" => p.width_scale = v,
             other => panic!("unknown parameter {other}"),
         }
@@ -318,8 +320,13 @@ pub(crate) fn params_from_env(mut p: crate::convert::strokify::Params) -> crate:
     p
 }
 
+/// A number from the environment, or `default`.
+fn num(name: &str, default: f64) -> f64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
 /// Convert only `KASNAK_CHARS` of `KASNAK_TTF` (settings from `KASNAK_P`) and render them at
-/// 40 mm: `glyphs.png` and `glyphs-map.png`.
+/// `KASNAK_H` mm (default 40), `KASNAK_ZOOM` pixels per mm: `glyphs.png` and `glyphs-map.png`.
 #[test]
 #[ignore]
 fn kasfont_glyphs() {
@@ -328,11 +335,19 @@ fn kasfont_glyphs() {
     let bytes = std::fs::read(&path).expect("read font");
     let mut opts = crate::convert::Options::user(&path);
     opts.chars = chars.chars().collect();
+    // `KASNAK_RECIPE`: exactly as that built-in font is made.
+    if let Ok(name) = std::env::var("KASNAK_RECIPE") {
+        let r = super::recipes::RECIPES.iter().find(|r| r.name == name).expect("recipe");
+        // The height of the characters comes from all of them, as in the build.
+        opts.body = r.chars();
+        (opts.params, opts.east_asian) = ((r.params)(), !r.sets.is_empty());
+    }
     opts.params = params_from_env(opts.params);
     let (data, notes) = crate::convert::convert_with(&bytes, &opts).expect("convert");
     for n in &notes {
         println!("  - {n}");
     }
+    let h = num("KASNAK_H", 40.0);
     let face = rustybuzz::ttf_parser::Face::parse(&bytes, 0).unwrap();
     if std::env::var("KASNAK_SKEL").is_ok() {
         let src = crate::convert::debug_source(&bytes);
@@ -377,14 +392,15 @@ fn kasfont_glyphs() {
     let spec = TextSpec {
         text: chars,
         font: FontRef::Embedded { asset: "f".into() },
-        height_mm: 40.0,
+        height_mm: h,
         align: TextAlign::Left,
         letter_spacing: 3.0,
         ..TextSpec::default()
     };
-    let (pat, glyphs) = stitch_text(spec, &assets);
-    std::fs::write(out_dir().join("glyphs.png"), render(&pat, 5.0)).unwrap();
-    std::fs::write(out_dir().join("glyphs-map.png"), column_map(&glyphs, 5.0)).unwrap();
+    let zoom = num("KASNAK_ZOOM", 5.0);
+    let (pat, glyphs) = stitch_text_v(spec, &assets, Design::new().settings.defaults_version);
+    std::fs::write(out_dir().join("glyphs.png"), render(&pat, zoom)).unwrap();
+    std::fs::write(out_dir().join("glyphs-map.png"), column_map(&glyphs, zoom)).unwrap();
 }
 
 /// Print the facts of the converted built-in fonts (for the docs).
@@ -846,4 +862,313 @@ fn satin_widths(mut w: Vec<f64>) -> String {
     w.sort_by(f64::total_cmp);
     let at = |q: f64| w[((w.len() - 1) as f64 * q).round() as usize];
     format!("p5 {:.2} / median {:.2} / max {:.2} mm", at(0.05), at(0.5), at(1.0))
+}
+
+/// How well the sewn letters match the drawing of the source font: converts every character of
+/// `KASNAK_SET` (a text file) from `KASNAK_TTF` (settings from `KASNAK_P`), expands each at
+/// `KASNAK_H` mm (default 25) and compares the sewn area with the outline on a 90 × 90 grid.
+/// Prints the distribution of the overlap (intersection / union) and the worst characters.
+#[test]
+#[ignore]
+fn kasfont_census() {
+    let path = std::env::var("KASNAK_TTF").expect("KASNAK_TTF");
+    let bytes = std::fs::read(&path).expect("read font");
+    let set = std::fs::read_to_string(std::env::var("KASNAK_SET").expect("KASNAK_SET")).expect("set");
+    let every = num("KASNAK_EVERY", 1.0) as usize;
+    let h = num("KASNAK_H", 25.0);
+    let chars: Vec<char> = set.chars().filter(|c| !c.is_whitespace()).step_by(every).collect();
+    let mut opts = crate::convert::Options::user(&path);
+    opts.params =
+        params_from_env(crate::convert::strokify::Params { width_scale: 0.92, ..Default::default() });
+    let t = std::time::Instant::now();
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut rows: Vec<(f64, f64, f64, char, usize)> = Vec::new();
+    let (mut size, mut filled, mut rings, mut parts) = (0usize, String::new(), 0usize, 0usize);
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = chars
+            .chunks(chars.len().div_ceil(workers).max(1))
+            .map(|chunk| {
+                let (opts, bytes) = (&opts, &bytes);
+                s.spawn(move || {
+                    let opts = crate::convert::Options { chars: chunk.to_vec(), ..opts.clone() };
+                    let Ok((data, _)) = crate::convert::convert_with(bytes, &opts) else {
+                        return Default::default();
+                    };
+                    let src = crate::convert::debug_source(bytes);
+                    let encoded = super::kasfont::encode(&data);
+                    let size = encoded.len();
+                    let encoded = Arc::new(encoded);
+                    let assets = move |_: &str| Some(encoded.clone());
+                    let mut rows = Vec::new();
+                    let (mut filled, mut rings, mut parts) = (String::new(), 0, 0);
+                    for g in &data.glyphs {
+                        let polys = src(g.ch);
+                        if polys.is_empty() {
+                            continue;
+                        }
+                        rings +=
+                            crate::convert::debug_rings(bytes, g.ch).iter().filter(|a| **a < 0.0).count();
+                        parts += polys.len();
+                        if !g.areas.is_empty() {
+                            filled.push(g.ch);
+                        }
+                        if opts.params.density.is_some() {
+                            let (recall, precision, lost) = centre_line_match(&g.strokes, &polys);
+                            let w = g.strokes.first().and_then(|s| s.widths.first()).map_or(0, |k| k.1);
+                            rows.push((recall.min(precision), lost, f64::from(w), g.ch, g.strokes.len()));
+                            continue;
+                        }
+                        let spec = TextSpec {
+                            text: g.ch.to_string(),
+                            font: FontRef::Embedded { asset: "f".into() },
+                            height_mm: h,
+                            align: TextAlign::Left,
+                            ..TextSpec::default()
+                        };
+                        let object = Object::new(Shape::Text(spec), StitchKind::default(), 0);
+                        let objects = expand_text_with_assets(&object, 8, &assets).expect("expand");
+                        let (recall, precision, iou) =
+                            sewn_overlap(&objects, &polys, h / f64::from(super::kasfont::CAP));
+                        rows.push((iou, recall, precision, g.ch, g.strokes.len()));
+                    }
+                    (rows, size, filled, rings, parts)
+                })
+            })
+            .collect();
+        for j in jobs {
+            let (r, b, f, o, p) = j.join().expect("worker");
+            rows.extend(r);
+            size += b;
+            filled.push_str(&f);
+            rings += o;
+            parts += p;
+        }
+    });
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let at = |q: f64| rows[((rows.len() - 1) as f64 * q) as usize].0;
+    println!(
+        "{path}: {} of {} characters in {:.1} s, {} bytes each, {:.1} strokes, {:.2} contours per part; \
+overlap p1 {:.3} p5 {:.3} p25 {:.3} median {:.3}; filled {} [{}]",
+        rows.len(),
+        chars.len(),
+        t.elapsed().as_secs_f64(),
+        size / rows.len().max(1),
+        rows.iter().map(|r| r.4).sum::<usize>() as f64 / rows.len() as f64,
+        rings as f64 / parts.max(1) as f64,
+        at(0.01),
+        at(0.05),
+        at(0.25),
+        at(0.5),
+        filled.chars().count(),
+        filled.chars().take(40).collect::<String>()
+    );
+    println!("  worst: {}", rows.iter().take(40).map(|r| r.3).collect::<String>());
+    if opts.params.density.is_some() {
+        let mut by_loss = rows.clone();
+        by_loss.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let list: Vec<String> = by_loss.iter().take(30).map(|r| format!("{}{:.1}", r.3, r.1)).collect();
+        println!("  longest lost piece (stroke widths): {}", list.join(" "));
+        let mut w: Vec<f64> = rows.iter().map(|r| r.2).collect();
+        w.sort_by(f64::total_cmp);
+        let q = |q: f64| w[((w.len() - 1) as f64 * q) as usize];
+        println!("  widths p1 {} p10 {} median {} p90 {}", q(0.01), q(0.1), q(0.5), q(0.9));
+    }
+}
+
+/// A thin font's outline against the centre lines made from it: the share of the outline's area
+/// near a centre line, the share of the centre lines inside the outline, and the size of the
+/// largest piece of outline without a centre line, in stroke widths.
+fn centre_line_match(
+    strokes: &[super::kasfont::StrokeData],
+    polys: &[kasnak_geom::Polygon],
+) -> (f64, f64, f64) {
+    use super::kasfont::SegData;
+    let thin = kasnak_geom::width_estimate(polys).max(1.0);
+    let pt = |p: [i32; 2]| Point::new(f64::from(p[0]), f64::from(p[1]));
+    let lines: Vec<Vec<Point>> = strokes
+        .iter()
+        .map(|s| {
+            let mut path = kasnak_core::SubPath {
+                nodes: vec![kasnak_core::PathNode::corner(pt(s.start))],
+                closed: false,
+            };
+            for seg in &s.segs {
+                match *seg {
+                    SegData::Line(p) => path.nodes.push(kasnak_core::PathNode::corner(pt(p))),
+                    SegData::Cubic(a, b, p) => {
+                        if let Some(n) = path.nodes.last_mut() {
+                            n.h_out = Some(pt(a));
+                        }
+                        let mut n = kasnak_core::PathNode::corner(pt(p));
+                        n.h_in = Some(pt(b));
+                        path.nodes.push(n);
+                    }
+                }
+            }
+            let p = kasnak_core::Path { subpaths: vec![path] };
+            p.flatten(0.5).into_iter().flat_map(|l| l.points).collect()
+        })
+        .collect();
+    let near = |q: Point| {
+        lines
+            .iter()
+            .flat_map(|l| l.windows(2))
+            .map(|w| kasnak_geom::polyline::closest_point_on_segment(q, w[0], w[1]).0.dist(q))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let (mut all, mut hit, mut lost) = (0usize, 0usize, 0.0f64);
+    for p in polys {
+        let b = p.bounds();
+        let step = thin / 2.0;
+        let (nx, ny) = ((b.width() / step) as usize + 1, (b.height() / step) as usize + 1);
+        for i in 0..nx * ny {
+            let q = b.min + Point::new(((i % nx) as f64 + 0.5) * step, ((i / nx) as f64 + 0.5) * step);
+            if p.contains(q) {
+                let d = near(q);
+                all += 1;
+                hit += usize::from(d <= 0.8 * thin);
+                lost = lost.max(d / thin);
+            }
+        }
+    }
+    let (mut n, mut inside) = (0usize, 0usize);
+    for l in &lines {
+        for q in kasnak_geom::densify(l, false, thin / 2.0) {
+            n += 1;
+            inside +=
+                usize::from(polys.iter().any(|p| p.contains(q) || p.boundary_distance(q) <= 0.5 * thin));
+        }
+    }
+    (hit as f64 / all.max(1) as f64, inside as f64 / n.max(1) as f64, lost)
+}
+
+/// The stitches of a built-in font (`KASNAK_FONT`) against its columns: sews every character (every
+/// `KASNAK_EVERY`-th) at `KASNAK_H` mm (default 20) and prints those with the largest share of thread
+/// outside the columns and fills, where a column was sewn differently from how it was drawn.
+#[test]
+#[ignore]
+fn kasfont_sewn() {
+    let name = std::env::var("KASNAK_FONT").expect("KASNAK_FONT");
+    let h = num("KASNAK_H", 20.0);
+    let chars: Vec<char> = super::registry::font(&name)
+        .expect("font")
+        .chars()
+        .into_iter()
+        .filter(|c| !c.is_whitespace())
+        .step_by(num("KASNAK_EVERY", 1.0) as usize)
+        .collect();
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut rows: Vec<(f64, char)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = chars
+            .chunks(chars.len().div_ceil(workers).max(1))
+            .map(|chunk| {
+                let name = &name;
+                s.spawn(move || chunk.iter().map(|&c| (thread_outside(name, c, h), c)).collect::<Vec<_>>())
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("worker")).collect()
+    });
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let over = |q: f64| rows.iter().filter(|r| r.0 > q).count();
+    println!(
+        "{name} at {h} mm: {} characters, thread outside over 5 %: {}, over 10 %: {}, over 20 %: {}",
+        rows.len(),
+        over(0.05),
+        over(0.1),
+        over(0.2)
+    );
+    let list: Vec<String> = rows.iter().take(30).map(|r| format!("{}{:.0}", r.1, r.0 * 100.0)).collect();
+    println!("  worst (%): {}", list.join(" "));
+}
+
+/// Share of the thread of one character that lies outside its columns and fills (0.3 mm allowed for
+/// pull compensation).
+fn thread_outside(font: &str, c: char, h: f64) -> f64 {
+    let spec = TextSpec {
+        text: c.to_string(),
+        font: FontRef::Builtin { name: font.into() },
+        height_mm: h,
+        align: TextAlign::Left,
+        ..TextSpec::default()
+    };
+    let (pattern, objects) = stitch_text_v(spec, &|_| None, Design::new().settings.defaults_version);
+    let shapes = column_pieces(&objects);
+    let (mut all, mut out) = (0usize, 0usize);
+    for w in pattern.commands.windows(2) {
+        if w.iter().any(|c| c.kind != kasnak_core::CmdKind::Stitch) {
+            continue;
+        }
+        let (a, b) = (w[0].pos(), w[1].pos());
+        let n = (a.dist(b) / 0.3).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let p = a.lerp(b, (k as f64 + 0.5) / n as f64);
+            let near = |(r, b): &(Vec<Point>, kasnak_core::Rect)| {
+                p.x > b.min.x - 0.3
+                    && p.x < b.max.x + 0.3
+                    && p.y > b.min.y - 0.3
+                    && p.y < b.max.y + 0.3
+                    && (kasnak_geom::point_in_ring(r, p)
+                        || r.iter().zip(r.iter().cycle().skip(1)).any(|(&a, &b)| {
+                            kasnak_geom::polyline::closest_point_on_segment(p, a, b).0.dist(p) < 0.3
+                        }))
+            };
+            all += 1;
+            out += usize::from(!shapes.iter().any(near));
+        }
+    }
+    out as f64 / all.max(1) as f64
+}
+
+/// The columns of glyph objects as quadrilaterals along their rails (curved rails never cancel out),
+/// and other shapes as rings, each with its bounding box.
+fn column_pieces(objects: &[Object]) -> Vec<(Vec<Point>, kasnak_core::Rect)> {
+    let pts = |p: &kasnak_core::Path| -> Vec<Point> {
+        p.flatten(0.05).into_iter().flat_map(|p| p.points).collect()
+    };
+    objects
+        .iter()
+        .filter(|o| !o.name.ends_with(crate::TRAVEL_SUFFIX))
+        .flat_map(|o| match &o.shape {
+            Shape::Column { rail_a, rail_b, .. } => {
+                let (a, b) = (pts(rail_a), pts(rail_b));
+                let n = a.len().min(b.len());
+                (1..n).map(|i| vec![a[i - 1], a[i], b[i], b[i - 1]]).collect::<Vec<_>>()
+            }
+            Shape::Path { path } => path.flatten(0.05).into_iter().map(|p| p.points).collect(),
+            _ => Vec::new(),
+        })
+        .map(|r| {
+            let b = kasnak_core::Rect::from_points(r.iter().copied());
+            (r, b)
+        })
+        .collect()
+}
+
+/// Recall, precision and intersection / union of the sewn area of glyph objects (at `scale` mm
+/// per font unit) and the glyph's outline.
+fn sewn_overlap(objects: &[Object], polys: &[kasnak_geom::Polygon], scale: f64) -> (f64, f64, f64) {
+    let rings = column_pieces(objects);
+    let bounds = kasnak_geom::polygon::bounds(polys);
+    let (w, h) = (bounds.width() * 1.1, bounds.height() * 1.1);
+    let origin = Point::new(bounds.min.x - w * 0.045, bounds.min.y - h * 0.045);
+    const N: usize = 90;
+    let (mut both, mut sewn_n, mut src_n) = (0usize, 0usize, 0usize);
+    for i in 0..N * N {
+        let q =
+            origin + Point::new(w * ((i % N) as f64 + 0.5) / N as f64, h * ((i / N) as f64 + 0.5) / N as f64);
+        let m = Point::new(q.x * scale, -q.y * scale);
+        let sewn = rings.iter().any(|(r, b)| {
+            m.x >= b.min.x
+                && m.x <= b.max.x
+                && m.y >= b.min.y
+                && m.y <= b.max.y
+                && kasnak_geom::point_in_ring(r, m)
+        });
+        let src = kasnak_geom::polygon::contains(polys, q);
+        both += usize::from(sewn && src);
+        sewn_n += usize::from(sewn);
+        src_n += usize::from(src);
+    }
+    let union = (sewn_n + src_n - both).max(1) as f64;
+    (both as f64 / src_n.max(1) as f64, both as f64 / sewn_n.max(1) as f64, both as f64 / union)
 }

@@ -54,8 +54,8 @@ fn simplify_profile(s: &[f64], w: &[f64], tol: f64) -> Vec<usize> {
     out
 }
 
-/// Fit one raw stroke. `None` for degenerate input.
-pub(crate) fn fit_stroke(st: &RawStroke) -> Option<StrokeData> {
+/// Fit one raw stroke, `loose` × the default tolerances. `None` for degenerate input.
+pub(crate) fn fit_stroke(st: &RawStroke, loose: f64) -> Option<StrokeData> {
     let mut pts: Vec<Point> = Vec::with_capacity(st.pts.len() + 1);
     let mut ws: Vec<f64> = Vec::with_capacity(st.pts.len() + 1);
     for (p, w) in st.pts.iter().zip(&st.widths) {
@@ -78,7 +78,7 @@ pub(crate) fn fit_stroke(st: &RawStroke) -> Option<StrokeData> {
     } else {
         (tangent(&pts, true), tangent(&pts, false))
     };
-    let cubics = fit_cubics(&pts, t0, t1, CURVE_TOL);
+    let cubics = fit_cubics(&pts, t0, t1, CURVE_TOL * loose);
     if cubics.is_empty() {
         return None;
     }
@@ -109,7 +109,7 @@ pub(crate) fn fit_stroke(st: &RawStroke) -> Option<StrokeData> {
         s.push(s[s.len() - 1] + l);
     }
     let total = s[s.len() - 1].max(1e-9);
-    let keep = simplify_profile(&s, &ws, WIDTH_TOL);
+    let keep = simplify_profile(&s, &ws, WIDTH_TOL * loose);
     let mut widths: Vec<(u8, u32)> = Vec::with_capacity(keep.len());
     for &i in &keep {
         let pos = ((s[i] / total) * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -141,7 +141,7 @@ mod tests {
     fn straight_strokes_become_lines_with_one_width() {
         let pts: Vec<Point> = (0..=70).map(|i| Point::new(100.0, i as f64 * 10.0)).collect();
         let st = RawStroke { widths: vec![90.0; pts.len()], pts, closed: false, free: [true, false] };
-        let f = fit_stroke(&st).unwrap();
+        let f = fit_stroke(&st, 1.0).unwrap();
         assert_eq!(f.start, [100, 0]);
         assert_eq!(f.segs, vec![SegData::Line([100, 700])]);
         assert_eq!(f.widths, vec![(0, 90)]);
@@ -158,7 +158,7 @@ mod tests {
             .collect();
         let widths: Vec<f64> = (0..=90).map(|i| 40.0 + i as f64).collect();
         let st = RawStroke { pts, widths, closed: false, free: [false, false] };
-        let f = fit_stroke(&st).unwrap();
+        let f = fit_stroke(&st, 1.0).unwrap();
         assert!(f.segs.iter().all(|s| matches!(s, SegData::Cubic(..))));
         assert_eq!(f.widths.first(), Some(&(0, 40)));
         assert_eq!(f.widths.last(), Some(&(255, 130)));

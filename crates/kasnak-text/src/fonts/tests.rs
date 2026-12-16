@@ -51,10 +51,23 @@ fn font_list_keeps_the_original_fonts_first() {
     }
 }
 
+/// The characters of a font a test looks at: all, or every 41st Chinese character and Korean
+/// syllable of the large fonts (D-112).
+#[cfg(not(feature = "external-fonts"))]
+fn sampled(f: &registry::Builtin) -> Vec<char> {
+    let chars = registry::font(f.name).unwrap_or_else(|| panic!("{} does not load", f.name)).chars();
+    let mut n = 0;
+    let pick = |c: &char| {
+        n += usize::from(*c >= '\u{3400}');
+        *c < '\u{3400}' || n % 41 == 0
+    };
+    if f.on_demand { chars.into_iter().filter(pick).collect() } else { chars }
+}
+
 #[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
 #[test]
 fn converted_fonts_load_and_cover_latin_and_turkish() {
-    for f in registry::FONTS {
+    for f in registry::FONTS.iter().filter(|f| !f.on_demand) {
         let font = registry::font(f.name).unwrap_or_else(|| panic!("{} does not load", f.name));
         assert!(!font.license.is_empty() && font.license.starts_with("SIL OFL 1.1"), "{}", f.name);
         assert!(!font.source.is_empty());
@@ -82,7 +95,7 @@ fn converted_fonts_load_and_cover_latin_and_turkish() {
 fn every_glyph_expands() {
     for f in registry::FONTS {
         let font = registry::font(f.name).unwrap();
-        let all: String = font.chars().into_iter().filter(|c| !c.is_whitespace()).collect();
+        let all: String = sampled(f).into_iter().filter(|c| !c.is_whitespace()).collect();
         for (h, stitch) in [(15.0, GlyphStitch::Auto), (3.0, GlyphStitch::Auto), (15.0, GlyphStitch::Run)] {
             let o = text_object(&all, FontRef::Builtin { name: f.name.into() }, h, stitch);
             let glyphs = expand_text_with_assets(&o, 2, &no_assets).unwrap();
@@ -307,7 +320,8 @@ fn convert_font_rejects_bad_input() {
 #[test]
 fn builtin_font_registry_in_the_default_build() {
     const { assert!(crate::BUILTIN_FONTS_BUNDLED) };
-    let files = crate::builtin_font_files();
+    let mut files = crate::builtin_font_files();
+    files.extend(crate::on_demand_font_files());
     assert_eq!(files.len(), registry::FONTS.len());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
     for (name, file) in &files {
@@ -317,7 +331,7 @@ fn builtin_font_registry_in_the_default_build() {
         // Registering a compiled-in font keeps it.
         assert!(crate::register_builtin_font(name, b"broken").is_ok());
     }
-    assert!(crate::missing_builtin_fonts().is_empty());
+    assert!(crate::missing_builtin_fonts().is_empty() && crate::take_wanted_fonts().is_empty());
     let e = crate::register_builtin_font("no-such-font", &[]).unwrap_err();
     assert!(e.to_string().contains("unknown built-in font"), "{e}");
 }
@@ -341,6 +355,129 @@ fn external_fonts_are_registered_at_run_time() {
     }
     assert!(crate::missing_builtin_fonts().is_empty());
     assert!(expand_text_with_assets(&text, kasnak_core::defaults::DEFAULTS_VERSION, &no_assets).is_ok());
+
+    // A large font is asked for by the first text that uses it, and works once it is there.
+    let text =
+        text_object("愛", FontRef::Builtin { name: "kasnak-japanese".into() }, 20.0, GlyphStitch::Auto);
+    let e = expand_text_with_assets(&text, 8, &no_assets).unwrap_err();
+    assert!(e.to_string().contains("not loaded"), "{e}");
+    assert_eq!(crate::take_wanted_fonts(), ["kasnak-japanese"]);
+    assert!(crate::take_wanted_fonts().is_empty());
+    crate::register_builtin_font(
+        "kasnak-japanese",
+        &std::fs::read(dir.join("kasnak-japanese.kasfont")).unwrap(),
+    )
+    .unwrap();
+    assert!(!expand_text_with_assets(&text, 8, &no_assets).unwrap().is_empty());
+    assert!(crate::take_wanted_fonts().is_empty());
+}
+
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+mod east_asian {
+    use super::*;
+    use kasnak_core::Rect;
+
+    fn expand(text: &str, font: &str, vertical: bool) -> Vec<Object> {
+        let mut o = text_object(text, FontRef::Builtin { name: font.into() }, 20.0, GlyphStitch::Satin);
+        if let Shape::Text(t) = &mut o.shape {
+            t.vertical = vertical;
+        }
+        expand_text_with_assets(&o, 8, &no_assets).unwrap()
+    }
+
+    /// Ink of the letter `c`.
+    fn ink(objects: &[Object], c: char) -> Rect {
+        let name = format!("Text \"{c}\"");
+        objects.iter().filter(|o| o.name == name).fold(Rect::EMPTY, |b, o| match &o.shape {
+            Shape::Column { rail_a, rail_b, .. } => b.union(&rail_a.bounds()).union(&rail_b.bounds()),
+            Shape::Path { path } => b.union(&path.bounds()),
+            _ => b,
+        })
+    }
+
+    const WORDS: &[(&str, &str)] = &[
+        ("kasnak-chinese-simplified", "永国爱龙刺绣福寿春。，！？"),
+        ("kasnak-chinese-simplified-brush", "永国爱龙刺绣福寿春"),
+        ("kasnak-chinese-traditional", "永國愛龍刺繡福壽春。，！？ㄅㄆㄇ"),
+        ("kasnak-chinese-traditional-kai", "永國愛龍刺繡福壽春"),
+        ("kasnak-japanese", "永国愛竜刺繍さくらカタカナ々ー。、「」ー"),
+        ("kasnak-japanese-brush", "永国愛竜刺繍さくらカタカナ々ー。、「」ー"),
+        ("kasnak-korean", "한국어자수사랑ㅋㅎ"),
+        ("kasnak-korean-serif", "한국어자수사랑"),
+        ("kasnak-korean-pen", "한국어자수사랑"),
+    ];
+
+    #[test]
+    fn fonts_have_their_characters_and_latin() {
+        assert_eq!(WORDS.len(), registry::FONTS.iter().filter(|f| f.on_demand).count());
+        for &(name, words) in WORDS {
+            let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
+            for c in words.chars().chain("KASNAKkasnak0123456789".chars()) {
+                assert!(font.glyph(c).is_some(), "{name} lacks {c}");
+            }
+            assert!(font.license.starts_with("SIL OFL 1.1"));
+            assert!(font.cell().is_some_and(|c| (770.0..=900.0).contains(&c)), "{name}: {:?}", font.cell());
+        }
+        assert!(registry::font("kasnak-script").unwrap().cell().is_none());
+    }
+
+    /// The letter height is the height of the characters (a full one like 国 or 랑).
+    #[test]
+    fn characters_are_as_tall_as_the_letter_height() {
+        for (name, c) in [
+            ("kasnak-chinese-simplified", '国'),
+            ("kasnak-chinese-traditional", '國'),
+            ("kasnak-japanese", '国'),
+            ("kasnak-korean", '랑'),
+        ] {
+            let b = ink(&expand(&c.to_string(), name, false), c);
+            assert!((b.height() - 20.0).abs() < 1.6 && b.max.y.abs() < 1.2, "{name} {c}: {b:?}");
+        }
+    }
+
+    /// Crowded characters get thinner columns, so their strokes stay apart.
+    #[test]
+    fn crowded_characters_are_thinner() {
+        let width = |font: &str, c: char| {
+            let g = registry::font(font).unwrap().glyph(c).unwrap();
+            g.profiles[0].at(g.glyph.strokes[0].start)
+        };
+        let han = |c| width("kasnak-chinese-traditional", c);
+        assert!(han('鬱') < 0.75 * han('一'), "{} {}", han('鬱'), han('一'));
+        // A line that turns back on itself is not crowded: all kana are equally bold.
+        for c in "そてりるろんあのアロ".chars() {
+            assert_eq!(width("kasnak-japanese", c), width("kasnak-japanese", 'い'), "{c}");
+        }
+    }
+
+    /// Vertical text: square cells, a comma in the corner of its cell, brackets and the long vowel
+    /// mark turned, and the second line on the left of the first.
+    #[test]
+    fn vertical_text_is_set_as_in_print() {
+        let font = registry::font("kasnak-japanese").unwrap();
+        let cell = font.cell().unwrap() * 20.0 / 700.0;
+        let o = expand("国、一ー\n大", "kasnak-japanese", true);
+        let (top, comma, one, mark, next) =
+            (ink(&o, '国'), ink(&o, '、'), ink(&o, '一'), ink(&o, 'ー'), ink(&o, '大'));
+        assert!(comma.center().x > 0.1 * cell && comma.center().y < 1.5 * cell, "{comma:?}");
+        assert!((one.center().y - 2.0 * cell - 10.0).abs() < 2.5, "{one:?} cell {cell}");
+        assert!(one.width() > 3.0 * one.height() && mark.height() > 3.0 * mark.width(), "{one:?} {mark:?}");
+        assert!(next.center().x < top.center().x - 20.0, "{next:?}");
+        // Horizontal text keeps the normal forms.
+        let flat = ink(&expand("ー", "kasnak-japanese", false), 'ー');
+        assert!(flat.width() > 3.0 * flat.height(), "{flat:?}");
+    }
+
+    #[test]
+    fn a_font_is_found_for_the_text() {
+        let font = crate::font_for_script;
+        assert_eq!(font("Anna & Öykü 2026"), None);
+        assert_eq!(font("愛してる"), Some("kasnak-japanese"));
+        assert_eq!(font("사랑 LOVE"), Some("kasnak-korean"));
+        assert_eq!(font("爱"), Some("kasnak-chinese-simplified"));
+        assert_eq!(font("愛與和平"), Some("kasnak-chinese-traditional"));
+        assert_eq!(font("刺繍"), Some("kasnak-japanese"));
+    }
 }
 
 /// The sewing routes stored in the built-in fonts give exactly the routes the search finds:
@@ -358,7 +495,9 @@ fn stored_routes_equal_searched_routes() {
         let stored: std::collections::HashMap<char, _> =
             data.routes.iter().map(|(c, p)| (*c, p.clone())).collect();
         let font = super::model::KasFont::from_bytes(f.bytes).unwrap();
-        for c in font.chars() {
+        // The search takes long for characters of a dozen strokes: a few of them are enough.
+        let step = if f.on_demand { 7 } else { 1 };
+        for c in sampled(f).into_iter().rev().step_by(step) {
             let g = &font.glyph(c).unwrap().glyph;
             let plans = stored.get(&c);
             assert_eq!(

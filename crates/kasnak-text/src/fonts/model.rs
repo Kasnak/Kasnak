@@ -165,6 +165,7 @@ pub(crate) struct KasFont {
     kern_base: HashMap<char, char>,
     /// Median stroke width of the letters (font units).
     pub median_width: f64,
+    cell: f64,
 }
 
 fn pt(p: [i32; 2]) -> Point {
@@ -274,6 +275,17 @@ impl KasFont {
         chars.dedup();
         widths.sort_by(f64::total_cmp);
         let median_width = widths.get(widths.len() / 2).copied().unwrap_or(80.0).max(1.0);
+        let mut advances: Vec<i32> = data
+            .glyphs
+            .iter()
+            .filter(|g| g.ch >= '\u{3400}' && !kasfont::is_private(g.ch))
+            .map(|g| g.advance)
+            .collect();
+        advances.sort_unstable();
+        let cell = advances
+            .get(advances.len() / 2)
+            .map_or(0.0, |&a| f64::from(a))
+            .max(1.1 * f64::from(kasfont::CAP));
         let notdef = notdef_glyph(median_width);
         let kerning = data.kerning.iter().map(|&(a, b, v)| ((a, b), f64::from(v))).collect();
         let kern_base = data.kern_base.iter().copied().collect();
@@ -291,13 +303,26 @@ impl KasFont {
             kerning,
             kern_base,
             median_width,
+            cell,
         })
     }
 
     pub(crate) fn glyph(&self, c: char) -> Option<&KGlyph> {
-        if kasfont::is_private(c) {
-            return None;
-        }
+        if kasfont::is_private(c) { None } else { self.any_glyph(c) }
+    }
+
+    /// The form of `c` for vertical text, else its normal glyph.
+    pub(crate) fn vertical_glyph(&self, c: char) -> Option<&KGlyph> {
+        self.any_glyph(kasfont::vertical_form(c)).or_else(|| self.glyph(c))
+    }
+
+    /// Side of the square cells of an East Asian font (font units): the usual advance of its
+    /// characters, but never so small that stacked characters touch.
+    pub(crate) fn cell(&self) -> Option<f64> {
+        (self.style.flags & kasfont::EAST_ASIAN != 0).then_some(self.cell)
+    }
+
+    fn any_glyph(&self, c: char) -> Option<&KGlyph> {
         let &i = self.by_char.get(&c)?;
         Some(self.built[i].get_or_init(|| self.prepare(i)))
     }

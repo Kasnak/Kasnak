@@ -735,7 +735,9 @@ impl Engine {
                 let Shape::Text(spec) = &sewn.shape else { return None };
                 let (lo, hi) = small_range?;
                 let cap = spec.height_mm * geometry::transform_scale(sewn);
-                if spec.font == small || !(lo - 1e-6..=hi + 1e-6).contains(&cap) {
+                let covered =
+                    (lo - 1e-6..=hi + 1e-6).contains(&cap) && !kasnak_text::is_east_asian(&spec.text);
+                if spec.font == small || !covered {
                     return None;
                 }
                 self.font_info(&spec.font).ok().map(|i| i.min_height_mm)

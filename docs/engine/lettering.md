@@ -336,7 +336,7 @@ axis by its ink. Letter `k` has its baseline at `top + k·step + h` with
 `step = VERTICAL_LETTER_STEP (1.3) · h + letter_spacing` (spaces take a step). `align`:
 left = column top at the origin, center = column centred on the origin, right = column bottom
 at the origin. Line `i` is the column at `x = i · line_spacing · h`. The baseline setting is
-ignored for vertical text.
+ignored for vertical text. The Chinese, Japanese and Korean fonts are set differently (D-112, below).
 
 ### Border (LT-17)
 The union of the letter areas (satin strokes stroked at their width with butt ends, runs
@@ -631,6 +631,65 @@ Widths are 0.92 × the measured widths (pull compensation makes satin columns se
 heavier). Size cost: 342 KB of `.kasfont` data (about 234 KB gzip, of which about 10 KB gzip
 are the stored routes); the web build loads the files separately (D-63).
 
+### Chinese, Japanese and Korean (D-112)
+
+![One text in each of the nine fonts, sewn at 20 mm](../ux/east-asian-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | characters |
+|---|---|---|---|
+| `kasnak-chinese-simplified` | plain | Noto Sans SC Thin | GB 2312 (6 763) |
+| `kasnak-chinese-simplified-brush` | brush | Ma Shan Zheng Regular | GB 2312 |
+| `kasnak-chinese-traditional` | plain | Noto Sans TC Thin | Big5 level 1 (5 401), bopomofo |
+| `kasnak-chinese-traditional-kai` | regular script | LXGW WenKai TC Bold | Big5 level 1, bopomofo |
+| `kasnak-japanese` | plain, round corners | M PLUS Rounded 1c Thin | 4 908 kanji of JIS X 0208, kana |
+| `kasnak-japanese-brush` | brush | Yuji Syuku Regular | JIS X 0208 level 1 and 2, kana |
+| `kasnak-korean` | plain | Noto Sans KR Thin | KS X 1001 (2 350 syllables), single letters |
+| `kasnak-korean-serif` | serif (batang) | Gowun Batang Bold | KS X 1001 |
+| `kasnak-korean-pen` | handwriting | Nanum Pen Script | KS X 1001 |
+
+All have full-width punctuation, the Latin characters of their source, and about 90 characters that are common in
+Chinese names but not in the standards (those the source has). The character sets are in `src/fonts/charsets/`.
+
+- **Plain fonts from the thin weight** (`Params::monoline` + `Params::density`, `strokify::thin_to_satin`). The centre
+  lines of a thin font are exact; those of a medium weight lose ticks and bend short corners. Each character then gets one
+  column width: 0.52 × the distance between neighbouring parallel strokes (15th percentile; at most 0.62 × the 4th
+  percentile), at most 62 units (66 Korean), so 鬱 sews thinner than 一 and stays open. Free ends run straight on to the
+  outline, dots become squares, small rings keep a hole. `kasfont_census` compares centre lines and outline: 99.7 % or
+  more in 99 % of the characters.
+- **Brush and serif fonts from the outline** (`Params::crowded`): corners between short strokes are found on the raw
+  centre line, ticks across a stroke are kept, the width of a tip is measured across the shape, and small rings keep a hole.
+  Three more rules were tried and dropped because they made the overlap with the outline worse.
+- **Letter height = character height** (`Options::east_asian`, `Source::fit_body`): the 20th to 80th percentile of the
+  characters' bottom and top is put on 0…700, so a 20 mm text has 20 mm characters and Latin capitals about 16 mm.
+- **Moves between the parts of a character** are left to the planner (`Scale::cut_moves`): cut, or hidden. The older
+  fonts sew such a move when travel follows it; their saved designs must not change.
+- **Strokes that come back to themselves** (口 drawn in one go, the lower part of 言, an 8): the generator paired the two rails
+  by the distances between their ends, or by the direction of their area, and got them the wrong way round; every stitch then
+  fanned out from one corner. These fonts set `SatinParams::centre_line` on their columns, and the rungs decide
+  (`satin::from_rails`). `kasfont_sewn` sews every character and measures the thread outside its columns: of 46 894
+  characters at 20 mm only ! and ！ of the simplified brush font are over 5 % (11 %). **The older fonts still have the fault in
+  `8` of `kasnak-script` and `ð` of `kasnak-serif` and `kasnak-bubble`**: changing them changes saved designs, so it needs a
+  new defaults version.
+- **Underlay**: columns up to 2.5 mm get the centre run only (`LIGHT_UNDERLAY_MM`), because strokes cross so often.
+- **Vertical text**: `Style::flags` bit 3 marks these fonts. Characters sit in square cells (`KasFont::cell`), full-width
+  ones are centred by the cell and not by their ink, columns run from right to left, and punctuation, brackets, ー and
+  small kana use the font's vertical forms (GSUB `vert`), stored at U+100000 + code point.
+- `font_for_script(text)` picks a font: kana → Japanese, Korean letters → Korean, Chinese characters alone → the first
+  of simplified, traditional and Japanese that has them all. `add_text` (AI tools, MCP) uses it when no font is given.
+- **On the web** these fonts are not fetched at the start (`Builtin::on_demand`, `take_wanted_fonts`, `Engine::fonts_loaded`;
+  docs/web.md).
+
+Measured at 20 mm on about 50 common characters per font (`kasnak census --chars`): visible thread between parts in 12 of
+474 characters, 1.4–2.3 cuts per character for 2.0–2.9 separate parts. Area under more than 6 thread layers at 25 mm:
+plain 0.1–0.9 %, the others 0.4–2.2 % (`kasnak-serif` 1.7 %, `kasnak-script` 1.8 %).
+
+Known limits: Korean text typed as single joining letters (Unicode NFD, for example copied from Mac file names) is not
+put together; no ruby (furigana); "Make embroidery font" converts only the Latin, Greek and Cyrillic letters of a user's font; the plain Chinese and Korean fonts lack Ğ ğ and some Central European letters, as
+their sources do (the text panel says so).
+
+Rebuild: `KASNAK_FONT=kasnak-japanese KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release build_builtin_fonts --
+--ignored` (4–13 minutes per font, most of it the sewing routes).
+
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
 Code: `join.rs`, `hollow.rs`, `cache.rs`. Every output change for existing settings needs
@@ -771,6 +830,7 @@ with the K3 golden (exact hash on Windows, 1e-6-rounded hash everywhere).
 - Borders and shadows are computed on the unwarped letters; envelopes (engine) warp them with
   the letters. The border has no automatic satin underlay tuning beyond the text's underlay.
 - Vertical text ignores the baseline (always a straight vertical axis).
+- Chinese, Japanese and Korean system fonts are set vertically like Latin text (no cells, no vertical forms).
 - No synthetic bold for system fonts; no text-on-path warping (glyphs are rigid), so very
   tight curves can make neighbours overlap.
 - A satin column's last stitch lands on a rail, `w/2 + pull comp` from the centre line where

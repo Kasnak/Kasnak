@@ -192,23 +192,45 @@ impl Column {
     }
 }
 
-/// Column from two rails (any direction) and optional rungs.
-pub(crate) fn from_rails(a: &[Point], b: &[Point], rungs: &[[Point; 2]], closed: bool) -> Option<Column> {
+/// Do the rungs, in order along rail `a`, run backwards along rail `b`? `None` without a clear answer.
+fn rungs_run_backwards(a: &[Point], b: &[Point], rungs: &[[Point; 2]], closed: bool) -> Option<bool> {
+    let (pa, pb) = (ArcPolyline::new(a, closed), ArcPolyline::new(b, closed));
+    let mut at: Vec<(f64, f64)> =
+        rungs.iter().filter_map(|r| Some((pa.project(r[0])?.s, pb.project(r[1])?.s))).collect();
+    at.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let votes: i32 = at.windows(2).map(|w| if w[1].1 > w[0].1 { 1 } else { -1 }).sum();
+    (votes != 0).then_some(votes < 0)
+}
+
+/// Column from two rails (any direction) and optional rungs. `by_rungs`: the rungs say which way rail
+/// `b` runs (`SatinParams::centre_line`), else the distances between the rails' ends.
+pub(crate) fn from_rails(
+    a: &[Point],
+    b: &[Point],
+    rungs: &[[Point; 2]],
+    closed: bool,
+    by_rungs: bool,
+) -> Option<Column> {
     let a = sanitize(a, closed, 1e-6);
     let mut b = sanitize(b, closed, 1e-6);
     let closed = closed && a.len() >= 3 && b.len() >= 3;
     if a.len() < 2 || b.len() < 2 {
         return None;
     }
+    let backwards = if by_rungs { rungs_run_backwards(&a, &b, rungs, closed) } else { None };
     if closed {
-        if signed_area(&a).signum() != signed_area(&b).signum() {
+        if backwards.unwrap_or(signed_area(&a).signum() != signed_area(&b).signum()) {
             b.reverse();
         }
-        b = ring_start_near(&b, a[0]);
+        // The rung at the start of rail `a`, when the rungs are to be trusted (a column that crosses itself,
+        // like an 8, has other parts of rail `b` nearby).
+        let first =
+            rungs.iter().filter(|_| by_rungs).min_by(|x, y| x[0].dist(a[0]).total_cmp(&y[0].dist(a[0])));
+        b = ring_start_near(&b, first.map_or(a[0], |r| r[1]));
     } else {
         let same = a[0].dist(b[0]) + a[a.len() - 1].dist(b[b.len() - 1]);
         let cross = a[0].dist(b[b.len() - 1]) + a[a.len() - 1].dist(b[0]);
-        if cross < same {
+        if backwards.unwrap_or(cross < same) {
             b.reverse();
         }
     }
@@ -1927,7 +1949,7 @@ fn ring_column(poly: &Polygon) -> Option<Column> {
             project(h, outer, true).map(|pr| [pr.point, h])
         })
         .collect();
-    from_rails(outer, &hole, &rungs, true)
+    from_rails(outer, &hole, &rungs, true, false)
 }
 
 /// Stroke-like polygon without holes: rails split at the skeleton ends.
@@ -2003,7 +2025,7 @@ fn skeleton_column(poly: &Polygon, spacing: f64) -> Option<Column> {
         }
         s += step;
     }
-    from_rails(&rail1, &rail2, &rungs, false)
+    from_rails(&rail1, &rail2, &rungs, false, false)
 }
 
 /// "Scan satin": stitches along `row_angle`, grouped in monotone cells.
@@ -2185,7 +2207,7 @@ pub(crate) fn columns_of(
 ) -> kasnak_core::Result<SatinParts> {
     let mut parts = SatinParts::default();
     match geo {
-        Geo::Column { a, b, rungs, closed } => match from_rails(a, b, rungs, *closed) {
+        Geo::Column { a, b, rungs, closed } => match from_rails(a, b, rungs, *closed, centre_line) {
             Some(c) => {
                 let free = !c.closed;
                 parts.cols.push(c);
@@ -3122,9 +3144,44 @@ mod tests {
         }
     }
 
+    /// A box drawn in one stroke: its end lies against its own start, so the rails' ends pair the wrong way
+    /// round and every stitch would fan out from one corner. With `by_rungs` the rungs decide.
+    #[test]
+    fn a_column_that_comes_back_to_its_start_is_paired_by_its_rungs() {
+        let outer = [p(0., 0.), p(0., 10.), p(10., 10.), p(10., 0.2), p(1., 0.2)];
+        let inner = [p(2., 0.), p(2., 8.), p(8., 8.), p(8., 2.2), p(1., 2.2)];
+        let rungs: Vec<[Point; 2]> = outer.iter().zip(&inner).map(|(&a, &b)| [a, b]).collect();
+        let widest = |c: &Column| (0..c.len()).map(|i| c.a[i].dist(c.b[i])).fold(0.0, f64::max);
+        let by_ends = from_rails(&outer, &inner, &rungs, false, false).unwrap();
+        let by_rungs = from_rails(&outer, &inner, &rungs, false, true).unwrap();
+        assert!(widest(&by_rungs) < 3.0, "{}", widest(&by_rungs));
+        assert!(widest(&by_ends) > 6.0, "the fault this is for: {}", widest(&by_ends));
+        // Rails drawn in opposite directions are still turned.
+        let mut turned = inner;
+        turned.reverse();
+        assert!(widest(&from_rails(&outer, &turned, &rungs, false, true).unwrap()) < 3.0);
+        // An 8: both loops of a rail cancel out, so its area says nothing about its direction.
+        let line: Vec<Point> = (0..80)
+            .map(|i| f64::from(i) * std::f64::consts::TAU / 80.0)
+            .map(|t| p(5.0 * (2.0 * t).sin(), 11.0 * t.sin()))
+            .collect();
+        let side = |d: f64| -> Vec<Point> {
+            (0..80)
+                .map(|i| {
+                    let t = (line[(i + 1) % 80] - line[(i + 79) % 80]).normalized();
+                    line[i] + p(-t.y, t.x) * d
+                })
+                .collect()
+        };
+        let (left, right) = (side(1.0), side(-1.0));
+        let rungs: Vec<[Point; 2]> = (0..80).step_by(4).map(|i| [left[i], right[i]]).collect();
+        let eight = from_rails(&left, &right, &rungs, true, true).unwrap();
+        assert!(eight.closed && widest(&eight) < 3.0, "{}", widest(&eight));
+    }
+
     #[test]
     fn rails_zigzag_alternates() {
-        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 3.), p(10., 3.)], &[], false).unwrap();
+        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 3.), p(10., 3.)], &[], false, false).unwrap();
         let pts = satin_stitches(&col, &opts());
         assert_eq!(pts.len(), 26);
         for (k, q) in pts.iter().enumerate() {
@@ -3139,23 +3196,28 @@ mod tests {
 
     #[test]
     fn reversed_rail_is_detected() {
-        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(10., 3.), p(0., 3.)], &[], false).unwrap();
+        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(10., 3.), p(0., 3.)], &[], false, false).unwrap();
         assert!(col.a[0].dist(p(0., 0.)) < 1e-9 && col.b[0].dist(p(0., 3.)) < 1e-9);
     }
 
     #[test]
     fn rungs_control_angle() {
         // Rail B is shifted; a rung pairs (5,0) with (8,3).
-        let col =
-            from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 3.), p(10., 3.)], &[[p(5., 0.), p(8., 3.)]], false)
-                .unwrap();
+        let col = from_rails(
+            &[p(0., 0.), p(10., 0.)],
+            &[p(0., 3.), p(10., 3.)],
+            &[[p(5., 0.), p(8., 3.)]],
+            false,
+            false,
+        )
+        .unwrap();
         let i = col.a.iter().position(|q| q.dist(p(5.0, 0.0)) < 1e-9).unwrap();
         assert!(col.b[i].dist(p(8.0, 3.0)) < 1e-9);
     }
 
     #[test]
     fn pull_comp_widens() {
-        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 3.), p(10., 3.)], &[], false).unwrap();
+        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 3.), p(10., 3.)], &[], false, false).unwrap();
         let o = SatinOpts { pull_abs: 0.2, pull_frac: 0.05, ..opts() };
         let pts = satin_stitches(&col, &o);
         assert!((pts[0].y - (-0.2 - 0.15)).abs() < 1e-9);
@@ -3164,7 +3226,8 @@ mod tests {
 
     #[test]
     fn split_satin_limits_length() {
-        let col = from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 10.), p(10., 10.)], &[], false).unwrap();
+        let col =
+            from_rails(&[p(0., 0.), p(10., 0.)], &[p(0., 10.), p(10., 10.)], &[], false, false).unwrap();
         let o = SatinOpts { split_len: 7.0, ..opts() };
         let pts = satin_stitches(&col, &o);
         for w in pts.windows(2) {
@@ -3199,7 +3262,7 @@ mod tests {
             outer.push(p(6.0 * a.cos(), 6.0 * a.sin()));
             inner.push(p(1.5 * a.cos(), 1.5 * a.sin()));
         }
-        let col = from_rails(&outer, &inner, &[], true).unwrap();
+        let col = from_rails(&outer, &inner, &[], true, false).unwrap();
         let o = SatinOpts { short_stitches: true, ..opts() };
         let pts = satin_stitches(&col, &o);
         let short =

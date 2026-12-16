@@ -118,6 +118,11 @@ pub(crate) struct Options {
     pub user: bool,
     /// Picker category; `None` = from the font's OS/2 classification.
     pub category: Option<crate::info::FontCategory>,
+    /// Chinese, Japanese or Korean font: the height of its characters (not its capitals) is the
+    /// letter height, and the forms for vertical text are converted too.
+    pub east_asian: bool,
+    /// Characters that height is measured on (empty = `chars`).
+    pub body: Vec<char>,
 }
 
 /// Characters converted from user fonts.
@@ -150,6 +155,8 @@ impl Options {
             file_name: file_name.to_string(),
             user: true,
             category: None,
+            east_asian: false,
+            body: Vec::new(),
         }
     }
 }
@@ -267,7 +274,7 @@ impl Converter<'_> {
         for msg in s.problems {
             self.problems.push((c, msg));
         }
-        let strokes: Vec<_> = s.strokes.iter().filter_map(fit::fit_stroke).collect();
+        let strokes: Vec<_> = s.strokes.iter().filter_map(|s| fit::fit_stroke(s, p.fit)).collect();
         if c.is_alphanumeric() && !kasfont::is_private(c) {
             for st in &strokes {
                 self.widths.extend(st.widths.iter().map(|&(_, w)| f64::from(w)));
@@ -319,7 +326,7 @@ impl Converter<'_> {
             let x =
                 if mark == '\u{0328}' { bmax.x - (mmax.x - mmin.x) * 0.6 } else { (bmin.x + bmax.x) / 2.0 };
             let target_top = if mark == '\u{0328}' { 30.0 } else { 15.0 };
-            (x - (mmin.x + mmax.x) / 2.0, target_top - mmax.y)
+            (x - (mmin.x + mmax.x) / 2.0, self.src.rise + target_top - mmax.y)
         } else {
             let gap = self.accent_gap(bmax.y > self.src.metrics().0 + 100.0);
             let top_x = self.top_centre(&base_polys).unwrap_or((bmin.x + bmax.x) / 2.0);
@@ -403,7 +410,10 @@ impl Converter<'_> {
 
 /// Convert with options: the font data and the notes.
 pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Vec<String>)> {
-    let src = Source::new(bytes)?;
+    let mut src = Source::new(bytes)?;
+    if opts.east_asian {
+        src.fit_body(if opts.body.is_empty() { &opts.chars } else { &opts.body });
+    }
     let mut notes: Vec<String> = Vec::new();
     if opts.user {
         notes.push(LICENCE_NOTE.into());
@@ -443,6 +453,11 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
             } else {
                 cv.convert_glyph(c, g, 0);
             }
+        }
+    }
+    if opts.east_asian {
+        for (c, g) in cv.src.vertical_forms(&present) {
+            cv.convert_glyph(kasfont::vertical_form(c), g, 0);
         }
     }
     // Missing accented letters built from the font's own letters and marks.
@@ -511,6 +526,9 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     };
     let category = opts.category.unwrap_or_else(|| crate::fonts::detect_category(&cv.src.face));
     style.flags = (style.flags & !7) | kasfont::category_code(category);
+    if opts.east_asian {
+        style.flags |= kasfont::EAST_ASIAN;
+    }
 
     // Names.
     let family = crate::fonts::face_name(&cv.src.face);

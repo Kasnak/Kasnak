@@ -6,7 +6,7 @@
 //! D-63) they are not: the host loads the files ([`FONTS`] names them) and hands them over with
 //! [`register`] before any text is laid out; a font that was not registered is missing.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use super::model::KasFont;
 
@@ -18,6 +18,9 @@ pub(crate) struct Builtin {
     pub file: &'static str,
     /// The compiled-in font file; empty with the `external-fonts` feature.
     pub bytes: &'static [u8],
+    /// A large font (thousands of characters): with `external-fonts` the host loads it only when a
+    /// text asks for it ([`take_wanted`]).
+    pub on_demand: bool,
 }
 
 /// The bytes of `assets/fonts/<file>`, or nothing when the fonts are loaded at run time.
@@ -36,7 +39,12 @@ macro_rules! bundled {
 
 macro_rules! font {
     ($name:literal, $file:literal) => {
-        Builtin { name: $name, file: $file, bytes: bundled!($file) }
+        Builtin { name: $name, file: $file, bytes: bundled!($file), on_demand: false }
+    };
+}
+macro_rules! large_font {
+    ($name:literal, $file:literal) => {
+        Builtin { name: $name, file: $file, bytes: bundled!($file), on_demand: true }
     };
 }
 
@@ -58,7 +66,19 @@ pub(crate) const FONTS: &[Builtin] = &[
     font!("kasnak-line-geometric", "kasnak-line-geometric.kasfont"),
     font!("kasnak-line-hand", "kasnak-line-hand.kasfont"),
     font!("kasnak-line-script", "kasnak-line-script.kasfont"),
+    large_font!("kasnak-chinese-simplified", "kasnak-chinese-simplified.kasfont"),
+    large_font!("kasnak-chinese-simplified-brush", "kasnak-chinese-simplified-brush.kasfont"),
+    large_font!("kasnak-chinese-traditional", "kasnak-chinese-traditional.kasfont"),
+    large_font!("kasnak-chinese-traditional-kai", "kasnak-chinese-traditional-kai.kasfont"),
+    large_font!("kasnak-japanese", "kasnak-japanese.kasfont"),
+    large_font!("kasnak-japanese-brush", "kasnak-japanese-brush.kasfont"),
+    large_font!("kasnak-korean", "kasnak-korean.kasfont"),
+    large_font!("kasnak-korean-serif", "kasnak-korean-serif.kasfont"),
+    large_font!("kasnak-korean-pen", "kasnak-korean-pen.kasfont"),
 ];
+
+/// Large fonts a text asked for before the host loaded them.
+static WANTED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
 /// Whether the font files are compiled in.
 pub(crate) const BUNDLED: bool = cfg!(not(feature = "external-fonts"));
@@ -83,9 +103,24 @@ pub(crate) fn font(name: &str) -> Option<&'static KasFont> {
         return f.as_ref();
     }
     if FONTS[i].bytes.is_empty() {
+        if FONTS[i].on_demand
+            && let Ok(mut w) = WANTED.lock()
+            && !w.contains(&FONTS[i].name)
+        {
+            w.push(FONTS[i].name);
+        }
         return None; // not registered yet: never cache the absence
     }
     slot.get_or_init(|| KasFont::from_bytes(FONTS[i].bytes).ok()).as_ref()
+}
+
+/// Why [`font`] has no font called `name`.
+pub(crate) fn not_available(name: &str) -> kasnak_core::Error {
+    kasnak_core::Error::Invalid(if index(name).is_some() {
+        format!("the built-in font \"{name}\" is not loaded (it is downloaded when first used)")
+    } else {
+        format!("unknown built-in font \"{name}\"")
+    })
 }
 
 /// Hand over the file of built-in font `name` (see the module docs). The file is decoded now, so
@@ -104,9 +139,16 @@ pub(crate) fn register(name: &str, bytes: &[u8]) -> kasnak_core::Result<()> {
     Ok(())
 }
 
-/// Built-in fonts that cannot be used yet (only with `external-fonts`: not registered).
+/// Built-in fonts the host must register at the start and has not (only with `external-fonts`).
 pub(crate) fn missing() -> Vec<&'static str> {
-    FONTS.iter().filter(|f| font(f.name).is_none()).map(|f| f.name).collect()
+    FONTS.iter().filter(|f| !f.on_demand && font(f.name).is_none()).map(|f| f.name).collect()
+}
+
+/// The large fonts asked for since the last call that are still not registered (only with
+/// `external-fonts`): the host loads and registers them, then lays the text out again.
+pub(crate) fn take_wanted() -> Vec<&'static str> {
+    let wanted = WANTED.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
+    wanted.into_iter().filter(|n| index(n).is_some_and(|i| slots()[i].get().is_none())).collect()
 }
 
 /// Names of the converted built-in fonts.

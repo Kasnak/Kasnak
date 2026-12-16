@@ -34,7 +34,7 @@ machine file made by Kasnak.
 
 - **Plans the stitches for you.** Underlay, pull compensation, lock stitches, trims and sewing order are set
   automatically, and you can change any of them.
-- **Sews names and text.** Use the built-in Kasnak fonts, with all Turkish letters, or the fonts on your computer, on
+- **Sews names and text.** Use the built-in Kasnak fonts, with all Turkish letters and with Chinese, Japanese and Korean, or the fonts on your computer, on
   lines, arcs, circles and paths.
 - **Digitizes pictures.** Drop in a drawing, a logo or a photo, or click on a tracing image to digitize it piece by piece.
 - **Warns you before the machine does.** It marks satin that is too wide, thread that piles up and designs that do not

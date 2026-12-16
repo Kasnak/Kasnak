@@ -10,8 +10,10 @@ import { useApp, useController } from '../app/context';
 import { charGroup, FALLBACK_CHARS, useFontInfo } from './fonts';
 
 type Group = 'all' | ReturnType<typeof charGroup>;
-const GROUPS: Group[] = ['all', 'letters', 'accented', 'digits', 'punctuation', 'symbols'];
+const GROUPS: Group[] = ['all', 'letters', 'accented', 'digits', 'punctuation', 'symbols', 'cjk'];
 const COLS = 8;
+/** Characters shown at once: Chinese fonts have thousands, which are typed rather than picked. */
+const MAX_SHOWN = 600;
 
 export function CharPicker({ font, onInsert }: { font: FontRef; onInsert: (ch: string) => void }) {
   const { t } = useTranslation();
@@ -32,9 +34,10 @@ export function CharPicker({ font, onInsert }: { font: FontRef; onInsert: (ch: s
   }, [focusField, c]);
 
   const known = !!info?.chars?.length;
-  const chars = useMemo(() => {
-    const src = known ? info!.chars : FALLBACK_CHARS;
-    return [...new Set(src)].filter((ch) => ch.trim() && (group === 'all' || charGroup(ch) === group));
+  const [chars, total, groups] = useMemo(() => {
+    const src = [...new Set(known ? info!.chars : FALLBACK_CHARS)].filter((ch) => ch.trim());
+    const all = src.filter((ch) => group === 'all' || charGroup(ch) === group);
+    return [all.slice(0, MAX_SHOWN), all.length, GROUPS.filter((g) => g !== 'cjk' || src.some((ch) => charGroup(ch) === 'cjk'))];
   }, [info, known, group]);
 
   useEffect(() => setFocus(0), [group]);
@@ -60,7 +63,7 @@ export function CharPicker({ font, onInsert }: { font: FontRef; onInsert: (ch: s
       <Popover.Portal>
         <Popover.Content className="k-popover k-lt-chars" side="left" align="start" sideOffset={8} collisionPadding={8} onOpenAutoFocus={(e) => e.preventDefault()}>
           <div className="k-lt-chips" role="radiogroup" aria-label={t('lettering.chars.groups')}>
-            {GROUPS.map((g) => (
+            {groups.map((g) => (
               <button key={g} type="button" role="radio" aria-checked={group === g} className={`k-chip${group === g ? ' on' : ''}`} onClick={() => setGroup(g)}>
                 {t(`lettering.chars.group.${g}`)}
               </button>
@@ -87,7 +90,7 @@ export function CharPicker({ font, onInsert }: { font: FontRef; onInsert: (ch: s
               </button>
             ))}
           </div>
-          <p className="k-field-hint">{t('lettering.chars.hint')}</p>
+          <p className="k-field-hint">{total > chars.length ? t('lettering.chars.more', { count: total }) : t('lettering.chars.hint')}</p>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

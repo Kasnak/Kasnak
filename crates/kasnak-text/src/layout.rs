@@ -74,6 +74,8 @@ pub(crate) struct ShapedGlyph {
     /// Glyph outline in glyph-local mm (outline fonts only): satin columns (LT-24) are built
     /// from it.
     pub outline: Option<Path>,
+    /// East Asian fonts: side of the square cell a character takes in vertical text (mm).
+    pub cell: Option<f64>,
 }
 
 pub(crate) type ShapedLine = Vec<ShapedGlyph>;
@@ -190,12 +192,18 @@ pub const VERTICAL_LETTER_STEP: f64 = 1.3;
 /// letter_spacing`, spaces take a step too); `align` puts the column top (`start`) at 0
 /// (left = top), centres the column on the origin, or ends it there (right = bottom). Line
 /// `i` is the column at `x = i · line_spacing · height`. The baseline setting is ignored.
+///
+/// East Asian fonts ([`ShapedGlyph::cell`]) are set as those languages are: the characters sit in
+/// square cells (the step is the cell, and a full-width character is centred by its cell, so a
+/// comma stays in its corner), and the columns run from right to left.
 fn place_vertical(lines: &[ShapedLine], spec: &TextSpec) -> Vec<Vec<Placement>> {
     let h = spec.height_mm;
-    let step = VERTICAL_LETTER_STEP * h + spec.letter_spacing;
+    let cell = lines.iter().flatten().find_map(|g| g.cell);
+    let step = cell.unwrap_or(VERTICAL_LETTER_STEP * h) + spec.letter_spacing;
+    let towards = if cell.is_some() { -1.0 } else { 1.0 };
     let mut out = Vec::with_capacity(lines.len());
     for (i, line) in lines.iter().enumerate() {
-        let x = i as f64 * spec.line_spacing * h;
+        let x = towards * i as f64 * spec.line_spacing * h;
         // Clusters: runs of glyphs up to `cluster_end`.
         let mut clusters: Vec<std::ops::Range<usize>> = Vec::new();
         let mut start = 0;
@@ -226,7 +234,8 @@ fn place_vertical(lines: &[ShapedLine], spec: &TextSpec) -> Vec<Vec<Placement>> 
                 }
                 pen += g.advance;
             }
-            let cx = if ink.is_empty() { pen / 2.0 } else { ink.center().x };
+            let full_width = cell.is_some_and(|c| pen > 0.8 * c);
+            let cx = if ink.is_empty() || full_width { pen / 2.0 } else { ink.center().x };
             for (j, k) in c.clone().enumerate() {
                 placed[k] =
                     Placement { transform: Affine::translate(pens[j] - cx + x, baseline), rotation: 0.0 };
@@ -341,6 +350,7 @@ mod tests {
             )],
             chars: 0..1,
             outline: None,
+            cell: None,
         }
     }
 

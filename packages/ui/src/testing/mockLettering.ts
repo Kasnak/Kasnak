@@ -175,9 +175,10 @@ function readKasfont(bytes: Uint8Array | undefined): MockKasfont | null {
 }
 
 export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): FontInfo {
-  const chars = mockFontChars();
+  const own: Record<string, string> = { 'kasnak-chinese-simplified': '爱山', 'kasnak-chinese-traditional': '愛山', 'kasnak-japanese': '愛山繍さくら', 'kasnak-korean': '사랑' };
+  const chars = [...mockFontChars(), ...((font.source === 'builtin' && own[font.name]) || '')];
   if (font.source === 'builtin') {
-    const r = BUILTIN_RANGES[font.name];
+    const r = BUILTIN_RANGES[font.name] ?? (own[font.name] ? [13, 75] : undefined);
     if (!r) throw new Error(`unknown built-in font ${font.name}`);
     return { name: font.name, min_height_mm: r[0], max_height_mm: r[1], chars, kind: 'stroke', license: 'AGPL-3.0-or-later (Kasnak original)' };
   }

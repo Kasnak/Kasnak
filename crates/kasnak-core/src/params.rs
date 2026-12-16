@@ -191,6 +191,10 @@ pub struct SatinParams {
     /// Treat a **closed** path as a centre line too (a satin border loop of `width`), instead
     /// of filling the closed shape with automatic satin columns. Open paths are always
     /// centre lines. Default `false`.
+    ///
+    /// For a `Shape::Column`: its rungs say which way the second rail runs (a column made from a
+    /// centre line, as lettering is), instead of the distances between the rails' ends, which
+    /// mislead when the column comes back to its own start.
     pub centre_line: bool,
     /// Stitch angle mode. `None` = **automatic**: each stitch runs across the column and the
     /// stitches turn with the shape. `Some(a)` = **fixed angle**: every top stitch is parallel,

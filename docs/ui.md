@@ -1792,7 +1792,10 @@ one step "Insert Ş"; a generic set with a note when the engine can't list them)
 search, groups All / ★ Favourites / Script / Serif / Sans / Block / Small / My fonts / On this computer — groups
 from the name, Small from `max_height_mm ≤ 12`; every row draws *the user's text* in that font from scratch-
 document outlines, the size range, a star (`ui.fontFavourites`); hover / ↑↓ previews live on the canvas,
-click / Enter applies, Esc goes back; "Make embroidery font…") · height + **size range** (LT-15: "Good size
+click / Enter applies, Esc goes back; "Make embroidery font…"; groups Chinese / Japanese / Korean (D-112,
+`lettering/scripts.ts`): those fonts show under All only for a text in that language, then first, and otherwise draw a
+word of their own. New text typed in one of them takes the plain font by itself, with a note; any text with letters its font
+lacks shows them with a button for a font that has them) · height + **size range** (LT-15: "Good size
 for this font: 8–80 mm", or a warning with "Use 8 mm"; on the canvas a ⚠ beside text outside its range,
 labelled when selected) · alignment, baseline, spacing · **Adjust letters** + Reset all · **letter stitch**
 Automatic / Satin / Fill / Running stitch / **Outline** (D-64, ui-k45: hollow letters, both edges of each stroke

@@ -2808,6 +2808,7 @@ dependencies = [
  "kasnak-engine",
  "kasnak-measure",
  "kasnak-render",
+ "kasnak-text",
  "kasnak-threads",
  "serde",
  "serde_json",

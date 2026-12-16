@@ -1519,8 +1519,10 @@ impl<'a> Ctx<'a> {
         };
         let font = match args.get("font").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
             None => {
-                let font = crate::lettering::font_for_new_text(self.engine, height);
-                if font != FontRef::default() {
+                let font = crate::lettering::font_for_new_text(self.engine, &text, height);
+                if let Some(name) = kasnak_text::font_for_script(&text) {
+                    notes.push(format!("font {name}: it has the characters of this text"));
+                } else if font != FontRef::default() {
                     notes.push(format!(
                         "font {}: {} mm is below the default font's range and this font sews small letters clearly",
                         kasnak_core::SMALL_TEXT_FONT,

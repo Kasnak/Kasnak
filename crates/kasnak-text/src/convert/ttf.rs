@@ -16,6 +16,8 @@ pub(crate) struct Source<'a> {
     data: &'a [u8],
     /// Font units → `.kasfont` units.
     pub scale: f64,
+    /// Added to every y (`.kasfont` units): where the baseline of the source font is.
+    pub rise: f64,
     loca: Option<Vec<u32>>,
     glyf: Option<&'a [u8]>,
 }
@@ -23,13 +25,14 @@ pub(crate) struct Source<'a> {
 /// Collects contours as polylines.
 struct Flatten {
     scale: f64,
+    rise: f64,
     rings: Vec<Vec<Point>>,
     cur: Vec<Point>,
 }
 
 impl Flatten {
     fn p(&self, x: f32, y: f32) -> Point {
-        Point::new(f64::from(x) * self.scale, f64::from(y) * self.scale)
+        Point::new(f64::from(x) * self.scale, f64::from(y) * self.scale + self.rise)
     }
     fn cubic(&mut self, c1: Point, c2: Point, p: Point) {
         let Some(&p0) = self.cur.last() else { return };
@@ -107,7 +110,39 @@ impl<'a> Source<'a> {
                 .map(|i| if long { be32(l, i * 4) } else { be16(l, i * 2).map(|v| u32::from(v) * 2) })
                 .collect::<Option<Vec<u32>>>()
         });
-        Ok(Source { face, data, scale, loca, glyf })
+        Ok(Source { face, data, scale, rise: 0.0, loca, glyf })
+    }
+
+    /// Scale and shift the font so that its Chinese, Japanese or Korean characters (those of
+    /// `chars`) stand on the baseline and are as tall as capitals are in other fonts. Single
+    /// characters may stand out a little: the body is the 20th to 80th percentile.
+    pub(crate) fn fit_body(&mut self, chars: &[char]) {
+        let boxes = chars.iter().filter(|&&c| is_full_character(c)).filter_map(|&c| self.glyph(c));
+        let (mut low, mut high): (Vec<i16>, Vec<i16>) =
+            boxes.filter_map(|g| self.face.glyph_bounding_box(g)).map(|b| (b.y_min, b.y_max)).unzip();
+        if low.is_empty() {
+            return;
+        }
+        low.sort_unstable();
+        high.sort_unstable();
+        let (bottom, top) = (f64::from(low[low.len() / 5]), f64::from(high[high.len() * 4 / 5]));
+        self.scale = f64::from(CAP) / (top - bottom).max(1.0);
+        self.rise = -bottom * self.scale;
+    }
+
+    /// Characters drawn differently in vertical text (punctuation, brackets, the long vowel mark,
+    /// small kana), by the font's own rules.
+    pub(crate) fn vertical_forms(&self, chars: &[char]) -> Vec<(char, GlyphId)> {
+        let Some(face) = rustybuzz::Face::from_slice(self.data, 0) else { return Vec::new() };
+        let form = |c: char| {
+            let mut buf = rustybuzz::UnicodeBuffer::new();
+            buf.push_str(c.encode_utf8(&mut [0; 4]));
+            buf.set_direction(rustybuzz::Direction::TopToBottom);
+            let shaped = rustybuzz::shape(&face, &[], buf);
+            let id = u16::try_from(shaped.glyph_infos().first()?.glyph_id).ok()?;
+            (id != 0 && self.glyph(c) != Some(GlyphId(id))).then_some((c, GlyphId(id)))
+        };
+        chars.iter().filter(|&&c| !is_full_character(c) && !c.is_ascii()).filter_map(|&c| form(c)).collect()
     }
 
     pub(crate) fn glyph(&self, c: char) -> Option<GlyphId> {
@@ -121,7 +156,7 @@ impl<'a> Source<'a> {
 
     /// Outline contours (`.kasfont` units, Y up), composites resolved.
     pub(crate) fn outline(&self, g: GlyphId) -> Vec<Vec<Point>> {
-        let mut f = Flatten { scale: self.scale, rings: Vec::new(), cur: Vec::new() };
+        let mut f = Flatten { scale: self.scale, rise: self.rise, rings: Vec::new(), cur: Vec::new() };
         self.face.outline_glyph(g, &mut f);
         f.flush();
         f.rings
@@ -185,9 +220,9 @@ impl<'a> Source<'a> {
             })
             .unwrap_or(f64::from(self.face.units_per_em()) * 0.5);
         (
-            x * self.scale,
-            f64::from(self.face.ascender()) * self.scale,
-            f64::from(self.face.descender()) * self.scale,
+            x * self.scale + self.rise,
+            f64::from(self.face.ascender()) * self.scale + self.rise,
+            f64::from(self.face.descender()) * self.scale + self.rise,
         )
     }
 
@@ -230,6 +265,11 @@ impl<'a> Source<'a> {
     pub(crate) fn name(&self, id: u16) -> Option<String> {
         crate::fonts::name_entry(&self.face, id)
     }
+}
+
+/// Chinese characters and Korean syllables: the characters that fill the whole body.
+fn is_full_character(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}' | '\u{F900}'..='\u{FAFF}')
 }
 
 /// Cap height in font units: the OS/2 value when it agrees with the top of `H` (within

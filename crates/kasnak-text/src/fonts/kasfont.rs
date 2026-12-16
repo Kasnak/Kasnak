@@ -39,7 +39,8 @@
 //! ```
 //! Point deltas run through the whole glyph (one cursor), so most numbers fit in one byte.
 //! Unencoded helper glyphs (marks used by components) use code points from U+F0000
-//! (plane 15 private use); they are never listed as characters of the font.
+//! (plane 15 private use); they are never listed as characters of the font. Glyphs for vertical
+//! text (East Asian fonts) are stored the same way at U+100000 + code point.
 
 use kasnak_core::{Error, Result};
 
@@ -87,6 +88,15 @@ pub(crate) fn category_of(flags: u8) -> Option<FontCategory> {
     })
 }
 
+/// `Style::flags` bit: a Chinese, Japanese or Korean font (its characters fill square cells, and
+/// vertical columns run from right to left).
+pub(crate) const EAST_ASIAN: u8 = 8;
+
+/// The helper glyph that holds the form of `c` for vertical text (plane 16 private use).
+pub(crate) fn vertical_form(c: char) -> char {
+    char::from_u32(0x10_0000 + (c as u32 & 0xFFFF)).unwrap_or(c)
+}
+
 /// Is `c` an unencoded helper glyph?
 pub(crate) fn is_private(c: char) -> bool {
     (c as u32) >= PRIVATE_BASE
@@ -104,8 +114,8 @@ pub(crate) struct Style {
     pub min_width_mm: f64,
     /// `GlyphStitch::Auto` sews running stitches below this capital height (mm).
     pub run_below_mm: f64,
-    /// Bit flags: bits 0–2 = picker category (0 = unknown, see [`category_of`]); the
-    /// other bits are reserved (0).
+    /// Bit flags: bits 0–2 = picker category (0 = unknown, see [`category_of`]); bit 3 =
+    /// [`EAST_ASIAN`]; the other bits are reserved (0).
     pub flags: u8,
 }
 
