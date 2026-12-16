@@ -138,6 +138,12 @@ pub fn expand_text_with_assets(
 pub const JOINED_STROKES_VERSION: u32 = 8;
 /// First defaults version whose hidden travel inside letters makes no hops ([`drop_hops`]).
 pub const NO_HOPS_VERSION: u32 = 8;
+/// First defaults version in which the rungs of every converted font's columns say how the two rails pair:
+/// a stroke that crosses itself or comes back to its own start (an `8`) is no longer sewn as a fan.
+pub const PAIRED_BY_RUNGS_VERSION: u32 = 9;
+/// First defaults version in which no converted font sews a move between the parts of a letter (to an
+/// accent) across open cloth.
+pub const CUT_MOVES_VERSION: u32 = 9;
 /// Travel points closer than this (mm) to the one before or to the end are left out (the
 /// shortest stitch of most machine profiles).
 const MIN_HOP_MM: f64 = 0.3;
@@ -190,8 +196,9 @@ pub fn letter_layout_with_assets(
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, true)?;
-    let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, true);
+    let version = kasnak_core::defaults::DEFAULTS_VERSION;
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, version)?;
+    let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, version);
     effects::letter_layout(object, spec, lines, &shaper)
 }
 
@@ -206,11 +213,11 @@ fn expand_text_v2(object: &Object, assets: fonts::AssetLookup, defaults_version:
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let joined = defaults_version >= JOINED_STROKES_VERSION;
-    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, joined)?;
+    let lines = fonts::shape(&spec.font, &text, spec, &object.underlay, assets, defaults_version)?;
     if !effects::is_plain(spec, &lines, defaults_version) {
         // Wave K4 features (overrides, effects, vertical text, letter order, outline columns).
-        let shaper = |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, joined);
+        let shaper =
+            |s: &TextSpec| fonts::shape(&s.font, &text, s, &object.underlay, assets, defaults_version);
         return effects::expand(object, spec, lines, &shaper, defaults_version);
     }
     let placements = layout::place_lines(&lines, spec)?;

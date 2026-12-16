@@ -49,14 +49,18 @@ pub(crate) struct Scale {
     pub lift: f64,
     /// Halves of a cut stroke just meet (`Split::joined`, defaults v8).
     pub joined: bool,
+    /// The rungs of a column say how its rails pair (`SatinParams::centre_line`), not the distances between
+    /// their ends (defaults v9).
+    pub by_rungs: bool,
     /// A move to another part of the character is left to the planner (cut or hidden), also when
-    /// travel follows it. The older fonts sew it as part of that travel, and keep doing so: designs
-    /// already saved must not change.
+    /// travel follows it, instead of being sewn as part of that travel (defaults v9).
     pub cut_moves: bool,
 }
 
 impl Scale {
-    pub(crate) fn new(font: &KasFont, spec: &TextSpec) -> Scale {
+    pub(crate) fn new(font: &KasFont, spec: &TextSpec, defaults_version: u32) -> Scale {
+        // The East Asian fonts (D-112) never sewed any other way.
+        let east_asian = font.cell().is_some();
         let scale = spec.height_mm / f64::from(super::kasfont::CAP);
         let mut s = Scale {
             scale,
@@ -64,8 +68,9 @@ impl Scale {
             weight: spec.weight,
             min_width: font.style.min_width_mm,
             lift: 0.0,
-            joined: true,
-            cut_moves: font.cell().is_some(),
+            joined: defaults_version >= crate::JOINED_STROKES_VERSION,
+            by_rungs: east_asian || defaults_version >= crate::PAIRED_BY_RUNGS_VERSION,
+            cut_moves: east_asian || defaults_version >= crate::CUT_MOVES_VERSION,
         };
         let m = font.median_width;
         s.lift = (s.width(m) / scale - m).max(0.0);
@@ -289,7 +294,14 @@ fn ring_subpath(pts: &[Point]) -> SubPath {
 const LIGHT_UNDERLAY_MM: f64 = 2.5;
 
 /// Satin column part from a centre line with widths.
-fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underlay, font: &KasFont) -> Part {
+fn column_part(
+    centre: &[Point],
+    widths: &[f64],
+    closed: bool,
+    sc: &Scale,
+    underlay: &Underlay,
+    font: &KasFont,
+) -> Part {
     let pull_comp = font.style.pull_comp_mm;
     let (ra, rb, _) = rails(centre, widths, closed);
     let max_w = widths.iter().copied().fold(0.0, f64::max);
@@ -319,11 +331,9 @@ fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underl
     };
     Part {
         path: outline,
-        // The rails of a stroke that comes back to itself (a box drawn in one go) cannot be paired by their
-        // ends. The older fonts keep that fault until their designs are updated.
         stitch: StitchKind::Satin(SatinParams {
             pull_comp,
-            centre_line: font.cell().is_some(),
+            centre_line: sc.by_rungs,
             ..SatinParams::default()
         }),
         underlay: layers,
@@ -373,7 +383,7 @@ fn glyph_parts(kg: &KGlyph, sc: &Scale, mode: Mode, underlay: &Underlay, font: &
                 hollow: None,
             }),
             Piece::Column { centre, widths, closed, supported } => {
-                let mut part = column_part(&centre, &widths, closed, underlay, font);
+                let mut part = column_part(&centre, &widths, closed, sc, underlay, font);
                 part.underlay = part.underlay.map(|u| clear_joints(u, supported));
                 parts.push(part);
             }
@@ -520,10 +530,10 @@ pub(crate) fn shape_lines(
     text: &str,
     spec: &TextSpec,
     underlay: &Underlay,
-    joined: bool,
+    defaults_version: u32,
 ) -> Vec<ShapedLine> {
     let mode = mode(font, spec);
-    let sc = Scale { joined, ..Scale::new(font, spec) };
+    let sc = Scale::new(font, spec, defaults_version);
     let (mode_tag, repeats, run_len) = match mode {
         Mode::Satin => (0, 0, 0.0),
         Mode::Run { repeats, length } => (1, u64::from(repeats), length),
@@ -541,6 +551,8 @@ pub(crate) fn shape_lines(
         .f(run_len)
         .u(u64::from(spec.glyph_stitch == GlyphStitch::Outline))
         .u(u64::from(sc.joined))
+        .u(u64::from(sc.by_rungs))
+        .u(u64::from(sc.cut_moves))
         .s(&format!("{underlay:?}"));
     let cell = font.cell().map(|c| c * sc.scale);
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);

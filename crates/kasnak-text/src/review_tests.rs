@@ -461,7 +461,13 @@ fn report_glyph_union() {
         glyph_stitch: GlyphStitch::Satin,
         ..TextSpec::default()
     };
-    let lines = fonts::sew::shape_lines(f, &text, &spec, &kasnak_core::Underlay::Auto, true);
+    let lines = fonts::sew::shape_lines(
+        f,
+        &text,
+        &spec,
+        &kasnak_core::Underlay::Auto,
+        kasnak_core::defaults::DEFAULTS_VERSION,
+    );
     let parts = &lines[0][0].parts;
     for p in parts {
         let kind = if p.travel {

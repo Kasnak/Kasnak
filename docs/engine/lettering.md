@@ -144,7 +144,32 @@ v7 → v8): sans 6 → 0, block 7 → 0, geometric 8 → 0, condensed 7 → 0, r
 lost: about 0.1 % in the sans fonts, at most 1.2 % in the serif.
 
 Still open: the converted serif, script, brush and hand fonts keep spots over 9 layers where several
-joints lie close together (script `8`, brush `t`).
+joints lie close together (serif `ð`, brush `t`).
+
+### Crossing strokes and moves from defaults v9 (D-113)
+
+![Letters of the converted fonts before and after, sewn at 20 mm](../ux/crossing-strokes.png)
+
+Two faults of the converted fonts (`.kasfont`, also those made with "Make embroidery font"). The Chinese, Japanese and
+Korean fonts were made without them (D-112, below). `kasnak-sans` and `kasnak-block` have no rails to pair and sew as
+before; the only letter in them with a move across open cloth is `Ĥ` (`builtin::glyph_sequence`, still open).
+
+- **Strokes that cross themselves or come back to their own start** (`PAIRED_BY_RUNGS_VERSION`): the satin generator
+  decided from the distances between the ends of the two rails, or from the sign of their areas, which way the second rail
+  runs. For an `8` both mislead, and every stitch fanned out from one point over the holes. The columns now set
+  `SatinParams::centre_line` and their rungs decide (`satin::from_rails`).
+- **Moves between the parts of a letter** (`CUT_MOVES_VERSION`, `Scale::cut_moves`): when hidden travel followed such a
+  move, the move was sewn as part of it, across open cloth (from the letter to its accent, between the feet of an `M`). It
+  is now left to the planner, which hides it or cuts.
+
+Measured with `kasfont_sewn` (every character at 20 mm, share of the thread outside the drawn columns): script `8` 41 → 0 %,
+serif `ð` 43 → 0 %, bubble `ð` 30 → 0 %, script `y ý ŷ ÿ` 9 → 1 % or less. Area under more than 6 thread layers: 69 → 0, 63 → 6
+and 50 → 7 mm². `kasnak census` over the 15 fonts at 8, 15 and 25 mm (letters, digits, accented letters, symbols; 9 741
+samples): needle points outside the letter 4 136 → 129, visible thread 4 239 → 1 327 mm, cuts 4 319 → 4 723.
+
+Still over 5 %, for another reason: short strokes whose centre line bends at its end in the font file, so that the drawn
+column folds there (`" ' ′ ″` of `kasnak-geometric` 14–16 %, `× r ŕ` and the combining circumflex of `kasnak-small` 5–8 %, `2` of
+`kasnak-condensed` 6 %). Pairing and moves make no difference to them.
 
 ### Sewing route (stroke order, direction, hidden travel)
 
@@ -662,14 +687,13 @@ Chinese names but not in the standards (those the source has). The character set
 - **Letter height = character height** (`Options::east_asian`, `Source::fit_body`): the 20th to 80th percentile of the
   characters' bottom and top is put on 0…700, so a 20 mm text has 20 mm characters and Latin capitals about 16 mm.
 - **Moves between the parts of a character** are left to the planner (`Scale::cut_moves`): cut, or hidden. The older
-  fonts sew such a move when travel follows it; their saved designs must not change.
+  fonts do so from defaults v9 (D-113).
 - **Strokes that come back to themselves** (口 drawn in one go, the lower part of 言, an 8): the generator paired the two rails
   by the distances between their ends, or by the direction of their area, and got them the wrong way round; every stitch then
   fanned out from one corner. These fonts set `SatinParams::centre_line` on their columns, and the rungs decide
   (`satin::from_rails`). `kasfont_sewn` sews every character and measures the thread outside its columns: of 46 894
-  characters at 20 mm only ! and ！ of the simplified brush font are over 5 % (11 %). **The older fonts still have the fault in
-  `8` of `kasnak-script` and `ð` of `kasnak-serif` and `kasnak-bubble`**: changing them changes saved designs, so it needs a
-  new defaults version.
+  characters at 20 mm only ! and ！ of the simplified brush font are over 5 % (11 %). The older fonts do so from defaults v9
+  (D-113).
 - **Underlay**: columns up to 2.5 mm get the centre run only (`LIGHT_UNDERLAY_MM`), because strokes cross so often.
 - **Vertical text**: `Style::flags` bit 3 marks these fonts. Characters sit in square cells (`KasFont::cell`), full-width
   ones are centred by the cell and not by their ink, columns run from right to left, and punctuation, brackets, ー and
