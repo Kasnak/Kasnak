@@ -2550,7 +2550,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-ai"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "kasnak-core",
@@ -2565,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-cli"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2582,7 +2582,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-core"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2592,7 +2592,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-desktop"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-ai",
  "kasnak-core",
@@ -2620,7 +2620,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-engine"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "image",
  "kasnak-core",
@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-file"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "flate2",
  "kasnak-core",
@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-formats"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "kasnak-threads",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-geom"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "i_overlay",
  "kasnak-core",
@@ -2672,7 +2672,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-image"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "image",
  "kasnak-core",
@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-mcp"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-measure"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "kasnak-text",
@@ -2712,7 +2712,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-plan"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "serde",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-render"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "jpeg-decoder",
  "kasnak-core",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-report"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "kasnak-render",
@@ -2746,7 +2746,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-stitch"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "kasnak-geom",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-svg"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "kasnak-geom",
@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-text"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "fontdb",
  "kasnak-core",
@@ -2783,7 +2783,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-threads"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "kasnak-core",
  "serde",
@@ -2792,7 +2792,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-thumbnail-windows"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "windows",
@@ -2801,7 +2801,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-tools"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "kasnak-core",
@@ -2816,7 +2816,7 @@ dependencies = [
 
 [[package]]
 name = "kasnak-wasm"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "js-sys",
  "kasnak-core",
