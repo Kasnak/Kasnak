@@ -23,14 +23,18 @@
       @media (prefers-color-scheme: dark) { body { background: #1d1b19; color: #ece6dd; } }
       .kasnak-boot { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
       .kasnak-boot img { width: 96px; height: 96px; }
-      .kasnak-boot p { margin: 0; opacity: 0.75; }
+      .kasnak-boot h1 { margin: 0; font-size: 28px; }
+      .kasnak-boot p { margin: 0; padding: 0 24px; max-width: 46ch; text-align: center; line-height: 1.5; opacity: 0.75; }
+      .kasnak-boot a { color: inherit; }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="kasnak-boot">
         <img src="./icons/icon.svg" alt="" />
-        <p>Starting Kasnak…</p>
+        <h1>Kasnak Web</h1>
+        <p>Free embroidery design in your browser. Draw shapes and lettering, or open DST, PES, JEF, VP3 and EXP files and save them for your machine. Your designs stay on your device. <a href="https://kasnak.org/">About Kasnak</a></p>
+        <p>Starting…</p>
       </div>
     </div>
     <noscript>Kasnak Web needs JavaScript and WebAssembly.</noscript>

@@ -1,9 +1,11 @@
 // English lives in index.html; this file holds the Turkish text and the few strings made in code.
-// `data-t` swaps an element's content, `data-t-label` its aria-label, `data-t-alt` its alt text.
+// pages.ts makes the Turkish page from both.
 
 export type Lang = 'en' | 'tr';
 
 export const TR: Record<string, string> = {
+  'home.title': 'Kasnak: ücretsiz nakış desen ve tasarım programı',
+  'home.desc': 'Ücretsiz, açık kaynaklı nakış desen programı. Şekilleri, isimleri ve resimleri dikişe çevirir; DST, PES, JEF, VP3 ya da EXP kaydeder. Windows, Mac, Linux.',
   skip: 'İçeriğe geç',
   nav: 'Bölümler',
   'nav.how': 'Nasıl çalışır',
@@ -32,7 +34,7 @@ export const TR: Record<string, string> = {
   'st.p': 'Bir dikiş seçin; nasıl dikildiğini ve nerede işe yaradığını görün.',
   'st.more': 'Kasnak’ta aplike, geri dikiş, battaniye dikişi, kafes, ekose ve motif dolgular da var.',
   'pic.h': 'Bir resmi dikişe çevirin',
-  'pic.p': 'Bir çizim, logo ya da fotoğraf bırakın. İplik renklerini, dikiş yönlerini ve dikiş sırasını Kasnak seçer; hepsini değiştirebilirsiniz.',
+  'pic.p': 'Bir çizim, logo ya da fotoğraf bırakın, Kasnak onu nakış desenine çevirsin: iplik renklerini, dikiş yönlerini ve dikiş sırasını seçer. Hepsini değiştirebilirsiniz.',
   'pic.a': 'Sizin resminiz',
   'pic.b': 'Makinenizin diktiği',
   'pic.alt': 'İki yapraklı, ortadan kesilmiş bir narın düz renkli çizimi',
@@ -41,6 +43,7 @@ export const TR: Record<string, string> = {
   'unit.th': 'iplik',
   'ma.h': 'Makinenizi bulun',
   'ma.p': 'Kasnak 19 markadan 247 makineyi ve yanlarında gelen kasnakları tanır. Sizinki listede yoksa bile DST, PES, JEF, VP3 ya da EXP okuyorsa Kasnak’ı kullanabilirsiniz.',
+  'ma.all': '247 makinenin hepsi, dosya biçimleri ve kasnaklarıyla',
   'ma.label': 'Marka ya da model',
   'ma.c1': 'Makine',
   'ma.c2': 'Kayıt biçimi',
@@ -65,7 +68,7 @@ export const TR: Record<string, string> = {
   'faq.1q': 'Tasarımı makineme nasıl aktarırım?',
   'faq.1a': 'Tasarımı makinenizin dosya biçiminde kaydedip USB belleğe atın ve makinede açın. Makinenizi seçtiğinizde biçimi Kasnak belirler.',
   'faq.2q': 'Kasnak eski tasarımlarımı açar mı?',
-  'faq.2a': 'DST, PES, JEF, VP3 ya da EXP dosyasıysa evet. EMB dosyalarında dikişler şifreli olduğu için Kasnak yalnızca önizleme resmini gösterir. Onları, yapıldıkları programdan DST olarak dışa aktarın.',
+  'faq.2a': 'DST, PES, JEF, VP3 ya da EXP dosyasıysa evet. Onları <a href="/open-embroidery-files/">tarayıcınızda da açıp dönüştürebilirsiniz</a>. EMB dosyalarında dikişler şifreli olduğu için Kasnak yalnızca önizleme resmini gösterir. Onları, yapıldıkları programdan DST olarak dışa aktarın.',
   'faq.3q': 'Masaüstü uygulaması mı, tarayıcı mı?',
   'faq.3a': 'Masaüstü uygulamasında her şey var: resimler, bilgisayarınızdaki yazı tipleri ve gerçekçi iplik görünümü. Tarayıcı sürümü hızlı bir deneme ya da başkasının bilgisayarı için uygundur.',
   'faq.4q': 'Kasnak tamamlandı mı?',
@@ -77,12 +80,49 @@ export const TR: Record<string, string> = {
   'ft.help': 'Katkıda bulunun',
   'ft.lic': 'Lisans',
   'ft.count': 'Ziyaretler çerezsiz sayılır',
+
+  // open-embroidery-files/
+  'of.title': 'PES, DST, JEF nakış dosyası açma ve dönüştürme | Kasnak',
+  'of.desc': 'Nakış dosyasını dikiş dikiş görün; DST, PES, JEF, VP3 ya da EXP olarak kaydedin. Ücretsiz, tarayıcınızda, kurulum yok. Dosyalarınız cihazınızda kalır.',
+  'of.h': 'Nakış dosyalarını tarayıcınızda açın ve dönüştürün',
+  'of.p': 'Kasnak Web DST, PES, JEF, VP3 ve EXP dosyalarını açar, her dikişi gösterir ve bu biçimlerden bir başkasıyla kaydeder. Ücretsizdir, hesap açmanız gerekmez. Dosyalarınız cihazınızda kalır.',
+  'of.go': 'Kasnak Web’i açın',
+  'of.get': 'Bilgisayarınıza indirin',
+  'of.1': 'Üç adımda dosya dönüştürün',
+  'of.1h': 'Dosyayı açın',
+  'of.1p': 'Kasnak menüsünden Aç’ı seçin ya da dosyayı sayfanın üzerine sürükleyin.',
+  'of.2h': 'Dikişlere bakın',
+  'of.2p': 'Dikişi izle, dikişleri makinenin diktiği sırayla gösterir. DST ve EXP dosyalarında iplik rengi bulunmaz; önce renkleri kontrol edin.',
+  'of.3h': 'Dışa aktarın',
+  'of.3p': 'Dışa aktar’a basın ve makinenizin okuduğu biçimi işaretleyin. Makinenizi seçtiyseniz o biçim zaten işaretlidir. Sonra yeni dosyayı USB belleğinize kopyalayın.',
+  'of.alt': 'Kasnak’ta açık bir nakış tasarımı: solda araçlar, sağda dikiş ayarları, altta dikiş sırası',
+  'of.f': 'Makineniz hangi biçimi okur?',
+  'of.c1': 'Biçim',
+  'of.c2': 'Ev tipi makineler',
+  'of.c3': 'Sanayi tipi makineler',
+  'of.dst': 'Birçoğu, ikinci biçim olarak',
+  'of.q': 'Bilmeniz gerekenler',
+  'of.1q': 'Boyut sınırı var mı?',
+  'of.1a': 'Her boyuttaki dosyayı açıp inceleyebilirsiniz. Tarayıcı sürümü en çok 30.000 dikişlik tasarımları kaydeder; daha büyükleri için sınırı olmayan ücretsiz masaüstü uygulamasını kullanın.',
+  'of.2q': 'EMB dosyası açar mı?',
+  'of.2a': 'Yalnızca önizleme resmini gösterir, çünkü içindeki dikişler şifrelidir. EMB dosyasını, yapıldığı programdan DST olarak dışa aktarın.',
+  'of.3q': 'Dosyalarım bir yere yüklenir mi?',
+  'of.3a': 'Hayır. Kasnak Web tarayıcınızda çalışır, tasarımlarınız için bir sunucusu yoktur. İlk ziyaretten sonra internet bağlantısı olmadan da çalışır.',
+
+  // machines/
+  'mp.title': '247 nakış makinesi: dosya biçimi ve kasnak ölçüleri | Kasnak',
+  'mp.desc': 'Nakış makineniz hangi dosya biçimini okur, kasnağı ne kadar büyük? Brother, Janome, Bernina, Pfaff, Tajima, Ricoma ve 13 markadan daha toplam 247 model.',
+  'mp.h': 'Nakış makineleri: dosya biçimleri ve kasnaklar',
+  'mp.p': 'Kasnak 19 markadan bu 247 makineyi tanır. Kasnak’ta makinenizi seçin; doğru dosyayı kaydeder, doğru kasnağı gösterir. Modeller yıla ve ülkeye göre değişebilir, gerektiğinde kılavuzunuza bakın.',
+  'mp.brands': 'Markalar',
+  'mp.more': 'Makineniz listede yok mu? DST, PES, JEF, VP3 ya da EXP okuyorsa Kasnak’ı yine kullanabilirsiniz. <a href="https://github.com/Kasnak/Kasnak/issues">Bize yazın</a>, ekleyelim.',
+  'mp.get': 'Kasnak’ı indirin',
+  'mp.open': 'Dosya açın ve dönüştürün',
 };
 
 /** Strings built in code. */
 export const UI = {
   en: {
-    title: 'Kasnak: free embroidery design software',
     pause: 'Pause the sewing', resume: 'Resume the sewing', dark: 'Dark theme', light: 'Light theme',
     version: (v: string) => `Version ${v}`,
     phone: 'Kasnak is made for a computer. On a phone you can look around in the browser edition.',
@@ -95,7 +135,6 @@ export const UI = {
     shots: { edit: 'Kasnak with a flower bouquet open: tools on the left, stitch settings on the right, sewing order below', sew: 'The simulator halfway through the bouquet, with the thread change it is waiting for', final: 'The bouquet shown on a tote bag, with a row of other products to choose from' },
   },
   tr: {
-    title: 'Kasnak: ücretsiz nakış tasarım programı',
     pause: 'Dikişi duraklat', resume: 'Dikişi sürdür', dark: 'Koyu tema', light: 'Açık tema',
     version: (v: string) => `Sürüm ${v}`,
     phone: 'Kasnak bilgisayar için yapıldı. Telefonda tarayıcı sürümüne göz atabilirsiniz.',

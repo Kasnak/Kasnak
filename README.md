@@ -98,7 +98,7 @@ can turn this off in Settings.
 
 ## Machines and files
 
-Kasnak knows 247 machines from 19 brands and the hoops that come with them. If yours is missing, you can still use Kasnak
+Kasnak knows [247 machines from 19 brands](https://kasnak.org/machines/) and the hoops that come with them. You can also [open and convert embroidery files in your browser](https://kasnak.org/open-embroidery-files/). If yours is missing, you can still use Kasnak
 when it reads one of these files:
 
 | File | Used by |
