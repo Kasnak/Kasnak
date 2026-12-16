@@ -2064,13 +2064,14 @@ export class Controller {
           await this.syncDocument(null, []);
           this.set({ savedRevision: this.s.doc.revision });
           this.current.lastAutosaveRevision = this.s.doc.revision;
+          // Only this document's autosave: without a key the desktop drops every tab's and the crashed session's.
+          void this.root.host.clearRecovery(target.session.engine.documentId).catch(() => undefined);
         } catch (e) {
           this.toast('error', this.t('errors.open', { message: errorMessage(e) }));
           if (target?.created) await this.closeSessionLocked(target.session);
         }
       }),
     );
-    void this.engine.host.clearRecovery().catch(() => undefined);
     await this.waitForBounds();
     this.zoomToFit();
   }
