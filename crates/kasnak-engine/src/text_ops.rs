@@ -258,6 +258,18 @@ impl Engine {
         Ok(name)
     }
 
+    /// A built-in font was registered after the start (`kasnak_text::take_wanted_fonts`): every text is
+    /// laid out again.
+    pub fn fonts_loaded(&mut self) {
+        let text = |o: &Object| matches!(o.shape, Shape::Text(_));
+        self.cache.retain(|_, e| !text(&e.object));
+        self.preview_cache.retain(|_, e| !text(&e.object));
+        self.outline_cache.retain(|_, (o, _)| !text(o));
+        self.pattern = None;
+        self.blocks = None;
+        self.colorways = None;
+    }
+
     /// Size range, characters, kind and licence of a font (LT-02, LT-15, LT-16; forwards
     /// `kasnak_text::font_info_with_assets` with the design's embedded fonts).
     pub fn font_info(&self, font: &FontRef) -> Result<kasnak_text::FontInfo> {

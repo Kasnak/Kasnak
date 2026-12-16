@@ -267,6 +267,7 @@ pub(crate) fn shape_lines(
                 parts,
                 chars: chars_of(info.cluster as usize),
                 outline: (!path.is_empty()).then_some(path),
+                cell: None,
             });
         }
         lines.push(out);

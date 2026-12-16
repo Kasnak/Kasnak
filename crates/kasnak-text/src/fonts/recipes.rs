@@ -6,8 +6,8 @@
 //!   cargo test -p kasnak-text --release build_builtin_fonts -- --ignored --nocapture
 //! ```
 //!
-//! `KASNAK_FONT=a,b` rebuilds only those fonts (the README table is always rewritten; it reads
-//! every package, so fetch the exact versions it lists). Check new fonts with `kasfont_gate`.
+//! `KASNAK_FONT=a,b` rebuilds only those fonts (the other rows of the README table stay). Check new
+//! fonts with `kasfont_gate`, Chinese, Japanese and Korean ones with `kasfont_census`.
 //!
 //! The source fonts are the original TrueType files of Google Fonts, all under the SIL Open
 //! Font License 1.1, vendored by the npm packages `@expo-google-fonts/<package>` (fetched
@@ -41,6 +41,17 @@ pub(crate) struct Recipe {
     pub style: fn(Style) -> Style,
     /// Extra space added to every advance (font units).
     pub tracking: i32,
+    /// Character sets of a Chinese, Japanese or Korean font, besides the Latin characters
+    /// (empty for the other fonts).
+    pub sets: &'static [&'static str],
+}
+
+impl Recipe {
+    pub(crate) fn chars(&self) -> Vec<char> {
+        let mut v = builtin_chars();
+        v.extend(self.sets.iter().flat_map(|s| s.chars()).filter(|c| !c.is_control()));
+        v
+    }
 }
 
 fn base() -> Params {
@@ -63,6 +74,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: |s| Style { min_height_mm: 12.0, run_below_mm: 6.0, ..s },
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-brush",
@@ -74,6 +86,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: |s| Style { min_height_mm: 12.0, run_below_mm: 6.0, ..s },
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-serif",
@@ -85,6 +98,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-slab",
@@ -96,6 +110,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-geometric",
@@ -107,6 +122,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-condensed",
@@ -118,6 +134,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-rounded",
@@ -129,6 +146,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-small",
@@ -149,6 +167,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
             ..s
         },
         tracking: 40,
+        sets: &[],
     },
     // ---- LT-02: grown to 17 fonts (2026-12) ----
     Recipe {
@@ -161,6 +180,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-bubble",
@@ -172,6 +192,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: base,
         style: same,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-round-display",
@@ -185,6 +206,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         // too strict; the letters sew clean and open at 8 mm (kasfont_gate).
         style: |s| Style { min_height_mm: 8.0, ..s },
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-line",
@@ -196,6 +218,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: line_params,
         style: line_style,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-line-geometric",
@@ -207,6 +230,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: line_params,
         style: line_style,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-line-hand",
@@ -218,6 +242,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
         params: line_params,
         style: line_style,
         tracking: 0,
+        sets: &[],
     },
     Recipe {
         name: "kasnak-line-script",
@@ -230,8 +255,174 @@ pub(crate) const RECIPES: &[Recipe] = &[
         // Census: visible travel grows above ~12 mm (see the LT-02 report).
         style: |s| Style { max_height_mm: 12.0, ..line_style(s) },
         tracking: 0,
+        sets: &[],
+    },
+    // ---- D-112: Chinese, Japanese and Korean ----
+    // The plain font of each script is made from the centre lines of the thin weight, so no stroke
+    // is lost in crowded characters; the others from the outlines of brush and serif faces.
+    Recipe {
+        name: "kasnak-chinese-simplified",
+        kind: FontCategory::Sans,
+        category: "Chinese (simplified), plain",
+        package: "noto-sans-sc",
+        file: "100Thin/NotoSansSC_100Thin.ttf",
+        family: "Noto Sans SC Thin",
+        params: || plain_params(62.0),
+        style: plain_style,
+        tracking: 0,
+        sets: &[GB2312, HAN_NAMES, FULL_WIDTH],
+    },
+    Recipe {
+        name: "kasnak-chinese-simplified-brush",
+        kind: FontCategory::Script,
+        category: "Chinese (simplified), brush",
+        package: "ma-shan-zheng",
+        file: "400Regular/MaShanZheng_400Regular.ttf",
+        family: "Ma Shan Zheng Regular",
+        params: brush_params,
+        style: brush_style,
+        tracking: 0,
+        sets: &[GB2312, HAN_NAMES, FULL_WIDTH],
+    },
+    Recipe {
+        name: "kasnak-chinese-traditional",
+        kind: FontCategory::Sans,
+        category: "Chinese (traditional), plain",
+        package: "noto-sans-tc",
+        file: "100Thin/NotoSansTC_100Thin.ttf",
+        family: "Noto Sans TC Thin",
+        params: || plain_params(62.0),
+        style: plain_style,
+        tracking: 0,
+        sets: &[BIG5_1, HAN_NAMES, FULL_WIDTH, BOPOMOFO],
+    },
+    Recipe {
+        name: "kasnak-chinese-traditional-kai",
+        kind: FontCategory::Script,
+        category: "Chinese (traditional), regular script (kai)",
+        package: "lxgw-wenkai-tc",
+        file: "700Bold/LXGWWenKaiTC_700Bold.ttf",
+        family: "LXGW WenKai TC Bold",
+        params: brush_params,
+        style: brush_style,
+        tracking: 0,
+        sets: &[BIG5_1, HAN_NAMES, FULL_WIDTH, BOPOMOFO],
+    },
+    Recipe {
+        name: "kasnak-japanese",
+        kind: FontCategory::Sans,
+        category: "Japanese, plain with round corners",
+        package: "m-plus-rounded-1c",
+        file: "100Thin/MPLUSRounded1c_100Thin.ttf",
+        family: "M PLUS Rounded 1c Thin",
+        params: || plain_params(62.0),
+        style: plain_style,
+        tracking: 0,
+        sets: &[JIS_1, JIS_2, HAN_NAMES, FULL_WIDTH, KANA],
+    },
+    Recipe {
+        name: "kasnak-japanese-brush",
+        kind: FontCategory::Script,
+        category: "Japanese, brush",
+        package: "yuji-syuku",
+        file: "400Regular/YujiSyuku_400Regular.ttf",
+        family: "Yuji Syuku Regular",
+        params: brush_params,
+        style: brush_style,
+        tracking: 0,
+        sets: &[JIS_1, JIS_2, HAN_NAMES, FULL_WIDTH, KANA],
+    },
+    Recipe {
+        name: "kasnak-korean",
+        kind: FontCategory::Sans,
+        category: "Korean, plain",
+        package: "noto-sans-kr",
+        file: "100Thin/NotoSansKR_100Thin.ttf",
+        family: "Noto Sans KR Thin",
+        params: || plain_params(66.0),
+        style: |s| Style { min_height_mm: 10.0, run_below_mm: 8.0, ..plain_style(s) },
+        tracking: 0,
+        sets: &[KS_X_1001, FULL_WIDTH, JAMO],
+    },
+    Recipe {
+        name: "kasnak-korean-serif",
+        kind: FontCategory::Serif,
+        category: "Korean, serif (batang)",
+        package: "gowun-batang",
+        file: "700Bold/GowunBatang_700Bold.ttf",
+        family: "Gowun Batang Bold",
+        params: brush_params,
+        style: |s| Style { min_height_mm: 13.0, ..brush_style(s) },
+        tracking: 0,
+        sets: &[KS_X_1001, FULL_WIDTH, JAMO],
+    },
+    Recipe {
+        name: "kasnak-korean-pen",
+        kind: FontCategory::Script,
+        category: "Korean, pen handwriting",
+        package: "nanum-pen-script",
+        file: "400Regular/NanumPenScript_400Regular.ttf",
+        family: "Nanum Pen Script Regular",
+        // Its rings are small: a thinner pen keeps them open.
+        params: || Params { width_scale: 0.84, ..brush_params() },
+        style: |s| Style { min_height_mm: 12.0, ..brush_style(s) },
+        tracking: 0,
+        sets: &[KS_X_1001, FULL_WIDTH, JAMO],
     },
 ];
+
+// Character sets: the national standards (which characters a font of that country has).
+/// Simplified Chinese: GB 2312, 6 763 characters.
+const GB2312: &str = include_str!("charsets/gb2312.txt");
+/// Traditional Chinese: Big5 level 1, 5 401 characters.
+const BIG5_1: &str = include_str!("charsets/big5-1.txt");
+/// Japanese: JIS X 0208 level 1 (2 965) and level 2 (3 390 characters).
+const JIS_1: &str = include_str!("charsets/jis-1.txt");
+const JIS_2: &str = include_str!("charsets/jis-2.txt");
+/// Korean: the 2 350 syllables of KS X 1001.
+const KS_X_1001: &str = include_str!("charsets/ksx1001.txt");
+/// Characters common in names that the standards above leave out.
+const HAN_NAMES: &str = "喆堃珺玥祎翀旻昇璟瑄燊垚犇淼焱彧玮琊甯昉暟曌祺禕筠綉珮峯恒晧晞曦烜煊煒熙燁玹珈珣珩琇琤瑀璿甡睿禛竑羿翊芃苡荞菀葳蒨薇蘅赟軒邠郢鈺鋆鑫锜镕閎霈霖靓韬頔颢馥騫髙﨑黛龑";
+const FULL_WIDTH: &str = "　、。〃々〆〇〈〉《》「」『』〔〕〜・…—·“”‘’！？（），．：；＆％＋－＝／￥～○△□☆♡→←↑↓\
+０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ";
+const KANA: &str = "ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろゎわゐゑをんゔゝゞ\
+ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロヮワヰヱヲンヴヵヶーヽヾ";
+const BOPOMOFO: &str = "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦㄧㄨㄩˊˇˋ˙";
+const JAMO: &str =
+    "ㄱㄲㄳㄴㄵㄶㄷㄸㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅃㅄㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+
+/// Satin from the thin weight of a font, strokes at most `width` units wide.
+fn plain_params(width: f64) -> Params {
+    Params { monoline: Some(width), density: Some(0.52), fit: 2.0, ..Params::default() }
+}
+
+/// Crowded characters need thin columns and little pull compensation to stay open; below 10 mm the
+/// centre lines are sewn as a running stitch.
+fn plain_style(s: Style) -> Style {
+    Style {
+        min_height_mm: 13.0,
+        max_height_mm: 75.0,
+        min_width_mm: 0.7,
+        pull_comp_mm: 0.12,
+        run_below_mm: 10.0,
+        ..s
+    }
+}
+
+fn brush_params() -> Params {
+    Params { crowded: true, width_scale: 0.96, fit: 2.5, ..Params::default() }
+}
+
+fn brush_style(s: Style) -> Style {
+    Style {
+        min_height_mm: 18.0,
+        max_height_mm: 60.0,
+        min_width_mm: 0.7,
+        pull_comp_mm: 0.15,
+        run_below_mm: 10.0,
+        ..s
+    }
+}
 
 /// Single-line fonts: the centre lines of a thin monoline font, one width (as `kasnak-sans`
 /// if sewn as satin).
@@ -289,8 +480,14 @@ fn build_builtin_fonts() {
     let only = std::env::var("KASNAK_FONT").ok();
     let out = repo_assets();
     std::fs::create_dir_all(out.join("licenses")).unwrap();
+    let old_readme = std::fs::read_to_string(out.join("README.md")).unwrap_or_default();
     let mut rows = Vec::new();
     for r in RECIPES {
+        let skip = only.as_deref().is_some_and(|o| !o.split(',').any(|n| n.trim() == r.name));
+        if skip && let Some(row) = old_readme.lines().find(|l| l.starts_with(&format!("| `{}` |", r.name))) {
+            rows.push(row.to_string());
+            continue;
+        }
         let dir = pkgs.join(r.package);
         let bytes = std::fs::read(dir.join(r.file)).expect("source font");
         let face = rustybuzz::ttf_parser::Face::parse(&bytes, 0).expect("face");
@@ -312,20 +509,22 @@ fn build_builtin_fonts() {
             copyright.replace('|', "/")
         );
         rows.push(row);
-        if only.as_deref().is_some_and(|o| !o.split(',').any(|n| n.trim() == r.name)) {
+        if skip {
             continue;
         }
         let opts = Options {
             name: Some(r.name.to_string()),
             license: format!("SIL OFL 1.1 (converted from {})", r.family),
             source: Some(format!("{} {version}; {copyright}; via npm {npm}", r.family)),
-            chars: builtin_chars(),
+            chars: r.chars(),
             params: (r.params)(),
             per_char: Default::default(),
             style: None,
             file_name: r.file.to_string(),
             user: false,
             category: Some(r.kind),
+            east_asian: !r.sets.is_empty(),
+            body: Vec::new(),
         };
         let t = std::time::Instant::now();
         let (mut data, notes) = convert_with(&bytes, &opts).expect("convert");

@@ -11,6 +11,17 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Chinese, Japanese and Korean lettering**, with nine fonts made for embroidery (PLAN.md D-112): simplified and
+  traditional Chinese (plain, brush, regular script), Japanese (plain, brush) and Korean (plain, serif, pen). Every
+  stroke is a satin column, crowded characters get thinner columns so they stay readable, and the letter height is the
+  height of the characters. Below 10 mm (Korean 8 mm) the plain fonts sew a running stitch.
+- New text typed in one of these languages takes the right font by itself. A text with characters its font lacks says
+  which ones, with a button for a font that has them. The font list has groups for Chinese, Japanese and Korean.
+- Vertical text in these fonts is set as in print: characters in square cells, punctuation and brackets in their vertical
+  form, columns from right to left.
+- Command line: `kasnak census --chars` checks the characters you give.
+
 ## [0.7.10] — 2026-12-16
 
 ### Changed

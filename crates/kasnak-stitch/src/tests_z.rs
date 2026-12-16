@@ -44,7 +44,7 @@ fn opts() -> SatinOpts {
 
 /// 20 mm long, 3 mm wide, sewn +x; rail A at y = 0 (the left of the sewing direction on screen).
 fn straight() -> Column {
-    from_rails(&[p(0., 0.), p(20., 0.)], &[p(0., 3.), p(20., 3.)], &[], false).unwrap()
+    from_rails(&[p(0., 0.), p(20., 0.)], &[p(0., 3.), p(20., 3.)], &[], false, false).unwrap()
 }
 
 const R: f64 = 15.0;
@@ -101,7 +101,7 @@ fn even_is_the_old_pattern_exactly() {
             (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(6. * t.cos(), 6. * t.sin())).collect();
         let i: Vec<Point> =
             (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(2. * t.cos(), 2. * t.sin())).collect();
-        from_rails(&o, &i, &[], true).unwrap()
+        from_rails(&o, &i, &[], true, false).unwrap()
     };
     let v2 = SatinFx { auto_spacing: true, v2: true, ..SatinFx::NONE };
     for col in [straight(), arc(), ring] {
@@ -230,7 +230,7 @@ fn lean_on_a_curve() {
 #[test]
 fn lean_never_exceeds_the_machine_max_or_crosses() {
     // 5 mm wide at 60°: unclamped stitches would be 10 mm.
-    let col = from_rails(&[p(0., 0.), p(30., 0.)], &[p(0., 5.), p(30., 5.)], &[], false).unwrap();
+    let col = from_rails(&[p(0., 0.), p(30., 0.)], &[p(0., 5.), p(30., 5.)], &[], false, false).unwrap();
     let pts = top(&col, &SatinOpts { lean: 60f64.to_radians(), ..opts() });
     for (a, b) in legs(&pts) {
         assert!(a.dist(b) <= 7.0 + 1e-9, "{}", a.dist(b));

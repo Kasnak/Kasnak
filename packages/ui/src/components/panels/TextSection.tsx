@@ -16,9 +16,10 @@ import { AngleControl } from './AngleControl';
 import { FontPicker } from '../../lettering/FontPicker';
 import { CharPicker } from '../../lettering/CharPicker';
 import { remapOverrides } from '../../lettering/glyphs';
-import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
+import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, MissingChars, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
 import { GLYPH_STITCH_ICONS } from '../../lettering/controls';
-import { SMALL_FONT, smallFontForNewText, useFontInfo } from '../../lettering/fonts';
+import { fontKey, fontName, isNewText, SMALL_FONT, smallFontForNewText, useFontInfo } from '../../lettering/fonts';
+import { followsText, useScriptFont } from '../../lettering/scripts';
 import { formatNum } from '../../lib/format';
 
 /** Lettering stitches in the picker (D-64: 'outline' = hollow letters, both edges run twice). */
@@ -72,6 +73,21 @@ export function TextSection({
       c.store.setState({ focusField: null });
     }
   }, [focusField, c]);
+
+  // New text typed in Chinese, Japanese or Korean gets a font that has those characters.
+  // Those characters have more strokes: the text grows to the smallest height the font sews well.
+  const typedFont = useScriptFont(c, text);
+  const typedInfo = useFontInfo(c, typedFont);
+  useEffect(() => {
+    if (!spec || !typedFont || typedInfo === undefined || !isNewText(c, obj.id) || !followsText(spec.font) || fontKey(spec.font) === fontKey(typedFont)) return;
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    commit((o) => {
+      const n = withText(text)(o);
+      return n.shape.type === 'text' ? { ...n, shape: { ...n.shape, font: typedFont, height_mm: Math.max(n.shape.height_mm, typedInfo?.min_height_mm ?? 0) } } : n;
+    }, cmdLabel('cmd.text'));
+    c.toast('info', t('lettering.missing.switched', { font: fontName(typedFont) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typedFont, typedInfo]);
 
   if (!spec) return null;
   const set = (patch: Partial<TextSpec>): Mutator => (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, ...patch } } : o);
@@ -147,6 +163,7 @@ export function TextSection({
       <FieldRow label={t('text.font')} stacked>
         <FontPicker obj={obj} preview={preview} cancel={cancel} />
       </FieldRow>
+      <MissingChars obj={obj} commit={commit} />
       {spec.font.source === 'system' && (
         <div className="k-field-row k-font-style">
           <button

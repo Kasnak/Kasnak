@@ -113,8 +113,9 @@ export const FALLBACK_CHARS = Array.from(
 );
 
 /** Groups of the character picker. */
-export function charGroup(ch: string): 'letters' | 'accented' | 'digits' | 'punctuation' | 'symbols' {
+export function charGroup(ch: string): 'letters' | 'accented' | 'digits' | 'punctuation' | 'symbols' | 'cjk' {
   if (/^[A-Za-z]$/.test(ch)) return 'letters';
+  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]$/u.test(ch)) return 'cjk';
   if (/^\p{L}$/u.test(ch)) return 'accented';
   if (/^\p{N}$/u.test(ch)) return 'digits';
   if (/^\p{P}$/u.test(ch)) return 'punctuation';
@@ -196,6 +197,7 @@ export async function applyFont(c: Controller, ids: string[], key: string): Prom
   } else font = fontFromKey(key);
   if (!font) return false;
   const f = font;
+  for (const id of ids) newTexts.get(c)?.delete(id);
   return c.updateObjects(ids, (o) => (o.shape.type === 'text' ? { ...o, shape: { ...o.shape, font: o.shape.font.source === 'system' && f.source === 'system' ? { ...f, bold: o.shape.font.bold, italic: o.shape.font.italic } : f } } : o), cmdLabel('lettering.cmd.font'), { endPreview: true });
 }
 
@@ -214,6 +216,9 @@ export function markNewText(c: Controller, id: string): void {
   if (!s) newTexts.set(c, (s = new Set()));
   s.add(id);
 }
+
+/** Was this text added in this session and never given a font by hand or by its size? */
+export const isNewText = (c: Controller, id: string): boolean => !!newTexts.get(c)?.has(id);
 
 /**
  * The small-text font for new text `obj` given height `height` (once): when the text still has the

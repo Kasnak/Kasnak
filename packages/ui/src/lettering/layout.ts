@@ -14,6 +14,7 @@ import { applyAffine, boundsOfPoints, invert, IDENTITY_AFFINE } from '../lib/geo
 import { flattenPath } from '../lib/bezier';
 import { isInked, letters as letterRefs, overrideOf, rotateVec, type LetterRef } from './glyphs';
 import { warpPoint } from './envelope';
+import { fontScript } from './scripts';
 
 /** One letter in the straight layout (text-local mm at the object's own spacing). */
 export interface LetterGeom {
@@ -110,7 +111,8 @@ export function readProbe(spec: TextSpec, lsp: number, outlines: Polyline[], has
       2 * h,
     )
       .map((g) => boxOf(g)!)
-      .sort((a, b) => a.min.x - b.min.x);
+      // East Asian fonts: the first column is the one on the right.
+      .sort((a, b) => (spec.font.source === 'builtin' && fontScript(spec.font.name) ? b.min.x - a.min.x : a.min.x - b.min.x));
     const inkedLines = [...byLine.keys()].sort((a, b) => a - b);
     for (const b of clusters) {
       const k = cols.findIndex((c) => b.min.x >= c.min.x - 1e-6 && b.max.x <= c.max.x + 1e-6);

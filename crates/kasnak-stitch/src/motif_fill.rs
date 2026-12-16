@@ -92,7 +92,7 @@ pub(crate) fn generate(
 ) -> Result<Plan> {
     let spec = Spec::new(p, env);
     if let Geo::Column { a, b, rungs, closed } = geo
-        && let Some(col) = crate::satin::from_rails(a, b, rungs, *closed)
+        && let Some(col) = crate::satin::from_rails(a, b, rungs, *closed, false)
     {
         return Ok(column(&col, &spec, drawing, entry, exit));
     }

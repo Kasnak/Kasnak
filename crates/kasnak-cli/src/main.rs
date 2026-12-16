@@ -377,6 +377,10 @@ enum Cmd {
         /// Cap heights in mm, separated by commas.
         #[arg(long, value_delimiter = ',', default_value = "8,15", value_name = "MM")]
         sizes: Vec<f64>,
+        /// Characters to check instead of the letters, digits and Turkish letters (for example
+        /// Chinese, Japanese or Korean ones).
+        #[arg(long, value_name = "TEXT")]
+        chars: Option<String>,
         /// Print JSON (every letter) instead of the table.
         #[arg(long)]
         json: bool,
@@ -625,7 +629,9 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Measure { file, machine, design, travel, json } => {
             measure::measure(&out, &file, machine.as_deref(), design.as_deref(), travel, json)
         }
-        Cmd::Census { fonts, sizes, json } => measure::census(&out, &fonts, &sizes, json),
+        Cmd::Census { fonts, sizes, chars, json } => {
+            measure::census(&out, &fonts, &sizes, chars.as_deref(), json)
+        }
         Cmd::Check(args) => check::run(args).map(|code| {
             if code != 0 {
                 std::process::exit(code)

@@ -14,7 +14,8 @@ import type { Mutator } from '../components/panels/useObjectEdit';
 import { formatNum } from '../lib/format';
 import { viewPalette } from '../production/colorways';
 import { convertTextToObjects, resetLetters, setPlaceholder, withSpec } from './commands';
-import { isSmallFont, SMALL_FONT, sizeStatus, useFontInfo } from './fonts';
+import { fontName, isSmallFont, SMALL_FONT, sizeStatus, useFontInfo } from './fonts';
+import { textScripts, useScriptFont } from './scripts';
 import { ThreadSwatches } from './controls';
 import { placeholders } from './roster';
 // ui-fn (hooping/roster/font): the name list opens in the function panel
@@ -53,7 +54,8 @@ export function SizeRange({ obj, commit }: Pick<EditProps, 'obj' | 'commit'>) {
   if (st === 'ok') return <p className="k-field-hint k-lt-range">{t('lettering.size.good', { min, max })}</p>;
   const target = st === 'small' ? info.min_height_mm : info.max_height_mm;
   // Below the font's range: the small-text font, when it covers this height (Zigzag head-to-head)
-  const small = st === 'small' && !isSmallFont(spec.font) && sizeStatus(spec.height_mm, smallInfo) === 'ok';
+  // and the letters (it has none of the Chinese, Japanese and Korean ones)
+  const small = st === 'small' && !isSmallFont(spec.font) && sizeStatus(spec.height_mm, smallInfo) === 'ok' && !textScripts(spec.text).size;
   return (
     <p className="k-banner warning k-lt-range" role="note">
       {t(st === 'small' ? 'lettering.size.tooSmall' : 'lettering.size.tooLarge', { min, max })}{' '}
@@ -67,6 +69,31 @@ export function SizeRange({ obj, commit }: Pick<EditProps, 'obj' | 'commit'>) {
       <button type="button" className="k-link-btn" onClick={() => commit(patchSpec({ height_mm: target }), cmdLabel('cmd.text'))}>
         {t('lettering.size.use', { value: formatNum(target, i18n.language) })}
       </button>
+    </p>
+  );
+}
+
+/** Characters of the text the font lacks (sewn as empty boxes), with a font that has them. */
+export function MissingChars({ obj, commit }: Pick<EditProps, 'obj' | 'commit'>) {
+  const { t } = useTranslation();
+  const c = useController();
+  const spec = obj.shape.type === 'text' ? obj.shape : null;
+  const info = useFontInfo(c, spec?.font ?? null);
+  const font = useScriptFont(c, spec?.text ?? '');
+  if (!spec || !info?.chars?.length) return null;
+  const known = new Set(info.chars);
+  // Letters only: signs and accents may be built from others.
+  const missing = [...new Set(spec.text)].filter((ch) => /\p{L}/u.test(ch) && !known.has(ch) && !known.has(ch.normalize('NFC')));
+  if (!missing.length) return null;
+  const other = font && JSON.stringify(font) !== JSON.stringify(spec.font) ? font : null;
+  return (
+    <p className="k-banner warning k-lt-range" role="note">
+      {t('lettering.missing.text', { chars: missing.slice(0, 8).join(' ') + (missing.length > 8 ? ' …' : '') })}{' '}
+      {other && (
+        <button type="button" className="k-link-btn" onClick={() => commit(patchSpec({ font: other }), cmdLabel('lettering.cmd.font'))}>
+          {t('lettering.missing.use', { font: fontName(other) })}
+        </button>
+      )}
     </p>
   );
 }

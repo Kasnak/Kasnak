@@ -7914,9 +7914,7 @@ p.k-field-hint {
 }
 .k-lt-font-title {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .k-lt-font-sub {
   font-size: var(--fs-xs);

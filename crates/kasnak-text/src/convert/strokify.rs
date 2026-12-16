@@ -43,6 +43,17 @@ pub(crate) struct Params {
     pub min_coverage: f64,
     /// Force one width (font units) for every stroke: monoline fonts and the small-text font.
     pub monoline: Option<f64>,
+    /// Satin from the thin weight of a font (East Asian fonts, with `monoline` as the widest
+    /// stroke): the share of the space between neighbouring strokes a stroke may fill, see
+    /// [`thin_to_satin`].
+    pub density: Option<f64>,
+    /// For fonts with many short strokes close together (East Asian brush and serif fonts):
+    /// corners between short strokes are found, short ticks across a stroke are kept and the
+    /// width of a tip is measured across the shape.
+    pub crowded: bool,
+    /// How closely the fitted curves and widths follow the outline, relative to the default (larger =
+    /// smaller file).
+    pub fit: f64,
     /// Multiply measured widths (fine weight tuning).
     pub width_scale: f64,
     /// Narrowest stroke width (font units); thinner strokes (hairlines) are widened.
@@ -60,6 +71,9 @@ impl Default for Params {
             smooth: 0.6,
             min_coverage: 0.72,
             monoline: None,
+            density: None,
+            crowded: false,
+            fit: 1.0,
             width_scale: 1.0,
             min_width: 0.0,
         }
@@ -129,7 +143,7 @@ impl Graph {
 
     /// Remove spurs: leaf branches at a junction that are short and end in a point (radius at
     /// the tip well below the junction's), or very short.
-    fn prune(&mut self, ratio: f64, short: f64, cell: f64) {
+    fn prune(&mut self, ratio: f64, short: f64, cell: f64, crowded: bool) {
         for _ in 0..200 {
             let mut best: Option<(usize, f64)> = None;
             for (i, b) in self.live() {
@@ -147,8 +161,10 @@ impl Graph {
                 // Short stubs that end as wide as the junction are real stroke ends (the top of
                 // an M stem); tiny or pointed ones are corner spurs.
                 let stub = self.rad[tip] >= 0.8 * rj;
-                let spur = len < 0.5 * rj + cell
-                    || (!stub && len < short * rj + cell)
+                // A tick across a stroke ends about as wide as it is; a spur into a corner does not.
+                let tick = crowded && self.rad[tip] >= 0.5 * rj;
+                let spur = len < if tick { 0.3 } else { 0.5 } * rj + cell
+                    || (!stub && !tick && len < short * rj + cell)
                     || (pointed && len < ratio * rj);
                 if spur && best.is_none_or(|(_, l)| len < l) {
                     best = Some((i, len));
@@ -803,7 +819,7 @@ fn skeleton_strokes(
     p: &Params,
 ) -> (Vec<RawStroke>, f64, f64) {
     let mut g = graph_of(part, cell);
-    g.prune(p.spur_ratio, p.short_spur, cell);
+    g.prune(p.spur_ratio, p.short_spur, cell, p.crowded);
     g.collapse_bridges();
     let total: f64 = g.live().map(|(_, b)| b.len()).sum();
     let rmax = g.rad.iter().copied().fold(0.0, f64::max).max(west / 2.0);
@@ -840,6 +856,9 @@ pub(crate) fn strokify(polys: &[Polygon], raw: &[Polygon], p: &Params) -> Stroki
                 return;
             }
             for s in &mut strokes {
+                if p.crowded && s.closed {
+                    keep_hole(s);
+                }
                 for w in &mut s.widths {
                     *w = match p.monoline {
                         Some(m) => m,
@@ -923,7 +942,127 @@ pub(crate) fn strokify(polys: &[Polygon], raw: &[Polygon], p: &Params) -> Stroki
             }
         }
     }
+    if let (Some(width), Some(density)) = (p.monoline, p.density) {
+        thin_to_satin(&mut out.strokes, polys, width, density);
+    }
     out
+}
+
+/// A ring drawn with a thick brush keeps a hole that stays open in thread: at least 45 % of the
+/// distance across its centre line.
+fn keep_hole(s: &mut RawStroke) {
+    let n = s.pts.len();
+    let across = |a: f64| {
+        let t = Point::new(a.cos(), a.sin());
+        let (lo, hi) = s
+            .pts
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p.dot(t)), h.max(p.dot(t))));
+        hi - lo
+    };
+    let narrow =
+        (0..12).map(|k| across(f64::from(k) * std::f64::consts::PI / 12.0)).fold(f64::INFINITY, f64::min);
+    let mean = s.widths.iter().sum::<f64>() / n.max(1) as f64;
+    let scale = (0.55 * narrow / mean.max(1e-9)).min(1.0);
+    for w in &mut s.widths {
+        *w *= scale;
+    }
+}
+
+/// Turn the centre lines of a thin font (outline `polys`) into satin columns at most `width`
+/// wide, as a digitizer would:
+/// - the last bit of a free end, where the centre line of a thin stroke runs into a corner of its
+///   end, runs on in the stroke's own direction to the outline;
+/// - dots become squares of the stroke width;
+/// - crowded characters get narrower strokes: `density` × the distance between neighbouring
+///   strokes (its 15th percentile; never over 0.62 × the 4th), one width for the whole character;
+/// - small rings keep a hole.
+fn thin_to_satin(strokes: &mut [RawStroke], polys: &[Polygon], width: f64, density: f64) {
+    const STEP: f64 = 8.0;
+    let thin = kasnak_geom::width_estimate(polys).max(1.0);
+    let index = SegmentIndex::from_polygons(polys);
+    let length = |p: &[Point]| -> f64 { p.windows(2).map(|w| w[0].dist(w[1])).sum() };
+    for s in strokes.iter_mut().filter(|s| !s.closed) {
+        for end in [0, 1] {
+            if !s.free[end] || length(&s.pts) < 6.0 * thin {
+                continue;
+            }
+            if end == 1 {
+                s.pts.reverse();
+            }
+            let cut = 1.5 * thin;
+            let (a, b) = (point_along(&s.pts, cut), point_along(&s.pts, 3.0 * cut));
+            let mut acc = 0.0;
+            let mut keep = 1;
+            while keep + 1 < s.pts.len() {
+                acc += s.pts[keep].dist(s.pts[keep - 1]);
+                if acc > cut {
+                    break;
+                }
+                keep += 1;
+            }
+            let t = (a - b).normalized();
+            let reach = index.ray_hit(a, t, 0.0, 10.0 * thin).map_or(cut, |h| h.0);
+            s.pts.splice(..keep, [a + t * reach, a]);
+            if end == 1 {
+                s.pts.reverse();
+            }
+        }
+    }
+    // Distance from every stroke to its neighbours, straight across.
+    let lines: Vec<Vec<Point>> = strokes
+        .iter()
+        .map(|s| {
+            let mut pts = s.pts.clone();
+            if s.closed {
+                pts.push(s.pts[0]);
+            }
+            let n = (length(&pts) / STEP).ceil().max(1.0);
+            let total = length(&pts);
+            (0..=n as usize).map(|i| point_along(&pts, total * i as f64 / n)).collect()
+        })
+        .collect();
+    let mut gaps: Vec<f64> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        for (k, w) in line.windows(2).enumerate() {
+            let (m, t) = ((w[0] + w[1]) * 0.5, (w[1] - w[0]).normalized());
+            let mut near = f64::INFINITY;
+            for (j, other) in lines.iter().enumerate() {
+                for (l, v) in other.windows(2).enumerate() {
+                    if i == j && l.abs_diff(k) < 6 {
+                        continue;
+                    }
+                    let d = v[1] - v[0];
+                    // Only strokes running alongside (within 10°): one that crosses, joins or turns back (て) is
+                    // no neighbour.
+                    if d.normalized().dot(t).abs() < 0.985 {
+                        continue;
+                    }
+                    let (a, b) = ((v[0] - m).dot(t), (v[1] - m).dot(t));
+                    if a.min(b) <= 0.0 && a.max(b) >= 0.0 {
+                        let across = v[0].lerp(v[1], if (b - a).abs() > 1e-9 { -a / (b - a) } else { 0.0 });
+                        near = near.min(across.dist(m));
+                    }
+                }
+            }
+            // Pieces of one line (a stroke cut at a joint) are no neighbours either.
+            gaps.push(if near < thin { f64::INFINITY } else { near });
+        }
+    }
+    gaps.sort_by(f64::total_cmp);
+    let at = |q: f64| gaps.get((gaps.len() as f64 * q) as usize).copied().unwrap_or(f64::INFINITY);
+    let w = (density * at(0.15)).min(0.62 * at(0.04)).clamp(0.45 * width, width);
+    for s in strokes {
+        let len = length(&s.pts);
+        let ring = if s.closed { (len / std::f64::consts::PI * 0.36).min(w) } else { w };
+        if !s.closed && s.free == [true, true] && len < w {
+            let (a, b) = (s.pts[0], s.pts[s.pts.len() - 1]);
+            let t = if len > 0.4 * w { (b - a).normalized() } else { Point::new(0.0, 1.0) };
+            let c = (a + b) * 0.5;
+            s.pts = vec![c - t * (w / 2.0), c, c + t * (w / 2.0)];
+        }
+        s.widths = vec![ring; s.pts.len()];
+    }
 }
 
 /// True if a stroke runs vertically or horizontally (within 10°) just before its end.
@@ -1004,6 +1143,104 @@ fn extend_corner_ends(strokes: &mut [RawStroke], index: &SegmentIndex, cell: f64
 /// A piece of a chain: points, widths, free ends, closed.
 type Piece = (Vec<Point>, Vec<f64>, [bool; 2], bool);
 
+/// Corners of a chain between straight runs, also short ones: the vertices of its simplified
+/// polyline that turn by `corner_deg` where the outline has a corner too (a round turn stays one
+/// stroke).
+fn polyline_corners(ch: &Chain, rmed: f64, corner_deg: f64, index: &SegmentIndex) -> Vec<usize> {
+    fn rec(p: &[Point], a: usize, b: usize, tol: f64, out: &mut Vec<usize>) {
+        let far = (a + 1..b)
+            .map(|i| (kasnak_geom::polyline::closest_point_on_segment(p[i], p[a], p[b]).0.dist(p[i]), i))
+            .fold((0.0, a), |m, x| if x.0 > m.0 { x } else { m });
+        if far.0 > tol {
+            rec(p, a, far.1, tol, out);
+            out.push(far.1);
+            rec(p, far.1, b, tol, out);
+        }
+    }
+    let n = ch.pts.len();
+    // A closed chain is opened at its point farthest from the middle: a corner, if it has any.
+    let mid = ch.pts.iter().fold(Point::ZERO, |a, &p| a + p) * (1.0 / n as f64);
+    let first = if ch.closed {
+        (0..n).max_by(|&a, &b| ch.pts[a].dist(mid).total_cmp(&ch.pts[b].dist(mid))).unwrap_or(0)
+    } else {
+        0
+    };
+    let count = n + usize::from(ch.closed);
+    let pts: Vec<Point> = (0..count).map(|i| ch.pts[(first + i) % n]).collect();
+    let mut v = vec![0];
+    if ch.closed {
+        let far = (0..n).max_by(|&a, &b| pts[a].dist(pts[0]).total_cmp(&pts[b].dist(pts[0]))).unwrap_or(0);
+        rec(&pts, 0, far, 0.4 * rmed, &mut v);
+        v.push(far);
+        rec(&pts, far, n, 0.4 * rmed, &mut v);
+    } else {
+        rec(&pts, 0, count - 1, 0.4 * rmed, &mut v);
+    }
+    v.push(count - 1);
+    let m = v.len();
+    let mut out = Vec::new();
+    // How far the outline reaches past the turn, in radii (1 = round): a ring is round unless it is clearly
+    // angular.
+    let sharp = if ch.closed { 1.42 } else { 1.15 };
+    // A corner at chain point `at` between the runs a → b and c → d?
+    let corner = |[a, b]: [usize; 2], [c, d]: [usize; 2], at: usize| {
+        let (u, w) = (pts[b] - pts[a], pts[d] - pts[c]);
+        let (short, turn) =
+            (u.length().min(w.length()), u.normalized().dot(w.normalized()).clamp(-1.0, 1.0).acos());
+        let side = (u.normalized() - w.normalized()).normalized();
+        short >= 0.9 * rmed
+            && turn >= corner_deg.to_radians()
+            && index
+                .ray_hit(pts[at], side, 0.0, 6.0 * rmed)
+                .is_some_and(|h| h.0 > sharp * ch.r[(first + at) % n])
+    };
+    let prev = |k: usize| v[if k == 0 { m - 2 } else { k - 1 }];
+    let mut k = usize::from(!ch.closed);
+    while k + 1 < m {
+        if corner([prev(k), v[k]], [v[k], v[k + 1]], v[k]) {
+            out.push((first + v[k]) % n);
+        } else if k + 2 < m && pts[v[k]].dist(pts[v[k + 1]]) < 2.4 * rmed {
+            // The centre line often cuts a corner in two half turns.
+            let at = (v[k] + v[k + 1]) / 2;
+            if corner([prev(k), v[k]], [v[k + 1], v[k + 2]], at) {
+                out.push((first + at) % n);
+                k += 1;
+            }
+        }
+        k += 1;
+    }
+    out.sort_unstable();
+    out.dedup();
+    // One corner on a ring is where the pen started, not a corner.
+    if ch.closed && out.len() < 2 { Vec::new() } else { out }
+}
+
+/// Drop the last points of a free end where the skeleton radius shrinks towards the tip or the
+/// centre line bends into a corner of the end: the extension goes on in the stroke's direction and
+/// measures the width across the shape instead.
+fn drop_tip(pts: &mut Vec<Point>, ws: &mut Vec<f64>) {
+    let mid = ws[ws.len() / 2];
+    let back: Vec<Point> = pts.iter().rev().copied().collect();
+    let (a, b) = (point_along(&back, 0.5 * mid), point_along(&back, 1.5 * mid));
+    let bend = (back[0] - a).normalized().dot((a - b).normalized());
+    let bent = bend < 35f64.to_radians().cos() && a.dist(b) > 0.8 * mid;
+    let mut full = 0.0f64;
+    let mut d = 0.0;
+    for i in (1..pts.len()).rev() {
+        full = full.max(ws[i]);
+        d += pts[i].dist(pts[i - 1]);
+        if d > mid {
+            break;
+        }
+    }
+    let mut cut = 0.0;
+    while pts.len() > 3 && (cut < 0.7 * mid && ws[ws.len() - 1] < 0.9 * full || bent && cut < 0.5 * mid) {
+        cut += pts[pts.len() - 1].dist(pts[pts.len() - 2]);
+        pts.pop();
+        ws.pop();
+    }
+}
+
 /// Smooth a chain, split it at corners and extend its free ends.
 fn chain_strokes(ch: Chain, index: &SegmentIndex, cell: f64, p: &Params) -> Vec<RawStroke> {
     let step = cell.max(1.0);
@@ -1017,10 +1254,17 @@ fn chain_strokes(ch: Chain, index: &SegmentIndex, cell: f64, p: &Params) -> Vec<
         v[v.len() / 2]
     };
     let half = ((p.smooth * 2.0 * rmed / step).round() as usize).clamp(1, 12);
-    let pts = smooth_points(&ch.pts, ch.closed, half);
     let r = smooth_values(&ch.r, ch.closed, half.min(4));
     let mut widths: Vec<f64> = r.iter().map(|&x| 2.0 * x).collect();
-    let cut = corners(&pts, &r, ch.closed, p.corner_deg, cell);
+    let (pts, cut) = if p.crowded {
+        let cut = polyline_corners(&ch, rmed, p.corner_deg, index);
+        // The pieces are smoothed one by one below, so the corners stay sharp.
+        (if cut.is_empty() { smooth_points(&ch.pts, ch.closed, half) } else { ch.pts.clone() }, cut)
+    } else {
+        let pts = smooth_points(&ch.pts, ch.closed, half);
+        let cut = corners(&pts, &r, ch.closed, p.corner_deg, cell);
+        (pts, cut)
+    };
 
     // Split into pieces at corners.
     let mut pieces: Vec<Piece> = Vec::new();
@@ -1068,7 +1312,13 @@ fn chain_strokes(ch: Chain, index: &SegmentIndex, cell: f64, p: &Params) -> Vec<
         if pts.len() < 2 {
             continue;
         }
+        if p.crowded && !cut.is_empty() {
+            pts = smooth_points(&pts, false, half);
+        }
         if free[1] {
+            if p.crowded {
+                drop_tip(&mut pts, &mut ws);
+            }
             let (ep, ew) = extend_end(&pts, &ws, index, cell, false);
             pts.extend(ep);
             ws.extend(ew);
@@ -1076,6 +1326,9 @@ fn chain_strokes(ch: Chain, index: &SegmentIndex, cell: f64, p: &Params) -> Vec<
         if free[0] {
             pts.reverse();
             ws.reverse();
+            if p.crowded {
+                drop_tip(&mut pts, &mut ws);
+            }
             let (ep, ew) = extend_end(&pts, &ws, index, cell, false);
             pts.extend(ep);
             ws.extend(ew);
@@ -1396,7 +1649,7 @@ pub(crate) fn debug_skeleton(polys: &[Polygon], p: &Params) -> String {
         let mut g = graph_of(part, cell);
         for stage in ["raw", "pruned"] {
             if stage == "pruned" {
-                g.prune(p.spur_ratio, p.short_spur, cell);
+                g.prune(p.spur_ratio, p.short_spur, cell, p.crowded);
             }
             let _ = writeln!(s, "part (cell {cell:.1}, {stage}):");
             for (i, b) in g.live() {

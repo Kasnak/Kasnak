@@ -369,10 +369,10 @@ fn measure_letter(font: &str, size: f64, ch: char) -> Result<Letter> {
     })
 }
 
-fn census_font(font: &str, size: f64) -> FontRow {
+fn census_font(font: &str, size: f64, chars: &str) -> FontRow {
     let covered = kasnak_text::builtin_font_chars(font).unwrap_or_default();
     let mut row = FontRow { font: font.to_string(), cap_height_mm: size, ..Default::default() };
-    for ch in CENSUS_CHARS.chars() {
+    for ch in chars.chars() {
         if !covered.contains(&ch) {
             row.missing.push(ch);
             continue;
@@ -408,7 +408,8 @@ fn census_font(font: &str, size: f64) -> FontRow {
 }
 
 /// `kasnak census`.
-pub fn census(out: &Out, fonts: &str, sizes: &[f64], json: bool) -> Result<()> {
+pub fn census(out: &Out, fonts: &str, sizes: &[f64], chars: Option<&str>, json: bool) -> Result<()> {
+    let chars = chars.unwrap_or(CENSUS_CHARS);
     let builtin = Engine::fonts().builtin;
     let fonts: Vec<String> = if fonts.eq_ignore_ascii_case("all") {
         builtin.clone()
@@ -425,7 +426,8 @@ pub fn census(out: &Out, fonts: &str, sizes: &[f64], json: bool) -> Result<()> {
         fonts.iter().flat_map(|f| sizes.iter().map(move |&s| (f.as_str(), s))).collect();
     // One thread per font and size; results kept in a fixed order (deterministic output).
     let rows: Vec<FontRow> = std::thread::scope(|scope| {
-        let handles: Vec<_> = jobs.iter().map(|&(f, s)| scope.spawn(move || census_font(f, s))).collect();
+        let handles: Vec<_> =
+            jobs.iter().map(|&(f, s)| scope.spawn(move || census_font(f, s, chars))).collect();
         handles.into_iter().map(|h| h.join().expect("census thread")).collect()
     });
     if json {

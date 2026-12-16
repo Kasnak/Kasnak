@@ -11,6 +11,7 @@ import { useApp, useController } from '../app/context';
 import type { Mutator } from '../components/panels/useObjectEdit';
 import { applyFont, FONT_CATEGORIES, fontCategory, fontFromKey, fontKey, fontName, loadFontInfo, prettyFontName, toggleFavourite, type FontCategory } from './fonts';
 import { fontPreviews, previewText } from './probe';
+import { fontScript, scriptSample, SCRIPTS, textScripts, type Script } from './scripts';
 import { OutlinePreview } from './controls';
 import { scratchAvailable } from './scratch';
 import { formatNum } from '../lib/format';
@@ -23,32 +24,44 @@ export interface FontRow {
   /** 'builtin' | 'mine' | 'design' | 'system' */
   source: 'builtin' | 'mine' | 'design' | 'system';
   category: FontCategory;
+  /** Built-in font for Chinese, Japanese or Korean. */
+  script?: Script | null;
   info?: FontInfo | null;
 }
 
-type Filter = 'all' | 'favourites' | FontCategory | 'mine' | 'system';
+type Filter = 'all' | 'favourites' | FontCategory | Script | 'mine' | 'system';
 
-/** Rows of the picker for the given filter and search (favourites first, then by name). */
-export function fontRows(all: FontRow[], filter: Filter, query: string, favourites: string[]): FontRow[] {
+/**
+ * Rows of the picker for the given filter and search (favourites first, then by name). Fonts for
+ * Chinese, Japanese and Korean show in their own groups, and first for a text in that language.
+ */
+export function fontRows(all: FontRow[], filter: Filter, query: string, favourites: string[], text = ''): FontRow[] {
   const q = query.trim().toLowerCase();
   const fav = new Set(favourites);
+  const scripts = textScripts(text);
+  const fits = (r: FontRow) => !!r.script && scripts.has(r.script);
+  const elsewhere = (r: FontRow) => !!r.script && !fits(r) && !fav.has(r.key) && !q;
   return all
     .filter((r) => {
       if (q && !r.name.toLowerCase().includes(q)) return false;
       switch (filter) {
         case 'all':
-          return r.source !== 'system' || fav.has(r.key) || !!q;
+          return (r.source !== 'system' || fav.has(r.key) || !!q) && !elsewhere(r);
         case 'favourites':
           return fav.has(r.key);
         case 'mine':
           return r.source === 'mine' || r.source === 'design';
         case 'system':
           return r.source === 'system';
+        case 'chinese':
+        case 'japanese':
+        case 'korean':
+          return r.script === filter;
         default:
-          return r.category === filter && (r.source !== 'system' || !!q || fav.has(r.key));
+          return r.category === filter && !elsewhere(r) && (r.source !== 'system' || !!q || fav.has(r.key));
       }
     })
-    .sort((a, b) => Number(fav.has(b.key)) - Number(fav.has(a.key)) || sourceRank(a) - sourceRank(b) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(fav.has(b.key)) - Number(fav.has(a.key)) || Number(fits(b)) - Number(fits(a)) || sourceRank(a) - sourceRank(b) || a.name.localeCompare(b.name));
 }
 
 const sourceRank = (r: FontRow) => (r.source === 'design' ? 0 : r.source === 'mine' ? 1 : r.source === 'builtin' ? 2 : 3);
@@ -100,20 +113,29 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
       }
     }
     for (const m of lettering.myFonts) if (!m.asset || !seen.has(`e:${m.asset}`)) add({ key: `m:${m.id}`, name: m.name, source: 'mine', category: fontCategory(m.name) });
-    for (const b of fonts.builtin) add({ key: `b:${b}`, name: prettyFontName(b), source: 'builtin', category: fontCategory(b, infos[`b:${b}`]) });
+    for (const b of fonts.builtin) add({ key: `b:${b}`, name: prettyFontName(b), source: 'builtin', category: fontCategory(b, infos[`b:${b}`]), script: fontScript(b) });
     for (const s of fonts.system) add({ key: `s:${s}`, name: s, source: 'system', category: fontCategory(s) });
     if (spec && !seen.has(curKey)) add({ key: curKey, name: fontName(spec.font, lettering.myFonts), source: spec.font.source === 'system' ? 'system' : spec.font.source === 'builtin' ? 'builtin' : 'design', category: fontCategory(fontName(spec.font)) });
     return rows.map((r) => ({ ...r, info: infos[r.key] }));
   }, [fonts, lettering.myFonts, design, infos, spec, curKey]);
 
-  const rows = useMemo(() => fontRows(all, filter, query, lettering.favourites), [all, filter, query, lettering.favourites]);
-  const text = previewText(spec?.text, t('lettering.fonts.sample'));
+  const rows = useMemo(() => fontRows(all, filter, query, lettering.favourites, spec?.text), [all, filter, query, lettering.favourites, spec?.text]);
+  const userText = previewText(spec?.text, t('lettering.fonts.sample'));
+  // A font of another writing system shows a word of its own.
+  const textFor = (key: string): string => {
+    const name = key.startsWith('b:') ? key.slice(2) : '';
+    const script = fontScript(name);
+    return script && !textScripts(userText).has(script) ? scriptSample(name) : userText;
+  };
+  const cacheKey = (key: string) => `${textFor(key)}|${key}`;
 
   // Font facts (size ranges, groups) for the built-in and design fonts while the list is open.
   useEffect(() => {
     if (!open) return;
     let live = true;
-    const keys = all.filter((r) => r.source === 'builtin' || r.source === 'design').map((r) => r.key).filter((k) => !(k in infos));
+    // The large fonts are only read when they are on show (the web edition downloads them then).
+    const shown = new Set(rows.map((r) => r.key));
+    const keys = all.filter((r) => (r.source === 'builtin' && (!r.script || shown.has(r.key))) || r.source === 'design').map((r) => r.key).filter((k) => !(k in infos));
     if (!keys.length) return;
     void Promise.all(keys.map((k) => loadFontInfo(c.engine, fontFromKey(k)).then((i) => [k, i] as const))).then((res) => {
       if (live) setInfos((cur) => ({ ...cur, ...Object.fromEntries(res) }));
@@ -121,24 +143,27 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
     return () => {
       live = false;
     };
-  }, [open, all, infos, c]);
+  }, [open, all, rows, infos, c]);
 
   // Previews of the rows on show (at most 40 at a time), in the scratch document.
   const shownKeys = rows.slice(0, 40).map((r) => r.key);
-  const missing = shownKeys.filter((k) => !previewCache.has(`${text}|${k}`));
-  const missingKey = missing.join(',');
+  const missing = shownKeys.filter((k) => !previewCache.has(cacheKey(k)));
+  const missingKey = missing.map(cacheKey).join(',');
   useEffect(() => {
     if (!open || !missing.length || !scratchAvailable(c)) return;
     let live = true;
-    void fontPreviews(c, text, missing).then((m) => {
-      for (const k of missing) previewCache.set(`${text}|${k}`, m.get(k) ?? null);
-      if (live) setTick((n) => n + 1);
-    });
+    const byText = new Map<string, string[]>();
+    for (const k of missing) byText.set(textFor(k), [...(byText.get(textFor(k)) ?? []), k]);
+    for (const [text, keys] of byText)
+      void fontPreviews(c, text, keys).then((m) => {
+        for (const k of keys) previewCache.set(`${text}|${k}`, m.get(k) ?? null);
+        if (live) setTick((n) => n + 1);
+      });
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, missingKey, text, c]);
+  }, [open, missingKey, c]);
 
   useEffect(() => setActive(Math.max(0, rows.findIndex((r) => r.key === curKey))), [open, filter, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -184,6 +209,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
     { id: 'all', label: t('lettering.fonts.all') },
     { id: 'favourites', label: `★ ${t('lettering.fonts.favourites')}` },
     ...FONT_CATEGORIES.map((cat) => ({ id: cat as Filter, label: t(`lettering.fonts.cat.${cat}`) })),
+    ...SCRIPTS.filter((s) => all.some((r) => r.script === s)).map((s) => ({ id: s as Filter, label: t(`lettering.fonts.script.${s}`) })),
     ...(all.some((r) => r.source === 'mine' || r.source === 'design') ? [{ id: 'mine' as Filter, label: t('lettering.fonts.mine') }] : []),
     ...(fonts.system.length ? [{ id: 'system' as Filter, label: t('lettering.fonts.system') }] : []),
   ];
@@ -201,7 +227,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
       <Popover.Trigger asChild>
         <button type="button" className="k-lt-font-button" aria-haspopup="listbox" aria-label={`${t('text.font')}: ${curRow?.name ?? ''}`}>
           <span className="k-lt-font-name">{curRow?.name ?? fontName(spec.font, lettering.myFonts)}</span>
-          <OutlinePreview lines={previewCache.get(`${text}|${curKey}`) ?? (scratchAvailable(c) ? undefined : null)} height={18} />
+          <OutlinePreview lines={previewCache.get(cacheKey(curKey)) ?? (scratchAvailable(c) ? undefined : null)} height={18} />
           <ChevronDown size={14} aria-hidden />
         </button>
       </Popover.Trigger>
@@ -259,12 +285,13 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
                   <div className="k-lt-font-meta">
                     <span className="k-lt-font-title">{r.name}</span>
                     <span className="k-muted k-lt-font-sub">
+                      {r.script ? `${t(`lettering.fonts.script.${r.script}`)} · ` : ''}
                       {t(`lettering.fonts.cat.${r.category}`)}
                       {r.source === 'mine' || r.source === 'design' ? ` · ${t('lettering.fonts.mineShort')}` : r.source === 'system' ? ` · ${t('lettering.fonts.systemShort')}` : ''}
                       {range(r.info) ? ` · ${range(r.info)}` : ''}
                     </span>
                   </div>
-                  <OutlinePreview lines={previewCache.has(`${text}|${r.key}`) ? previewCache.get(`${text}|${r.key}`) : scratchAvailable(c) ? undefined : null} height={26} />
+                  <OutlinePreview lines={previewCache.has(cacheKey(r.key)) ? previewCache.get(cacheKey(r.key)) : scratchAvailable(c) ? undefined : null} height={26} />
                   <button
                     type="button"
                     className={`k-icon-btn small k-lt-star${fav ? ' on' : ''}`}

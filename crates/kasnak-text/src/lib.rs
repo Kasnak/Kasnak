@@ -370,7 +370,57 @@ pub const BUILTIN_FONTS_BUNDLED: bool = fonts::registry::BUNDLED;
 /// The converted built-in fonts as `(name, file name)`: the `.kasfont` files in
 /// `crates/kasnak-text/assets/fonts/` a host must register when they are not compiled in.
 pub fn builtin_font_files() -> Vec<(&'static str, &'static str)> {
-    fonts::registry::FONTS.iter().map(|f| (f.name, f.file)).collect()
+    fonts::registry::FONTS.iter().filter(|f| !f.on_demand).map(|f| (f.name, f.file)).collect()
+}
+
+/// The large built-in fonts (Chinese, Japanese, Korean; D-112) as `(name, file name)`: a host that
+/// does not compile them in registers one when a text asks for it ([`take_wanted_fonts`]).
+pub fn on_demand_font_files() -> Vec<(&'static str, &'static str)> {
+    fonts::registry::FONTS.iter().filter(|f| f.on_demand).map(|f| (f.name, f.file)).collect()
+}
+
+/// The large built-in fonts asked for since the last call that are not registered yet. The host
+/// registers them and lays the text out again. Always empty in the default build.
+pub fn take_wanted_fonts() -> Vec<&'static str> {
+    fonts::registry::take_wanted()
+}
+
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}')
+}
+
+fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{30FF}')
+}
+
+fn is_korean(c: char) -> bool {
+    matches!(c, '\u{AC00}'..='\u{D7A3}' | '\u{3131}'..='\u{318E}')
+}
+
+/// Does the text have Chinese, Japanese or Korean characters?
+pub fn is_east_asian(text: &str) -> bool {
+    text.chars().any(|c| is_han(c) || is_kana(c) || is_korean(c))
+}
+
+/// Built-in font for text with Chinese, Japanese or Korean characters, `None` for other text: kana →
+/// Japanese, Korean letters → Korean; Chinese characters alone → the first of simplified, traditional
+/// and Japanese that has them all.
+pub fn font_for_script(text: &str) -> Option<&'static str> {
+    if text.chars().any(is_kana) {
+        return Some("kasnak-japanese");
+    }
+    if text.chars().any(is_korean) {
+        return Some("kasnak-korean");
+    }
+    if !text.chars().any(is_han) {
+        return None;
+    }
+    let covers = |name: &&&str| {
+        fonts::registry::font(name)
+            .is_some_and(|f| text.chars().filter(|&c| is_han(c)).all(|c| f.glyph(c).is_some()))
+    };
+    let fonts = ["kasnak-chinese-simplified", "kasnak-chinese-traditional", "kasnak-japanese"];
+    Some(fonts.iter().find(covers).unwrap_or(&fonts[0]))
 }
 
 /// Hand over the `.kasfont` file of the converted built-in font `name` (see

@@ -127,9 +127,9 @@ are centred on Kasnak's own stitching of that design (the shift is printed). `--
 kasnak measure logo.vp3 --design logo.svg --machine generic-vp3
 ```
 
-### `census [--fonts all|NAME[,NAME…]] [--sizes 8,15] [--json]`
-Lettering census for font work: sets every letter and digit (`A–Z a–z 0–9 Ç Ğ İ Ö Ş Ü ç ğ ı ö ş ü`
-that the font covers) of each built-in font alone at each cap height with the `text` defaults
+### `census [--fonts all|NAME[,NAME…]] [--sizes 8,15] [--chars TEXT] [--json]`
+Lettering census for font work: sets every letter and digit (`A–Z a–z 0–9 Ç Ğ İ Ö Ş Ü ç ğ ı ö ş ü`,
+or the characters of `--chars`, that the font covers) of each built-in font alone at each cap height with the `text` defaults
 and counts per font: letters with needle points outside the letter, extra cuts (beyond one per
 separate piece), visible travel, bare cloth, stitches under 0.4 mm and satin piled 3 deep, and
 the clean-letter rate. Deterministic; `--json` lists every letter.

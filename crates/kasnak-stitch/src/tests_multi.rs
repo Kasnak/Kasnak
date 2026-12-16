@@ -150,9 +150,14 @@ fn lane(thread: usize, fraction: f64) -> SatinLane {
 
 #[test]
 fn lanes_partition_the_column_width() {
-    let col =
-        from_rails(&[p(0., 0.), p(10., 2.), p(20., 0.)], &[p(0., 6.), p(10., 9.), p(20., 6.)], &[], false)
-            .unwrap();
+    let col = from_rails(
+        &[p(0., 0.), p(10., 2.), p(20., 0.)],
+        &[p(0., 6.), p(10., 9.), p(20., 6.)],
+        &[],
+        false,
+        false,
+    )
+    .unwrap();
     let cuts = [0.0, 0.2, 0.7, 1.0];
     let lanes: Vec<_> = cuts.windows(2).map(|w| lane_column(&col, w[0], w[1])).collect();
     assert_eq!(lanes[0].a, col.a);

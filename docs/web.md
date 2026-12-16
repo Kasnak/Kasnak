@@ -410,6 +410,11 @@ so later waves have room. Two cuts:
    parallel with compiling the module**, registers them and only then reports ready
    (`src/fonts.ts`). A font that cannot be loaded or is broken fails the start with a readable
    error, so text never meets a missing built-in font.
+   The **Chinese, Japanese and Korean fonts** (D-112, 0.5–3.9 MB each) are left out of that and of the service
+   worker's precache. The engine notes a font a text asks for (`takeWantedFonts`); after the call the worker fetches and
+   registers it, lays all text out again (`fontsLoaded`) and answers the call again, unless the call changes the document
+   (`LargeFonts` in `src/fonts.ts`, `runWithFonts` in `src/worker.ts`). The service worker keeps the file for offline use.
+   A failed fetch is tried again after 15 seconds; until then the text reports that its font is not loaded.
 2. **binaryen `wasm-opt`** from the npm package `binaryen` (devDependency of engine-wasm; no
    system install). `-Os` and `-Oz` give the same size (2,414 / 2,417 KiB on the same input) and the
    same speed; `-Os` is kept (`KASNAK_WASM_OPT` overrides, `off` skips). It takes ~3 minutes.

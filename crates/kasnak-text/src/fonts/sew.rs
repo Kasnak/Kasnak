@@ -49,6 +49,10 @@ pub(crate) struct Scale {
     pub lift: f64,
     /// Halves of a cut stroke just meet (`Split::joined`, defaults v8).
     pub joined: bool,
+    /// A move to another part of the character is left to the planner (cut or hidden), also when
+    /// travel follows it. The older fonts sew it as part of that travel, and keep doing so: designs
+    /// already saved must not change.
+    pub cut_moves: bool,
 }
 
 impl Scale {
@@ -61,6 +65,7 @@ impl Scale {
             min_width: font.style.min_width_mm,
             lift: 0.0,
             joined: true,
+            cut_moves: font.cell().is_some(),
         };
         let m = font.median_width;
         s.lift = (s.width(m) / scale - m).max(0.0);
@@ -189,7 +194,10 @@ fn sequence(kg: &KGlyph, sc: &Scale, mode: Mode, parity: Parity) -> Vec<Piece> {
             && !via.is_empty()
         {
             let mut pts: Vec<Point> = Vec::with_capacity(via.len() + 2);
-            pts.push(from);
+            let moved = sc.cut_moves && pen_node.is_some_and(|n| n.dist(via[0]) > JOIN_TOL);
+            if !moved {
+                pts.push(from);
+            }
             pts.extend(via.iter().map(|&p| to_mm(p)));
             pts.push(first);
             pts.dedup_by(|a, b| a.dist(*b) < 1e-6);
@@ -276,9 +284,15 @@ fn ring_subpath(pts: &[Point]) -> SubPath {
     SubPath { nodes: pts.iter().map(|&p| kasnak_core::PathNode::corner(p)).collect(), closed: true }
 }
 
+/// Columns of East Asian fonts up to this width (mm) are supported by a centre run alone: their
+/// strokes cross and meet so often that an edge run too would pile up thread.
+const LIGHT_UNDERLAY_MM: f64 = 2.5;
+
 /// Satin column part from a centre line with widths.
-fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underlay, pull_comp: f64) -> Part {
+fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underlay, font: &KasFont) -> Part {
+    let pull_comp = font.style.pull_comp_mm;
     let (ra, rb, _) = rails(centre, widths, closed);
+    let max_w = widths.iter().copied().fold(0.0, f64::max);
     // Rungs every RUNG_STEP_MM along the centre.
     let mut rungs = Vec::new();
     let mut acc = f64::INFINITY;
@@ -292,8 +306,8 @@ fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underl
             acc = 0.0;
         }
     }
-    let max_w = widths.iter().copied().fold(0.0, f64::max);
-    let (layers, _) = lettering_underlay(underlay, max_w);
+    let light = font.cell().is_some() && max_w <= LIGHT_UNDERLAY_MM;
+    let (layers, _) = lettering_underlay(underlay, if light { 1.0 } else { max_w });
     let outline = if closed {
         let mut inner = rb.clone();
         inner.reverse();
@@ -305,7 +319,13 @@ fn column_part(centre: &[Point], widths: &[f64], closed: bool, underlay: &Underl
     };
     Part {
         path: outline,
-        stitch: StitchKind::Satin(SatinParams { pull_comp, ..SatinParams::default() }),
+        // The rails of a stroke that comes back to itself (a box drawn in one go) cannot be paired by their
+        // ends. The older fonts keep that fault until their designs are updated.
+        stitch: StitchKind::Satin(SatinParams {
+            pull_comp,
+            centre_line: font.cell().is_some(),
+            ..SatinParams::default()
+        }),
         underlay: layers,
         travel: false,
         column: Some(ColumnRails { rail_a: polyline(&ra, closed), rail_b: polyline(&rb, closed), rungs }),
@@ -353,7 +373,7 @@ fn glyph_parts(kg: &KGlyph, sc: &Scale, mode: Mode, underlay: &Underlay, font: &
                 hollow: None,
             }),
             Piece::Column { centre, widths, closed, supported } => {
-                let mut part = column_part(&centre, &widths, closed, underlay, font.style.pull_comp_mm);
+                let mut part = column_part(&centre, &widths, closed, underlay, font);
                 part.underlay = part.underlay.map(|u| clear_joints(u, supported));
                 parts.push(part);
             }
@@ -442,7 +462,7 @@ fn clusters(line: &str) -> Vec<Cluster> {
 
 /// The glyph(s) of a cluster: the precomposed letter when the font has it, else the base
 /// followed by the font's combining mark glyphs (zero advance), else just the base.
-fn cluster_glyphs<'f>(font: &'f KasFont, cl: &Cluster) -> (char, Vec<&'f KGlyph>) {
+fn cluster_glyphs<'f>(font: &'f KasFont, cl: &Cluster, vertical: bool) -> (char, Vec<&'f KGlyph>) {
     let mut base = cl.base;
     let mut rest: Vec<char> = Vec::new();
     for &m in &cl.marks {
@@ -451,7 +471,8 @@ fn cluster_glyphs<'f>(font: &'f KasFont, cl: &Cluster) -> (char, Vec<&'f KGlyph>
             _ => rest.push(m),
         }
     }
-    let mut out = vec![font.glyph(base).unwrap_or_else(|| font.notdef())];
+    let glyph = if vertical { font.vertical_glyph(base) } else { font.glyph(base) };
+    let mut out = vec![glyph.unwrap_or_else(|| font.notdef())];
     out.extend(rest.iter().filter_map(|&m| font.glyph(m)));
     (base, out)
 }
@@ -521,6 +542,7 @@ pub(crate) fn shape_lines(
         .u(u64::from(spec.glyph_stitch == GlyphStitch::Outline))
         .u(u64::from(sc.joined))
         .s(&format!("{underlay:?}"));
+    let cell = font.cell().map(|c| c * sc.scale);
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
     if spec.glyph_stitch == GlyphStitch::Outline {
         // Hollow outlines are costly to build: build the new letters side by side first.
@@ -530,7 +552,7 @@ pub(crate) fn shape_lines(
                 if cl.marks.is_empty() && (cl.base == '\t' || is_space_like(cl.base)) {
                     continue;
                 }
-                let glyphs = cluster_glyphs(font, &cl).1;
+                let glyphs = cluster_glyphs(font, &cl, spec.vertical).1;
                 let key = cluster_key(&cache_key, &glyphs);
                 let sc = &sc;
                 jobs.push((key, move || cluster_parts(font, &glyphs, sc, mode, underlay, spec)));
@@ -541,7 +563,7 @@ pub(crate) fn shape_lines(
     text.split('\n')
         .map(|line| {
             let cls = clusters(line);
-            let bases: Vec<char> = cls.iter().map(|cl| cluster_glyphs(font, cl).0).collect();
+            let bases: Vec<char> = cls.iter().map(|cl| cluster_glyphs(font, cl, false).0).collect();
             cls.iter()
                 .enumerate()
                 .map(|(k, cl)| {
@@ -561,9 +583,10 @@ pub(crate) fn shape_lines(
                             parts: Vec::new(),
                             chars,
                             outline: None,
+                            cell,
                         };
                     }
-                    let (base, glyphs) = cluster_glyphs(font, cl);
+                    let (base, glyphs) = cluster_glyphs(font, cl, spec.vertical);
                     let mut advance = glyphs[0].glyph.advance * sc.scale;
                     if let Some(&next) = bases.get(k + 1) {
                         advance += font.kern(base, next) * sc.scale;
@@ -573,7 +596,7 @@ pub(crate) fn shape_lines(
                     let key = cluster_key(&cache_key, &glyphs);
                     let parts =
                         crate::cache::parts(&key, || cluster_parts(font, &glyphs, &sc, mode, underlay, spec));
-                    ShapedGlyph { label, advance, cluster_end: true, parts, chars, outline: None }
+                    ShapedGlyph { label, advance, cluster_end: true, parts, chars, outline: None, cell }
                 })
                 .collect()
         })
