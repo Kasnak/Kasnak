@@ -49,8 +49,9 @@ macro_rules! large_font {
 }
 
 /// The converted built-in fonts, in the order the font list shows them (after the original
-/// stroke fonts).
-pub(crate) const FONTS: &[Builtin] = &[
+/// stroke fonts). A `static`: as a `const`, every part of the program that names it gets its own copy of
+/// all font files.
+pub(crate) static FONTS: &[Builtin] = &[
     font!("kasnak-script", "kasnak-script.kasfont"),
     font!("kasnak-brush", "kasnak-brush.kasfont"),
     font!("kasnak-serif", "kasnak-serif.kasfont"),

@@ -30,6 +30,7 @@ the build was made from uncommitted changes.
 - The thread from one part of a letter to the next, for example from `Â` to its accent or between the feet of the script
   `M`, is now cut or hidden instead of sewn across the open cloth: a third of the visible thread is left. Letters with
   accents get a few more cuts.
+- The program held every built-in font twice; now once. With the new fonts that saves about 20 MB per download.
 - Designs already saved sew as before. To get both corrections in one, open it and choose *Update* under "Made with older
   stitch defaults" in the Design panel.
 
