@@ -245,17 +245,23 @@ The digitizing tools live in `tools/digitizeTools.ts` (`NodePlacer` = pen-style 
   round = curve, dot inside = explicit handle), a dashed rubber band to the pending point, a faint
   line back to the first point (closed tool) and a readout next to the pointer: length (mm) and angle
   (° counter-clockwise from +x) of the pending segment, "Click to close" on the close magnet.
-- **Spline rule (frozen tangents):** a curve point's tangent runs from its previous to its next point
-  (one-sided at an open end); its handles are `tension` × the neighbouring segment, so a segment only
-  depends on its two points and their tangents. When the next point is clicked the previous point's
-  tangent is **frozen**; only the last point's tangent stays live (it follows the pointer = the pending
-  point). Adding points never changes earlier segments, and the rubber band — drawn with the pointer
-  as the pending point, including the live tangent of the previous curve point — is exactly what the
-  click commits. Exception: the first point of a closed shape settles when the shape closes (the close
-  preview shows it before the click). Moving a placed point re-freezes it and its neighbours.
-  Tests: `spline.test.ts`, `pointShapeTools.test.ts`.
-- **Explicit handles:** press and drag while placing pulls that point's handle (symmetric node,
-  overrides the automatic tangent); Shift snaps the handle angle to 15°.
+- **Arc rule (`tools/arcs.ts`, D-110):** shared by these tools, Line, Satin line, the satin column's rails, the
+  pen's right clicks and Reshape's corner ↔ curve. At a curve point the line runs along the circle through it and
+  its two neighbours, and from a corner to a curve point it is that arc too, so three clicks make a true arc and
+  right clicks around a circle give the circle, however unevenly they are placed (40 mm circle: within
+  0.06 mm; before: up to 9 mm off). Handle lengths are Hobby's (1986), exact for arcs. Corner to corner stays
+  straight. Two limits keep it calm: a side more than twice as long as the other leans along the long side, and a
+  turn back of more than 140° keeps less of the circle, so a narrow tip does not become a balloon.
+  A corner may therefore carry one handle: its end of the arc. Before and after: [`ux/right-click-arcs.png`](ux/right-click-arcs.png).
+- **Frozen directions:** when the next point is clicked the previous curve point's direction is **frozen**; only the
+  last point's stays live (it follows the pointer = the pending point). Adding points never changes earlier
+  segments, and the rubber band, drawn with the pointer as the pending point, is exactly what the click commits.
+  Exception: the first point of a closed shape settles when the shape closes (the close preview shows it
+  before the click). Moving a placed point re-freezes it and its neighbours.
+  Tests: `arcs.test.ts`, `spline.test.ts`, `pointShapeTools.test.ts`.
+- **Explicit handles:** press and drag with the **left** button while placing pulls that point's handle (symmetric
+  node, overrides the arc); Shift snaps the handle angle to 15°. A right click is always a plain curve point, also
+  when the mouse slips while the button is down.
 - **Snap to image edges** (when a tracing image is shown; switch in the options chip, on by default):
   the image is decoded once per asset (`getAsset` → ImageBitmap → canvas, ≤ 2048 px) into an edge map
   (luminance → 3×3 blur → Sobel → non-maximum suppression → adaptive threshold), computed in row
@@ -268,7 +274,7 @@ The digitizing tools live in `tools/digitizeTools.ts` (`NodePlacer` = pen-style 
   once nothing is being drawn); Esc cancels. Wheel zoom, space-drag and middle-drag pan keep the shape
   and re-map the rubber band to the pointer. Near the canvas edge the view auto-scrolls (after a short
   rest unless a button is held; not over the options chip).
-- **Options** (chip; saved as `ui.trace`): Smoothness 0–100 (tension 0.1–0.57, 50 = ⅓), Snap to image
+- **Options** (chip; saved as `ui.trace`): Smoothness 0–100 (50 = true arcs, less is flatter, more bulges), Snap to image
   edges, and behind the sliders button "Stitch preview while drawing": Off (outline only until the
   shape is finished), **After closing** (default: the closed shape's stitches appear while the pointer
   is on the close magnet — one engine call), Always (debounced 120 ms). No engine calls happen on

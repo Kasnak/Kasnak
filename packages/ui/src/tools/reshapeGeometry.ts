@@ -3,7 +3,6 @@
 
 import type { Path, PathNode, Point } from '@kasnak/engine-api';
 import { cubicAt, segmentCubic, splitCubic, type Cubic } from '../lib/bezier';
-import { autoTangent } from './spline';
 
 const EPS = 1e-9;
 const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
@@ -71,28 +70,6 @@ export function bendSegment(a: PathNode, b: PathNode, orig: Cubic, t: number, de
   b.h_in = add(orig[2], mul(delta, k1));
   mirrorHandle(a, 'h_out');
   mirrorHandle(b, 'h_in');
-}
-
-/** Make node i a curve point with automatic handles (tangent from its neighbours, tension × segment). */
-export function autoCurveNode(nodes: PathNode[], i: number, closed: boolean, tension: number): void {
-  const n = nodes.length;
-  const node = nodes[i];
-  const prev = i > 0 ? nodes[i - 1].p : closed && n > 2 ? nodes[n - 1].p : null;
-  const next = i < n - 1 ? nodes[i + 1].p : closed && n > 2 ? nodes[0].p : null;
-  const t = autoTangent(prev, node.p, next);
-  node.kind = 'smooth';
-  delete node.h_in;
-  delete node.h_out;
-  if (!t) return;
-  if (prev) node.h_in = sub(node.p, mul(t, dist(prev, node.p) * tension));
-  if (next) node.h_out = add(node.p, mul(t, dist(node.p, next) * tension));
-}
-
-/** Make node i a corner (no handles). */
-export function cornerNode(node: PathNode): void {
-  node.kind = 'corner';
-  delete node.h_in;
-  delete node.h_out;
 }
 
 export interface SegmentHit {

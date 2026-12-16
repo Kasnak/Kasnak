@@ -3,25 +3,24 @@
 import { describe, expect, it } from 'vitest';
 import type { PathNode, Point } from '@kasnak/engine-api';
 import { movePoint, placePoint, removeLastPoint, setHandle, snapHandleAngle, tensionFor, traceNodes, type TracePoint } from './spline';
-import { pointsToPath } from '../lib/pointPath';
+import { cubicAt, segmentCubic } from '../lib/bezier';
 
 const T = tensionFor(50);
 const seg = (nodes: PathNode[], i: number) => JSON.stringify([nodes[i].p, nodes[i].h_out ?? null, nodes[i + 1].h_in ?? null, nodes[i + 1].p]);
 
 describe('tracing spline', () => {
-  it('smoothness 50 is the classic ⅓ tension and matches pointsToPath for a finished open shape', () => {
+  it('smoothness 50 is a true arc; less is flatter, more bulges', () => {
     expect(tensionFor(50)).toBeCloseTo(1 / 3);
-    expect(tensionFor(0)).toBeLessThan(tensionFor(100));
     let pts: TracePoint[] = [];
-    const raw = [
-      { p: { x: 0, y: 0 }, curve: false },
-      { p: { x: 10, y: 10 }, curve: true },
-      { p: { x: 20, y: 0 }, curve: true },
-      { p: { x: 30, y: 8 }, curve: false },
-    ];
-    for (const r of raw) pts = placePoint(pts, r);
-    // With every tangent frozen from its neighbours, the result is the neighbour rule of pointsToPath.
-    expect(traceNodes(pts, { closed: false, tension: T })).toEqual(pointsToPath(raw, false).subpaths[0].nodes);
+    for (const [x, y, curve] of [[-20, 0, false], [0, -20, true], [20, 0, false]] as const) pts = placePoint(pts, { p: { x, y }, curve });
+    const farthest = (smoothness: number) => {
+      const [a, b] = traceNodes(pts, { closed: false, tension: tensionFor(smoothness) });
+      const m = cubicAt(segmentCubic(a, b), 0.5);
+      return Math.hypot(m.x, m.y);
+    };
+    expect(farthest(50)).toBeCloseTo(20, 1);
+    expect(farthest(20)).toBeLessThan(19);
+    expect(farthest(80)).toBeGreaterThan(21);
   });
 
   it('adding points never moves earlier segments; only the segment into the last point is live', () => {

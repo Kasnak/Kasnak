@@ -13,10 +13,11 @@ import { cubicAt, isStraight, segmentCubic, transformPath, type Cubic } from '..
 import { applyAffine, dist, IDENTITY_AFFINE, invert, rectContainsPoint } from '../lib/geometry';
 import { deepClone } from '../lib/objects';
 import { createPenTool } from '../tools/drawTools';
-import { autoCurveNode, cornerNode, insertNode, nearestOnPath } from '../tools/reshapeGeometry';
+import { curveNodes, sharpenNode } from '../tools/arcs';
+import { insertNode, nearestOnPath } from '../tools/reshapeGeometry';
 import type { ReshapePreview } from '../tools/reshapeModel';
 import { showSnapHint, snapPoint } from '../tools/snap';
-import { tensionFor } from '../tools/spline';
+import { roundnessOf, tensionFor } from '../tools/spline';
 import { loadTracePrefs } from '../tools/tracePrefs';
 import type { CanvasPointer, Tool, ToolContext } from '../tools/types';
 import { penMode, type PenMode } from './penMode';
@@ -375,8 +376,8 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
         // a click on a point: corner ↔ smooth (automatic handles, the tracing smoothness)
         const path = deepClone(d.orig);
         const sp = path.subpaths[d.sp];
-        if (sp.nodes[d.i].kind === 'corner') autoCurveNode(sp.nodes, d.i, sp.closed, tensionFor(ctx.state().tracePrefs.smoothness));
-        else cornerNode(sp.nodes[d.i]);
+        if (sp.nodes[d.i].kind === 'corner') curveNodes(sp.nodes, [d.i], sp.closed, roundnessOf(tensionFor(ctx.state().tracePrefs.smoothness)));
+        else sharpenNode(sp.nodes, d.i, sp.closed);
         commit(d.o, path, 'cmd.nodeType');
       }
       publish();

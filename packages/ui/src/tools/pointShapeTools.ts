@@ -16,7 +16,7 @@
 // a curve point); Enter again without moving finishes.
 //
 // While drawing, the overlay shows a clean tracing line (tools/traceOverlay.tsx): the placed
-// points under the frozen-tangent spline rule (tools/spline.ts) plus a rubber band to the pointer
+// points (true arcs, tools/arcs.ts; directions freeze as in tools/spline.ts) plus a rubber band to the pointer
 // that is exactly what a click there makes. Points snap to tracing-image edges (tools/edgeSnap.ts;
 // Alt or Ctrl = free). Stitches are previewed per the "Stitch preview while drawing" option:
 // off, when the pointer is on the first point ready to close (default), or always (debounced).
@@ -47,8 +47,8 @@ const DRAG_PX = 3;
 export const PREVIEW_DEBOUNCE_MS = 120;
 
 type Press =
-  /** A point placed by this press; dragging pulls its handle. */
-  | { kind: 'new'; index: number; start: Point; dragging: boolean }
+  /** A point placed by this press; dragging with the left button pulls its handle (`pulls`). */
+  | { kind: 'new'; index: number; start: Point; dragging: boolean; pulls: boolean }
   /** Pressed on a placed point (or the close magnet): a drag moves it, a click closes / places. */
   | { kind: 'node'; index: number; start: Point; dragged: boolean; moved: boolean; close: boolean; onNode: boolean };
 
@@ -434,7 +434,7 @@ export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): To
     }
     const r = effective(e.world, e.screen, mods);
     add(r.p, nextCurve(e.button === 2 || (altCurve && e.alt)));
-    press = { kind: 'new', index: points.length - 1, start: e.screen, dragging: false };
+    press = { kind: 'new', index: points.length - 1, start: e.screen, dragging: false, pulls: e.button === 0 };
     cursor = r.p;
     snap = r.snap;
     publish();
@@ -445,7 +445,7 @@ export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): To
     keyMoved = false;
     scroller.update(e.screen, !!press && e.buttons !== 0);
     if (press?.kind === 'new') {
-      if (!press.dragging && dist(e.screen, press.start) > DRAG_PX) press.dragging = true;
+      if (press.pulls && !press.dragging && dist(e.screen, press.start) > DRAG_PX) press.dragging = true;
       if (press.dragging) {
         const p = points[press.index].p;
         points = setHandle(points, press.index, e.shift ? snapHandleAngle(p, e.world) : e.world);

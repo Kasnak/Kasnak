@@ -226,7 +226,7 @@ describe('pen (IN-04)', () => {
     c.dispose();
   });
 
-  it('right click places an automatic smooth point (tangent from its neighbours, live towards the pointer); click and drag as before', async () => {
+  it('right click places an automatic curve point (a true arc, live towards the pointer), also when the mouse slips; click and drag as before', async () => {
     const { store, c, at, click, drag, pen } = await setup();
     const tool = pen('draw');
     click(tool, 0, 0);
@@ -238,18 +238,22 @@ describe('pen (IN-04)', () => {
     expect(shown.kind).toBe('smooth');
     expect(shown.h_out!.y).toBeCloseTo(10); // along (0,0) → pointer (40,0)
     click(tool, 40, 0);
-    drag(tool, [60, 0], [70, 0], { button: 2, buttons: 2 }); // a drag pulls handles, whichever button
+    drag(tool, [60, 0], [70, 0], { button: 2, buttons: 2 }); // only the left button pulls handles
+    drag(tool, [80, 0], [90, 0]);
     tool.key!(new KeyboardEvent('keydown', { key: 'Enter' }));
     await c.settled();
     const ns = nodesOf(store.getState().design!.objects[0]);
-    expect(ns.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner', 'symmetric']);
+    expect(ns.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner', 'smooth', 'symmetric']);
     expect(ns[1].h_in!.y).toBeCloseTo(10);
     expect(ns[1].h_out!.y).toBeCloseTo(10);
-    expect(ns[1].h_in!.x).toBeCloseTo(20 - Math.hypot(20, 10) / 3);
-    expect(ns[1].h_out!.x).toBeCloseTo(20 + Math.hypot(20, 10) / 3);
+    const handle = (Math.hypot(20, 10) * 2) / 3 / (1 + 20 / Math.hypot(20, 10)); // an arc's handle
+    expect(ns[1].h_in!.x).toBeCloseTo(20 - handle);
+    expect(ns[1].h_out!.x).toBeCloseTo(20 + handle);
     expect(ns[1].h_out).toEqual(shown.h_out); // the preview was exactly this
-    expect(ns[0]).toEqual({ p: { x: 0, y: 0 }, kind: 'corner' }); // left clicks: corners as before
-    expect(ns[3]).toMatchObject({ h_out: { x: 70, y: 0 }, h_in: { x: 50, y: 0 } });
+    expect(ns[0].h_in).toBeUndefined();
+    expect(Math.hypot(ns[0].h_out!.x, ns[0].h_out!.y)).toBeCloseTo(handle); // the corner takes its end of the arc
+    expect(ns[3].p).toEqual({ x: 60, y: 0 });
+    expect(ns[4]).toMatchObject({ h_out: { x: 90, y: 0 }, h_in: { x: 70, y: 0 } });
     c.dispose();
   });
 

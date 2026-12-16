@@ -183,7 +183,7 @@ describe('satin column tool', () => {
 });
 
 describe('satin column: right click = curve point', () => {
-  it('puts a curve point on the current rail; its handles follow that rail (spline rule); left clicks stay corners', async () => {
+  it('puts a curve point on the current rail; its arc follows that rail; left clicks stay corners', async () => {
     const { store, c, ctx, at, key } = await toolSetup();
     const tool = createTool('column', ctx);
     const click = (x: number, y: number, button = 0) => {
@@ -206,7 +206,7 @@ describe('satin column: right click = curve point', () => {
     // tangent along its own rail's neighbours (0,0) → (40,0), not towards the other rail
     expect(a[1].h_in!.y).toBeCloseTo(-5);
     expect(a[1].h_out!.y).toBeCloseTo(-5);
-    expect(a[1].h_out!.x).toBeCloseTo(20 + Math.hypot(20, 5) / 3);
+    expect(a[1].h_out!.x).toBeCloseTo(20 + (Math.hypot(20, 5) * 2) / 3 / (1 + 20 / Math.hypot(20, 5))); // a true arc
     expect(o.shape.rail_b.subpaths[0].nodes).toEqual([node(0, 10), node(20, 8), node(40, 10)]);
     expect(o.shape.rungs).toHaveLength(3);
     c.dispose();

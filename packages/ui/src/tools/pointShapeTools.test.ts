@@ -5,11 +5,9 @@ import type { KObject, PathNode } from '@kasnak/engine-api';
 import { createI18n } from '../i18n';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { worldToScreen } from '../lib/view';
-import { pointsToPath } from '../lib/pointPath';
 import { cubicAt, polylinePath, segmentCubic } from '../lib/bezier';
 import { distToSegment } from '../lib/geometry';
 import { makePathObject } from '../lib/objects';
-import { stitchForNew } from '../lib/newStitch';
 import { Controller, SETTINGS } from '../store/controller';
 import { createAppStore } from '../store/store';
 import { displayLabel } from '../app/labels';
@@ -65,46 +63,6 @@ const hover = (tool: Tool, p: CanvasPointer) => tool.move!({ ...p, buttons: 0 })
 const strip = (n: PathNode) => JSON.parse(JSON.stringify(n)) as PathNode;
 
 afterEach(() => clearEdgeMaps());
-
-describe('pointsToPath', () => {
-  it('corners stay sharp; curve points get smooth, collinear handles from their neighbours', () => {
-    const corners = pointsToPath(
-      [
-        { p: { x: 0, y: 0 }, curve: false },
-        { p: { x: 10, y: 0 }, curve: false },
-      ],
-      false,
-    );
-    expect(corners.subpaths[0].nodes.map((n) => [n.kind, n.h_in, n.h_out])).toEqual([
-      ['corner', undefined, undefined],
-      ['corner', undefined, undefined],
-    ]);
-    const mixed = pointsToPath(
-      [
-        { p: { x: 0, y: 0 }, curve: false },
-        { p: { x: 10, y: 10 }, curve: true },
-        { p: { x: 20, y: 0 }, curve: false },
-      ],
-      false,
-    ).subpaths[0].nodes;
-    const n = mixed[1];
-    expect(n.kind).toBe('smooth');
-    expect(n.h_in!.y).toBeCloseTo(10);
-    expect(n.h_out!.y).toBeCloseTo(10);
-    expect(n.h_in!.x).toBeCloseTo(10 - Math.hypot(10, 10) / 3);
-    expect(n.h_out!.x).toBeCloseTo(10 + Math.hypot(10, 10) / 3);
-    expect(mixed[0].kind).toBe('corner');
-  });
-
-  it('stitchForNew follows the pickers (advanced fills fall back without the feature)', () => {
-    const prefs = { newFill: 'contour' as const, newLine: 'triple' as const, newLineWidth: 4 };
-    expect(stitchForNew(true, prefs, true).type).toBe('contour');
-    expect(stitchForNew(true, prefs, false).type).toBe('fill');
-    expect(stitchForNew(false, prefs, true)).toMatchObject({ type: 'run', repeats: 3 });
-    expect(stitchForNew(false, { ...prefs, newLine: 'satin' }, true)).toMatchObject({ type: 'satin', width: 4 });
-    expect(stitchForNew(true, { ...prefs, newFill: 'satin' }, true)).toMatchObject({ type: 'satin', centre_line: false });
-  });
-});
 
 describe('closed shape tool', () => {
   it('left click = corner, right click = curve; clean tracing line; closes on the first point; one undo step; then H draws a hole', async () => {
@@ -498,11 +456,12 @@ describe('line and satin line: right click = curve point', () => {
     const sp = sub(o);
     expect(sp.nodes.map((n) => n.kind)).toEqual(['corner', 'smooth', 'corner']);
     const mid = sp.nodes[1];
-    // tangent along previous → next point (horizontal); handles ⅓ of the neighbouring segments (default smoothness)
+    // the arc through the three points is level in the middle; its handles have an arc's length
     expect(mid.h_in!.y).toBeCloseTo(40);
     expect(mid.h_out!.y).toBeCloseTo(40);
-    expect(mid.h_out!.x - 20).toBeCloseTo(Math.hypot(20, 10) / 3);
-    expect(20 - mid.h_in!.x).toBeCloseTo(Math.hypot(20, 10) / 3);
+    const handle = (Math.hypot(20, 10) * 2) / 3 / (1 + 20 / Math.hypot(20, 10));
+    expect(mid.h_out!.x - 20).toBeCloseTo(handle);
+    expect(20 - mid.h_in!.x).toBeCloseTo(handle);
     // the line bends: halfway along the first segment it leaves the straight chord
     expect(distToSegment(cubicAt(segmentCubic(sp.nodes[0], mid), 0.5), { x: 0, y: 30 }, { x: 20, y: 40 })).toBeGreaterThan(0.5);
     c.dispose();
@@ -598,7 +557,8 @@ describe('line and satin line: right click = curve point', () => {
       { x: 40, y: 10 },
       { x: 60, y: 0 },
     ]);
-    expect(ns[1]).toEqual({ p: { x: 20, y: 0 }, kind: 'corner', h_in: { x: 15, y: -5 } });
+    expect(ns[1]).toMatchObject({ p: { x: 20, y: 0 }, kind: 'corner', h_in: { x: 15, y: -5 } });
+    expect(ns[1].h_out!.y).toBeGreaterThan(3); // the arc leaves the corner already turning
     expect(ns.map((n) => n.kind)).toEqual(['corner', 'corner', 'smooth', 'corner']);
     expect(store.getState().tool).toBe('select');
     c.dispose();
