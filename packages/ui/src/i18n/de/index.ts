@@ -1376,6 +1376,7 @@ export const de: Translation = {
       studio: { name: 'Studio', desc: 'Angedockte Bereiche, die volle Menüleiste und dichte Bedienelemente für lange Sitzungen. Am besten dunkel.' },
     },
     about: 'Kasnak ist freie Open-Source-Software (AGPL-3.0). Keine Konten, kein Tracking.',
+    aboutWeb: 'app.kasnak.org zählt Besuche ohne Cookies und sendet nichts über Ihre Designs.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'Beta',
     betaNote: 'Mit „Beta“ markierte Sprachen wurden maschinell übersetzt. Korrekturen sind willkommen.',

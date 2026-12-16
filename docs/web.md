@@ -457,6 +457,9 @@ sans line (5.5k). Fonts out: unchanged (273 / 171 / 266 / 23 vs 275 / 173 / 266 
   `sw.js` lets through) and offers it with the D-104 button. Installing = `autosave(true)`, then a reload.
 - **Autosave:** within 2 s of a change and when the page is hidden. `takeRecoveries()` marks the autosaves of the
   same browser tab (`sessionStorage`) as `reloaded`: the UI restores those without asking.
+- **Visits (D-111):** on `app.kasnak.org` only, `apps/web/src/visits.ts` sends one request to GoatCounter when the page
+  opens (path, the fixed title "Kasnak Web", referrer). Never use their script here: it sends the page title, which
+  names the open design.
 - Hosting: any static host works (GitHub Pages is used). Serve `.wasm` as `application/wasm`;
   cache `assets/*` forever (hashed names), `index.html` and `sw.js` with `no-cache`.
 

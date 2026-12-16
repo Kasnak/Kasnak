@@ -194,7 +194,9 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
       )}
       <McpSection focus={section === 'mcp'} />
       {c.root.host.updates && <UpdatesSwitch />}
-      <p className="k-muted k-settings-about">{t('settings.about')}</p>
+      <p className="k-muted k-settings-about">
+        {t('settings.about')} {c.engine.platform === 'web' && t('settings.aboutWeb')}
+      </p>
     </Modal>
   );
 }

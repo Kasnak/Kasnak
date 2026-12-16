@@ -76,6 +76,7 @@ export const TR: Record<string, string> = {
   'ft.code': 'Kaynak kod',
   'ft.help': 'Katkıda bulunun',
   'ft.lic': 'Lisans',
+  'ft.count': 'Ziyaretler çerezsiz sayılır',
 };
 
 /** Strings built in code. */

@@ -1376,6 +1376,7 @@ export const fr: Translation = {
       studio: { name: 'Studio', desc: 'Des panneaux ancrés, la barre de menus complète et des commandes denses pour les longues séances. Idéal en sombre.' },
     },
     about: 'Kasnak est un logiciel libre et gratuit (AGPL-3.0). Sans compte, sans suivi.',
+    aboutWeb: 'app.kasnak.org compte les visites sans cookies ; rien n’est envoyé sur vos dessins.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'bêta',
     betaNote: 'Les langues marquées bêta ont été traduites automatiquement. Vos corrections sont les bienvenues.',

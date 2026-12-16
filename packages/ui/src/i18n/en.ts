@@ -1399,6 +1399,7 @@ export const en = {
       studio: { name: 'Studio', desc: 'Docked panels, the full menu bar and dense controls for long sessions. Best in dark.' },
     },
     about: 'Kasnak is free and open-source software (AGPL-3.0). No accounts, no tracking.',
+    aboutWeb: 'app.kasnak.org counts visits, without cookies; it sends nothing about your designs.',
     // the language picker marks machine-translated languages (i18n/index.ts LANGUAGES `beta`)
     beta: 'beta',
     betaNote: 'Languages marked beta were translated by machine. Corrections are welcome.',
