@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
+import { pages } from './src/pages';
 
 // The Kasnak website. `pnpm --filter @kasnak/site build` → apps/site/dist.
 export default defineConfig({
-  base: './',
+  base: '/', // the pages in folders share the files
+  plugins: [pages()],
   server: { port: 5180, strictPort: true, host: 'localhost' },
   preview: { port: 4180, strictPort: true, host: 'localhost' },
   worker: { format: 'es' },

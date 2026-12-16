@@ -50,6 +50,9 @@ export interface KasnakAppProps {
   engine: EngineApi;
 }
 
+/** The web page's own title, kept until there is a design: it is what search results and bookmarks show. */
+const PAGE_TITLE = typeof document === 'undefined' ? '' : document.title;
+
 export function KasnakApp({ engine }: KasnakAppProps) {
   const [ctx] = useState(() => {
     const store = createAppStore();
@@ -142,7 +145,11 @@ function Shell() {
   const historyOpen = useApp((s) => s.historyOpen);
   const uiScale = useApp((s) => s.uiScale);
   const touchMode = useApp((s) => s.touchMode);
-  const title = useApp((s) => `${isDirty(s) ? '• ' : ''}${documentName(s, t('app.untitled'))} — Kasnak`);
+  const title = useApp((s) => {
+    const name = documentName(s, t('app.untitled'));
+    if (c.engine.platform === 'web' && !isDirty(s) && name === t('app.untitled')) return PAGE_TITLE;
+    return `${isDirty(s) ? '• ' : ''}${name} — Kasnak`;
+  });
 
   // theme: follow the system unless the user picked one
   useEffect(() => {
