@@ -51,6 +51,25 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7(jsdom@26.1.0)
 
+  apps/site:
+    dependencies:
+      '@kasnak/engine-api':
+        specifier: workspace:*
+        version: link:../../packages/engine-api
+      '@kasnak/engine-wasm':
+        specifier: workspace:*
+        version: link:../../packages/engine-wasm
+    devDependencies:
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.3
+      vite:
+        specifier: ^7.1.0
+        version: 7.3.7
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(jsdom@26.1.0)
+
   apps/web:
     dependencies:
       '@kasnak/engine-api':

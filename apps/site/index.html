@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kasnak: free embroidery design software</title>
+    <meta name="description" content="Kasnak turns shapes, names and pictures into stitches and saves the file your embroidery machine reads. Free and open source, for Windows, Mac, Linux and the browser." />
+    <meta name="theme-color" content="#efebe3" />
+    <link rel="canonical" href="https://kasnak.org/" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./img/icon-64.png" />
+    <link rel="apple-touch-icon" href="./img/logo-256.png" />
+    <meta property="og:title" content="Kasnak: free embroidery design software" />
+    <meta property="og:description" content="Turn shapes, names and pictures into stitches your embroidery machine can sew." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://kasnak.org/" />
+    <meta property="og:image" content="https://kasnak.org/img/share.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // before first paint: the saved theme and language, else what the device asks for
+      (function (d) {
+        var get = function (k) { try { return localStorage.getItem('kasnak-site:' + k); } catch (e) { return null; } };
+        d.dataset.theme = get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        d.lang = get('lang') || (/^tr/i.test(navigator.language) ? 'tr' : 'en');
+      })(document.documentElement);
+    </script>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#top" data-t="skip">Skip to the content</a>
+
+    <header class="bar">
+      <div class="wrap">
+        <a class="lockup" href="#top"><img src="./img/logo-128.png" width="36" height="36" alt="" />Kasnak</a>
+        <nav id="nav" data-t-label="nav" aria-label="Sections">
+          <a href="#how" data-t="nav.how">How it works</a>
+          <a href="#stitches" data-t="nav.stitches">Stitches</a>
+          <a href="#pictures" data-t="nav.pictures">Pictures</a>
+          <a href="#machines" data-t="nav.machines">Machines</a>
+          <a href="#questions" data-t="nav.faq">Questions</a>
+        </nav>
+        <div class="tools">
+          <button class="ib" id="pause" type="button"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 4v10M12 4v10" /></svg></button>
+          <button class="ib" id="theme" type="button"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M14.5 10.8A6 6 0 017.2 3.5a6 6 0 107.3 7.3z" /></svg></button>
+          <button class="ib text" id="lang" type="button" lang="tr">Türkçe</button>
+          <a class="btn sm gh" href="https://github.com/Kasnak/Kasnak" aria-label="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg><span>GitHub</span></a>
+          <a class="btn primary sm" href="#download" data-t="nav.download">Download</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" tabindex="-1">
+      <section class="hero wrap">
+        <div class="copy">
+          <h1 data-t="hero.h">Design embroidery. Sew it on your machine.</h1>
+          <p class="lead" data-t="hero.p">Kasnak turns shapes, names and pictures into stitches and saves the file your embroidery machine reads. It is free, and you don’t need an account.</p>
+          <div class="row">
+            <a class="btn primary lg" id="get" href="#download">Download for Windows</a>
+            <a class="btn lg" id="try-web" href="https://app.kasnak.org/" data-t="hero.web">Try it in your browser</a>
+          </div>
+          <p class="small" id="get-note"></p>
+        </div>
+        <div class="hoop" aria-hidden="true">
+          <svg><use href="#cloth" /></svg>
+          <span class="sew" id="hero-sew" data-sew="demet" data-fit="hoop" data-start=".62" data-rate="110" data-loop></span>
+          <svg><use href="#ring" /></svg>
+        </div>
+        <p class="count small"><span class="spool" id="count-spool"></span><span><b id="count-now">0</b> / <b id="count-all">0</b> <span data-t="hero.count">stitches of a real machine file, sewn in order</span></span></p>
+      </section>
+
+      <div class="seam" aria-hidden="true"><span class="sew" data-sew="sarmasik" data-fit="width" data-start=".5" data-rate="70" data-loop></span></div>
+
+      <section id="try" class="wrap">
+        <span class="sew bg" aria-hidden="true" data-sew="karanfil" data-scale="3.3" data-start=".7" data-loop style="right: 60px; top: 24px"></span>
+        <div class="head">
+          <h2 data-t="try.h">Type a name and watch it sew</h2>
+          <p class="lead" data-t="try.p">This is Kasnak’s own engine, running in your browser. What you type stays on your device.</p>
+        </div>
+        <form class="panel try" id="try-form">
+          <div class="set">
+            <label class="field"><span data-t="try.name">Name</span><input id="try-text" type="text" maxlength="14" value="Kasnak" autocomplete="off" spellcheck="false" /></label>
+            <fieldset>
+              <legend data-t="try.font">Lettering</legend>
+              <div class="chips" id="try-fonts"></div>
+            </fieldset>
+            <fieldset>
+              <legend data-t="try.thread">Thread</legend>
+              <div class="spools" id="try-threads"></div>
+            </fieldset>
+          </div>
+          <div class="stage">
+            <div class="cloth"><span class="sew" id="try-sew" role="img" data-sew="name" data-fit="box" data-start=".2" data-rate="170"></span></div>
+            <p class="stats" id="try-stats" role="status"></p>
+          </div>
+        </form>
+      </section>
+
+      <section id="how" class="wrap">
+        <span class="sew bg" aria-hidden="true" data-sew="lale" data-scale="3.2" data-start=".74" data-loop data-way="1" style="right: 80px; top: 30px"></span>
+        <div class="head">
+          <h2 data-t="how.h">From an idea to a machine file in three steps</h2>
+        </div>
+        <div class="panel how">
+          <div class="steps" id="steps" role="tablist" data-t-label="how.h" aria-label="From an idea to a machine file in three steps">
+            <button type="button" role="tab" aria-selected="true" aria-controls="shot" data-shot="edit"><b data-t="how.1h">Draw, type or drop in a picture</b><span data-t="how.1p">Start with shapes, a name in one of 17 built-in fonts or your own, or a picture to trace. You can move and recolour every part later.</span></button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="shot" data-shot="sew" tabindex="-1"><b data-t="how.2h">Kasnak plans the stitches</b><span data-t="how.2p">It sets the underlay, pull compensation, trims and sewing order. The simulator then sews the design on screen, so you see each thread change first.</span></button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="shot" data-shot="final" tabindex="-1"><b data-t="how.3h">See it finished, then save it</b><span data-t="how.3p">Place the design on a shirt, a cap or a tote bag at its true size. Then save it as DST, PES, JEF, VP3 or EXP.</span></button>
+          </div>
+          <img id="shot" width="1920" height="1200" alt="" />
+        </div>
+      </section>
+
+      <section id="stitches" class="wrap">
+        <div class="head plain">
+          <h2 data-t="st.h">One leaf, eight stitches</h2>
+          <p class="lead" data-t="st.p">Choose a stitch to see how it sews and what it is good for.</p>
+        </div>
+        <div class="panel leaf">
+          <div class="list" id="leaf-list" role="radiogroup" data-t-label="st.h" aria-label="One leaf, eight stitches"></div>
+          <div class="show">
+            <div class="cloth"><span class="sew" id="leaf-sew" aria-hidden="true" data-sew="l_satin" data-fit="box" data-start="0" data-rate="260"></span></div>
+            <div class="about" aria-live="polite"><h3 id="leaf-name"></h3><p id="leaf-text"></p><p class="mono" id="leaf-data"></p></div>
+          </div>
+        </div>
+        <p class="after" data-t="st.more">Kasnak also has applique, backstitch, blanket stitch, lattice, tartan and motif fills.</p>
+      </section>
+
+      <section id="pictures" class="wrap">
+        <div class="head plain">
+          <h2 data-t="pic.h">Turn a picture into stitches</h2>
+          <p class="lead" data-t="pic.p">Drop in a drawing, a logo or a photo. Kasnak chooses the thread colours, the stitch directions and the sewing order, and you can change any of them.</p>
+        </div>
+        <div class="panel pic">
+          <figure><figcaption data-t="pic.a">Your picture</figcaption><img src="./img/picture.webp" width="900" height="900" loading="lazy" alt="A flat drawing of a cut pomegranate with two leaves" data-t-alt="pic.alt" /></figure>
+          <figure><figcaption data-t="pic.b">What your machine sews</figcaption><div class="cloth"><span class="sew" aria-hidden="true" data-sew="nar" data-fit="box" data-start=".94" data-rate="160"></span></div></figure>
+          <p class="mono">11,271 <span data-t="unit.st">stitches</span> &nbsp; 4 <span data-t="unit.th">threads</span> &nbsp; 80 × 96 mm</p>
+        </div>
+        <p class="after" data-t="pic.more">A photo of people can become a faceless portrait, like the ones sewn on shirts. Picture tools are in the desktop app.</p>
+      </section>
+
+      <section id="machines" class="wrap">
+        <span class="sew bg" aria-hidden="true" data-sew="cintemani" data-scale="3.5" data-start=".6" data-loop style="right: 30px; top: 70px"></span>
+        <div class="head">
+          <h2 data-t="ma.h">Find your machine</h2>
+          <p class="lead" data-t="ma.p">Kasnak knows 247 machines from 19 brands and the hoops that come with them. If yours is missing, you can still use Kasnak when it reads DST, PES, JEF, VP3 or EXP.</p>
+        </div>
+        <div class="panel find">
+          <label class="field"><span data-t="ma.label">Brand or model</span><input id="ma-q" type="search" autocomplete="off" spellcheck="false" placeholder="Brother" /></label>
+          <div class="brands" id="ma-brands"></div>
+          <p class="small" id="ma-count" role="status"></p>
+          <div class="table"><table><thead><tr><th scope="col" data-t="ma.c1">Machine</th><th scope="col" data-t="ma.c2">Saves as</th><th scope="col" data-t="ma.c3">Largest hoop, mm</th></tr></thead><tbody id="ma-rows"></tbody></table></div>
+        </div>
+      </section>
+
+      <section id="free" class="wrap">
+        <div class="head plain"><h2 data-t="fr.h">Free to use, open to change</h2></div>
+        <div class="three">
+          <div><h3 data-t="fr.1h">No price and no account</h3><p data-t="fr.1p">There is no paid version and nothing to sign up for. The desktop app works without an internet connection.</p></div>
+          <div><h3 data-t="fr.2h">Open source</h3><p data-t="fr.2p">The code is public under the AGPL-3.0 licence. Read it, change it, or <a href="https://github.com/Kasnak/Kasnak/issues">report a problem on GitHub</a>.</p></div>
+          <div><h3 data-t="fr.3h">AI only if you want it</h3><p data-t="fr.3p">Connect your own OpenAI, Anthropic or Gemini key, or a model on your computer. You can undo everything it does.</p></div>
+        </div>
+      </section>
+
+      <section id="download" class="wrap">
+        <div class="panel get">
+          <h2 data-t="dl.h">Download Kasnak</h2>
+          <ul>
+            <li data-os="win"><h3>Windows</h3><p data-t="dl.win">64-bit. Updates itself when you agree.</p><span class="mono" data-size="exe"></span><a class="btn primary" data-asset="exe" href="https://github.com/Kasnak/Kasnak/releases/latest" data-t="dl.get">Download</a></li>
+            <li data-os="mac"><h3>Mac</h3><p data-t="dl.mac">Apple Silicon. Not signed by Apple yet: after the first try, allow it in System Settings, Privacy &amp; Security, with Open Anyway.</p><span class="mono" data-size="dmg"></span><a class="btn" data-asset="dmg" href="https://github.com/Kasnak/Kasnak/releases" data-t="dl.get">Download</a></li>
+            <li data-os="linux"><h3>Linux</h3><p data-t="dl.linux">Ubuntu 22.04, Debian 12 or newer, 64-bit.</p><span class="mono" data-size="deb"></span><span class="pair"><a class="btn" data-asset="deb" href="https://github.com/Kasnak/Kasnak/releases/latest">.deb</a><a class="btn" data-asset="appimage" href="https://github.com/Kasnak/Kasnak/releases/latest">AppImage</a></span></li>
+            <li data-os="web"><h3 data-t="dl.webh">Browser</h3><p data-t="dl.web">Kasnak Web, a lighter edition. Nothing to install; up to 30,000 stitches per design, without the picture tools.</p><span></span><a class="btn" href="https://app.kasnak.org/" data-t="dl.open">Open</a></li>
+          </ul>
+          <p class="small"><a href="https://github.com/Kasnak/Kasnak/releases" data-t="dl.notes">All versions and release notes</a></p>
+        </div>
+      </section>
+
+      <section id="questions" class="wrap faq">
+        <div class="head plain"><h2 data-t="faq.h">Questions</h2></div>
+        <div class="qa">
+          <details><summary data-t="faq.1q">How do I get the design to my machine?</summary><p data-t="faq.1a">Save it in your machine’s format to a USB stick and open it on the machine. Kasnak picks the format when you choose your machine.</p></details>
+          <details><summary data-t="faq.2q">Can Kasnak open my old designs?</summary><p data-t="faq.2a">Yes, if they are DST, PES, JEF, VP3 or EXP files. For EMB files Kasnak shows the preview picture only, because their stitches are encrypted. Export those as DST from the program that made them.</p></details>
+          <details><summary data-t="faq.3q">Should I use the desktop app or the browser?</summary><p data-t="faq.3a">The desktop app has everything, including pictures, your computer’s fonts and the realistic thread view. The browser edition is good for a quick try or a borrowed computer.</p></details>
+          <details><summary data-t="faq.4q">Is Kasnak finished?</summary><p data-t="faq.4a">Not yet. It is before version 1.0 and changes often. Sew a test on scrap fabric before you sew on something you care about.</p></details>
+          <details><summary data-t="faq.5q">Which languages does it speak?</summary><p data-t="faq.5a">English and Turkish. German, French and Spanish are there as a beta.</p></details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="garden" id="garden" aria-hidden="true"></div>
+      <div class="wrap">
+        <div class="sign" role="img" aria-label="Kasnak">
+          <div class="mark"><span class="sew" data-sew="logo_new" data-fit="icon" data-start="0" data-rate="2400"></span></div>
+          <div><span class="sew" data-sew="word" data-fit="width" data-max="4.2" data-min="1.2" data-start="0" data-rate="1800" data-loop="same"></span></div>
+        </div>
+        <div class="links">
+          <p data-t="ft.p">Kasnak is Turkish for the hoop that holds the cloth.</p>
+          <a href="https://github.com/Kasnak/Kasnak" data-t="ft.code">Source code</a>
+          <a href="https://github.com/Kasnak/Kasnak/blob/main/CONTRIBUTING.md" data-t="ft.help">Contribute</a>
+          <a href="https://github.com/Kasnak/Kasnak/blob/main/LICENSE" data-t="ft.lic">Licence</a>
+        </div>
+      </div>
+    </footer>
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <pattern id="weave" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 1h2.5M2.5 3.5H5M3.7 0v2.5M1.2 2.5V5" stroke="var(--text)" stroke-opacity=".07" stroke-width=".9" /></pattern>
+        <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1" gradientTransform="rotate(87.74 .5 .5)"><stop stop-color="#d2a271" /><stop offset=".5" stop-color="#b07a45" /><stop offset="1" stop-color="#8b5a2c" /></linearGradient>
+        <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#efd9a0" /><stop offset=".45" stop-color="#c79b4b" /><stop offset="1" stop-color="#86622a" /></linearGradient>
+        <symbol id="cloth" viewBox="0 0 600 642"><circle cx="300" cy="342" r="262" fill="var(--panel)" /><circle cx="300" cy="342" r="262" fill="url(#weave)" /></symbol>
+        <symbol id="ring" viewBox="0 0 600 642" overflow="visible">
+          <circle cx="300" cy="342" r="283" fill="none" stroke="#000" stroke-opacity=".16" stroke-width="30" transform="translate(5 10)" />
+          <circle cx="300" cy="342" r="268" fill="none" stroke="#7d5027" stroke-width="12" />
+          <circle cx="300" cy="342" r="284" fill="none" stroke="url(#wood)" stroke-width="27" stroke-dasharray="1762 22.4" transform="rotate(-87.74 300 342)" />
+          <g fill="none" stroke="#6d431d" stroke-opacity=".22" stroke-width="1.2"><circle cx="300" cy="342" r="290" stroke-dasharray="1790 33" transform="rotate(-87.3 300 342)" /><circle cx="300" cy="342" r="281" stroke-dasharray="340 60 190 30" /><circle cx="300" cy="342" r="276" stroke-dasharray="120 40 420 80" /></g>
+          <circle cx="300" cy="342" r="296.6" fill="none" stroke="#e8c59b" stroke-opacity=".7" stroke-width="1.6" stroke-dasharray="620 1300" transform="rotate(170 300 342)" />
+          <rect x="262" y="24" width="27" height="54" rx="5" fill="url(#brass)" /><rect x="311" y="24" width="27" height="54" rx="5" fill="url(#brass)" /><rect x="236" y="38" width="128" height="11" rx="3" fill="url(#brass)" /><rect x="360" y="27" width="26" height="33" rx="6" fill="url(#brass)" /><path d="M366 29v29M372 29v29M378 29v29" stroke="#6a4b1c" stroke-opacity=".5" />
+        </symbol>
+      </defs>
+    </svg>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
