@@ -384,8 +384,8 @@ impl Canvas {
         for y in 0..self.h {
             raw.push(0);
             for x in 0..self.w {
-                for k in 0..3 {
-                    raw.push((self.px[y * self.w + x][k].clamp(0.0, 1.0) * 255.0) as u8);
+                for c in &self.px[y * self.w + x][..3] {
+                    raw.push((c.clamp(0.0, 1.0) * 255.0) as u8);
                 }
             }
         }

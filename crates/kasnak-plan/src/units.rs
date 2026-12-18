@@ -396,8 +396,8 @@ impl LineGraph {
         let mut multi: Vec<(usize, usize)> = self.edges.iter().map(|&(a, b, _)| (a, b)).collect();
         // Odd nodes per component, paired greedily by graph distance.
         let mut odd_by_comp: HashMap<usize, Vec<usize>> = HashMap::new();
-        for v in 0..n {
-            if self.adj[v].len() % 2 == 1 {
+        for (v, nbrs) in self.adj.iter().enumerate().take(n) {
+            if nbrs.len() % 2 == 1 {
                 let r = find(&mut parent, v);
                 odd_by_comp.entry(r).or_default().push(v);
             }
