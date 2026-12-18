@@ -143,6 +143,14 @@ describe('Arabic lettering (D-117)', () => {
     expect(s.spec().align).toBe('center');
   });
 
+  it('new Hebrew text takes its font, is aligned right and gets room for its marks', async () => {
+    const s = await setup('Text', true);
+    show(s);
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'שלום' } });
+    await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-hebrew' }));
+    expect(s.spec()).toMatchObject({ align: 'right', line_spacing: 1.7 });
+  });
+
   it('names the groups of the font list', () => {
     const t = createI18n('en').t;
     expect(scriptLabel(t, 'chinese')).toBe('Chinese');

@@ -794,12 +794,13 @@ build_builtin_fonts -- --ignored` (under a minute). Words: `KASNAK_FONT=… KASN
 
 | name | style | source (SIL OFL 1.1) | letter height = | smallest size |
 |---|---|---|---|---|
-| `kasnak-hebrew` | sans | Noto Sans Hebrew Medium | the letters (median of ב ה כ מ) | 10 mm |
+| `kasnak-hebrew` | sans | Noto Sans Hebrew Medium (also Latin letters, cantillation marks) | the letters (median of ב ה כ מ) | 10 mm |
 | `kasnak-hebrew-serif` | serif | Frank Ruhl Libre Medium (also Latin letters) | the letters | 12 mm |
 
 The same machinery as Arabic, without joins: the line reads from the right, vowel points and the shin and sin dots sit
 where the font's `GPOS` puts them, final forms (ך ם ן ף ץ) are characters of their own, and brackets around a Latin word
-are mirrored. New text typed in Hebrew takes `kasnak-hebrew` and is aligned to the right. Smallest size: below 10 mm
+are mirrored. New text typed in Hebrew takes `kasnak-hebrew`, is aligned to the right and gets a line spacing of 1.7: ל
+reaches 1.26 letter heights above the baseline, the final letters and qamats 0.36 below it, so lines 1.3 apart touch. Smallest size: below 10 mm
 (sans) the dagesh runs into its letter and the points into each other; text without points sews clean at 8 mm.
 
 Measured at 20 mm (`kasfont_words`; cuts are one per letter gap and per point):
@@ -814,8 +815,9 @@ Measured at 20 mm (`kasfont_words`; cuts are one per letter gap and per point):
 `kasnak census --chars` (the 27 letters, 10 and 20 mm): no needle points outside the letters, no extra cuts, no visible
 travel and no bare cloth in either font.
 
-Known limits: no reader of Hebrew and no sew-out has checked the fonts; cantillation marks (טעמים) are placed by the font
-but were not looked at; Noto Sans Hebrew has no Latin letters (a Latin word in it is sewn as boxes; the serif has them).
+Known limits: no reader of Hebrew and no sew-out has checked the fonts; Frank Ruhl Libre has no cantillation marks
+(טעמים, U+0591–05AF and U+05C4–05C6): in `kasnak-hebrew-serif` they are sewn as boxes (`kasnak-hebrew` has them, placed by
+the font but not looked at).
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
