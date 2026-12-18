@@ -11,6 +11,12 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Stitches to objects, in the engine** (PLAN.md D-118): Kasnak can read the stitches of a machine file (DST, PES, VP3,
+  JEF, EXP, …) and find the satin columns, fills, running and triple runs they were made of, so an old design can be
+  resized with correct density. Underlay and travel are left out (Kasnak sews its own), and what it does not recognise
+  stays as stitches. The command in the app follows; nothing changes in designs until it is used.
+
 ## [0.8.0] — 2026-12-16
 
 ### Added
