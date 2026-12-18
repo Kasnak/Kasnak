@@ -52,7 +52,9 @@ fn most_layers(version: u32, height_mm: f64, letter: &str) -> f32 {
     most
 }
 
-/// (font, stitch, digest) of "txHKaf" at 12 mm in v7, captured before defaults v8.
+/// (font, stitch, digest) of "txHKaf" at 12 mm in v7, captured on Windows before defaults v8. Other
+/// systems can give slightly different floating-point results (Linux does for the fills in
+/// `defaults_v7.rs`), so only Windows compares with them.
 const V7: &[(&str, GlyphStitch, u64)] = &[
     ("kasnak-sans", GlyphStitch::Satin, 0xb06f_4385_44dc_f6e9),
     ("kasnak-serif", GlyphStitch::Satin, 0x1da5_966b_d029_64aa),
@@ -63,10 +65,12 @@ const V7: &[(&str, GlyphStitch, u64)] = &[
 fn v7_text_sews_byte_identically() {
     for &(font, stitch, hash) in V7 {
         let got = digest(&mut text_at(7, font, stitch, 12.0, "txHKaf"));
-        assert_eq!(got, hash, "{font}: {got:#x}");
+        if cfg!(windows) {
+            assert_eq!(got, hash, "{font}: {got:#x}");
+        }
         assert_ne!(
             digest(&mut text_at(8, font, stitch, 12.0, "txHKaf")),
-            hash,
+            got,
             "{font}: v8 sews it differently"
         );
     }

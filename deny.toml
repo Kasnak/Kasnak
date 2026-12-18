@@ -6,6 +6,20 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # Unmaintained, no maintained drop-in yet. They read only Kasnak's own fonts and fonts the user picks.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained and has no safe upgrade; replace it together with rustybuzz" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained and has no safe upgrade; replace it together with ttf-parser" },
+  # zip 4.6.1 comes only from tauri-plugin-updater 2.12, which unzips an update only after its signature
+  # checks out (Update::download), so the archive cannot be an attacker's. Updater 2.14 uses zip 9: upgrade
+  # it with a real update test and drop these.
+  { id = "RUSTSEC-2026-0367", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted" },
+  { id = "RUSTSEC-2026-0368", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted" },
+  { id = "RUSTSEC-2026-0369", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted" },
+  { id = "RUSTSEC-2026-0429", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted" },
+  { id = "RUSTSEC-2026-0545", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted" },
+  { id = "RUSTSEC-2026-0548", reason = "zip 4 in tauri-plugin-updater: only signed update archives are extracted (zip 9 is on a fixed version)" },
+]
 
 [licenses]
 version = 2
