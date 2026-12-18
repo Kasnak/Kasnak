@@ -23,22 +23,13 @@ const NAMED: Record<string, string> = {
   escape: 'Escape',
   home: 'Home',
   end: 'End',
-  '=': 'Equal',
-  '-': 'Minus',
-  ',': 'Comma',
-  '.': 'Period',
-  '/': 'Slash',
-  '\\': 'Backslash',
-  ';': 'Semicolon',
-  "'": 'Quote',
-  '`': 'Backquote',
-  '[': 'BracketLeft',
-  ']': 'BracketRight',
 };
 
 /**
  * The menu accelerator of a registry combo ('mod+shift+z' → 'CmdOrCtrl+Shift+Z'), or undefined.
  * Only combos with ⌘ or a function key: plain letters (tool keys) would be taken from text fields.
+ * No punctuation: the menu names a key by its place, so ⌘, showed as ⌘Ö on a Turkish keyboard
+ * (those shortcuts still work through the app's own key handling).
  */
 export function accelerator(combo: string | undefined): string | undefined {
   if (!combo || combo === '+' || combo.endsWith('++')) return undefined;
@@ -120,10 +111,11 @@ export function createAppMenu(): AppMenuApi {
     resources.push(...windowItems);
     const windowMenu = await Submenu.new({ text: words.window, items: windowItems });
     resources.push(appMenu, ...sections, windowMenu);
-    const next = await Menu.new({ items: [appMenu, ...sections, windowMenu] });
+    // Window before Help, as on every Mac (Help is the last of the UI's menus).
+    const help = sections[sections.length - 1];
+    const next = await Menu.new({ items: [appMenu, ...sections.slice(0, -1), windowMenu, ...(help ? [help] : [])] });
     await next.setAsAppMenu();
     await windowMenu.setAsWindowsMenuForNSApp().catch(() => undefined);
-    const help = sections[sections.length - 1];
     if (help) await help.setAsHelpMenuForNSApp().catch(() => undefined);
     const previous = bar;
     bar = next;

@@ -6,7 +6,6 @@ describe('menu bar shortcuts', () => {
     expect(accelerator('mod+s')).toBe('CmdOrCtrl+S');
     expect(accelerator('mod+shift+z')).toBe('CmdOrCtrl+Shift+Z');
     expect(accelerator('mod+alt+1')).toBe('CmdOrCtrl+Alt+1');
-    expect(accelerator('mod+=')).toBe('CmdOrCtrl+Equal');
     expect(accelerator('mod+arrowleft')).toBe('CmdOrCtrl+ArrowLeft');
     expect(accelerator('f1')).toBe('F1');
   });
@@ -18,6 +17,9 @@ describe('menu bar shortcuts', () => {
     expect(accelerator('+')).toBeUndefined();
     expect(accelerator('mod++')).toBeUndefined();
     expect(accelerator('mod+§')).toBeUndefined();
+    // Punctuation is named by its place on the keyboard: ⌘, would show as ⌘Ö on a Turkish one.
+    expect(accelerator('mod+,')).toBeUndefined();
+    expect(accelerator('mod+=')).toBeUndefined();
     expect(accelerator(undefined)).toBeUndefined();
   });
 });
