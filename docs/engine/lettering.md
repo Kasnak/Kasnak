@@ -741,7 +741,8 @@ glyphs. Fonts without the section shape character by character as before, so not
   (rules W1–W7, N1–N2, I1–I2, L1–L2; LRM, RLM and ALM work). The line takes the direction of its first letter; numbers
   and Latin words inside right-to-left text keep their own order; right-to-left runs are shaped right to left, which
   mirrors brackets. Not done: explicit embeddings (LRE, RLI…) and bracket pairs (N0).
-- **Joined letters are one piece.** Where two glyphs meet (stroke ends within 50 units of each other at their common
+- **Joined letters are one piece.** In writings whose letters connect (Arabic, and the headline scripts of India),
+  where two glyphs meet (stroke ends within 50 units of each other at their common
   edge, both running across it; or an end that close to the other glyph's stroke), their strokes are put together in one
   glyph and the ends moved to one point (`KGlyph::joined`, `model::join_ends`). The router then sews the whole joined
   word in one go, with hidden travel under later columns: no cut and no thread over open cloth between connected

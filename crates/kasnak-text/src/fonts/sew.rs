@@ -635,6 +635,12 @@ struct Shaper<'a> {
     key: &'a crate::cache::Key,
 }
 
+/// Writings whose letters connect, so neighbours that meet are sewn as one (D-117): Arabic and the
+/// scripts of India (the headline of Devanagari, Bengali, Gurmukhi…).
+fn joins_script(c: char) -> bool {
+    matches!(c, '\u{0600}'..='\u{08FF}' | '\u{0900}'..='\u{0DFF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
 /// One glyph as the shaper placed it (`.kasfont` units, Y up, from the start of its run).
 #[derive(Debug, Clone, Copy)]
 struct Placed {
@@ -717,11 +723,16 @@ impl Shaper<'_> {
             let b = starts.get(k + 1).map_or(range.end, |&s| char_at[s]);
             a..b.max(a + 1)
         };
-        // Does spacing glyph `i` join the next spacing glyph?
+        // Does spacing glyph `i` join the next spacing glyph? Only in writings whose letters connect
+        // (Arabic, the headline of Devanagari): touching serifs of Latin letters stay apart.
+        let connects = |p: &Placed| char_at.get(starts[p.cluster]).is_some_and(|&j| joins_script(chars[j]));
         let spacing: Vec<usize> = (0..placed.len()).filter(|&i| placed[i].advance > 0.0).collect();
         let mut joins_next = vec![false; placed.len()];
         for w in spacing.windows(2) {
             let (a, b) = (placed[w[0]], placed[w[1]]);
+            if !connects(&a) || !connects(&b) {
+                continue;
+            }
             if let (Some(ga), Some(gb)) = (self.kglyph(a.gid), self.kglyph(b.gid)) {
                 let la: Vec<Stroke> = ga.glyph.strokes.iter().map(|s| s.map(&|p| p + a.at)).collect();
                 let lb: Vec<Stroke> = gb.glyph.strokes.iter().map(|s| s.map(&|p| p + b.at)).collect();
