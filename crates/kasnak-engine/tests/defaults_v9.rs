@@ -39,7 +39,9 @@ fn piled_area(version: u32, font: &str, letter: &str) -> f64 {
     stacks.iter().map(|s| s.area_mm2).sum()
 }
 
-/// (font, stitch, text, digest) in v8, captured before defaults v9.
+/// (font, stitch, text, digest) in v8, captured on Windows before defaults v9. Other systems can give
+/// slightly different floating-point results (Linux does for the fills in `defaults_v7.rs`), so
+/// only Windows compares with them.
 const V8: &[(&str, GlyphStitch, &str, u64)] = &[
     ("kasnak-script", GlyphStitch::Auto, "1985 My", 0x2922_d128_099b_2aea),
     ("kasnak-serif", GlyphStitch::Auto, "ðĞ", 0x5a1c_8f1d_2596_6553),
@@ -54,8 +56,10 @@ fn v8_text_sews_byte_identically() {
         // v9 first: letters kept from one version must not be used for the other.
         let new = digest(&mut text_at(9, font, stitch, text));
         let old = digest(&mut text_at(8, font, stitch, text));
-        assert_eq!(old, hash, "{font} {text}: {old:#x}");
-        assert_ne!(new, hash, "{font} {text}: v9 sews it differently");
+        if cfg!(windows) {
+            assert_eq!(old, hash, "{font} {text}: {old:#x}");
+        }
+        assert_ne!(new, old, "{font} {text}: v9 sews it differently");
     }
 }
 

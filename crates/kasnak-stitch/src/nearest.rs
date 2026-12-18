@@ -356,8 +356,8 @@ impl NearestTree {
                     }
                 }
                 None => {
-                    for i in n.lo..n.hi {
-                        let (sa, sb) = self.grid.segs[i];
+                    for (k, &(sa, sb)) in self.grid.segs[n.lo..n.hi].iter().enumerate() {
+                        let i = n.lo + k;
                         let (q, _) = closest_point_on_segment(p, sa, sb);
                         let d = q.dist(p);
                         if d > max_dist || d > best {
