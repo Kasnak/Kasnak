@@ -4,9 +4,9 @@
 //! Rows lie at `y = (index + phase) * spacing` on a **global** grid (independent of the
 //! shape's position), so neighbouring objects with the same spacing share row positions.
 
-use kasnak_core::fmath::KMath as _;
 use crate::polygon::{Polygon, rotate_polygons};
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 
 /// Maximum number of rows a single scan may produce (protects against absurd spacing).
 pub const MAX_ROWS: i64 = 2_000_000;

@@ -1,10 +1,10 @@
 //! Shape measures: centroid, principal axis (area moments), convex hull, oriented bounds
 //! and width estimates.
 
-use kasnak_core::fmath::KMath as _;
 use crate::polygon::Polygon;
 use crate::scan::Frame;
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 
 /// Principal axis of a shape from its second area moments.
 #[derive(Debug, Clone, Copy, PartialEq)]

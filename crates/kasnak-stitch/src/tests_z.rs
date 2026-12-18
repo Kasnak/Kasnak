@@ -1,11 +1,11 @@
 //! Wave Z satin options (D-66): lean, even / straight zig-zag, S-stitch and open zig-zag tops,
 //! on straight and curved columns, and every satin source with every option.
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use crate::common::Env;
 use crate::satin::{Column, SatinFx, SatinOpts, from_centre_line, from_rails, satin_stitches_fx, top_opts};
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Path, SatinParams, SatinTop, SatinZigzag, Shape, Underlay};
 use std::f64::consts::PI;
 
@@ -53,7 +53,8 @@ const W: f64 = 3.0;
 
 /// Half circle of radius 15 (θ 0 → π, i.e. clockwise on screen), 3 mm wide.
 fn arc() -> Column {
-    let c: Vec<Point> = (0..=90).map(|i| PI * i as f64 / 90.0).map(|t| p(R * t.k_cos(), R * t.k_sin())).collect();
+    let c: Vec<Point> =
+        (0..=90).map(|i| PI * i as f64 / 90.0).map(|t| p(R * t.k_cos(), R * t.k_sin())).collect();
     from_centre_line(&c, W, false).unwrap()
 }
 

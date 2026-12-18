@@ -100,7 +100,10 @@ fn v10_designs_sew_the_same_on_every_system() {
     for &(font, stitch, text, n, hash) in V10_TEXT {
         let got = digest(&mut text_at(10, font, stitch, text));
         if got != (n, hash) {
-            wrong.push(format!("(\"{font}\", GlyphStitch::{stitch:?}, \"{text}\", {}, {:#018x}),", got.0, got.1));
+            wrong.push(format!(
+                "(\"{font}\", GlyphStitch::{stitch:?}, \"{text}\", {}, {:#018x}),",
+                got.0, got.1
+            ));
         }
     }
     assert!(wrong.is_empty(), "v10 stitches changed on this system (D-120):\n{}", wrong.join("\n"));

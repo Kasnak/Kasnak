@@ -18,8 +18,8 @@
 //! ```
 //! Commas are treated as white space.
 
-use kasnak_core::fmath::KMath as _;
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 
 /// One drawing segment of a stroke (the start point is the previous segment's end).
 #[derive(Debug, Clone, Copy, PartialEq)]

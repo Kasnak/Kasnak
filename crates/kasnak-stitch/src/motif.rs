@@ -14,8 +14,8 @@
 //! Every drawing below was designed for Kasnak (coordinates chosen by hand, no clip-art or
 //! product library was used).
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::num;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, Motif, MotifKind, Object, Path, PathNode, Point, Result, Shape, SubPath};
 
 /// Description of a motif for pickers and previews; the JSON shape of the TypeScript

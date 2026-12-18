@@ -14,12 +14,12 @@
 //! middle of its first stripe on the centre of the shape's bounds. Underlay (automatic = the
 //! fill underlay) is sewn under the whole shape at the start of the first block.
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{Env, Link, Plan, gap_link, num};
 use crate::fill::{FillSpec, append_hidden, hide_jumps, tatami};
 use crate::shape::{Geo, open_lines, polygons_of};
 use crate::underlay;
 use kasnak_core::Rect;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{FillParams, Point, Result, TartanParams, Underlay};
 use kasnak_geom::Polygon;
 use kasnak_geom::boolean::{intersection, union};

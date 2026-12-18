@@ -1,10 +1,10 @@
 //! Property-style tests on deterministic pseudo-random polygons.
 
-use kasnak_core::fmath::KMath as _;
 use crate::polygon::{Polygon, area, boundary_distance, contains, polygons_from_rings};
 use crate::polyline::{dist_point_polyline, length};
 use crate::{JoinStyle, corner_flags, difference, intersection, offset, resample, scan_rows, union};
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 
 struct Rng(u64);
 

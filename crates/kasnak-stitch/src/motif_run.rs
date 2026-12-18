@@ -21,11 +21,11 @@
 //! Lines are sewn in order (closed lines start at the corner nearest the needle, open lines
 //! are reversed when the entry is nearer their end), joined like plain runs.
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{CORNER_DEG, DIRECT_GAP, Env, Plan, gap_link, num};
 use crate::motif::Drawing;
 use crate::shape::Line;
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 use kasnak_geom::ArcPolyline;
 use kasnak_geom::polyline::turn_angle;
 

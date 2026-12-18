@@ -32,7 +32,6 @@
 //! skeleton joined inside the area with hidden travel. Fill travel never reaches the inset
 //! outline across bare cloth (`fill::Router::strict_joins`).
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{
     ALONG_LENGTH, ALONG_STAGGER, CORNER_DEG, Env, INNER_MIN_SPACING, INNER_THIN_WIDTH, Link, MAX_POINTS,
     PUSH_MAX_FRACTION, Plan, Profile, RAIL_PROGRESS_V2, RAISED_INSET, RAISED_MAX_INSET, RAISED_SPACING,
@@ -41,6 +40,7 @@ use crate::common::{
 };
 use crate::shape::{Geo, Line, polygons_of};
 use crate::underlay;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     CornerStyle, Point, SatinParams, SatinTop, SatinZigzag, Underlay, UnderlayKind, UnderlayLayer,
 };

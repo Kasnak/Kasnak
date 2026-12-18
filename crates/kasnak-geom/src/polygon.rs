@@ -4,8 +4,8 @@
 //! positive** [`signed_area`](crate::polyline::signed_area) (clockwise on screen with Y down),
 //! **holes are negative**. Rings never repeat their first point.
 
-use kasnak_core::fmath::KMath as _;
 use crate::polyline::{self, Projection};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Affine, Path, Point, Polyline, Rect};
 
 /// Largest accepted absolute coordinate (mm). Points beyond it are treated as invalid.

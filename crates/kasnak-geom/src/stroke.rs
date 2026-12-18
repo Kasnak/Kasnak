@@ -6,7 +6,6 @@
 //! are dropped) and never panics; outputs are valid polygons with Kasnak's winding (outer
 //! rings positive, holes negative).
 
-use kasnak_core::fmath::KMath as _;
 use crate::boolean::{IoContour, io_to_polys, polys_to_io, simplify_polygons, union};
 use crate::offset::JoinStyle;
 use crate::polygon::{Polygon, valid_point};
@@ -16,6 +15,7 @@ use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::stroke::offset::StrokeOffset;
 use i_overlay::mesh::float::style::{LineCap, LineJoin, OutlineStyle, StrokeStyle};
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 use std::f64::consts::PI;
 
 /// Largest accepted offset distance or stroke half-width (mm).

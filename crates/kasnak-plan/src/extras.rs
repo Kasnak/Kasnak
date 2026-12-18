@@ -9,8 +9,8 @@
 //!   arm of [`MARK_ARM`] mm each side of the centre, sewn as one run (arms doubled back over
 //!   their own needle holes).
 
-use kasnak_core::fmath::KMath as _;
 use crate::field::Field;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Basting, Point, Rect};
 
 /// Basting stitch length (mm).

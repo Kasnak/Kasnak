@@ -1414,13 +1414,15 @@ fn retail_curved(s: &mut RawStroke, end: usize, a: f64, c: Point, cell: f64) {
     let mut dir = v.normalized();
     // Direction at q0: half a step of turning past the chord q1 → q0.
     let half = kappa * v.length() / 2.0;
-    dir = Point::new(dir.x * half.k_cos() - dir.y * half.k_sin(), dir.x * half.k_sin() + dir.y * half.k_cos());
+    dir =
+        Point::new(dir.x * half.k_cos() - dir.y * half.k_sin(), dir.x * half.k_sin() + dir.y * half.k_cos());
     let mut tail = Vec::new();
     let mut p = q0;
     let mut best = p.dist(c);
     for _ in 0..((3.0 * a / step).ceil() as usize) {
         let ang = kappa * step;
-        dir = Point::new(dir.x * ang.k_cos() - dir.y * ang.k_sin(), dir.x * ang.k_sin() + dir.y * ang.k_cos());
+        dir =
+            Point::new(dir.x * ang.k_cos() - dir.y * ang.k_sin(), dir.x * ang.k_sin() + dir.y * ang.k_cos());
         let q = p + dir * step;
         let d = q.dist(c);
         if d >= best {

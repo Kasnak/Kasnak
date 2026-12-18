@@ -17,8 +17,8 @@
 //!
 //! Pins, entry and exit points go to the part they lie on (nearest).
 
-use kasnak_core::fmath::KMath as _;
 use crate::{Engine, shaping};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, Command, Design, Error, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
     StitchKind, SubPath,

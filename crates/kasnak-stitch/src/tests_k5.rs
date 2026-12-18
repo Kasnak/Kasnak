@@ -2,9 +2,9 @@
 //! stamped fills, split lines, the lace lattice and lace validation, plus regression guards:
 //! everything that existed before wave K5 sews exactly as before (D-45).
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     AppliqueCover, AppliqueParams, CrossParams, DensityProfile, DensityStop, EdgeSides, FillParams,
     OpenFillParams, OpenPattern, Path, PathNode, RoughEdge, RunParams, RunStyle, SatinParams, Shape,

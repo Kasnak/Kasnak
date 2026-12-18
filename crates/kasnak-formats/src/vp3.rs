@@ -22,12 +22,12 @@
 //! notes and the EduTech Wiki VP3 page); see `docs/formats/vp3.md` for the field list and the
 //! decisions taken where they disagree.
 
-use kasnak_core::fmath::KMath as _;
 use crate::WriteOptions;
 use crate::common::{
     Builder, Cursor, FormatSpec, Op, ReadCtx, check_input_size, finish_pattern, parse_err, prepare,
     transliterate,
 };
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{CmdKind, MachineProfile, Result, Rgb, StitchCmd, StitchPattern, Thread};
 
 pub(crate) const SPEC: FormatSpec = FormatSpec {

@@ -1,7 +1,7 @@
 //! Shared infrastructure: resolved settings, the intermediate stitch plan and helpers.
 
-use kasnak_core::fmath::KMath as _;
 use crate::GenContext;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{CmdKind, Point, StitchCmd, UnderlayStrength};
 use kasnak_geom::{Polygon, SegmentIndex};
 

@@ -18,7 +18,6 @@
 //! two or more angle lines fill the shape in the straightened coordinates of their direction
 //! field (`common::Warp`, curved rows).
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{
     CORNER_DEG, Env, Link, Linker, MAX_POINTS, ObjFx, Plan, Profile, ROUGH_MAX_FRACTION, Rough, Warp,
     line_angle, mean_line_angle, num, unit,
@@ -26,6 +25,7 @@ use crate::common::{
 use crate::fill_k5::FillK5;
 use crate::shape::{Geo, Line, open_lines, polygons_of};
 use crate::underlay;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, FillParams, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
 use kasnak_geom::{

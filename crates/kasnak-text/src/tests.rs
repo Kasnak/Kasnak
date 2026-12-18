@@ -1,7 +1,7 @@
 //! Crate-level tests of `expand_text` and the built-in fonts.
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, Baseline, FontRef, GlyphStitch, LockSettings, Path, Point, Rect, TextAlign, Underlay,
     UnderlayKind, UnderlayLayer,

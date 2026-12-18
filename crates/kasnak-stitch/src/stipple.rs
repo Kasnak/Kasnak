@@ -26,11 +26,11 @@
 //! the line is generated from the exit and reversed. Shapes too thin for a 2 × 2 block get a
 //! run around the outline instead.
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{Env, Link, Linker, MAX_POINTS, Plan, num};
 use crate::rng::Rng;
 use crate::run::{Style, normalise_repeats, styled_points};
 use crate::shape::Geo;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, Point, Result, StippleParams, Underlay};
 use kasnak_geom::polygon::rotate_polygons;
 use kasnak_geom::polyline::{segment_intersection, turn_angle};

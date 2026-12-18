@@ -170,7 +170,11 @@ fn corners(d: &[Point]) -> Vec<(usize, f64)> {
     let turn = |i: usize| -> f64 {
         let (a, b, c) = (d[(i + n - k) % n], d[i], d[(i + k) % n]);
         let (u, v) = ((b - a).normalized(), (c - b).normalized());
-        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).k_acos().to_degrees() }
+        if u == Point::ZERO || v == Point::ZERO {
+            0.0
+        } else {
+            u.dot(v).clamp(-1.0, 1.0).k_acos().to_degrees()
+        }
     };
     let turns: Vec<f64> = (0..n).map(turn).collect();
     let mut out = Vec::new();

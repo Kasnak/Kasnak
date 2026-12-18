@@ -1,9 +1,9 @@
 //! Wave K5 planner tests: basting (HO-10), extras for multi-hoop export (D-58), function pins
 //! (SM-03), branch units and redwork (SQ-09, SQ-10), and the D-45 replay of captured plans.
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Basting, BranchUnit, CmdKind, FillParams, FunctionPin, Hooping, LockSettings, LockStyle, Object, Path,
     PinKind, Point, Rect, RunParams, Shape, StitchCmd, StitchKind, Thread,

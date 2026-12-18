@@ -2,9 +2,9 @@
 //! "Convert text to objects" (LT-18), font information and conversion (LT-02, LT-04, LT-15,
 //! LT-16) and embedded font assets (D-55).
 
-use kasnak_core::fmath::KMath as _;
 use crate::Engine;
 use crate::generation::{GenEnv, generate};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Command, Design, Error, FontRef, Group, GroupId, Object, ObjectId, Result, Shape};
 use kasnak_core::{Point, Rect};
 use serde::{Deserialize, Serialize};

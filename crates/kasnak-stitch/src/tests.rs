@@ -1,8 +1,8 @@
 //! Cross-generator invariant tests: every stitch kind on a set of shapes.
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     AppliqueParams, ContourParams, FillParams, Path, PathNode, Rect, RunParams, SatinParams, Shape, SubPath,
     Underlay, UnderlayKind, UnderlayLayer,

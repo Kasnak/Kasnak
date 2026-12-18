@@ -2,9 +2,9 @@
 //! cross-stitch, open fills and knockdown, plus the D-45 legacy regression (designs saved
 //! before K2 sew exactly as before).
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{AppliqueParams, Path, PathNode, RunParams, Shape, SubPath, Underlay, UnderlayLayer};
 
 fn p(x: f64, y: f64) -> Point {

@@ -32,10 +32,10 @@
 //! stitch inside the shape when it is within three spacings (1.5 with `trapunto`), else by a
 //! jump, so only separate branches where the rings split can cost a jump.
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{CORNER_DEG, DIRECT_GAP, Env, Link, Linker, MAX_POINTS, Plan, num};
 use crate::rng::Rng;
 use crate::shape::Geo;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, OpenFillParams, OpenPattern, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
 use kasnak_geom::polyline::ring_start_near;

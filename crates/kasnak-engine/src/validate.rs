@@ -5,9 +5,9 @@
 //! `stitches`, a half-open index range into the planned pattern's commands; issues listed in
 //! `Design::hidden_issues` are still returned, marked `hidden`.
 
-use kasnak_core::fmath::KMath as _;
 use crate::geometry::{column_width, max_inscribed_diameter, object_outlines, transform_scale};
 use crate::{Severity, Warning};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     CmdKind, Design, Hoop, HoopShape, MachineProfile, Object, ObjectId, ObjectStitches, Point, Rect, Shape,
     StitchKind, StitchPattern,

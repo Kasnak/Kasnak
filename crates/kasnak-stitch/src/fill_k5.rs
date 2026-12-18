@@ -24,10 +24,10 @@
 //! spokes sewn later (no more cuts than a tatami of the same shape). `angle_deg` turns the
 //! spoke pattern.
 
-use kasnak_core::fmath::KMath as _;
 use crate::common::{FLATTEN_TOL, Plan, num};
 use crate::fill::{Cell, FillFx, FillSpec, RouteSpec, RowSpan, Variants};
 use crate::motif::Drawing;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Affine, FillParams, Motif, MotifKind, Path, Point, Result};
 use kasnak_geom::polygon::all_rings;
 use kasnak_geom::{Polygon, ScanRow, SegmentIndex};

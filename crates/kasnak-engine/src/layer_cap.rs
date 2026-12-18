@@ -43,9 +43,9 @@
 //! twice.
 //! Deterministic: the same objects give the same stitches.
 
-use kasnak_core::fmath::KMath as _;
 use crate::Engine;
 use crate::density::{density_of, layers_on};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     CmdKind, Command, Design, FillParams, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
     StitchKind, SubPath, Thread, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength,

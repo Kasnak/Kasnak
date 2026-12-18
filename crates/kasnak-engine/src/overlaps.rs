@@ -40,10 +40,10 @@
 //! gradient density, two-colour blends), which stays whole and from v6 covers nothing either.
 //! An explicit `Some(false)` keeps an object whole (appliqué bases, shading under others).
 
-use kasnak_core::fmath::KMath as _;
 use crate::generation::{Gen, GenEnv};
 use crate::text_ops::Assets;
 use kasnak_core::defaults::HIDDEN_STITCHING_VERSION;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, Object, ObjectStitches, Path, PathNode, Point, Rect, Result, Shape, StitchKind, SubPath,
 };

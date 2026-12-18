@@ -1,11 +1,11 @@
 //! Tests of the shaping commands (`shaping`), `Engine::outline_of`, user hoops (oval sewing
 //! fields included) and user fabrics. Property-style tests use a deterministic generator.
 
-use kasnak_core::fmath::KMath as _;
 use super::*;
 use crate::shaping::{
     BoolOp, JoinStyle, MIN_ISLAND_AREA, NODE_GAP, boolean, break_apart, divide, knife, offset, simplify,
 };
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, FillParams, Hoop, HoopShape, NodeKind, Path, PathNode, RunParams, SatinParams, SubPath,
     UnderlayStrength,

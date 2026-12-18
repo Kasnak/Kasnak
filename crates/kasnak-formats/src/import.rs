@@ -20,9 +20,9 @@
 //!
 //! With default options the result is exactly what [`crate::read`] returns.
 
-use kasnak_core::fmath::KMath as _;
 use crate::Format;
 use crate::common::ReadCtx;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{CmdKind, Result, StitchCmd, StitchPattern, Thread};
 use kasnak_threads::ThreadChart;
 use serde::{Deserialize, Serialize};
@@ -181,7 +181,8 @@ fn merge_same_color(pattern: StitchPattern, report: &mut ImportReport) -> Stitch
         let rest = &commands[i + 1..];
         let next_stitch = rest.iter().position(|n| n.kind == CmdKind::Stitch);
         let trim_follows = next_stitch.is_some_and(|k| rest[..k].iter().any(|n| n.kind == CmdKind::Trim));
-        let far = next_stitch.is_some_and(|k| (rest[k].x - c.x).k_hypot(rest[k].y - c.y) >= MERGE_TRIM_MIN_MM);
+        let far =
+            next_stitch.is_some_and(|k| (rest[k].x - c.x).k_hypot(rest[k].y - c.y) >= MERGE_TRIM_MIN_MM);
         if far && !trimmed && !trim_follows && stitched_before {
             out.push(StitchCmd::new(c.x, c.y, CmdKind::Trim));
             trimmed = true;
