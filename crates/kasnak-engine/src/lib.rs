@@ -1492,6 +1492,8 @@ pub fn encode_commands(cmds: &[StitchCmd]) -> Vec<u8> {
 /// Apply a command to a design in place. On error the design may be partially modified;
 /// [`Engine::apply`] works on a copy so the document stays unchanged.
 pub fn apply_command(design: &mut Design, cmd: Command) -> Result<()> {
+    // The design's maths (D-120): a command replayed outside the engine gives the same design.
+    let _maths = kasnak_core::fmath::Scope::for_version(design.settings.defaults_version);
     apply_inner(design, cmd)?;
     comments::detach_missing(design);
     // D-59: linked copies follow their source after every command (same undo step).
@@ -1596,6 +1598,7 @@ pub fn generate_object_with(
     fabric: &FabricProfile,
     defaults_version: u32,
 ) -> Result<ObjectStitches> {
+    let _maths = kasnak_core::fmath::Scope::for_version(defaults_version);
     let env = generation::GenEnv {
         machine,
         fabric,

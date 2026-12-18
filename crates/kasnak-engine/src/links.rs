@@ -170,6 +170,7 @@ pub fn copy_from(source: &Object, t: &Affine, copy: &Object, sync_thread: bool) 
 /// Prune links of deleted objects and rewrite every copy from its source (see the module
 /// docs). Does nothing when the design has no links.
 pub fn sync_links(design: &mut Design) {
+    let _maths = kasnak_core::fmath::Scope::for_version(design.settings.defaults_version);
     if design.links.is_empty() {
         return;
     }
