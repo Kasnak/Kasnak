@@ -189,6 +189,56 @@ pub(crate) fn spans(n: &[Node], passes: &[Pass]) -> Vec<Span> {
         turn = (0, 0.0);
     }
     close(&mut cur, &mut out);
+    out.into_iter().flat_map(|sp| split_open(n, passes, sp)).collect()
+}
+
+/// Where a row lies across `u`: the median of its needle points (a shared turn point lies off the
+/// row), or the stitch's middle for a single stitch.
+fn across(n: &[Node], r: &Pass, u: Point) -> f64 {
+    if r.b - r.a >= 2 {
+        median((r.a..=r.b).map(|k| n[k].p.cross(u)).collect()).unwrap_or(0.0)
+    } else {
+        r.mid(n).cross(u)
+    }
+}
+
+/// Gaps between consecutive rows.
+fn gaps(n: &[Node], rows: &[&Pass]) -> Vec<f64> {
+    rows.windows(2)
+        .map(|w| {
+            let u = (w[0].dir(n) - w[1].dir(n)).normalized();
+            (across(n, w[1], u) - across(n, w[0], u)).abs()
+        })
+        .collect()
+}
+
+/// Split a span where it changes between open and dense (a satin's zig-zag underlay sewn straight
+/// into its top stitching): each part is measured on its own. Parts too short to be spans are left
+/// to the runs.
+fn split_open(n: &[Node], passes: &[Pass], span: Span) -> Vec<Span> {
+    let rows: Vec<&Pass> = span.rows.iter().map(|&i| &passes[i]).collect();
+    let g = gaps(n, &rows);
+    // Open where the gaps around are wide (median of five, so one odd gap changes nothing).
+    let open: Vec<bool> = (0..g.len())
+        .map(|k| {
+            let w = g[k.saturating_sub(2)..(k + 3).min(g.len())].to_vec();
+            median(w).unwrap_or(0.0) > 0.5 * crate::OPEN_SPACING
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut cur = vec![span.rows[0]];
+    for k in 0..g.len() {
+        if k > 0 && open[k] != open[k - 1] {
+            if cur.len() >= MIN_PASSES {
+                out.push(Span { rows: std::mem::take(&mut cur) });
+            }
+            cur.clear();
+        }
+        cur.push(span.rows[k + 1]);
+    }
+    if cur.len() >= MIN_PASSES {
+        out.push(Span { rows: cur });
+    }
     out
 }
 
@@ -223,23 +273,12 @@ pub(crate) fn axis_diff(a: f64, b: f64) -> f64 {
 
 pub(crate) fn measure(n: &[Node], passes: &[Pass], span: &Span) -> Measure {
     let rows: Vec<&Pass> = span.rows.iter().map(|&i| &passes[i]).collect();
-    // Where a row lies across `u`: the median of its needle points (a shared turn point lies off
-    // the row), or the stitch's middle for a single stitch.
-    let across = |r: &Pass, u: Point| {
-        if r.b - r.a >= 2 { median((r.a..=r.b).map(|k| n[k].p.cross(u)).collect()).unwrap_or(0.0) } else { r.mid(n).cross(u) }
-    };
-    let gaps: Vec<f64> = rows
-        .windows(2)
-        .map(|w| {
-            let u = (w[0].dir(n) - w[1].dir(n)).normalized();
-            (across(w[1], u) - across(w[0], u)).abs()
-        })
-        .collect();
-    let gap = median(gaps).unwrap_or(0.0);
+    let gap = median(gaps(n, &rows)).unwrap_or(0.0);
     // Mean of the doubled angles, weighted by length.
     let (mut s, mut c) = (0.0, 0.0);
     for r in &rows {
-        let d = r.end(n) - r.start(n);
+        // A row of three or more stitches: between its inner points (its ends are shared turns).
+        let d = if r.b - r.a >= 3 { n[r.b - 1].p - n[r.a + 1].p } else { r.end(n) - r.start(n) };
         let a = d.y.atan2(d.x);
         s += d.length() * (2.0 * a).sin();
         c += d.length() * (2.0 * a).cos();
@@ -248,12 +287,13 @@ pub(crate) fn measure(n: &[Node], passes: &[Pass], span: &Span) -> Measure {
     if axis <= -std::f64::consts::FRAC_PI_2 + 1e-12 {
         axis += std::f64::consts::PI;
     }
-    // A row is off the axis when it turns more than the 0.1 mm steps of the file explain.
+    // A row is off the axis when it turns more than the 0.1 mm steps of the file and a shared turn
+    // point (up to about 0.3 mm off the row) explain.
     let off = rows
         .iter()
         .filter(|r| {
             let d = r.end(n) - r.start(n);
-            let tol = (2.0f64.to_radians()).max(2.0 * (0.1 / d.length()).atan()) + 1f64.to_radians();
+            let tol = (2.0f64.to_radians()).max((0.35 / d.length()).atan()) + 1f64.to_radians();
             axis_diff(d.y.atan2(d.x), axis) > tol
         })
         .count();
@@ -262,7 +302,7 @@ pub(crate) fn measure(n: &[Node], passes: &[Pass], span: &Span) -> Measure {
     // Parallel rows: the mean gap over the whole span (rounding to 0.1 mm makes single gaps noisy).
     let gap = if parallel {
         let u = Point::new(axis.cos(), axis.sin());
-        let ys: Vec<f64> = rows.iter().map(|r| across(r, u)).collect();
+        let ys: Vec<f64> = rows.iter().map(|r| across(n, r, u)).collect();
         let (lo, hi) = ys.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
         let mean = (hi - lo) / (rows.len() - 1) as f64;
         // Only when the rows go one after another across the span (a fill cell does).

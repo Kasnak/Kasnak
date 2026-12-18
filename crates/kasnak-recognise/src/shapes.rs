@@ -45,56 +45,63 @@ pub(crate) fn satin(n: &[Node], passes: &[Pass], span: &Span, pull: f64) -> Opti
         Polygon::from_ring(ring)
     };
     // Shortened stitches on the inside of curves do not reach the rail: leave their points out.
-    let mut short = vec![false; rows.len() + 1];
+    // `index`: the rail point of every entry (`None` when left out).
     let mut rails: [Vec<Point>; 2] = [Vec::new(), Vec::new()];
+    let mut index: [Vec<Option<usize>>; 2] = [Vec::new(), Vec::new()];
     for (side, entries) in sides.iter().enumerate() {
         for (i, e) in entries.iter().enumerate() {
-            let dip = i > 0 && i + 1 < entries.len() && e.2 < SHORT_RATIO * entries[i - 1].2.min(entries[i + 1].2);
+            let dip =
+                i > 0 && i + 1 < entries.len() && e.2 < SHORT_RATIO * entries[i - 1].2.min(entries[i + 1].2);
             if dip {
-                short[e.3] = true;
+                index[side].push(None);
                 continue;
             }
             if rails[side].last().is_none_or(|q: &Point| q.dist(e.1) > SAME) {
                 rails[side].push(e.1);
             }
+            index[side].push(Some(rails[side].len() - 1));
         }
     }
     let [rail_a, rail_b] = rails;
     if rail_a.len() < 2 || rail_b.len() < 2 {
         return None;
     }
-    let rungs = rungs(n, &rows, &rail_a, &rail_b, &short, &lens, &cut);
+    // Each stitch's ends on the rails, known from the sewing order (row k starts at entry k / 2 of
+    // side k % 2 and ends at entry (k + 1) / 2 of the other side): no nearest-point search, which
+    // picks the wrong end where a column comes back over its own start.
+    let at: Vec<(usize, usize, f64)> = (0..rows.len())
+        .filter_map(|k| {
+            let (start, end) = (index[k % 2][k / 2], index[(k + 1) % 2][k.div_ceil(2)]);
+            let (a, b) = if k % 2 == 0 { (start?, end?) } else { (end?, start?) };
+            Some((a, b, lens[k]))
+        })
+        .collect();
+    let rungs = rungs(&rail_a, &rail_b, &at);
     Some(Satin { rail_a, rail_b, rungs, area })
 }
 
 /// Rungs that keep the file's stitch angles: start with the rails' ends paired, then add the
 /// stitch that the pairing between rungs misses most, until every stitch is within tolerance.
-/// Always at least two (they tell Kasnak which way rail B runs).
-fn rungs(
-    n: &[Node],
-    rows: &[&Pass],
-    rail_a: &[Point],
-    rail_b: &[Point],
-    short: &[bool],
-    lens: &[f64],
-    cut: &dyn Fn(usize) -> f64,
-) -> Vec<[Point; 2]> {
+/// Always at least two (they tell Kasnak which way rail B runs). `at`: each stitch's rail points
+/// (indices into rails A and B) and its length.
+fn rungs(rail_a: &[Point], rail_b: &[Point], at: &[(usize, usize, f64)]) -> Vec<[Point; 2]> {
     let (pa, pb) = (ArcPolyline::new(rail_a, false), ArcPolyline::new(rail_b, false));
     let (la, lb) = (pa.length(), pb.length());
-    // Each stitch on the rails: (sa, sb, width).
-    let mut at: Vec<(f64, f64, f64)> = Vec::new();
-    for (k, r) in rows.iter().enumerate() {
-        // Row k runs from rail A to rail B when k is even.
-        if short[k] || (k > 0 && short[k - 1]) {
-            continue;
-        }
-        let u = r.dir(n);
-        let (s, e) = (r.start(n) + u * cut(k), r.end(n) - u * cut(k));
-        let (a, b) = if k % 2 == 0 { (s, e) } else { (e, s) };
-        if let (Some(ja), Some(jb)) = (pa.project(a), pb.project(b)) {
-            at.push((ja.s, jb.s, lens[k]));
+    // The two stitches at a point of rail A lean forward and back by half the spacing (the
+    // zig-zag): their mean is the pairing across the column.
+    let mut paired: Vec<(usize, f64, f64, usize)> = Vec::new();
+    for &(a, b, w) in at {
+        match paired.last_mut() {
+            Some(last) if last.0 == a => {
+                last.1 += pb.cumulative()[b];
+                last.2 += w;
+                last.3 += 1;
+            }
+            _ => paired.push((a, pb.cumulative()[b], w, 1)),
         }
     }
+    let at: Vec<(f64, f64, f64)> =
+        paired.iter().map(|&(a, sb, w, k)| (pa.cumulative()[a], sb / k as f64, w / k as f64)).collect();
     let mut knots: Vec<(f64, f64)> = vec![(0.0, 0.0), (la, lb)];
     let mut chosen: Vec<(f64, f64)> = Vec::new();
     let add = |knots: &mut Vec<(f64, f64)>, chosen: &mut Vec<(f64, f64)>, k: (f64, f64)| -> bool {
@@ -161,7 +168,8 @@ pub(crate) fn cell(n: &[Node], passes: &[Pass], span: &Span, m: &Measure, pull: 
         let pts: Vec<Point> = (p.a..=p.b).map(|k| n[k].p.rotate(-m.axis)).collect();
         let y = median(pts.iter().map(|q| q.y).collect())?;
         // The row's ends are its turn points, shared with the rows before and after it.
-        let (x0, x1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.x), b.max(q.x)));
+        let (x0, x1) =
+            pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.x), b.max(q.x)));
         if x1 - x0 < 1e-6 {
             continue;
         }

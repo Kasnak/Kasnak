@@ -24,6 +24,7 @@
 //! after them covers them, and are kept otherwise. Fill cells sewn one after another at the same
 //! angle and spacing that touch become one fill. Pull compensation (Kasnak's default unless the
 //! caller says otherwise) is taken off satin and row ends, so the objects sew where the file did.
+//! Details and measured accuracy: `docs/engine/stitches-to-objects.md`.
 
 mod shapes;
 mod trace;
@@ -77,7 +78,13 @@ pub enum Found {
     /// A satin column: rails in sewing direction, rungs pairing rail points where the stitch
     /// angle must be kept (always at least two when the column has room), same-rail spacing
     /// (PLAN D-33), and the angle when every stitch is parallel.
-    Satin { rail_a: Vec<Point>, rail_b: Vec<Point>, rungs: Vec<[Point; 2]>, spacing: f64, angle_deg: Option<f64> },
+    Satin {
+        rail_a: Vec<Point>,
+        rail_b: Vec<Point>,
+        rungs: Vec<[Point; 2]>,
+        spacing: f64,
+        angle_deg: Option<f64>,
+    },
     /// A tatami fill: outline (with holes), row angle (degrees, 0 = horizontal, positive =
     /// clockwise on screen), same-direction row spacing and stitch length (mm).
     Fill { outline: Vec<Polygon>, angle_deg: f64, spacing: f64, stitch_length: f64 },
@@ -129,10 +136,21 @@ enum Kind {
     Satin(Satin, f64),
     /// A fill cell, or (`parallel_only`) parallel single stitches: a fill cell when it joins
     /// one, else a satin at that angle.
-    Cell { cell: Cell, satin: Option<Satin>, spacing: f64, gap: f64, axis: f64, multi: bool },
+    Cell {
+        cell: Cell,
+        satin: Option<Satin>,
+        spacing: f64,
+        gap: f64,
+        axis: f64,
+        multi: bool,
+    },
     /// An open span: underlay when covered, else kept.
     Open,
-    Run { path: Vec<Point>, length: f64, repeats: u8 },
+    Run {
+        path: Vec<Point>,
+        length: f64,
+        repeats: u8,
+    },
     /// Tie-ins, tie-offs, connections.
     Tiny,
     /// Kept as stitches.
@@ -179,7 +197,8 @@ fn degrees(axis: f64) -> f64 {
 
 /// Read one colour block's stitches (`Stitch`, `Jump` and `Trim` commands; others are ignored).
 pub fn recognise(stitches: &[StitchCmd], opts: &Options) -> Recognised {
-    let factor = if opts.spacing_factor.is_finite() && opts.spacing_factor > 0.0 { opts.spacing_factor } else { 1.0 };
+    let factor =
+        if opts.spacing_factor.is_finite() && opts.spacing_factor > 0.0 { opts.spacing_factor } else { 1.0 };
     let mut pieces: Vec<Piece> = Vec::new();
     for (si, seq) in trace::sequences(stitches).iter().enumerate() {
         let nodes = trace::fold(seq);
@@ -192,9 +211,6 @@ pub fn recognise(stitches: &[StitchCmd], opts: &Options) -> Recognised {
                 runs(&nodes, at, a, si, &mut pieces);
             }
             let m = trace::measure(&nodes, &passes, span);
-            if std::env::var("KASNAK_RECOGNISE_DEBUG").is_ok() {
-                eprintln!("span nodes {a}..{b} rows {} {m:?}", span.rows.len());
-            }
             let kind = if m.spacing > OPEN_SPACING || m.gap <= 1e-6 {
                 Kind::Open
             } else if m.parallel {
@@ -248,7 +264,11 @@ fn runs(nodes: &[Node], a: usize, b: usize, seq: usize, out: &mut Vec<Piece>) {
             let edges: Vec<f64> = pts.windows(2).map(|w| w[0].dist(w[1])).collect();
             let len: f64 = edges.iter().sum();
             let stitch = median(edges.clone()).unwrap_or(0.0);
-            let kind = if len < TINY_RUN || edges.len() == 1 || (edges.len() == 2 && len < SHORT_RUN) {
+            // A tie-in that goes out a few stitches and back to where it began.
+            let spur = pts[0].dist(pts[pts.len() - 1]) <= trace::SAME
+                && pts.iter().all(|q| q.dist(pts[0]) < SHORT_RUN);
+            let kind = if spur || len < TINY_RUN || edges.len() == 1 || (edges.len() == 2 && len < SHORT_RUN)
+            {
                 Kind::Tiny
             } else if stitch > LONGEST_RUN_STITCH {
                 Kind::Odd
@@ -272,17 +292,25 @@ fn samples(line: &[Point]) -> Vec<Point> {
 }
 
 /// Is piece `i` (a run or an open span) underlay or travel: mostly inside stitching sewn after
-/// it, or inside (or at the edge of) the span right before or after it in the same sequence?
+/// it, inside the stitching around it when more of it follows without a cut (travel over rows
+/// already sewn), or inside (or at the edge of) the span right before or after it in the same
+/// sequence?
 fn covered(pieces: &[Piece], i: usize) -> bool {
     let me = &pieces[i];
     let pts = samples(&me.line);
     let bounds = kasnak_core::Rect::from_points(pts.iter().copied());
-    let mut later: Vec<&Polygon> = pieces[i + 1..]
+    let goes_on = pieces[i + 1..].iter().any(|p| p.seq == me.seq && p.area().is_some());
+    let earlier = pieces[..i].iter().filter(|p| goes_on && p.seq == me.seq);
+    let later: Vec<&Polygon> = pieces[i + 1..]
         .iter()
+        .chain(earlier)
         .filter_map(|p| p.area())
         .filter(|a| {
             let r = a.bounds();
-            r.min.x <= bounds.max.x && r.max.x >= bounds.min.x && r.min.y <= bounds.max.y && r.max.y >= bounds.min.y
+            r.min.x <= bounds.max.x
+                && r.max.x >= bounds.min.x
+                && r.min.y <= bounds.max.y
+                && r.max.y >= bounds.min.y
         })
         .collect();
     let mut beside: Vec<(&Polygon, f64)> = Vec::new();
@@ -295,11 +323,11 @@ fn covered(pieces: &[Piece], i: usize) -> bool {
             }
         }
     }
-    later.dedup_by(|a, b| std::ptr::eq(*a, *b));
     let inside = pts
         .iter()
         .filter(|&&p| {
-            later.iter().any(|a| a.contains(p)) || beside.iter().any(|(a, d)| a.contains(p) || a.boundary_distance(p) <= *d)
+            later.iter().any(|a| a.contains(p))
+                || beside.iter().any(|(a, d)| a.contains(p) || a.boundary_distance(p) <= *d)
         })
         .count();
     inside as f64 >= COVERED * pts.len() as f64
@@ -324,45 +352,21 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
         }
     }
     let keep: Vec<usize> = (0..pieces.len()).filter(|&i| !drop[i]).collect();
-    if std::env::var("KASNAK_RECOGNISE_DEBUG").is_ok() {
-        for (i, p) in pieces.iter().enumerate() {
-            let k = match &p.kind {
-                Kind::Satin(..) => "satin",
-                Kind::Cell { multi: true, .. } => "cell",
-                Kind::Cell { .. } => "cell1",
-                Kind::Open => "open",
-                Kind::Run { .. } => "run",
-                Kind::Tiny => "tiny",
-                Kind::Odd => "odd",
-            };
-            let len = kasnak_geom::polyline::length(&p.line);
-            eprintln!("piece {i} seq {} cmds {}..{} {k} pts {} len {len:.1} drop {}", p.seq, p.first, p.last, p.line.len(), drop[i]);
-        }
-    }
 
-    // Fill cells sewn one after another (only dropped pieces between) join when they match.
+    // Fill cells sewn one after another (only running lines or left-out pieces between) join
+    // when they match, also through cells sewn later (a fill's cells need not touch in order).
     let mut group_of: Vec<Option<usize>> = vec![None; pieces.len()];
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut prev: Option<usize> = None;
-    for &i in &keep {
-        if !matches!(pieces[i].kind, Kind::Cell { .. }) {
-            if !matches!(pieces[i].kind, Kind::Run { .. }) {
-                prev = None;
-            }
-            continue;
+    let mut chain: Vec<usize> = Vec::new();
+    for (k, &i) in keep.iter().enumerate() {
+        match pieces[i].kind {
+            Kind::Cell { .. } => chain.push(i),
+            Kind::Run { .. } => {}
+            _ => group_chain(&pieces, std::mem::take(&mut chain), &mut group_of, &mut groups),
         }
-        let g = prev.filter(|&p| group_of[p].is_some_and(|g| groups[g].iter().any(|&c| joins(&pieces[c], &pieces[i]))));
-        match g.and_then(|p| group_of[p]) {
-            Some(g) => {
-                groups[g].push(i);
-                group_of[i] = Some(g);
-            }
-            None => {
-                group_of[i] = Some(groups.len());
-                groups.push(vec![i]);
-            }
+        if k + 1 == keep.len() {
+            group_chain(&pieces, std::mem::take(&mut chain), &mut group_of, &mut groups);
         }
-        prev = Some(i);
     }
 
     let mut found = Vec::new();
@@ -382,7 +386,10 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
                 odd.push(StitchCmd::jump(stitches[p.first].pos()));
             }
             odd.extend(
-                stitches[from..=p.last].iter().filter(|c| c.kind == CmdKind::Stitch).map(|c| StitchCmd::stitch(c.pos())),
+                stitches[from..=p.last]
+                    .iter()
+                    .filter(|c| c.kind == CmdKind::Stitch)
+                    .map(|c| StitchCmd::stitch(c.pos())),
             );
             report.kept_stitches += p.drops;
             last_odd = Some(p.last);
@@ -400,7 +407,7 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
                 if g[0] != i {
                     continue;
                 }
-                found.push(fill_of(&pieces, g, factor, &mut report));
+                found.extend(fill_of(&pieces, g, factor, &mut report));
             }
             Kind::Run { path, length, repeats } => {
                 let (path, closed) = shapes::run_line(path.clone(), *length);
@@ -409,7 +416,12 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
                 } else {
                     report.runs += 1;
                 }
-                found.push(Found::Run { path, closed, length: round(length.clamp(1.0, 6.0), 0.1), repeats: *repeats });
+                found.push(Found::Run {
+                    path,
+                    closed,
+                    length: round(length.clamp(1.0, 6.0), 0.1),
+                    repeats: *repeats,
+                });
             }
             Kind::Open | Kind::Tiny | Kind::Odd => {}
         }
@@ -428,10 +440,48 @@ fn satin_of(s: &Satin, spacing: f64, angle_deg: Option<f64>) -> Found {
     }
 }
 
+/// Join the cells of a chain that touch and match (connected groups, in sewing order).
+fn group_chain(
+    pieces: &[Piece],
+    chain: Vec<usize>,
+    group_of: &mut [Option<usize>],
+    groups: &mut Vec<Vec<usize>>,
+) {
+    let n = chain.len();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(root: &mut [usize], mut a: usize) -> usize {
+        while root[a] != a {
+            root[a] = root[root[a]];
+            a = root[a];
+        }
+        a
+    }
+    for a in 0..n {
+        for b in a + 1..n {
+            if find(&mut root, a) != find(&mut root, b) && joins(&pieces[chain[a]], &pieces[chain[b]]) {
+                let (ra, rb) = (find(&mut root, a), find(&mut root, b));
+                root[ra.max(rb)] = ra.min(rb);
+            }
+        }
+    }
+    let mut index: Vec<Option<usize>> = vec![None; n];
+    for a in 0..n {
+        let r = find(&mut root, a);
+        let g = *index[r].get_or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push(chain[a]);
+        group_of[chain[a]] = Some(g);
+    }
+}
+
 /// Do two fill cells belong to one fill?
 fn joins(x: &Piece, y: &Piece) -> bool {
-    let (Kind::Cell { spacing: sx, gap: gx, axis: ax, cell: cx, .. }, Kind::Cell { spacing: sy, axis: ay, cell: cy, .. }) =
-        (&x.kind, &y.kind)
+    let (
+        Kind::Cell { spacing: sx, gap: gx, axis: ax, cell: cx, .. },
+        Kind::Cell { spacing: sy, axis: ay, cell: cy, .. },
+    ) = (&x.kind, &y.kind)
     else {
         return false;
     };
@@ -439,7 +489,8 @@ fn joins(x: &Piece, y: &Piece) -> bool {
         return false;
     }
     let reach = JOIN_GAPS * gx;
-    let near = |a: &Polygon, b: &Polygon| a.outer.iter().any(|&p| b.contains(p) || b.boundary_distance(p) <= reach);
+    let near =
+        |a: &Polygon, b: &Polygon| a.outer.iter().any(|&p| b.contains(p) || b.boundary_distance(p) <= reach);
     let (bx, by) = (cx.area.bounds().inflate(reach), cy.area.bounds());
     bx.min.x <= by.max.x
         && bx.max.x >= by.min.x
@@ -448,23 +499,33 @@ fn joins(x: &Piece, y: &Piece) -> bool {
         && (near(&cx.area, &cy.area) || near(&cy.area, &cx.area))
 }
 
-/// One fill from a group of cells (or a satin at a fixed angle: a lone cell of single stitches).
-fn fill_of(pieces: &[Piece], group: &[usize], factor: f64, report: &mut Report) -> Found {
-    let cells: Vec<(&Cell, &Option<Satin>, f64, f64, f64, bool)> = group
+/// One fill from a group of cells (or satins at a fixed angle: cells of single stitches only).
+/// A fill cell of a group: cell, its satin reading, spacing, gap, axis, rows of several stitches.
+type CellOf<'a> = (&'a Cell, &'a Option<Satin>, f64, f64, f64, bool);
+
+fn fill_of(pieces: &[Piece], group: &[usize], factor: f64, report: &mut Report) -> Vec<Found> {
+    let cells: Vec<CellOf> = group
         .iter()
         .filter_map(|&i| match &pieces[i].kind {
-            Kind::Cell { cell, satin, spacing, gap, axis, multi } => Some((cell, satin, *spacing, *gap, *axis, *multi)),
+            Kind::Cell { cell, satin, spacing, gap, axis, multi } => {
+                Some((cell, satin, *spacing, *gap, *axis, *multi))
+            }
             _ => None,
         })
         .collect();
-    if let [(_, Some(s), spacing, _, axis, false)] = cells[..] {
-        report.satins += 1;
-        return satin_of(s, spacing / factor, Some(degrees(axis)));
+    // Only single stitches, parallel: satins at that angle (a fill needs rows of several stitches).
+    if cells.iter().all(|c| !c.5 && c.1.is_some()) {
+        report.satins += cells.len();
+        return cells
+            .iter()
+            .filter_map(|c| c.1.as_ref().map(|s| satin_of(s, c.2 / factor, Some(degrees(c.4)))))
+            .collect();
     }
     report.fills += 1;
     let spacing = median(cells.iter().map(|c| c.2).collect()).unwrap_or(0.4);
     let gap = median(cells.iter().map(|c| c.3).collect()).unwrap_or(0.2);
-    let biggest = cells.iter().max_by(|x, y| x.0.area.area().total_cmp(&y.0.area.area())).expect("a group has a cell");
+    let biggest =
+        cells.iter().max_by(|x, y| x.0.area.area().total_cmp(&y.0.area.area())).expect("a group has a cell");
     let stitch = median(cells.iter().filter_map(|c| c.0.stitch).collect()).unwrap_or(4.0);
     // Cells meet one row gap apart: close that seam.
     let polys: Vec<Polygon> = cells.iter().map(|c| c.0.area.clone()).collect();
@@ -473,12 +534,12 @@ fn fill_of(pieces: &[Piece], group: &[usize], factor: f64, report: &mut Report) 
     if outline.is_empty() {
         outline = kasnak_geom::simplify_polygons(&polys);
     }
-    Found::Fill {
+    vec![Found::Fill {
         outline,
         angle_deg: degrees(biggest.4),
         spacing: round((spacing / factor).clamp(0.1, 3.0), 0.01),
         stitch_length: round(stitch.clamp(2.0, 7.0), 0.1),
-    }
+    }]
 }
 
 #[cfg(test)]

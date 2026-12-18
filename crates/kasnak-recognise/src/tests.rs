@@ -13,7 +13,9 @@ fn p(x: f64, y: f64) -> Point {
 /// Sew `o` (current defaults) and round every point to 0.1 mm, as machine files do.
 fn sew(o: &Object) -> Vec<StitchCmd> {
     let (m, f) = (builtin_machines().remove(0), builtin_fabrics().remove(0));
-    let s = generate_with(o, &GenContext { fabric: &f, machine: &m }, kasnak_core::defaults::DEFAULTS_VERSION).unwrap();
+    let s =
+        generate_with(o, &GenContext { fabric: &f, machine: &m }, kasnak_core::defaults::DEFAULTS_VERSION)
+            .unwrap();
     s.stitches
         .iter()
         .map(|c| StitchCmd::new((c.x * 10.0).round() / 10.0, (c.y * 10.0).round() / 10.0, c.kind))
@@ -42,19 +44,25 @@ fn mean_dist(a: &[Point], b: &[Point]) -> f64 {
 fn a_curved_satin_column_comes_back_with_its_rails() {
     let (ra, rb) = (arc(0.0, 0.0, 20.0, 0.2, 1.4, 40), arc(0.0, 0.0, 16.0, 0.2, 1.4, 40));
     let o = Object::new(
-        Shape::Column { rail_a: Path::polyline(&ra, false), rail_b: Path::polyline(&rb, false), rungs: vec![] },
+        Shape::Column {
+            rail_a: Path::polyline(&ra, false),
+            rail_b: Path::polyline(&rb, false),
+            rungs: vec![],
+        },
         StitchKind::Satin(SatinParams { auto_spacing: false, ..SatinParams::default() }),
         0,
     );
     let r = found(&o);
     eprintln!("{:?}", r.report);
     assert_eq!((r.report.satins, r.report.fills, r.report.kept), (1, 0, 0), "{:?}", r.report);
-    let Some(Found::Satin { rail_a, rail_b, spacing, .. }) = r.found.iter().find(|f| matches!(f, Found::Satin { .. }))
+    let Some(Found::Satin { rail_a, rail_b, spacing, .. }) =
+        r.found.iter().find(|f| matches!(f, Found::Satin { .. }))
     else {
         panic!()
     };
     // Which rail is called A does not matter.
-    let (rail_a, rail_b) = if mean_dist(rail_a, &ra) < mean_dist(rail_a, &rb) { (rail_a, rail_b) } else { (rail_b, rail_a) };
+    let (rail_a, rail_b) =
+        if mean_dist(rail_a, &ra) < mean_dist(rail_a, &rb) { (rail_a, rail_b) } else { (rail_b, rail_a) };
     let (da, db) = (mean_dist(rail_a, &ra), mean_dist(rail_b, &rb));
     eprintln!("rail error {da:.3} {db:.3}, spacing {spacing}");
     assert!(da < 0.15 && db < 0.15, "{da} {db}");
@@ -92,27 +100,12 @@ fn runs_and_triple_runs_come_back() {
         let o = Object::new(Shape::Path { path: Path::polyline(&line, false) }, StitchKind::Run(params), 0);
         let r = found(&o);
         eprintln!("{:?}", r.report);
-        let Some(Found::Run { path, length, repeats: got, .. }) = r.found.first() else { panic!("{:?}", r.found) };
+        let Some(Found::Run { path, length, repeats: got, .. }) = r.found.first() else {
+            panic!("{:?}", r.found)
+        };
         assert_eq!(r.found.len(), 1);
         assert_eq!(*got, repeats);
         assert!((length - 2.5).abs() < 0.2, "{length}");
         assert!(mean_dist(path, &line) < 0.06);
-    }
-}
-
-#[test]
-#[ignore]
-fn dump_fill_passes() {
-    let mut path = Path::rect(0.0, 0.0, 30.0, 20.0);
-    path.subpaths.extend(Path::ellipse(15.0, 10.0, 5.0, 4.0).subpaths);
-    let params = FillParams { angle_deg: 30.0, ..FillParams::default() };
-    let o = Object::new(Shape::Path { path }, StitchKind::Fill(params), 0);
-    let s = sew(&o);
-    let seqs = trace::sequences(&s);
-    let nodes = trace::fold(&seqs[1]);
-    let passes = trace::passes(&nodes);
-    for (i, ps) in passes.iter().enumerate().take(140) {
-        let d = ps.end(&nodes) - ps.start(&nodes);
-        eprintln!("{i} nodes {}..{} len {:.2} ang {:.1} from ({:.1},{:.1})", ps.a, ps.b, ps.len(&nodes), d.y.atan2(d.x).to_degrees(), ps.start(&nodes).x, ps.start(&nodes).y);
     }
 }

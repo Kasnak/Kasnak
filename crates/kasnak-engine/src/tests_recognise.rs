@@ -27,7 +27,7 @@ fn imported(a: &mut Engine, format: Format) -> Engine {
     b
 }
 
-fn convert(b: &mut Engine) -> ConvertResult {
+fn convert(b: &mut Engine) -> ConvertStitchesResult {
     let r = b.convert_stitches(&[]).unwrap();
     b.apply(Command::Batch { commands: r.commands.clone(), label: CONVERT_STITCHES_LABEL.into() }).unwrap();
     r
@@ -135,7 +135,10 @@ fn mean_distance(of: &[Vec<Point>], to: &[Vec<Point>]) -> Option<f64> {
     let mut n = 0usize;
     for line in of {
         for q in kasnak_geom::resample(line, false, 0.5, 180.0) {
-            let d = to.iter().map(|l| kasnak_geom::polyline::dist_point_polyline(q, l, false)).fold(f64::INFINITY, f64::min);
+            let d = to
+                .iter()
+                .map(|l| kasnak_geom::polyline::dist_point_polyline(q, l, false))
+                .fold(f64::INFINITY, f64::min);
             sum += d;
             n += 1;
         }
@@ -234,7 +237,8 @@ fn round_trip(a: &mut Engine, format: Format, pictures: Option<(&std::path::Path
     }
     let cols = satin_columns(a);
     n.rail_mm = mean_distance(&lines(b.design(), shift, rails), &lines(&cols, Point::ZERO, rails));
-    n.run_mm = mean_distance(&lines(b.design(), shift, run_paths), &lines(a.design(), Point::ZERO, run_paths));
+    n.run_mm =
+        mean_distance(&lines(b.design(), shift, run_paths), &lines(a.design(), Point::ZERO, run_paths));
 
     let mut big_a = scaled(a, 1.5, c);
     let mut big_c = scaled(&b, 1.5, c - shift);
@@ -246,17 +250,22 @@ fn round_trip(a: &mut Engine, format: Format, pictures: Option<(&std::path::Path
 
     if let Some((dir, name)) = pictures {
         let png = |e: &mut Engine| {
-            let o = RenderOptions { width_px: 700, height_px: 700, padding_px: 20, ..RenderOptions::default() };
+            let o =
+                RenderOptions { width_px: 520, height_px: 520, padding_px: 16, ..RenderOptions::default() };
             image::load_from_memory(&e.render_png(&o).unwrap()).unwrap().to_rgba8()
         };
         let side = |l: image::RgbaImage, r: image::RgbaImage, file: String| {
-            let mut out = image::RgbaImage::from_pixel(l.width() + r.width() + 12, l.height().max(r.height()), image::Rgba([200, 200, 200, 255]));
+            let mut out = image::RgbaImage::from_pixel(
+                l.width() + r.width() + 12,
+                l.height().max(r.height()),
+                image::Rgba([200, 200, 200, 255]),
+            );
             image::imageops::overlay(&mut out, &l, 0, 0);
             image::imageops::overlay(&mut out, &r, i64::from(l.width()) + 12, 0);
-            out.save(dir.join(file)).unwrap();
+            image::DynamicImage::ImageRgba8(out).to_rgb8().save(dir.join(file)).unwrap();
         };
-        side(png(a), png(&mut b), format!("{name}-before-after.png"));
-        side(png(&mut big_s), png(&mut big_c), format!("{name}-150-stretch-vs-converted.png"));
+        side(png(a), png(&mut b), format!("{name}-before-after.jpg"));
+        side(png(&mut big_s), png(&mut big_c), format!("{name}-150-stretch-vs-converted.jpg"));
     }
     n
 }
@@ -281,7 +290,10 @@ fn a_satin_column_survives_dst_and_vp3() {
 fn a_fill_with_holes_survives_dst() {
     let n = round_trip(&mut qa("fill_holes"), Format::Dst, None);
     assert_eq!((n.report.fills, n.report.satins), (1, 0), "{n:?}");
-    assert!(n.fill_iou.unwrap() > 0.97 && n.fill_angle.unwrap() < 1.0 && n.fill_spacing.unwrap() < 0.03, "{n:?}");
+    assert!(
+        n.fill_iou.unwrap() > 0.97 && n.fill_angle.unwrap() < 1.0 && n.fill_spacing.unwrap() < 0.03,
+        "{n:?}"
+    );
 }
 
 #[test]

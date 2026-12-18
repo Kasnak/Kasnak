@@ -404,6 +404,12 @@ that is not hidden remains.
   merged into the palette (identical threads only: color, name, brand and code), but consecutive objects never share a palette entry: the
   later one gets a renamed copy (`"Black (block 4)"`), so every color change and stop of the
   file survives as a color change (a pause on single-needle machines).
+- `convert_stitches(ids)` (D-118, `src/convert.rs`): the commands that turn imported objects
+  (`ids` empty = all that can be converted: visible, unlocked, no envelope) into satin columns,
+  fills and runs, and a `ConvertStitchesResult { objects, report, commands }`. Pure: apply `commands` as
+  one batch (`CONVERT_STITCHES_LABEL`). Each original stays, hidden, right before what it became;
+  what is not recognised stays as stitches. The method and its measured accuracy:
+  [stitches-to-objects.md](stitches-to-objects.md).
 - `export(format)` = `export_with(format, &ExportOptions::default())` (main colorway) writes the
   planned pattern with `kasnak_formats::write_with_needles` and the design's machine profile
   (user machine included), passing the design name (formats with a label field), on native

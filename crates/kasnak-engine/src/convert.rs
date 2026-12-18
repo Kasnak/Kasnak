@@ -24,7 +24,7 @@ const SMOOTH: f64 = 0.1;
 
 /// What [`Engine::convert_stitches`] would do.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ConvertResult {
+pub struct ConvertStitchesResult {
     /// Imported objects that would be converted.
     pub objects: usize,
     /// What was found in them, together.
@@ -46,7 +46,7 @@ impl Engine {
     /// The commands that turn imported stitches into objects (`ids` empty = every imported
     /// object that can be converted), and what was found. Changes nothing. An object in which
     /// nothing is recognised is left alone.
-    pub fn convert_stitches(&mut self, ids: &[ObjectId]) -> Result<ConvertResult> {
+    pub fn convert_stitches(&mut self, ids: &[ObjectId]) -> Result<ConvertStitchesResult> {
         let design = self.design_arc();
         let fabric = fabric_of(&design);
         let opts = Options {
@@ -54,7 +54,7 @@ impl Engine {
             fill_pull: FillParams::default().pull_comp + fabric.pull_comp_add,
             spacing_factor: fabric.spacing_factor,
         };
-        let mut out = ConvertResult::default();
+        let mut out = ConvertStitchesResult::default();
         // From the last object, so the insert positions of earlier ones stay valid.
         for (index, o) in design.objects.iter().enumerate().rev() {
             if !convertible(o) || !(ids.is_empty() || ids.contains(&o.id)) {
@@ -72,7 +72,9 @@ impl Engine {
             original.visible = false;
             out.commands.push(Command::UpdateObject { object: original });
             out.commands.extend(
-                made.into_iter().enumerate().map(|(k, object)| Command::AddObject { object, index: Some(index + 1 + k) }),
+                made.into_iter()
+                    .enumerate()
+                    .map(|(k, object)| Command::AddObject { object, index: Some(index + 1 + k) }),
             );
         }
         Ok(out)
@@ -88,7 +90,11 @@ fn smooth(points: &[Point], closed: bool) -> Option<Path> {
 fn object_of(f: &Found, src: &Object) -> Option<Object> {
     let (shape, stitch) = match f {
         Found::Satin { rail_a, rail_b, rungs, spacing, angle_deg } => (
-            Shape::Column { rail_a: smooth(rail_a, false)?, rail_b: smooth(rail_b, false)?, rungs: rungs.clone() },
+            Shape::Column {
+                rail_a: smooth(rail_a, false)?,
+                rail_b: smooth(rail_b, false)?,
+                rungs: rungs.clone(),
+            },
             StitchKind::Satin(SatinParams {
                 spacing: *spacing,
                 auto_spacing: false,
@@ -102,7 +108,9 @@ fn object_of(f: &Found, src: &Object) -> Option<Object> {
         ),
         Found::Fill { outline, angle_deg, spacing, stitch_length } => (
             Shape::Path {
-                path: shaping::simplify(&shaping::polygons_to_path(outline), SMOOTH).ok().filter(|p| !p.is_empty())?,
+                path: shaping::simplify(&shaping::polygons_to_path(outline), SMOOTH)
+                    .ok()
+                    .filter(|p| !p.is_empty())?,
             },
             StitchKind::Fill(FillParams {
                 angle_deg: *angle_deg,
@@ -116,8 +124,9 @@ fn object_of(f: &Found, src: &Object) -> Option<Object> {
             StitchKind::Run(RunParams { length: *length, repeats: *repeats, ..RunParams::default() }),
         ),
         Found::Stitches { stitches } => {
-            let mut o = Object::new(Shape::Stitches { stitches: stitches.clone() }, StitchKind::Imported, src.thread)
-                .with_name(src.name.clone());
+            let mut o =
+                Object::new(Shape::Stitches { stitches: stitches.clone() }, StitchKind::Imported, src.thread)
+                    .with_name(src.name.clone());
             o.locks = src.locks.clone();
             o.transform = src.transform;
             return Some(o);
