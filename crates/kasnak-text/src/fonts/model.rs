@@ -100,6 +100,17 @@ impl WidthProfile {
     }
 }
 
+impl WidthProfile {
+    /// The profile moved by `d` (its stroke moved with it).
+    fn translated(&self, d: Point) -> WidthProfile {
+        WidthProfile {
+            pts: self.pts.iter().map(|&p| p + d).collect(),
+            w: self.w.clone(),
+            boxes: self.boxes.iter().map(|&(lo, hi)| (lo + d, hi + d)).collect(),
+        }
+    }
+}
+
 /// Linear interpolation of width knots at the arc-length fraction `f`.
 fn knot_width(knots: &[(u8, u32)], f: f64) -> f64 {
     let Some(first) = knots.first() else { return 0.0 };
@@ -138,6 +149,144 @@ impl KGlyph {
         let profiles = strokes.iter().zip(&knots).map(|(s, k)| WidthProfile::new(s, k)).collect();
         KGlyph { glyph: Glyph::new(advance, strokes), profiles, areas }
     }
+
+    /// Glyphs that join their neighbours (Arabic letters, the headline of Devanagari) as one glyph,
+    /// so the whole word is routed and sewn in one go (D-117). `parts`: each glyph with its offset
+    /// (font units), left to right; the ends where neighbours meet ([`join_ends`]) become one point.
+    pub(crate) fn joined(parts: &[(&KGlyph, Point)], advance: f64) -> KGlyph {
+        let mut strokes: Vec<Stroke> = Vec::new();
+        let mut profiles = Vec::new();
+        let mut areas = Vec::new();
+        let mut first = Vec::with_capacity(parts.len() + 1);
+        for &(g, d) in parts {
+            first.push(strokes.len());
+            strokes.extend(g.glyph.strokes.iter().map(|s| s.map(&|p| p + d)));
+            profiles.extend(g.profiles.iter().map(|p| p.translated(d)));
+            areas.extend(
+                g.areas.iter().map(|a| a.iter().map(|r| r.iter().map(|&p| p + d).collect()).collect()),
+            );
+        }
+        first.push(strokes.len());
+        for k in 1..parts.len() {
+            let (left, right) = strokes.split_at_mut(first[k]);
+            for (in_right, i, at_end, p) in
+                join_ends(&left[first[k - 1]..], &right[..first[k + 1] - first[k]], parts[k].1.x)
+            {
+                let s = if in_right { &mut right[i] } else { &mut left[first[k - 1] + i] };
+                move_end(s, at_end, p);
+            }
+        }
+        KGlyph { glyph: Glyph::new(advance, strokes), profiles, areas }
+    }
+}
+
+/// Do strokes of two glyphs cross (lam and alef of Noto Naskh Arabic are two glyphs drawn as an X)? The
+/// router makes a crossing a junction, so such glyphs are sewn as one (D-117).
+pub(crate) fn strokes_cross(left: &[Stroke], right: &[Stroke]) -> bool {
+    let polys = |ss: &[Stroke]| -> Vec<Vec<Point>> { ss.iter().map(|s| s.flatten(2.0)).collect() };
+    let (a, b) = (polys(left), polys(right));
+    let cross = |p: Point, q: Point, r: Point, s: Point| {
+        let side = |a: Point, b: Point, c: Point| (b - a).cross(c - a);
+        side(p, q, r) * side(p, q, s) < 0.0 && side(r, s, p) * side(r, s, q) < 0.0
+    };
+    a.iter()
+        .flat_map(|x| x.windows(2))
+        .any(|u| b.iter().flat_map(|y| y.windows(2)).any(|v| cross(u[0], u[1], v[0], v[1])))
+}
+
+/// Ends of neighbouring glyphs closer than this (font units) are one joint (D-117). Fonts let joining
+/// strokes overlap a little (the converter runs free ends out to the outline): 15–40 units in Noto Naskh
+/// Arabic and Reem Kufi.
+pub(crate) const JOIN_SNAP: f64 = 50.0;
+
+fn end_point(s: &Stroke, at_end: bool) -> Point {
+    if at_end { s.end() } else { s.start }
+}
+
+/// Move one end of a stroke to `p` (with the control point next to it, so its direction stays);
+/// the end becomes an automatic joint.
+fn move_end(s: &mut Stroke, at_end: bool, p: Point) {
+    let d = p - end_point(s, at_end);
+    if at_end {
+        match s.segs.last_mut() {
+            Some(Seg::Line(q)) => *q = p,
+            Some(Seg::Cubic(_, b, q)) => {
+                *b += d;
+                *q = p;
+            }
+            None => s.start = p,
+        }
+    } else {
+        s.start = p;
+        if let Some(Seg::Cubic(a, _, _)) = s.segs.first_mut() {
+            *a += d;
+        }
+    }
+    s.ext[usize::from(at_end)] = None;
+}
+
+/// Where a glyph meets the glyph to its right (both placed, font units): the stroke ends to move
+/// `(in the right glyph, stroke, at its end, to)` so they meet. Ends of both glyphs closer than
+/// [`JOIN_SNAP`] near their common edge `edge_x` meet half-way (nearest first, each end once); an end
+/// left over that lies that close to a stroke of the other glyph moves onto it (a T-joint). Empty when
+/// the glyphs do not join.
+pub(crate) fn join_ends(left: &[Stroke], right: &[Stroke], edge_x: f64) -> Vec<(bool, usize, bool, Point)> {
+    // Ends that run across the edge towards the neighbour (`side` +1: rightwards) join, and the ends
+    // of long strokes (the alef of lam-alef stands on the lam); dots, short and drawn upright, never do.
+    let ends = |ss: &[Stroke], side: f64| -> Vec<(usize, bool, Point)> {
+        ss.iter()
+            .enumerate()
+            .flat_map(|(i, s)| {
+                let long = s.flatten(2.0).windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() > 3.0 * JOIN_SNAP;
+                [(i, false, s.start, -s.start_tangent(), long), (i, true, s.end(), s.end_tangent(), long)]
+            })
+            .filter(|e| {
+                (e.2.x - edge_x).abs() <= 2.0 * JOIN_SNAP && (e.4 || e.3.normalized().x * side > 0.25)
+            })
+            .map(|e| (e.0, e.1, e.2))
+            .collect()
+    };
+    let (l, r) = (ends(left, 1.0), ends(right, -1.0));
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, a) in l.iter().enumerate() {
+        for (j, b) in r.iter().enumerate() {
+            let d = a.2.dist(b.2);
+            if d <= JOIN_SNAP {
+                pairs.push((d, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut used_l, mut used_r) = (vec![false; l.len()], vec![false; r.len()]);
+    let mut out = Vec::new();
+    for (_, i, j) in pairs {
+        if !used_l[i] && !used_r[j] {
+            used_l[i] = true;
+            used_r[j] = true;
+            let mid = (l[i].2 + r[j].2) * 0.5;
+            out.push((false, l[i].0, l[i].1, mid));
+            out.push((true, r[j].0, r[j].1, mid));
+        }
+    }
+    // T-joints: the nearest point of the other glyph's centre lines.
+    let onto = |p: Point, ss: &[Stroke]| -> Option<Point> {
+        ss.iter()
+            .flat_map(|s| s.flatten(1.0).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+            .map(|(a, b)| kasnak_geom::polyline::closest_point_on_segment(p, a, b).0)
+            .filter(|q| q.dist(p) <= JOIN_SNAP)
+            .min_by(|a, b| a.dist(p).total_cmp(&b.dist(p)))
+    };
+    for (e, _) in l.iter().zip(&used_l).filter(|(_, u)| !**u) {
+        if let Some(q) = onto(e.2, right) {
+            out.push((false, e.0, e.1, q));
+        }
+    }
+    for (e, _) in r.iter().zip(&used_r).filter(|(_, u)| !**u) {
+        if let Some(q) = onto(e.2, left) {
+            out.push((true, e.0, e.1, q));
+        }
+    }
+    out
 }
 
 /// A decoded `.kasfont`.
@@ -322,7 +471,8 @@ impl KasFont {
         (self.style.flags & kasfont::EAST_ASIAN != 0).then_some(self.cell)
     }
 
-    fn any_glyph(&self, c: char) -> Option<&KGlyph> {
+    /// Any stored glyph, helper glyphs included.
+    pub(crate) fn any_glyph(&self, c: char) -> Option<&KGlyph> {
         let &i = self.by_char.get(&c)?;
         Some(self.built[i].get_or_init(|| self.prepare(i)))
     }
@@ -339,6 +489,16 @@ impl KasFont {
             kg.glyph = kg.glyph.with_plans(p.clone());
         }
         kg
+    }
+
+    /// The shaping rules of the font (D-117), if it has them.
+    pub(crate) fn layout(&self) -> Option<&kasfont::LayoutData> {
+        self.data.layout.as_ref()
+    }
+
+    /// The drawing of glyph id `gid` of a font with shaping rules.
+    pub(crate) fn glyph_by_id(&self, gid: u16) -> Option<&KGlyph> {
+        self.any_glyph(kasfont::glyph_id_char(gid))
     }
 
     pub(crate) fn notdef(&self) -> &KGlyph {
@@ -426,6 +586,7 @@ mod tests {
             kerning: vec![('I', 'I', -20)],
             kern_base: vec![('İ', 'I')],
             routes: Vec::new(),
+            layout: None,
         }
     }
 
@@ -447,6 +608,64 @@ mod tests {
         assert_eq!(f.kern('I', 'x'), 0.0);
         assert!(f.glyph('x').is_none());
         assert!(!f.notdef().glyph.strokes.is_empty());
+    }
+
+    /// A letter like a medial Arabic one: a stroke along the baseline from edge to edge, and a dot.
+    fn letter(width: f64, dot: bool) -> KGlyph {
+        let line = |a: Point, b: Point| Stroke {
+            start: a,
+            segs: vec![Seg::Line(b)],
+            ext: [Some(0.0); 2],
+            lift: false,
+        };
+        let mut strokes = vec![line(Point::new(-6.0, 0.0), Point::new(width + 6.0, 4.0))];
+        if dot {
+            strokes.push(line(Point::new(width / 2.0, -150.0), Point::new(width / 2.0, -100.0)));
+        }
+        let knots = vec![vec![(0u8, 80u32)]; strokes.len()];
+        KGlyph::new(width, strokes, knots, Vec::new())
+    }
+
+    #[test]
+    fn joined_letters_are_one_piece() {
+        use crate::builtin::{Parity, route};
+        let (a, b, c) = (letter(300.0, true), letter(200.0, false), letter(250.0, true));
+        let parts = [(&a, Point::ZERO), (&b, Point::new(300.0, 0.0)), (&c, Point::new(500.0, 0.0))];
+        // The overlapping ends at both edges meet.
+        let left: Vec<Stroke> = a.glyph.strokes.clone();
+        let right: Vec<Stroke> =
+            b.glyph.strokes.iter().map(|s| s.map(&|p| p + Point::new(300.0, 0.0))).collect();
+        let j = join_ends(&left, &right, 300.0);
+        assert_eq!(
+            j.iter().map(|e| (e.0, e.1, e.2)).collect::<Vec<_>>(),
+            vec![(false, 0, true), (true, 0, false)]
+        );
+        assert!(j.iter().all(|e| e.3.dist(Point::new(300.0, 2.0)) < 1e-9), "{j:?}");
+        // An end beside the neighbour's stroke moves onto it (a T-joint).
+        let beside = vec![Stroke {
+            start: Point::new(250.0, 30.0),
+            segs: vec![Seg::Line(Point::new(500.0, 30.0))],
+            ext: [None; 2],
+            lift: false,
+        }];
+        let t = join_ends(&left, &beside, 300.0);
+        assert!(t.contains(&(false, 0, true, Point::new(306.0, 30.0))), "{t:?}");
+        // Far apart, or only a dot near the edge: no join.
+        let far: Vec<Stroke> =
+            b.glyph.strokes.iter().map(|s| s.map(&|p| p + Point::new(400.0, 0.0))).collect();
+        assert!(join_ends(&left, &far, 400.0).is_empty());
+        let j = KGlyph::joined(&parts, 750.0);
+        assert_eq!(j.glyph.strokes.len(), 5);
+        assert_eq!(j.profiles.len(), 5);
+        assert!(j.glyph.strokes[0].end().dist(j.glyph.strokes[2].start) < 1e-9);
+        assert!(j.glyph.strokes[2].end().dist(j.glyph.strokes[3].start) < 1e-9);
+        assert_eq!(j.glyph.strokes[0].ext, [Some(0.0), None]);
+        // The joined body sews without a pen-up move; only the two dots need one each.
+        assert_eq!(route::parts(&j.glyph.strokes), 3);
+        for parity in [Parity::Return, Parity::Far] {
+            let r = j.glyph.route(parity);
+            assert_eq!(route::jumps(&j.glyph.strokes, parity, r), 2, "{parity:?}");
+        }
     }
 }
 

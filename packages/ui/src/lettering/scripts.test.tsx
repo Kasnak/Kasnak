@@ -14,14 +14,14 @@ import { createAppStore } from '../store/store';
 import { PropertiesPanel } from '../components/panels/PropertiesPanel';
 import { fontRows, type FontRow } from './FontPicker';
 import { charGroup, markNewText } from './fonts';
-import { fontScript, scriptFont, scriptSample, textScripts } from './scripts';
+import { fontScript, scriptFont, scriptSample, startsRtl, textScripts } from './scripts';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean'];
+const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean', 'kasnak-arabic'];
 
 async function setup(text: string, isNew = false) {
   const o = newObject({ type: 'text', ...defaultTextSpec(), text }, defaultStitch('satin'), 0, 'Text');
@@ -109,5 +109,27 @@ describe('Chinese, Japanese and Korean lettering', () => {
     fireEvent.click(use);
     await waitFor(() => expect(s.spec().font).toMatchObject({ name: 'kasnak-korean' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Use Kasnak Korean' })).toBeNull());
+  });
+});
+
+describe('Arabic lettering (D-117)', () => {
+  it('knows Arabic text and its font', async () => {
+    const { c } = await setup('A');
+    expect(((await scriptFont(c, 'بسم الله 786')) as { name: string } | null)?.name).toBe('kasnak-arabic');
+    expect([...textScripts('شكرا')]).toEqual(['arabic']);
+    expect(fontScript('kasnak-arabic-kufi')).toBe('arabic');
+    expect(scriptSample('kasnak-arabic')).toBe('تطريز');
+    expect(startsRtl('786 محمد Ali')).toBe(true);
+    expect(startsRtl('Ali محمد')).toBe(false);
+  });
+
+  it('new Arabic text takes the Arabic font and is aligned to the right', async () => {
+    const s = await setup('Text', true);
+    show(s);
+    const field = screen.getByLabelText('Text');
+    expect(field.getAttribute('dir')).toBe('auto');
+    fireEvent.change(field, { target: { value: 'شكرا' } });
+    await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-arabic' }));
+    expect(s.spec()).toMatchObject({ text: 'شكرا', align: 'right' });
   });
 });

@@ -130,6 +130,77 @@ impl<'a> Source<'a> {
         self.rise = -bottom * self.scale;
     }
 
+    /// Scale the font so that the median top of `chars` is the letter height (700); the baseline
+    /// stays (D-117: the alef, Hebrew letters, Thai consonants, the Devanagari headline).
+    pub(crate) fn fit_height(&mut self, chars: &[char]) {
+        let mut tops: Vec<i16> = chars
+            .iter()
+            .filter_map(|&c| self.glyph(c))
+            .filter_map(|g| self.face.glyph_bounding_box(g))
+            .map(|b| b.y_max)
+            .filter(|&t| t > 0)
+            .collect();
+        if tops.is_empty() {
+            return;
+        }
+        tops.sort_unstable();
+        self.scale = f64::from(CAP) / f64::from(tops[tops.len() / 2]);
+    }
+
+    /// Every character the font maps (no controls), sorted.
+    pub(crate) fn mapped_chars(&self) -> Vec<char> {
+        let mut out: Vec<char> = Vec::new();
+        if let Some(cmap) = self.face.tables().cmap {
+            for t in cmap.subtables.into_iter().filter(|t| t.is_unicode()) {
+                t.codepoints(|cp| {
+                    if let Some(c) = char::from_u32(cp).filter(|c| !c.is_control()) {
+                        out.push(c);
+                    }
+                });
+            }
+        }
+        out.retain(|&c| self.glyph(c).is_some());
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// A TrueType file with only the tables text shaping needs (D-117): no outlines and no names,
+    /// so no Reserved Font Name travels with it.
+    pub(crate) fn shaping_tables(&self) -> Vec<u8> {
+        // In tag order, as the table directory wants them.
+        const TAGS: [&[u8; 4]; 10] =
+            [b"GDEF", b"GPOS", b"GSUB", b"OS/2", b"cmap", b"head", b"hhea", b"hmtx", b"kern", b"maxp"];
+        let raw = self.face.raw_face();
+        let tables: Vec<(&[u8; 4], &[u8])> =
+            TAGS.iter().filter_map(|&t| raw.table(Tag::from_bytes(t)).map(|d| (t, d))).collect();
+        let n = tables.len() as u16;
+        let selector = 15 - n.leading_zeros() as u16;
+        let range = 16u16 << selector;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        for v in [n, range, selector, n * 16 - range] {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        let mut body: Vec<u8> = Vec::new();
+        let start = 12 + 16 * usize::from(n);
+        for (tag, data) in &tables {
+            let sum = data.chunks(4).fold(0u32, |s, c| {
+                let mut w = [0u8; 4];
+                w[..c.len()].copy_from_slice(c);
+                s.wrapping_add(u32::from_be_bytes(w))
+            });
+            out.extend_from_slice(*tag);
+            out.extend_from_slice(&sum.to_be_bytes());
+            out.extend_from_slice(&((start + body.len()) as u32).to_be_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            body.extend_from_slice(data);
+            body.resize(body.len().next_multiple_of(4), 0);
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
     /// Characters drawn differently in vertical text (punctuation, brackets, the long vowel mark,
     /// small kana), by the font's own rules.
     pub(crate) fn vertical_forms(&self, chars: &[char]) -> Vec<(char, GlyphId)> {

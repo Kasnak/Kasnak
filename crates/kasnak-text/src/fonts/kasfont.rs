@@ -36,11 +36,15 @@
 //!       parity Return and for parity Far: kind u8 (0 none, 1 authored, 2 whole-stroke
 //!       search, 3 split search, 4 split walk) and for kinds 2 / 3 the order: count, steps
 //!       as varint `stroke << 1 | reversed`
+//!   'L' shaping rules (D-117, after 'R'): scale (varint: the bits of an f64, source units → .kasfont units),
+//!       rise (zigzag), length (varint) and the bytes of a TrueType file with the tables
+//!       `cmap GDEF GSUB GPOS head hhea hmtx maxp OS/2 kern` of the source font (those it has)
 //! ```
 //! Point deltas run through the whole glyph (one cursor), so most numbers fit in one byte.
 //! Unencoded helper glyphs (marks used by components) use code points from U+F0000
 //! (plane 15 private use); they are never listed as characters of the font. Glyphs for vertical
-//! text (East Asian fonts) are stored the same way at U+100000 + code point.
+//! text (East Asian fonts) are stored the same way at U+100000 + code point. A font with shaping
+//! rules stores every glyph at U+F0000 + its glyph id, and each character as a component of it.
 
 use kasnak_core::{Error, Result};
 
@@ -193,10 +197,33 @@ pub(crate) struct FontData {
     /// Stored sewing routes `(glyph, [plan for Parity::Return, plan for Parity::Far])`
     /// (optional; glyphs without a plan are routed at run time).
     pub routes: Vec<(char, [Option<RoutePlan>; 2])>,
+    /// The source font's own shaping rules (D-117, optional): text is shaped by them, and every
+    /// glyph of the font is stored at [`glyph_id_char`].
+    pub layout: Option<LayoutData>,
 }
 
-/// Tag of the optional routes section.
+/// Shaping rules of a font for Arabic, Hebrew, Thai, Devanagari… (D-117): a TrueType file with only
+/// the tables shaping needs (`cmap`, `GDEF`, `GSUB`, `GPOS`, metrics; no outlines, no names), and
+/// how its units map to the `.kasfont` grid.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LayoutData {
+    /// Source font units → `.kasfont` units.
+    pub scale: f64,
+    /// Added to every y (`.kasfont` units).
+    pub rise: i32,
+    pub tables: Vec<u8>,
+}
+
+/// Where the drawing of glyph id `gid` of a font with [`LayoutData`] is stored.
+pub(crate) fn glyph_id_char(gid: u16) -> char {
+    char::from_u32(PRIVATE_BASE + u32::from(gid)).unwrap_or('\u{F0000}')
+}
+
+/// Tags of the optional sections: sewing routes, shaping rules.
 const ROUTES_TAG: u8 = b'R';
+const LAYOUT_TAG: u8 = b'L';
+/// Largest shaping section accepted (bytes).
+const MAX_LAYOUT: usize = 8 << 20;
 
 fn plan_kind(p: &Option<RoutePlan>) -> u8 {
     match p {
@@ -362,6 +389,13 @@ pub(crate) fn encode(f: &FontData) -> Vec<u8> {
                 }
             }
         }
+    }
+    if let Some(l) = &f.layout {
+        w.u8(LAYOUT_TAG);
+        w.var(l.scale.to_bits());
+        w.zig(i64::from(l.rise));
+        w.var(l.tables.len() as u64);
+        w.0.extend_from_slice(&l.tables);
     }
     w.0
 }
@@ -598,7 +632,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<FontData> {
             routes.push((c, plans));
         }
     }
-    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes })
+    let mut layout = None;
+    if r.i < r.b.len() && r.b[r.i] == LAYOUT_TAG {
+        r.i += 1;
+        let scale = f64::from_bits(r.var()?);
+        let rise = r.small()?;
+        let n = r.count(MAX_LAYOUT)?;
+        let end = r.i.checked_add(n).filter(|&e| e <= r.b.len()).ok_or_else(|| bad("shaping rules"))?;
+        if !(scale > 0.0 && scale < 1000.0) {
+            return Err(bad("shaping scale"));
+        }
+        layout = Some(LayoutData { scale, rise, tables: r.b[r.i..end].to_vec() });
+    }
+    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes, layout })
 }
 
 #[cfg(test)]
@@ -663,6 +709,7 @@ mod tests {
                 ),
                 ('Í', [Some(RoutePlan::Authored), None]),
             ],
+            layout: Some(LayoutData { scale: 0.341_796_875, rise: -12, tables: vec![0, 1, 0, 0, 7, 9] }),
         }
     }
 
@@ -675,18 +722,22 @@ mod tests {
         let mut sorted = f.clone();
         sorted.glyphs.sort_by_key(|g| g.ch);
         assert_eq!(back, sorted);
+        assert_eq!(glyph_id_char(7), '\u{F0007}');
     }
 
     #[test]
     fn truncated_and_garbage_input_is_an_error() {
         let bytes = encode(&sample());
-        // Without its optional routes section the file is still complete (older writers).
-        let base = encode(&FontData { routes: Vec::new(), ..sample() });
-        assert!(bytes.len() > base.len() && bytes.starts_with(&base));
+        // Without its optional sections the file is still complete (older writers), and without
+        // the shaping rules too.
+        let base = encode(&FontData { routes: Vec::new(), layout: None, ..sample() });
+        let routed = encode(&FontData { layout: None, ..sample() });
+        assert!(bytes.len() > routed.len() && bytes.starts_with(&routed) && routed.starts_with(&base));
         for n in 0..bytes.len() {
-            if n == base.len() {
+            if n == base.len() || n == routed.len() {
                 let d = decode(&bytes[..n]).unwrap();
-                assert!(d.routes.is_empty());
+                assert_eq!(d.routes.is_empty(), n == base.len());
+                assert!(d.layout.is_none());
                 continue;
             }
             assert!(decode(&bytes[..n]).is_err(), "prefix {n} decoded");

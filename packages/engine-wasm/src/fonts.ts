@@ -2,7 +2,8 @@
 // the `.wasm`. `scripts/build-wasm.mjs` copies them to `pkg/fonts/`; the bundler emits them as
 // separately cached, hashed assets; the worker fetches them while the module compiles and
 // registers them before it reports ready, so text never meets a missing built-in font. The large
-// Chinese, Japanese and Korean fonts (D-112) are fetched when a text first uses one (LargeFonts).
+// Chinese, Japanese and Korean fonts (D-112) and those of other writings (D-117) are fetched when a
+// text first uses one (LargeFonts).
 
 /** The part of the wasm glue that handles built-in fonts. */
 export interface FontGlue {
@@ -80,6 +81,7 @@ export function registerFonts(glue: FontGlue, files: Map<string, Uint8Array>): n
 
 /** The large fonts a text with these characters may need (the engine picks one of them). */
 export function fontsForText(text: string): string[] {
+  if (/[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/.test(text)) return ['kasnak-arabic'];
   if (/[\u3041-\u30ff]/.test(text)) return ['kasnak-japanese'];
   if (/[\uac00-\ud7a3\u3131-\u318e]/.test(text)) return ['kasnak-korean'];
   return /[\u3400-\u9fff\uf900-\ufaff]/.test(text) ? ['kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese'] : [];

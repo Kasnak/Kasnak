@@ -11,7 +11,7 @@ import { useApp, useController } from '../app/context';
 import type { Mutator } from '../components/panels/useObjectEdit';
 import { applyFont, FONT_CATEGORIES, fontCategory, fontFromKey, fontKey, fontName, loadFontInfo, prettyFontName, toggleFavourite, type FontCategory } from './fonts';
 import { fontPreviews, previewText } from './probe';
-import { fontScript, scriptSample, SCRIPTS, textScripts, type Script } from './scripts';
+import { fontScript, scriptLabel, scriptSample, SCRIPTS, textScripts, type Script } from './scripts';
 import { OutlinePreview } from './controls';
 import { scratchAvailable } from './scratch';
 import { formatNum } from '../lib/format';
@@ -56,6 +56,7 @@ export function fontRows(all: FontRow[], filter: Filter, query: string, favourit
         case 'chinese':
         case 'japanese':
         case 'korean':
+        case 'arabic':
           return r.script === filter;
         default:
           return r.category === filter && !elsewhere(r) && (r.source !== 'system' || !!q || fav.has(r.key));
@@ -209,7 +210,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
     { id: 'all', label: t('lettering.fonts.all') },
     { id: 'favourites', label: `★ ${t('lettering.fonts.favourites')}` },
     ...FONT_CATEGORIES.map((cat) => ({ id: cat as Filter, label: t(`lettering.fonts.cat.${cat}`) })),
-    ...SCRIPTS.filter((s) => all.some((r) => r.script === s)).map((s) => ({ id: s as Filter, label: t(`lettering.fonts.script.${s}`) })),
+    ...SCRIPTS.filter((s) => all.some((r) => r.script === s)).map((s) => ({ id: s as Filter, label: scriptLabel(t, s) })),
     ...(all.some((r) => r.source === 'mine' || r.source === 'design') ? [{ id: 'mine' as Filter, label: t('lettering.fonts.mine') }] : []),
     ...(fonts.system.length ? [{ id: 'system' as Filter, label: t('lettering.fonts.system') }] : []),
   ];
@@ -285,7 +286,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
                   <div className="k-lt-font-meta">
                     <span className="k-lt-font-title">{r.name}</span>
                     <span className="k-muted k-lt-font-sub">
-                      {r.script ? `${t(`lettering.fonts.script.${r.script}`)} · ` : ''}
+                      {r.script ? `${scriptLabel(t, r.script)} · ` : ''}
                       {t(`lettering.fonts.cat.${r.category}`)}
                       {r.source === 'mine' || r.source === 'design' ? ` · ${t('lettering.fonts.mineShort')}` : r.source === 'system' ? ` · ${t('lettering.fonts.systemShort')}` : ''}
                       {range(r.info) ? ` · ${range(r.info)}` : ''}

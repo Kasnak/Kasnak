@@ -11,6 +11,14 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Arabic lettering**, also Persian and Urdu, with two fonts made for embroidery (PLAN.md D-117): naskh (from 14 mm)
+  and kufi (from 12 mm). Letters take their joined forms, lam and alef become one letter, dots and vowel marks sit where
+  they belong, and letters that join are sewn in one go, without a cut between them. Numbers and Latin words inside
+  Arabic text keep their own order.
+- New text typed in Arabic takes the Arabic font by itself and is aligned to the right; the text field writes and edits
+  from right to left. The font list has a group for Arabic.
+
 ## [0.8.0] — 2026-12-16
 
 ### Added

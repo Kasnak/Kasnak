@@ -14,7 +14,7 @@ import { applyAffine, boundsOfPoints, invert, IDENTITY_AFFINE } from '../lib/geo
 import { flattenPath } from '../lib/bezier';
 import { isInked, letters as letterRefs, overrideOf, rotateVec, type LetterRef } from './glyphs';
 import { warpPoint } from './envelope';
-import { fontScript } from './scripts';
+import { fontScript, startsRtl } from './scripts';
 
 /** One letter in the straight layout (text-local mm at the object's own spacing). */
 export interface LetterGeom {
@@ -120,7 +120,10 @@ export function readProbe(spec: TextSpec, lsp: number, outlines: Polyline[], has
     }
   }
   for (const [line, ls] of byLine) {
-    let mine = clusters.filter((b) => lineOf.get(b) === line).sort((a, b) => (vertical ? centre(a).y - centre(b).y : centre(a).x - centre(b).x));
+    // Right-to-left lines (Arabic, Hebrew) read from the right. shortcut: a left-to-right word inside
+    // such a line is matched in the wrong order; ask the engine for letter places if that matters.
+    const rtl = !vertical && startsRtl(ls.map((l) => l.ch).join(''));
+    let mine = clusters.filter((b) => lineOf.get(b) === line).sort((a, b) => (vertical ? centre(a).y - centre(b).y : (rtl ? -1 : 1) * (centre(a).x - centre(b).x)));
     // Parts of one letter that ended up apart (rare): merge the closest neighbours.
     while (mine.length > ls.length && mine.length > 1) {
       let best = 0;

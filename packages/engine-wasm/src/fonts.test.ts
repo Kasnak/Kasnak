@@ -95,6 +95,7 @@ describe('built-in fonts of the web build', () => {
     expect(fontsForText('Anna 2026')).toEqual([]);
     expect(fontsForText('愛してる')).toEqual(['kasnak-japanese']);
     expect(fontsForText('사랑')).toEqual(['kasnak-korean']);
+    expect(fontsForText('شكرا')).toEqual(['kasnak-arabic']);
     expect(fontsForText('愛')).toHaveLength(3);
   });
 });
