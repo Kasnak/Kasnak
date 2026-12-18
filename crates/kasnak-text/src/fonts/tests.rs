@@ -484,6 +484,7 @@ mod east_asian {
         assert_eq!(font("刺繍"), Some("kasnak-japanese"));
         assert_eq!(font("بسم الله"), Some("kasnak-arabic"));
         assert_eq!(font("שלום"), Some("kasnak-hebrew"));
+        assert_eq!(font("สวัสดี"), Some("kasnak-thai"));
     }
 }
 
@@ -644,4 +645,33 @@ fn hebrew_reads_from_the_right() {
         assert_eq!(letters("טוב (Ali)"), [")", "A", "l", "i", "(", " ", "ב", "ו", "ט"], "{name}");
     }
     assert_eq!(crate::font_for_script("שלום"), Some("kasnak-hebrew"));
+}
+
+/// Thai (D-117): marks stack on their consonant, a cluster is one letter, the text reads left to right.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn thai_marks_stay_with_their_consonant() {
+    for name in ["kasnak-thai", "kasnak-thai-looped"] {
+        let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
+        assert!(font.layout().is_some() && font.license.starts_with("SIL OFL 1.1"));
+        for c in "กขคฆงจฉชซญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮะาำิีึืุูเแโใไๅ่้๊๋์๐๑๒๓๔๕๖๗๘๙".chars()
+        {
+            assert!(font.glyph(c).is_some(), "{name} lacks {c}");
+        }
+        let o = text_object("x", FontRef::Builtin { name: name.into() }, 20.0, GlyphStitch::Auto);
+        let Shape::Text(spec) = &o.shape else { unreachable!() };
+        let letters = |text: &str| -> Vec<String> {
+            let lines = super::sew::shape_lines(
+                font,
+                text,
+                spec,
+                &o.underlay,
+                kasnak_core::defaults::DEFAULTS_VERSION,
+            );
+            lines[0].iter().map(|g| g.label.clone()).collect()
+        };
+        assert_eq!(letters("สวัสดี"), ["ส", "วั", "ส", "ดี"], "{name}");
+        // Two marks on one consonant, and sara am (its ring goes above, its tail after the consonant).
+        assert_eq!(letters("ปี่น้ำ"), ["ปี่", "น้ำ"], "{name}");
+    }
 }

@@ -819,6 +819,37 @@ Known limits: no reader of Hebrew and no sew-out has checked the fonts; Frank Ru
 (טעמים, U+0591–05AF and U+05C4–05C6): in `kasnak-hebrew-serif` they are sewn as boxes (`kasnak-hebrew` has them, placed by
 the font but not looked at).
 
+#### Thai
+
+![Thai in the modern and the looped style, sewn at 20 mm](../ux/thai-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | letter height = | smallest size |
+|---|---|---|---|---|
+| `kasnak-thai` | modern, without loops | Noto Sans Thai Medium | the consonants (median of ก ข ค ง จ น ม ร) | 10 mm |
+| `kasnak-thai-looped` | traditional, with loops | Sarabun Medium (also Latin letters) | the consonants | 12 mm |
+
+The shaper stacks the marks: a tone mark above an upper vowel, both moved aside from tall consonants (ป ฝ ฟ), sara am
+split into its ring and tail, lower vowels clear of the descenders of ฎ ฏ ญ. A consonant with its marks is one letter.
+The letter height is the height of the consonants, so marks stand out above and below like accents: multi-line text
+needs a line spacing of about 2.5 letter heights (the default 1.3 lets marks of one line touch the next). Smallest
+size: the loops of the looped style close up below 12 mm.
+
+Measured at 20 mm (`kasfont_words`; Thai letters do not join, so cuts are one per letter gap and per mark):
+
+| text | modern: cuts / thread outside the columns | looped |
+|---|---|---|
+| สวัสดี | 5 / 0.9 % | 5 / 0.3 % |
+| ขอบคุณครับ | 9 / 0.7 % | 9 / 0.2 % |
+| น้ำ ปี่ ฟ้า | 9 / 0.9 % | 9 / 0.4 % |
+| ประเทศไทย 2026 | 13 / 0.3 % | 13 / 0.3 % |
+
+`kasnak census --chars` (44 consonants and 10 Thai digits, 10 and 20 mm): no extra cuts and no bare cloth in either font;
+visible travel in ผ ฝ (modern, 20 mm) and ญ ผ ฝ ห (looped); in the looped font a few needle points just outside ม (and ฏ at
+20 mm). Short stitches in 29–40 of the 51 letters, as in the other fonts.
+
+Known limits: no reader of Thai and no sew-out has checked the fonts; Thai has no spaces between words and the engine
+never breaks lines by itself, so long lines are broken by hand; the line spacing is not raised by itself for Thai.
+
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
 Code: `join.rs`, `hollow.rs`, `cache.rs`. Every output change for existing settings needs

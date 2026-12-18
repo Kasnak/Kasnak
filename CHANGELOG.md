@@ -18,8 +18,10 @@ the build was made from uncommitted changes.
   Arabic text keep their own order.
 - **Hebrew lettering** with two fonts, sans (from 10 mm) and serif (from 12 mm): vowel points and the shin and sin dots
   sit where they belong (PLAN.md D-117).
+- **Thai lettering** with two fonts, modern (from 10 mm) and traditional with loops (from 12 mm): tone marks and vowels
+  stack above and below their consonant.
 - New text typed in Arabic or Hebrew takes the font for it by itself and is aligned to the right; the text field writes
-  and edits from right to left. The font list has groups for Arabic and Hebrew.
+  and edits from right to left. The font list has groups for Arabic, Hebrew and Thai.
 
 ## [0.8.0] — 2026-12-16
 
