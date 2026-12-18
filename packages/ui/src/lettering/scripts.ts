@@ -1,4 +1,4 @@
-// Chinese, Japanese and Korean lettering (D-112), Arabic and Hebrew (D-117): which built-in fonts are for which
+// Chinese, Japanese and Korean lettering (D-112), Arabic, Hebrew and Thai (D-117): which built-in fonts are for which
 // language, and the font that has the characters of a text.
 
 import { useEffect, useState } from 'react';
@@ -6,13 +6,14 @@ import { DEFAULT_BUILTIN_FONT, type FontRef } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { loadFontInfo } from './fonts';
 
-export type Script = 'chinese' | 'japanese' | 'korean' | 'arabic' | 'hebrew';
-export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean', 'arabic', 'hebrew'];
+export type Script = 'chinese' | 'japanese' | 'korean' | 'arabic' | 'hebrew' | 'thai';
+export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean', 'arabic', 'hebrew', 'thai'];
 
 /** D-117: writings with fonts of their own: their letters, the font for new text, "embroidery" in them, their own name. */
 const WRITINGS: Partial<Record<Script, { letters: RegExp; plain: string; sample: string; name: string }>> = {
   arabic: { letters: /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/, plain: 'kasnak-arabic', sample: 'تطريز', name: 'العربية' },
   hebrew: { letters: /[\u0590-\u05ff\ufb1d-\ufb4f]/, plain: 'kasnak-hebrew', sample: 'רקמה', name: 'עברית' },
+  thai: { letters: /[\u0e00-\u0e7f]/, plain: 'kasnak-thai', sample: 'งานปัก', name: 'ไทย' },
 };
 const writings = Object.entries(WRITINGS) as [Script, NonNullable<(typeof WRITINGS)[Script]>][];
 

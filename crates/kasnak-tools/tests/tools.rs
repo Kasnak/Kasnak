@@ -509,6 +509,13 @@ fn small_lettering_uses_kasnak_small() {
     let Shape::Text(t) = &e.design().object(oid).unwrap().shape else { panic!() };
     assert_eq!(t.font, kasnak_core::FontRef::Builtin { name: "kasnak-hebrew".into() });
     assert_eq!(t.line_spacing, 1.7);
+    let thai = result(&ok(&mut e, &[], "add_text", json!({"text": "สวัสดี", "height_mm": 15})));
+    let oid = kasnak_tools::summary::resolve_object(e.design(), thai["id"].as_str().unwrap()).unwrap();
+    let Shape::Text(t) = &e.design().object(oid).unwrap().shape else { panic!() };
+    assert_eq!(
+        (t.font.clone(), t.line_spacing),
+        (kasnak_core::FontRef::Builtin { name: "kasnak-thai".into() }, 2.4)
+    );
     let sans =
         result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 5, "font": "kasnak-sans"})));
     let sans = sans["id"].as_str().unwrap().to_string();

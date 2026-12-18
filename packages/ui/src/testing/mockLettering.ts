@@ -175,7 +175,7 @@ function readKasfont(bytes: Uint8Array | undefined): MockKasfont | null {
 }
 
 export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): FontInfo {
-  const own: Record<string, string> = { 'kasnak-chinese-simplified': '爱山', 'kasnak-chinese-traditional': '愛山', 'kasnak-japanese': '愛山繍さくら', 'kasnak-korean': '사랑', 'kasnak-arabic': 'شكرا', 'kasnak-hebrew': 'שלום' };
+  const own: Record<string, string> = { 'kasnak-chinese-simplified': '爱山', 'kasnak-chinese-traditional': '愛山', 'kasnak-japanese': '愛山繍さくら', 'kasnak-korean': '사랑', 'kasnak-arabic': 'شكرا', 'kasnak-hebrew': 'שלום', 'kasnak-thai': 'สวัสดี' };
   const chars = [...mockFontChars(), ...((font.source === 'builtin' && own[font.name]) || '')];
   if (font.source === 'builtin') {
     const r = BUILTIN_RANGES[font.name] ?? (own[font.name] ? [13, 75] : undefined);
