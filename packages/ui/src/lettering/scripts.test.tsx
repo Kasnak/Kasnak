@@ -153,6 +153,15 @@ describe('Arabic lettering (D-117)', () => {
     expect(s.spec()).toMatchObject({ align: 'right', line_spacing: 1.7 });
   });
 
+  it('new Thai text gets room for its marks and stays left to right', async () => {
+    const s = await setup('Text', true);
+    show(s);
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'สวัสดี' } });
+    await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-thai' }));
+    expect(s.spec().line_spacing).toBe(2.4);
+    expect(s.spec().align).not.toBe('right');
+  });
+
   it('names the groups of the font list', () => {
     const t = createI18n('en').t;
     expect(scriptLabel(t, 'chinese')).toBe('Chinese');
