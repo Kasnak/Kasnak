@@ -148,17 +148,20 @@ impl Engine {
     /// only the block threads differ (see the module docs); nothing is regenerated, and the
     /// result is cached per revision. An index the design does not have is an error.
     pub fn colorway_pattern(&mut self, colorway: Option<usize>) -> Result<Arc<StitchPattern>> {
+        let _maths = self.maths();
         Ok(self.planned_for(colorway)?.0)
     }
 
     /// Palette slot of every colour block of the main planned pattern (the first slot when a
     /// block holds several identical palette threads).
     pub fn block_palette_slots(&mut self) -> Result<Vec<Option<usize>>> {
+        let _maths = self.maths();
         self.block_palette_slots_for(None)
     }
 
     /// [`Engine::block_palette_slots`] of the pattern planned for `colorway`.
     pub fn block_palette_slots_for(&mut self, colorway: Option<usize>) -> Result<Vec<Option<usize>>> {
+        let _maths = self.maths();
         let (pattern, blocks) = self.planned_for(colorway)?;
         let known = blocks.len() == pattern.threads.len();
         Ok((0..pattern.threads.len())
@@ -169,6 +172,7 @@ impl Engine {
     /// Needle number (1-based, 0 = unassigned) of every colour block of the pattern planned for
     /// `colorway`, from `settings.needles` by the block's palette slot (CO-14).
     pub fn block_needles(&mut self, colorway: Option<usize>) -> Result<Vec<u8>> {
+        let _maths = self.maths();
         let needles = self.design.settings.needles.clone();
         Ok(self
             .block_palette_slots_for(colorway)?
@@ -180,6 +184,7 @@ impl Engine {
     /// Thread used per palette slot (CO-13), slots in order of first use, with the default
     /// [`UsageModel`] (main colorway; colorways sew the same slots).
     pub fn thread_usage(&mut self) -> Result<Vec<ThreadUsage>> {
+        let _maths = self.maths();
         self.thread_usage_for(None, &UsageModel::default())
     }
 
@@ -192,6 +197,7 @@ impl Engine {
         colorway: Option<usize>,
         model: &UsageModel,
     ) -> Result<Vec<ThreadUsage>> {
+        let _maths = self.maths();
         let (pattern, blocks) = self.planned_for(colorway)?;
         let known = blocks.len() == pattern.threads.len();
         let mut out: Vec<ThreadUsage> = Vec::new();

@@ -162,6 +162,7 @@ impl Engine {
     /// the current design and its totals before and after. Changes nothing (only the stitch
     /// caches); apply `commands` as one batch.
     pub fn simplify_design(&mut self, opts: &SimplifyOptions) -> Result<SimplifyResult> {
+        let _maths = self.maths();
         let before = totals(&*self.stitch_pattern()?, &self.design);
         let mut scratch = (*self.design).clone();
         let mut commands = Vec::new();

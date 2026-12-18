@@ -29,6 +29,7 @@ impl Engine {
     /// Everything is merged into one union. Unknown ids are an error; no ids give an empty
     /// path.
     pub fn outline_of(&mut self, ids: &[ObjectId]) -> Result<Path> {
+        let _maths = self.maths();
         let design = self.design.clone();
         let mut budget = 0usize;
         let mut polys: Vec<Polygon> = Vec::new();

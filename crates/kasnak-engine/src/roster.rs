@@ -146,6 +146,7 @@ impl Engine {
     /// the preview text of the first visible placeholder of that column (empty when no text
     /// uses the column). `None` when the design has no roster. For worksheets and previews.
     pub fn resolved_roster(&self) -> Option<Roster> {
+        let _maths = self.maths();
         let roster = self.design.roster.as_ref()?;
         let preview: Vec<String> = roster
             .columns

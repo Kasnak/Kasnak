@@ -19,8 +19,9 @@ validation, statistics, import/export and rendering.
   step "Update to current defaults"; a design that is already current gets no undo step. Every
   object regenerates (the version is part of the stitch cache key, §2).
 - **Portable maths (D-120).** Designs at defaults v10 or later sew the same on Windows, macOS,
-  Linux and in the web edition: generation, planning and export set `kasnak_core::fmath::Scope`
-  from the design's version, and the generation crates call `sin`, `cos`, `atan2`, `hypot` and
+  Linux and in the web edition: every public `Engine` method starts with `self.maths()` (a
+  `kasnak_core::fmath::Scope` from the design's version), and so do the stitch and lettering entry
+  points that take a version (`generate_blocks`, `expand_text_with_assets`), and the generation crates call `sin`, `cos`, `atan2`, `hypot` and
   friends only through `fmath::KMath` (`x.k_sin()`), which uses the pure-Rust `libm` in that scope
   and the system's maths otherwise (older designs, unchanged). Work sent to other threads takes the
   caller's `fmath::portable()` with it; caches whose results depend on it key on it. The guard test

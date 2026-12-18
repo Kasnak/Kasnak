@@ -406,6 +406,7 @@ impl Engine {
     /// Split object `id` in two at `point` (SM-04; see `split.rs`). One undo step; returns the
     /// id of the new second part.
     pub fn split_object_at(&mut self, id: ObjectId, point: Point) -> Result<ObjectId> {
+        let _maths = self.maths();
         let stitches = self.object_stitches(id).ok();
         let design = self.design_arc();
         let cmd = split_commands(&design, id, point, stitches.as_ref().map(|s| s.stitches.as_slice()))?;

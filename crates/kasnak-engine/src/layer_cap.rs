@@ -359,6 +359,7 @@ impl Engine {
     /// The spots of the planned design over [`MAX_LAYERS`] thread layers, worst first (the
     /// `thread_stack` check).
     pub fn thread_stacks(&mut self) -> Result<Vec<ThreadStack>> {
+        let _maths = self.maths();
         Ok(thread_stacks(&self.stitch_pattern()?.commands))
     }
 
@@ -367,6 +368,7 @@ impl Engine {
     /// one undo step labelled "Reduce thread stacks". Returns how many objects changed or were
     /// added (a satin turn split into pieces); 0 = nothing lowered the stacks, no undo step.
     pub fn reduce_thread_stacks(&mut self, ids: &[ObjectId]) -> Result<usize> {
+        let _maths = self.maths();
         let (commands, scratch) = self.stack_fix(ids)?;
         let changed = commands.len();
         let Some(mut scratch) = scratch.filter(|_| changed > 0) else { return Ok(0) };
@@ -383,6 +385,7 @@ impl Engine {
     /// The commands of [`Engine::reduce_thread_stacks`], not applied (for callers that apply
     /// them in their own undo step); empty when nothing lowers the stacks.
     pub fn thread_stack_fix(&self, ids: &[ObjectId]) -> Result<Vec<Command>> {
+        let _maths = self.maths();
         Ok(self.stack_fix(ids)?.0)
     }
 
