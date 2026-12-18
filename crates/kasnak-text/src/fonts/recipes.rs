@@ -445,6 +445,30 @@ pub(crate) const RECIPES: &[Recipe] = &[
         tracking: 0,
         sets: &[],
     },
+    Recipe {
+        name: "kasnak-hindi",
+        kind: FontCategory::Sans,
+        category: "Hindi, Marathi, Nepali, Sanskrit (Devanagari), sans",
+        package: "noto-sans-devanagari",
+        file: "500Medium/NotoSansDevanagari_500Medium.ttf",
+        family: "Noto Sans Devanagari Medium",
+        params: base,
+        style: |s| Style { min_height_mm: 12.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
+    Recipe {
+        name: "kasnak-hindi-bold",
+        kind: FontCategory::Sans,
+        category: "Hindi, Marathi, Nepali, Sanskrit (Devanagari), bold",
+        package: "hind",
+        file: "600SemiBold/Hind_600SemiBold.ttf",
+        family: "Hind SemiBold",
+        params: base,
+        style: |s| Style { min_height_mm: 12.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
 ];
 
 /// Fonts that keep their source's shaping rules (D-117), and the letters whose height is the letter
@@ -457,6 +481,8 @@ fn script_height(name: &str) -> Option<&'static str> {
         Some("בהכמ")
     } else if prefix("kasnak-thai") {
         Some("กขคงจนมร")
+    } else if prefix("kasnak-hindi") {
+        Some("कनमपरस")
     } else {
         None
     }
