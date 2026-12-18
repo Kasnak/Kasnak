@@ -84,6 +84,7 @@ export function fontsForText(text: string): string[] {
   if (/[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufefc]/.test(text)) return ['kasnak-arabic'];
   if (/[\u0590-\u05ff\ufb1d-\ufb4f]/.test(text)) return ['kasnak-hebrew'];
   if (/[\u0e00-\u0e7f]/.test(text)) return ['kasnak-thai'];
+  if (/[\u0900-\u097f]/.test(text)) return ['kasnak-hindi'];
   if (/[\u3041-\u30ff]/.test(text)) return ['kasnak-japanese'];
   if (/[\uac00-\ud7a3\u3131-\u318e]/.test(text)) return ['kasnak-korean'];
   return /[\u3400-\u9fff\uf900-\ufaff]/.test(text) ? ['kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese'] : [];

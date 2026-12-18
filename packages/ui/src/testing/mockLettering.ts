@@ -185,6 +185,7 @@ export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): Fo
     'kasnak-arabic': 'شكرا',
     'kasnak-hebrew': 'שלום',
     'kasnak-thai': 'สวัสดี',
+    'kasnak-hindi': 'नमस्ते',
   };
   const chars = [...mockFontChars(), ...((font.source === 'builtin' && own[font.name]) || '')];
   if (font.source === 'builtin') {

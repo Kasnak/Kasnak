@@ -788,7 +788,7 @@ Known limits: Vietnamese typed with separate tone marks (U+0300, U+0301, U+0303,
 Windows Vietnamese keyboard types them) is not put together into the letters of the font; Greek is not drawn in
 `kasnak-sans` / `kasnak-block` yet; no reader of these languages and no sew-out has checked the new letters.
 
-### Arabic (D-117), with Hebrew, Thai and Devanagari to follow
+### Arabic, Hebrew, Thai and Hindi (D-117)
 
 ![Bismillah and other words in the two Arabic fonts, sewn at 20 mm](../ux/arabic-lettering.png)
 
@@ -921,6 +921,37 @@ visible travel in ผ ฝ (modern, 20 mm) and ญ ผ ฝ ห (looped); in the l
 
 Known limits: no reader of Thai and no sew-out has checked the fonts; Thai has no spaces between words and the engine
 never breaks lines by itself, so long lines are broken by hand; text whose font was chosen by hand keeps its line spacing.
+
+#### Hindi (Devanagari)
+
+![Hindi in the two Devanagari fonts, sewn at 20 mm](../ux/hindi-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | letter height = | smallest size |
+|---|---|---|---|---|
+| `kasnak-hindi` | sans | Noto Sans Devanagari Medium | the headline (median top of क न म प र स) | 12 mm |
+| `kasnak-hindi-bold` | bold | Hind SemiBold (also Latin letters) | the headline | 12 mm |
+
+For Hindi, Marathi, Nepali and Sanskrit. The shaper forms the conjuncts (क्ष त्र ज्ञ श्र, half forms, reph) and puts the vowel
+sign ि before its consonant cluster; the headline joins the letters of a word, so a word is one piece routed and sewn
+without a cut (`joins_script` covers the scripts of India). Matras above stand out like accents. Below 12 mm dense
+conjuncts such as श्री close up.
+
+Measured at 20 mm (`kasfont_words`):
+
+| text | sans: pieces / cuts / thread outside the columns | bold |
+|---|---|---|
+| नमस्ते | 1 / 0 / 0.6 % | 1 / 0 / 1.1 % |
+| हिन्दी | 1 / 0 / 0.3 % | 1 / 0 / 0.4 % |
+| प्रेम | 1 / 0 / 0.4 % | 1 / 0 / 1.1 % |
+| श्री कृष्ण | 2 / 1 / 0.4 % | 2 / 1 / 0.3 % |
+| भारत 2026 | 4 / 4 / 0.8 % | 4 / 4 / 0.5 % |
+
+`kasnak census --chars` (43 letters and 10 digits, 12 and 20 mm): no needle points outside the letters and no bare cloth in
+either font; in `kasnak-hindi` the vowel letters ओ औ (and ऐ at 20 mm) get one cut more than their parts (the sign on top is
+sewn as a part of its own) and ई ऐ show a little travel at 12 mm; `kasnak-hindi-bold` has neither.
+
+Known limits: no reader of Hindi, Marathi, Nepali or Sanskrit and no sew-out has checked the fonts; a joined word is one
+letter for per-letter changes and is placed as one rigid piece on arcs and circles; the Vedic marks were not looked at.
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
