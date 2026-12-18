@@ -1213,7 +1213,7 @@ export const ru: Localized<Translation> = {
   export: {
     title: 'Экспорт файла для машины',
     description: 'Выберите формат, который читает ваша машина. Рекомендуемый берётся из профиля машины.',
-    button: 'Экспортировать',
+    button: 'Экспорт',
     format: 'Формат',
     recommended: 'Ваша машина',
     fileName: 'Имя файла',

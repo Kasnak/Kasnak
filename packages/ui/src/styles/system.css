@@ -782,9 +782,11 @@
 }
 .k-field-row.stacked .k-segmented button {
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* a long label (German, Russian, Thai…) wraps inside its button instead of being cut off (D-116) */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  padding-block: 3px;
 }
 .k-segmented button {
   flex: 1;

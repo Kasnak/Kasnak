@@ -10146,3 +10146,13 @@ rect.k-decor-knob:hover {
 [dir='rtl'] .k-issues-bar {
   transform: translateX(50%);
 }
+/* the select's drawn arrow sits at the inline end, like its padding */
+[dir='rtl'] .k-select {
+  background-position:
+    10px 50%,
+    14px 50%;
+}
+/* a Latin machine name reads left to right and is cut at its end */
+[dir='rtl'] .k-machine-trigger > span {
+  unicode-bidi: plaintext;
+}

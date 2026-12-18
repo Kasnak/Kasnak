@@ -1215,7 +1215,7 @@ export const uk: Localized<Translation> = {
   export: {
     title: 'Експорт файлу для машини',
     description: 'Виберіть формат, який читає ваша машина. Рекомендований визначається профілем вашої машини.',
-    button: 'Експортувати',
+    button: 'Експорт',
     format: 'Формат',
     recommended: 'Ваша машина',
     fileName: 'Назва файлу',

@@ -482,8 +482,7 @@
 }
 .kasnak-app[data-ui-style='canvas'] > .k-titlebar {
   /* full width over the floating layout, the tabs lined up with the panels below */
-  margin-block: 0 *;
-  margin-inline: var(--panel-gap)) calc(-1;
+  margin: 0 calc(-1 * var(--panel-gap));
   padding-inline-start: var(--panel-gap);
   background: transparent;
   border-bottom: 0;
