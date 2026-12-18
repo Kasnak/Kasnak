@@ -902,7 +902,8 @@ the font but not looked at).
 The shaper stacks the marks: a tone mark above an upper vowel, both moved aside from tall consonants (ป ฝ ฟ), sara am
 split into its ring and tail, lower vowels clear of the descenders of ฎ ฏ ญ. A consonant with its marks is one letter.
 The letter height is the height of the consonants, so marks stand out above and below like accents: multi-line text
-needs a line spacing of about 2.5 letter heights (the default 1.3 lets marks of one line touch the next). Smallest
+needs room: the marks reach about 1.9 letter heights, so the default line spacing 1.3 lets them touch the next line, and new
+Thai text gets 2.4 (`script_line_spacing`). Smallest
 size: the loops of the looped style close up below 12 mm.
 
 Measured at 20 mm (`kasfont_words`; Thai letters do not join, so cuts are one per letter gap and per mark):
@@ -919,7 +920,7 @@ visible travel in ผ ฝ (modern, 20 mm) and ญ ผ ฝ ห (looped); in the l
 20 mm). Short stitches in 29–40 of the 51 letters, as in the other fonts.
 
 Known limits: no reader of Thai and no sew-out has checked the fonts; Thai has no spaces between words and the engine
-never breaks lines by itself, so long lines are broken by hand; the line spacing is not raised by itself for Thai.
+never breaks lines by itself, so long lines are broken by hand; text whose font was chosen by hand keeps its line spacing.
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
