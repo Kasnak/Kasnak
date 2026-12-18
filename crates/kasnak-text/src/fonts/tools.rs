@@ -1190,13 +1190,8 @@ fn lettering_picture() {
             None => FontRef::Builtin { name: font.trim().into() },
         };
         let assets = |name: &str| file.clone().filter(|_| name == "font.kasfont");
-        let spec = TextSpec {
-            text: text.into(),
-            font,
-            height_mm: h,
-            align: TextAlign::Left,
-            ..TextSpec::default()
-        };
+        let spec =
+            TextSpec { text: text.into(), font, height_mm: h, align: TextAlign::Left, ..TextSpec::default() };
         let (pat, _) = stitch_text_v(spec, &assets, Design::new().settings.defaults_version);
         let b = pat.bounds();
         all.extend(pat.commands.iter().map(|c| StitchCmd::new(c.x - b.min.x, c.y - b.min.y + y, c.kind)));

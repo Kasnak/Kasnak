@@ -18,7 +18,9 @@ the build was made from uncommitted changes.
   the font they were made from has them.
 - A text in one of these languages finds a font that has all its letters: new text in Kasnak Sans changes font only
   when a letter is missing, and other text offers the font in the text panel.
-- Designs already saved sew exactly as before: no letter that a font had has changed.
+- Designs already saved sew exactly as before: no letter that a font had has changed. One exception on purpose: text that
+  sewed empty boxes for missing letters now sews those letters (the text panel already warned about them), so the rest of
+  that line moves.
 
 ## [0.8.0] — 2026-12-16
 

@@ -759,7 +759,9 @@ byte; added are the characters it lacks, the helper glyphs they use (numbered af
 added characters only, and kerning pairs with an added character; routes are planned only for added glyphs
 (`convert::add_routes` keeps stored ones); the median stroke width is stored (`'W'`). Delete a font's file to build it
 anew. `kasfont_kept` proves it against the old files (`KASNAK_OLD_FONTS`): it compares the decoded data and sews the
-old characters with both files at 5 and 20 mm, weight 1 and 1.6.
+old characters with both files at 5 and 20 mm, weight 1 and 1.6. **Deliberate exception to D-31:** text that sewed empty
+boxes for characters a font lacked now sews those letters (the text panel warned about them), with their own widths, so
+the rest of such a line moves (test `letters_that_were_boxes_are_sewn_now`).
 
 Today's converter gives every old glyph exactly for 22 fonts (the nine D-112 fonts included, which also shows the
 sources are the files they were made from); for `kasnak-geometric` and `kasnak-line-geometric` 219 of 373, because

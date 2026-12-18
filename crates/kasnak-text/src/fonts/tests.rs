@@ -541,3 +541,30 @@ fn damaged_route_plans_fall_back_to_the_search() {
         assert_eq!(g.route(Parity::Return), &searched);
     }
 }
+
+/// D-115, a deliberate exception to D-31: text saved with letters a font lacked sewed empty boxes (the text panel
+/// warned about them); it now sews those letters, so the rest of such a line moves.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn letters_that_were_boxes_are_sewn_now() {
+    let shapes = |font: &str, text: &str| {
+        let o = text_object(text, FontRef::Builtin { name: font.into() }, 10.0, GlyphStitch::Satin);
+        let v = kasnak_core::Design::new().settings.defaults_version;
+        expand_text_with_assets(&o, v, &no_assets)
+            .expect("expand")
+            .into_iter()
+            .map(|g| g.shape)
+            .collect::<Vec<_>>()
+    };
+    for (font, text) in [
+        ("kasnak-sans", "П"),
+        ("kasnak-block", "Ж"),
+        ("kasnak-script", "№"),
+        ("kasnak-geometric", "ở"),
+        ("kasnak-round-display", "λ"),
+        ("kasnak-japanese", "Ж"),
+    ] {
+        // U+E000 (private use) has no glyph in any font: the box.
+        assert_ne!(shapes(font, text), shapes(font, "\u{E000}"), "{font}: {text} is a box");
+    }
+}
