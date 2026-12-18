@@ -89,6 +89,14 @@ acute, caron, cedilla) attach to the previous letter (`e` + U+0301 = `é`; `i` l
 under an accent). Not covered (drawn as an empty box): Æ æ Œ œ Ð ð Þ þ ł đ ď ť ľ ķ ģ ą ę ţ,
 © ® and everything else. Control and zero-width characters are ignored; tab = 4 spaces.
 
+**Cyrillic (D-115):** the letters of Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian and Kazakh
+(U+0400–U+045F, Ґ Ғ Қ Ң Ү Ұ Һ Ә Ө and their lowercase) and №. Letters shaped like Latin ones are copies of them
+(`А` is `A`, `у` is `y`) and kern like them; `И Я` are `N R` mirrored, `Ь` is `P` upside down (`Б Ъ Ы Љ Њ` are built
+on it), `Э Є` are `C` with a bar, `Ю` a stem, a bar and a narrower `O`, `Ә ә` a turned `e`. Most lowercase letters are
+small capitals (the capital at 0.8 × the width and the x-height; descenders keep their depth); `б д ф ђ ћ ү ұ` are
+drawn. `Й Ў Ѓ Ќ Ѝ` are composed with the accents above. These are made in `sans::cyrillic` from the letters of each
+style, so Kasnak Block gets them in its own shapes. Greek is not drawn yet.
+
 Accented letters are composed at font build time (base strokes + mark strokes). Each mark
 is inserted into the base's stroke sequence where it adds the least pen-up travel.
 
@@ -239,7 +247,9 @@ coverage, metrics, accents and all rules above are identical. Rounds are rounded
 rectangles: corner radius 140 (capitals), 110 (lowercase), 130 (digits) — all well above
 half the reference stroke so the inner satin rail never folds. Double-storey `a`, squared
 `m n h u`, arched `8`. Diagonal letters (K M N V W X Y Z k v w x y z), 1 4 7 and most
-punctuation keep the kasnak-sans shapes; `$ Ø ø` are rebuilt from the block letters.
+punctuation keep the kasnak-sans shapes; `$ Ø ø` are rebuilt from the block letters. Cyrillic (D-115): the
+letters made from Latin ones follow the block letters; `Г Д Л З Ч Ф Ђ Ћ Һ б ф ђ ћ` have squared forms of their own
+(`З` is the block `3`), the diagonal ones keep the kasnak-sans shapes.
 
 ## System fonts (desktop)
 
@@ -506,6 +516,10 @@ and readers that predate a section ignore the trailing bytes:
       parity Return and for parity Far: kind u8 (0 none, 1 authored order, 2 search over the
       whole strokes, 3 search over the strokes split at junctions, 4 depth-first walk over
       the split strokes) and, for kinds 2 / 3, the order: count, varint `stroke << 1 | reversed`
+  'W' median stroke width of the letters (varint, font units; D-115). Accents are raised by the
+      growth of a median stroke at heavy weights and small sizes, and the box for a missing
+      character is that wide; a font that gains letters keeps the value it had. Without the
+      section the reader measures the letters.
 ```
 
 Unencoded helper glyphs (marks used only as components) take code points from U+F0000 and
@@ -712,7 +726,62 @@ put together; no ruby (furigana); "Make embroidery font" converts only the Latin
 their sources do (the text panel says so).
 
 Rebuild: `KASNAK_FONT=kasnak-japanese KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release build_builtin_fonts --
---ignored` (4–13 minutes per font, most of it the sewing routes).
+--ignored` (4–13 minutes per font, most of it the sewing routes; a rebuild that only adds characters takes 1–7 minutes,
+see D-115).
+
+### Cyrillic, Greek and Vietnamese (D-115)
+
+![Words in Cyrillic, Greek and Vietnamese in eight built-in fonts, sewn at 12 mm](../ux/cyrillic-greek-vietnamese-lettering.png)
+
+Every converted font got the letters its source has of: Cyrillic for Russian, Ukrainian, Belarusian, Bulgarian, Serbian,
+Macedonian and Kazakh (U+0400–U+045F, Ґ Ғ Қ Ң Ү Ұ Һ Ә Ө and their lowercase, №: 115 characters), modern Greek with its
+accents (72) and Vietnamese (Ơ ơ Ư ư, U+1EA0–U+1EF9, ₫: 95) (`recipes::more_scripts`). Kerning is now also measured
+between Russian and Greek letters.
+
+| font | Cyrillic | Greek | Vietnamese |
+|---|---|---|---|
+| `kasnak-script` | – (№ only) | – | all |
+| `kasnak-line` | – (№ only) | 1 letter | all |
+| `kasnak-brush`, `kasnak-serif`, `kasnak-slab`, `kasnak-geometric`, `kasnak-condensed`, `kasnak-rounded`, `kasnak-line-geometric` | all | 2–9 letters | all |
+| `kasnak-hand`, `kasnak-round-display`, `kasnak-line-hand`, `kasnak-chinese-traditional-kai`, `kasnak-japanese` | all | all | all |
+| `kasnak-line-script` | – | – | all but ₫ |
+| `kasnak-small` | – | 4 letters | – |
+| `kasnak-bubble`, `kasnak-chinese-simplified-brush` | – | – | – |
+| `kasnak-chinese-simplified`, `kasnak-chinese-traditional`, `kasnak-korean` | Russian | without accents | all |
+| `kasnak-japanese-brush` | Russian | without accents (no ς) | – |
+| `kasnak-korean-serif` | – (№ only) | – | all |
+| `kasnak-korean-pen` | – (№ only) | – | – |
+| `kasnak-sans`, `kasnak-block` (drawn) | all | – | – |
+
+**A rebuild never changes a character a font already has** (D-31): `build_builtin_fonts` merges the new conversion into
+the old file (`recipes::add_new_chars`). Glyphs, kerning, metrics, style and stored routes of the old file stay byte for
+byte; added are the characters it lacks, the helper glyphs they use (numbered after the old ones), the vertical forms of
+added characters only, and kerning pairs with an added character; routes are planned only for added glyphs
+(`convert::add_routes` keeps stored ones); the median stroke width is stored (`'W'`). Delete a font's file to build it
+anew. `kasfont_kept` proves it against the old files (`KASNAK_OLD_FONTS`): it compares the decoded data and sews the
+old characters with both files at 5 and 20 mm, weight 1 and 1.6.
+
+Today's converter gives every old glyph exactly for 22 fonts (the nine D-112 fonts included, which also shows the
+sources are the files they were made from); for `kasnak-geometric` and `kasnak-line-geometric` 219 of 373, because
+accent glyphs that new characters now name (Greek tonos) are referred to by those names. The kept glyphs are the old ones
+either way.
+
+Sewn and measured: `kasfont_sewn` (`KASNAK_CHARS` = only the new characters, 20 mm): none of the new characters of the
+22 fonts that got some has more than 10 % of its thread outside its columns, one more than 5 % (`Э` of
+`kasnak-condensed`, 8 %); their Latin letters: one over 5 % (`r` of `kasnak-small`, 6 %). `kasnak census` of the 114
+Cyrillic letters of `kasnak-sans` / `kasnak-block`: nothing outside the letters, no extra cuts; clean 71–74 % (Latin
+85–91 %), the rest is thread piled at joints like their `H X Y t f` (`Н Х Ү` are those letters; crossbars of `Ғ Ұ ђ ћ`),
+short stitches and, at 20 mm, travel in `И М` like `N M`. Descenders (`Д Ц Щ Қ Ң`) stand a column width off the stems.
+The font files grew from 17.96 to 18.52 MB.
+
+**The app** (`packages/ui/src/lettering/scripts.ts`): a text with Cyrillic, Greek or Vietnamese letters finds the first
+built-in font that has all its letters, the default font first, then `kasnak-geometric`, then the list (not the East
+Asian fonts). New text in the default font changes font only when that font lacks a letter; other text keeps its font and
+the text panel offers that font for the missing letters.
+
+Known limits: Vietnamese typed with separate tone marks (U+0300, U+0301, U+0303, U+0309, U+0323 after the letter, as the
+Windows Vietnamese keyboard types them) is not put together into the letters of the font; Greek is not drawn in
+`kasnak-sans` / `kasnak-block` yet; no reader of these languages and no sew-out has checked the new letters.
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 

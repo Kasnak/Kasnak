@@ -36,6 +36,9 @@
 //!       parity Return and for parity Far: kind u8 (0 none, 1 authored, 2 whole-stroke
 //!       search, 3 split search, 4 split walk) and for kinds 2 / 3 the order: count, steps
 //!       as varint `stroke << 1 | reversed`
+//!   'W' median stroke width of the letters (varint, font units), stored when a font gains letters
+//!       after its first release, so its accents stay where they were (D-115); without it the
+//!       reader measures the letters
 //! ```
 //! Point deltas run through the whole glyph (one cursor), so most numbers fit in one byte.
 //! Unencoded helper glyphs (marks used by components) use code points from U+F0000
@@ -193,10 +196,14 @@ pub(crate) struct FontData {
     /// Stored sewing routes `(glyph, [plan for Parity::Return, plan for Parity::Far])`
     /// (optional; glyphs without a plan are routed at run time).
     pub routes: Vec<(char, [Option<RoutePlan>; 2])>,
+    /// Median stroke width of the letters (font units); `None` = measured when the font is read.
+    pub median_width: Option<u32>,
 }
 
 /// Tag of the optional routes section.
 const ROUTES_TAG: u8 = b'R';
+/// Tag of the optional median width section.
+const WIDTH_TAG: u8 = b'W';
 
 fn plan_kind(p: &Option<RoutePlan>) -> u8 {
     match p {
@@ -362,6 +369,10 @@ pub(crate) fn encode(f: &FontData) -> Vec<u8> {
                 }
             }
         }
+    }
+    if let Some(m) = f.median_width {
+        w.u8(WIDTH_TAG);
+        w.var(u64::from(m));
     }
     w.0
 }
@@ -598,7 +609,13 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<FontData> {
             routes.push((c, plans));
         }
     }
-    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes })
+    let mut median_width = None;
+    if r.i < r.b.len() && r.b[r.i] == WIDTH_TAG {
+        r.i += 1;
+        let w = u32::try_from(r.var()?).ok().filter(|&w| i64::from(w) <= MAX_COORD);
+        median_width = Some(w.ok_or_else(|| bad("width"))?);
+    }
+    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes, median_width })
 }
 
 #[cfg(test)]
@@ -663,6 +680,7 @@ mod tests {
                 ),
                 ('Í', [Some(RoutePlan::Authored), None]),
             ],
+            median_width: Some(95),
         }
     }
 
@@ -680,13 +698,15 @@ mod tests {
     #[test]
     fn truncated_and_garbage_input_is_an_error() {
         let bytes = encode(&sample());
-        // Without its optional routes section the file is still complete (older writers).
-        let base = encode(&FontData { routes: Vec::new(), ..sample() });
-        assert!(bytes.len() > base.len() && bytes.starts_with(&base));
+        // Without its optional sections the file is still complete (older writers).
+        let base = encode(&FontData { routes: Vec::new(), median_width: None, ..sample() });
+        let routed = encode(&FontData { median_width: None, ..sample() });
+        assert!(bytes.len() > routed.len() && bytes.starts_with(&routed) && routed.starts_with(&base));
         for n in 0..bytes.len() {
-            if n == base.len() {
+            if n == base.len() || n == routed.len() {
                 let d = decode(&bytes[..n]).unwrap();
-                assert!(d.routes.is_empty());
+                assert_eq!(d.routes.is_empty(), n == base.len());
+                assert!(d.median_width.is_none());
                 continue;
             }
             assert!(decode(&bytes[..n]).is_err(), "prefix {n} decoded");

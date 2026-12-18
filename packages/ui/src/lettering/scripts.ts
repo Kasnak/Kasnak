@@ -1,5 +1,5 @@
 // Chinese, Japanese and Korean lettering (D-112): which built-in fonts are for which language, and
-// the font that has the characters of a text.
+// the font that has the characters of a text (also for Cyrillic, Greek and Vietnamese text, D-115).
 
 import { useEffect, useState } from 'react';
 import { DEFAULT_BUILTIN_FONT, type FontRef } from '@kasnak/engine-api';
@@ -12,6 +12,8 @@ export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean'];
 const KANA = /[\u3041-\u30ff]/;
 const HANGUL = /[\uac00-\ud7a3\u3131-\u318e]/;
 const HAN = /\p{Script=Han}/u;
+/** Greek, Cyrillic and the Vietnamese letters (D-115): not every font has them. */
+const MORE = /[\u0370-\u04ff\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]/;
 
 /** The plain font of each language: chosen for new text. */
 const PLAIN = { simplified: 'kasnak-chinese-simplified', traditional: 'kasnak-chinese-traditional', japanese: 'kasnak-japanese', korean: 'kasnak-korean' };
@@ -42,19 +44,33 @@ function hanFonts(languages: readonly string[]): string[] {
   return [...new Set([...own.filter((f): f is string => !!f), PLAIN.simplified, PLAIN.traditional, PLAIN.japanese])];
 }
 
-/** The built-in font for a Chinese, Japanese or Korean text; null for other text. */
+/** The built-in font for a Chinese, Japanese or Korean text, or the first that has every letter of a Greek,
+ * Cyrillic or Vietnamese text; null for other text. */
 export async function scriptFont(c: Controller, text: string, languages: readonly string[] = navigator.languages ?? []): Promise<FontRef | null> {
   const font = (name: string): FontRef | null => (c.store.getState().fonts.builtin.includes(name) ? { source: 'builtin', name } : null);
   if (KANA.test(text)) return font(PLAIN.japanese);
   if (HANGUL.test(text)) return font(PLAIN.korean);
   const han = [...text].filter((ch) => HAN.test(ch));
-  if (!han.length) return null;
+  if (!han.length) return MORE.test(text) ? letterFont(c, text) : null;
   const fonts = hanFonts(languages).map(font).filter((f): f is FontRef => !!f);
   for (const f of fonts) {
     const chars = new Set((await loadFontInfo(c.engine, f))?.chars);
     if (han.every((ch) => chars.has(ch))) return f;
   }
   return fonts[0] ?? null;
+}
+
+/** The default font first, then the plain sans, then the others in list order (not the East Asian ones). */
+async function letterFont(c: Controller, text: string): Promise<FontRef | null> {
+  const builtin = c.store.getState().fonts.builtin;
+  const letters = [...new Set(text)].filter((ch) => /\p{L}/u.test(ch));
+  for (const name of new Set([DEFAULT_BUILTIN_FONT, 'kasnak-geometric', ...builtin])) {
+    if (!builtin.includes(name) || fontScript(name)) continue;
+    const font: FontRef = { source: 'builtin', name };
+    const chars = new Set((await loadFontInfo(c.engine, font))?.chars);
+    if (letters.every((ch) => chars.has(ch))) return font;
+  }
+  return null;
 }
 
 /** `scriptFont` for React (null while it is not known). */

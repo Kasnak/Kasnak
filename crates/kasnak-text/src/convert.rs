@@ -69,20 +69,20 @@ const MIN_STORED_ROUTE_STROKES: usize = 3;
 /// Plan the sewing route of every glyph (both parities: satin over the lettering underlay,
 /// and running stitch) and store it, so the first use of the font rebuilds the routes instead
 /// of searching them. Planned on the font exactly as it is read back, so the stored routes give
-/// the same stitches as planning at run time.
+/// the same stitches as planning at run time. Routes already stored (glyphs kept from an earlier
+/// build of the font) stay.
 pub(crate) fn add_routes(data: &mut FontData) -> Result<()> {
     use crate::builtin::Parity;
-    data.routes.clear();
     let font = crate::fonts::model::KasFont::from_bytes(&kasfont::encode(data))?;
-    let mut routes = Vec::new();
+    let stored: HashSet<char> = data.routes.iter().map(|r| r.0).collect();
     for c in font.chars() {
-        let Some(g) = font.glyph(c) else { continue };
+        let Some(g) = font.glyph(c).filter(|_| !stored.contains(&c)) else { continue };
         if g.glyph.strokes.len() < MIN_STORED_ROUTE_STROKES {
             continue;
         }
-        routes.push((c, [Parity::Return, Parity::Far].map(|p| Some(g.glyph.search_plan(p)))));
+        data.routes.push((c, [Parity::Return, Parity::Far].map(|p| Some(g.glyph.search_plan(p)))));
     }
-    data.routes = routes;
+    data.routes.sort_by_key(|r| r.0);
     Ok(())
 }
 
@@ -503,6 +503,7 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     let kern_chars: Vec<char> =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;-'\"!?()/&«»‘’“”"
             .chars()
+            .chain(('А'..='я').chain('Α'..='Ω').chain('α'..='ω')) // Russian, Greek (D-115)
             .filter(|c| cv.glyphs.contains_key(c))
             .collect();
     let kerning = cv.src.kerning(&kern_chars, 4.0);
@@ -596,6 +597,7 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
         kerning,
         kern_base,
         routes: Vec::new(),
+        median_width: None,
     };
     Ok((data, notes))
 }
