@@ -10,6 +10,9 @@ import { SETTINGS } from '../store/controller';
 import { createI18n } from '../i18n';
 import { addLessonStrings, lessonsEn, lessonsTr } from './i18n';
 import { LESSONS } from './lessons';
+import type { KObject } from '@kasnak/engine-api';
+import type { AppState } from '../store/store';
+import type { Controller } from '../store/controller';
 import { LESSONS_SETTING } from './state';
 
 afterEach(cleanup);
@@ -69,11 +72,15 @@ describe('beginner lessons (D-119)', () => {
     const first = steps('first');
     await atStep(first.text.title);
     expect((await target()).dataset.lesson).toBe('empty-text');
+    // the pressed Start is gone: the focus is on the new step's heading, not lost on <body>
+    await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe(first.text.title));
     // pause folds the card and drops the highlight; resume brings both back
     fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.pause }));
     await waitFor(() => expect(screen.getByText(new RegExp(lessonsEn.card.paused))).toBeTruthy());
     expect(document.querySelector('[data-lesson-target]')).toBeNull();
+    await waitFor(() => expect(document.activeElement?.classList.contains('k-lesson-focus')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.resume }));
+    await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe(first.text.title));
     fireEvent.click(await target());
 
     await atStep(first.type.title);
@@ -208,6 +215,49 @@ describe('beginner lessons (D-119)', () => {
     await waitFor(() => expect(engine.mock.settings.get(LESSONS_SETTING)).toMatchObject({ offered: true }));
     fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.notNow }));
     expect(card()).toBeNull();
+  });
+
+  it('is not offered by the welcome window opened at the templates (an upgrading user)', async () => {
+    const engine = await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: /Start from a template/ }));
+    const welcome = await screen.findByRole('dialog');
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(card()).toBeNull();
+    expect(engine.mock.settings.has(LESSONS_SETTING)).toBe(false);
+  });
+
+  describe('step checks', () => {
+    const step = (lesson: string, id: string) => LESSONS.find((l) => l.id === lesson)!.steps.find((s) => s.id === id)!;
+    const app = (o: Record<string, unknown>) => ({ design: { objects: [] }, production: { history: [] }, toasts: [], ...o }) as unknown as AppState;
+    const ctx = (s: AppState, start: AppState, base = start) => ({ c: { t: (k: string) => (k === 'sequence.autoDone' ? 'Sewing order improved.' : k) } as unknown as Controller, s, start, base, target: null, memo: {} });
+    const text = (id: string, font: string) => ({ id, shape: { type: 'text', text: 'A', font: { source: 'builtin', id: font }, height_mm: 10 }, stitch: { type: 'satin' }, thread: 0 }) as unknown as KObject;
+
+    it('a machine file counts when its worksheet or picture is recorded after it', () => {
+      const old = { id: 'old', kind: 'machine' };
+      const start = app({ production: { history: [old] } });
+      const now = app({ production: { history: [{ id: 'png', kind: 'picture' }, { id: 'pdf', kind: 'worksheet' }, { id: 'new', kind: 'machine' }, old] } });
+      for (const s of [step('first', 'export'), step('fabric', 'save')]) {
+        expect(s.done(ctx(now, start))).toBe(true);
+        expect(s.done(ctx(app({ production: { history: [{ id: 'png', kind: 'picture' }, old] } }), start))).toBe(false);
+      }
+    });
+
+    it('an object made again during the step (undo, delete) is compared from when the step first saw it', () => {
+      const font = step('first', 'font');
+      const x = ctx(app({ design: { objects: [text('t2', 'kasnak-sans')] } }), app({ design: { objects: [] } }));
+      expect(font.done(x)).toBe(false);
+      expect(font.done({ ...x, s: app({ design: { objects: [text('t2', 'kasnak-script')] } }) })).toBe(true);
+    });
+
+    it('the sewing-order step accepts Auto-sequence also when the order stays', () => {
+      const order = step('fabric', 'order');
+      const objects = [text('a', 'x'), text('b', 'x')];
+      const start = app({ design: { objects } });
+      expect(order.done(ctx(app({ design: { objects } }), start))).toBe(false);
+      expect(order.done(ctx(app({ design: { objects }, toasts: [{ id: 7, kind: 'success', message: 'Sewing order improved.' }] }), start))).toBe(true);
+    });
   });
 
   it('has the same Turkish keys and every name a step shows', () => {

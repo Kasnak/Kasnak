@@ -32,6 +32,7 @@ export const lessonsEn = {
     finished: 'Well done!',
     lost: 'Can’t see it? Make the window wider, or show the panel on the right.',
     lostSelect: 'Can’t see it? Click your design on the canvas to select it, or open its section in the panel on the right.',
+    lostOrder: 'Can’t see it? Open {{order}} at the bottom of the window.',
   },
   first: {
     title: 'Your first design',
@@ -114,6 +115,7 @@ export const lessonsTr: typeof lessonsEn = {
     finished: 'Tebrikler!',
     lost: 'Göremiyor musunuz? Pencereyi genişletin ya da sağdaki paneli gösterin.',
     lostSelect: 'Göremiyor musunuz? Tuvalde tasarımınıza tıklayıp seçin ya da sağdaki panelde bölümünü açın.',
+    lostOrder: 'Göremiyor musunuz? Pencerenin altındaki {{order}} şeridini açın.',
   },
   first: {
     title: 'İlk tasarımınız',

@@ -24,7 +24,7 @@ export interface StepContext {
   /** The element the step points at, if it is on screen. */
   target: HTMLElement | null;
   /** Notes a step keeps while it runs (cleared when the next step begins). */
-  memo: Record<string, boolean>;
+  memo: Record<string, unknown>;
 }
 
 export interface LessonStep {
@@ -33,8 +33,8 @@ export interface LessonStep {
   targets?: string[];
   /** Placeholders in the step's text → i18n keys of the real controls' names. */
   names?: Record<string, string>;
-  /** The target is in the panel of a selected object: say so when it can't be found. */
-  needsSelection?: boolean;
+  /** Where to look when the target can't be found: the panel of a selected object, or the folded sewing-order strip. */
+  lost?: 'select' | 'order';
   done: (x: StepContext) => boolean;
 }
 
@@ -64,18 +64,33 @@ function newest(x: StepContext, match: (o: KObject) => boolean): KObject | undef
 const isText = (o: KObject) => o.shape.type === 'text';
 const isShape = (o: KObject) => o.shape.type !== 'text' && o.shape.type !== 'stitches';
 
-/** Did `value` of this object change since the step began? */
+/**
+ * Did `value` of this object change during the step? Against the object as it was when the step began,
+ * or, for one added later (undone or deleted, then made again), as it was when the step first saw it.
+ */
 function changed(x: StepContext, o: KObject | undefined, value: (o: KObject) => unknown): boolean {
-  const before = o && objects(x.start).find((b) => b.id === o.id);
-  return !!before && JSON.stringify(value(before)) !== JSON.stringify(value(o));
+  if (!o) return false;
+  const key = `was:${o.id}`;
+  if (!(key in x.memo)) {
+    const before = objects(x.start).find((b) => b.id === o.id);
+    x.memo[key] = JSON.stringify(value(before ?? o));
+  }
+  return x.memo[key] !== JSON.stringify(value(o));
 }
 
 const textSpec = (o: KObject) => (o.shape.type === 'text' ? o.shape : null);
 
-/** A machine file was saved since the step began (the export history gets a new entry). */
+/** A machine file was saved since the step began. Its worksheet and picture are recorded after it, so look at every new entry. */
 const exported = (x: StepContext) => {
-  const last = x.s.production.history[0];
-  return !!last && last !== x.start.production.history[0] && last.kind === 'machine';
+  const before = new Set(x.start.production.history.map((e) => e.id));
+  return x.s.production.history.some((e) => e.kind === 'machine' && !before.has(e.id));
+};
+
+/** Auto-sequence ran since the step began: it always says so, also when the order was already the best. */
+const autoSequenced = (x: StepContext) => {
+  const before = new Set(x.start.toasts.map((t) => t.id));
+  const said = x.c.t('sequence.autoDone');
+  return x.s.toasts.some((t) => !before.has(t.id) && t.message === said);
 };
 
 /** A picker step: something was picked, or the picker was opened and closed again (the user looked). */
@@ -103,21 +118,21 @@ export const LESSONS: Lesson[] = [
         id: 'type',
         targets: ['textarea[id^="text-"]'],
         names: { box: 'text.text' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => changed(x, newest(x, isText), (o) => textSpec(o)?.text),
       },
       {
         id: 'font',
         targets: ['[aria-label^="{text.font}: "]'],
         names: { font: 'text.font' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => changed(x, newest(x, isText), (o) => textSpec(o)?.font),
       },
       {
         id: 'size',
         targets: ['input[aria-label="{text.height}"]'],
         names: { height: 'text.height' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => changed(x, newest(x, isText), (o) => textSpec(o)?.height_mm),
       },
       SEW,
@@ -139,35 +154,35 @@ export const LESSONS: Lesson[] = [
         id: 'satin',
         targets: ['[role="radiogroup"][aria-label="{props.stitchType}"]'],
         names: { type: 'props.stitchType', satin: 'stitch.satin' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => newest(x, isShape)?.stitch.type === 'satin',
       },
       {
         id: 'fill',
         targets: ['[role="radiogroup"][aria-label="{props.stitchType}"]'],
         names: { fill: 'stitch.fill' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => newest(x, isShape)?.stitch.type === 'fill',
       },
       {
         id: 'angle',
         targets: ['[role="group"][aria-label="{angle.quick}"]', '[aria-label="{angle.dial}"]'],
         names: { angle: 'angle.label' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => changed(x, newest(x, isShape), objectAngle),
       },
       {
         id: 'color',
         targets: ['[role="radiogroup"][aria-label="{props.thread}"]'],
         names: { thread: 'props.thread' },
-        needsSelection: true,
+        lost: 'select',
         done: (x) => changed(x, newest(x, isShape), (o) => o.thread),
       },
       {
         id: 'border',
         targets: ['[data-lesson="add-border"]'],
         names: { border: 'menu.addBorder' },
-        needsSelection: true,
+        lost: 'select',
         // the border is a satin object of its own, added after the (filled) shape
         done: (x) => added(x).some((o) => isShape(o) && o.stitch.type === 'satin') && added(x).some((o) => isShape(o) && o.stitch.type === 'fill'),
       },
@@ -190,6 +205,7 @@ export const LESSONS: Lesson[] = [
         id: 'clean',
         targets: ['[role="listbox"][aria-label="{sequence.title}"]'],
         names: { order: 'sequence.title' },
+        lost: 'order',
         // a piece deleted, or its stitch type or thread changed
         done: (x) => pieces(x.s) !== pieces(x.start),
       },
@@ -217,8 +233,9 @@ export const LESSONS: Lesson[] = [
         id: 'order',
         targets: ['[role="listbox"][aria-label="{sequence.title}"]'],
         names: { order: 'sequence.title', auto: 'sequence.auto' },
-        // nothing to order with one object
-        done: (x) => objects(x.s).length < 2 || order(x.s) !== order(x.start),
+        lost: 'order',
+        // nothing to order with one object; Auto counts even when the order was already the best
+        done: (x) => objects(x.s).length < 2 || order(x.s) !== order(x.start) || autoSequenced(x),
       },
       { id: 'look', targets: ['[aria-label="{finalLook.button}"]'], names: { look: 'finalLook.button' }, done: (x) => x.s.dialog?.kind === 'finalLook' },
       { id: 'save', targets: EXPORT_TARGETS, names: { export: 'export.button' }, done: exported },

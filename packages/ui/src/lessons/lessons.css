@@ -30,7 +30,8 @@
   gap: 8px;
   inline-size: auto;
   max-inline-size: calc(100% - 24px);
-  padding: 6px 8px 6px 12px;
+  padding-block: 6px;
+  padding-inline: 12px 8px;
 }
 .k-lesson-paused-text {
   overflow: hidden;

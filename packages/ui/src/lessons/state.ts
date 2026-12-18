@@ -38,7 +38,7 @@ interface Runtime {
   start: AppState | null;
   target: HTMLElement | null;
   scrolledTo: HTMLElement | null;
-  memo: Record<string, boolean>;
+  memo: Record<string, unknown>;
 }
 
 const stores = new WeakMap<Controller, StoreApi<LessonsState>>();
@@ -76,14 +76,13 @@ function mark(c: Controller, el: HTMLElement | null): void {
   r.target = el;
 }
 
-/** Shows the card: the running lesson if there is one, else the list. */
+/** Shows the card: the running lesson if there is one, else the list. Whoever has seen it is never offered it again. */
 export function openLessons(c: Controller, offer = false): void {
   const store = lessonsStore(c);
-  store.setState({ open: true, paused: false, offer: offer && !store.getState().lesson });
-  if (offer) {
-    store.setState({ offered: true });
-    save(c);
-  }
+  const st = store.getState();
+  store.setState({ open: true, paused: false, offer: offer && !st.lesson, offered: true });
+  // (before the saved progress has loaded, the load below saves it, so a finished lesson is never lost)
+  if (!st.offered && st.loaded) save(c);
 }
 
 /** Hides the card and stops the running lesson. */
@@ -187,12 +186,18 @@ export function installLessons(c: Controller): () => void {
     .loadSetting<unknown>(LESSONS_SETTING)
     .catch(() => null)
     .then((v) => {
-      if (alive) store.setState({ ...sanitize(v), loaded: true });
+      if (!alive) return;
+      const saved = sanitize(v);
+      const openedMeanwhile = store.getState().offered && !saved.offered;
+      store.setState({ ...saved, offered: saved.offered || openedMeanwhile, loaded: true });
+      if (openedMeanwhile) save(c);
     });
   const unsubscribe = c.store.subscribe((s, prev) => {
     const st = store.getState();
-    // The first-start welcome just closed: offer the lessons, once.
-    if (prev.dialog?.kind === 'welcome' && !s.dialog && st.loaded && !st.offered && !st.open) openLessons(c, true);
+    // The first-start welcome just closed: offer the lessons, once. Help ▸ Welcome, the empty hoop's template
+    // link and the library open it at the templates (`startAt`): that is no first start.
+    const first = prev.dialog?.kind === 'welcome' && !prev.dialog.startAt;
+    if (first && !s.dialog && st.loaded && !st.offered && !st.open) openLessons(c, true);
   });
   const timer = setInterval(() => tick(c), TICK_MS);
   return () => {

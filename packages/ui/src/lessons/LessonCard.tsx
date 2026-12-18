@@ -1,9 +1,10 @@
 // Beginner lessons (D-119): the small card beside the canvas, against the properties panel (like the
 // function drawer, never a modal). Four views: the list of lessons, a running step, a finished lesson
-// and a paused lesson folded to a tab. The card never takes the focus: the user works in the app.
+// and a paused lesson folded to a tab. The card takes the focus only after one of its own buttons that
+// replaces the view (its new heading, so a screen reader reads the new step): the user works in the app.
 
 import { Trans, useTranslation } from 'react-i18next';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { CircleCheckBig, ExternalLink, GraduationCap, Info, Pause, Play, RotateCcw, SkipForward, X } from 'lucide-react';
 import { useController } from '../app/context';
@@ -16,13 +17,23 @@ export function LessonCard() {
   const { t } = useTranslation();
   const c = useController();
   const st = useStore(lessonsStore(c), (s) => s);
+  // A button that replaces the view (Start, Pause, Resume, Next lesson, All lessons) would leave the focus on
+  // <body>: move it to the new view's heading instead.
+  const [focusAsk, setFocusAsk] = useState(0);
+  useEffect(() => {
+    if (focusAsk) document.querySelector<HTMLElement>('.k-lesson .k-lesson-focus')?.focus();
+  }, [focusAsk]);
+  const then = (run: () => void) => () => {
+    run();
+    setFocusAsk((n) => n + 1);
+  };
   if (!st.open) return null;
   const close = (
     <button type="button" className="k-icon-btn small" aria-label={t('lessons.card.close')} title={t('lessons.card.close')} onClick={() => closeLessons(c)}>
       <X size={14} />
     </button>
   );
-  if (!st.lesson) return <LessonList st={st} close={close} />;
+  if (!st.lesson) return <LessonList st={st} close={close} then={then} />;
   const lesson = lessonById(st.lesson);
   const title = t(`lessons.${lesson.id}.title`);
 
@@ -30,10 +41,10 @@ export function LessonCard() {
     return (
       <aside className="k-lesson paused" aria-label={t('lessons.card.title')}>
         <GraduationCap size={16} aria-hidden className="k-lesson-icon" />
-        <span className="k-lesson-paused-text">
+        <span className="k-lesson-paused-text k-lesson-focus" tabIndex={-1}>
           {t('lessons.card.paused')} · {title}
         </span>
-        <button type="button" className="k-btn primary small" onClick={() => pauseLesson(c, false)}>
+        <button type="button" className="k-btn primary small" onClick={then(() => pauseLesson(c, false))}>
           <Play size={13} aria-hidden /> {t('lessons.card.resume')}
         </button>
         {close}
@@ -50,7 +61,9 @@ export function LessonCard() {
           <CircleCheckBig size={18} aria-hidden className="k-lesson-icon ok" />
           <div className="k-lesson-titles">
             <span className="k-lesson-kind">{title}</span>
-            <h3 id="k-lesson-title">{t('lessons.card.finished')}</h3>
+            <h3 id="k-lesson-title" className="k-lesson-focus" tabIndex={-1}>
+              {t('lessons.card.finished')}
+            </h3>
           </div>
           {close}
         </header>
@@ -58,11 +71,11 @@ export function LessonCard() {
           {t(`lessons.${lesson.id}.finish`)}
         </p>
         <footer className="k-lesson-foot">
-          <button type="button" className="k-btn ghost small" onClick={() => showLessonList(c)}>
+          <button type="button" className="k-btn ghost small" onClick={then(() => showLessonList(c))}>
             {t('lessons.card.all')}
           </button>
           {nextLesson && (
-            <button type="button" className="k-btn primary small" onClick={() => startLesson(c, nextLesson.id)}>
+            <button type="button" className="k-btn primary small" onClick={then(() => startLesson(c, nextLesson.id))}>
               {t('lessons.card.next')}: {t(`lessons.${nextLesson.id}.title`)}
             </button>
           )}
@@ -81,9 +94,11 @@ export function LessonCard() {
           <span className="k-lesson-kind">
             {title} · {t('lessons.card.stepOf', { n: st.step + 1, total })}
           </span>
-          <h3 id="k-lesson-title">{t(`lessons.${lesson.id}.steps.${step.id}.title`)}</h3>
+          <h3 id="k-lesson-title" className="k-lesson-focus" tabIndex={-1}>
+            {t(`lessons.${lesson.id}.steps.${step.id}.title`)}
+          </h3>
         </div>
-        <button type="button" className="k-icon-btn small" aria-label={t('lessons.card.pause')} title={t('lessons.card.pause')} onClick={() => pauseLesson(c, true)}>
+        <button type="button" className="k-icon-btn small" aria-label={t('lessons.card.pause')} title={t('lessons.card.pause')} onClick={then(() => pauseLesson(c, true))}>
           <Pause size={14} />
         </button>
         {close}
@@ -96,7 +111,7 @@ export function LessonCard() {
       </p>
       {st.missing && (
         <p className="k-lesson-lost">
-          <Info size={14} aria-hidden /> {t(step.needsSelection ? 'lessons.card.lostSelect' : 'lessons.card.lost')}
+          <Info size={14} aria-hidden /> {t(step.lost === 'select' ? 'lessons.card.lostSelect' : step.lost === 'order' ? 'lessons.card.lostOrder' : 'lessons.card.lost', { order: t('sequence.title') })}
         </p>
       )}
       <footer className="k-lesson-foot">
@@ -111,7 +126,7 @@ export function LessonCard() {
   );
 }
 
-function LessonList({ st, close }: { st: LessonsState; close: ReactNode }) {
+function LessonList({ st, close, then }: { st: LessonsState; close: ReactNode; then: (run: () => void) => () => void }) {
   const { t } = useTranslation();
   const c = useController();
   const canRun = new Set(availableLessons(c).map((l) => l.id));
@@ -136,7 +151,7 @@ function LessonList({ st, close }: { st: LessonsState; close: ReactNode }) {
           </span>
         </div>
         {canRun.has(l.id) ? (
-          <button type="button" className={`k-btn small${done ? ' ghost' : ' primary'}`} onClick={() => startLesson(c, l.id)} aria-label={`${done ? t('lessons.card.again') : t('lessons.card.start')}: ${t(`lessons.${l.id}.title`)}`}>
+          <button type="button" className={`k-btn small${done ? ' ghost' : ' primary'}`} onClick={then(() => startLesson(c, l.id))} aria-label={`${done ? t('lessons.card.again') : t('lessons.card.start')}: ${t(`lessons.${l.id}.title`)}`}>
             {done ? t('lessons.card.again') : t('lessons.card.start')}
           </button>
         ) : (
@@ -152,7 +167,9 @@ function LessonList({ st, close }: { st: LessonsState; close: ReactNode }) {
       <header className="k-lesson-head">
         <GraduationCap size={18} aria-hidden className="k-lesson-icon" />
         <div className="k-lesson-titles">
-          <h3 id="k-lesson-title">{st.offer ? t('lessons.card.offerTitle') : t('lessons.card.title')}</h3>
+          <h3 id="k-lesson-title" className="k-lesson-focus" tabIndex={-1}>
+            {st.offer ? t('lessons.card.offerTitle') : t('lessons.card.title')}
+          </h3>
         </div>
         {close}
       </header>
