@@ -98,6 +98,17 @@ export const fr: Translation = {
     m: '{{m}} min',
     s: '{{s}} s',
   },
+  appMenu: {
+    services: 'Services',
+    hide: 'Masquer Kasnak',
+    hideOthers: 'Masquer les autres',
+    showAll: 'Tout afficher',
+    quit: 'Quitter Kasnak',
+    window: 'Fenêtre',
+    minimize: 'Placer dans le Dock',
+    zoom: 'Réduire/agrandir',
+    fullscreen: 'Passer en mode plein écran',
+  },
   menu: {
     // ui-arrange (K1): the shaping commands' group
     shape: 'Forme',

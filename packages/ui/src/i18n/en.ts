@@ -119,6 +119,18 @@ export const en = {
     m: '{{m}} min',
     s: '{{s}} s',
   },
+  // Desktop on macOS: the system menus Kasnak does not own (`appMenu.ts`).
+  appMenu: {
+    services: 'Services',
+    hide: 'Hide Kasnak',
+    hideOthers: 'Hide Others',
+    showAll: 'Show All',
+    quit: 'Quit Kasnak',
+    window: 'Window',
+    minimize: 'Minimize',
+    zoom: 'Zoom',
+    fullscreen: 'Enter Full Screen',
+  },
   menu: {
     // ui-arrange (K1): the shaping commands' group
     shape: 'Shape',
