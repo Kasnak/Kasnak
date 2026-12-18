@@ -86,6 +86,7 @@ interface WasmEngineHandle {
   builtinMotifs(): string;
   motifFromObject(id: string): string;
   simplifyDesign(options: string): string;
+  convertStitches(ids: string): string;
   makeSwatches(id: string, options: string): string;
   measure(): string;
   cuts(): string;
@@ -211,6 +212,7 @@ const handlers: Handlers = {
   motifFromObject: (e, id) => json(e.motifFromObject(id)),
   // wave Z
   simplifyDesign: (e, options) => json(e.simplifyDesign(JSON.stringify(options ?? {}))),
+  convertStitches: (e, ids) => json(e.convertStitches(JSON.stringify(ids ?? []))),
   makeSwatches: (e, id, options) => json(e.makeSwatches(id, JSON.stringify(options))),
   measure: (e) => json(e.measure()),
   cuts: (e) => json(e.cuts()),

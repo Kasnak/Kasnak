@@ -32,6 +32,8 @@ import { quickbarEn } from '../quickbar/i18n';
 import { crashEn } from '../crash/i18n';
 // MA-16: break into columns
 import { columnsEn } from '../columns/i18n';
+// D-118: convert machine-file stitches to objects
+import { convertEn } from '../convert/i18n';
 // canvas comments (pins): their strings live in comments/i18n.ts
 import { commentsEn } from '../comments/i18n';
 
@@ -63,6 +65,7 @@ export const en = {
   quickbar: quickbarEn,
   crash: crashEn,
   columns: columnsEn,
+  convert: convertEn,
   comments: commentsEn,
   app: {
     untitled: 'Untitled design',
@@ -615,6 +618,7 @@ export const en = {
     shape_combine: 'compound merge join multi-part',
     shape_breakApart: 'split separate parts islands',
     shape_breakColumns: 'satin columns rails convert split editable', // MA-16
+    shape_convertStitches: 'machine file dst pes vp3 imported stitches recognise editable resize objects', // D-118
     shape_outline: 'offset border contour around outline',
     shape_simplify: 'smooth reduce nodes points',
     shape_knockdown: 'towel fleece base pile knock-down',
@@ -755,7 +759,7 @@ export const en = {
     contour: 'Rows that follow the outline inward, like rings.',
     applique: 'Sew a piece of fabric on: placement line, tack-down, then a satin cover.',
     manual: 'Every needle position is placed by hand.',
-    imported: 'Stitches from a machine file. Move, rotate and recolour freely; large resizing lowers quality.',
+    imported: 'Stitches from a machine file. Move, rotate and recolour freely; to resize or change them, convert them to objects first.',
     // ui-panels (K1/K2)
     stipple: 'One wandering line fills the shape — light and quick, popular for quilting and backgrounds.',
     cross: 'Rows of small X stitches on a grid, like hand cross-stitch.',

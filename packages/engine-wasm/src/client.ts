@@ -658,6 +658,7 @@ class WebSession {
 
       // wave Z (D-66)
       simplifyDesign: (options: SimplifyOptions) => rpc.call(doc, 'simplifyDesign', options),
+      convertStitches: (ids: ObjectId[]) => rpc.call(doc, 'convertStitches', ids),
       makeSwatches: (id: ObjectId, options: SwatchOptions) => rpc.call(doc, 'makeSwatches', id, options),
       measure: () => rpc.call(doc, 'measure'),
       cuts: () => rpc.call(doc, 'cuts'),

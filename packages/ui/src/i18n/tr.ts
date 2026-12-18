@@ -32,6 +32,8 @@ import { quickbarTr } from '../quickbar/i18n';
 import { crashTr } from '../crash/i18n';
 // MA-16: break into columns
 import { columnsTr } from '../columns/i18n';
+// D-118: convert machine-file stitches to objects
+import { convertTr } from '../convert/i18n';
 // canvas comments (pins)
 import { commentsTr } from '../comments/i18n';
 
@@ -63,6 +65,7 @@ export const tr: Translation = {
   quickbar: quickbarTr,
   crash: crashTr,
   columns: columnsTr,
+  convert: convertTr,
   comments: commentsTr,
   app: {
     untitled: 'Adsız tasarım',
@@ -614,6 +617,7 @@ export const tr: Translation = {
     shape_combine: 'topla birleştir çok parçalı',
     shape_breakApart: 'ayır parçalar adalar',
     shape_breakColumns: 'saten sütunlar raylar dönüştür ayır düzenlenebilir', // MA-16
+    shape_convertStitches: 'makine dosyası dst pes vp3 içe aktarılan dikiş tanı düzenlenebilir boyut nesne', // D-118
     shape_outline: 'öteleme kenar kontur çerçeve',
     shape_simplify: 'yumuşat azalt nokta düğüm',
     shape_knockdown: 'havlu polar hav taban',
@@ -754,7 +758,7 @@ export const tr: Translation = {
     contour: 'Kenarı halka gibi içe doğru izleyen sıralar.',
     applique: 'Kumaş parçası dikin: yerleştirme çizgisi, tutturma, sonra saten kaplama.',
     manual: 'Her iğne noktası elle yerleştirilir.',
-    imported: 'Makine dosyasından gelen dikişler. Serbestçe taşıyın, döndürün ve renklendirin; büyük boyutlandırma kaliteyi düşürür.',
+    imported: 'Makine dosyasından gelen dikişler. Serbestçe taşıyın, döndürün ve renklendirin; boyutlandırmak ya da değiştirmek için önce nesnelere dönüştürün.',
     // ui-panels (K1/K2)
     stipple: 'Şekli tek bir kıvrımlı çizgi doldurur — hafif ve hızlı; kapitone ve zeminler için sevilir.',
     cross: 'Izgara üzerinde küçük X dikişleri, el kanaviçesi gibi.',
