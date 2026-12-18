@@ -392,7 +392,9 @@ export function estimateLayout(o: KObject, outlines: Polyline[]): TextLayout | n
   const lines = new Map<number, LetterRef[]>();
   for (const l of refs) lines.set(l.line, [...(lines.get(l.line) ?? []), l]);
   for (const [line, ls] of lines) {
-    const mine = clusters.filter((b) => Math.round((centre(b).y + 0.4 * h) / (lsp * h)) === line).sort((a, b) => centre(a).x - centre(b).x);
+    // Right-to-left lines read from the right (as in readProbe).
+    const dir = startsRtl(ls.map((l) => l.ch).join('')) ? -1 : 1;
+    const mine = clusters.filter((b) => Math.round((centre(b).y + 0.4 * h) / (lsp * h)) === line).sort((a, b) => dir * (centre(a).x - centre(b).x));
     if (!mine.length) continue;
     if (mine.length === ls.length) {
       ls.forEach((l, i) => out.push({ index: l.index, ch: l.ch, line, box: mine[i] }));
@@ -401,7 +403,10 @@ export function estimateLayout(o: KObject, outlines: Polyline[]): TextLayout | n
     // Spread the letters evenly over the line's ink.
     const all = mine.reduce((a, b) => ({ min: { x: Math.min(a.min.x, b.min.x), y: Math.min(a.min.y, b.min.y) }, max: { x: Math.max(a.max.x, b.max.x), y: Math.max(a.max.y, b.max.y) } }));
     const w = (all.max.x - all.min.x) / ls.length;
-    ls.forEach((l, i) => out.push({ index: l.index, ch: l.ch, line, box: { min: { x: all.min.x + i * w, y: all.min.y }, max: { x: all.min.x + (i + 1) * w, y: all.max.y } } }));
+    ls.forEach((l, i) => {
+      const k = dir > 0 ? i : ls.length - 1 - i;
+      out.push({ index: l.index, ch: l.ch, line, box: { min: { x: all.min.x + k * w, y: all.min.y }, max: { x: all.min.x + (k + 1) * w, y: all.max.y } } });
+    });
   }
   // The outlines show moved letters: take their shifts back out (rotation / size are ignored).
   for (const g of out) {

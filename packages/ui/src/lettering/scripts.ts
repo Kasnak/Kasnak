@@ -11,12 +11,12 @@ export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean', 'arabic'];
 
 /** D-117: writings with fonts of their own: their letters, the font for new text, "embroidery" in them, their own name. */
 const WRITINGS: Partial<Record<Script, { letters: RegExp; plain: string; sample: string; name: string }>> = {
-  arabic: { letters: /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]/, plain: 'kasnak-arabic', sample: 'تطريز', name: 'العربية' },
+  arabic: { letters: /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/, plain: 'kasnak-arabic', sample: 'تطريز', name: 'العربية' },
 };
 const writings = Object.entries(WRITINGS) as [Script, NonNullable<(typeof WRITINGS)[Script]>][];
 
 /** Hebrew and Arabic letters. */
-const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
 /** Is the first letter of the text one of a right-to-left writing (Arabic, Hebrew)? */
 export function startsRtl(text: string): boolean {
@@ -24,9 +24,18 @@ export function startsRtl(text: string): boolean {
   return !!first && RTL.test(first);
 }
 
+/** Line spacing new text in a writing gets: its marks above and below need the room (D-117). */
+const LINE_SPACING: Record<string, number> = { hebrew: 1.7, thai: 2.4 };
+
+/** The line spacing for new text in this font, if its writing needs more than the default. */
+export function scriptLineSpacing(f: FontRef): number | undefined {
+  const s = f.source === 'builtin' ? fontScript(f.name) : null;
+  return s ? LINE_SPACING[s] : undefined;
+}
+
 /** Name of a writing in the font list: Chinese, Japanese and Korean translated, the others in their own letters. */
 export function scriptLabel(t: (key: string) => string, s: Script): string {
-  return WRITINGS[s]?.name ?? t(`lettering.fonts.script.`);
+  return WRITINGS[s]?.name ?? t(`lettering.fonts.script.${s}`);
 }
 
 const KANA = /[\u3041-\u30ff]/;

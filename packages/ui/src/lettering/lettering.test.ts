@@ -238,6 +238,16 @@ describe('measured letter layout', () => {
     expect(estimateLayout(text('A', { baseline: { type: 'arc', radius: 30, clockwise: true } }), outlines)).toBeNull();
   });
 
+  it('estimates right-to-left letters from the right (D-117)', () => {
+    // Three ink boxes left to right; the text reads from the right, so its first letter is the rightmost.
+    const o = text('שלו', {}, 0, 0);
+    const ink = [0, 10, 20].map((x) => ({ closed: true, points: [{ x, y: -4 }, { x: x + 5, y: -4 }, { x: x + 5, y: 0 }, { x, y: 0 }] }));
+    const est = estimateLayout(o, ink)!;
+    const first = est.letters.find((g) => g.ch === 'ש')!;
+    const last = est.letters.find((g) => g.ch === 'ו')!;
+    expect(first.box.min.x).toBeGreaterThan(last.box.min.x);
+  });
+
   it('measures a text object in the scratch document, cached', async () => {
     const t = text('HELLO', { letter_spacing: 0.5 }, 10, 20);
     const { c, engine, done } = await setup([t]);

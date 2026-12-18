@@ -2,12 +2,12 @@
 //!
 //! A line is one paragraph of the Unicode Bidirectional Algorithm (UAX #9) without explicit
 //! embeddings: its direction is that of its first strong letter, weak types (numbers and their
-//! signs) and neutrals (spaces, punctuation) are resolved by rules W1–W7, N1–N2, levels by I1–I2,
-//! and the runs are reordered by L1–L2. Each run is then shaped on its own in its direction
-//! (`rustybuzz` mirrors brackets in right-to-left runs).
+//! signs) and neutrals (spaces, punctuation) are resolved by rules W1–W7, N0–N2 (bracket pairs
+//! `()`, `[]`, `{}`), levels by I1–I2, and the runs are reordered by L1–L2. Each run is then shaped on
+//! its own in its direction (`rustybuzz` mirrors brackets in right-to-left runs).
 //!
-//! shortcut: no explicit embeddings (LRE, RLO, LRI… are ignored, LRM / RLM / ALM work) and no
-//! bracket pairs (N0); upgrade to the full algorithm if users report wrong orders around them.
+//! shortcut: no explicit embeddings (LRE, RLO, LRI… are ignored, LRM / RLM / ALM work) and only the
+//! three ASCII bracket pairs; upgrade to the full algorithm if users report wrong orders around them.
 
 use std::ops::Range;
 
@@ -102,7 +102,7 @@ fn class(ch: char) -> Class {
     if (0x0600..=0x07BF).contains(&c)
         || (0x0860..=0x08FF).contains(&c)
         || (0xFB50..=0xFDFF).contains(&c)
-        || (0xFE70..=0xFEFF).contains(&c)
+        || (0xFE70..=0xFEFC).contains(&c)
     {
         return Class::Al;
     }
@@ -193,12 +193,49 @@ pub(crate) fn visual_runs(line: &[char]) -> Vec<(Range<usize>, bool)> {
             _ => {}
         }
     }
-    // N1, N2: neutrals between letters of one direction take it, others the paragraph's.
     let dir = |c: Class| match c {
         Class::L => Some(Class::L),
         Class::R | Class::En | Class::An => Some(Class::R),
         _ => None,
     };
+    // N0: a bracket pair takes the paragraph's direction when it holds such a letter; else the other
+    // direction when it holds one and the text before it runs that way too.
+    let mut open: Vec<(char, usize)> = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (k, &i) in idx.iter().enumerate() {
+        if t[i] != Class::On {
+            continue;
+        }
+        match line[i] {
+            '(' => open.push((')', k)),
+            '[' => open.push((']', k)),
+            '{' => open.push(('}', k)),
+            c @ (')' | ']' | '}') => {
+                if let Some(at) = open.iter().rposition(|o| o.0 == c) {
+                    pairs.push((open[at].1, k));
+                    open.truncate(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs.sort_unstable();
+    for (o, c) in pairs {
+        let inside: Vec<Class> = idx[o + 1..c].iter().filter_map(|&i| dir(t[i])).collect();
+        let to = if inside.contains(&e) {
+            Some(e)
+        } else if let Some(&other) = inside.first() {
+            let before = idx[..o].iter().rev().find_map(|&i| dir(t[i])).unwrap_or(e);
+            Some(if before == other { other } else { e })
+        } else {
+            None
+        };
+        if let Some(to) = to {
+            t[idx[o]] = to;
+            t[idx[c]] = to;
+        }
+    }
+    // N1, N2: neutrals between letters of one direction take it, others the paragraph's.
     let mut k = 0;
     while k < idx.len() {
         if dir(t[idx[k]]).is_some() {
@@ -304,6 +341,10 @@ mod tests {
     #[test]
     fn numbers_and_latin_words_keep_their_order_inside_right_to_left_text() {
         assert_eq!(visual("שלום abc"), "abc םולש");
+        // Bracket pairs (N0): "تطريز (Kasnak) app" reads "app (Kasnak) تطريز" (the shaper mirrors the brackets of
+        // right-to-left runs, which this helper does not).
+        assert_eq!(visual("تطريز (Kasnak) app"), "app )Kasnak( زيرطت");
+        assert_eq!(visual("Ali (שלום) Veli"), "Ali (םולש) Veli");
         assert_eq!(visual("בשנת 2026 היה"), "היה 2026 תנשב");
         assert_eq!(visual("سورة 2:255"), "2:255 ةروس");
         assert_eq!(visual("عدد ١٢٣"), "١٢٣ ددع");

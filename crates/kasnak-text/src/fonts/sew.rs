@@ -638,7 +638,40 @@ struct Shaper<'a> {
 /// Writings whose letters connect, so neighbours that meet are sewn as one (D-117): Arabic and the
 /// scripts of India (the headline of Devanagari, Bengali, Gurmukhi…).
 fn joins_script(c: char) -> bool {
-    matches!(c, '\u{0600}'..='\u{08FF}' | '\u{0900}'..='\u{0DFF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+    matches!(c, '\u{0600}'..='\u{08FF}' | '\u{0900}'..='\u{0DFF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')
+}
+
+/// Can this letter join the letter after it? Not the Arabic letters that join only the one before them (Unicode
+/// joining type R: ا د ذ ر ز و ة ژ ڈ ڑ ے …) and the hamza, which joins none.
+fn joins_next_letter(c: char) -> bool {
+    !matches!(
+        c,
+        '\u{0621}'..='\u{0625}'
+            | '\u{0627}'
+            | '\u{0629}'
+            | '\u{062F}'..='\u{0632}'
+            | '\u{0648}'
+            | '\u{0671}'..='\u{0673}'
+            | '\u{0675}'..='\u{0677}'
+            | '\u{0688}'..='\u{0699}'
+            | '\u{06C0}'
+            | '\u{06C3}'..='\u{06CB}'
+            | '\u{06CD}'
+            | '\u{06CF}'
+            | '\u{06D2}'
+            | '\u{06D3}'
+            | '\u{06D5}'
+            | '\u{06EE}'
+            | '\u{06EF}'
+            | '\u{0759}'..='\u{075B}'
+            | '\u{076B}'
+            | '\u{076C}'
+            | '\u{0771}'
+            | '\u{0773}'
+            | '\u{0774}'
+            | '\u{0778}'
+            | '\u{0779}'
+    )
 }
 
 /// One glyph as the shaper placed it (`.kasfont` units, Y up, from the start of its run).
@@ -732,6 +765,17 @@ impl Shaper<'_> {
             let (a, b) = (placed[w[0]], placed[w[1]]);
             if !connects(&a) || !connects(&b) {
                 continue;
+            }
+            if a.cluster != b.cluster {
+                // In reading order: a letter that never joins the next one (ا د ر و…), or a zero-width
+                // non-joiner between them, keeps them apart even where the font lets them touch.
+                let (first, second) = if rtl { (b, a) } else { (a, b) };
+                let (r1, r2) = (chars_of(first.cluster), chars_of(second.cluster));
+                if !joins_next_letter(chars[r1.start])
+                    || chars[r1.start.min(r2.start)..r1.start.max(r2.start)].contains(&'\u{200C}')
+                {
+                    continue;
+                }
             }
             if let (Some(ga), Some(gb)) = (self.kglyph(a.gid), self.kglyph(b.gid)) {
                 let la: Vec<Stroke> = ga.glyph.strokes.iter().map(|s| s.map(&|p| p + a.at)).collect();

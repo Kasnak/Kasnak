@@ -740,39 +740,44 @@ glyphs. Fonts without the section shape character by character as before, so not
 - **Order of a line** (`bidi.rs`): one paragraph of the Unicode Bidirectional Algorithm without explicit embeddings
   (rules W1–W7, N1–N2, I1–I2, L1–L2; LRM, RLM and ALM work). The line takes the direction of its first letter; numbers
   and Latin words inside right-to-left text keep their own order; right-to-left runs are shaped right to left, which
-  mirrors brackets. Not done: explicit embeddings (LRE, RLI…) and bracket pairs (N0).
+  mirrors brackets. Bracket pairs follow rule N0 ("تطريز (Kasnak) app" reads "app (Kasnak) تطريز"), for `()`, `[]` and `{}`.
+  Not done: explicit embeddings (LRE, RLI…).
 - **Joined letters are one piece.** In writings whose letters connect (Arabic, and the headline scripts of India),
   where two glyphs meet (stroke ends within 50 units of each other at their common
   edge, both running across it; or an end that close to the other glyph's stroke), their strokes are put together in one
-  glyph and the ends moved to one point (`KGlyph::joined`, `model::join_ends`). The router then sews the whole joined
+  glyph and the ends moved to one point (`KGlyph::joined`, `model::join_ends`). Never after a letter that joins
+  only the one before it (ا د ر و…, Unicode joining type R) and never across a zero-width non-joiner, even where the
+  font lets the letters touch. The router then sews the whole joined
   word in one go, with hidden travel under later columns: no cut and no thread over open cloth between connected
   letters. Such a group is one letter for per-letter changes and letter spacing, and is placed as one rigid piece on
   arcs and circles. Dots and vowel marks are sewn after the letters they belong to; the planner cuts or hides the moves.
 - **Joining strokes are kept.** The converter drops short branches of the centre lines as spurs; a short branch that
   runs to the glyph's left or right edge is the stroke that joins the next letter and is kept (`Params::edges`).
 - **Height** (`Options::height_of`): the alef is as tall as a capital in other fonts, so a 20 mm text has a 20 mm alef.
-- **New text** typed in Arabic takes `kasnak-arabic` and is aligned to the right; the text field types and edits right to
-  left (`dir="auto"`). `font_for_script` gives the same font to AI tools.
+- **New text** typed in Arabic takes `kasnak-arabic` and is aligned to the right (once, when the font changes: the user's
+  own alignment stays); writings with marks far above and below also get a larger line spacing
+  (`script_line_spacing`). The text field types and edits right to left (`dir="auto"`). `font_for_script` gives the
+  same font to AI tools.
 
 Measured at 20 mm (`kasfont_words`, sewn and planned as the app does; cuts include those between unjoined letters and
 to dots):
 
 | text | naskh: pieces / cuts / thread outside the columns | kufi |
 |---|---|---|
-| بسم الله الرحمن الرحيم | 6 / 12 / 0.1 % | 7 / 13 / 0.4 % |
+| بسم الله الرحمن الرحيم | 9 / 12 / 0.1 % | 10 / 13 / 0.4 % |
 | محمد | 1 / 0 / 0.0 % | 1 / 0 / 0.1 % |
 | شكرا | 2 / 2 / 1.2 % | 2 / 3 / 0.7 % |
 | بِسْمِ اللَّهِ (with vowel marks) | 3 / 8 / 0.1 % | 3 / 9 / 0.1 % |
 | پچژگ یک | 3 / 8 / 0.4 % | 4 / 10 / 0.5 % |
-| نقش 2026 | 4 / 8 / 0.4 % | 4 / 9 / 0.6 % |
+| نقش 2026 | 5 / 8 / 0.4 % | 5 / 9 / 0.6 % |
 
 `kasnak census --chars` (47 letters and digits, each alone, 14 and 20 mm): no needle points outside the letters, no extra
 cuts and no bare cloth in either font; short stitches in 40–44 letters (naskh) and 18–24 (kufi), as many as in
 `kasnak-serif`. The kufi letters with three dots (ث ش ة پ چ ژ) leave about 1.8 mm of thread between dots at 20 mm:
 moves under 2 mm are not cut, as for the dot of i.
 
-"Pieces" are the letters sewn on their own: in naskh exactly the groups the script joins (ا, ر, د, ژ… never join the
-letter after them). Smallest size: at 10 mm the three dots of پ چ ژ ش run into one blob, at 12 mm they touch, at 14 mm
+"Pieces" are the letters sewn on their own, in sewing order: in naskh exactly the groups the script joins (ا, ر, د, ژ…
+never join the letter after them); kufi misses two joins (a final ن, پ before چ). Smallest size: at 10 mm the three dots of پ چ ژ ش run into one blob, at 12 mm they touch, at 14 mm
 they are apart (naskh); the round kufi dots stay apart at 12 mm. Below 6 mm both sew a running stitch.
 
 Known limits: in the kufi font a final ن after a joining letter keeps a small gap (about 0.8 mm at 40 mm), and an

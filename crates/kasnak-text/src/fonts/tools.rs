@@ -1203,12 +1203,13 @@ pub(crate) fn word_report(font: &str, word: &str, h: f64, png: Option<usize>) ->
     };
     let object = Object::new(Shape::Text(spec.clone()), StitchKind::default(), 0);
     let objects = crate::expand_text(&object).expect("expand");
-    let letters = objects
+    // Letters sewn on their own: changes of the letter name in sewing order (travel belongs to its letter).
+    let mut names: Vec<&str> = objects
         .iter()
-        .filter(|o| !o.name.ends_with(crate::TRAVEL_SUFFIX))
-        .map(|o| o.name.clone())
-        .collect::<std::collections::BTreeSet<_>>()
-        .len();
+        .map(|o| o.name.strip_suffix(crate::TRAVEL_SUFFIX).unwrap_or(&o.name).trim_end())
+        .collect();
+    names.dedup();
+    let letters = names.len();
     if std::env::var("KASNAK_VERBOSE").is_ok() {
         let names: std::collections::BTreeSet<&str> = objects.iter().map(|o| o.name.as_str()).collect();
         println!("  {names:?}");

@@ -19,7 +19,7 @@ import { remapOverrides } from '../../lettering/glyphs';
 import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, MissingChars, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
 import { GLYPH_STITCH_ICONS } from '../../lettering/controls';
 import { fontKey, fontName, isNewText, SMALL_FONT, smallFontForNewText, useFontInfo } from '../../lettering/fonts';
-import { followsText, startsRtl, useScriptFont } from '../../lettering/scripts';
+import { followsText, scriptLineSpacing, startsRtl, useScriptFont } from '../../lettering/scripts';
 import { formatNum } from '../../lib/format';
 
 /** Lettering stitches in the picker (D-64: 'outline' = hollow letters, both edges run twice). */
@@ -80,16 +80,20 @@ export function TextSection({
   const typedFont = useScriptFont(c, text);
   const typedInfo = useFontInfo(c, typedFont);
   useEffect(() => {
-    const toRight = startsRtl(text) && spec?.align !== 'right';
     const newFont = !!spec && !!typedFont && fontKey(spec.font) !== fontKey(typedFont);
-    if (!spec || !typedFont || typedInfo === undefined || !isNewText(c, obj.id) || !followsText(spec.font) || (!newFont && !toRight)) return;
+    // Only when the font changes: a new Arabic name the user centres stays centred.
+    const toRight = newFont && startsRtl(text);
+    if (!spec || !typedFont || typedInfo === undefined || !isNewText(c, obj.id) || !followsText(spec.font) || !newFont) return;
     if (typingTimer.current) clearTimeout(typingTimer.current);
     commit((o) => {
       const n = withText(text)(o);
+      if (n.shape.type !== 'text') return n;
       const align = toRight ? { align: 'right' as const } : {};
-      return n.shape.type === 'text' ? { ...n, shape: { ...n.shape, font: typedFont, height_mm: Math.max(n.shape.height_mm, typedInfo?.min_height_mm ?? 0), ...align } } : n;
+      const spacing = scriptLineSpacing(typedFont);
+      const lines = spacing && spacing > n.shape.line_spacing ? { line_spacing: spacing } : {};
+      return { ...n, shape: { ...n.shape, font: typedFont, height_mm: Math.max(n.shape.height_mm, typedInfo?.min_height_mm ?? 0), ...align, ...lines } };
     }, cmdLabel('cmd.text'));
-    if (newFont) c.toast('info', t('lettering.missing.switched', { font: fontName(typedFont) }));
+    c.toast('info', t('lettering.missing.switched', { font: fontName(typedFont) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typedFont, typedInfo]);
 

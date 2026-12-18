@@ -14,7 +14,7 @@ import { createAppStore } from '../store/store';
 import { PropertiesPanel } from '../components/panels/PropertiesPanel';
 import { fontRows, type FontRow } from './FontPicker';
 import { charGroup, markNewText } from './fonts';
-import { fontScript, scriptFont, scriptSample, startsRtl, textScripts } from './scripts';
+import { fontScript, scriptFont, scriptLabel, scriptSample, startsRtl, textScripts } from './scripts';
 
 afterEach(() => {
   cleanup();
@@ -131,5 +131,19 @@ describe('Arabic lettering (D-117)', () => {
     fireEvent.change(field, { target: { value: 'شكرا' } });
     await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-arabic' }));
     expect(s.spec()).toMatchObject({ text: 'شكرا', align: 'right' });
+    // Centred by the user, it stays centred while the name is typed on.
+    fireEvent.click(screen.getByTitle('Centre'));
+    await waitFor(() => expect(s.spec().align).toBe('center'));
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'شكرا جزيلا' } });
+    fireEvent.blur(screen.getByLabelText('Text'));
+    await waitFor(() => expect(s.spec().text).toBe('شكرا جزيلا'));
+    expect(s.spec().align).toBe('center');
+  });
+
+  it('names the groups of the font list', () => {
+    const t = createI18n('en').t;
+    expect(scriptLabel(t, 'chinese')).toBe('Chinese');
+    expect(scriptLabel(t, 'korean')).toBe('Korean');
+    expect(scriptLabel(t, 'arabic')).toBe('العربية');
   });
 });

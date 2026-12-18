@@ -1538,11 +1538,20 @@ impl<'a> Ctx<'a> {
             Some(v) => coerce("angle_deg", PKind::OptAngle180, v, &mut notes)?.as_f64(),
         };
         let thread = self.thread_arg(args)?;
+        // A font chosen for the writing of the text brings the line spacing its marks need (D-117).
+        let chosen =
+            args.get("font").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).is_none();
+        let line_spacing = match &font {
+            FontRef::Builtin { name } if chosen => kasnak_text::script_line_spacing(name),
+            _ => None,
+        }
+        .unwrap_or(TextSpec::default().line_spacing);
         let spec = TextSpec {
             text: text.clone(),
             font,
             height_mm: height,
             letter_spacing,
+            line_spacing,
             baseline,
             align,
             glyph_stitch: glyph,
