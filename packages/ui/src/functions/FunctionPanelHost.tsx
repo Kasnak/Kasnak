@@ -6,7 +6,8 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronsRight, SlidersHorizontal, X } from 'lucide-react';
-import { useController } from '../app/context';
+import { useApp, useController } from '../app/context';
+import { languageDir } from '../i18n';
 import { closeFunctionPanel, setFunctionPanelCollapsed, setFunctionPanelWidth, useFunctionPanel, type FunctionSpec } from './functionPanel';
 import { SelectionUnderPanel } from './SelectionUnderPanel';
 
@@ -21,6 +22,7 @@ export function FunctionPanelHost() {
   const spec = useFunctionPanel((s) => s.current);
   const collapsed = useFunctionPanel((s) => s.collapsed);
   const width = useFunctionPanel((s) => s.width);
+  const rtl = useApp((s) => languageDir(s.language) === 'rtl'); // D-116: right to left, the drawer hangs on its left side
   const ref = useRef<HTMLElement>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const resize = useRef<{ x: number; w: number } | null>(null);
@@ -97,8 +99,8 @@ export function FunctionPanelHost() {
   const onResizeMove = (e: RPointerEvent<HTMLDivElement>) => {
     const r = resize.current;
     if (!r) return;
-    // the drawer grows to the left (it is attached on its right side)
-    setFunctionPanelWidth(c, r.w + (r.x - e.clientX), false);
+    // the drawer grows away from the side it is attached on: to the left, or to the right in Arabic and Hebrew (D-116)
+    setFunctionPanelWidth(c, r.w + (r.x - e.clientX) * (rtl ? -1 : 1), false);
   };
   const onResizeUp = (e: RPointerEvent<HTMLDivElement>) => {
     if (!resize.current) return;
@@ -148,7 +150,7 @@ export function FunctionPanelHost() {
           onKeyDown={(e) => {
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
               e.preventDefault();
-              setFunctionPanelWidth(c, width + (e.key === 'ArrowLeft' ? 20 : -20));
+              setFunctionPanelWidth(c, width + (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') ? 20 : -20));
             }
           }}
         />

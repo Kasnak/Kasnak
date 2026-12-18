@@ -7336,8 +7336,8 @@ p.k-field-hint {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl;
-  text-align: start;
+  direction: rtl; /* only so the ellipsis cuts the start of the path */
+  text-align: left;
 }
 /* ===== end ui-production (K3) ===== */
 
@@ -9393,7 +9393,7 @@ rect.k-decor-knob:hover {
 /* ----- selection bar above the selection (positioned by a transform) ----- */
 .k-selbar {
   position: absolute;
-  inset-inline-start: 0;
+  left: 0; /* placed by translate() from the left edge, also right to left */
   top: 0;
   z-index: 7;
   display: flex;
@@ -9687,7 +9687,7 @@ rect.k-decor-knob:hover {
 .k-toasts {
   /* measured by <Toasts/>: the bottom of the canvas area, centred on it */
   bottom: var(--k-toast-bottom, 44px);
-  inset-inline-start: var(--k-toast-x, 50%);
+  left: var(--k-toast-x, 50%); /* measured from the left by <Toasts/> */
 }
 /* outline, divide, simplify, fill holes, step and repeat (arrange/ArrangePanels.tsx) */
 .k-arr-fn {
@@ -10142,6 +10142,10 @@ rect.k-decor-knob:hover {
 }
 [dir='rtl'] .k-switch.on .k-switch-thumb {
   transform: translateX(-16px);
+}
+/* overlays on the right edge move to the left, where the vertical ruler is */
+[dir='rtl'] .k-canvas-wrap:has(.k-canvas.with-rulers) :is(.k-minimap, .k-view-switch, .k-help-card, .k-tool-options.right) {
+  margin-inline-end: 20px; /* RULER_SIZE */
 }
 [dir='rtl'] .k-issues-bar {
   transform: translateX(50%);
