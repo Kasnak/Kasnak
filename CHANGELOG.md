@@ -20,8 +20,10 @@ the build was made from uncommitted changes.
   sit where they belong (PLAN.md D-117).
 - **Thai lettering** with two fonts, modern (from 10 mm) and traditional with loops (from 12 mm): tone marks and vowels
   stack above and below their consonant.
+- **Hindi lettering** (Devanagari: also Marathi, Nepali, Sanskrit) with two fonts, from 12 mm: conjuncts and vowel signs
+  come out right, and the headline joins a word into one piece sewn without a cut.
 - New text typed in Arabic or Hebrew takes the font for it by itself and is aligned to the right; the text field writes
-  and edits from right to left. The font list has groups for Arabic, Hebrew and Thai.
+  and edits from right to left. The font list has groups for Arabic, Hebrew, Thai and Hindi.
 
 ## [0.8.0] — 2026-12-16
 

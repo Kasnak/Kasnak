@@ -59,6 +59,7 @@ export function fontRows(all: FontRow[], filter: Filter, query: string, favourit
         case 'arabic':
         case 'hebrew':
         case 'thai':
+        case 'hindi':
           return r.script === filter;
         default:
           return r.category === filter && !elsewhere(r) && (r.source !== 'system' || !!q || fav.has(r.key));

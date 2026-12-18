@@ -98,6 +98,7 @@ describe('built-in fonts of the web build', () => {
     expect(fontsForText('شكرا')).toEqual(['kasnak-arabic']);
     expect(fontsForText('שלום')).toEqual(['kasnak-hebrew']);
     expect(fontsForText('สวัสดี')).toEqual(['kasnak-thai']);
+    expect(fontsForText('नमस्ते')).toEqual(['kasnak-hindi']);
     expect(fontsForText('愛')).toHaveLength(3);
   });
 });

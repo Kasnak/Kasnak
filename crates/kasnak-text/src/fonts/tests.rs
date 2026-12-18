@@ -485,6 +485,7 @@ mod east_asian {
         assert_eq!(font("بسم الله"), Some("kasnak-arabic"));
         assert_eq!(font("שלום"), Some("kasnak-hebrew"));
         assert_eq!(font("สวัสดี"), Some("kasnak-thai"));
+        assert_eq!(font("नमस्ते"), Some("kasnak-hindi"));
     }
 }
 
@@ -673,5 +674,37 @@ fn thai_marks_stay_with_their_consonant() {
         assert_eq!(letters("สวัสดี"), ["ส", "วั", "ส", "ดี"], "{name}");
         // Two marks on one consonant, and sara am (its ring goes above, its tail after the consonant).
         assert_eq!(letters("ปี่น้ำ"), ["ปี่", "น้ำ"], "{name}");
+    }
+}
+
+/// Devanagari (D-117): conjuncts and the vowel sign before its consonant come from the font; the headline joins a
+/// word, so it is one piece sewn without a cut.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn devanagari_words_are_one_piece() {
+    for name in ["kasnak-hindi", "kasnak-hindi-bold"] {
+        let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
+        assert!(font.layout().is_some() && font.license.starts_with("SIL OFL 1.1"));
+        for c in "अआइईउऊएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौंःँ्०१२३४५६७८९".chars()
+        {
+            assert!(font.glyph(c).is_some(), "{name} lacks {c}");
+        }
+        let o = text_object("x", FontRef::Builtin { name: name.into() }, 20.0, GlyphStitch::Auto);
+        let Shape::Text(spec) = &o.shape else { unreachable!() };
+        let letters = |text: &str| -> Vec<String> {
+            let lines = super::sew::shape_lines(
+                font,
+                text,
+                spec,
+                &o.underlay,
+                kasnak_core::defaults::DEFAULTS_VERSION,
+            );
+            lines[0].iter().map(|g| g.label.clone()).collect()
+        };
+        assert_eq!(letters("नमस्ते हिन्दी"), ["नमस्ते", " ", "हिन्दी"], "{name}");
+        for word in ["नमस्ते", "हिन्दी", "प्रेम"] {
+            assert_eq!(crate::sew_tests::trims(word, 14.0, name, GlyphStitch::Auto), 0, "{name} {word}");
+        }
     }
 }
