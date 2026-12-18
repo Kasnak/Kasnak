@@ -43,6 +43,7 @@
 //! twice.
 //! Deterministic: the same objects give the same stitches.
 
+use kasnak_core::fmath::KMath as _;
 use crate::Engine;
 use crate::density::{density_of, layers_on};
 use kasnak_core::{
@@ -599,10 +600,10 @@ fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
     // mean direction of the rungs where it starts and ends).
     let dir = |f: f64| {
         let d = at(&a, &la, f) - at(&b, &lb, f);
-        2.0 * d.y.atan2(d.x)
+        2.0 * d.y.k_atan2(d.x)
     };
     let (d0, d1) = (dir(t0), dir(t1));
-    let angle = 0.5 * (d0.sin() + d1.sin()).atan2(d0.cos() + d1.cos());
+    let angle = 0.5 * (d0.k_sin() + d1.k_sin()).k_atan2(d0.k_cos() + d1.k_cos());
     let ring: Vec<Point> = {
         let (ra, rb) = (part(&a, &la, t0, t1), part(&b, &lb, t0, t1));
         let pa: Vec<Point> = ra.subpaths[0].nodes.iter().map(|n| n.p).collect();
@@ -802,7 +803,7 @@ mod tests {
             let mut v = vec![Point::new(-15.0, -r)];
             v.extend((0..=24).map(|k| {
                 let t = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * k as f64 / 24.0;
-                Point::new(r * t.cos(), r * t.sin())
+                Point::new(r * t.k_cos(), r * t.k_sin())
             }));
             v.push(Point::new(-15.0, r));
             v

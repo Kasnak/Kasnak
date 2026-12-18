@@ -904,6 +904,7 @@ impl Engine {
         format: Format,
         options: &crate::ExportOptions,
     ) -> Result<Vec<NamedFile>> {
+        let _maths = kasnak_core::fmath::Scope::for_version(self.design.settings.defaults_version);
         if !format.can_write() {
             return Err(Error::Unsupported(format!("Kasnak cannot write {} files", format.extension())));
         }

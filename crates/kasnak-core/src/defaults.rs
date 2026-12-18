@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 /// Version of the generation defaults (PLAN.md D-31). Bump when tuning changes how existing
 /// designs would sew; designs record the version they were made with
 /// (`DesignSettings::defaults_version`) so engines can keep old designs stable.
-pub const DEFAULTS_VERSION: u32 = 9;
+pub const DEFAULTS_VERSION: u32 = 10;
 
 /// First defaults version whose objects remove the stitching hidden under objects sewn later
 /// unless they say otherwise (`Object::removes_overlaps`, `Object::skips_hidden_edge_run`).
@@ -57,6 +57,10 @@ pub const HIDDEN_STITCHING_VERSION: u32 = 6;
 //     to its own start (script `8`, serif `ð`) sews along its curve instead of as a fan from one point,
 //     and the move from one part of a letter to the next (an accent) is cut or hidden instead of sewn
 //     across open cloth. Older designs sew as before until the user updates them.
+// 10 — the same stitches everywhere (D-120): generation, planning and export use the portable
+//     maths of `fmath` (the pure-Rust `libm`) instead of the system's, so a design sews the same
+//     on Windows, macOS, Linux and in the web edition. Older designs keep the system's maths and
+//     sew as before on the system that opens them, until the user updates them.
 
 /// A small neutral starter palette for new designs.
 pub fn default_palette() -> Vec<Thread> {

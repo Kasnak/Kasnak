@@ -1,5 +1,6 @@
 //! Property-style tests on deterministic pseudo-random polygons.
 
+use kasnak_core::fmath::KMath as _;
 use crate::polygon::{Polygon, area, boundary_distance, contains, polygons_from_rings};
 use crate::polyline::{dist_point_polyline, length};
 use crate::{JoinStyle, corner_flags, difference, intersection, offset, resample, scan_rows, union};
@@ -25,7 +26,7 @@ fn random_ring(rng: &mut Rng, c: Point, base: f64) -> Vec<Point> {
         .map(|i| {
             let a = i as f64 / n as f64 * std::f64::consts::TAU;
             let r = base * rng.range(0.4, 1.0);
-            Point::new(c.x + r * a.cos(), c.y + r * a.sin())
+            Point::new(c.x + r * a.k_cos(), c.y + r * a.k_sin())
         })
         .collect()
 }

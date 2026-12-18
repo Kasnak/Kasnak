@@ -9,6 +9,7 @@
 //!   arm of [`MARK_ARM`] mm each side of the centre, sewn as one run (arms doubled back over
 //!   their own needle holes).
 
+use kasnak_core::fmath::KMath as _;
 use crate::field::Field;
 use kasnak_core::{Basting, Point, Rect};
 
@@ -76,14 +77,14 @@ fn rounded_rect(x0: f64, y0: f64, x1: f64, y1: f64, r: f64, stitch: f64) -> Vec<
     let start = Point::new(x0 + r, y0);
     let mut pts = vec![start];
     for (c, a0) in corners {
-        let arc_start = Point::new(c.x + r * a0.cos(), c.y + r * a0.sin());
+        let arc_start = Point::new(c.x + r * a0.k_cos(), c.y + r * a0.k_sin());
         split_segment(*pts.last().unwrap_or(&start), arc_start, stitch, &mut pts);
         if r > 1e-6 {
             let len = r * std::f64::consts::FRAC_PI_2;
             let n = (len / 2.0).ceil().max(2.0) as usize;
             for k in 1..=n {
                 let a = a0 + std::f64::consts::FRAC_PI_2 * k as f64 / n as f64;
-                pts.push(Point::new(c.x + r * a.cos(), c.y + r * a.sin()));
+                pts.push(Point::new(c.x + r * a.k_cos(), c.y + r * a.k_sin()));
             }
         }
     }
@@ -186,7 +187,7 @@ mod tests {
         for p in &ring {
             let dx = (b.min.x - p.x).max(p.x - b.max.x).max(0.0);
             let dy = (b.min.y - p.y).max(p.y - b.max.y).max(0.0);
-            assert!(dx.hypot(dy) >= 4.8, "{p:?}");
+            assert!(dx.k_hypot(dy) >= 4.8, "{p:?}");
         }
         assert!(basting_ring(Rect::EMPTY, 5.0, 4.0, None).is_empty());
     }

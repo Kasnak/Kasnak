@@ -1,6 +1,7 @@
 //! Wave Z satin options (D-66): lean, even / straight zig-zag, S-stitch and open zig-zag tops,
 //! on straight and curved columns, and every satin source with every option.
 
+use kasnak_core::fmath::KMath as _;
 use super::*;
 use crate::common::Env;
 use crate::satin::{Column, SatinFx, SatinOpts, from_centre_line, from_rails, satin_stitches_fx, top_opts};
@@ -52,7 +53,7 @@ const W: f64 = 3.0;
 
 /// Half circle of radius 15 (θ 0 → π, i.e. clockwise on screen), 3 mm wide.
 fn arc() -> Column {
-    let c: Vec<Point> = (0..=90).map(|i| PI * i as f64 / 90.0).map(|t| p(R * t.cos(), R * t.sin())).collect();
+    let c: Vec<Point> = (0..=90).map(|i| PI * i as f64 / 90.0).map(|t| p(R * t.k_cos(), R * t.k_sin())).collect();
     from_centre_line(&c, W, false).unwrap()
 }
 
@@ -79,9 +80,9 @@ fn legs(pts: &[Point]) -> Vec<(Point, Point)> {
 fn arc_frame(a: Point, b: Point) -> (f64, f64) {
     let (inner, outer) = if a.length() < b.length() { (a, b) } else { (b, a) };
     let m = inner.lerp(outer, 0.5);
-    let th = m.y.atan2(m.x);
-    let along = p(-th.sin(), th.cos());
-    let radial = p(th.cos(), th.sin());
+    let th = m.y.k_atan2(m.x);
+    let along = p(-th.k_sin(), th.k_cos());
+    let radial = p(th.k_cos(), th.k_sin());
     let d = outer - inner;
     (d.dot(along), d.dot(radial))
 }
@@ -98,9 +99,9 @@ fn dist_to_polyline(q: Point, pts: &[Point]) -> f64 {
 fn even_is_the_old_pattern_exactly() {
     let ring = {
         let o: Vec<Point> =
-            (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(6. * t.cos(), 6. * t.sin())).collect();
+            (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(6. * t.k_cos(), 6. * t.k_sin())).collect();
         let i: Vec<Point> =
-            (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(2. * t.cos(), 2. * t.sin())).collect();
+            (0..90).map(|i| i as f64 * PI / 45.0).map(|t| p(2. * t.k_cos(), 2. * t.k_sin())).collect();
         from_rails(&o, &i, &[], true, false).unwrap()
     };
     let v2 = SatinFx { auto_spacing: true, v2: true, ..SatinFx::NONE };
@@ -189,7 +190,7 @@ fn lean_angle_measured_from_needle_points() {
     let o = SatinOpts { lean, ..opts() };
     let col = straight();
     let pts = top(&col, &o);
-    let deg = (mean_offset(&pts) / W).atan().to_degrees();
+    let deg = (mean_offset(&pts) / W).k_atan().to_degrees();
     assert!((deg - 20.0).abs() < 0.3, "{deg}");
     // Needle points stay on the rails.
     assert!(pts.iter().all(|q| q.y.abs() < 1e-9 || (q.y - 3.0).abs() < 1e-9));
@@ -198,11 +199,11 @@ fn lean_angle_measured_from_needle_points() {
     assert!(pts[0].dist(p(0., 0.)) < 1e-9);
     // Same slant on screen whichever way or side the column is sewn.
     for c in [col.reversed(), col.swapped(), col.reversed().swapped()] {
-        let d = (mean_offset(&top(&c, &o)) / W).atan().to_degrees();
+        let d = (mean_offset(&top(&c, &o)) / W).k_atan().to_degrees();
         assert!((d - 20.0).abs() < 0.3, "{d}");
     }
     // Negative lean tilts the other way.
-    let d = (mean_offset(&top(&col, &SatinOpts { lean: -lean, ..opts() })) / W).atan().to_degrees();
+    let d = (mean_offset(&top(&col, &SatinOpts { lean: -lean, ..opts() })) / W).k_atan().to_degrees();
     assert!((d + 20.0).abs() < 0.3, "{d}");
 }
 
@@ -213,10 +214,10 @@ fn lean_on_a_curve() {
     // θ increases while sewing; the outer rail is on the left (screen, y down): it leads.
     let angles: Vec<f64> = legs(&pts)
         .into_iter()
-        .filter(|(a, _)| (0.3..PI - 0.3).contains(&a.y.atan2(a.x)))
+        .filter(|(a, _)| (0.3..PI - 0.3).contains(&a.y.k_atan2(a.x)))
         .map(|(a, b)| {
             let (along, across) = arc_frame(a, b);
-            along.atan2(across).to_degrees()
+            along.k_atan2(across).to_degrees()
         })
         .collect();
     let mean = angles.iter().sum::<f64>() / angles.len() as f64;
@@ -237,7 +238,7 @@ fn lean_never_exceeds_the_machine_max_or_crosses() {
     }
     // Tight curve (inner radius 2 mm) at 45°: needle points advance on each rail, no crossing.
     let c: Vec<Point> =
-        (0..=60).map(|i| PI * i as f64 / 60.0).map(|t| p(4. * t.cos(), 4. * t.sin())).collect();
+        (0..=60).map(|i| PI * i as f64 / 60.0).map(|t| p(4. * t.k_cos(), 4. * t.k_sin())).collect();
     let col = from_centre_line(&c, 4.0, false).unwrap();
     let pts = top(&col, &SatinOpts { lean: 45f64.to_radians(), ..opts() });
     for rail in [0, 1] {
@@ -245,7 +246,7 @@ fn lean_never_exceeds_the_machine_max_or_crosses() {
             .iter()
             .skip(rail)
             .step_by(2)
-            .map(|q| q.y.atan2(q.x))
+            .map(|q| q.y.k_atan2(q.x))
             .map(|t| if t < -PI / 2.0 { t + 2.0 * PI } else { t })
             .collect();
         for w in th.windows(2) {
@@ -294,7 +295,7 @@ fn s_stitch_shape_and_coverage() {
         .flat_map(|i| {
             (0..=12).map(move |j| {
                 let (t, r) = (0.3 + (PI - 0.6) * i as f64 / 60.0, R - 1.4 + 2.8 * j as f64 / 12.0);
-                p(r * t.cos(), r * t.sin())
+                p(r * t.k_cos(), r * t.k_sin())
             })
         })
         .collect();
@@ -349,7 +350,7 @@ fn open_zigzag_top_shows_the_cloth() {
     }
     let far = (0..=60)
         .map(|i| 0.3 + (PI - 0.6) * i as f64 / 60.0)
-        .filter(|t| dist_to_polyline(p(R * t.cos(), R * t.sin()), &pts) > 0.3)
+        .filter(|t| dist_to_polyline(p(R * t.k_cos(), R * t.k_sin()), &pts) > 0.3)
         .count();
     assert!(far > 10, "{far}");
 }
@@ -364,7 +365,7 @@ fn ctx_gen(obj: &Object, version: u32) -> Result<ObjectStitches> {
 fn sources() -> Vec<(&'static str, Shape, SatinParams)> {
     let d = SatinParams::default();
     let zig = Path::polyline(&[p(0., 0.), p(20., 0.), p(25., 15.), p(45., 10.)], false);
-    let wave: Vec<Point> = (0..=80).map(|i| i as f64 * 0.5).map(|x| p(x, 6.0 * (x / 6.0).sin())).collect();
+    let wave: Vec<Point> = (0..=80).map(|i| i as f64 * 0.5).map(|x| p(x, 6.0 * (x / 6.0).k_sin())).collect();
     vec![
         ("closed bar", Shape::Path { path: Path::rect(0., 0., 40., 4.) }, d.clone()),
         (

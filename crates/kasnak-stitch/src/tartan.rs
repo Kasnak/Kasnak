@@ -14,6 +14,7 @@
 //! middle of its first stripe on the centre of the shape's bounds. Underlay (automatic = the
 //! fill underlay) is sewn under the whole shape at the start of the first block.
 
+use kasnak_core::fmath::KMath as _;
 use crate::common::{Env, Link, Plan, gap_link, num};
 use crate::fill::{FillSpec, append_hidden, hide_jumps, tatami};
 use crate::shape::{Geo, open_lines, polygons_of};
@@ -51,7 +52,7 @@ pub(crate) fn repeat(p: &TartanParams, fallback: usize) -> Vec<(f64, usize)> {
 /// Bands of `thread`'s stripes for rows at `angle`: rectangles parallel to the rows, the sett
 /// laid out across them from `origin`, covering `b`.
 fn bands(stripes: &[(f64, usize)], thread: usize, angle: f64, origin: Point, b: &Rect) -> Vec<Polygon> {
-    let d = Point::new(angle.cos(), angle.sin());
+    let d = Point::new(angle.k_cos(), angle.k_sin());
     let n = d.perp();
     let corners = [b.min, Point::new(b.max.x, b.min.y), b.max, Point::new(b.min.x, b.max.y)];
     let (mut u0, mut u1, mut v0, mut v1) =

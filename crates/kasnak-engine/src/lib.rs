@@ -494,9 +494,10 @@ impl Engine {
         fabric: &FabricProfile,
         preview: bool,
     ) -> Vec<sewing::Resolved> {
-        let covers = overlaps::cover_keys(design, objects);
         // Generation defaults of the design (D-31, D-48): version 1 = the behaviour before D-48.
         let version = design.settings.defaults_version;
+        let _maths = kasnak_core::fmath::Scope::for_version(version);
+        let covers = overlaps::cover_keys(design, objects);
         // User fabrics and machines (D-44, OU-03) can change values under the same id: key on
         // the values too.
         let fabric_key = fabric_cache_key(fabric);
@@ -1303,6 +1304,7 @@ fn closed_only(polys: &[Polyline]) -> Vec<Polyline> {
 
 /// Plan `stitches` (in order) for `design`.
 fn plan_design(design: &Design, stitches: &[Arc<ObjectStitches>]) -> Result<StitchPattern> {
+    let _maths = kasnak_core::fmath::Scope::for_version(design.settings.defaults_version);
     let machine = machine_of(design);
     let fabric = fabric_of(design);
     let refs: Vec<&ObjectStitches> = stitches.iter().map(|a| a.as_ref()).collect();
@@ -1388,6 +1390,8 @@ fn generate_batch(
     env: &generation::GenEnv,
 ) -> Vec<Result<generation::Gen>> {
     let one = |(o, cover): &(&Object, Option<&overlaps::CoverKey>)| {
+        // Per worker thread: the design's maths (D-120).
+        let _maths = kasnak_core::fmath::Scope::for_version(env.version);
         guard(|| overlaps::generate_cut(o, *cover, env))
     };
     #[cfg(not(target_arch = "wasm32"))]

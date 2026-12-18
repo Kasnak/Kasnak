@@ -10,6 +10,7 @@
 //! extension* as a fraction of the stroke width; the layout code extends the centre line
 //! by that amount so satin columns meet cleanly and stems sit exactly on the baseline.
 
+use kasnak_core::fmath::KMath as _;
 mod block;
 pub(crate) mod dsl;
 pub(crate) mod route;
@@ -538,7 +539,7 @@ struct End {
 }
 
 fn is_axis_aligned(d: Point) -> bool {
-    let s = 5f64.to_radians().sin();
+    let s = 5f64.to_radians().k_sin();
     d.x.abs() < s || d.y.abs() < s
 }
 
@@ -630,8 +631,8 @@ pub(crate) fn analyse_ends(strokes: &[Stroke]) -> Vec<[f64; 2]> {
             }
             1 => {
                 let o = group[0];
-                let phi = e.out.dot(o.out).clamp(-1.0, 1.0).acos();
-                let mitre = (0.5 / (phi / 2.0).tan().max(1e-9)).min(0.5);
+                let phi = e.out.dot(o.out).clamp(-1.0, 1.0).k_acos();
+                let mitre = (0.5 / (phi / 2.0).k_tan().max(1e-9)).min(0.5);
                 let (ea, oa) = (is_axis_aligned(e.out), is_axis_aligned(o.out));
                 if phi >= 150f64.to_radians() {
                     mitre
@@ -643,7 +644,7 @@ pub(crate) fn analyse_ends(strokes: &[Stroke]) -> Vec<[f64; 2]> {
                     // Acute vertex (A, V, W): bevel so the joint reaches half a stroke width
                     // past the vertex along the bisector, like a square stem end would.
                     let half = phi / 2.0;
-                    0.5 * (1.0 - half.sin()) / half.cos()
+                    0.5 * (1.0 - half.k_sin()) / half.k_cos()
                 }
             }
             _ => {

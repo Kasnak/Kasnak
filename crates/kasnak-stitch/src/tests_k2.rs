@@ -2,6 +2,7 @@
 //! cross-stitch, open fills and knockdown, plus the D-45 legacy regression (designs saved
 //! before K2 sew exactly as before).
 
+use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
 use kasnak_core::{AppliqueParams, Path, PathNode, RunParams, Shape, SubPath, Underlay, UnderlayLayer};
@@ -234,7 +235,7 @@ fn star(cx: f64, cy: f64, r1: f64, r2: f64, n: usize) -> Path {
         .map(|i| {
             let a = i as f64 / (2 * n) as f64 * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
             let r = if i % 2 == 0 { r1 } else { r2 };
-            p(cx + r * a.cos(), cy + r * a.sin())
+            p(cx + r * a.k_cos(), cy + r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -1521,7 +1522,7 @@ fn s_curve_band() -> Path {
     let mut bottom = Vec::new();
     for k in 0..=60 {
         let x = k as f64;
-        let y = 10.0 * (x / 60.0 * std::f64::consts::TAU).sin();
+        let y = 10.0 * (x / 60.0 * std::f64::consts::TAU).k_sin();
         top.push(p(x, y - 3.0));
         bottom.push(p(x, y + 3.0));
     }

@@ -21,6 +21,7 @@
 //! Lines are sewn in order (closed lines start at the corner nearest the needle, open lines
 //! are reversed when the entry is nearer their end), joined like plain runs.
 
+use kasnak_core::fmath::KMath as _;
 use crate::common::{CORNER_DEG, DIRECT_GAP, Env, Plan, gap_link, num};
 use crate::motif::Drawing;
 use crate::shape::Line;
@@ -180,7 +181,7 @@ pub(crate) fn motif_polyline(base: &[Point], closed: bool, spec: &RunSpec, d: &D
         }
         // Inner angle α = π − θ; keep motifs on their side of the corner bisector.
         let half = ((std::f64::consts::PI - th) / 2.0).max(1e-3);
-        reach / half.tan()
+        reach / half.k_tan()
     };
     let mut breaks: Vec<(f64, f64)> = vec![(0.0, start_turn)];
     breaks.extend(corners.iter().copied());
@@ -396,7 +397,7 @@ mod tests {
         // A circle of radius 1 needs short stitches to stay within 0.1 mm.
         let circle: Vec<Point> = (0..=200)
             .map(|i| i as f64 / 200.0 * std::f64::consts::TAU)
-            .map(|a| p(a.cos(), a.sin()))
+            .map(|a| p(a.k_cos(), a.k_sin()))
             .collect();
         let t = trace(&circle, 2.0, 0.5, 0.1);
         for w in t.windows(2) {

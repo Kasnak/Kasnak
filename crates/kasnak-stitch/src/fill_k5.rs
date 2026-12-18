@@ -24,6 +24,7 @@
 //! spokes sewn later (no more cuts than a tatami of the same shape). `angle_deg` turns the
 //! spoke pattern.
 
+use kasnak_core::fmath::KMath as _;
 use crate::common::{FLATTEN_TOL, Plan, num};
 use crate::fill::{Cell, FillFx, FillSpec, RouteSpec, RowSpan, Variants};
 use crate::motif::Drawing;
@@ -214,7 +215,7 @@ pub(crate) fn needle_xs(idx: &SegmentIndex, y: f64, xs: f64, xe: f64, gap: f64) 
     if idx.is_empty() || xe - xs <= 2.0 * gap {
         return Vec::new();
     }
-    let min_sin = NEEDLE_MIN_DEG.to_radians().sin();
+    let min_sin = NEEDLE_MIN_DEG.to_radians().k_sin();
     let mut v: Vec<f64> = idx
         .crossings(Point::new(xs, y), Point::new(xe, y))
         .into_iter()
@@ -422,7 +423,7 @@ impl Spokes {
     /// Design point at radius `r` on fractional spoke `g`.
     pub fn to_world(&self, r: f64, g: f64) -> Point {
         let th = self.theta0 + std::f64::consts::TAU * (self.slot(r, g) + 0.5) / self.n as f64;
-        self.c + Point::new(th.cos(), th.sin()) * r
+        self.c + Point::new(th.k_cos(), th.k_sin()) * r
     }
 
     /// Radius and fractional spoke index (in `[0, n)`) of a design point.
@@ -431,7 +432,7 @@ impl Spokes {
         let r = d.length();
         let n = self.n as f64;
         let target =
-            ((d.y.atan2(d.x) - self.theta0).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * n
+            ((d.y.k_atan2(d.x) - self.theta0).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * n
                 - 0.5)
                 .rem_euclid(n);
         // slot() is non-decreasing in g and less than half a turn from g: bisect around it.
@@ -529,7 +530,7 @@ fn spoke_polys(spokes: &Spokes, polys: &[Polygon], sv: f64) -> Vec<Polygon> {
         for i in 0..m {
             let (a, b) = (ring[i], ring[(i + 1) % m]);
             let (da, db) = (a - spokes.c, b - spokes.c);
-            let dth = (db.y.atan2(db.x) - da.y.atan2(da.x) + std::f64::consts::PI)
+            let dth = (db.y.k_atan2(db.x) - da.y.k_atan2(da.x) + std::f64::consts::PI)
                 .rem_euclid(std::f64::consts::TAU)
                 - std::f64::consts::PI;
             let k = ((a.dist(b) / 0.5).max(dth.abs().to_degrees()).ceil() as usize).clamp(1, 20_000);
@@ -916,14 +917,14 @@ fn route_spokes(
         if disc && !bridges && qc.dist(centre) < frame.spokes.r_c {
             let ra = frame.spokes.r_c + RADIAL_DETOUR;
             let (da, db) = (a - centre, b - centre);
-            let aa = da.y.atan2(da.x);
-            let turn = (db.y.atan2(db.x) - aa + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+            let aa = da.y.k_atan2(da.x);
+            let turn = (db.y.k_atan2(db.x) - aa + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
                 - std::f64::consts::PI;
             let steps = (turn.abs() * ra / 0.5).ceil().max(1.0) as usize;
             let mut path: Vec<Point> = (0..=steps)
                 .map(|i| {
                     let t = aa + turn * i as f64 / steps as f64;
-                    centre + Point::new(t.cos(), t.sin()) * ra
+                    centre + Point::new(t.k_cos(), t.k_sin()) * ra
                 })
                 .collect();
             path.push(b);
@@ -1143,7 +1144,7 @@ pub(crate) fn radial(
         let ring: Vec<Point> = (0..48)
             .map(|i| {
                 let a = i as f64 / 48.0 * tau;
-                c + Point::new(a.cos(), a.sin()) * r_disc
+                c + Point::new(a.k_cos(), a.k_sin()) * r_disc
             })
             .collect();
         let disc = kasnak_geom::polygons_from_rings(&[ring]);
@@ -1218,13 +1219,13 @@ pub(crate) fn radial(
     {
         let ra = r_disc + 0.03;
         let (de, dt) = (e - c, target - c);
-        let ae = de.y.atan2(de.x);
-        let turn = (dt.y.atan2(dt.x) - ae + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI;
+        let ae = de.y.k_atan2(de.x);
+        let turn = (dt.y.k_atan2(dt.x) - ae + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI;
         let steps = (turn.abs() * ra / 0.6).ceil().max(1.0) as usize;
         let mut walk: Vec<Point> = (0..=steps)
             .map(|i| {
                 let a = ae + turn * i as f64 / steps as f64;
-                c + Point::new(a.cos(), a.sin()) * ra
+                c + Point::new(a.k_cos(), a.k_sin()) * ra
             })
             .collect();
         walk.push(target);

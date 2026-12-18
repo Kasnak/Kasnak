@@ -31,6 +31,7 @@
 //!
 //! Designs without links are untouched (D-45).
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, Design, FunctionPin, LinkKind, MirrorAxis, Object, ObjectId, Point, Shape, StitchKind,
 };
@@ -122,8 +123,8 @@ fn turn_angle(deg: f64, t: &Affine) -> f64 {
         return deg;
     }
     let a = deg.to_radians();
-    let d = t.apply_vector(Point::new(a.cos(), a.sin()));
-    if d.length() < 1e-12 { deg } else { d.y.atan2(d.x).to_degrees() }
+    let d = t.apply_vector(Point::new(a.k_cos(), a.k_sin()));
+    if d.length() < 1e-12 { deg } else { d.y.k_atan2(d.x).to_degrees() }
 }
 
 /// Turn / mirror the stitch directions of `stitch` with the placement `t`.

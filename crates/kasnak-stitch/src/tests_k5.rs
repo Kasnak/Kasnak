@@ -2,6 +2,7 @@
 //! stamped fills, split lines, the lace lattice and lace validation, plus regression guards:
 //! everything that existed before wave K5 sews exactly as before (D-45).
 
+use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
 use kasnak_core::{
@@ -31,7 +32,7 @@ fn star(cx: f64, cy: f64, r1: f64, r2: f64, n: usize) -> Path {
         .map(|i| {
             let a = i as f64 / (2 * n) as f64 * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
             let r = if i % 2 == 0 { r1 } else { r2 };
-            p(cx + r * a.cos(), cy + r * a.sin())
+            p(cx + r * a.k_cos(), cy + r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -927,7 +928,7 @@ fn guided_fill_follows_the_curve_and_keeps_density() {
         }
         let t = arc.tangent_at(pr.s);
         total += 1;
-        if ((b - a).normalized().dot(t)).abs() > 15f64.to_radians().cos() {
+        if ((b - a).normalized().dot(t)).abs() > 15f64.to_radians().k_cos() {
             along += 1;
         }
     }
@@ -992,7 +993,7 @@ fn lattice_has_two_directions_and_no_floats() {
     );
     let s = gen_k5(&o, &[]).unwrap();
     assert_eq!(jumps(&s), 0);
-    let u = Point::new(45f64.to_radians().cos(), 45f64.to_radians().sin());
+    let u = Point::new(45f64.to_radians().k_cos(), 45f64.to_radians().k_sin());
     let (mut d0, mut d90) = (0, 0);
     for (a, b) in stitch_segments(&s) {
         let d = a.dist(b);
@@ -1569,7 +1570,7 @@ fn polygon_circle(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point> {
     (0..n)
         .map(|k| {
             let a = k as f64 / n as f64 * std::f64::consts::TAU;
-            p(cx + r * a.cos(), cy + r * a.sin())
+            p(cx + r * a.k_cos(), cy + r * a.k_sin())
         })
         .collect()
 }

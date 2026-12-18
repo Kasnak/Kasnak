@@ -192,6 +192,7 @@ impl Engine {
         combined: bool,
         colorway: Option<usize>,
     ) -> Result<Vec<NamedFile>> {
+        let _maths = kasnak_core::fmath::Scope::for_version(self.design.settings.defaults_version);
         self.check_colorway(colorway)?;
         if !format.can_write() {
             return Err(Error::Unsupported(format!("Kasnak cannot write {} files", format.extension())));

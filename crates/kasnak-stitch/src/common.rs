@@ -1,5 +1,6 @@
 //! Shared infrastructure: resolved settings, the intermediate stitch plan and helpers.
 
+use kasnak_core::fmath::KMath as _;
 use crate::GenContext;
 use kasnak_core::{CmdKind, Point, StitchCmd, UnderlayStrength};
 use kasnak_geom::{Polygon, SegmentIndex};
@@ -558,7 +559,7 @@ const WARP_MIN_JACOBIAN: f64 = 0.08;
 
 /// Direction of an angle line (radians).
 pub(crate) fn line_angle(l: &[Point; 2]) -> f64 {
-    (l[1].y - l[0].y).atan2(l[1].x - l[0].x)
+    (l[1].y - l[0].y).k_atan2(l[1].x - l[0].x)
 }
 
 /// Angle lines with their directions oriented consistently: each direction is flipped to
@@ -602,7 +603,7 @@ pub(crate) fn blended_dir(aligned: &[([Point; 2], Point)], p: Point, eps: f64) -
 /// Mean direction of the lines (radians).
 pub(crate) fn mean_line_angle(lines: &[[Point; 2]]) -> f64 {
     let (_, m) = aligned_lines(lines);
-    m.y.atan2(m.x)
+    m.y.k_atan2(m.x)
 }
 
 /// A parameterisation `(u, v)` of a shape that straightens the blended direction field of
@@ -722,7 +723,7 @@ impl Warp {
                 .iter()
                 .map(|(l, _)| kasnak_geom::polyline::dist_point_segment(q, l[0], l[1]))
                 .fold(f64::INFINITY, f64::min);
-            1.0 + WARP_LINE_WEIGHT * (-(d / near).powi(2)).exp()
+            1.0 + WARP_LINE_WEIGHT * (-(d / near).powi(2)).k_exp()
         };
         let mut tri_dir: Vec<(usize, Point)> = Vec::new();
         for j in 0..cy {

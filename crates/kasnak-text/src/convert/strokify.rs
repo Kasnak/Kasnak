@@ -19,6 +19,7 @@
 //!
 //! Coordinates are `.kasfont` units (cap height 700, Y up).
 
+use kasnak_core::fmath::KMath as _;
 use std::collections::HashMap;
 
 use kasnak_core::Point;
@@ -316,7 +317,7 @@ fn chains(g: &Graph, pair_min_deg: f64, cell: f64) -> Vec<Chain> {
             let mut best: Option<(f64, usize, usize)> = None;
             for x in 0..free.len() {
                 for y in x + 1..free.len() {
-                    let ang = free[x].1.dot(free[y].1).clamp(-1.0, 1.0).acos();
+                    let ang = free[x].1.dot(free[y].1).clamp(-1.0, 1.0).k_acos();
                     if best.is_none_or(|b| ang > b.0) {
                         best = Some((ang, x, y));
                     }
@@ -534,7 +535,7 @@ fn corners(pts: &[Point], r: &[f64], closed: bool, corner_deg: f64, cell: f64) -
     };
     let angle = |a: Option<Point>, b: Option<Point>| -> f64 {
         match (a, b) {
-            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos(),
+            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).k_acos(),
             _ => 0.0,
         }
     };
@@ -915,7 +916,7 @@ pub(crate) fn strokify(polys: &[Polygon], raw: &[Polygon], p: &Params) -> Stroki
             let one = std::slice::from_ref(&turned);
             let idx = SegmentIndex::from_polygons(one);
             let (mut strokes, _, _) = skeleton_strokes(one, &idx, cell, west, p);
-            let (sn, cs) = (-ang).sin_cos();
+            let (sn, cs) = (-ang).k_sin_cos();
             for st in &mut strokes {
                 for q in &mut st.pts {
                     *q = Point::new(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
@@ -953,7 +954,7 @@ pub(crate) fn strokify(polys: &[Polygon], raw: &[Polygon], p: &Params) -> Stroki
 fn keep_hole(s: &mut RawStroke) {
     let n = s.pts.len();
     let across = |a: f64| {
-        let t = Point::new(a.cos(), a.sin());
+        let t = Point::new(a.k_cos(), a.k_sin());
         let (lo, hi) = s
             .pts
             .iter()
@@ -1070,7 +1071,7 @@ fn axis_aligned_end(s: &RawStroke, end: usize, cell: f64) -> bool {
     let pts: Vec<Point> = if end == 1 { s.pts.iter().rev().copied().collect() } else { s.pts.clone() };
     let w = end_width(s, end);
     let d = (pts[0] - point_along(&pts, (1.5 * w).max(3.0 * cell))).normalized();
-    let lim = 10f64.to_radians().sin();
+    let lim = 10f64.to_radians().k_sin();
     d.length() > 0.5 && (d.x.abs() < lim || d.y.abs() < lim)
 }
 
@@ -1186,7 +1187,7 @@ fn polyline_corners(ch: &Chain, rmed: f64, corner_deg: f64, index: &SegmentIndex
     let corner = |[a, b]: [usize; 2], [c, d]: [usize; 2], at: usize| {
         let (u, w) = (pts[b] - pts[a], pts[d] - pts[c]);
         let (short, turn) =
-            (u.length().min(w.length()), u.normalized().dot(w.normalized()).clamp(-1.0, 1.0).acos());
+            (u.length().min(w.length()), u.normalized().dot(w.normalized()).clamp(-1.0, 1.0).k_acos());
         let side = (u.normalized() - w.normalized()).normalized();
         short >= 0.9 * rmed
             && turn >= corner_deg.to_radians()
@@ -1223,7 +1224,7 @@ fn drop_tip(pts: &mut Vec<Point>, ws: &mut Vec<f64>) {
     let back: Vec<Point> = pts.iter().rev().copied().collect();
     let (a, b) = (point_along(&back, 0.5 * mid), point_along(&back, 1.5 * mid));
     let bend = (back[0] - a).normalized().dot((a - b).normalized());
-    let bent = bend < 35f64.to_radians().cos() && a.dist(b) > 0.8 * mid;
+    let bent = bend < 35f64.to_radians().k_cos() && a.dist(b) > 0.8 * mid;
     let mut full = 0.0f64;
     let mut d = 0.0;
     for i in (1..pts.len()).rev() {
@@ -1413,13 +1414,13 @@ fn retail_curved(s: &mut RawStroke, end: usize, a: f64, c: Point, cell: f64) {
     let mut dir = v.normalized();
     // Direction at q0: half a step of turning past the chord q1 → q0.
     let half = kappa * v.length() / 2.0;
-    dir = Point::new(dir.x * half.cos() - dir.y * half.sin(), dir.x * half.sin() + dir.y * half.cos());
+    dir = Point::new(dir.x * half.k_cos() - dir.y * half.k_sin(), dir.x * half.k_sin() + dir.y * half.k_cos());
     let mut tail = Vec::new();
     let mut p = q0;
     let mut best = p.dist(c);
     for _ in 0..((3.0 * a / step).ceil() as usize) {
         let ang = kappa * step;
-        dir = Point::new(dir.x * ang.cos() - dir.y * ang.sin(), dir.x * ang.sin() + dir.y * ang.cos());
+        dir = Point::new(dir.x * ang.k_cos() - dir.y * ang.k_sin(), dir.x * ang.k_sin() + dir.y * ang.k_cos());
         let q = p + dir * step;
         let d = q.dist(c);
         if d >= best {
@@ -1483,7 +1484,7 @@ fn straighten_joints(strokes: &mut [RawStroke], cell: f64) {
                     done[j][e] = true;
                     let den = di.cross(dj);
                     let mut x = None;
-                    if den.abs() > 15f64.to_radians().sin() {
+                    if den.abs() > 15f64.to_radians().k_sin() {
                         let t = (pj - pi).cross(dj) / den;
                         let u = (pj - pi).cross(di) / den;
                         let q = pi + di * t;
@@ -1596,13 +1597,13 @@ mod tests {
         let mut ring: Vec<Point> = (0..64)
             .map(|i| {
                 let a = i as f64 / 64.0 * std::f64::consts::TAU;
-                Point::new(300.0 + 300.0 * a.cos(), 350.0 + 350.0 * a.sin())
+                Point::new(300.0 + 300.0 * a.k_cos(), 350.0 + 350.0 * a.k_sin())
             })
             .collect();
         let hole: Vec<Point> = (0..64)
             .map(|i| {
                 let a = i as f64 / 64.0 * std::f64::consts::TAU;
-                Point::new(300.0 + 220.0 * a.cos(), 350.0 + 270.0 * a.sin())
+                Point::new(300.0 + 220.0 * a.k_cos(), 350.0 + 270.0 * a.k_sin())
             })
             .collect();
         ring.reverse();
@@ -1627,7 +1628,7 @@ mod tests {
         let dot: Vec<Point> = (0..48)
             .map(|i| {
                 let a = i as f64 / 48.0 * std::f64::consts::TAU;
-                Point::new(100.0 + 60.0 * a.cos(), 600.0 + 60.0 * a.sin())
+                Point::new(100.0 + 60.0 * a.k_cos(), 600.0 + 60.0 * a.k_sin())
             })
             .collect();
         let s = strokify(&polys(&[dot]), &[], &Params::default());

@@ -1,5 +1,6 @@
 //! Crate-level tests of `expand_text` and the built-in fonts.
 
+use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::{
     Affine, Baseline, FontRef, GlyphStitch, LockSettings, Path, Point, Rect, TextAlign, Underlay,
@@ -557,7 +558,7 @@ fn angle_rotates_with_glyphs_on_a_circle() {
     for (o, (bottom, top)) in objects.iter().zip(stem_ends(&objects, |p| p.length())) {
         let a = satin_angle(o).expect("fixed-angle satin");
         assert!((0.0..180.0).contains(&a));
-        let stitch = Point::new(a.to_radians().cos(), a.to_radians().sin());
+        let stitch = Point::new(a.to_radians().k_cos(), a.to_radians().k_sin());
         let stem = (top - bottom).normalized();
         assert!(stitch.dot(stem).abs() < 1e-9, "stitch {a} deg not across the stem");
         angles.push(a);

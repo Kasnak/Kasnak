@@ -5,6 +5,7 @@
 //! `stitches`, a half-open index range into the planned pattern's commands; issues listed in
 //! `Design::hidden_issues` are still returned, marked `hidden`.
 
+use kasnak_core::fmath::KMath as _;
 use crate::geometry::{column_width, max_inscribed_diameter, object_outlines, transform_scale};
 use crate::{Severity, Warning};
 use kasnak_core::{
@@ -842,7 +843,7 @@ fn cut_checks(input: &ValidateInput, limits: &Limits, out: &mut Vec<Warning>) {
             CmdKind::Trim | CmdKind::ColorChange => {
                 cut = true;
                 if let Some(f) = first.take() {
-                    let span = b.width().hypot(b.height());
+                    let span = b.width().k_hypot(b.height());
                     if span < limits.shortest_piece {
                         pieces.push(([f, last + 1], drops, span, b.center()));
                     }
@@ -1119,7 +1120,7 @@ fn row_direction(s: &ObjectStitches) -> Option<f64> {
         if let Some(q) = prev {
             let len = q.dist(p);
             if len > 0.5 && len <= 10.0 {
-                let a = (p.y - q.y).atan2(p.x - q.x).to_degrees().rem_euclid(180.0);
+                let a = (p.y - q.y).k_atan2(p.x - q.x).to_degrees().rem_euclid(180.0);
                 bins[(a as usize).min(179)] += len;
             }
         }

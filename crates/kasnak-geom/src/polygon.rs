@@ -4,6 +4,7 @@
 //! positive** [`signed_area`](crate::polyline::signed_area) (clockwise on screen with Y down),
 //! **holes are negative**. Rings never repeat their first point.
 
+use kasnak_core::fmath::KMath as _;
 use crate::polyline::{self, Projection};
 use kasnak_core::{Affine, Path, Point, Polyline, Rect};
 
@@ -112,7 +113,7 @@ impl Polygon {
 
     /// Rotate around the origin by `angle` radians (positive = clockwise on screen).
     pub fn rotated(&self, angle: f64) -> Polygon {
-        let (s, c) = angle.sin_cos();
+        let (s, c) = angle.k_sin_cos();
         let rot = |q: &Point| Point::new(q.x * c - q.y * s, q.x * s + q.y * c);
         Polygon {
             outer: self.outer.iter().map(rot).collect(),

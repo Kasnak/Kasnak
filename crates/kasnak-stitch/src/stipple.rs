@@ -26,6 +26,7 @@
 //! the line is generated from the exit and reversed. Shapes too thin for a 2 × 2 block get a
 //! run around the outline instead.
 
+use kasnak_core::fmath::KMath as _;
 use crate::common::{Env, Link, Linker, MAX_POINTS, Plan, num};
 use crate::rng::Rng;
 use crate::run::{Style, normalise_repeats, styled_points};
@@ -612,8 +613,8 @@ impl Warp {
             let a = rng.range(0.0, std::f64::consts::TAU);
             let b = rng.range(0.0, std::f64::consts::TAU);
             let lambda = rng.range(3.0, 6.0) * h;
-            let k = Point::new(a.cos(), a.sin()) * (std::f64::consts::TAU / lambda);
-            (k, Point::new(b.cos(), b.sin()), rng.range(0.0, std::f64::consts::TAU), WARP_AMP * h / 3.0)
+            let k = Point::new(a.k_cos(), a.k_sin()) * (std::f64::consts::TAU / lambda);
+            (k, Point::new(b.k_cos(), b.k_sin()), rng.range(0.0, std::f64::consts::TAU), WARP_AMP * h / 3.0)
         };
         Warp { waves: [wave(rng), wave(rng), wave(rng)] }
     }
@@ -621,7 +622,7 @@ impl Warp {
     fn apply(&self, p: Point, index: &SegmentIndex) -> Point {
         let mut d = Point::ZERO;
         for (k, dir, phase, amp) in &self.waves {
-            d += *dir * (amp * (k.dot(p) + phase).sin());
+            d += *dir * (amp * (k.dot(p) + phase).k_sin());
         }
         let h = self.waves[0].3 * 3.0 / WARP_AMP;
         let fade = index.nearest(p, h).map_or(1.0, |r| (r.1 / h).clamp(0.0, 1.0));

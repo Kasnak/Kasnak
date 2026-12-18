@@ -2593,6 +2593,7 @@ dependencies = [
 name = "kasnak-core"
 version = "0.8.0"
 dependencies = [
+ "libm",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

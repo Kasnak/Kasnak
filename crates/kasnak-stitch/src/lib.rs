@@ -154,6 +154,8 @@ pub fn generate_blocks(
     defaults_version: u32,
     extras: &GenExtras,
 ) -> Result<(ObjectStitches, ThreadBlocks)> {
+    // Portable maths for new designs (D-120).
+    let _maths = kasnak_core::fmath::Scope::for_version(defaults_version);
     let env = Env::new(ctx).with_version(defaults_version);
     let geo = shape::prepare(object)?;
     let entry = object.entry.filter(|p| p.is_finite());

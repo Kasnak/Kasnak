@@ -1,6 +1,7 @@
 //! Wave K5 planner tests: basting (HO-10), extras for multi-hoop export (D-58), function pins
 //! (SM-03), branch units and redwork (SQ-09, SQ-10), and the D-45 replay of captured plans.
 
+use kasnak_core::fmath::KMath as _;
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
 use kasnak_core::{
@@ -203,7 +204,7 @@ fn basting_first_is_its_own_colour_block() {
         .filter(|q| {
             let dx = (-20.0 - q.x).max(q.x - 20.0).max(0.0);
             let dy = (-10.0 - q.y).max(q.y - 10.0).max(0.0);
-            dx.hypot(dy) >= 4.5
+            dx.k_hypot(dy) >= 4.5
         })
         .count();
     assert!(outside as f64 >= 0.9 * loop_pts.len() as f64, "{outside} of {}", loop_pts.len());
@@ -236,7 +237,7 @@ fn basting_before_first_stop_pauses_without_colour_change() {
     assert!(before.iter().all(|q| {
         let dx = (-20.0 - q.x).max(q.x - 20.0).max(0.0);
         let dy = (-10.0 - q.y).max(q.y - 10.0).max(0.0);
-        dx.hypot(dy) >= 4.5
+        dx.k_hypot(dy) >= 4.5
     }));
 }
 

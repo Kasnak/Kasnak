@@ -11,6 +11,7 @@
 //!   underlay or lattice) — the parallel threads separate. Only areas at least three cells wide
 //!   are reported (single run lines, beans and borders are fine).
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{CmdKind, ObjectStitches, Point, Rect};
 
 /// What is wrong with a lace area.
@@ -83,7 +84,7 @@ pub fn lace_unsupported_areas(objects: &[&ObjectStitches], cell: f64) -> Vec<Lac
     let mut stamp = vec![u32::MAX; nx * ny];
     for (si, (a, p)) in segs.iter().enumerate() {
         let d = *p - *a;
-        let ang = d.y.atan2(d.x).rem_euclid(std::f64::consts::PI);
+        let ang = d.y.k_atan2(d.x).rem_euclid(std::f64::consts::PI);
         let bin = ((ang / (std::f64::consts::PI / 12.0)) as u16).min(11);
         let len = d.length();
         let steps = ((len / (cell * 0.5)).ceil() as usize).clamp(1, 1_000_000);

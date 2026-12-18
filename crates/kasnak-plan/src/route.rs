@@ -24,6 +24,7 @@
 //! Defaults v6: [`CoverGrid::with_cells`] with `fine` (0.25 mm cells, each stitch marked as a
 //! thread 0.4 mm wide, the end slack kept at 1 mm).
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Point, Rect};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -325,7 +326,7 @@ impl CoverGrid {
             (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h).then(|| y as usize * w + x as usize)
         };
         let cell_at = |i: usize| ((i % w) as i64 + x0, (i / w) as i64 + y0);
-        let heur = |c: (i64, i64)| (((c.0 - b.0) as f64).hypot((c.1 - b.1) as f64)) * self.cell;
+        let heur = |c: (i64, i64)| (((c.0 - b.0) as f64).k_hypot((c.1 - b.1) as f64)) * self.cell;
         // Passability per window cell, computed once (0 unknown, 1 passable, 2 blocked,
         // 3 passable but exposed).
         let mut pass = vec![0u8; w * h];

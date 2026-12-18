@@ -40,6 +40,7 @@
 //! gradient density, two-colour blends), which stays whole and from v6 covers nothing either.
 //! An explicit `Some(false)` keeps an object whole (appliqué bases, shading under others).
 
+use kasnak_core::fmath::KMath as _;
 use crate::generation::{Gen, GenEnv};
 use crate::text_ops::Assets;
 use kasnak_core::defaults::HIDDEN_STITCHING_VERSION;
@@ -331,7 +332,7 @@ fn band_polygons(path: &Path, t: &Affine, width: f64) -> Vec<Polygon> {
                 (0..8)
                     .map(|k| {
                         let a = std::f64::consts::FRAC_PI_4 * k as f64;
-                        c + Point::new(a.cos(), a.sin()) * half
+                        c + Point::new(a.k_cos(), a.k_sin()) * half
                     })
                     .collect(),
             ));

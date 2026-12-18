@@ -1,6 +1,7 @@
 //! Shape measures: centroid, principal axis (area moments), convex hull, oriented bounds
 //! and width estimates.
 
+use kasnak_core::fmath::KMath as _;
 use crate::polygon::Polygon;
 use crate::scan::Frame;
 use kasnak_core::Point;
@@ -21,7 +22,7 @@ pub struct PrincipalAxis {
 impl PrincipalAxis {
     /// Unit vector along the major axis.
     pub fn direction(&self) -> Point {
-        Point::new(self.angle.cos(), self.angle.sin())
+        Point::new(self.angle.k_cos(), self.angle.k_sin())
     }
 
     /// `major / minor` (∞ for a line-like shape).
@@ -94,7 +95,7 @@ pub fn principal_axis_points(points: &[Point]) -> Option<PrincipalAxis> {
 }
 
 fn axis_from_cov(c: Point, vx: f64, vy: f64, cxy: f64) -> PrincipalAxis {
-    let angle = 0.5 * (2.0 * cxy).atan2(vx - vy);
+    let angle = 0.5 * (2.0 * cxy).k_atan2(vx - vy);
     let mean = (vx + vy) / 2.0;
     let dif = (((vx - vy) / 2.0).powi(2) + cxy * cxy).sqrt();
     PrincipalAxis {
@@ -171,7 +172,7 @@ pub fn oriented_bounds(points: &[Point]) -> Option<OrientedRect> {
         let d = b - a;
         return Some(OrientedRect {
             center: a.lerp(b, 0.5),
-            angle: if d.length() > 0.0 { d.y.atan2(d.x) } else { 0.0 },
+            angle: if d.length() > 0.0 { d.y.k_atan2(d.x) } else { 0.0 },
             half_length: d.length() / 2.0,
             half_width: 0.0,
         });
@@ -183,7 +184,7 @@ pub fn oriented_bounds(points: &[Point]) -> Option<OrientedRect> {
         if e.length() < 1e-12 {
             continue;
         }
-        let f = Frame::new(e.y.atan2(e.x));
+        let f = Frame::new(e.y.k_atan2(e.x));
         let (mut x0, mut x1, mut y0, mut y1) =
             (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
         for p in &hull {

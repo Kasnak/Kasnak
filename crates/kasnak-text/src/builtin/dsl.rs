@@ -18,6 +18,7 @@
 //! ```
 //! Commas are treated as white space.
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::Point;
 
 /// One drawing segment of a stroke (the start point is the previous segment's end).
@@ -246,9 +247,9 @@ fn arc_segments(c: Point, rx: f64, ry: f64, a0: f64, a1: f64) -> (Point, Vec<Seg
     let sweep = t1 - t0;
     let n = ((sweep.abs() / std::f64::consts::FRAC_PI_2).ceil() as usize).max(1);
     let dt = sweep / n as f64;
-    let k = 4.0 / 3.0 * (dt / 4.0).tan();
-    let at = |t: f64| Point::new(c.x + rx * t.cos(), c.y + ry * t.sin());
-    let deriv = |t: f64| Point::new(-rx * t.sin(), ry * t.cos());
+    let k = 4.0 / 3.0 * (dt / 4.0).k_tan();
+    let at = |t: f64| Point::new(c.x + rx * t.k_cos(), c.y + ry * t.k_sin());
+    let deriv = |t: f64| Point::new(-rx * t.k_sin(), ry * t.k_cos());
     let mut segs = Vec::with_capacity(n);
     for i in 0..n {
         let ta = t0 + dt * i as f64;

@@ -253,6 +253,7 @@ impl Engine {
     /// threads of a colorway (D-49; same stitches as the main colorway) and, for formats that
     /// store them, the needle of each colour block (CO-14).
     pub fn export_with(&mut self, format: Format, options: &ExportOptions) -> Result<Vec<u8>> {
+        let _maths = kasnak_core::fmath::Scope::for_version(self.design.settings.defaults_version);
         let pattern = self.colorway_pattern(options.colorway)?;
         let needles = self.block_needles(options.colorway)?;
         let write = kasnak_formats::WriteOptions {

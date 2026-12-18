@@ -14,6 +14,7 @@
 //! Every drawing below was designed for Kasnak (coordinates chosen by hand, no clip-art or
 //! product library was used).
 
+use kasnak_core::fmath::KMath as _;
 use crate::common::num;
 use kasnak_core::{Error, Motif, MotifKind, Object, Path, PathNode, Point, Result, Shape, SubPath};
 
@@ -87,7 +88,7 @@ impl Pen {
     fn arc(&mut self, cx: f64, cy: f64, r: f64, a0: f64, a1: f64) -> &mut Pen {
         let at = |a: f64| {
             let a = a.to_radians();
-            Point::new(cx + r * a.cos(), cy + r * a.sin())
+            Point::new(cx + r * a.k_cos(), cy + r * a.k_sin())
         };
         let start = at(a0);
         if self.cur.last().is_none_or(|n| n.p.dist(start) > 1e-9) {
@@ -97,10 +98,10 @@ impl Pen {
         let step = (a1 - a0) / pieces as f64;
         for i in 0..pieces {
             let (b0, b1) = (a0 + step * i as f64, a0 + step * (i + 1) as f64);
-            let k = 4.0 / 3.0 * (step.to_radians() / 4.0).tan() * r;
+            let k = 4.0 / 3.0 * (step.to_radians() / 4.0).k_tan() * r;
             let tan = |a: f64| {
                 let a = a.to_radians();
-                Point::new(-a.sin(), a.cos())
+                Point::new(-a.k_sin(), a.k_cos())
             };
             let (p0, p3) = (at(b0), at(b1));
             let c1 = p0 + tan(b0) * k;
@@ -123,7 +124,7 @@ impl Pen {
 
 fn polar(c: (f64, f64), r: f64, deg: f64) -> (f64, f64) {
     let a = deg.to_radians();
-    (c.0 + r * a.cos(), c.1 + r * a.sin())
+    (c.0 + r * a.k_cos(), c.1 + r * a.k_sin())
 }
 
 /// Petal-like loop from the ring point at `b0` to the ring point at `b1` around `c` (ring
@@ -512,7 +513,7 @@ fn pat_honeycomb() -> Path {
             let v: Vec<(f64, f64)> = (0..6)
                 .map(|k| {
                     let a = (-90.0 + 60.0 * k as f64).to_radians();
-                    (cx + rho * a.cos(), cy + rho * a.sin() * sy)
+                    (cx + rho * a.k_cos(), cy + rho * a.k_sin() * sy)
                 })
                 .collect();
             for k in 0..6 {

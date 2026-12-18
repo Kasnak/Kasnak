@@ -17,6 +17,7 @@
 //!
 //! Pins, entry and exit points go to the part they lie on (nearest).
 
+use kasnak_core::fmath::KMath as _;
 use crate::{Engine, shaping};
 use kasnak_core::{
     Affine, Command, Design, Error, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
@@ -289,7 +290,7 @@ fn split_object(object: &Object, at: Point, stitches: Option<&[StitchCmd]>) -> R
             let fill_angle = match &object.stitch {
                 StitchKind::Fill(f) if object.angle_lines.is_empty() && f.radial_centre.is_none() => {
                     let a = f.angle_deg.to_radians();
-                    Some(Point::new(a.cos(), a.sin()))
+                    Some(Point::new(a.k_cos(), a.k_sin()))
                 }
                 _ => None,
             };
@@ -299,7 +300,7 @@ fn split_object(object: &Object, at: Point, stitches: Option<&[StitchCmd]>) -> R
                 .unwrap_or(Point::new(1.0, 0.0));
             let cut_dir = if along { dir } else { dir.perp() };
             let b = design_path.bounds();
-            let reach = b.width().hypot(b.height()) + 10.0 + b.center().dist(at);
+            let reach = b.width().k_hypot(b.height()) + 10.0 + b.center().dist(at);
             let line = [at - cut_dir * reach, at + cut_dir * reach];
             let pieces = shaping::knife(&design_path, &line, 0.0)?;
             let side = move |q: Point| cut_dir.cross(q - at) > 0.0;

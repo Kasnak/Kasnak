@@ -2,6 +2,7 @@
 //! "Convert text to objects" (LT-18), font information and conversion (LT-02, LT-04, LT-15,
 //! LT-16) and embedded font assets (D-55).
 
+use kasnak_core::fmath::KMath as _;
 use crate::Engine;
 use crate::generation::{GenEnv, generate};
 use kasnak_core::{Command, Design, Error, FontRef, Group, GroupId, Object, ObjectId, Result, Shape};
@@ -109,7 +110,7 @@ impl Engine {
             .into_iter()
             .map(|l| {
                 let a = l.angle_deg.to_radians();
-                let (dx, dy) = (Point::new(a.cos(), a.sin()), Point::new(-a.sin(), a.cos()));
+                let (dx, dy) = (Point::new(a.k_cos(), a.k_sin()), Point::new(-a.k_sin(), a.k_cos()));
                 let base = place(l.base);
                 let along = place(l.base + dx * PROBE_MM) - base;
                 let across = place(l.base + dy * PROBE_MM) - base;
@@ -117,7 +118,7 @@ impl Engine {
                 let usable = |s: f64| if s.is_finite() && s > 0.0 { s } else { 1.0 };
                 let (sx, sy) = (usable(sx), usable(sy));
                 let angle_deg =
-                    if along.length() > 0.0 { along.y.atan2(along.x).to_degrees() } else { l.angle_deg };
+                    if along.length() > 0.0 { along.y.k_atan2(along.x).to_degrees() } else { l.angle_deg };
                 let b = l.bounds;
                 let bounds = if b.is_empty() {
                     b
