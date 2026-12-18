@@ -109,3 +109,72 @@ fn runs_and_triple_runs_come_back() {
         assert!(mean_dist(path, &line) < 0.06);
     }
 }
+
+/// An open zig-zag nothing covers, from `x`: kept as stitches.
+fn open_zigzag(x: f64) -> Vec<StitchCmd> {
+    (0..10).map(|i| StitchCmd::stitch(p(x + 1.5 * i as f64, if i % 2 == 0 { 0.0 } else { 4.0 }))).collect()
+}
+
+#[test]
+fn kept_pieces_that_do_not_go_on_from_each_other_stay_apart() {
+    let mut s = open_zigzag(0.0);
+    s.push(StitchCmd::new(13.5, 4.0, kasnak_core::CmdKind::Trim));
+    s.push(StitchCmd::jump(p(100.0, 0.0)));
+    s.extend(open_zigzag(100.0));
+    let r = recognise(&s, &Options::default());
+    let kept: Vec<&Vec<StitchCmd>> = r
+        .found
+        .iter()
+        .filter_map(|f| if let Found::Stitches { stitches } = f { Some(stitches) } else { None })
+        .collect();
+    assert_eq!(kept.len(), 2, "{:?}", r.report);
+    assert!(
+        kept.iter().all(|k| k.iter().all(|c| c.kind == kasnak_core::CmdKind::Stitch)),
+        "no jump inside a piece"
+    );
+    assert_eq!(r.report.kept, 2);
+    assert_eq!(r.cut_after, vec![true, false], "the file cut between them");
+}
+
+#[test]
+fn fill_rows_longer_than_64_stitches_stay_one_fill() {
+    // 300 mm wide rows of 4 mm stitches (75 per row), 0.2 mm apart.
+    let mut s = Vec::new();
+    for row in 0..40 {
+        let y = 0.2 * row as f64;
+        let xs: Vec<f64> = (0..=75).map(|i| 4.0 * i as f64).collect();
+        let xs: Vec<f64> = if row % 2 == 0 { xs } else { xs.into_iter().rev().collect() };
+        s.extend(xs.into_iter().map(|x| StitchCmd::stitch(p(x, y))));
+    }
+    let r = recognise(&s, &Options::default());
+    assert_eq!((r.report.fills, r.report.runs, r.report.kept), (1, 0, 0), "{:?}", r.report);
+}
+
+/// Speed and memory on large and hostile blocks: 100,000 stitches in one block, and an open
+/// zig-zag with stitches of a kilometre. Prints the times (pull request D-118).
+#[test]
+fn large_and_hostile_blocks_stay_quick() {
+    let t = std::time::Instant::now();
+    // One block: 1,000 rows of 100 stitches (a 400 mm × 100 mm fill).
+    let mut s = Vec::new();
+    for row in 0..1000 {
+        let y = 0.2 * row as f64;
+        let xs: Vec<f64> = (0..100).map(|i| 4.0 * i as f64).collect();
+        let xs: Vec<f64> = if row % 2 == 0 { xs } else { xs.into_iter().rev().collect() };
+        s.extend(xs.into_iter().map(|x| StitchCmd::stitch(p(x, y))));
+    }
+    assert_eq!(s.len(), 100_000);
+    let r = recognise(&s, &Options::default());
+    let fill = t.elapsed();
+    assert_eq!(r.report.fills, 1, "{:?}", r.report);
+    // 100,000 running stitches of 2 mm and 1,000 zig-zag stitches 1 km long.
+    let t = std::time::Instant::now();
+    let mut s: Vec<StitchCmd> = (0..100_000)
+        .map(|i| StitchCmd::stitch(p(2.0 * (i % 500) as f64, 3.0 * (i / 500) as f64 + 0.1 * (i % 2) as f64)))
+        .collect();
+    s.extend((0..1000).map(|i| StitchCmd::stitch(p(1.0e6 * (i % 2) as f64, 5.0 * i as f64))));
+    let r = recognise(&s, &Options::default());
+    let hostile = t.elapsed();
+    eprintln!("100,000-stitch fill: {fill:?}; 100,000 runs + 1 km zig-zag: {hostile:?}; {:?}", r.report);
+    assert!(fill.as_secs_f64() < 20.0 && hostile.as_secs_f64() < 20.0, "{fill:?} {hostile:?}");
+}

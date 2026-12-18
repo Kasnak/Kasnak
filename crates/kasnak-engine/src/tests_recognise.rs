@@ -399,3 +399,67 @@ fn measure_round_trips() {
         }
     }
 }
+
+/// Imported stitches as one object (no file).
+fn imported_object(stitches: Vec<StitchCmd>) -> Object {
+    Object::new(Shape::Stitches { stitches }, StitchKind::Imported, 0)
+}
+
+#[test]
+fn a_line_sewn_out_and_back_on_bare_fabric_is_kept() {
+    // A satin column, a cut, then a running line out and back to where it started.
+    let mut s: Vec<StitchCmd> = (0..60)
+        .map(|i| StitchCmd::stitch(Point::new(0.2 * i as f64, if i % 2 == 0 { 0.0 } else { 3.0 })))
+        .collect();
+    s.push(StitchCmd::new(11.8, 3.0, CmdKind::Trim));
+    let line: Vec<Point> = (0..=10).map(|i| Point::new(30.0 + 2.0 * i as f64, 10.0)).collect();
+    s.push(StitchCmd::jump(line[0]));
+    s.extend(line.iter().chain(line.iter().rev().skip(1)).map(|&q| StitchCmd::stitch(q)));
+    let mut e = Engine::new();
+    e.apply(Command::AddObject { object: imported_object(s), index: None }).unwrap();
+    let r = convert(&mut e);
+    assert_eq!((r.report.satins, r.report.runs), (1, 1), "{:?}", r.report);
+    let runs =
+        e.design().objects.iter().filter(|o| o.visible && matches!(o.stitch, StitchKind::Run(_))).count();
+    assert_eq!(runs, 1, "the line is an object");
+}
+
+#[test]
+fn angles_follow_the_objects_rotation_guides_stay_and_pins_move_over() {
+    let mut a = qa("fill_holes");
+    let base = imported(&mut a, Format::Dst);
+    let angle = |e: &Engine| {
+        e.design()
+            .objects
+            .iter()
+            .find_map(|o| {
+                if let StitchKind::Fill(f) = &o.stitch { o.visible.then_some(f.angle_deg) } else { None }
+            })
+            .unwrap()
+    };
+    let mut plain = Engine::with_design(base.design().clone());
+    convert(&mut plain);
+    // Turned 90° before converting: the rows turn with it.
+    let mut turned = Engine::with_design(base.design().clone());
+    let mut o = turned.design().objects[0].clone();
+    o.transform = Affine::rotate(std::f64::consts::FRAC_PI_2);
+    let pin = kasnak_core::FunctionPin {
+        at: o.transform.apply(Point::new(0.0, 0.0)),
+        kind: kasnak_core::PinKind::Stop,
+    };
+    o.pins = vec![pin.clone()];
+    turned.apply(Command::UpdateObject { object: o.clone() }).unwrap();
+    convert(&mut turned);
+    let d = (angle(&turned) - angle(&plain) - 90.0).rem_euclid(180.0);
+    assert!(d.min(180.0 - d) < 0.2, "{} vs {}", angle(&turned), angle(&plain));
+    assert!(
+        turned.design().objects.iter().any(|x| x.visible && x.pins == vec![pin.clone()]),
+        "the pin moved over"
+    );
+    // A guide is not converted.
+    let mut guide = Engine::with_design(base.design().clone());
+    let mut g = guide.design().objects[0].clone();
+    g.guide = true;
+    guide.apply(Command::UpdateObject { object: g }).unwrap();
+    assert!(guide.convert_stitches(&[]).unwrap().commands.is_empty());
+}

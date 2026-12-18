@@ -405,7 +405,7 @@ that is not hidden remains.
   later one gets a renamed copy (`"Black (block 4)"`), so every color change and stop of the
   file survives as a color change (a pause on single-needle machines).
 - `convert_stitches(ids)` (D-118, `src/convert.rs`): the commands that turn imported objects
-  (`ids` empty = all that can be converted: visible, unlocked, no envelope) into satin columns,
+  (`ids` empty = all that can be converted: visible, unlocked, not a guide, no envelope) into satin columns,
   fills and runs, and a `ConvertStitchesResult { objects, report, commands }`. Pure: apply `commands` as
   one batch (`CONVERT_STITCHES_LABEL`). Each original stays, hidden, right before what it became;
   what is not recognised stays as stitches. The method and its measured accuracy:

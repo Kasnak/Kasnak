@@ -11,7 +11,8 @@
 
 use crate::{Engine, fabric_of, shaping};
 use kasnak_core::{
-    Command, FillParams, Object, ObjectId, Path, Point, Result, RunParams, SatinParams, Shape, StitchKind,
+    Affine, Command, Connector, FillParams, FunctionPin, Object, ObjectId, Path, Point, Result, RunParams,
+    SatinParams, Shape, StitchKind,
 };
 use kasnak_recognise::{Found, Options, Report, recognise};
 use serde::{Deserialize, Serialize};
@@ -33,10 +34,11 @@ pub struct ConvertStitchesResult {
     pub commands: Vec<Command>,
 }
 
-/// Can `o` be converted? Visible, unlocked, unwarped imported stitches.
+/// Can `o` be converted? Visible, unlocked, unwarped imported stitches that are sewn (not a guide).
 pub fn convertible(o: &Object) -> bool {
     o.visible
         && !o.locked
+        && !o.guide
         && o.envelope.is_none()
         && matches!(o.stitch, StitchKind::Imported)
         && matches!(o.shape, Shape::Stitches { .. })
@@ -62,10 +64,28 @@ impl Engine {
             }
             let Shape::Stitches { stitches } = &o.shape else { continue };
             let found = recognise(stitches, &opts);
-            let made: Vec<Object> = found.found.iter().filter_map(|f| object_of(f, o)).collect();
+            // Nothing may be lost: an object that cannot take every piece is left as it is.
+            let Some(mut made) = found
+                .found
+                .iter()
+                .zip(&found.cut_after)
+                .map(|(f, &cut)| {
+                    // Where the file cut the thread, Kasnak cuts too (not a travel run it might choose).
+                    object_of(f, o).map(|mut m| {
+                        if cut {
+                            m.connector = Connector::Trim;
+                        }
+                        m
+                    })
+                })
+                .collect::<Option<Vec<Object>>>()
+            else {
+                continue;
+            };
             if made.iter().all(|m| matches!(m.stitch, StitchKind::Imported)) {
                 continue;
             }
+            give_pins(&mut made, &o.pins);
             out.objects += 1;
             out.report += found.report;
             let mut original = o.clone();
@@ -81,9 +101,51 @@ impl Engine {
     }
 }
 
-/// A smooth path through `points` (curves where the points follow one).
+/// A smooth path through `points` (curves where the points follow one); the points as they are
+/// when that fails (too many points, a ring without area).
 fn smooth(points: &[Point], closed: bool) -> Option<Path> {
-    shaping::simplify(&Path::polyline(points, closed), SMOOTH).ok().filter(|p| !p.is_empty())
+    let raw = Path::polyline(points, closed);
+    shaping::simplify(&raw, SMOOTH)
+        .ok()
+        .filter(|p| !p.is_empty())
+        .or_else(|| (points.len() >= 2).then_some(raw))
+}
+
+/// An angle measured in the stitches' own coordinates, as Kasnak reads it: after `t` (degrees,
+/// in (-90, 90]).
+fn turned(deg: f64, t: &Affine) -> f64 {
+    let v = t.apply_vector(Point::new(deg.to_radians().cos(), deg.to_radians().sin()));
+    let mut d = v.y.atan2(v.x).to_degrees();
+    if d > 90.0 {
+        d -= 180.0;
+    } else if d <= -90.0 {
+        d += 180.0;
+    }
+    (d * 10.0).round() / 10.0
+}
+
+/// Each pin of the original goes to the new object whose stitching it lies nearest to.
+fn give_pins(made: &mut [Object], pins: &[FunctionPin]) {
+    for pin in pins {
+        let near =
+            made.iter().enumerate().map(|(k, o)| (k, distance(o, pin.at))).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((k, _)) = near {
+            made[k].pins.push(pin.clone());
+        }
+    }
+}
+
+/// Distance (design coordinates) from `p` to the nearest point of `o`'s shape.
+fn distance(o: &Object, p: Point) -> f64 {
+    let points: Vec<Point> = match &o.shape {
+        Shape::Stitches { stitches } => stitches.iter().map(|c| c.pos()).collect(),
+        Shape::Path { path } => path.flatten(0.1).into_iter().flat_map(|l| l.points).collect(),
+        Shape::Column { rail_a, rail_b, .. } => {
+            [rail_a, rail_b].iter().flat_map(|r| r.flatten(0.1)).flat_map(|l| l.points).collect()
+        }
+        _ => Vec::new(),
+    };
+    points.into_iter().map(|q| o.transform.apply(q).dist(p)).fold(f64::INFINITY, f64::min)
 }
 
 /// The object for one thing found in `src`'s stitches (same thread and transform).
@@ -100,7 +162,7 @@ fn object_of(f: &Found, src: &Object) -> Option<Object> {
                 auto_spacing: false,
                 // The rungs say which way rail B runs.
                 centre_line: rungs.len() >= 2,
-                angle_deg: *angle_deg,
+                angle_deg: angle_deg.map(|a| turned(a, &src.transform)),
                 // The file's column ends already sit where the thread should end.
                 push_comp: Some(0.0),
                 ..SatinParams::default()
@@ -108,12 +170,13 @@ fn object_of(f: &Found, src: &Object) -> Option<Object> {
         ),
         Found::Fill { outline, angle_deg, spacing, stitch_length } => (
             Shape::Path {
-                path: shaping::simplify(&shaping::polygons_to_path(outline), SMOOTH)
-                    .ok()
-                    .filter(|p| !p.is_empty())?,
+                path: {
+                    let raw = shaping::polygons_to_path(outline);
+                    shaping::simplify(&raw, SMOOTH).ok().filter(|p| !p.is_empty()).unwrap_or(raw)
+                },
             },
             StitchKind::Fill(FillParams {
-                angle_deg: *angle_deg,
+                angle_deg: turned(*angle_deg, &src.transform),
                 spacing: *spacing,
                 stitch_length: *stitch_length,
                 ..FillParams::default()
@@ -127,12 +190,23 @@ fn object_of(f: &Found, src: &Object) -> Option<Object> {
             let mut o =
                 Object::new(Shape::Stitches { stitches: stitches.clone() }, StitchKind::Imported, src.thread)
                     .with_name(src.name.clone());
-            o.locks = src.locks.clone();
+            // Kasnak ties these off and cuts after them, as it does for every object it sews.
             o.transform = src.transform;
             return Some(o);
         }
     };
+    if shape_is_empty(&shape) {
+        return None;
+    }
     let mut o = Object::new(shape, stitch, src.thread);
     o.transform = src.transform;
     Some(o)
+}
+
+fn shape_is_empty(shape: &Shape) -> bool {
+    match shape {
+        Shape::Path { path } => path.is_empty(),
+        Shape::Column { rail_a, rail_b, .. } => rail_a.is_empty() || rail_b.is_empty(),
+        _ => false,
+    }
 }

@@ -31,6 +31,8 @@ has it too. Our own method (clean room, PLAN.md §15.4); no other embroidery pro
    60° of opposite directions, overlapping by half), with at most two short passes (2 mm
    together) between them for the turn at a fill's edge. A span is split where its rows change
    between open and dense (a satin's zig-zag underlay sewn straight into its top stitching).
+   Spans denser than 0.2 mm are a line sewn back over itself (running-stitch letters), not a
+   satin or fill: their stitches go to the running lines.
 5. **Measure each span:** the row gap (each row's position from the median of its needle points;
    for parallel rows the mean over the span), the mean row angle (doubled-angle mean weighted by
    length, between a row's inner points), whether all rows are parallel (within what 0.1 mm
@@ -55,15 +57,25 @@ has it too. Our own method (clean room, PLAN.md §15.4); no other embroidery pro
    the pull compensation; the outline runs along the row ends, half a gap beyond the first and
    last row. Cells sewn one after another (only running lines or left-out pieces between) join
    when their angles differ by at most 2.5°, spacings by at most a third, and they come within
-   1.5 row gaps, also through cells sewn later; the union, closed by half a gap, is the fill. Stitch length: median of whole
-   stitches inside rows.
+   1.5 row gaps, also through cells sewn later; the union, closed by half a gap, is the fill.
+   Stitch length: median of whole stitches inside rows.
 9. **Underlay and travel.** A run or open span is left out when 70 % of points every 0.5 mm
    along it lie inside stitching sewn after it, inside the stitching around it when more of it
    follows without a cut (travel over rows already sewn), or inside (or at the edge of) the span
-   right before or after it. A few stitches out and back to where they began are a tie-in.
+   right before or after it. A few stitches out and back to where they began are a tie-in. The
+   cover test samples at most 2,000 points per piece and checks bounding boxes first, so large
+   or hostile files stay quick (100,000 stitches: about 15 ms; a zig-zag with 1 km stitches:
+   about 25 ms).
 10. **Objects.** Rails, outlines and lines are smoothed into curves within 0.1 mm
-    (`shaping::simplify`); objects keep the original's thread and transform and get Kasnak's
-    other defaults (underlay, locks, …).
+    (`shaping::simplify`), or kept as the needle points when that fails (too many points, a
+    line with no area); an object that still cannot take every piece is not converted, so no
+    piece is ever lost. Objects keep the original's thread and transform and get Kasnak's
+    other defaults (underlay, locks, …). Fill and fixed satin angles are measured in the
+    stitches' own coordinates and turned through the transform, as Kasnak reads them after it.
+    Where the file cut the thread between two objects, the first one cuts too
+    (`Connector::Trim`). Pieces kept as stitches are split wherever the file's stitching does
+    not go on, and get Kasnak's tie-ins and tie-offs. Pins of the original go to the new
+    object nearest to them. Guides are not converted.
 
 ## Limits
 
@@ -101,8 +113,8 @@ Fill angle and spacing are those of the original fill a converted fill overlaps 
 and the Pfaff test design this pairs small fills with a neighbouring fill of another angle (89.7°,
 56.7°), while every converted fill there has its original's angle. Rails and runs are compared only
 with the original's satin columns and running lines, so the Pfaff test design's text in running
-stitch has no meaningful row there. Kept as stitches: six pieces of the Pfaff test design (spiral,
-random and contour fills, a small digit).
+stitch has no meaningful row there. Kept as stitches: one piece of the Pfaff test design (its spiral
+fill).
 
 ![The logo: original (left) and converted (right)](stitches-to-objects/kasnak-logo-before-after.jpg)
 

@@ -7,8 +7,6 @@ use kasnak_core::{CmdKind, Point, StitchCmd};
 pub(crate) const SAME: f64 = 0.06;
 /// The stitches of one pass go on within this angle of the line so far (degrees).
 const PASS_DEG: f64 = 20.0;
-/// Most stitches in one pass; longer straight lines start a new pass.
-const MAX_PASS: usize = 64;
 /// A pass at least this long can be a satin stitch or a fill row (mm).
 pub(crate) const LONG: f64 = 0.7;
 /// Short passes between two rows of a fill (the turn at the edge): at most this many …
@@ -111,7 +109,7 @@ pub(crate) fn passes(nodes: &[Node]) -> Vec<Pass> {
     let mut a = 0;
     while a + 1 < nodes.len() {
         let mut b = a + 1;
-        while b + 1 < nodes.len() && b - a < MAX_PASS && nodes[b + 1].count == nodes[a + 1].count {
+        while b + 1 < nodes.len() && nodes[b + 1].count == nodes[a + 1].count {
             let (chord, next) = (nodes[b].p - nodes[a].p, nodes[b + 1].p - nodes[b].p);
             let (lc, ln) = (chord.length(), next.length());
             if lc < 1e-9 || ln < 1e-9 || chord.dot(next) < cos * lc * ln {

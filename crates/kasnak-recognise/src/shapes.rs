@@ -1,7 +1,7 @@
 //! The shapes behind the stitches: satin rails and rungs, fill cells, running lines.
 
 use crate::trace::{Measure, Node, Pass, SAME, Span, median};
-use kasnak_core::Point;
+use kasnak_core::{Point, Rect};
 use kasnak_geom::{ArcPolyline, Polygon};
 
 /// A satin column read from a span.
@@ -157,6 +157,7 @@ pub(crate) struct Cell {
     pub area: Polygon,
     /// Median length of whole stitches inside rows (`None`: every row is one stitch).
     pub stitch: Option<f64>,
+    pub bounds: Rect,
 }
 
 /// Fill cell of a span. Rows are measured in a frame where they run along x.
@@ -192,13 +193,18 @@ pub(crate) fn cell(n: &[Node], passes: &[Pass], span: &Span, m: &Measure, pull: 
     ring.extend(rows.iter().rev().map(|r| Point::new(r.2, r.0)));
     ring.push(Point::new(first.2, first.0 - h));
     let ring: Vec<Point> = ring.into_iter().map(|q| q.rotate(m.axis)).collect();
-    Some(Cell { area: Polygon::from_ring(ring), stitch: median(stitches) })
+    let area = Polygon::from_ring(ring);
+    Some(Cell { bounds: area.bounds(), area, stitch: median(stitches) })
 }
 
-/// A running line: its needle points, closed when it ends where it started.
+/// A running line: its needle points, closed when it ends where it started around an area (a
+/// line sewn out and back stays open).
 pub(crate) fn run_line(mut pts: Vec<Point>, stitch: f64) -> (Vec<Point>, bool) {
     let len = kasnak_geom::polyline::length(&pts);
-    if pts.len() >= 4 && len >= 3.0 * stitch {
+    if pts.len() >= 4
+        && len >= 3.0 * stitch
+        && kasnak_geom::polyline::signed_area(&pts).abs() >= stitch * stitch
+    {
         let gap = pts[0].dist(pts[pts.len() - 1]);
         if gap <= SAME {
             pts.pop();

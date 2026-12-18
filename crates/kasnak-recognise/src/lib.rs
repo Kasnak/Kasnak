@@ -29,7 +29,7 @@
 mod shapes;
 mod trace;
 
-use kasnak_core::{CmdKind, Point, StitchCmd};
+use kasnak_core::{CmdKind, Point, Rect, StitchCmd};
 use kasnak_geom::{JoinStyle, Polygon};
 use serde::{Deserialize, Serialize};
 use shapes::{Cell, Satin};
@@ -37,6 +37,8 @@ use trace::{Node, axis_diff, median};
 
 /// Spans sewn at a same-direction spacing wider than this are open: underlay, or kept (mm).
 pub const OPEN_SPACING: f64 = 1.2;
+/// Spans denser than this are no satin or fill but a line sewn back over itself (mm).
+const MIN_SPACING: f64 = 0.2;
 /// Runs and open spans this much covered by stitching sewn after them are underlay or travel.
 const COVERED: f64 = 0.7;
 /// Runs shorter than this are tie-ins, tie-offs or connections (mm) …
@@ -51,8 +53,10 @@ const JOIN_DEG: f64 = 2.5;
 const JOIN_SPACING: f64 = 1.34;
 /// … and they come within this many row gaps of each other.
 const JOIN_GAPS: f64 = 1.5;
-/// Samples along runs for the cover test (mm).
+/// Samples along runs for the cover test (mm) …
 const SAMPLE_STEP: f64 = 0.5;
+/// … at most this many per piece (long lines are sampled more coarsely).
+const MAX_SAMPLES: f64 = 2000.0;
 
 /// What Kasnak adds when it sews the recognised objects, taken off what the needle points
 /// measure so that the objects sew where the file did.
@@ -128,6 +132,8 @@ impl std::ops::AddAssign for Report {
 #[derive(Debug, Clone, Default)]
 pub struct Recognised {
     pub found: Vec<Found>,
+    /// Per item of `found`: the file cuts the thread after it (before the next one).
+    pub cut_after: Vec<bool>,
     pub report: Report,
 }
 
@@ -203,7 +209,10 @@ pub fn recognise(stitches: &[StitchCmd], opts: &Options) -> Recognised {
     for (si, seq) in trace::sequences(stitches).iter().enumerate() {
         let nodes = trace::fold(seq);
         let passes = trace::passes(&nodes);
-        let spans = trace::spans(&nodes, &passes);
+        let spans: Vec<trace::Span> = trace::spans(&nodes, &passes)
+            .into_iter()
+            .filter(|sp| trace::measure(&nodes, &passes, sp).spacing >= MIN_SPACING)
+            .collect();
         let mut at = 0;
         for span in &spans {
             let (a, b) = span.nodes(&passes);
@@ -283,9 +292,10 @@ fn runs(nodes: &[Node], a: usize, b: usize, seq: usize, out: &mut Vec<Piece>) {
 
 /// Points every [`SAMPLE_STEP`] along a polyline.
 fn samples(line: &[Point]) -> Vec<Point> {
+    let step = SAMPLE_STEP.max(kasnak_geom::polyline::length(line) / MAX_SAMPLES);
     let mut out = vec![line[0]];
     for w in line.windows(2) {
-        let n = (w[0].dist(w[1]) / SAMPLE_STEP).ceil().max(1.0) as usize;
+        let n = (w[0].dist(w[1]) / step).ceil().max(1.0) as usize;
         out.extend((1..=n).map(|i| w[0].lerp(w[1], i as f64 / n as f64)));
     }
     out
@@ -295,23 +305,21 @@ fn samples(line: &[Point]) -> Vec<Point> {
 /// it, inside the stitching around it when more of it follows without a cut (travel over rows
 /// already sewn), or inside (or at the edge of) the span right before or after it in the same
 /// sequence?
-fn covered(pieces: &[Piece], i: usize) -> bool {
+fn covered(pieces: &[Piece], areas: &[Option<Rect>], i: usize) -> bool {
     let me = &pieces[i];
     let pts = samples(&me.line);
-    let bounds = kasnak_core::Rect::from_points(pts.iter().copied());
+    let bounds = Rect::from_points(pts.iter().copied());
     let goes_on = pieces[i + 1..].iter().any(|p| p.seq == me.seq && p.area().is_some());
-    let earlier = pieces[..i].iter().filter(|p| goes_on && p.seq == me.seq);
-    let later: Vec<&Polygon> = pieces[i + 1..]
-        .iter()
-        .chain(earlier)
-        .filter_map(|p| p.area())
-        .filter(|a| {
-            let r = a.bounds();
-            r.min.x <= bounds.max.x
-                && r.max.x >= bounds.min.x
-                && r.min.y <= bounds.max.y
-                && r.max.y >= bounds.min.y
-        })
+    let overlaps = |r: &Rect| {
+        r.min.x <= bounds.max.x
+            && r.max.x >= bounds.min.x
+            && r.min.y <= bounds.max.y
+            && r.max.y >= bounds.min.y
+    };
+    let later: Vec<(&Polygon, Rect)> = (0..pieces.len())
+        .filter(|&j| j > i || (goes_on && pieces[j].seq == me.seq))
+        .filter_map(|j| Some((pieces[j].area()?, areas[j]?)))
+        .filter(|(_, r)| overlaps(r))
         .collect();
     let mut beside: Vec<(&Polygon, f64)> = Vec::new();
     for j in [i.wrapping_sub(1), i + 1] {
@@ -326,7 +334,7 @@ fn covered(pieces: &[Piece], i: usize) -> bool {
     let inside = pts
         .iter()
         .filter(|&&p| {
-            later.iter().any(|a| a.contains(p))
+            later.iter().any(|(a, r)| r.contains(p) && a.contains(p))
                 || beside.iter().any(|(a, d)| a.contains(p) || a.boundary_distance(p) <= *d)
         })
         .count();
@@ -336,11 +344,12 @@ fn covered(pieces: &[Piece], i: usize) -> bool {
 /// Decide underlay and travel, join fill cells, and write the result in sewing order.
 fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor: f64) -> Recognised {
     let mut report = Report { stitches: total, ..Report::default() };
-    // Underlay and travel.
+    // Underlay and travel (the bounds of what covers, worked out once).
+    let areas: Vec<Option<Rect>> = pieces.iter().map(|p| p.area().map(|a| a.bounds())).collect();
     let drop: Vec<bool> = (0..pieces.len())
         .map(|i| match pieces[i].kind {
             Kind::Tiny => true,
-            Kind::Run { .. } | Kind::Open => covered(&pieces, i),
+            Kind::Run { .. } | Kind::Open => covered(&pieces, &areas, i),
             _ => false,
         })
         .collect();
@@ -371,20 +380,34 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
 
     let mut found = Vec::new();
     let mut odd: Vec<StitchCmd> = Vec::new();
-    let flush = |odd: &mut Vec<StitchCmd>, found: &mut Vec<Found>, report: &mut Report| {
+    // Command range of every found item, for the cuts between them.
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut odd_range = (0usize, 0usize);
+    let flush = |odd: &mut Vec<StitchCmd>,
+                 found: &mut Vec<Found>,
+                 ranges: &mut Vec<(usize, usize)>,
+                 range: (usize, usize),
+                 report: &mut Report| {
         if !odd.is_empty() {
             report.kept += 1;
             found.push(Found::Stitches { stitches: std::mem::take(odd) });
+            ranges.push(range);
         }
     };
     let mut last_odd: Option<usize> = None;
     for &i in &keep {
         let p = &pieces[i];
         if let Kind::Odd = p.kind {
-            let from = if last_odd == Some(p.first) { p.first + 1 } else { p.first };
-            if last_odd.is_some() && last_odd != Some(p.first) {
-                odd.push(StitchCmd::jump(stitches[p.first].pos()));
+            // Pieces that do not go on from each other (a cut, or stitching left out between)
+            // are objects of their own, so Kasnak ties them off and cuts between them.
+            if last_odd.is_some_and(|l| l != p.first) {
+                flush(&mut odd, &mut found, &mut ranges, odd_range, &mut report);
             }
+            if odd.is_empty() {
+                odd_range.0 = p.first;
+            }
+            odd_range.1 = p.last;
+            let from = if last_odd == Some(p.first) { p.first + 1 } else { p.first };
             odd.extend(
                 stitches[from..=p.last]
                     .iter()
@@ -395,19 +418,27 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
             last_odd = Some(p.last);
             continue;
         }
-        flush(&mut odd, &mut found, &mut report);
+        flush(&mut odd, &mut found, &mut ranges, odd_range, &mut report);
         last_odd = None;
         match &p.kind {
             Kind::Satin(s, spacing) => {
                 report.satins += 1;
                 found.push(satin_of(s, *spacing / factor, None));
+                ranges.push((p.first, p.last));
             }
             Kind::Cell { .. } => {
                 let g = &groups[group_of[i].expect("every kept cell has a group")];
                 if g[0] != i {
                     continue;
                 }
-                found.extend(fill_of(&pieces, g, factor, &mut report));
+                let made = fill_of(&pieces, g, factor, &mut report);
+                // One fill for the group, or one satin per cell.
+                if made.len() == g.len() {
+                    ranges.extend(g.iter().map(|&c| (pieces[c].first, pieces[c].last)));
+                } else {
+                    ranges.push((p.first, g.iter().map(|&c| pieces[c].last).max().unwrap_or(p.last)));
+                }
+                found.extend(made);
             }
             Kind::Run { path, length, repeats } => {
                 let (path, closed) = shapes::run_line(path.clone(), *length);
@@ -426,8 +457,17 @@ fn assemble(stitches: &[StitchCmd], mut pieces: Vec<Piece>, total: usize, factor
             Kind::Open | Kind::Tiny | Kind::Odd => {}
         }
     }
-    flush(&mut odd, &mut found, &mut report);
-    Recognised { found, report }
+    flush(&mut odd, &mut found, &mut ranges, odd_range, &mut report);
+    // The file cut the thread between two items: a trim among the commands between them.
+    let cut_after = (0..found.len())
+        .map(|i| {
+            ranges.get(i + 1).is_some_and(|next| {
+                let (from, to) = (ranges[i].1 + 1, next.0);
+                from < to && stitches[from..to].iter().any(|c| c.kind == CmdKind::Trim)
+            })
+        })
+        .collect();
+    Recognised { found, cut_after, report }
 }
 
 fn satin_of(s: &Satin, spacing: f64, angle_deg: Option<f64>) -> Found {
@@ -491,7 +531,7 @@ fn joins(x: &Piece, y: &Piece) -> bool {
     let reach = JOIN_GAPS * gx;
     let near =
         |a: &Polygon, b: &Polygon| a.outer.iter().any(|&p| b.contains(p) || b.boundary_distance(p) <= reach);
-    let (bx, by) = (cx.area.bounds().inflate(reach), cy.area.bounds());
+    let (bx, by) = (cx.bounds.inflate(reach), cy.bounds);
     bx.min.x <= by.max.x
         && bx.max.x >= by.min.x
         && bx.min.y <= by.max.y
