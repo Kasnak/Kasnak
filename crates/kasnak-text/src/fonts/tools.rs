@@ -1334,7 +1334,7 @@ fn kasfont_join_ends() {
 }
 
 /// One picture of several lines, each in its own built-in font (docs, pull requests): `KASNAK_LINES` =
-/// `font:text|font:text…`, `KASNAK_H` mm (default 20), `KASNAK_ZOOM` pixels per mm (default 6) →
+/// `font:text|font:text…`, `KASNAK_H` mm (default 20), `KASNAK_ZOOM` pixels per mm (default 6), `KASNAK_GAP` lines apart in letter heights (1.9) →
 /// `lines.png`.
 #[test]
 #[ignore]
@@ -1350,7 +1350,7 @@ fn kasfont_lines() {
             align: TextAlign::Right,
             ..TextSpec::default()
         });
-        let dy = i as f64 * 1.9 * h;
+        let dy = i as f64 * num("KASNAK_GAP", 1.9) * h;
         let mut cmds: Vec<_> =
             p.commands.into_iter().filter(|c| c.kind != kasnak_core::CmdKind::End).collect();
         for c in &mut cmds {

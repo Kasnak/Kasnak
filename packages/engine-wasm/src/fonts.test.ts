@@ -97,6 +97,7 @@ describe('built-in fonts of the web build', () => {
     expect(fontsForText('사랑')).toEqual(['kasnak-korean']);
     expect(fontsForText('شكرا')).toEqual(['kasnak-arabic']);
     expect(fontsForText('שלום')).toEqual(['kasnak-hebrew']);
+    expect(fontsForText('สวัสดี')).toEqual(['kasnak-thai']);
     expect(fontsForText('愛')).toHaveLength(3);
   });
 });

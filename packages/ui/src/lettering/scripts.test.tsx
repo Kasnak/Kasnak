@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean', 'kasnak-arabic', 'kasnak-hebrew'];
+const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean', 'kasnak-arabic', 'kasnak-hebrew', 'kasnak-thai'];
 
 async function setup(text: string, isNew = false) {
   const o = newObject({ type: 'text', ...defaultTextSpec(), text }, defaultStitch('satin'), 0, 'Text');
@@ -133,6 +133,8 @@ describe('Arabic lettering (D-117)', () => {
     expect(((await scriptFont(c, 'שלום')) as { name: string } | null)?.name).toBe('kasnak-hebrew');
     expect(scriptSample('kasnak-hebrew-serif')).toBe('רקמה');
     expect(startsRtl('2026 שלום')).toBe(true);
+    expect(((await scriptFont(c, 'สวัสดี')) as { name: string } | null)?.name).toBe('kasnak-thai');
+    expect(startsRtl('สวัสดี')).toBe(false);
   });
 
   it('new Arabic text takes the Arabic font and is aligned to the right', async () => {
