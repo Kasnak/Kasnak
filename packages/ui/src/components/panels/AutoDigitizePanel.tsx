@@ -328,7 +328,7 @@ function AutoDigitizeBody() {
         ) : (
           <>
             <p className="k-field-hint">{t('digitize.description')}</p>
-            <button type="button" className="k-dropzone" onClick={() => void pick()}>
+            <button type="button" className="k-dropzone" data-lesson="digitize-pick" onClick={() => void pick()}>
               <ImagePlus size={26} aria-hidden />
               <span>{t('digitize.pick')}</span>
               <span className="k-muted">{t('digitize.formats')}</span>
@@ -551,7 +551,7 @@ function AutoDigitizeBody() {
         <button type="button" className="k-btn ghost small" onClick={close} disabled={!!busy}>
           {t('common.cancel')}
         </button>
-        <button type="button" className="k-btn primary small" disabled={!image || !!busy} onClick={() => void run()}>
+        <button type="button" className="k-btn primary small" data-lesson="digitize-make" disabled={!image || !!busy} onClick={() => void run()}>
           {busy ? <LoaderCircle size={14} className="k-spin" aria-hidden /> : <Wand2 size={14} aria-hidden />}
           {busy ? t('busy.digitizing') : t('digitize.make')}
         </button>
