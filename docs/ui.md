@@ -30,7 +30,7 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 
 CSS grid in `styles/layouts.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
 under the canvas). **Interface styles (D-69)**, picked in Settings ▸ Style (`ui.style`, store `uiStyle`,
-`html[data-ui-style]`): `canvas` (default) floats the top bar, tool bar and full-height right panel as
+`html[data-ui-style]`): `studio` is the default (owner, 2026-12-19; `canvas` was before), `canvas` floats the top bar, tool bar and full-height right panel as
 rounded cards on the canvas ground and keeps the menus behind the Kasnak button; `guided` shows one
 labelled tab per tool group (`ToolBar` › `GroupTab`, its tools in a non-modal popover) and a labelled
 Menu button; `studio` keeps the menu bar and docks everything densely. The diagram above is the

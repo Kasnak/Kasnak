@@ -1,5 +1,6 @@
-// D-69: the three interface styles. Canvas first folds the menus behind the logo, guided shows a
-// labelled tab per tool group, studio keeps the menu bar; Settings switches and remembers the style.
+// D-69: the three interface styles. Studio (the default since 2026-12-19) keeps the menu bar, canvas
+// first folds the menus behind the logo, guided shows a labelled tab per tool group; Settings switches
+// and remembers the style.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -17,9 +18,16 @@ async function renderApp(settings: Record<string, unknown> = {}) {
 }
 
 describe('interface styles (D-69)', () => {
-  it('canvas first (default): the menus sit behind the Kasnak button, every tool stays on the rail', async () => {
+  it('studio is the default: the full menu bar', async () => {
     await renderApp();
-    expect(document.documentElement.dataset.uiStyle).toBe('canvas');
+    expect(document.documentElement.dataset.uiStyle).toBe('studio');
+    const bar = screen.getByRole('navigation', { name: 'Main menu' });
+    for (const name of ['File', 'Edit', 'Arrange', 'View', 'Help']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
+  });
+
+  it('canvas first: the menus sit behind the Kasnak button, every tool stays on the rail', async () => {
+    await renderApp({ [SETTINGS.uiStyle]: 'canvas' });
+    await waitFor(() => expect(document.documentElement.dataset.uiStyle).toBe('canvas'));
     expect(screen.queryByRole('navigation', { name: 'Main menu' })).toBeNull();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Main menu' }), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
@@ -43,7 +51,8 @@ describe('interface styles (D-69)', () => {
   });
 
   it('Settings switches the style at once and remembers it', async () => {
-    const engine = await renderApp();
+    const engine = await renderApp({ [SETTINGS.uiStyle]: 'canvas' });
+    await waitFor(() => expect(document.documentElement.dataset.uiStyle).toBe('canvas'));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const styles = await screen.findByRole('radiogroup', { name: 'Style' });
     expect(within(styles).getByRole('radio', { name: /Canvas first/ }).getAttribute('aria-checked')).toBe('true');
@@ -60,8 +69,8 @@ describe('interface styles (D-69)', () => {
     expect(screen.getByRole('button', { name: 'File' })).toBeTruthy();
   });
 
-  it('an unknown stored style falls back to canvas first', async () => {
+  it('an unknown stored style falls back to the default, studio', async () => {
     await renderApp({ [SETTINGS.uiStyle]: 'neon' });
-    await waitFor(() => expect(document.documentElement.dataset.uiStyle).toBe('canvas'));
+    await waitFor(() => expect(document.documentElement.dataset.uiStyle).toBe('studio'));
   });
 });

@@ -11,6 +11,10 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
+  panels. A look you chose in Settings ▸ Style stays as it is.
+
 ## [0.8.0] — 2026-12-16
 
 ### Added
