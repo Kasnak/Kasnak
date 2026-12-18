@@ -80,6 +80,8 @@ describe('units', () => {
     expect(parseQuantity('1,5')).toBe(1.5);
     expect(parseQuantity(' -2 ')).toBe(-2);
     expect(parseQuantity('.5')).toBe(0.5);
+    expect(parseQuantity('١٢٫٥')).toBe(12.5); // Arabic-Indic digits (D-116)
+    expect(parseQuantity('۳/۱۶')).toBeCloseTo(0.1875);
     expect(parseQuantity('3/16')).toBeCloseTo(0.1875);
     expect(parseQuantity('1 3/16')).toBeCloseTo(1.1875);
     expect(parseQuantity('1-3/16')).toBeCloseTo(1.1875);

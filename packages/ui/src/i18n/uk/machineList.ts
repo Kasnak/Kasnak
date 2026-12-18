@@ -1,0 +1,41 @@
+// Ukrainian (beta, machine-translated) strings of machines/i18n.ts; same keys as machineListEn, terms in docs/i18n-glossary.md.
+import type { machineListEn } from '../../machines/i18n';
+import type { Localized } from '../en';
+
+export const machineListUk: Localized<typeof machineListEn> = {
+  search: 'Пошук машин',
+  searchPlaceholder: 'Марка або модель, напр. PE800',
+  generic: 'Будь-яка машина, за форматом файлу',
+  class: {
+    home: 'Побутова',
+    'home-multi': 'Побутова багатоголкова',
+    commercial: 'Професійна',
+    industrial: 'Промислова',
+    other: 'Інша',
+  },
+  largest: 'макс. {{size}}',
+  heads_one: '{{count}} головка',
+  heads_few: '{{count}} головки',
+  heads_many: '{{count}} головок',
+  heads_other: '{{count}} головки',
+  models_one: '{{count}} модель',
+  models_few: '{{count}} моделі',
+  models_many: '{{count}} моделей',
+  models_other: '{{count}} моделі',
+  none: 'Немає машини, що відповідає «{{query}}».',
+  findModel: 'Знайти мою машину за маркою та моделлю',
+  customHoop: 'Власні п’яльця…',
+  round: 'Круглі',
+  diameter: 'Діаметр',
+  editHoop: 'Редагувати п’яльця',
+  editHoopNamed: 'Редагувати п’яльця {{name}}',
+  saveHoop: 'Зберегти п’яльця',
+  unverified: 'не перевірено',
+  hoopIncluded: 'Входять у комплект машини',
+  hoopOptional: 'Продаються окремо',
+  hoopLegacy: 'Старіший розмір (не перевірено)',
+  sewingField: 'Вишиває до {{size}}.',
+  turnHoop: 'Повернути п’яльця на 90°',
+  preset: 'Почати з',
+  presetCustom: 'Власний розмір',
+};

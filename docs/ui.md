@@ -679,7 +679,7 @@ whole objects and would overwrite newer edits.
 
 i18next instance per app (`createI18n`), resources in `i18n/en.ts` (key source) and `i18n/tr.ts`
 (typed `Translation`, so a missing/extra key is a type error). Plurals use `_one`/`_other`.
-Language: saved setting, else the system language (`tr*` → Turkish), else English. Built-in
+Language: saved setting, else the system language when it is one of ours (`tr*` → Turkish), else English. Built-in
 fabric names/notes and generic machine names are translated by id with the engine's text as
 fallback; engine warnings show the engine's detailed English message in English and a
 translated summary per `code` in other languages. The test `i18n.test.ts` checks key parity,
@@ -687,8 +687,30 @@ interpolation variables and that every literal key used in the source exists. Co
 plurals (`counts.colors`, …). New documents in Turkish get Turkish names for the engine's default
 threads (`defaultThreads.*`).
 
-**Add a language:** add `xx.ts` typed as `Translation`, register it in `i18n/index.ts`
-(`resources`, `LANGUAGES`) and extend `Language` in the store.
+Beta languages (German, Spanish, French: D-66; Simplified and Traditional Chinese, Japanese,
+Korean, Russian, Ukrainian, Greek, Vietnamese, Arabic, Hebrew, Hindi, Thai: D-116) are folders
+`i18n/<id>/` (`index.ts` + one file per feature module), each its own chunk loaded when picked
+(`LAZY` in `i18n/index.ts`; `load: 'currentOnly'`, so `zh-Hant` does not also ask for `zh`). The newer
+ones are typed `Localized<…>` (`i18n/en.ts`): the English keys, but counts in the language's own
+plural forms (`_one`/`_few`/`_many` in Russian, all six in Arabic, only `_other` in Chinese…, plus
+`_zero` wherever English has one); `i18n.test.ts` checks every language against
+`Intl.PluralRules`. Terms: `docs/i18n-glossary.md`. `matchLanguage` maps system tags (`zh-TW`,
+`zh-Hant`, `zh-HK` → `zh-Hant`, other `zh*` → `zh-Hans`, `iw` → `he`).
+
+**Right to left (D-116):** `LANGUAGES` entries with `rtl` (Arabic, Hebrew) set
+`<html dir="rtl">` (`KasnakApp.tsx`, with Radix's `Direction.Provider` for menus and submenus). Write
+CSS with logical properties — `margin-inline-start`, `padding-inline`, `inset-inline-end`,
+`border-inline-start`, `border-start-end-radius`, `text-align: start` — never `left`/`right`, except
+for things that must not mirror: the canvas and its layers, rulers, the stitch player's timeline and
+buttons, number fields (all listed in the D-116 block at the end of `styles/index.css`) and positions
+computed in screen coordinates. A centred `left: 50%` + `translateX(-50%)` stays. Icons that point
+along the reading (chevrons, arrows, undo / redo, the panel toggle) flip by their lucide class in
+that block; media icons of the player do not. Interface fonts per script: `--font-script` in
+`styles/system.css`, chosen by `:root:lang(…)`.
+
+**Add a language:** a folder `i18n/<id>/` like `de/` (or `xx.ts` typed as `Translation` for a bundled
+one), an entry in `LANGUAGES` (own name, `beta`, `rtl`) and `LAZY`, its section in the glossary, and
+`OTHERS` in `i18n.test.ts`.
 
 ## 10. Styling and accessibility
 

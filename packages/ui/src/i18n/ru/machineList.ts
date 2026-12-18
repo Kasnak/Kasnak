@@ -1,0 +1,41 @@
+// Russian (beta, machine-translated) strings of machines/i18n.ts; same keys as machineListEn, terms in docs/i18n-glossary.md.
+import type { machineListEn } from '../../machines/i18n';
+import type { Localized } from '../en';
+
+export const machineListRu: Localized<typeof machineListEn> = {
+  search: 'Поиск машин',
+  searchPlaceholder: 'Марка или модель, например PE800',
+  generic: 'Любая машина, по формату файла',
+  class: {
+    home: 'Бытовые',
+    'home-multi': 'Бытовые многоигольные',
+    commercial: 'Полупромышленные',
+    industrial: 'Промышленные',
+    other: 'Другие',
+  },
+  largest: 'макс. {{size}}',
+  heads_one: '{{count}} головка',
+  heads_few: '{{count}} головки',
+  heads_many: '{{count}} головок',
+  heads_other: '{{count}} головки',
+  models_one: '{{count}} модель',
+  models_few: '{{count}} модели',
+  models_many: '{{count}} моделей',
+  models_other: '{{count}} модели',
+  none: 'Нет машин по запросу «{{query}}».',
+  findModel: 'Найти мою машину по марке и модели',
+  customHoop: 'Свои пяльцы…',
+  round: 'Круглые',
+  diameter: 'Диаметр',
+  editHoop: 'Изменить пяльцы',
+  editHoopNamed: 'Изменить пяльцы {{name}}',
+  saveHoop: 'Сохранить пяльцы',
+  unverified: 'не проверено',
+  hoopIncluded: 'Входят в комплект машины',
+  hoopOptional: 'Продаются отдельно',
+  hoopLegacy: 'Старый размер (не проверен)',
+  sewingField: 'Поле вышивки до {{size}}.',
+  turnHoop: 'Повернуть пяльцы на 90°',
+  preset: 'Начать с',
+  presetCustom: 'Свой размер',
+};

@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FINE_STEP_MM, formatLength, parseLength, roundLength, stepLength, toUnit, unitSymbol, usesFractions, type LengthUnit } from '../../lib/units';
+import { FINE_STEP_MM, formatLength, latinDigits, parseLength, roundLength, stepLength, toUnit, unitSymbol, usesFractions, type LengthUnit } from '../../lib/units';
 import { useLengthUnit } from './useLengthUnit';
 
 /** Largest range (mm) of a field that stays in mm when the unit is centimetres (stitch settings). */
@@ -43,7 +43,7 @@ export function clampStep(v: number, min?: number, max?: number, decimals = 2): 
 }
 
 export function parseNumber(text: string): number | null {
-  const s = text.trim().replace(/\s/g, '').replace(',', '.');
+  const s = latinDigits(text).trim().replace(/\s/g, '').replace(',', '.');
   if (s === '' || s === '-' || s === '.') return null;
   const v = Number(s);
   return Number.isFinite(v) ? v : null;

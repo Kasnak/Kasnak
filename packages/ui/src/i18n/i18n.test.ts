@@ -4,7 +4,19 @@ import { tr } from './tr';
 import { de } from './de';
 import { es } from './es';
 import { fr } from './fr';
-import { createI18n, LANGUAGES, matchLanguage } from '.';
+import { zhHans } from './zh-Hans';
+import { zhHant } from './zh-Hant';
+import { ja } from './ja';
+import { ko } from './ko';
+import { ru } from './ru';
+import { uk } from './uk';
+import { el } from './el';
+import { vi } from './vi';
+import { ar } from './ar';
+import { he } from './he';
+import { hi } from './hi';
+import { th } from './th';
+import { createI18n, languageDir, LANGUAGES, matchLanguage } from '.';
 
 type Tree = { [k: string]: string | Tree };
 
@@ -28,7 +40,34 @@ const SOURCES = import.meta.glob(['../**/*.{ts,tsx}', '!../**/*.test.*', '!../te
 const enKeys = flatten(en as unknown as Tree);
 const trKeys = flatten(tr as unknown as Tree);
 // every language but English, with its strings (the beta ones are loaded on demand in the app)
-const OTHERS = { tr, de, es, fr } as const;
+const OTHERS = { tr, de, es, fr, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, ru, uk, el, vi, ar, he, hi, th } as const;
+
+const PLURAL = /_(zero|one|two|few|many|other)$/;
+/** English plural keys by their base ("props.multi" → its forms' {{variables}}). */
+const enPlurals = new Map<string, Set<string>>();
+for (const [k, v] of enKeys) {
+  const m = k.match(PLURAL);
+  if (m) enPlurals.set(k.slice(0, -m[0].length), new Set([...(enPlurals.get(k.slice(0, -m[0].length)) ?? []), ...vars(v)]));
+}
+function vars(s: string) {
+  return [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+}
+/**
+ * The keys a language must have: English's, with each count in the language's own plural forms —
+ * those whole numbers use (Russian one / few / many, Arabic all six, Japanese only other), plus
+ * "other" and, where English has one, "zero" (i18next asks for it for 0 in every language, D-116).
+ */
+function expectedKeys(lang: string): string[] {
+  const rules = new Intl.PluralRules(lang);
+  const forms = new Set(['other']);
+  for (let n = 0; n <= 1000; n++) forms.add(rules.select(n));
+  const keys = [...enKeys.keys()].filter((k) => !(PLURAL.test(k) && enPlurals.has(k.replace(PLURAL, ''))));
+  for (const base of enPlurals.keys()) {
+    for (const f of forms) keys.push(`${base}_${f}`);
+    if (enKeys.has(`${base}_zero`) && !forms.has('zero')) keys.push(`${base}_zero`);
+  }
+  return keys.sort();
+}
 
 /** Does `key` resolve (directly or as a plural form)? */
 function has(map: Map<string, string>, key: string) {
@@ -43,13 +82,17 @@ describe('translations', () => {
   describe.each(Object.entries(OTHERS))('%s', (lang, strings) => {
     const keys = flatten(strings as unknown as Tree);
 
-    it('has exactly the English keys', () => {
-      expect([...keys.keys()].sort()).toEqual([...enKeys.keys()].sort());
+    it('has exactly the English keys, with its own plural forms', () => {
+      expect([...keys.keys()].sort()).toEqual(expectedKeys(lang));
     });
 
     it('keeps the same interpolation variables', () => {
-      const vars = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
-      for (const [k, v] of enKeys) expect(vars(keys.get(k) ?? ''), `${lang}: ${k}`).toEqual(vars(v));
+      for (const [k, v] of keys) {
+        const base = k.replace(PLURAL, '');
+        // a plural form may leave {{count}} out ("one object"), but uses no variable English lacks
+        if (PLURAL.test(k) && enPlurals.has(base)) for (const x of vars(v)) expect(enPlurals.get(base), `${lang}: ${k}`).toContain(x);
+        else expect(vars(v), `${lang}: ${k}`).toEqual(vars(enKeys.get(k) ?? ''));
+      }
     });
 
     it('has no empty strings', () => {
@@ -132,12 +175,39 @@ describe('translations', () => {
     expect(i18n.t('menu.file')).toBe('Archivo');
   });
 
+  it('uses each language\'s own plural forms (D-116)', async () => {
+    const i18n = createI18n('en');
+    await i18n.changeLanguage('ru');
+    const form = (lang: string, n: number) => `multi_${new Intl.PluralRules(lang).select(n)}` as 'multi_other';
+    for (const n of [1, 3, 5, 21]) expect(i18n.t('props.multi', { count: n })).toBe(ru.props[form('ru', n)].replace('{{count}}', String(n)));
+    await i18n.changeLanguage('ar');
+    for (const n of [0, 1, 2, 3, 11, 100]) expect(i18n.t('props.multi', { count: n })).toBe(ar.props[form('ar', n)].replace('{{count}}', String(n)));
+    await i18n.changeLanguage('zh-Hant');
+    expect(i18n.language).toBe('zh-Hant');
+    expect(i18n.t('props.multi', { count: 1 })).toBe(zhHant.props.multi_other.replace('{{count}}', '1'));
+    expect(i18n.t('menu.file')).toBe(zhHant.menu.file);
+  });
+
   it('picks our language from a stored choice or a system language tag', () => {
     expect(matchLanguage('de-AT')).toBe('de');
     expect(matchLanguage('fr_CA')).toBe('fr');
     expect(matchLanguage('ES')).toBe('es');
     expect(matchLanguage('tr')).toBe('tr');
     expect(matchLanguage('pt-BR')).toBeNull();
+    // D-116: script and region pick the Chinese; old Hebrew code
+    expect(matchLanguage('zh-CN')).toBe('zh-Hans');
+    expect(matchLanguage('zh')).toBe('zh-Hans');
+    expect(matchLanguage('zh-Hans')).toBe('zh-Hans');
+    expect(matchLanguage('zh-TW')).toBe('zh-Hant');
+    expect(matchLanguage('zh-hk')).toBe('zh-Hant');
+    expect(matchLanguage('zh-Hant-TW')).toBe('zh-Hant');
+    expect(matchLanguage('ja-JP')).toBe('ja');
+    expect(matchLanguage('ar-EG')).toBe('ar');
+    expect(matchLanguage('iw')).toBe('he');
+    expect(matchLanguage('th-TH')).toBe('th');
+    expect(languageDir('ar')).toBe('rtl');
+    expect(languageDir('he')).toBe('rtl');
+    expect(languageDir('ja')).toBe('ltr');
     expect(matchLanguage(undefined)).toBeNull();
     expect(matchLanguage(42)).toBeNull();
   });

@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import * as Tooltip from '@radix-ui/react-tooltip';
+import * as Direction from '@radix-ui/react-direction'; // D-116: menus open the mirrored way in Arabic and Hebrew
 import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
 import { eventCombo, findAction, tabCombos } from './app/actions';
-import { createI18n } from './i18n';
+import { createI18n, languageDir } from './i18n';
 import { Controller } from './store/controller';
 import { createAppStore, documentName, isDirty } from './store/store';
 import { CanvasView } from './canvas/CanvasView';
@@ -167,6 +168,7 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.lang = language;
+    document.documentElement.dir = languageDir(language); // D-116: Arabic and Hebrew mirror the interface
   }, [language]);
 
   // D-69: the interface style's tokens apply to portals (menus, dialogs, tooltips) too.
@@ -357,6 +359,7 @@ function Shell() {
   }, [c]);
 
   return (
+    <Direction.Provider dir={languageDir(language)}>
     <div
       className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}${propsCollapsed ? ' k-props-collapsed' : ''}`}
       data-platform={c.engine.platform}
@@ -410,5 +413,6 @@ function Shell() {
       <Toasts />
       <BusyOverlay />
     </div>
+    </Direction.Provider>
   );
 }

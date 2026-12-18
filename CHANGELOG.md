@@ -11,6 +11,16 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Twelve more interface languages (beta)** in Settings ▸ Language, each in its own name: 中文（简体）, 中文（繁體）,
+  日本語, 한국어, Русский, Українська, Ελληνικά, Tiếng Việt, العربية, עברית, हिन्दी and ไทย (PLAN.md D-116). If your
+  system uses one of them, Kasnak starts in it. They were translated by machine with the words of each country's
+  embroidery trade; **no native speaker has checked them yet**, so corrections are very welcome
+  (`docs/i18n-glossary.md`).
+- **Arabic and Hebrew read right to left:** the whole interface mirrors (toolbars, panels, menus, dialogs, the
+  sewing order), while the design canvas, the rulers, the stitch player and numbers stay as they are.
+- Number fields also read digits typed on an Arabic keyboard (٠١٢…).
+
 ## [0.8.0] — 2026-12-16
 
 ### Added
