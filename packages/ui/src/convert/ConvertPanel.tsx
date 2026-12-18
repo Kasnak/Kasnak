@@ -22,9 +22,9 @@ import { stitchLayer } from '../production/mockup';
 
 export const CONVERT_FN = 'shape.convertStitches';
 
-/** Stitches from a machine file the engine converts: visible, unlocked, not warped. */
+/** Stitches from a machine file the engine converts: visible, unlocked, sewn (no guide), not warped. */
 export const convertible = (o: KObject): boolean =>
-  o.stitch.type === 'imported' && o.shape.type === 'stitches' && o.visible && !o.locked && !o.envelope;
+  o.stitch.type === 'imported' && o.shape.type === 'stitches' && o.visible && !o.locked && !o.guide && !o.envelope;
 
 const allConvertible = (s: AppState): KObject[] => s.design?.objects.filter(convertible) ?? [];
 const selectedConvertible = (s: AppState): ObjectId[] => {
@@ -67,7 +67,12 @@ function Picture({ pattern, area, label }: { pattern: PatternData | null; area: 
   const realistic = useController().engine.features.realisticRender;
   useEffect(() => {
     const cv = ref.current;
-    if (!cv || !pattern || !area) return;
+    if (!cv) return;
+    // Nothing (yet): an empty picture, never the last one.
+    if (!pattern || !area) {
+      cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
+      return;
+    }
     const dpr = globalThis.devicePixelRatio || 1;
     const [w, h] = [Math.max(1, cv.clientWidth || 130), Math.max(1, cv.clientHeight || 130)];
     const [bw, bh] = [Math.max(1, area.maxX - area.minX), Math.max(1, area.maxY - area.minY)];
@@ -103,11 +108,15 @@ function ConvertBody() {
   const [res, setRes] = useState<ConvertStitchesResult | null>(null);
   const [after, setAfter] = useState<PatternData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Worked out after a short pause (latest wins), so edits with the panel open never queue
+  // whole conversions ahead of the canvas.
   useEffect(() => {
     let off = false;
     setRes(null);
     setAfter(null);
     const run = async () => {
+      await new Promise((r) => setTimeout(r, 120));
+      if (off) return;
       const r = await c.engine.convertStitches!(key ? key.split(',') : []);
       if (off) return;
       setRes(r);
@@ -135,6 +144,9 @@ function ConvertBody() {
     if (!r?.commands.length) return;
     if (await c.exec(() => c.batch(r.commands, cmdLabel('convert.cmd')))) {
       closeFunctionPanel(c, CONVERT_FN);
+      // The new objects, not the hidden original.
+      const made = r.commands.flatMap((cmd) => (cmd.type === 'add_object' ? [cmd.object.id] : []));
+      if (made.length) c.select(made, { exact: true });
       c.toast('success', t('convert.done'));
     }
   };

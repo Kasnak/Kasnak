@@ -49,6 +49,9 @@ describe('convert to objects (D-118)', () => {
     expect(panel.getByRole('img', { name: 'After' })).toBeTruthy();
     fireEvent.click(panel.getByRole('button', { name: 'Convert' }));
     await waitFor(() => expect(engine.mock.getDesign().objects.map((o) => [o.stitch.type, o.visible])).toEqual([['imported', false], ['fill', true]]));
+    // The new object is selected, not the hidden original.
+    await waitFor(() => expect(within(screen.getByRole('listbox', { name: 'Sewing order' })).getAllByRole('option').filter((o) => o.getAttribute('aria-selected') === 'true').length).toBe(1));
+    expect(within(screen.getByRole('listbox', { name: 'Sewing order' })).getAllByRole('option')[1].getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('button', { name: /^Undo/ })[0].getAttribute('aria-label')).toBe('Undo Convert to objects');
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Convert to objects' })).toBeNull());
   });
