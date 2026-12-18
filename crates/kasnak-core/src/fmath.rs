@@ -2,7 +2,7 @@
 //!
 //! `f64::sin`, `cos`, `atan2`, `hypot` and friends call the system's maths library, and the
 //! libraries round the last bit differently: the same design sewed a few stitches differently
-//! on each system (measured 2026-12-18: 1–30 % of inputs differ between Windows and the web
+//! on each system (measured 2026-12-18: up to 31 % of inputs differ between Windows and the web
 //! edition). The [`KMath`] methods of the generation crates use the pure-Rust `libm` instead,
 //! which gives the same bits everywhere, but only for designs whose `defaults_version` is
 //! [`PORTABLE_MATH_VERSION`] or later. Older designs keep the system's maths, so they sew
