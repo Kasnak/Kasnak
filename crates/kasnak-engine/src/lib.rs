@@ -33,6 +33,7 @@ mod assets;
 mod colorway;
 mod columns;
 mod comments;
+mod convert;
 mod density;
 mod ends;
 mod envelope;
@@ -74,6 +75,8 @@ pub use applique_batch::APPLIQUE_OVERLAP_MM;
 pub use assets::MAX_ASSET_BYTES;
 pub use colorway::ExportOptions;
 pub use columns::BREAK_INTO_COLUMNS_LABEL;
+pub use convert::{CONVERT_STITCHES_LABEL, ConvertResult, convertible};
+pub use kasnak_recognise::Report as RecogniseReport;
 pub use density::{DENSITY_CELL_RANGE, DensityGrid, MAX_DENSITY_CELLS, THREAD_WIDTH, density_of};
 pub use envelope::{FRAME_TOLERANCE, shape_frame};
 pub use forward::{ImportReport, MachineImportOptions, VectorExportOptions, convert_file, convert_file_with};
@@ -1635,6 +1638,8 @@ mod tests_k5;
 mod tests_multi;
 #[cfg(test)]
 mod tests_plan;
+#[cfg(test)]
+mod tests_recognise;
 #[cfg(test)]
 mod tests_shaping;
 #[cfg(test)]
