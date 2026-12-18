@@ -788,6 +788,35 @@ system fonts still shape a mixed line as one run.
 Rebuild: `KASNAK_FONT=kasnak-arabic,kasnak-arabic-kufi KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release
 build_builtin_fonts -- --ignored` (under a minute). Words: `KASNAK_FONT=… KASNAK_WORDS="محمد|شكرا" … kasfont_words`.
 
+#### Hebrew
+
+![Hebrew with and without vowel points, sewn at 20 mm](../ux/hebrew-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | letter height = | smallest size |
+|---|---|---|---|---|
+| `kasnak-hebrew` | sans | Noto Sans Hebrew Medium | the letters (median of ב ה כ מ) | 10 mm |
+| `kasnak-hebrew-serif` | serif | Frank Ruhl Libre Medium (also Latin letters) | the letters | 12 mm |
+
+The same machinery as Arabic, without joins: the line reads from the right, vowel points and the shin and sin dots sit
+where the font's `GPOS` puts them, final forms (ך ם ן ף ץ) are characters of their own, and brackets around a Latin word
+are mirrored. New text typed in Hebrew takes `kasnak-hebrew` and is aligned to the right. Smallest size: below 10 mm
+(sans) the dagesh runs into its letter and the points into each other; text without points sews clean at 8 mm.
+
+Measured at 20 mm (`kasfont_words`; cuts are one per letter gap and per point):
+
+| text | sans: cuts / thread outside the columns | serif |
+|---|---|---|
+| שלום | 3 / 1.6 % | 3 / 0.1 % |
+| שָׁלוֹם | 6 / 1.5 % | 6 / 0.1 % |
+| ירושלים | 6 / 1.5 % | 6 / 0.2 % |
+| חג שמח 2026 | 8 / 1.0 % | 8 / 0.3 % |
+
+`kasnak census --chars` (the 27 letters, 10 and 20 mm): no needle points outside the letters, no extra cuts, no visible
+travel and no bare cloth in either font.
+
+Known limits: no reader of Hebrew and no sew-out has checked the fonts; cantillation marks (טעמים) are placed by the font
+but were not looked at; Noto Sans Hebrew has no Latin letters (a Latin word in it is sewn as boxes; the serif has them).
+
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 
 Code: `join.rs`, `hollow.rs`, `cache.rs`. Every output change for existing settings needs

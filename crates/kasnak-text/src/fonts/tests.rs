@@ -483,6 +483,7 @@ mod east_asian {
         assert_eq!(font("愛與和平"), Some("kasnak-chinese-traditional"));
         assert_eq!(font("刺繍"), Some("kasnak-japanese"));
         assert_eq!(font("بسم الله"), Some("kasnak-arabic"));
+        assert_eq!(font("שלום"), Some("kasnak-hebrew"));
     }
 }
 
@@ -612,4 +613,35 @@ mod arabic {
             }
         }
     }
+}
+
+/// Hebrew (D-117): letters read from the right, points stay with their letter, a Latin word keeps its order.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn hebrew_reads_from_the_right() {
+    for name in ["kasnak-hebrew", "kasnak-hebrew-serif"] {
+        let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
+        assert!(font.layout().is_some() && font.license.starts_with("SIL OFL 1.1"));
+        for c in "אבגדהוזחטיכךלמםנןסעפףצץקרשת0123456789".chars() {
+            assert!(font.glyph(c).is_some(), "{name} lacks {c}");
+        }
+        let o = text_object("x", FontRef::Builtin { name: name.into() }, 20.0, GlyphStitch::Auto);
+        let Shape::Text(spec) = &o.shape else { unreachable!() };
+        let letters = |text: &str| -> Vec<String> {
+            let lines = super::sew::shape_lines(
+                font,
+                text,
+                spec,
+                &o.underlay,
+                kasnak_core::defaults::DEFAULTS_VERSION,
+            );
+            lines[0].iter().map(|g| g.label.clone()).collect()
+        };
+        assert_eq!(letters("שלום"), ["ם", "ו", "ל", "ש"], "{name}");
+        // Points are part of their letter.
+        assert_eq!(letters("שָׁלוֹם"), ["ם", "וֹ", "ל", "שָׁ"], "{name}");
+        // The brackets around a Latin word are mirrored: "(Ali) בוט" on the cloth.
+        assert_eq!(letters("טוב (Ali)"), [")", "A", "l", "i", "(", " ", "ב", "ו", "ט"], "{name}");
+    }
+    assert_eq!(crate::font_for_script("שלום"), Some("kasnak-hebrew"));
 }

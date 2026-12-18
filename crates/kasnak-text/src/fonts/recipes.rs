@@ -396,13 +396,44 @@ pub(crate) const RECIPES: &[Recipe] = &[
         tracking: 0,
         sets: &[],
     },
+    Recipe {
+        name: "kasnak-hebrew",
+        kind: FontCategory::Sans,
+        category: "Hebrew, sans",
+        package: "noto-sans-hebrew",
+        file: "500Medium/NotoSansHebrew_500Medium.ttf",
+        family: "Noto Sans Hebrew Medium",
+        params: base,
+        // Vowel points stay apart from 10 mm; below, the dagesh runs into its letter.
+        style: |s| Style { min_height_mm: 10.0, max_height_mm: 60.0, run_below_mm: 5.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
+    Recipe {
+        name: "kasnak-hebrew-serif",
+        kind: FontCategory::Serif,
+        category: "Hebrew, serif",
+        package: "frank-ruhl-libre",
+        file: "500Medium/FrankRuhlLibre_500Medium.ttf",
+        family: "Frank Ruhl Libre Medium",
+        params: base,
+        style: |s| Style { min_height_mm: 12.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
 ];
 
 /// Fonts that keep their source's shaping rules (D-117), and the letters whose height is the letter
 /// height: the alef, Hebrew letters, Thai consonants, the Devanagari headline.
 fn script_height(name: &str) -> Option<&'static str> {
     let prefix = |p: &str| name == p || name.starts_with(&format!("{p}-"));
-    if prefix("kasnak-arabic") { Some("ا") } else { None }
+    if prefix("kasnak-arabic") {
+        Some("ا")
+    } else if prefix("kasnak-hebrew") {
+        Some("בהכמ")
+    } else {
+        None
+    }
 }
 
 // Character sets: the national standards (which characters a font of that country has).
