@@ -27,6 +27,8 @@ impl Key {
     pub(crate) fn new(kind: &str) -> Key {
         let mut h = DefaultHasher::new();
         kind.hash(&mut h);
+        // Glyphs sewn with the portable maths differ from the system's (D-120).
+        kasnak_core::fmath::portable().hash(&mut h);
         Key(h)
     }
 
@@ -137,10 +139,17 @@ where
     for (i, job) in jobs.into_iter().enumerate() {
         buckets[i % threads].push(job);
     }
+    // Workers take the caller's maths with them (D-120).
+    let portable = kasnak_core::fmath::portable();
     std::thread::scope(|s| {
         let handles: Vec<_> = buckets
             .into_iter()
-            .map(|b| s.spawn(move || b.into_iter().map(|(k, f)| (k, f())).collect::<Vec<_>>()))
+            .map(|b| {
+                s.spawn(move || {
+                    let _maths = kasnak_core::fmath::Scope::set(portable);
+                    b.into_iter().map(|(k, f)| (k, f())).collect::<Vec<_>>()
+                })
+            })
             .collect();
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     })

@@ -5,6 +5,7 @@ use super::*;
 use crate::shaping::{
     BoolOp, JoinStyle, MIN_ISLAND_AREA, NODE_GAP, boolean, break_apart, divide, knife, offset, simplify,
 };
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, FillParams, Hoop, HoopShape, NodeKind, Path, PathNode, RunParams, SatinParams, SubPath,
     UnderlayStrength,
@@ -98,7 +99,7 @@ fn star(rng: &mut Rng, c: Point, base: f64, n: usize) -> Vec<Point> {
         .map(|i| {
             let a = i as f64 / n as f64 * std::f64::consts::TAU;
             let r = base * rng.range(0.5, 1.0);
-            Point::new(c.x + r * a.cos(), c.y + r * a.sin())
+            Point::new(c.x + r * a.k_cos(), c.y + r * a.k_sin())
         })
         .collect()
 }
@@ -109,8 +110,8 @@ fn traced_blob(n: usize, noise: f64) -> Path {
     let pts: Vec<Point> = (0..n)
         .map(|i| {
             let a = i as f64 / n as f64 * std::f64::consts::TAU;
-            let r = 20.0 + 3.0 * (3.0 * a).sin() + 1.5 * (5.0 * a).cos() + rng.range(-noise, noise);
-            Point::new(r * a.cos(), r * a.sin())
+            let r = 20.0 + 3.0 * (3.0 * a).k_sin() + 1.5 * (5.0 * a).k_cos() + rng.range(-noise, noise);
+            Point::new(r * a.k_cos(), r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -243,7 +244,7 @@ fn offset_areas_and_lines() {
     for n in ring {
         let dx = (n.p.x - 0.5).abs() - 0.5;
         let dy = (n.p.y - 0.5).abs() - 0.5;
-        let d = if dx > 0.0 && dy > 0.0 { dx.hypot(dy) } else { dx.max(dy) };
+        let d = if dx > 0.0 && dy > 0.0 { dx.k_hypot(dy) } else { dx.max(dy) };
         assert!((d - 50.0).abs() <= shaping::FLATTEN_TOLERANCE + 1e-6, "{d}");
     }
     // Open lines become strokes (round caps for round joins).
@@ -301,7 +302,7 @@ fn pixel_staircase() -> Path {
     let mut pts: Vec<Point> = Vec::new();
     for i in 0..4000 {
         let a = i as f64 / 4000.0 * std::f64::consts::TAU;
-        let mut q = p(10.0 * a.cos(), 10.0 * a.sin());
+        let mut q = p(10.0 * a.k_cos(), 10.0 * a.k_sin());
         // Square notch on the right: x limited to 6 for |y| < 3.
         if q.y.abs() < 3.0 && q.x > 6.0 {
             q.x = 6.0;
@@ -357,7 +358,7 @@ fn simplify_keeps_corners_and_lines() {
     let mut d = vec![p(0.0, -10.0)];
     for i in 0..=200 {
         let a = -std::f64::consts::FRAC_PI_2 + i as f64 / 200.0 * std::f64::consts::PI;
-        d.push(p(10.0 * a.cos(), 10.0 * a.sin()));
+        d.push(p(10.0 * a.k_cos(), 10.0 * a.k_sin()));
     }
     d.push(p(0.0, 0.0));
     let dp = Path::polyline(&d, true);
@@ -371,7 +372,7 @@ fn simplify_keeps_corners_and_lines() {
     let e = Path::ellipse(0.0, 0.0, 10.0, 6.0);
     assert_eq!(simplify(&e, 0.1).unwrap(), e);
     // Open noisy line.
-    let wave: Vec<Point> = (0..400).map(|i| p(i as f64 * 0.1, 3.0 * (i as f64 * 0.05).sin())).collect();
+    let wave: Vec<Point> = (0..400).map(|i| p(i as f64 * 0.1, 3.0 * (i as f64 * 0.05).k_sin())).collect();
     let wp = Path::polyline(&wave, false);
     let s = simplify(&wp, 0.05).unwrap();
     assert!(!s.subpaths[0].closed);

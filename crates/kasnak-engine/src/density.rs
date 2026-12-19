@@ -67,6 +67,7 @@ impl Engine {
     /// Jumps are not thread and are left out; lock stitches and travel runs count. An empty
     /// design gives an empty grid (`cols == rows == 0`).
     pub fn density_grid(&mut self, cell: f64) -> Result<DensityGrid> {
+        let _maths = self.maths();
         let pattern = self.stitch_pattern()?;
         Ok(density_of(&pattern.commands, cell))
     }

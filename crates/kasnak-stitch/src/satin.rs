@@ -40,6 +40,7 @@ use crate::common::{
 };
 use crate::shape::{Geo, Line, polygons_of};
 use crate::underlay;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     CornerStyle, Point, SatinParams, SatinTop, SatinZigzag, Underlay, UnderlayKind, UnderlayLayer,
 };
@@ -330,7 +331,7 @@ pub(crate) fn from_centre_line(centre: &[Point], width: f64, closed: bool) -> Op
             if th < corner {
                 return 0.0;
             }
-            let d = half * (th / 2.0).tan();
+            let d = half * (th / 2.0).k_tan();
             d.min(0.45 * seg_len((i + n - 1) % n).min(seg_len(i))).max(0.0)
         })
         .collect();
@@ -403,7 +404,7 @@ fn styled_corners(c: &[Point], half: f64, closed: bool, max_deg: f64) -> Vec<Opt
             if !(CORNER_DEG.to_radians()..=max_deg.to_radians()).contains(&th) {
                 return None;
             }
-            let zone = half * (th / 2.0).tan();
+            let zone = half * (th / 2.0).k_tan();
             let room = seg_len((i + n - 1) % n).min(seg_len(i));
             (zone.is_finite() && zone <= 0.45 * room).then_some(StyledCorner { theta: th, zone })
         })
@@ -547,7 +548,7 @@ fn mitred_column(c: &[Point], half: f64, closed: bool, corners: &[Option<StyledC
             if th < corner {
                 return 0.0;
             }
-            let d = half * (th / 2.0).tan();
+            let d = half * (th / 2.0).k_tan();
             d.min(0.45 * seg_len((i + n - 1) % n).min(seg_len(i))).max(0.0)
         })
         .collect();
@@ -564,7 +565,7 @@ fn mitred_column(c: &[Point], half: f64, closed: bool, corners: &[Option<StyledC
     let mitre_pair = |v: Point, u: Point, s: f64, sc: &StyledCorner, before: bool, inner_a: bool| {
         let n_in = if inner_a { u.perp() } else { -u.perp() };
         let outer = v + u * s - n_in * half;
-        let cot = 1.0 / (sc.theta / 2.0).tan();
+        let cot = 1.0 / (sc.theta / 2.0).k_tan();
         let across = (s.abs() * cot).min(half) * s.signum();
         let inner = if before { v + u * s - n_in * across } else { v + u * s + n_in * across };
         if inner_a { (inner, outer) } else { (outer, inner) }
@@ -669,14 +670,14 @@ fn fixed_directions(col: &Column, centre: &[Point], angle: f64) -> Vec<(Point, P
     // Light smoothing only: a wide window tilts the tangent on tight curves (the chord of an
     // S-bend through its inflection is not parallel to it).
     let h = 1.5 * PAIR_STEP;
-    let u = Point::new(angle.cos(), angle.sin());
+    let u = Point::new(angle.k_cos(), angle.k_sin());
     let lim = FIXED_MIN_ANGLE_DEG.to_radians();
     let hyst = FIXED_FLIP_DEG.to_radians();
     let (pi, half_pi) = (std::f64::consts::PI, std::f64::consts::FRAC_PI_2);
     let tangents: Vec<Point> = (0..n).map(|i| cp.smooth_tangent_at(cum[i], h)).collect();
     // Angle of the stitch line relative to the column direction, in (-90°, 90°].
     let psi_of = |t: Point| -> f64 {
-        let mut psi = u.dot(t.perp()).atan2(u.dot(t));
+        let mut psi = u.dot(t.perp()).k_atan2(u.dot(t));
         if psi > half_pi {
             psi -= pi;
         } else if psi <= -half_pi {
@@ -710,7 +711,7 @@ fn fixed_directions(col: &Column, centre: &[Point], angle: f64) -> Vec<(Point, P
             let psi = psi_of(t);
             lean = next_lean(lean, psi);
             let rel = if psi.abs() >= lim { psi } else { lean * lim };
-            (t, t * rel.cos() + t.perp() * rel.sin())
+            (t, t * rel.k_cos() + t.perp() * rel.k_sin())
         })
         .collect()
 }
@@ -731,11 +732,13 @@ pub(crate) fn fixed_angle_column(col: &Column, angle: f64) -> Column {
     // The same column is re-sampled for both sides (`swapped`) while sequencing: remember
     // the last few results.
     thread_local! {
-        static MEMO: std::cell::RefCell<Vec<(f64, Column, Column)>> = const { std::cell::RefCell::new(Vec::new()) };
+        // Keyed on the maths too (D-120): (portable, angle, input, output).
+        static MEMO: std::cell::RefCell<Vec<(bool, f64, Column, Column)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
+    let portable = kasnak_core::fmath::portable();
     let hit = MEMO.with(|m| {
-        m.borrow().iter().find_map(|(a, input, out)| {
-            if a.to_bits() != angle.to_bits() || input.closed != col.closed {
+        m.borrow().iter().find_map(|(p, a, input, out)| {
+            if *p != portable || a.to_bits() != angle.to_bits() || input.closed != col.closed {
                 None
             } else if input.a == col.a && input.b == col.b {
                 Some(out.clone())
@@ -759,7 +762,7 @@ pub(crate) fn fixed_angle_column(col: &Column, angle: f64) -> Column {
         if m.len() >= 4 {
             m.remove(0);
         }
-        m.push((angle, col.clone(), out.clone()));
+        m.push((portable, angle, col.clone(), out.clone()));
     });
     out
 }
@@ -813,7 +816,7 @@ fn resample_fixed(col: &Column, angle: f64) -> Column {
         paths[side].point_at(s)
     };
     let idx = SegmentIndex::new(segs);
-    let lim_sin = FIXED_MIN_ANGLE_DEG.to_radians().sin();
+    let lim_sin = FIXED_MIN_ANGLE_DEG.to_radians().k_sin();
     // Outline parameter of a hit expected on side `want`.
     let param = |h: &(f64, Point, usize), want: usize| -> Option<f64> {
         let (side, s0) = *info.get(h.2)?;
@@ -1011,7 +1014,7 @@ fn resample_fixed(col: &Column, angle: f64) -> Column {
     };
     // Skew of a line: |sin| of its angle to the column direction at pair `i` (1 where
     // undefined).
-    let min_sin = (FIXED_MIN_ANGLE_DEG - 2.0).to_radians().sin();
+    let min_sin = (FIXED_MIN_ANGLE_DEG - 2.0).to_radians().k_sin();
     let skew_at = |l: &FixedLine, i: usize| -> f64 {
         let (t, d) = (td[i].0, (l.1 - l.0).normalized());
         if d == Point::ZERO || t == Point::ZERO { 1.0 } else { t.cross(d).abs() }
@@ -1804,7 +1807,7 @@ fn straight_positions(pos: &[f64], closed: bool) -> Vec<f64> {
 /// positions are kept in order, so stitches never cross.
 fn leaned_column(col: &Column, o: &SatinOpts, max_len: f64) -> Column {
     let n = col.len();
-    let tan = o.lean.tan();
+    let tan = o.lean.k_tan();
     if n < 2 || !tan.is_finite() || tan == 0.0 {
         return col.clone();
     }
@@ -3163,7 +3166,7 @@ mod tests {
         // An 8: both loops of a rail cancel out, so its area says nothing about its direction.
         let line: Vec<Point> = (0..80)
             .map(|i| f64::from(i) * std::f64::consts::TAU / 80.0)
-            .map(|t| p(5.0 * (2.0 * t).sin(), 11.0 * t.sin()))
+            .map(|t| p(5.0 * (2.0 * t).k_sin(), 11.0 * t.k_sin()))
             .collect();
         let side = |d: f64| -> Vec<Point> {
             (0..80)
@@ -3259,8 +3262,8 @@ mod tests {
         let mut inner = Vec::new();
         for i in 0..90 {
             let a = i as f64 / 90.0 * std::f64::consts::TAU;
-            outer.push(p(6.0 * a.cos(), 6.0 * a.sin()));
-            inner.push(p(1.5 * a.cos(), 1.5 * a.sin()));
+            outer.push(p(6.0 * a.k_cos(), 6.0 * a.k_sin()));
+            inner.push(p(1.5 * a.k_cos(), 1.5 * a.k_sin()));
         }
         let col = from_rails(&outer, &inner, &[], true, false).unwrap();
         let o = SatinOpts { short_stitches: true, ..opts() };
@@ -3283,8 +3286,8 @@ mod tests {
         let mut inner = Vec::new();
         for i in 0..120 {
             let a = i as f64 / 120.0 * std::f64::consts::TAU;
-            outer.push(p(20.0 * a.cos(), 20.0 * a.sin()));
-            inner.push(p(17.0 * a.cos(), 17.0 * a.sin()));
+            outer.push(p(20.0 * a.k_cos(), 20.0 * a.k_sin()));
+            inner.push(p(17.0 * a.k_cos(), 17.0 * a.k_sin()));
         }
         let ring = polygons_from_rings(&[outer, inner]);
         let cols = cols_of(auto_columns(&ring[0], 0.4, true));
@@ -3294,7 +3297,7 @@ mod tests {
         let mut circle = Vec::new();
         for i in 0..120 {
             let a = i as f64 / 120.0 * std::f64::consts::TAU;
-            circle.push(p(8.0 * a.cos(), 8.0 * a.sin()));
+            circle.push(p(8.0 * a.k_cos(), 8.0 * a.k_sin()));
         }
         let blob = polygons_from_rings(&[circle]);
         let cols = cols_of(auto_columns(&blob[0], 0.4, true));
@@ -3309,11 +3312,11 @@ mod tests {
         let mut ring = Vec::new();
         for i in 0..=60 {
             let a = std::f64::consts::PI * i as f64 / 60.0;
-            ring.push(p(15.0 * a.cos(), 15.0 * a.sin()));
+            ring.push(p(15.0 * a.k_cos(), 15.0 * a.k_sin()));
         }
         for i in (0..=60).rev() {
             let a = std::f64::consts::PI * i as f64 / 60.0;
-            ring.push(p(12.0 * a.cos(), 12.0 * a.sin()));
+            ring.push(p(12.0 * a.k_cos(), 12.0 * a.k_sin()));
         }
         let polys = polygons_from_rings(&[ring]);
         let cols = cols_of(auto_columns(&polys[0], 0.4, true));

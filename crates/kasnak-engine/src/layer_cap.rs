@@ -45,6 +45,7 @@
 
 use crate::Engine;
 use crate::density::{density_of, layers_on};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     CmdKind, Command, Design, FillParams, Object, ObjectId, Path, PathNode, Point, Result, Shape, StitchCmd,
     StitchKind, SubPath, Thread, Underlay, UnderlayKind, UnderlayLayer, UnderlayStrength,
@@ -358,6 +359,7 @@ impl Engine {
     /// The spots of the planned design over [`MAX_LAYERS`] thread layers, worst first (the
     /// `thread_stack` check).
     pub fn thread_stacks(&mut self) -> Result<Vec<ThreadStack>> {
+        let _maths = self.maths();
         Ok(thread_stacks(&self.stitch_pattern()?.commands))
     }
 
@@ -366,6 +368,7 @@ impl Engine {
     /// one undo step labelled "Reduce thread stacks". Returns how many objects changed or were
     /// added (a satin turn split into pieces); 0 = nothing lowered the stacks, no undo step.
     pub fn reduce_thread_stacks(&mut self, ids: &[ObjectId]) -> Result<usize> {
+        let _maths = self.maths();
         let (commands, scratch) = self.stack_fix(ids)?;
         let changed = commands.len();
         let Some(mut scratch) = scratch.filter(|_| changed > 0) else { return Ok(0) };
@@ -382,6 +385,7 @@ impl Engine {
     /// The commands of [`Engine::reduce_thread_stacks`], not applied (for callers that apply
     /// them in their own undo step); empty when nothing lowers the stacks.
     pub fn thread_stack_fix(&self, ids: &[ObjectId]) -> Result<Vec<Command>> {
+        let _maths = self.maths();
         Ok(self.stack_fix(ids)?.0)
     }
 
@@ -599,10 +603,10 @@ fn split_turn(o: &Object, t: f64) -> Option<Vec<Object>> {
     // mean direction of the rungs where it starts and ends).
     let dir = |f: f64| {
         let d = at(&a, &la, f) - at(&b, &lb, f);
-        2.0 * d.y.atan2(d.x)
+        2.0 * d.y.k_atan2(d.x)
     };
     let (d0, d1) = (dir(t0), dir(t1));
-    let angle = 0.5 * (d0.sin() + d1.sin()).atan2(d0.cos() + d1.cos());
+    let angle = 0.5 * (d0.k_sin() + d1.k_sin()).k_atan2(d0.k_cos() + d1.k_cos());
     let ring: Vec<Point> = {
         let (ra, rb) = (part(&a, &la, t0, t1), part(&b, &lb, t0, t1));
         let pa: Vec<Point> = ra.subpaths[0].nodes.iter().map(|n| n.p).collect();
@@ -802,7 +806,7 @@ mod tests {
             let mut v = vec![Point::new(-15.0, -r)];
             v.extend((0..=24).map(|k| {
                 let t = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * k as f64 / 24.0;
-                Point::new(r * t.cos(), r * t.sin())
+                Point::new(r * t.k_cos(), r * t.k_sin())
             }));
             v.push(Point::new(-15.0, r));
             v

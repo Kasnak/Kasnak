@@ -12,6 +12,7 @@
 //! - on curved baselines every glyph is placed rigidly: its baseline centre is put at the
 //!   arc length `pen + advance / 2` and the glyph is rotated to the local direction.
 
+use kasnak_core::fmath::KMath as _;
 use std::f64::consts::PI;
 
 use kasnak_core::{Affine, Baseline, Error, Path, Point, Result, StitchKind, TextAlign, TextSpec, Underlay};
@@ -176,8 +177,8 @@ impl Track {
         let half = (advance / 2.0).max(0.05);
         let (p0, p1) = (self.point_at(u - half), self.point_at(u + half));
         let dir = p1 - p0;
-        let theta = if dir.length() > 1e-9 { dir.y.atan2(dir.x) } else { 0.0 };
-        let normal = Point::new(-theta.sin(), theta.cos());
+        let theta = if dir.length() > 1e-9 { dir.y.k_atan2(dir.x) } else { 0.0 };
+        let normal = Point::new(-theta.k_sin(), theta.k_cos());
         (self.point_at(u) + normal * d, theta)
     }
 }
@@ -281,18 +282,18 @@ pub(crate) fn place_lines(lines: &[ShapedLine], spec: &TextSpec) -> Result<Vec<V
                     let r = radius - d;
                     check_line_radius(r, i)?;
                     let phi = u / r;
-                    (Point::new(r * phi.sin(), radius - r * phi.cos()), phi)
+                    (Point::new(r * phi.k_sin(), radius - r * phi.k_cos()), phi)
                 }
                 &Baseline::Arc { radius, clockwise: false } => {
                     let r = radius + d;
                     let phi = u / r;
-                    (Point::new(r * phi.sin(), -radius + r * phi.cos()), -phi)
+                    (Point::new(r * phi.k_sin(), -radius + r * phi.k_cos()), -phi)
                 }
                 &Baseline::Circle { radius } => {
                     let r = radius - d;
                     check_line_radius(r, i)?;
                     let phi = u / r;
-                    (Point::new(r * phi.sin(), -r * phi.cos()), phi)
+                    (Point::new(r * phi.k_sin(), -r * phi.k_cos()), phi)
                 }
                 Baseline::Path { .. } => {
                     let t = track.as_ref().expect("track built for path baselines");

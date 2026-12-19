@@ -101,6 +101,7 @@ impl Engine {
     /// The hoop the design is checked against: the chosen hoop (user hoop included, D-44), else
     /// the machine's default hoop. `None` only for a machine without hoops.
     pub fn hoop(&self) -> Option<Hoop> {
+        let _maths = self.maths();
         hoop_of(&self.design, &machine_of(&self.design))
     }
 
@@ -109,22 +110,26 @@ impl Engine {
     /// that takes a chart id also finds them (auto-digitize `thread_chart`, machine import
     /// `thread_chart`, [`Engine::all_thread_charts`]); a built-in chart wins when ids clash.
     pub fn set_user_charts(&mut self, charts: Vec<ThreadChart>) {
+        let _maths = self.maths();
         self.user_charts = charts;
     }
 
     /// The user's thread charts of this session (as given to [`Engine::set_user_charts`]).
     pub fn user_charts(&self) -> &[ThreadChart] {
+        let _maths = self.maths();
         &self.user_charts
     }
 
     /// The thread chart with this id: a built-in chart, else a user chart of this session.
     pub fn thread_chart(&self, id: &str) -> Option<ThreadChart> {
+        let _maths = self.maths();
         find_chart(id, &self.user_charts)
     }
 
     /// Built-in charts followed by the user's charts (user charts whose id clashes with a
     /// built-in chart, or repeats an earlier user chart, are left out).
     pub fn all_thread_charts(&self) -> Vec<ThreadChart> {
+        let _maths = self.maths();
         let mut all = kasnak_threads::builtin_charts();
         for c in &self.user_charts {
             if !all.iter().any(|b| b.id == c.id) {

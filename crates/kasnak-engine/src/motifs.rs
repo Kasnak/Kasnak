@@ -24,6 +24,7 @@ impl Engine {
     /// a fresh id `motif-<32 hex>`. Nothing changes in the design. Errors: unknown id, or an
     /// object without a usable drawing (from `kasnak_stitch::motif_from_object`).
     pub fn motif_from_object(&self, id: ObjectId) -> Result<Motif> {
+        let _maths = self.maths();
         let object = self.design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         let new_id = format!("{MOTIF_ID_PREFIX}{}", ObjectId::new_v4().as_simple());
         kasnak_stitch::motif_from_object(object, MotifKind::Motif, &new_id, &object.name)

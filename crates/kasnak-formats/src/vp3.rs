@@ -27,6 +27,7 @@ use crate::common::{
     Builder, Cursor, FormatSpec, Op, ReadCtx, check_input_size, finish_pattern, parse_err, prepare,
     transliterate,
 };
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{CmdKind, MachineProfile, Result, Rgb, StitchCmd, StitchPattern, Thread};
 
 pub(crate) const SPEC: FormatSpec = FormatSpec {
@@ -488,7 +489,7 @@ fn infer_trims(cmds: Vec<StitchCmd>) -> Vec<StitchCmd> {
                 j += 1;
             }
             let to = cmds[j - 1];
-            if (to.x - from.x).hypot(to.y - from.y) >= VP3_TRIM_MIN_TRAVEL_MM - 1e-9 {
+            if (to.x - from.x).k_hypot(to.y - from.y) >= VP3_TRIM_MIN_TRAVEL_MM - 1e-9 {
                 out.push(StitchCmd::new(from.x, from.y, CmdKind::Trim));
             }
             out.extend_from_slice(&cmds[i..j]);

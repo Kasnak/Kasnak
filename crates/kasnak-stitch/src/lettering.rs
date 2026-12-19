@@ -35,6 +35,7 @@
 //! the stitch generator, exactly as before. If a decomposition covers less than
 //! [`MIN_COVERAGE`] of the area, the area falls back to the old choice (fill / auto satin).
 
+use kasnak_core::fmath::KMath as _;
 use std::collections::HashMap;
 
 use kasnak_core::{
@@ -292,7 +293,7 @@ fn build_chains(sk: &Skeleton, hubs: &mut Vec<(Point, f64)>) -> Vec<Chain> {
         let mut cands: Vec<(f64, usize, usize)> = Vec::new();
         for i in 0..ends.len() {
             for j in i + 1..ends.len() {
-                let ang = dirs[i].dot(dirs[j]).clamp(-1.0, 1.0).acos().to_degrees();
+                let ang = dirs[i].dot(dirs[j]).clamp(-1.0, 1.0).k_acos().to_degrees();
                 if ang >= THROUGH_MIN_DEG {
                     cands.push((ang, i, j));
                 }
@@ -446,7 +447,7 @@ fn turn_at(pts: &[Point], i: usize, w: usize, closed: bool) -> f64 {
     if d1 == Point::ZERO || d2 == Point::ZERO {
         return 0.0;
     }
-    d1.dot(d2).clamp(-1.0, 1.0).acos().to_degrees()
+    d1.dot(d2).clamp(-1.0, 1.0).k_acos().to_degrees()
 }
 
 /// A column ready for routing.

@@ -70,6 +70,7 @@ impl Engine {
     /// Resolve overlapping appliqués and batch their stages (AP-06; see `applique_batch.rs`).
     /// One undo step.
     pub fn batch_applique(&mut self, ids: &[ObjectId]) -> Result<()> {
+        let _maths = self.maths();
         let cmd = batch_applique_command(&self.design_arc(), ids)?;
         self.apply(cmd)
     }

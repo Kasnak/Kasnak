@@ -754,6 +754,7 @@ impl Engine {
 
     /// How the design splits over its hoopings (D-58; see `hooping.rs`).
     pub fn hooping_plan(&mut self) -> Result<HoopingPlan> {
+        let _maths = self.maths();
         self.hooping_plan_with(None, None)
     }
 
@@ -766,6 +767,7 @@ impl Engine {
         hoopings: Option<&[Hooping]>,
         settings: Option<&HoopingSettings>,
     ) -> Result<HoopingPlan> {
+        let _maths = self.maths();
         let design = if hoopings.is_none() && settings.is_none() {
             self.design_arc()
         } else {
@@ -904,6 +906,7 @@ impl Engine {
         format: Format,
         options: &crate::ExportOptions,
     ) -> Result<Vec<NamedFile>> {
+        let _maths = kasnak_core::fmath::Scope::for_version(self.design.settings.defaults_version);
         if !format.can_write() {
             return Err(Error::Unsupported(format!("Kasnak cannot write {} files", format.extension())));
         }
@@ -952,6 +955,7 @@ impl Engine {
     /// the design). For the simulator and the hooping preview. Errors: no hoopings, or the
     /// hooping sews nothing.
     pub fn hooping_pattern(&mut self, index: usize) -> Result<Arc<StitchPattern>> {
+        let _maths = self.maths();
         let (_, planned, _) = self.plan_hoopings(None)?;
         planned
             .into_iter()

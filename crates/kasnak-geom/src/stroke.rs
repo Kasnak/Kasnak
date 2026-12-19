@@ -15,6 +15,7 @@ use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::stroke::offset::StrokeOffset;
 use i_overlay::mesh::float::style::{LineCap, LineJoin, OutlineStyle, StrokeStyle};
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 use std::f64::consts::PI;
 
 /// Largest accepted offset distance or stroke half-width (mm).
@@ -31,7 +32,7 @@ pub fn arc_step(radius: f64, tolerance: f64) -> f64 {
     if !r.is_finite() || r <= tol {
         return 0.25 * PI;
     }
-    (2.0 * (1.0 - tol / r).acos()).clamp(0.01 * PI, 0.25 * PI)
+    (2.0 * (1.0 - tol / r).k_acos()).clamp(0.01 * PI, 0.25 * PI)
 }
 
 fn io_join(join: JoinStyle, radius: f64, tolerance: f64) -> LineJoin<f64> {
@@ -68,7 +69,7 @@ pub fn offset_polygons(polys: &[Polygon], delta: f64, join: JoinStyle, tolerance
 fn clean_line(points: &[Point], closed: bool, min: usize) -> Option<IoContour> {
     let mut out: IoContour = Vec::with_capacity(points.len());
     for p in points.iter().filter(|p| valid_point(**p)) {
-        if out.last().is_some_and(|q| (q[0] - p.x).hypot(q[1] - p.y) <= 1e-9) {
+        if out.last().is_some_and(|q| (q[0] - p.x).k_hypot(q[1] - p.y) <= 1e-9) {
             continue;
         }
         out.push([p.x, p.y]);
@@ -76,7 +77,7 @@ fn clean_line(points: &[Point], closed: bool, min: usize) -> Option<IoContour> {
     if closed {
         while out.len() > 1 {
             let (a, b) = (out[0], out[out.len() - 1]);
-            if (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-9 {
+            if (a[0] - b[0]).k_hypot(a[1] - b[1]) <= 1e-9 {
                 out.pop();
             } else {
                 break;
@@ -183,7 +184,7 @@ mod tests {
         for q in &o[0].outer {
             let dx = (q.x - 5.0).abs() - 5.0;
             let dy = (q.y - 5.0).abs() - 5.0;
-            let d = if dx > 0.0 && dy > 0.0 { dx.hypot(dy) } else { dx.max(dy) };
+            let d = if dx > 0.0 && dy > 0.0 { dx.k_hypot(dy) } else { dx.max(dy) };
             assert!((20.0 - 0.011..=20.0 + 1e-6).contains(&d), "{d}");
         }
     }

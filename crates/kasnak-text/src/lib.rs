@@ -120,6 +120,8 @@ pub fn expand_text_with_assets(
     defaults_version: u32,
     assets: &dyn Fn(&str) -> Option<std::sync::Arc<Vec<u8>>>,
 ) -> Result<Vec<Object>> {
+    // Portable maths for new designs (D-120), whoever calls.
+    let _maths = kasnak_core::fmath::Scope::for_version(defaults_version);
     let mut glyphs = expand_text_v2(object, assets, defaults_version)?;
     if defaults_version < 2 {
         for g in &mut glyphs {

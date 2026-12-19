@@ -35,6 +35,7 @@
 use crate::common::{CORNER_DEG, DIRECT_GAP, Env, Link, Linker, MAX_POINTS, Plan, num};
 use crate::rng::Rng;
 use crate::shape::Geo;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, OpenFillParams, OpenPattern, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
 use kasnak_geom::polyline::ring_start_near;
@@ -339,7 +340,7 @@ fn row_points(
                 for q in 0..per_loop {
                     let u = q as f64 / per_loop as f64;
                     let th = u * std::f64::consts::TAU;
-                    pts.push(Point::new(c + w * u + r * th.sin(), y - r * th.cos()));
+                    pts.push(Point::new(c + w * u + r * th.k_sin(), y - r * th.k_cos()));
                 }
             }
         }
@@ -348,7 +349,7 @@ fn row_points(
             let a = 0.3 * s;
             let d = l.min(lambda / 8.0).max(0.3);
             for x in lattice(d, 0.0) {
-                pts.push(Point::new(x, y + a * (std::f64::consts::TAU * x / lambda + phase).sin()));
+                pts.push(Point::new(x, y + a * (std::f64::consts::TAU * x / lambda + phase).k_sin()));
             }
         }
         OpenPattern::Lattice => {

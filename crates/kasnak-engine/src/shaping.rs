@@ -21,6 +21,7 @@
 //!
 //! See `docs/engine/engine.md` ("Shaping") for the behaviour of each command.
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, NodeKind, Path, PathNode, Point, Result, SubPath};
 use kasnak_geom::polygon::valid_point;
 use kasnak_geom::polyline::{dist_point_segment, signed_area, turn_angle};
@@ -673,7 +674,7 @@ fn nest_rings(closed: &[(SubPath, Vec<Point>)]) -> Option<Vec<Path>> {
 /// not separate anything.
 fn cut_areas(region: &[Polygon], line: &[Point], overlap: f64) -> Option<Vec<Polygon>> {
     let b = kasnak_geom::polygon::bounds(region).union(&kasnak_geom::polyline::bounds(line));
-    let diag = b.width().hypot(b.height());
+    let diag = b.width().k_hypot(b.height());
     // Half-width of the cutting band: far above the overlay's integer resolution, far below
     // anything visible.
     let eps = (diag * 1e-6).max(1e-4);

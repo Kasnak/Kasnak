@@ -69,6 +69,12 @@ fn update_to_current_defaults_brings_v7_fills() {
         let mut e = qa_at(name, 6);
         e.upgrade_defaults().unwrap();
         assert_eq!(e.design().settings.defaults_version, kasnak_core::defaults::DEFAULTS_VERSION);
-        assert_eq!(digest(&mut e), digest(&mut qa_at(name, 7)), "{name}");
+        // Updating sews as a design made at the current version (v7 fills, and since v10 the
+        // portable maths of D-120).
+        assert_eq!(
+            digest(&mut e),
+            digest(&mut qa_at(name, kasnak_core::defaults::DEFAULTS_VERSION)),
+            "{name}"
+        );
     }
 }

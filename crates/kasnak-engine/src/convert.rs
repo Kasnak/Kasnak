@@ -10,6 +10,7 @@
 //! and what was found.
 
 use crate::{Engine, fabric_of, shaping};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     Affine, Command, Connector, FillParams, FunctionPin, Object, ObjectId, Path, Point, Result, RunParams,
     SatinParams, Shape, StitchKind,
@@ -114,8 +115,8 @@ fn smooth(points: &[Point], closed: bool) -> Option<Path> {
 /// An angle measured in the stitches' own coordinates, as Kasnak reads it: after `t` (degrees,
 /// in (-90, 90]).
 fn turned(deg: f64, t: &Affine) -> f64 {
-    let v = t.apply_vector(Point::new(deg.to_radians().cos(), deg.to_radians().sin()));
-    let mut d = v.y.atan2(v.x).to_degrees();
+    let v = t.apply_vector(Point::new(deg.to_radians().k_cos(), deg.to_radians().k_sin()));
+    let mut d = v.y.k_atan2(v.x).to_degrees();
     if d > 90.0 {
         d -= 180.0;
     } else if d <= -90.0 {

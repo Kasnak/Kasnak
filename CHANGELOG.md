@@ -11,6 +11,13 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Fixed
+- **A design sews the same on every computer** (PLAN.md D-120). Windows, macOS, Linux and the web app each rounded
+  the last digit of some sums (angles, distances) a little differently, so the same design could sew a few stitches
+  differently on each: 11 of Kasnak's 69 test designs differed between the Windows app and the web app. New designs
+  (generation defaults version 10) now use the same arithmetic everywhere, and all 69 sew identically. Designs saved
+  before keep sewing exactly as they did on the computer that opens them, until you click **Update** in the Design
+  panel.
 ### Added
 - **Twelve more interface languages (beta)** in Settings ▸ Language, each in its own name: 中文（简体）, 中文（繁體）,
   日本語, 한국어, Русский, Українська, Ελληνικά, Tiếng Việt, العربية, עברית, हिन्दी and ไทย (PLAN.md D-116). If your

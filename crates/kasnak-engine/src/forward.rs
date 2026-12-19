@@ -39,6 +39,7 @@ impl Engine {
         bytes: &[u8],
         options: &MachineImportOptions,
     ) -> Result<Vec<ObjectId>> {
+        let _maths = self.maths();
         self.import_report = None;
         let lower = file_name.to_ascii_lowercase();
         if lower.ends_with(".emb") || kasnak_file::is_emb(bytes) {
@@ -71,6 +72,7 @@ impl Engine {
         bytes: &[u8],
         options: &MachineImportOptions,
     ) -> Result<Vec<ObjectId>> {
+        let _maths = self.maths();
         self.import_report = None;
         let chart = options.thread_chart.as_deref().and_then(|id| self.thread_chart(id));
         let read = kasnak_formats::read_any_with_options(bytes, Some(file_name), options, chart.as_ref())
@@ -88,6 +90,7 @@ impl Engine {
     /// the last file opened or imported was not a machine file (any other open, `.kas`, SVG,
     /// PDF, a failed import, or a new design clears it).
     pub fn last_import_report(&self) -> Option<ImportReport> {
+        let _maths = self.maths();
         self.import_report.clone()
     }
 
@@ -103,6 +106,7 @@ impl Engine {
     /// chart id (built-in charts first, then the user charts of this session); an unknown id is
     /// `Error::Invalid`.
     pub fn conversion_table(&self, from_id: &str, to_id: &str) -> Result<Vec<kasnak_threads::ConversionRow>> {
+        let _maths = self.maths();
         let find = |id: &str| {
             self.thread_chart(id).ok_or_else(|| {
                 let known: Vec<String> = self.all_thread_charts().into_iter().map(|c| c.id).collect();
@@ -122,6 +126,7 @@ impl Engine {
         bytes: &[u8],
         options: &SvgImportOptions,
     ) -> Result<Vec<ObjectId>> {
+        let _maths = self.maths();
         self.import_report = None;
         let lower = file_name.to_ascii_lowercase();
         if lower.ends_with(".svg") && !bytes.starts_with(b"%PDF") {
@@ -143,6 +148,7 @@ impl Engine {
     /// left out. Objects with an envelope (D-54) are exported warped; guide objects (OS-13)
     /// appear in the outlines like any object but have no stitch lines.
     pub fn export_vector(&mut self, options: &VectorExportOptions) -> Result<Vec<u8>> {
+        let _maths = self.maths();
         self.check_colorway(options.colorway)?;
         let pattern = match options.content {
             crate::VectorContent::Stitches => Some(self.colorway_pattern(options.colorway)?),
@@ -179,6 +185,7 @@ impl Engine {
         logo: Option<&[u8]>,
         mockup: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
+        let _maths = self.maths();
         let colorway = request.colorway;
         self.check_colorway(colorway)?;
         let pattern = self.colorway_pattern(colorway)?;
@@ -215,6 +222,7 @@ impl Engine {
     /// Outlines of the visible guide objects (OS-13) in design mm (transform and envelope
     /// applied), for the reports' pictures.
     pub fn guide_outlines(&mut self) -> Vec<Polyline> {
+        let _maths = self.maths();
         let design = self.design.clone();
         let mut out = Vec::new();
         for o in design.objects.iter().filter(|o| o.visible && o.guide) {
@@ -246,6 +254,7 @@ impl Engine {
         image: &[u8],
         options: &AutoDigitizeOptions,
     ) -> Result<ColorPreview> {
+        let _maths = self.maths();
         kasnak_image::preview_colors_with_chart(image, options, self.digitize_chart(options))
     }
 }
