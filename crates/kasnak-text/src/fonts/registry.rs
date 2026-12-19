@@ -78,6 +78,8 @@ pub(crate) static FONTS: &[Builtin] = &[
     large_font!("kasnak-korean-pen", "kasnak-korean-pen.kasfont"),
     large_font!("kasnak-arabic", "kasnak-arabic.kasfont"),
     large_font!("kasnak-arabic-kufi", "kasnak-arabic-kufi.kasfont"),
+    large_font!("kasnak-hebrew", "kasnak-hebrew.kasfont"),
+    large_font!("kasnak-hebrew-serif", "kasnak-hebrew-serif.kasfont"),
 ];
 
 /// Large fonts a text asked for before the host loaded them.

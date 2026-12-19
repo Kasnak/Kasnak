@@ -503,6 +503,12 @@ fn small_lettering_uses_kasnak_small() {
     let font = kasnak_core::FontRef::Builtin { name: "kasnak-korean".into() };
     assert_eq!(font_of(&e, korean["id"].as_str().unwrap()), font);
     assert!(korean["notes"].to_string().contains("kasnak-korean"), "{korean}");
+    // Hebrew text gets its font and the line spacing its marks need (D-117).
+    let hebrew = result(&ok(&mut e, &[], "add_text", json!({"text": "שלום\nעולם", "height_mm": 15})));
+    let oid = kasnak_tools::summary::resolve_object(e.design(), hebrew["id"].as_str().unwrap()).unwrap();
+    let Shape::Text(t) = &e.design().object(oid).unwrap().shape else { panic!() };
+    assert_eq!(t.font, kasnak_core::FontRef::Builtin { name: "kasnak-hebrew".into() });
+    assert_eq!(t.line_spacing, 1.7);
     let sans =
         result(&ok(&mut e, &[], "add_text", json!({"text": "Ağaç", "height_mm": 5, "font": "kasnak-sans"})));
     let sans = sans["id"].as_str().unwrap().to_string();

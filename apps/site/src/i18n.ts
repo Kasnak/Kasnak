@@ -25,7 +25,7 @@ export const TR: Record<string, string> = {
   'try.thread': 'İplik',
   'how.h': 'Üç adımda fikirden makine dosyasına',
   'how.1h': 'Çizin, yazın ya da resim bırakın',
-  'how.1p': 'Şekillerle, 28 hazır yazı tipinden biriyle ya da kendi yazı tipinizle başlayın; isterseniz bir resmin üzerinden çizin. Her parçayı sonradan taşıyıp yeniden renklendirebilirsiniz.',
+  'how.1p': 'Şekillerle, 30 hazır yazı tipinden biriyle ya da kendi yazı tipinizle başlayın; isterseniz bir resmin üzerinden çizin. Her parçayı sonradan taşıyıp yeniden renklendirebilirsiniz.',
   'how.2h': 'Dikişleri Kasnak planlar',
   'how.2p': 'Alt dikişi, çekme telafisini, iplik kesimlerini ve dikiş sırasını ayarlar. Simülatör tasarımı ekranda işler; her iplik değişimini önceden görürsünüz.',
   'how.3h': 'Son halini görün, sonra kaydedin',

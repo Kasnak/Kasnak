@@ -1368,3 +1368,16 @@ fn kasfont_lines() {
     };
     std::fs::write(out_dir().join("lines.png"), render(&pattern, num("KASNAK_ZOOM", 6.0))).unwrap();
 }
+
+/// Which of `KASNAK_CHARS` the built-in font `KASNAK_FONT` lacks (sewn as boxes).
+#[test]
+#[ignore]
+fn kasfont_lacks() {
+    let font = super::registry::font(&std::env::var("KASNAK_FONT").expect("KASNAK_FONT")).expect("font");
+    let lacks: String = std::env::var("KASNAK_CHARS")
+        .expect("KASNAK_CHARS")
+        .chars()
+        .filter(|&c| font.glyph(c).is_none())
+        .collect();
+    println!("lacks: {lacks:?}");
+}
