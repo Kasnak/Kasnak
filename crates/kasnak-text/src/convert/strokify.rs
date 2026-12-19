@@ -59,6 +59,10 @@ pub(crate) struct Params {
     pub width_scale: f64,
     /// Narrowest stroke width (font units); thinner strokes (hairlines) are widened.
     pub min_width: f64,
+    /// The glyph's left and right edge (x, font units) where it joins its neighbours (Arabic letters,
+    /// the Devanagari headline, D-117): a short branch that runs to one of them is a joining stroke,
+    /// not a spur.
+    pub edges: Option<(f64, f64)>,
 }
 
 impl Default for Params {
@@ -77,6 +81,7 @@ impl Default for Params {
             fit: 1.0,
             width_scale: 1.0,
             min_width: 0.0,
+            edges: None,
         }
     }
 }
@@ -144,7 +149,7 @@ impl Graph {
 
     /// Remove spurs: leaf branches at a junction that are short and end in a point (radius at
     /// the tip well below the junction's), or very short.
-    fn prune(&mut self, ratio: f64, short: f64, cell: f64, crowded: bool) {
+    fn prune(&mut self, ratio: f64, short: f64, cell: f64, crowded: bool, edges: Option<(f64, f64)>) {
         for _ in 0..200 {
             let mut best: Option<(usize, f64)> = None;
             for (i, b) in self.live() {
@@ -164,9 +169,12 @@ impl Graph {
                 let stub = self.rad[tip] >= 0.8 * rj;
                 // A tick across a stroke ends about as wide as it is; a spur into a corner does not.
                 let tick = crowded && self.rad[tip] >= 0.5 * rj;
-                let spur = len < if tick { 0.3 } else { 0.5 } * rj + cell
-                    || (!stub && !tick && len < short * rj + cell)
-                    || (pointed && len < ratio * rj);
+                let x = self.pos[tip].x;
+                let joining = edges.is_some_and(|(a, b)| (x - a).abs().min((x - b).abs()) <= rj + 2.0 * cell);
+                let spur = !joining
+                    && (len < if tick { 0.3 } else { 0.5 } * rj + cell
+                        || (!stub && !tick && len < short * rj + cell)
+                        || (pointed && len < ratio * rj));
                 if spur && best.is_none_or(|(_, l)| len < l) {
                     best = Some((i, len));
                 }
@@ -820,7 +828,7 @@ fn skeleton_strokes(
     p: &Params,
 ) -> (Vec<RawStroke>, f64, f64) {
     let mut g = graph_of(part, cell);
-    g.prune(p.spur_ratio, p.short_spur, cell, p.crowded);
+    g.prune(p.spur_ratio, p.short_spur, cell, p.crowded, p.edges);
     g.collapse_bridges();
     let total: f64 = g.live().map(|(_, b)| b.len()).sum();
     let rmax = g.rad.iter().copied().fold(0.0, f64::max).max(west / 2.0);
@@ -1652,7 +1660,7 @@ pub(crate) fn debug_skeleton(polys: &[Polygon], p: &Params) -> String {
         let mut g = graph_of(part, cell);
         for stage in ["raw", "pruned"] {
             if stage == "pruned" {
-                g.prune(p.spur_ratio, p.short_spur, cell, p.crowded);
+                g.prune(p.spur_ratio, p.short_spur, cell, p.crowded, p.edges);
             }
             let _ = writeln!(s, "part (cell {cell:.1}, {stage}):");
             for (i, b) in g.live() {

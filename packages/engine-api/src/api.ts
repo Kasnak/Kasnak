@@ -188,6 +188,50 @@ export interface CrashApi {
   status(): Promise<CrashStatus>;
 }
 
+/** One entry of a system menu bar menu (`HostApi.appMenu`). */
+export type AppMenuItem =
+  | {
+      kind: 'action';
+      /** Action id; choosing the item calls `onAction(id)`. */
+      id: string;
+      label: string;
+      enabled: boolean;
+      /** Set for on/off items (View ▸ Grid). */
+      checked?: boolean;
+      /** Key combo as the action registry writes it ('mod+shift+z'); shown and handled by the system. */
+      keys?: string;
+    }
+  | { kind: 'separator' }
+  /** The system's own clipboard commands: they reach text fields and the page's copy / paste events. */
+  | { kind: 'native'; item: 'cut' | 'copy' | 'paste'; label: string };
+
+export interface AppMenuSection {
+  label: string;
+  items: AppMenuItem[];
+}
+
+/** Words of the system menus the UI does not own (macOS app and Window menus), translated. */
+export interface AppMenuWords {
+  services: string;
+  hide: string;
+  hideOthers: string;
+  showAll: string;
+  quit: string;
+  window: string;
+  minimize: string;
+  zoom: string;
+  fullscreen: string;
+}
+
+/** The system menu bar (desktop on macOS). */
+export interface AppMenuApi {
+  /**
+   * Replace the menu bar: an app menu (`app` items, then Services, Hide…, Quit), `menus` in order,
+   * then a Window menu. Choosing an action item calls `onAction` with its id.
+   */
+  set(app: AppMenuItem[], menus: AppMenuSection[], words: AppMenuWords, onAction: (id: string) => void): Promise<void>;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
   /** Optional (D-65): the running build. */
@@ -256,6 +300,8 @@ export interface HostApi {
   updates?: UpdatesApi;
   /** Optional (desktop on Windows, D-71): the window has no system title bar; the UI draws one. */
   window?: WindowApi;
+  /** Optional (desktop on macOS): the menus live in the system menu bar; the UI hides its own. */
+  appMenu?: AppMenuApi;
   /** Optional (desktop, MA-15): crash logs; the UI falls back to localStorage. */
   crashes?: CrashApi;
 }
@@ -549,6 +595,12 @@ export interface EngineApi {
    */
   simplifyDesign?(options: SimplifyOptions): Promise<SimplifyResult>;
   /**
+   * Optional (D-118): turn stitches imported from a machine file (`ids`, empty = all that can be
+   * converted) into satin, fill and running objects. Pure: returns what was found and the commands
+   * (apply them as one `batch`); each original stays in the design, hidden, before what it became.
+   */
+  convertStitches?(ids: ObjectId[]): Promise<ConvertStitchesResult>;
+  /**
    * Optional: test swatches of object `id`: copies in a grid with one setting stepped from
    * `from` to `to`, each labelled with its value. Pure: returns the commands to apply as one `batch`.
    */
@@ -595,6 +647,30 @@ export interface SimplifyResult {
   before: SimplifyTotals;
   after: SimplifyTotals;
   /** Apply as one `batch`; empty when nothing would change. */
+  commands: Command[];
+}
+
+/** What `convertStitches` found (D-118). Needle drops are counted in the imported stitches. */
+export interface ConvertStitchesReport {
+  satins: number;
+  fills: number;
+  runs: number;
+  triple_runs: number;
+  /** Pieces kept as stitches (not recognised). */
+  kept: number;
+  /** Needle drops read. */
+  stitches: number;
+  /** Needle drops of underlay, travel, tie-ins and connections left out (Kasnak sews its own). */
+  dropped: number;
+  /** Needle drops kept as stitches. */
+  kept_stitches: number;
+}
+
+export interface ConvertStitchesResult {
+  /** Imported objects that would be converted. */
+  objects: number;
+  report: ConvertStitchesReport;
+  /** Apply as one `batch`; empty when there is nothing to convert. */
   commands: Command[];
 }
 

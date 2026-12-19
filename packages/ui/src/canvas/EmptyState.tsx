@@ -3,9 +3,10 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, FolderOpen, ImagePlus, ImageUp, Square, Type, LayoutTemplate, X } from 'lucide-react';
+import { ExternalLink, FolderOpen, GraduationCap, ImagePlus, ImageUp, Square, Type, LayoutTemplate, X } from 'lucide-react';
 import { useApp, useController } from '../app/context';
 import { openAutoDigitize } from '../components/panels/AutoDigitizePanel'; // ui-fn (arrange/digitize)
+import { openLessons } from '../lessons/state'; // D-119
 
 /** Tabs whose start card was closed (this run of the app). */
 const closedTabs = new Set<string>();
@@ -32,7 +33,7 @@ export function EmptyState() {
       <h2>{t('empty.title')}</h2>
       <p>{t('empty.subtitle')}</p>
       <div className="k-empty-actions">
-        <button type="button" className="k-empty-card" onClick={() => void c.addTextAtCenter()}>
+        <button type="button" className="k-empty-card" data-lesson="empty-text" onClick={() => void c.addTextAtCenter()}>
           <Type size={22} aria-hidden />
           <span className="k-empty-card-title">{t('empty.text')}</span>
           <span className="k-empty-card-sub">{t('empty.textSub')}</span>
@@ -43,7 +44,7 @@ export function EmptyState() {
           <span className="k-empty-card-sub">{t('empty.shapeSub')}</span>
         </button>
         {c.engine.features.autoDigitize ? (
-          <button type="button" className="k-empty-card" onClick={() => openAutoDigitize(c)}>
+          <button type="button" className="k-empty-card" data-lesson="empty-image" onClick={() => openAutoDigitize(c)}>
             <ImagePlus size={22} aria-hidden />
             <span className="k-empty-card-title">{t('empty.image')}</span>
             <span className="k-empty-card-sub">{t('empty.imageSub')}</span>
@@ -64,8 +65,12 @@ export function EmptyState() {
         )}
       </div>
       <div className="k-empty-links">
-      <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'welcome', startAt: 'templates' })}>
+      <button type="button" className="k-link-btn" data-lesson="empty-templates" onClick={() => c.openDialog({ kind: 'welcome', startAt: 'templates' })}>
         <LayoutTemplate size={14} aria-hidden /> {t('empty.templates')}
+      </button>
+      {/* D-119: the beginner lessons */}
+      <button type="button" className="k-link-btn" onClick={() => openLessons(c)}>
+        <GraduationCap size={14} aria-hidden /> {t('lessons.emptyLink')}
       </button>
       {!c.engine.features.autoDigitize && c.engine.platform === 'web' && (
         <button type="button" className="k-link-btn k-empty-teaser" onClick={() => void c.root.host.openUrl('https://kasnak.org')}>

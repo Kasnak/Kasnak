@@ -673,6 +673,17 @@ ratio.
      once, then `pluginkit -m -v -p com.apple.quicklook.thumbnail | grep org.kasnak` and
      `qlmanage -t -s 256 -o out/ sample.kas` → `out/sample.kas.png` must exist.
   5. For releases: `APPLE_SIGNING_IDENTITY`, notarization (the app and its PlugIns).
+- **Signed and notarized releases (2026-12-18).** The Mac build signs with the owner's Developer ID
+  and Apple notarizes it: Tauri reads `APPLE_SIGNING_IDENTITY` and `APPLE_API_KEY` /
+  `APPLE_API_ISSUER` / `APPLE_API_KEY_PATH` (an App Store Connect team key; individual keys are
+  refused). `build.sh` signs the `.appex`, `build-native.mjs` signs `kasnak-mcp` (Tauri signs the
+  app and its main program, not this helper; Apple refuses an unsigned one), both with hardened
+  runtime and a secure timestamp. The certificate, its password and the key stay on the build Mac,
+  outside the repository; over SSH the login keychain is locked, so the build script puts the
+  certificate in a temporary keychain first in the search list and deletes it afterwards. Checked
+  with `spctl -a -vvv -t exec Kasnak.app` → "accepted, source=Notarized Developer ID". A new Apple
+  team's first notarizations can take hours; when Tauri's wait times out, `xcrun notarytool wait`
+  with the submission id, then `xcrun stapler staple`.
 
 ### Linux: freedesktop thumbnailer (CLI owned by the engine team)
 - `src-tauri/linux/kasnak.thumbnailer` → `/usr/share/thumbnailers/kasnak.thumbnailer`

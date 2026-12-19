@@ -84,15 +84,15 @@ function CheckItem({ checked, label, shortcut, onChange }: { checked: boolean; l
 
 // ui-production / ui-library (K3): export set, vector export, Print / PDF, recent exports; library, USB, share, templates.
 // Ids an edition does not offer render nothing.
-const FILE_IDS = [
+export const FILE_IDS = [
   'file.new', 'file.newTab', 'file.open', 'file.import', 'file.importImage', 'file.addBackdrop', 'view.library', '-',
   'file.save', 'file.saveAs', '-',
   'file.export', 'file.exportSet', 'file.exportPng', 'file.exportVector', 'file.saveToUsb', 'file.share', 'file.saveAsTemplate', '-',
   'file.report', 'file.exportHistory', 'file.personalise' /* ui-decor (K5): web personalisation (LT-23) */, '-',
   'file.closeTab',
 ];
-const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
-const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.welcome', 'help.settings', '-', 'help.website', 'help.reportProblem', 'help.updates', 'help.about'];
+export const EDIT_IDS = ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.duplicate', 'edit.delete', '-', 'edit.addBorder', 'edit.addHole', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.autoSequence'];
+export const HELP_IDS = ['help.context', 'help.palette', 'help.shortcuts', 'help.customiseKeys', '-', 'help.lessons', 'help.welcome', 'help.settings', '-', 'help.website', 'help.reportProblem', 'help.updates', 'help.about'];
 
 /** Items of the View menu (also used inside the compact ☰ menu). */
 function ViewItems({ actions }: { actions: Action[] }) {
@@ -250,6 +250,8 @@ export function TopBar() {
   const hoopId = useApp((s) => s.design?.settings.hoop ?? '');
   const update = useApp((s) => s.update);
   const web = c.engine.platform === 'web';
+  // Desktop on macOS: the menus live in the system menu bar (`useAppMenu`).
+  const nativeMenu = !!c.root.host.appMenu;
   const openDesktopSite = () => void c.engine.host.openUrl('https://kasnak.org');
 
   // ----- adaptive compact level -----
@@ -285,8 +287,8 @@ export function TopBar() {
   return (
     <header className="k-topbar" ref={barRef} data-compact={level}>
       <div className="k-topbar-left">
-        {uiStyle !== 'canvas' && <Logo compact={level >= 5} />}
-        {!folded ? (
+        {(uiStyle !== 'canvas' || nativeMenu) && <Logo compact={level >= 5} />}
+        {nativeMenu ? null : !folded ? (
           <nav className="k-menubar" aria-label={t('menu.menubar')}>
             <AppMenu label={t('menu.file')}>
               <MenuItems actions={actions} ids={FILE_IDS} />

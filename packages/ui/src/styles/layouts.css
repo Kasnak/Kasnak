@@ -53,7 +53,8 @@
   box-shadow: var(--float-shadow);
 }
 .kasnak-app[data-ui-style='canvas'] > .k-topbar {
-  padding: 0 8px 0 6px;
+  padding-block: 0;
+  padding-inline: 6px 8px;
 }
 .kasnak-app[data-ui-style='canvas'] > .k-toolbar {
   align-self: start;
@@ -113,7 +114,10 @@
   top: calc(var(--k-top-h) * var(--k-ui-scale, 1) + var(--panel-gap));
   bottom: calc(var(--k-status-h) * var(--k-ui-scale, 1) + var(--panel-gap));
   border: 0;
-  border-radius: var(--float-radius) 0 0 var(--float-radius);
+  border-start-start-radius: var(--float-radius);
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-end-start-radius: var(--float-radius);
   box-shadow: var(--float-shadow);
 }
 .k-logo-menu {
@@ -121,7 +125,8 @@
   align-items: center;
   gap: 3px;
   height: 40px;
-  padding: 0 8px 0 6px;
+  padding-block: 0;
+  padding-inline: 6px 8px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -135,7 +140,7 @@
   color: var(--text);
 }
 .k-logo-menu .k-logo {
-  margin-right: 2px;
+  margin-inline-end: 2px;
 }
 
 /* ===== guided ===== */
@@ -148,7 +153,8 @@
 }
 .kasnak-app[data-ui-style='guided'] > .k-topbar {
   gap: 12px;
-  padding: 0 12px 0 14px;
+  padding-block: 0;
+  padding-inline: 14px 12px;
 }
 .kasnak-app[data-ui-style='guided'] .k-topbar .k-icon-btn {
   width: 44px;
@@ -306,7 +312,8 @@
 }
 .kasnak-app[data-ui-style='studio'] > .k-topbar {
   gap: 8px;
-  padding: 0 6px 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
 }
 .kasnak-app[data-ui-style='studio'] .k-menubar-trigger {
   height: 28px;
@@ -326,7 +333,8 @@
 }
 .kasnak-app[data-ui-style='studio'] .k-group-toggle {
   min-height: 30px;
-  padding: 5px 12px 5px 10px;
+  padding-block: 5px;
+  padding-inline: 10px 12px;
 }
 .kasnak-app[data-ui-style='studio'] .k-field-row {
   min-height: 28px;
@@ -475,7 +483,7 @@
 .kasnak-app[data-ui-style='canvas'] > .k-titlebar {
   /* full width over the floating layout, the tabs lined up with the panels below */
   margin: 0 calc(-1 * var(--panel-gap));
-  padding-left: var(--panel-gap);
+  padding-inline-start: var(--panel-gap);
   background: transparent;
   border-bottom: 0;
 }
@@ -483,7 +491,8 @@
   flex: 0 1 auto;
   min-width: 0;
   height: 100%;
-  padding: 0 4px 0 6px;
+  padding-block: 0;
+  padding-inline: 6px 4px;
   background: transparent;
   border-bottom: 0;
 }
@@ -596,7 +605,7 @@
   overflow: hidden;
 }
 .kasnak-app[data-ui-style='canvas'] .k-lib-pane[data-mode='side'] {
-  margin-right: var(--panel-gap);
+  margin-inline-end: var(--panel-gap);
 }
 
 /* ===== One family of surfaces (owner report 2026-12-12, D-77) =====
@@ -617,7 +626,8 @@
   gap: 6px;
   flex-shrink: 0;
   min-height: calc(var(--control-h) + 12px);
-  padding: 6px 8px 6px 14px;
+  padding-block: 6px;
+  padding-inline: 14px 8px;
   border-bottom: 1px solid var(--border);
   color: var(--text);
 }
@@ -757,7 +767,7 @@
     flex: 1;
   }
   .kasnak-app[data-ui-style='canvas'] .k-fn-panel {
-    right: calc(100% + var(--panel-gap));
+    inset-inline-end: calc(100% + var(--panel-gap));
     border-radius: var(--float-radius);
   }
 }

@@ -562,7 +562,7 @@ export function initialState(): AppState {
     fabricColor: FABRIC_COLORS[0].color,
     language: 'en',
     theme: 'system',
-    uiStyle: 'canvas',
+    uiStyle: 'studio',
     aiOpen: false,
     aiProviderId: null,
     aiProviders: [],

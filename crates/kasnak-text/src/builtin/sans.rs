@@ -9,7 +9,7 @@
 //! into separate strokes so each satin column stays smooth. Stroke order follows sewing
 //! order: mostly left to right with short (and preferably hidden) jumps.
 
-use super::{FontBuilder, Mark, Metrics, StrokeFont};
+use super::{FontBuilder, Glyph, Mark, Metrics, Stroke, StrokeFont};
 use kasnak_core::Point;
 
 pub(super) const METRICS: Metrics = Metrics {
@@ -291,11 +291,249 @@ pub(super) fn glyphs(b: &mut FontBuilder) {
     );
     b.glyph('Ø', 720.0, "A 360,350 300,360 180,540 ; M 120,-30 L 600,730");
     b.glyph('ø', 560.0, "A 280,250 225,260 180,540 ; M 90,-30 L 470,530");
+
+    // ---- Cyrillic (D-115): letters of their own; the others are made in `cyrillic` -------
+    b.glyph('Г', 490.0, "M 440,700 L 80,700 ; M 80,700 L 80,0");
+    // Descenders stand a column width off the stems, so the two columns never pile up.
+    b.glyph(
+        'Д',
+        675.0,
+        "M 40,-150 L 40,0 ; M 40,0 L 635,0 ; M 635,0 L 635,-150 ; M 500,0 L 500,700 ; M 500,700 L 210,700 ; \
+         M 210,700 L 210,380 C 210,200 195,80 175,0",
+    );
+    b.glyph(
+        'Ж',
+        800.0,
+        "M 40,700 L 400,250 ; M 264,420 L 10,0 ; M 400,700 L 400,0 ; M 400,250 L 760,700 ; M 536,420 L 790,0",
+    );
+    b.glyph(
+        'З',
+        545.0,
+        "M 90,610 C 125,675 195,710 270,710 C 370,710 440,650 440,555 C 440,455 365,395 260,395 L 200,395 ; \
+         M 260,395 C 385,395 475,320 475,200 C 475,80 385,-10 265,-10 C 170,-10 100,35 70,110",
+    );
+    b.glyph(
+        'Л',
+        620.0,
+        "M 50,0 C 140,40 200,170 200,380 L 200,700 ; M 200,700 L 540,700 ; M 540,700 L 540,0",
+    );
+    b.glyph('П', 620.0, "M 80,0 L 80,700 ; M 80,700 L 540,700 ; M 540,700 L 540,0");
+    b.glyph('У', 630.0, "M 30,700 L 342,200 ; M 600,700 L 260,40 C 244,9 210,-5 160,-5 L 100,-5");
+    b.glyph('Ф', 680.0, "A 340,370 280,230 0,360 ; M 340,700 L 340,0");
+    b.glyph('Ц', 695.0, "M 80,700 L 80,0 ; M 80,0 L 655,0 ; M 655,0 L 655,-150 ; M 520,700 L 520,0");
+    b.glyph('Ч', 560.0, "M 80,700 L 80,460 C 80,350 150,300 260,300 L 480,300 ; M 480,700 L 480,0");
+    b.glyph('Ш', 840.0, "M 80,700 L 80,0 ; M 80,0 L 760,0 ; M 760,0 L 760,700 ; M 420,700 L 420,0");
+    b.glyph(
+        'Щ',
+        935.0,
+        "M 80,700 L 80,0 ; M 80,0 L 895,0 ; M 895,0 L 895,-150 ; M 420,700 L 420,0 ; M 760,700 L 760,0",
+    );
+    b.glyph('Џ', 620.0, "M 80,700 L 80,0 ; M 80,0 L 540,0 ; M 540,0 L 540,700 ; M 310,0 L 310,-150");
+    b.glyph(
+        'Ћ',
+        640.0,
+        "M 20,700 L 440,700 ; M 180,700 L 180,0 ; M 180,390 C 230,445 295,470 370,470 C 480,470 560,405 560,300 \
+         L 560,0",
+    );
+    b.glyph(
+        'Ђ',
+        640.0,
+        "M 20,700 L 440,700 ; M 180,700 L 180,0 ; M 180,390 C 230,445 295,470 370,470 C 480,470 560,405 560,300 \
+         L 560,170 C 560,55 495,-10 390,-10",
+    );
+    b.glyph('Ґ', 480.0, "M 80,0 L 80,700 ; M 80,700 L 440,700 ; M 440,700 L 440,850");
+    b.glyph('Ғ', 510.0, "M 120,0 L 120,700 ; M 120,700 L 480,700 ; M 20,340 L 330,340");
+    b.glyph(
+        'Қ',
+        715.0,
+        "M 80,700 L 80,0 ; M 80,250 L 510,700 ; M 243,421 L 540,0 ; M 540,0 L 675,0 ; M 675,0 L 675,-150",
+    );
+    b.glyph('Ұ', 600.0, "M 30,700 L 300,330 ; M 300,330 L 570,700 ; M 300,330 L 300,0 ; M 160,220 L 440,220");
+    b.glyph(
+        'Һ',
+        600.0,
+        "M 80,700 L 80,0 ; M 80,390 C 130,445 195,470 290,470 C 420,470 520,405 520,300 L 520,0",
+    );
+    b.glyph(
+        '№',
+        980.0,
+        "M 80,0 L 80,700 ; M 80,700 L 560,0 ; M 560,0 L 560,700 ; A 780,480 120,170 180,540 ; M 650,210 L 910,210",
+    );
+    b.glyph(
+        'б',
+        560.0,
+        "A 280,250 225,260 180,540 ; M 55,250 C 55,560 120,700 300,720 C 370,728 420,735 450,745",
+    );
+    b.glyph('ф', 600.0, "A 300,250 230,260 0,360 ; M 300,740 L 300,-220");
+    b.glyph('ћ', 480.0, &format!("M 75,0 L 75,740 ; M 0,630 L 240,630 ; {}", arch(75.0, 405.0, 350.0)));
+    let hook = arch(75.0, 405.0, 350.0).replace("L 405,0", "L 405,-60 C 405,-165 350,-220 260,-220");
+    b.glyph('ђ', 480.0, &format!("M 75,0 L 75,740 ; M 0,630 L 240,630 ; {hook}"));
+    b.glyph('ү', 500.0, "M 25,500 L 250,0 ; M 250,0 L 475,500 ; M 250,0 L 250,-220");
+    b.glyph('ұ', 500.0, "M 25,500 L 250,0 ; M 250,0 L 475,500 ; M 250,0 L 250,-220 ; M 120,-90 L 380,-90");
+}
+
+/// Strokes of glyph `c` mapped through `f` (none when the font lacks it).
+fn strokes_of(b: &FontBuilder, c: char, f: impl Fn(Point) -> Point) -> Vec<Stroke> {
+    b.glyphs.get(&c).map(|g| g.strokes.iter().map(|s| s.map(&f)).collect()).unwrap_or_default()
+}
+
+fn advance_of(b: &FontBuilder, c: char) -> f64 {
+    b.glyphs.get(&c).map_or(0.0, |g| g.advance)
+}
+
+/// Smallest and largest x of a glyph's strokes.
+fn x_range(b: &FontBuilder, c: char) -> (f64, f64) {
+    strokes_of(b, c, |p| p)
+        .iter()
+        .flat_map(|s| s.flatten(2.0))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)))
+}
+
+/// Glyph `c` from strokes, plus strokes from path source.
+fn put(b: &mut FontBuilder, c: char, advance: f64, mut strokes: Vec<Stroke>, src: &str) {
+    strokes.extend(b.parse(c, src));
+    b.glyphs.insert(c, Glyph::new(advance, strokes));
+}
+
+/// `c` is drawn like `from` (accent anchors included) and kerns like it.
+fn copy(b: &mut FontBuilder, c: char, from: char) {
+    match b.glyphs.get(&from).cloned() {
+        Some(g) => {
+            b.glyphs.insert(c, g);
+            let kb = b.kern_base.get(&from).copied().unwrap_or(from);
+            b.kern_base.insert(c, kb);
+        }
+        None => b.errors.push(format!("copy {c:?}: missing {from:?}")),
+    }
+}
+
+/// Cyrillic letters made from the letters of the style (D-115), before the accented ones.
+fn cyrillic(b: &mut FontBuilder) {
+    for (c, from) in [
+        ('А', 'A'),
+        ('В', 'B'),
+        ('Е', 'E'),
+        ('К', 'K'),
+        ('М', 'M'),
+        ('Н', 'H'),
+        ('О', 'O'),
+        ('Р', 'P'),
+        ('С', 'C'),
+        ('Т', 'T'),
+        ('Х', 'X'),
+        ('Ѕ', 'S'),
+        ('І', 'I'),
+        ('Ј', 'J'),
+        ('Ү', 'Y'),
+        ('а', 'a'),
+        ('е', 'e'),
+        ('о', 'o'),
+        ('р', 'p'),
+        ('с', 'c'),
+        ('у', 'y'),
+        ('х', 'x'),
+        ('ѕ', 's'),
+        ('һ', 'h'),
+    ] {
+        copy(b, c, from);
+    }
+    // И and Я are N and R mirrored, Ь is P upside down; Б, Ъ, Ы, Љ, Њ are built on Ь.
+    let (n, r, p) = (advance_of(b, 'N'), advance_of(b, 'R'), advance_of(b, 'P'));
+    let s = strokes_of(b, 'N', |q| Point::new(n - q.x, q.y));
+    put(b, 'И', n, s, "");
+    let s = strokes_of(b, 'R', |q| Point::new(r - q.x, q.y));
+    put(b, 'Я', r, s, "");
+    let s = strokes_of(b, 'P', |q| Point::new(q.x, 700.0 - q.y));
+    put(b, 'Ь', p, s, "");
+    let soft = strokes_of(b, 'Ь', |q| q);
+    let mut s: Vec<Stroke> = strokes_of(b, 'E', |q| q).into_iter().skip(1).take(1).collect();
+    s.extend(soft.iter().cloned());
+    put(b, 'Б', p, s, "");
+    let s = strokes_of(b, 'Ь', |q| q + Point::new(100.0, 0.0));
+    put(b, 'Ъ', p + 100.0, s, "M 20,700 L 180,700");
+    put(b, 'Ы', p + 160.0, soft.clone(), &format!("M {0},700 L {0},0", p + 80.0));
+    let bowl: Vec<Stroke> = soft.iter().skip(1).cloned().collect();
+    let shift =
+        |s: &[Stroke], dx: f64| s.iter().map(|s| s.map(&|q| q + Point::new(dx, 0.0))).collect::<Vec<_>>();
+    let mut s = strokes_of(b, 'Л', |q| q);
+    s.extend(shift(&bowl, 460.0));
+    put(b, 'Љ', p + 460.0, s, "");
+    let h = advance_of(b, 'H');
+    let mut s = strokes_of(b, 'H', |q| q);
+    s.extend(shift(&bowl, h - 160.0));
+    put(b, 'Њ', h - 160.0 + p, s, "");
+    put(
+        b,
+        'Ң',
+        h + 95.0,
+        strokes_of(b, 'H', |q| q),
+        &format!("M {0},0 L {1},0 ; M {1},0 L {1},-150", h - 80.0, h + 55.0),
+    );
+    // Э and Є are C (mirrored) with a bar; Ю is a stem, a bar and a narrower O; Ө and ө are O and o with a bar.
+    let c = advance_of(b, 'C');
+    let s = strokes_of(b, 'C', |q| Point::new(c - q.x, q.y));
+    put(b, 'Э', c, s, "");
+    let (lo, hi) = x_range(b, 'Э');
+    put(b, 'Э', c, strokes_of(b, 'Э', |q| q), &format!("M {hi},350 L {},350", lo + 0.4 * (hi - lo)));
+    let (lo, hi) = x_range(b, 'C');
+    put(b, 'Є', c, strokes_of(b, 'C', |q| q), &format!("M {lo},350 L {},350", lo + 0.6 * (hi - lo)));
+    let (lo, hi) = x_range(b, 'O');
+    let s = strokes_of(b, 'O', |q| Point::new(230.0 + (q.x - lo) * 0.85, q.y));
+    put(b, 'Ю', 290.0 + (hi - lo) * 0.85, s, "M 80,700 L 80,0 ; M 80,350 L 230,350");
+    for (c, from, y) in [('Ө', 'O', 350.0), ('ө', 'o', 250.0)] {
+        let (lo, hi) = x_range(b, from);
+        put(b, c, advance_of(b, from), strokes_of(b, from, |q| q), &format!("M {lo},{y} L {hi},{y}"));
+    }
+    // Ә and ә: e turned round (and grown to capital height).
+    let (lo, hi) = x_range(b, 'e');
+    let s = strokes_of(b, 'e', |q| Point::new(lo + hi - q.x, 500.0 - q.y));
+    put(b, 'ә', advance_of(b, 'e'), s, "");
+    let s = strokes_of(b, 'e', |q| Point::new(60.0 + (hi - q.x) * 1.2, (500.0 - q.y) * 1.4));
+    put(b, 'Ә', 120.0 + (hi - lo) * 1.2, s, "");
+    // Most lowercase letters are small capitals; descenders keep their depth.
+    let small =
+        |q: Point| Point::new(75.0 + (q.x - 80.0) * 0.8, if q.y > 0.0 { q.y * 5.0 / 7.0 } else { q.y });
+    for (c, from) in [
+        ('в', 'В'),
+        ('г', 'Г'),
+        ('д', 'Д'),
+        ('ж', 'Ж'),
+        ('з', 'З'),
+        ('и', 'И'),
+        ('к', 'К'),
+        ('л', 'Л'),
+        ('м', 'М'),
+        ('н', 'Н'),
+        ('п', 'П'),
+        ('т', 'Т'),
+        ('ц', 'Ц'),
+        ('ч', 'Ч'),
+        ('ш', 'Ш'),
+        ('щ', 'Щ'),
+        ('ъ', 'Ъ'),
+        ('ы', 'Ы'),
+        ('ь', 'Ь'),
+        ('э', 'Э'),
+        ('ю', 'Ю'),
+        ('я', 'Я'),
+        ('є', 'Є'),
+        ('љ', 'Љ'),
+        ('њ', 'Њ'),
+        ('џ', 'Џ'),
+        ('ґ', 'Ґ'),
+        ('ғ', 'Ғ'),
+        ('қ', 'Қ'),
+        ('ң', 'Ң'),
+    ] {
+        let s = strokes_of(b, from, small);
+        put(b, c, advance_of(b, from) * 0.8 + 16.0, s, "");
+    }
 }
 
 /// Accented letters, kerning and the fallback glyph: shared by all built-in styles.
 pub(super) fn finish(mut b: FontBuilder) -> StrokeFont {
     b.anchors('ȷ', Some(110.0), None);
+    cyrillic(&mut b);
 
     // ---- accented letters ------------------------------------------------------------
     use Mark::*;
@@ -437,12 +675,28 @@ pub(super) fn finish(mut b: FontBuilder) -> StrokeFont {
         ('ż', 'z', &[DotAbove]),
         ('Ž', 'Z', &[Caron]),
         ('ž', 'z', &[Caron]),
+        // Cyrillic (D-115)
+        ('Й', 'И', &[Breve]),
+        ('й', 'и', &[Breve]),
+        ('Ў', 'У', &[Breve]),
+        ('ў', 'у', &[Breve]),
+        ('Ѓ', 'Г', &[Acute]),
+        ('ѓ', 'г', &[Acute]),
+        ('Ќ', 'К', &[Acute]),
+        ('ќ', 'к', &[Acute]),
+        ('Ѝ', 'И', &[Grave]),
+        ('ѝ', 'и', &[Grave]),
     ];
     for &(c, base, marks) in composites {
         b.composite(c, base, marks);
     }
     b.kern_like('ı', 'i');
     b.kern_like('ȷ', 'j');
+    for (c, from) in
+        [('Ё', 'Ë'), ('ё', 'ë'), ('Ї', 'Ï'), ('ї', 'ï'), ('Ѐ', 'È'), ('ѐ', 'è'), ('і', 'i'), ('ј', 'j')]
+    {
+        copy(&mut b, c, from);
+    }
 
     // ---- kerning (font units) --------------------------------------------------------
     b.kern("A", "VWY", -60.0);
@@ -479,6 +733,15 @@ pub(super) fn finish(mut b: FontBuilder) -> StrokeFont {
     b.kern("vwy", ".,", -40.0);
     b.kern("f", ".,", -30.0);
     b.kern("'\"‘“", "A", -60.0);
+    // Cyrillic (Latin-shaped letters kern like their Latin twins)
+    b.kern("ГЃҐ", "A", -40.0);
+    b.kern("ГЃҐ", "aceoxy", -60.0);
+    b.kern("ГЃҐ", "вгджзиклмнптцчшщъыьэюяєљњџ", -40.0);
+    b.kern("ГЃҐ", ".,", -80.0);
+    b.kern("TГЃҐ", "ДЛЉ", -40.0);
+    b.kern("УЎ", "A", -50.0);
+    b.kern("УЎ", "aceo", -60.0);
+    b.kern("УЎ", ".,", -70.0);
 
     b.build(560.0, "M 80,0 L 80,700 ; M 80,700 L 480,700 ; M 480,700 L 480,0 ; M 480,0 L 80,0")
 }

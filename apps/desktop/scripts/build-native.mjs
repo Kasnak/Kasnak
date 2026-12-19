@@ -49,6 +49,7 @@ function copyInto(file, outDir) {
   const dest = join(outDir, file.split(/[\\/]/).pop());
   copyFileSync(file, dest);
   console.log(`[build-native] ${file} -> ${dest}`);
+  return dest;
 }
 
 const exe = isWindows ? '.exe' : '';
@@ -56,7 +57,15 @@ cargoBuild('kasnak-mcp');
 if (isWindows) cargoBuild('kasnak-thumbnail-windows');
 if (isLinux) cargoBuild('kasnak-cli');
 const out = releaseDir();
-copyInto(join(out, `kasnak-mcp${exe}`), join(appDir, 'src-tauri', 'sidecar'));
+const mcp = copyInto(join(out, `kasnak-mcp${exe}`), join(appDir, 'src-tauri', 'sidecar'));
+// macOS: Apple notarizes only executables signed with a Developer ID, a secure timestamp and the
+// hardened runtime. Tauri signs the app and its main program but not this helper, so sign it here
+// with the identity Tauri uses (APPLE_SIGNING_IDENTITY); without one it stays as the linker left it.
+if (isMac && process.env.APPLE_SIGNING_IDENTITY) {
+  execFileSync('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', process.env.APPLE_SIGNING_IDENTITY, mcp], {
+    stdio: 'inherit',
+  });
+}
 if (isLinux) copyInto(join(out, 'kasnak'), join(appDir, 'src-tauri', 'sidecar'));
 if (isWindows) copyInto(join(out, 'kasnak_thumbnail.dll'), join(appDir, 'src-tauri', 'windows'));
 if (isWindows) writeInstallerTemplate();

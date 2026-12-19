@@ -89,6 +89,14 @@ acute, caron, cedilla) attach to the previous letter (`e` + U+0301 = `é`; `i` l
 under an accent). Not covered (drawn as an empty box): Æ æ Œ œ Ð ð Þ þ ł đ ď ť ľ ķ ģ ą ę ţ,
 © ® and everything else. Control and zero-width characters are ignored; tab = 4 spaces.
 
+**Cyrillic (D-115):** the letters of Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian and Kazakh
+(U+0400–U+045F, Ґ Ғ Қ Ң Ү Ұ Һ Ә Ө and their lowercase) and №. Letters shaped like Latin ones are copies of them
+(`А` is `A`, `у` is `y`) and kern like them; `И Я` are `N R` mirrored, `Ь` is `P` upside down (`Б Ъ Ы Љ Њ` are built
+on it), `Э Є` are `C` with a bar, `Ю` a stem, a bar and a narrower `O`, `Ә ә` a turned `e`. Most lowercase letters are
+small capitals (the capital at 0.8 × the width and the x-height; descenders keep their depth); `б д ф ђ ћ ү ұ` are
+drawn. `Й Ў Ѓ Ќ Ѝ` are composed with the accents above. These are made in `sans::cyrillic` from the letters of each
+style, so Kasnak Block gets them in its own shapes. Greek is not drawn yet.
+
 Accented letters are composed at font build time (base strokes + mark strokes). Each mark
 is inserted into the base's stroke sequence where it adds the least pen-up travel.
 
@@ -239,7 +247,9 @@ coverage, metrics, accents and all rules above are identical. Rounds are rounded
 rectangles: corner radius 140 (capitals), 110 (lowercase), 130 (digits) — all well above
 half the reference stroke so the inner satin rail never folds. Double-storey `a`, squared
 `m n h u`, arched `8`. Diagonal letters (K M N V W X Y Z k v w x y z), 1 4 7 and most
-punctuation keep the kasnak-sans shapes; `$ Ø ø` are rebuilt from the block letters.
+punctuation keep the kasnak-sans shapes; `$ Ø ø` are rebuilt from the block letters. Cyrillic (D-115): the
+letters made from Latin ones follow the block letters; `Г Д Л З Ч Ф Ђ Ћ Һ б ф ђ ћ` have squared forms of their own
+(`З` is the block `3`), the diagonal ones keep the kasnak-sans shapes.
 
 ## System fonts (desktop)
 
@@ -506,6 +516,13 @@ and readers that predate a section ignore the trailing bytes:
       parity Return and for parity Far: kind u8 (0 none, 1 authored order, 2 search over the
       whole strokes, 3 search over the strokes split at junctions, 4 depth-first walk over
       the split strokes) and, for kinds 2 / 3, the order: count, varint `stroke << 1 | reversed`
+  'W' median stroke width of the letters (varint, font units; D-115). Accents are raised by the
+      growth of a median stroke at heavy weights and small sizes, and the box for a missing
+      character is that wide; a font that gains letters keeps the value it had. Without the
+      section the reader measures the letters.
+  'L' shaping rules (D-117, after 'W'): scale (varint, the bits of an f64: source units → .kasfont units),
+      rise (zigzag), length and bytes of a TrueType file with only the tables `cmap GDEF GSUB
+      GPOS head hhea hmtx maxp OS/2 kern` of the source; every glyph then sits at U+F0000 + its id
 ```
 
 Unencoded helper glyphs (marks used only as components) take code points from U+F0000 and
@@ -712,7 +729,135 @@ put together; no ruby (furigana); "Make embroidery font" converts only the Latin
 their sources do (the text panel says so).
 
 Rebuild: `KASNAK_FONT=kasnak-japanese KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release build_builtin_fonts --
---ignored` (4–13 minutes per font, most of it the sewing routes).
+--ignored` (4–13 minutes per font, most of it the sewing routes; a rebuild that only adds characters takes 1–7 minutes,
+see D-115).
+
+### Cyrillic, Greek and Vietnamese (D-115)
+
+![Words in Cyrillic, Greek and Vietnamese in eight built-in fonts, sewn at 12 mm](../ux/cyrillic-greek-vietnamese-lettering.png)
+
+Every converted font got the letters its source has of: Cyrillic for Russian, Ukrainian, Belarusian, Bulgarian, Serbian,
+Macedonian and Kazakh (U+0400–U+045F, Ґ Ғ Қ Ң Ү Ұ Һ Ә Ө and their lowercase, №: 115 characters), modern Greek with its
+accents (72) and Vietnamese (Ơ ơ Ư ư, U+1EA0–U+1EF9, ₫: 95) (`recipes::more_scripts`). Kerning is now also measured
+between Russian and Greek letters.
+
+| font | Cyrillic | Greek | Vietnamese |
+|---|---|---|---|
+| `kasnak-script` | – (№ only) | – | all |
+| `kasnak-line` | – (№ only) | 1 letter | all |
+| `kasnak-brush`, `kasnak-serif`, `kasnak-slab`, `kasnak-geometric`, `kasnak-condensed`, `kasnak-rounded`, `kasnak-line-geometric` | all | 2–9 letters | all |
+| `kasnak-hand`, `kasnak-round-display`, `kasnak-line-hand`, `kasnak-chinese-traditional-kai`, `kasnak-japanese` | all | all | all |
+| `kasnak-line-script` | – | – | all but ₫ |
+| `kasnak-small` | – | 4 letters | – |
+| `kasnak-bubble`, `kasnak-chinese-simplified-brush` | – | – | – |
+| `kasnak-chinese-simplified`, `kasnak-chinese-traditional`, `kasnak-korean` | Russian | without accents | all |
+| `kasnak-japanese-brush` | Russian | without accents (no ς) | – |
+| `kasnak-korean-serif` | – (№ only) | – | all |
+| `kasnak-korean-pen` | – (№ only) | – | – |
+| `kasnak-sans`, `kasnak-block` (drawn) | all | – | – |
+
+**A rebuild never changes a character a font already has** (D-31): `build_builtin_fonts` merges the new conversion into
+the old file (`recipes::add_new_chars`). Glyphs, kerning, metrics, style and stored routes of the old file stay byte for
+byte; added are the characters it lacks, the helper glyphs they use (numbered after the old ones), the vertical forms of
+added characters only, and kerning pairs with an added character; routes are planned only for added glyphs
+(`convert::add_routes` keeps stored ones); the median stroke width is stored (`'W'`). Delete a font's file to build it
+anew. `kasfont_kept` proves it against the old files (`KASNAK_OLD_FONTS`): it compares the decoded data and sews the
+old characters with both files at 5 and 20 mm, weight 1 and 1.6. **Deliberate exception to D-31:** text that sewed empty
+boxes for characters a font lacked now sews those letters (the text panel warned about them), with their own widths, so
+the rest of such a line moves (test `letters_that_were_boxes_are_sewn_now`).
+
+Today's converter gives every old glyph exactly for 22 fonts (the nine D-112 fonts included, which also shows the
+sources are the files they were made from); for `kasnak-geometric` and `kasnak-line-geometric` 219 of 373, because
+accent glyphs that new characters now name (Greek tonos) are referred to by those names. The kept glyphs are the old ones
+either way.
+
+Sewn and measured: `kasfont_sewn` (`KASNAK_CHARS` = only the new characters, 20 mm): none of the new characters of the
+22 fonts that got some has more than 10 % of its thread outside its columns, one more than 5 % (`Э` of
+`kasnak-condensed`, 8 %); their Latin letters: one over 5 % (`r` of `kasnak-small`, 6 %). `kasnak census` of the 114
+Cyrillic letters of `kasnak-sans` / `kasnak-block`: nothing outside the letters, no extra cuts; clean 71–74 % (Latin
+85–91 %), the rest is thread piled at joints like their `H X Y t f` (`Н Х Ү` are those letters; crossbars of `Ғ Ұ ђ ћ`),
+short stitches and, at 20 mm, travel in `И М` like `N M`. Descenders (`Д Ц Щ Қ Ң`) stand a column width off the stems.
+The font files grew from 17.96 to 18.52 MB.
+
+**The app** (`packages/ui/src/lettering/scripts.ts`): a text with Cyrillic, Greek or Vietnamese letters finds the first
+built-in font that has all its letters, the default font first, then `kasnak-geometric`, then the list (not the East
+Asian fonts). New text in the default font changes font only when that font lacks a letter; other text keeps its font and
+the text panel offers that font for the missing letters.
+
+Known limits: Vietnamese typed with separate tone marks (U+0300, U+0301, U+0303, U+0309, U+0323 after the letter, as the
+Windows Vietnamese keyboard types them) is not put together into the letters of the font; Greek is not drawn in
+`kasnak-sans` / `kasnak-block` yet; no reader of these languages and no sew-out has checked the new letters.
+
+### Arabic (D-117), with Hebrew, Thai and Devanagari to follow
+
+![Bismillah and other words in the two Arabic fonts, sewn at 20 mm](../ux/arabic-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | letter height = | smallest size |
+|---|---|---|---|---|
+| `kasnak-arabic` | naskh | Noto Naskh Arabic Medium | the alef `ا` | 14 mm |
+| `kasnak-arabic-kufi` | kufi | Reem Kufi Medium (RFN "Josefin Sans", renamed) | the alef `ا` | 12 mm |
+
+Both cover Arabic, Persian and Urdu letters (پ چ ژ گ ک ی ٹ ڈ ڑ ں ہ ے…), the vowel marks, Arabic and Persian digits and
+the digits 0–9. They are large fonts: the web app fetches them when a text first uses one.
+
+**The design: the font's own shaping rules.** Arabic letters change shape by position, lam and alef become one letter,
+and marks sit on anchors drawn for each letter; Thai stacks its marks and Devanagari forms conjuncts and moves vowel
+signs. Rather than teach the engine each script, a converted font keeps the source font's shaping tables (`cmap GDEF
+GSUB GPOS` and the metrics, no outlines and no names: section `L` of the `.kasfont`, `Options::layout`). Every glyph of
+the source is converted and stored under its glyph id (U+F0000 + id); characters are only names for them. At layout
+time `rustybuzz` shapes each run with these tables (`fonts/sew.rs`, `Shaper`) and the stitches come from the stored
+glyphs. Fonts without the section shape character by character as before, so nothing changes for them.
+
+- **Order of a line** (`bidi.rs`): one paragraph of the Unicode Bidirectional Algorithm without explicit embeddings
+  (rules W1–W7, N1–N2, I1–I2, L1–L2; LRM, RLM and ALM work). The line takes the direction of its first letter; numbers
+  and Latin words inside right-to-left text keep their own order; right-to-left runs are shaped right to left, which
+  mirrors brackets. Bracket pairs follow rule N0 ("تطريز (Kasnak) app" reads "app (Kasnak) تطريز"), for `()`, `[]` and `{}`.
+  Not done: explicit embeddings (LRE, RLI…).
+- **Joined letters are one piece.** In writings whose letters connect (Arabic, and the headline scripts of India),
+  where two glyphs meet (stroke ends within 50 units of each other at their common
+  edge, both running across it; or an end that close to the other glyph's stroke), their strokes are put together in one
+  glyph and the ends moved to one point (`KGlyph::joined`, `model::join_ends`). Never after a letter that joins
+  only the one before it (ا د ر و…, Unicode joining type R) and never across a zero-width non-joiner, even where the
+  font lets the letters touch. The router then sews the whole joined
+  word in one go, with hidden travel under later columns: no cut and no thread over open cloth between connected
+  letters. Such a group is one letter for per-letter changes and letter spacing, and is placed as one rigid piece on
+  arcs and circles. Dots and vowel marks are sewn after the letters they belong to; the planner cuts or hides the moves.
+- **Joining strokes are kept.** The converter drops short branches of the centre lines as spurs; a short branch that
+  runs to the glyph's left or right edge is the stroke that joins the next letter and is kept (`Params::edges`).
+- **Height** (`Options::height_of`): the alef is as tall as a capital in other fonts, so a 20 mm text has a 20 mm alef.
+- **New text** typed in Arabic takes `kasnak-arabic` and is aligned to the right (once, when the font changes: the user's
+  own alignment stays); writings with marks far above and below also get a larger line spacing
+  (`script_line_spacing`). The text field types and edits right to left (`dir="auto"`). `font_for_script` gives the
+  same font to AI tools.
+
+Measured at 20 mm (`kasfont_words`, sewn and planned as the app does; cuts include those between unjoined letters and
+to dots):
+
+| text | naskh: pieces / cuts / thread outside the columns | kufi |
+|---|---|---|
+| بسم الله الرحمن الرحيم | 9 / 12 / 0.1 % | 10 / 13 / 0.4 % |
+| محمد | 1 / 0 / 0.0 % | 1 / 0 / 0.1 % |
+| شكرا | 2 / 2 / 1.2 % | 2 / 3 / 0.7 % |
+| بِسْمِ اللَّهِ (with vowel marks) | 3 / 8 / 0.1 % | 3 / 9 / 0.1 % |
+| پچژگ یک | 3 / 8 / 0.4 % | 4 / 10 / 0.5 % |
+| نقش 2026 | 5 / 8 / 0.4 % | 5 / 9 / 0.6 % |
+
+`kasnak census --chars` (47 letters and digits, each alone, 14 and 20 mm): no needle points outside the letters, no extra
+cuts and no bare cloth in either font; short stitches in 40–44 letters (naskh) and 18–24 (kufi), as many as in
+`kasnak-serif`. The kufi letters with three dots (ث ش ة پ چ ژ) leave about 1.8 mm of thread between dots at 20 mm:
+moves under 2 mm are not cut, as for the dot of i.
+
+"Pieces" are the letters sewn on their own, in sewing order: in naskh exactly the groups the script joins (ا, ر, د, ژ…
+never join the letter after them); kufi misses two joins (a final ن, پ before چ). Smallest size: at 10 mm the three dots of پ چ ژ ش run into one blob, at 12 mm they touch, at 14 mm
+they are apart (naskh); the round kufi dots stay apart at 12 mm. Below 6 mm both sew a running stitch.
+
+Known limits: in the kufi font a final ن after a joining letter keeps a small gap (about 0.8 mm at 40 mm), and an
+initial پ before چ is sewn as its own piece although it touches; no reader of Arabic, Persian or Urdu and no sew-out has
+checked the fonts yet; "Make embroidery font" does not keep shaping rules (user fonts stay Latin, Greek and Cyrillic);
+system fonts still shape a mixed line as one run.
+
+Rebuild: `KASNAK_FONT=kasnak-arabic,kasnak-arabic-kufi KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release
+build_builtin_fonts -- --ignored` (under a minute). Words: `KASNAK_FONT=… KASNAK_WORDS="محمد|شكرا" … kasfont_words`.
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 

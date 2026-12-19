@@ -33,6 +33,7 @@
 //!   `exportHoopings`, `splitObjectAt`, `batchApplique`, `builtinMotifs`, `motifFromObject`
 //!   (see `k45.rs`; file lists as [`frame_files`]).
 //! - Wave Z (D-66): `simplifyDesign`, `makeSwatches` (both pure), `measure`, `cuts` (see `z.rs`).
+//! - D-118: `convertStitches` (pure; see `z.rs`).
 //! - Final look (D-96): `topPattern` (the top stitching, a pattern frame).
 //! - Built-in fonts (D-63): the wasm32 build does not compile the converted built-in fonts in
 //!   (kasnak-text `external-fonts`); the worker registers the `.kasfont` files with
@@ -564,6 +565,13 @@ impl WasmEngine {
     #[wasm_bindgen(js_name = simplifyDesign)]
     pub fn simplify_design(&mut self, options: &str) -> JsResult<String> {
         js(self.core.simplify_design_json(options))
+    }
+
+    /// `ConvertStitchesResult` JSON (D-118): imported stitches `ids` (`ObjectId[]` JSON, empty = all) as
+    /// objects; nothing is applied.
+    #[wasm_bindgen(js_name = convertStitches)]
+    pub fn convert_stitches(&mut self, ids: &str) -> JsResult<String> {
+        js(self.core.convert_stitches_json(ids))
     }
 
     /// `Command[]` JSON of test swatches (`SwatchOptions` JSON); nothing is applied.

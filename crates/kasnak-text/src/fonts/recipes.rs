@@ -9,6 +9,9 @@
 //! `KASNAK_FONT=a,b` rebuilds only those fonts (the other rows of the README table stay). Check new
 //! fonts with `kasfont_gate`, Chinese, Japanese and Korean ones with `kasfont_census`.
 //!
+//! A rebuild never changes a character the font already has (saved designs sew as before, D-31):
+//! it adds the characters the file lacks ([`add_new_chars`]). Delete a font's file to build it anew.
+//!
 //! The source fonts are the original TrueType files of Google Fonts, all under the SIL Open
 //! Font License 1.1, vendored by the npm packages `@expo-google-fonts/<package>` (fetched
 //! with `pnpm add` into a scratch folder; never committed). The tool writes
@@ -17,11 +20,12 @@
 //! `assets/fonts/README.md`. Converted fonts get Kasnak names, so no Reserved Font Name is
 //! used by a modified version (OFL condition 3).
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::convert::strokify::Params;
 use crate::convert::{Options, convert_with};
-use crate::fonts::kasfont::{self, Style};
+use crate::fonts::kasfont::{self, FontData, PRIVATE_BASE, Style};
 use crate::fonts::latin;
 use crate::info::FontCategory;
 
@@ -50,6 +54,8 @@ impl Recipe {
     pub(crate) fn chars(&self) -> Vec<char> {
         let mut v = builtin_chars();
         v.extend(self.sets.iter().flat_map(|s| s.chars()).filter(|c| !c.is_control()));
+        // Last, so the glyphs shared with the older characters keep the names they had.
+        v.extend(more_scripts());
         v
     }
 }
@@ -369,7 +375,41 @@ pub(crate) const RECIPES: &[Recipe] = &[
         tracking: 0,
         sets: &[KS_X_1001, FULL_WIDTH, JAMO],
     },
+    // ---- D-117: Arabic, Hebrew, Thai and Devanagari (the fonts keep their own shaping rules) ----
+    Recipe {
+        name: "kasnak-arabic",
+        kind: FontCategory::Serif,
+        category: "Arabic, Persian and Urdu, naskh",
+        package: "noto-naskh-arabic",
+        file: "500Medium/NotoNaskhArabic_500Medium.ttf",
+        family: "Noto Naskh Arabic Medium",
+        params: base,
+        // Below 14 mm the three dots of پ چ ژ ش run into one another (kasfont_words).
+        style: |s| Style { min_height_mm: 14.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
+    Recipe {
+        name: "kasnak-arabic-kufi",
+        kind: FontCategory::Sans,
+        category: "Arabic, Persian and Urdu, kufi",
+        package: "reem-kufi",
+        file: "500Medium/ReemKufi_500Medium.ttf",
+        family: "Reem Kufi Medium",
+        params: base,
+        // Its round dots stay apart down to 12 mm.
+        style: |s| Style { min_height_mm: 12.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
 ];
+
+/// Fonts that keep their source's shaping rules (D-117), and the letters whose height is the letter
+/// height: the alef, Hebrew letters, Thai consonants, the Devanagari headline.
+fn script_height(name: &str) -> Option<&'static str> {
+    let prefix = |p: &str| name == p || name.starts_with(&format!("{p}-"));
+    if prefix("kasnak-arabic") { Some("ا") } else { None }
+}
 
 // Character sets: the national standards (which characters a font of that country has).
 /// Simplified Chinese: GB 2312, 6 763 characters.
@@ -443,6 +483,116 @@ pub(crate) fn builtin_chars() -> Vec<char> {
     let mut v = latin::required_chars();
     v.extend("–—‘’‚“”„•…€₺‹›™′″".chars());
     v
+}
+
+/// D-115: Cyrillic (Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Kazakh), modern
+/// Greek and Vietnamese.
+pub(crate) fn more_scripts() -> Vec<char> {
+    const RANGES: &[(u32, u32)] = &[
+        (0x0400, 0x045F), // Cyrillic letters of the Slavic languages
+        (0x0490, 0x0493), // Ґ ґ Ғ ғ
+        (0x049A, 0x049B), // Қ қ
+        (0x04A2, 0x04A3), // Ң ң
+        (0x04AE, 0x04B1), // Ү ү Ұ ұ
+        (0x04BA, 0x04BB), // Һ һ
+        (0x04D8, 0x04D9), // Ә ә
+        (0x04E8, 0x04E9), // Ө ө
+        (0x2116, 0x2116), // №
+        (0x0384, 0x038A), // Greek: tonos, capitals with tonos
+        (0x038C, 0x038C),
+        (0x038E, 0x03A1),
+        (0x03A3, 0x03CE),
+        (0x01A0, 0x01A1), // Vietnamese: Ơ ơ
+        (0x01AF, 0x01B0), // Ư ư
+        (0x1EA0, 0x1EF9), // letters with tone marks
+        (0x20AB, 0x20AB), // ₫
+    ];
+    RANGES.iter().flat_map(|&(a, b)| (a..=b).filter_map(char::from_u32)).collect()
+}
+
+/// A rebuilt font `new` merged into the font it replaces: everything in `old` stays exactly as it is
+/// (glyphs, kerning, metrics, style, stored routes), and the median stroke width is fixed at the old
+/// value, so text that sewed with `old` sews the same (D-31). Added: the characters `old` lacks, the
+/// helper glyphs they use (renumbered after the old ones), and the kerning of pairs with a new character.
+fn add_new_chars(old_bytes: &[u8], new: FontData) -> FontData {
+    let mut old = kasfont::decode(old_bytes).expect("old font");
+    let median = crate::fonts::model::KasFont::from_bytes(old_bytes).expect("old font").median_width;
+    old.median_width = Some(median as u32);
+    let helper = |c: char| (PRIVATE_BASE..0x10_0000).contains(&(c as u32));
+    let have: HashSet<char> = old.glyphs.iter().map(|g| g.ch).collect();
+    let by_char: HashMap<char, &kasfont::GlyphData> = new.glyphs.iter().map(|g| (g.ch, g)).collect();
+    // Vertical forms (U+100000 + code point) only for added characters: an old one keeps its form.
+    let old_vertical =
+        |c: char| char::from_u32((c as u32).wrapping_sub(0x10_0000)).is_some_and(|b| have.contains(&b));
+    let added: HashSet<char> =
+        by_char.keys().copied().filter(|&c| !helper(c) && !have.contains(&c) && !old_vertical(c)).collect();
+    // The helpers the added glyphs use, through components of components.
+    let mut todo: Vec<char> = added.iter().copied().collect();
+    let mut helpers: Vec<char> = Vec::new();
+    while let Some(c) = todo.pop() {
+        for &(k, _, _) in by_char.get(&c).map_or(&[][..], |g| &g.components[..]) {
+            if helper(k) && !helpers.contains(&k) {
+                helpers.push(k);
+                todo.push(k);
+            }
+        }
+    }
+    helpers.sort_unstable();
+    let first =
+        old.glyphs.iter().filter(|g| helper(g.ch)).map(|g| g.ch as u32 + 1).max().unwrap_or(PRIVATE_BASE);
+    let rename: HashMap<char, char> = helpers
+        .iter()
+        .zip(first..)
+        .map(|(&h, n)| (h, char::from_u32(n).expect("helper code point")))
+        .collect();
+    let name = |c: char| rename.get(&c).copied().unwrap_or(c);
+    for &c in added.iter().chain(&helpers) {
+        let mut g = by_char[&c].clone();
+        g.ch = name(c);
+        for k in &mut g.components {
+            k.0 = name(k.0);
+        }
+        old.glyphs.push(g);
+    }
+    old.glyphs.sort_by_key(|g| g.ch);
+    let new_pair = |a: char, b: char| added.contains(&a) || added.contains(&b);
+    old.kerning.extend(new.kerning.iter().filter(|k| new_pair(k.0, k.1)));
+    old.kern_base.extend(new.kern_base.iter().filter(|k| added.contains(&k.0)));
+    old.kern_base.sort_unstable();
+    old
+}
+
+/// The characters `new` has and `old` lacks, by script, with those of each script the font still lacks.
+fn added_by_script(old: &FontData, new: &FontData) -> String {
+    let has = |f: &FontData, c: char| f.glyphs.iter().any(|g| g.ch == c);
+    let script = |c: char| match c as u32 {
+        0x370..=0x3FF => "Greek",
+        0x400..=0x4FF | 0x2116 => "Cyrillic",
+        _ => "Vietnamese",
+    };
+    let all = more_scripts();
+    let mut parts = Vec::new();
+    for name in ["Cyrillic", "Greek", "Vietnamese"] {
+        let want: Vec<char> = all.iter().copied().filter(|&c| script(c) == name).collect();
+        let got = want.iter().filter(|&&c| has(new, c) && !has(old, c)).count();
+        let lacks: String = want.iter().filter(|&&c| !has(new, c)).collect();
+        let lacks = if lacks.is_empty() || lacks.chars().count() > 30 {
+            String::new()
+        } else {
+            format!(" lacks {lacks}")
+        };
+        parts.push(format!("{name} {got}/{}{lacks}", want.len()));
+    }
+    let other: String = new
+        .glyphs
+        .iter()
+        .map(|g| g.ch)
+        .filter(|&c| !kasfont::is_private(c) && !has(old, c) && !all.contains(&c))
+        .collect();
+    if !other.is_empty() {
+        parts.push(format!("other {other}"));
+    }
+    parts.join(", ")
 }
 
 fn repo_assets() -> PathBuf {
@@ -525,6 +675,8 @@ fn build_builtin_fonts() {
             category: Some(r.kind),
             east_asian: !r.sets.is_empty(),
             body: Vec::new(),
+            layout: script_height(r.name).is_some(),
+            height_of: script_height(r.name).unwrap_or_default().chars().collect(),
         };
         let t = std::time::Instant::now();
         let (mut data, notes) = convert_with(&bytes, &opts).expect("convert");
@@ -534,13 +686,24 @@ fn build_builtin_fonts() {
                 g.advance += r.tracking;
             }
         }
+        let path = out.join(format!("{}.kasfont", r.name));
+        if let Ok(old_bytes) = std::fs::read(&path) {
+            let old = kasfont::decode(&old_bytes).expect("old font");
+            let same = old.glyphs.iter().filter(|g| data.glyphs.contains(g)).count();
+            println!(
+                "  converter today gives {same} of the {} old glyphs exactly; all are kept",
+                old.glyphs.len()
+            );
+            data = add_new_chars(&old_bytes, data);
+            println!("  added: {}", added_by_script(&old, &data));
+        }
         crate::convert::add_routes(&mut data).expect("routes");
         let encoded = kasfont::encode(&data);
         println!("{}: {} bytes in {:.1} s", r.name, encoded.len(), t.elapsed().as_secs_f64());
         for n in &notes {
             println!("  - {n}");
         }
-        std::fs::write(out.join(format!("{}.kasfont", r.name)), &encoded).unwrap();
+        std::fs::write(&path, &encoded).unwrap();
         std::fs::write(out.join("licenses").join(format!("{}.txt", r.name)), &licence_text).unwrap();
     }
     let readme = format!(
@@ -570,5 +733,131 @@ fn kasfont_sheets() {
             continue;
         }
         super::tools::sheets(r.name, &kasnak_core::FontRef::Builtin { name: r.name.into() }, &|_| None);
+    }
+}
+
+#[test]
+fn a_rebuild_keeps_the_old_glyphs() {
+    use kasfont::{GlyphData, SegData, StrokeData, VMetrics};
+    let stem = |x: i32, w: u32| StrokeData {
+        start: [x, 0],
+        segs: vec![SegData::Line([x, 700])],
+        widths: vec![(0, w)],
+        ext: [None, None],
+        lift: false,
+    };
+    let glyph = |ch, strokes, components| GlyphData { ch, advance: 300, components, strokes, areas: vec![] };
+    let font = |glyphs, kerning| FontData {
+        name: "T".into(),
+        license: String::new(),
+        source: String::new(),
+        metrics: VMetrics::default(),
+        style: Style::default(),
+        glyphs,
+        kerning,
+        kern_base: vec![],
+        routes: vec![],
+        median_width: None,
+        layout: None,
+    };
+    let old = font(
+        vec![
+            glyph('I', vec![stem(150, 90)], vec![]),
+            glyph('\u{F0000}', vec![stem(0, 90)], vec![]),
+            glyph('Ï', vec![], vec![('I', 0, 0), ('\u{F0000}', 150, 800)]),
+        ],
+        vec![('I', 'I', -20)],
+    );
+    // Today's converter draws I wider and numbers its helper glyphs anew.
+    let new = font(
+        vec![
+            glyph('I', vec![stem(150, 120)], vec![]),
+            glyph('\u{F0000}', vec![stem(0, 60)], vec![]),
+            glyph('Ї', vec![], vec![('I', 0, 0), ('\u{F0000}', 150, 800)]),
+            glyph('Б', vec![stem(80, 200), stem(300, 200)], vec![]),
+        ],
+        vec![('I', 'I', -30), ('Б', 'I', -10)],
+    );
+    let merged = add_new_chars(&kasfont::encode(&old), new);
+    assert!(old.glyphs.iter().all(|g| merged.glyphs.contains(g)));
+    let yi = merged.glyphs.iter().find(|g| g.ch == 'Ї').expect("Ї");
+    assert_eq!(yi.components, vec![('I', 0, 0), ('\u{F0001}', 150, 800)]);
+    let mark = merged.glyphs.iter().find(|g| g.ch == '\u{F0001}').expect("helper");
+    assert_eq!(mark.strokes[0].widths, vec![(0, 60)]);
+    assert_eq!(merged.glyphs.len(), 6);
+    assert_eq!(merged.kerning, vec![('I', 'I', -20), ('Б', 'I', -10)]);
+    assert_eq!(merged.median_width, Some(90));
+}
+
+/// Proof that a rebuild changed no character a font already had (D-31): compares every font with
+/// its old file in `KASNAK_OLD_FONTS` (glyphs, kerning, metrics, style, routes, median width) and sews
+/// the old characters with both files (sizes 5 and 20 mm, weights 1 and 1.6): the stitches must match.
+#[test]
+#[ignore]
+fn kasfont_kept() {
+    use kasnak_core::{FontRef, TextAlign, TextSpec};
+    use std::sync::Arc;
+    let old_dir = PathBuf::from(std::env::var("KASNAK_OLD_FONTS").expect("set KASNAK_OLD_FONTS"));
+    let only = std::env::var("KASNAK_FONT").ok();
+    for r in RECIPES {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|n| n.trim() == r.name)) {
+            continue;
+        }
+        let file = format!("{}.kasfont", r.name);
+        let old_bytes = std::fs::read(old_dir.join(&file)).expect("old font");
+        let new_bytes = std::fs::read(repo_assets().join(&file)).expect("new font");
+        let (old, new) = (kasfont::decode(&old_bytes).unwrap(), kasfont::decode(&new_bytes).unwrap());
+        assert_eq!((&old.name, &old.license, &old.source), (&new.name, &new.license, &new.source), "{file}");
+        assert_eq!((old.metrics, old.style), (new.metrics, new.style), "{file}");
+        let median = crate::fonts::model::KasFont::from_bytes(&old_bytes).unwrap().median_width;
+        assert_eq!(new.median_width, Some(median as u32), "{file}: median width");
+        let have: HashSet<char> = old.glyphs.iter().map(|g| g.ch).collect();
+        let kept = old.glyphs.iter().filter(|g| new.glyphs.contains(g)).count();
+        assert_eq!(kept, old.glyphs.len(), "{file}: changed glyphs");
+        assert!(old.kerning.iter().all(|k| new.kerning.contains(k)), "{file}: kerning");
+        let old_pairs = new.kerning.iter().filter(|k| have.contains(&k.0) && have.contains(&k.1)).count();
+        assert_eq!(old_pairs, old.kerning.len(), "{file}: new kerning between old letters");
+        assert!(old.kern_base.iter().all(|k| new.kern_base.contains(k)), "{file}: kern base");
+        assert!(new.kern_base.iter().all(|k| !have.contains(&k.0) || old.kern_base.contains(k)), "{file}");
+        assert!(old.routes.iter().all(|k| new.routes.contains(k)), "{file}: routes");
+        // Sewn: the old characters (every n-th of a large font) and some accented words.
+        let chars: Vec<char> = old
+            .glyphs
+            .iter()
+            .map(|g| g.ch)
+            .filter(|c| !kasfont::is_private(*c) && !c.is_whitespace())
+            .collect();
+        let step = (chars.len() / 300).max(1);
+        let text: String = chars.iter().step_by(step).collect::<String>() + " Ağır İşçi Ölçü ÉÀÇ";
+        let assets = |name: &str| match name {
+            "old.kasfont" => Some(Arc::new(old_bytes.clone())),
+            "new.kasfont" => Some(Arc::new(new_bytes.clone())),
+            _ => None,
+        };
+        let mut sewn = 0;
+        for (h, weight) in [(5.0, 1.0), (20.0, 1.0), (20.0, 1.6)] {
+            let spec = |asset: &str| TextSpec {
+                text: text.clone(),
+                font: FontRef::Embedded { asset: asset.into() },
+                height_mm: h,
+                weight,
+                align: TextAlign::Left,
+                ..TextSpec::default()
+            };
+            let v = kasnak_core::Design::new().settings.defaults_version;
+            let (a, _) = super::tools::stitch_text_v(spec("old.kasfont"), &assets, v);
+            let (b, _) = super::tools::stitch_text_v(spec("new.kasfont"), &assets, v);
+            assert_eq!(a.commands, b.commands, "{file}: stitches at {h} mm, weight {weight}");
+            sewn += a.commands.len();
+        }
+        println!(
+            "{}: {} old glyphs unchanged, {} added; {} kerning pairs kept, {} added; {} stitches compared",
+            r.name,
+            old.glyphs.len(),
+            new.glyphs.len() - old.glyphs.len(),
+            old.kerning.len(),
+            new.kerning.len() - old.kerning.len(),
+            sewn
+        );
     }
 }

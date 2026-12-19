@@ -45,6 +45,7 @@
 //! ## Frozen public API (do not change signatures without the PM)
 //! - [`expand_text`], [`system_font_families`], [`builtin_font_names`]
 
+mod bidi;
 mod builtin;
 mod cache;
 mod columns;
@@ -411,10 +412,13 @@ pub fn is_east_asian(text: &str) -> bool {
     text.chars().any(|c| is_han(c) || is_kana(c) || is_korean(c))
 }
 
-/// Built-in font for text with Chinese, Japanese or Korean characters, `None` for other text: kana →
-/// Japanese, Korean letters → Korean; Chinese characters alone → the first of simplified, traditional
-/// and Japanese that has them all.
+/// Built-in font for text with Chinese, Japanese, Korean or Arabic characters, `None` for other text: kana →
+/// Japanese, Korean letters → Korean, Arabic letters → Arabic (D-117); Chinese characters alone → the first
+/// of simplified, traditional and Japanese that has them all.
 pub fn font_for_script(text: &str) -> Option<&'static str> {
+    if text.chars().any(|c| matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')) {
+        return Some("kasnak-arabic");
+    }
     if text.chars().any(is_kana) {
         return Some("kasnak-japanese");
     }
@@ -430,6 +434,18 @@ pub fn font_for_script(text: &str) -> Option<&'static str> {
     };
     let fonts = ["kasnak-chinese-simplified", "kasnak-chinese-traditional", "kasnak-japanese"];
     Some(fonts.iter().find(covers).unwrap_or(&fonts[0]))
+}
+
+/// Line spacing new text in a built-in font of another writing gets: its marks above and below need the room
+/// (D-117). `None`: the default.
+pub fn script_line_spacing(font: &str) -> Option<f64> {
+    if font.starts_with("kasnak-thai") {
+        Some(2.4)
+    } else if font.starts_with("kasnak-hebrew") {
+        Some(1.7)
+    } else {
+        None
+    }
 }
 
 /// Hand over the `.kasfont` file of the converted built-in font `name` (see

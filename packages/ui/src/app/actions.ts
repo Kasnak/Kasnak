@@ -109,6 +109,9 @@ import { createBuilderActions, SHAPE_BUILDER_ICON } from '../builders/actions';
 import { Bug } from 'lucide-react'; // MA-15: Report a problem
 import { openReportPanel } from '../crash';
 import { createColumnsActions } from '../columns/actions'; // MA-16
+import { convertAction } from '../convert/ConvertPanel'; // D-118
+import { GraduationCap } from 'lucide-react'; // D-119: beginner lessons
+import { openLessons } from '../lessons/state';
 // canvas comments (pins)
 import { MapPinPlus } from 'lucide-react';
 import { createCommentActions } from '../comments/actions';
@@ -462,6 +465,7 @@ export function createActions(c: Controller): Action[] {
     { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },
     { id: 'help.settings', group: 'help', label: 'menu.settings', icon: Settings, keys: ['mod+,'], run: () => c.openDialog({ kind: 'settings' }) },
     { id: 'help.welcome', group: 'help', label: 'help.welcome', run: () => c.openDialog({ kind: 'welcome', startAt: 'templates' }) },
+    { id: 'help.lessons', group: 'help', label: 'lessons.menu', icon: GraduationCap, run: () => openLessons(c) }, // D-119
     {
       id: 'help.website',
       group: 'help',
@@ -501,6 +505,8 @@ export function createActions(c: Controller): Action[] {
   list.push(...createBuilderActions(c)); // shaping builders
   // MA-16: break a satin shape into its columns
   list.push(...createColumnsActions(c));
+  // D-118: turn machine-file stitches into objects
+  list.push(convertAction(c));
   // canvas comments (pins): the Comment tool, show / hide the pins
   list.push(...createCommentActions(c));
   return list.filter((a) => a.available !== false);

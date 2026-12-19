@@ -21,6 +21,7 @@ import { quickbarDe } from './quickbar';
 import { crashDe } from './crash';
 // MA-16: break into columns
 import { columnsDe } from './columns';
+import { convertDe } from './convert';
 import { commentsDe } from './comments';
 
 export const de: Translation = {
@@ -42,6 +43,7 @@ export const de: Translation = {
   quickbar: quickbarDe,
   crash: crashDe,
   columns: columnsDe,
+  convert: convertDe,
   comments: commentsDe,
   app: {
     untitled: 'Unbenanntes Design',
@@ -97,6 +99,17 @@ export const de: Translation = {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
     s: '{{s}} s',
+  },
+  appMenu: {
+    services: 'Dienste',
+    hide: 'Kasnak ausblenden',
+    hideOthers: 'Andere ausblenden',
+    showAll: 'Alle einblenden',
+    quit: 'Kasnak beenden',
+    window: 'Fenster',
+    minimize: 'Im Dock ablegen',
+    zoom: 'Zoomen',
+    fullscreen: 'Vollbildmodus',
   },
   menu: {
     // ui-arrange (K1): the shaping commands' group
@@ -593,6 +606,7 @@ export const de: Translation = {
     shape_combine: 'kombinieren zusammengesetzt verbinden mehrteilig',
     shape_breakApart: 'auflösen trennen teile inseln',
     shape_breakColumns: 'plattstich säulen schienen umwandeln teilen bearbeitbar', // MA-16
+    shape_convertStitches: 'maschinendatei dst pes vp3 importiert stiche erkennen bearbeitbar größe objekte', // D-118
     shape_outline: 'versatz rand kontur umriss herum',
     shape_simplify: 'glätten vereinfachen reduzieren knoten punkte',
     shape_knockdown: 'handtuch fleece unterlage flor niederhaltestich',
@@ -733,7 +747,7 @@ export const de: Translation = {
     contour: 'Reihen, die dem Umriss nach innen folgen, wie Ringe.',
     applique: 'Ein Stück Stoff aufsticken: Positionierlinie, Heftstich, dann eine Plattstich-Abdeckung.',
     manual: 'Jede Nadelposition wird von Hand gesetzt.',
-    imported: 'Stiche aus einer Maschinendatei. Frei verschieben, drehen und umfärben; starkes Skalieren mindert die Qualität.',
+    imported: 'Stiche aus einer Maschinendatei. Frei verschieben, drehen und umfärben; zum Skalieren oder Ändern zuerst in Objekte umwandeln.',
     // ui-panels (K1/K2)
     stipple: 'Eine wandernde Linie füllt die Form – leicht und schnell, beliebt für Quilts und Hintergründe.',
     cross: 'Reihen kleiner X-Stiche auf einem Raster, wie beim Kreuzsticken von Hand.',

@@ -43,6 +43,7 @@ import {
 import type { Hoop, LibraryEntry } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
 import { useShortcut } from '../app/useActions';
+import { languageDir } from '../i18n';
 import { currentHoop, currentMachine } from '../store/store';
 import { formatInt, formatNum } from '../lib/format';
 import { IconButton, Segmented, Select, Switch } from '../components/common/controls';
@@ -1044,6 +1045,7 @@ function ResizeHandle() {
   const { t } = useTranslation();
   const c = useController();
   const width = useLibrary((s) => s.prefs.width);
+  const rtl = useApp((s) => languageDir(s.language) === 'rtl'); // D-116: the pane sits on the right, its edge on its left
   const drag = useRef<{ x: number; w: number } | null>(null);
   return (
     <div
@@ -1061,7 +1063,7 @@ function ResizeHandle() {
       }}
       onPointerMove={(e) => {
         const d = drag.current;
-        if (d) setLibraryPrefs(c, { width: d.w + (e.clientX - d.x) });
+        if (d) setLibraryPrefs(c, { width: d.w + (e.clientX - d.x) * (rtl ? -1 : 1) });
       }}
       onPointerUp={(e) => {
         drag.current = null;
@@ -1070,7 +1072,7 @@ function ResizeHandle() {
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
-          setLibraryPrefs(c, { width: width + (e.key === 'ArrowRight' ? 20 : -20) });
+          setLibraryPrefs(c, { width: width + (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') ? 20 : -20) });
         }
       }}
     />

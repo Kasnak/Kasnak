@@ -19,7 +19,7 @@ import { remapOverrides } from '../../lettering/glyphs';
 import { ConvertRow, EffectsDisclosure, LayoutRows, LettersRow, MissingChars, PersonalisationRows, SizeRange } from '../../lettering/TextExtras';
 import { GLYPH_STITCH_ICONS } from '../../lettering/controls';
 import { fontKey, fontName, isNewText, SMALL_FONT, smallFontForNewText, useFontInfo } from '../../lettering/fonts';
-import { followsText, useScriptFont } from '../../lettering/scripts';
+import { followsText, scriptLineSpacing, startsRtl, useScriptFont } from '../../lettering/scripts';
 import { formatNum } from '../../lib/format';
 
 /** Lettering stitches in the picker (D-64: 'outline' = hollow letters, both edges run twice). */
@@ -74,16 +74,24 @@ export function TextSection({
     }
   }, [focusField, c]);
 
-  // New text typed in Chinese, Japanese or Korean gets a font that has those characters.
+  // New text typed in Chinese, Japanese, Korean or Arabic gets a font that has those characters.
   // Those characters have more strokes: the text grows to the smallest height the font sews well.
+  // Right-to-left text is aligned to the right (D-117).
   const typedFont = useScriptFont(c, text);
   const typedInfo = useFontInfo(c, typedFont);
   useEffect(() => {
-    if (!spec || !typedFont || typedInfo === undefined || !isNewText(c, obj.id) || !followsText(spec.font) || fontKey(spec.font) === fontKey(typedFont)) return;
+    const newFont = !!spec && !!typedFont && fontKey(spec.font) !== fontKey(typedFont);
+    // Only when the font changes: a new Arabic name the user centres stays centred.
+    const toRight = newFont && startsRtl(text);
+    if (!spec || !typedFont || typedInfo === undefined || !isNewText(c, obj.id) || !followsText(spec.font) || !newFont) return;
     if (typingTimer.current) clearTimeout(typingTimer.current);
     commit((o) => {
       const n = withText(text)(o);
-      return n.shape.type === 'text' ? { ...n, shape: { ...n.shape, font: typedFont, height_mm: Math.max(n.shape.height_mm, typedInfo?.min_height_mm ?? 0) } } : n;
+      if (n.shape.type !== 'text') return n;
+      const align = toRight ? { align: 'right' as const } : {};
+      const spacing = scriptLineSpacing(typedFont);
+      const lines = spacing && spacing > n.shape.line_spacing ? { line_spacing: spacing } : {};
+      return { ...n, shape: { ...n.shape, font: typedFont, height_mm: Math.max(n.shape.height_mm, typedInfo?.min_height_mm ?? 0), ...align, ...lines } };
     }, cmdLabel('cmd.text'));
     c.toast('info', t('lettering.missing.switched', { font: fontName(typedFont) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,6 +139,7 @@ export function TextSection({
           id={`text-${obj.id}`}
           ref={areaRef}
           className="k-textarea"
+          dir="auto"
           rows={Math.min(4, Math.max(1, text.split('\n').length))}
           value={text}
           onChange={(e) => {

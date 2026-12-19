@@ -554,6 +554,13 @@ pub(crate) fn shape_lines(
         .u(u64::from(sc.by_rungs))
         .u(u64::from(sc.cut_moves))
         .s(&format!("{underlay:?}"));
+    if let Some(layout) = font.layout()
+        && let Some(face) = rustybuzz::Face::from_slice(&layout.tables, 0)
+    {
+        let shaper =
+            Shaper { font, face, scale: layout.scale, sc: &sc, mode, underlay, spec, key: &cache_key };
+        return text.split('\n').map(|line| shaper.line(line)).collect();
+    }
     let cell = font.cell().map(|c| c * sc.scale);
     let space = font.glyph(' ').map(|g| g.glyph.advance).unwrap_or(250.0);
     if spec.glyph_stitch == GlyphStitch::Outline {
@@ -613,6 +620,265 @@ pub(crate) fn shape_lines(
                 .collect()
         })
         .collect()
+}
+
+/// Text shaped by a font's own rules (D-117): Arabic, Hebrew, Thai, Devanagari…
+struct Shaper<'a> {
+    font: &'a KasFont,
+    face: rustybuzz::Face<'a>,
+    /// Source font units → `.kasfont` units.
+    scale: f64,
+    sc: &'a Scale,
+    mode: Mode,
+    underlay: &'a Underlay,
+    spec: &'a TextSpec,
+    key: &'a crate::cache::Key,
+}
+
+/// Writings whose letters connect, so neighbours that meet are sewn as one (D-117): Arabic and the
+/// scripts of India (the headline of Devanagari, Bengali, Gurmukhi…).
+fn joins_script(c: char) -> bool {
+    matches!(c, '\u{0600}'..='\u{08FF}' | '\u{0900}'..='\u{0DFF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')
+}
+
+/// Can this letter join the letter after it? Not the Arabic letters that join only the one before them (Unicode
+/// joining type R: ا د ذ ر ز و ة ژ ڈ ڑ ے …) and the hamza, which joins none.
+fn joins_next_letter(c: char) -> bool {
+    !matches!(
+        c,
+        '\u{0621}'..='\u{0625}'
+            | '\u{0627}'
+            | '\u{0629}'
+            | '\u{062F}'..='\u{0632}'
+            | '\u{0648}'
+            | '\u{0671}'..='\u{0673}'
+            | '\u{0675}'..='\u{0677}'
+            | '\u{0688}'..='\u{0699}'
+            | '\u{06C0}'
+            | '\u{06C3}'..='\u{06CB}'
+            | '\u{06CD}'
+            | '\u{06CF}'
+            | '\u{06D2}'
+            | '\u{06D3}'
+            | '\u{06D5}'
+            | '\u{06EE}'
+            | '\u{06EF}'
+            | '\u{0759}'..='\u{075B}'
+            | '\u{076B}'
+            | '\u{076C}'
+            | '\u{0771}'
+            | '\u{0773}'
+            | '\u{0774}'
+            | '\u{0778}'
+            | '\u{0779}'
+    )
+}
+
+/// One glyph as the shaper placed it (`.kasfont` units, Y up, from the start of its run).
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    gid: u16,
+    /// Pen position before it, and where it is drawn (pen + offset).
+    pen: f64,
+    at: Point,
+    advance: f64,
+    /// Index of its cluster in the run.
+    cluster: usize,
+}
+
+impl Shaper<'_> {
+    /// One line: its runs in drawing order (right-to-left runs come out of the shaper drawn left to
+    /// right), each split into letters; letters that join (Arabic, the Devanagari headline) are one.
+    fn line(&self, line: &str) -> ShapedLine {
+        let chars: Vec<char> = line.chars().collect();
+        let mut out = Vec::new();
+        for (range, rtl) in crate::bidi::visual_runs(&chars) {
+            self.run(&chars, range, rtl, line, &mut out);
+        }
+        out
+    }
+
+    fn kglyph(&self, gid: u16) -> Option<&KGlyph> {
+        if gid == 0 { Some(self.font.notdef()) } else { self.font.glyph_by_id(gid) }
+    }
+
+    fn run(
+        &self,
+        chars: &[char],
+        range: std::ops::Range<usize>,
+        rtl: bool,
+        line: &str,
+        out: &mut ShapedLine,
+    ) {
+        let text: String = chars[range.clone()].iter().map(|&c| if c == '\t' { ' ' } else { c }).collect();
+        // Byte offset in `text` → character index in the line.
+        let mut char_at: Vec<usize> = Vec::with_capacity(text.len() + 1);
+        for (j, c) in chars[range.clone()].iter().enumerate() {
+            let n = if *c == '\t' { 1 } else { c.len_utf8() };
+            char_at.extend(std::iter::repeat_n(range.start + j, n));
+        }
+        char_at.push(range.end);
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str(&text);
+        buf.set_direction(if rtl {
+            rustybuzz::Direction::RightToLeft
+        } else {
+            rustybuzz::Direction::LeftToRight
+        });
+        buf.guess_segment_properties();
+        let shaped = rustybuzz::shape(&self.face, &[], buf);
+        // Clusters: their first byte, then the characters they cover.
+        let mut starts: Vec<usize> = shaped.glyph_infos().iter().map(|i| i.cluster as usize).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let mut placed: Vec<Placed> = Vec::with_capacity(starts.len());
+        let mut pen = 0.0;
+        for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            let first = info.cluster as usize;
+            let mut advance = f64::from(pos.x_advance) * self.scale;
+            if char_at.get(first).is_some_and(|&j| chars[j] == '\t') {
+                advance *= 4.0;
+            }
+            placed.push(Placed {
+                gid: u16::try_from(info.glyph_id).unwrap_or(0),
+                pen,
+                at: Point::new(
+                    pen + f64::from(pos.x_offset) * self.scale,
+                    f64::from(pos.y_offset) * self.scale,
+                ),
+                advance,
+                cluster: starts.binary_search(&first).unwrap_or(0),
+            });
+            pen += advance;
+        }
+        let chars_of = |k: usize| -> std::ops::Range<usize> {
+            let a = char_at[starts[k]];
+            let b = starts.get(k + 1).map_or(range.end, |&s| char_at[s]);
+            a..b.max(a + 1)
+        };
+        // Does spacing glyph `i` join the next spacing glyph? Only in writings whose letters connect
+        // (Arabic, the headline of Devanagari): touching serifs of Latin letters stay apart.
+        let connects = |p: &Placed| char_at.get(starts[p.cluster]).is_some_and(|&j| joins_script(chars[j]));
+        let spacing: Vec<usize> = (0..placed.len()).filter(|&i| placed[i].advance > 0.0).collect();
+        let mut joins_next = vec![false; placed.len()];
+        for w in spacing.windows(2) {
+            let (a, b) = (placed[w[0]], placed[w[1]]);
+            if !connects(&a) || !connects(&b) {
+                continue;
+            }
+            if a.cluster != b.cluster {
+                // In reading order: a letter that never joins the next one (ا د ر و…), or a zero-width
+                // non-joiner between them, keeps them apart even where the font lets them touch.
+                let (first, second) = if rtl { (b, a) } else { (a, b) };
+                let (r1, r2) = (chars_of(first.cluster), chars_of(second.cluster));
+                if !joins_next_letter(chars[r1.start])
+                    || chars[r1.start.min(r2.start)..r1.start.max(r2.start)].contains(&'\u{200C}')
+                {
+                    continue;
+                }
+            }
+            if let (Some(ga), Some(gb)) = (self.kglyph(a.gid), self.kglyph(b.gid)) {
+                let la: Vec<Stroke> = ga.glyph.strokes.iter().map(|s| s.map(&|p| p + a.at)).collect();
+                let lb: Vec<Stroke> = gb.glyph.strokes.iter().map(|s| s.map(&|p| p + b.at)).collect();
+                joins_next[w[0]] = !super::model::join_ends(&la, &lb, b.at.x).is_empty()
+                    || super::model::strokes_cross(&la, &lb);
+            }
+        }
+        // Letters: clusters, and clusters joined to the one before them. A cluster of zero-width glyphs
+        // only (the alef of a lam-alef drawn as two glyphs) belongs to the letter it is drawn on: the
+        // next one in a right-to-left run, the one before in a left-to-right run.
+        let n = placed.len();
+        let cluster_end =
+            |a: usize| (a + 1..n).find(|&i| placed[i].cluster != placed[a].cluster).unwrap_or(n);
+        let zero_width = |a: usize, b: usize| placed[a..b].iter().all(|g| g.advance <= 0.0);
+        let mut k = 0;
+        while k < n {
+            let mut end = cluster_end(k);
+            while end < n {
+                let last_spacing = (k..end).rev().find(|&i| placed[i].advance > 0.0);
+                let joins = last_spacing.is_some_and(|i| joins_next[i]);
+                let next = cluster_end(end);
+                if joins || (if rtl { zero_width(k, end) } else { zero_width(end, next) }) {
+                    end = next;
+                    continue;
+                }
+                break;
+            }
+            out.push(self.letter(&placed[k..end], &joins_next[k..end], &chars_of, line));
+            k = end;
+        }
+    }
+
+    /// One letter (or joined letters) from its placed glyphs.
+    fn letter(
+        &self,
+        glyphs: &[Placed],
+        joins_next: &[bool],
+        chars_of: &dyn Fn(usize) -> std::ops::Range<usize>,
+        line: &str,
+    ) -> ShapedGlyph {
+        let origin = Point::new(glyphs[0].pen, 0.0);
+        let advance: f64 = glyphs.iter().map(|g| g.advance).sum();
+        let (lo, hi) = glyphs
+            .iter()
+            .map(|g| chars_of(g.cluster))
+            .fold((usize::MAX, 0), |(lo, hi), r| (lo.min(r.start), hi.max(r.end)));
+        let label: String = line.chars().skip(lo).take(hi - lo).collect();
+        let mut key = self.key.clone_with(glyphs.len() as u64);
+        for g in glyphs {
+            key = key.u(u64::from(g.gid)).f(g.at.x - origin.x).f(g.at.y);
+        }
+        let parts = crate::cache::parts(&key, || {
+            let sc = self.sc;
+            let mut parts = Vec::new();
+            let mut push = |kg: &KGlyph, d: Point| {
+                let shift = kasnak_core::Affine::translate(d.x * sc.scale, -d.y * sc.scale);
+                for mut p in glyph_parts(kg, sc, self.mode, self.underlay, self.font) {
+                    p.path = p.path.transform(&shift);
+                    if let Some(c) = &p.column {
+                        p.column = Some(c.transform(&shift));
+                    }
+                    parts.push(p);
+                }
+            };
+            // Spacing glyphs, joined ones as one, then marks.
+            let mut chain: Vec<(&KGlyph, Point)> = Vec::new();
+            for (g, &joins) in glyphs.iter().zip(joins_next).filter(|(g, _)| g.advance > 0.0) {
+                let Some(kg) = self.kglyph(g.gid) else { continue };
+                chain.push((kg, g.at - origin));
+                if !joins {
+                    match chain.len() {
+                        1 => push(chain[0].0, chain[0].1),
+                        _ => push(&KGlyph::joined(&chain, advance), Point::ZERO),
+                    }
+                    chain.clear();
+                }
+            }
+            match chain.len() {
+                0 => {}
+                1 => push(chain[0].0, chain[0].1),
+                _ => push(&KGlyph::joined(&chain, advance), Point::ZERO),
+            }
+            for g in glyphs.iter().filter(|g| g.advance <= 0.0) {
+                if let Some(kg) = self.kglyph(g.gid) {
+                    push(kg, g.at - origin);
+                }
+            }
+            if self.spec.glyph_stitch == GlyphStitch::Outline {
+                parts = crate::hollow::from_parts(&parts, self.spec, crate::hollow::OUTLINE_PASSES);
+            }
+            parts
+        });
+        ShapedGlyph {
+            label,
+            advance: advance * self.sc.scale,
+            cluster_end: true,
+            parts,
+            chars: lo..hi,
+            outline: None,
+            cell: None,
+        }
+    }
 }
 
 #[cfg(test)]
