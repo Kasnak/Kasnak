@@ -2,15 +2,15 @@
 // does it. At each step the card must point at a control that exists (the highlighted element is
 // the one clicked or typed into), and the step must move on only when it really happened.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { KasnakApp } from '../KasnakApp';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { SETTINGS } from '../store/controller';
 import { createI18n } from '../i18n';
 import { addLessonStrings, lessonsEn, lessonsTr } from './i18n';
-import { LESSONS } from './lessons';
-import type { KObject } from '@kasnak/engine-api';
+import { LESSONS, resolveSelector } from './lessons';
+import type { AppMenuItem, AppMenuSection, HostApi, KObject } from '@kasnak/engine-api';
 import type { AppState } from '../store/store';
 import type { Controller } from '../store/controller';
 import { LESSONS_SETTING } from './state';
@@ -226,6 +226,29 @@ describe('beginner lessons (D-119)', () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(card()).toBeNull();
     expect(engine.mock.settings.has(LESSONS_SETTING)).toBe(false);
+  });
+
+  it('with the menus in the macOS menu bar: Help has the lessons, and their targets stay in the window', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true } });
+    const set = vi.fn(async (..._: unknown[]) => undefined);
+    (engine.host as HostApi).appMenu = { set };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(set).toHaveBeenCalled());
+    const [, menus, , onAction] = set.mock.calls.at(-1) as unknown as [AppMenuItem[], AppMenuSection[], unknown, (id: string) => void];
+    const help = menus.find((m) => m.label === 'Help')!.items;
+    expect(help).toContainEqual(expect.objectContaining({ kind: 'action', id: 'help.lessons', label: lessonsEn.menu, enabled: true }));
+    act(() => onAction('help.lessons'));
+    await waitFor(() => expect(card()?.querySelector('h3')?.textContent).toBe(lessonsEn.card.title));
+    fireEvent.click(screen.getByRole('button', { name: `Start: ${lessonsEn.first.title}` }));
+    await atStep(steps('first').text.title);
+    expect((await target()).dataset.lesson).toBe('empty-text');
+    // the in-window menus are gone, but no lesson step points at a menu: its buttons are still in the window
+    expect(screen.queryByRole('button', { name: 'Main menu' })).toBeNull();
+    for (const key of ['sim.button', 'finalLook.button', 'export.button', 'machine.pickerTip', 'fabric.title']) {
+      expect(document.querySelector(resolveSelector({ t: (k: string) => createI18n('en').t(k) } as unknown as Controller, `[aria-label="{${key}}"]`)), key).not.toBeNull();
+    }
+    const inMenus = LESSONS.flatMap((l) => l.steps.flatMap((s) => s.targets ?? [])).filter((sel) => /role="?menuitem|k-menu/.test(sel));
+    expect(inMenus).toEqual([]);
   });
 
   describe('step checks', () => {

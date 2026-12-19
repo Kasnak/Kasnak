@@ -684,9 +684,10 @@ order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
   the image panel's pick and make buttons), or accessible names written as `{i18nKey}` in the selector, so
   `[aria-label="{sim.button}"]` finds Sew-out in every language. The first visible match wins and is scrolled into
   view once. `Lessons.test.tsx` walks every lesson on the mock engine, clicking the highlighted control each time.
-- **Offered once:** when the first-start welcome closes (setting `ui.lessons` = `{ done, offered }`); always in
-  Help ▸ Lessons for beginners, the command palette and the empty hoop's "New to embroidery?" link. Finished lessons
-  get a check mark.
+- **Offered once:** when the first-start welcome closes (not when the welcome opens at the templates; setting
+  `ui.lessons` = `{ done, offered }`). Always in Help ▸ Lessons for beginners (on macOS the menu bar's Help menu, built from
+  `HELP_IDS`), the command palette and the empty hoop's "New to embroidery?" link. Finished lessons get a check mark.
+  No step points at a menu item, so the lessons work the same with the menus in the macOS menu bar.
 - **Web:** "From a picture" shows "In the desktop app" with a link to kasnak.org (D-23), and "Next lesson" skips it.
 - **Text:** `lessons/i18n.ts` (English, Turkish), mounted at runtime by `addLessonStrings` so `i18n/en.ts` and the
   other languages are untouched; other languages show English until they get their own. Button names in the text come
