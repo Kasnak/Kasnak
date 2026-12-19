@@ -1,13 +1,43 @@
-// Chinese, Japanese and Korean lettering (D-112): which built-in fonts are for which language, and
-// the font that has the characters of a text (also for Cyrillic, Greek and Vietnamese text, D-115).
+// Chinese, Japanese and Korean lettering (D-112), Arabic (D-117): which built-in fonts are for which
+// language, and the font that has the characters of a text (also for Cyrillic, Greek and Vietnamese
+// text, D-115).
 
 import { useEffect, useState } from 'react';
 import { DEFAULT_BUILTIN_FONT, type FontRef } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import { loadFontInfo } from './fonts';
 
-export type Script = 'chinese' | 'japanese' | 'korean';
-export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean'];
+export type Script = 'chinese' | 'japanese' | 'korean' | 'arabic';
+export const SCRIPTS: Script[] = ['chinese', 'japanese', 'korean', 'arabic'];
+
+/** D-117: writings with fonts of their own: their letters, the font for new text, "embroidery" in them, their own name. */
+const WRITINGS: Partial<Record<Script, { letters: RegExp; plain: string; sample: string; name: string }>> = {
+  arabic: { letters: /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/, plain: 'kasnak-arabic', sample: 'تطريز', name: 'العربية' },
+};
+const writings = Object.entries(WRITINGS) as [Script, NonNullable<(typeof WRITINGS)[Script]>][];
+
+/** Hebrew and Arabic letters. */
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
+/** Is the first letter of the text one of a right-to-left writing (Arabic, Hebrew)? */
+export function startsRtl(text: string): boolean {
+  const first = text.match(/\p{L}/u)?.[0];
+  return !!first && RTL.test(first);
+}
+
+/** Line spacing new text in a writing gets: its marks above and below need the room (D-117). */
+const LINE_SPACING: Record<string, number> = { hebrew: 1.7, thai: 2.4 };
+
+/** The line spacing for new text in this font, if its writing needs more than the default. */
+export function scriptLineSpacing(f: FontRef): number | undefined {
+  const s = f.source === 'builtin' ? fontScript(f.name) : null;
+  return s ? LINE_SPACING[s] : undefined;
+}
+
+/** Name of a writing in the font list: Chinese, Japanese and Korean translated, the others in their own letters. */
+export function scriptLabel(t: (key: string) => string, s: Script): string {
+  return WRITINGS[s]?.name ?? t(`lettering.fonts.script.${s}`);
+}
 
 const KANA = /[\u3041-\u30ff]/;
 const HANGUL = /[\uac00-\ud7a3\u3131-\u318e]/;
@@ -29,13 +59,15 @@ export function textScripts(text: string): Set<Script> {
   const out = new Set<Script>();
   if (HANGUL.test(text)) out.add('korean');
   if (HAN.test(text)) out.add('chinese').add('japanese');
+  for (const [s, w] of writings) if (w.letters.test(text)) out.add(s);
   return out;
 }
 
 /** "Embroidery" in the writing of a font: its preview while the text is in another language. */
 export function scriptSample(name: string): string {
   if (name.startsWith('kasnak-chinese-traditional')) return '刺繡';
-  return { chinese: '刺绣', japanese: '刺しゅう', korean: '자수' }[fontScript(name) ?? 'chinese'];
+  const s = fontScript(name) ?? 'chinese';
+  return WRITINGS[s]?.sample ?? ({ chinese: '刺绣', japanese: '刺しゅう', korean: '자수' } as Record<string, string>)[s];
 }
 
 /** Chinese characters alone can be any of three fonts: the user's own language first. */
@@ -50,6 +82,7 @@ export async function scriptFont(c: Controller, text: string, languages: readonl
   const font = (name: string): FontRef | null => (c.store.getState().fonts.builtin.includes(name) ? { source: 'builtin', name } : null);
   if (KANA.test(text)) return font(PLAIN.japanese);
   if (HANGUL.test(text)) return font(PLAIN.korean);
+  for (const [, w] of writings) if (w.letters.test(text)) return font(w.plain);
   const han = [...text].filter((ch) => HAN.test(ch));
   if (!han.length) return MORE.test(text) ? letterFont(c, text) : null;
   const fonts = hanFonts(languages).map(font).filter((f): f is FontRef => !!f);
@@ -87,4 +120,4 @@ export function useScriptFont(c: Controller, text: string): FontRef | null {
 }
 
 /** Fonts that new text leaves by itself when it gets Chinese, Japanese or Korean characters. */
-export const followsText = (f: FontRef): boolean => f.source === 'builtin' && (f.name === DEFAULT_BUILTIN_FONT || Object.values(PLAIN).includes(f.name));
+export const followsText = (f: FontRef): boolean => f.source === 'builtin' && (f.name === DEFAULT_BUILTIN_FONT || [...Object.values(PLAIN), ...writings.map(([, w]) => w.plain)].includes(f.name));

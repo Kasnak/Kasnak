@@ -182,6 +182,7 @@ export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): Fo
     'kasnak-korean': '사랑',
     'kasnak-sans': 'Привет',
     'kasnak-serif': 'ПриветΕλάδα',
+    'kasnak-arabic': 'شكرا',
   };
   const chars = [...mockFontChars(), ...((font.source === 'builtin' && own[font.name]) || '')];
   if (font.source === 'builtin') {

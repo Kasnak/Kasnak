@@ -520,6 +520,9 @@ and readers that predate a section ignore the trailing bytes:
       growth of a median stroke at heavy weights and small sizes, and the box for a missing
       character is that wide; a font that gains letters keeps the value it had. Without the
       section the reader measures the letters.
+  'L' shaping rules (D-117, after 'W'): scale (varint, the bits of an f64: source units → .kasfont units),
+      rise (zigzag), length and bytes of a TrueType file with only the tables `cmap GDEF GSUB
+      GPOS head hhea hmtx maxp OS/2 kern` of the source; every glyph then sits at U+F0000 + its id
 ```
 
 Unencoded helper glyphs (marks used only as components) take code points from U+F0000 and
@@ -784,6 +787,77 @@ the text panel offers that font for the missing letters.
 Known limits: Vietnamese typed with separate tone marks (U+0300, U+0301, U+0303, U+0309, U+0323 after the letter, as the
 Windows Vietnamese keyboard types them) is not put together into the letters of the font; Greek is not drawn in
 `kasnak-sans` / `kasnak-block` yet; no reader of these languages and no sew-out has checked the new letters.
+
+### Arabic (D-117), with Hebrew, Thai and Devanagari to follow
+
+![Bismillah and other words in the two Arabic fonts, sewn at 20 mm](../ux/arabic-lettering.png)
+
+| name | style | source (SIL OFL 1.1) | letter height = | smallest size |
+|---|---|---|---|---|
+| `kasnak-arabic` | naskh | Noto Naskh Arabic Medium | the alef `ا` | 14 mm |
+| `kasnak-arabic-kufi` | kufi | Reem Kufi Medium (RFN "Josefin Sans", renamed) | the alef `ا` | 12 mm |
+
+Both cover Arabic, Persian and Urdu letters (پ چ ژ گ ک ی ٹ ڈ ڑ ں ہ ے…), the vowel marks, Arabic and Persian digits and
+the digits 0–9. They are large fonts: the web app fetches them when a text first uses one.
+
+**The design: the font's own shaping rules.** Arabic letters change shape by position, lam and alef become one letter,
+and marks sit on anchors drawn for each letter; Thai stacks its marks and Devanagari forms conjuncts and moves vowel
+signs. Rather than teach the engine each script, a converted font keeps the source font's shaping tables (`cmap GDEF
+GSUB GPOS` and the metrics, no outlines and no names: section `L` of the `.kasfont`, `Options::layout`). Every glyph of
+the source is converted and stored under its glyph id (U+F0000 + id); characters are only names for them. At layout
+time `rustybuzz` shapes each run with these tables (`fonts/sew.rs`, `Shaper`) and the stitches come from the stored
+glyphs. Fonts without the section shape character by character as before, so nothing changes for them.
+
+- **Order of a line** (`bidi.rs`): one paragraph of the Unicode Bidirectional Algorithm without explicit embeddings
+  (rules W1–W7, N1–N2, I1–I2, L1–L2; LRM, RLM and ALM work). The line takes the direction of its first letter; numbers
+  and Latin words inside right-to-left text keep their own order; right-to-left runs are shaped right to left, which
+  mirrors brackets. Bracket pairs follow rule N0 ("تطريز (Kasnak) app" reads "app (Kasnak) تطريز"), for `()`, `[]` and `{}`.
+  Not done: explicit embeddings (LRE, RLI…).
+- **Joined letters are one piece.** In writings whose letters connect (Arabic, and the headline scripts of India),
+  where two glyphs meet (stroke ends within 50 units of each other at their common
+  edge, both running across it; or an end that close to the other glyph's stroke), their strokes are put together in one
+  glyph and the ends moved to one point (`KGlyph::joined`, `model::join_ends`). Never after a letter that joins
+  only the one before it (ا د ر و…, Unicode joining type R) and never across a zero-width non-joiner, even where the
+  font lets the letters touch. The router then sews the whole joined
+  word in one go, with hidden travel under later columns: no cut and no thread over open cloth between connected
+  letters. Such a group is one letter for per-letter changes and letter spacing, and is placed as one rigid piece on
+  arcs and circles. Dots and vowel marks are sewn after the letters they belong to; the planner cuts or hides the moves.
+- **Joining strokes are kept.** The converter drops short branches of the centre lines as spurs; a short branch that
+  runs to the glyph's left or right edge is the stroke that joins the next letter and is kept (`Params::edges`).
+- **Height** (`Options::height_of`): the alef is as tall as a capital in other fonts, so a 20 mm text has a 20 mm alef.
+- **New text** typed in Arabic takes `kasnak-arabic` and is aligned to the right (once, when the font changes: the user's
+  own alignment stays); writings with marks far above and below also get a larger line spacing
+  (`script_line_spacing`). The text field types and edits right to left (`dir="auto"`). `font_for_script` gives the
+  same font to AI tools.
+
+Measured at 20 mm (`kasfont_words`, sewn and planned as the app does; cuts include those between unjoined letters and
+to dots):
+
+| text | naskh: pieces / cuts / thread outside the columns | kufi |
+|---|---|---|
+| بسم الله الرحمن الرحيم | 9 / 12 / 0.1 % | 10 / 13 / 0.4 % |
+| محمد | 1 / 0 / 0.0 % | 1 / 0 / 0.1 % |
+| شكرا | 2 / 2 / 1.2 % | 2 / 3 / 0.7 % |
+| بِسْمِ اللَّهِ (with vowel marks) | 3 / 8 / 0.1 % | 3 / 9 / 0.1 % |
+| پچژگ یک | 3 / 8 / 0.4 % | 4 / 10 / 0.5 % |
+| نقش 2026 | 5 / 8 / 0.4 % | 5 / 9 / 0.6 % |
+
+`kasnak census --chars` (47 letters and digits, each alone, 14 and 20 mm): no needle points outside the letters, no extra
+cuts and no bare cloth in either font; short stitches in 40–44 letters (naskh) and 18–24 (kufi), as many as in
+`kasnak-serif`. The kufi letters with three dots (ث ش ة پ چ ژ) leave about 1.8 mm of thread between dots at 20 mm:
+moves under 2 mm are not cut, as for the dot of i.
+
+"Pieces" are the letters sewn on their own, in sewing order: in naskh exactly the groups the script joins (ا, ر, د, ژ…
+never join the letter after them); kufi misses two joins (a final ن, پ before چ). Smallest size: at 10 mm the three dots of پ چ ژ ش run into one blob, at 12 mm they touch, at 14 mm
+they are apart (naskh); the round kufi dots stay apart at 12 mm. Below 6 mm both sew a running stitch.
+
+Known limits: in the kufi font a final ن after a joining letter keeps a small gap (about 0.8 mm at 40 mm), and an
+initial پ before چ is sewn as its own piece although it touches; no reader of Arabic, Persian or Urdu and no sew-out has
+checked the fonts yet; "Make embroidery font" does not keep shaping rules (user fonts stay Latin, Greek and Cyrillic);
+system fonts still shape a mixed line as one run.
+
+Rebuild: `KASNAK_FONT=kasnak-arabic,kasnak-arabic-kufi KASNAK_FONT_PKGS=… cargo test -p kasnak-text --release
+build_builtin_fonts -- --ignored` (under a minute). Words: `KASNAK_FONT=… KASNAK_WORDS="محمد|شكرا" … kasfont_words`.
 
 ## D-64 (K4/K5 benchmark): joined run lettering, hollow outlines, regeneration speed
 

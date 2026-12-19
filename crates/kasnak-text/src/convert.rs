@@ -20,7 +20,7 @@ use kasnak_core::{Error, Point, Result};
 use kasnak_geom::{FillRule, Polygon};
 use rustybuzz::ttf_parser::{GlyphId, name_id};
 
-use crate::fonts::kasfont::{self, AreaData, FontData, GlyphData, PRIVATE_BASE, Style, VMetrics};
+use crate::fonts::kasfont::{self, AreaData, FontData, GlyphData, LayoutData, PRIVATE_BASE, Style, VMetrics};
 use crate::fonts::latin;
 use strokify::Params;
 use ttf::Source;
@@ -75,8 +75,14 @@ pub(crate) fn add_routes(data: &mut FontData) -> Result<()> {
     use crate::builtin::Parity;
     let font = crate::fonts::model::KasFont::from_bytes(&kasfont::encode(data))?;
     let stored: HashSet<char> = data.routes.iter().map(|r| r.0).collect();
-    for c in font.chars() {
-        let Some(g) = font.glyph(c).filter(|_| !stored.contains(&c)) else { continue };
+    // A font with shaping rules sews the glyphs it stores by glyph id; its characters only name them.
+    let sewn: Vec<char> = if data.layout.is_some() {
+        data.glyphs.iter().map(|g| g.ch).filter(|&c| kasfont::is_private(c)).collect()
+    } else {
+        font.chars()
+    };
+    for c in sewn {
+        let Some(g) = font.any_glyph(c).filter(|_| !stored.contains(&c)) else { continue };
         if g.glyph.strokes.len() < MIN_STORED_ROUTE_STROKES {
             continue;
         }
@@ -123,6 +129,12 @@ pub(crate) struct Options {
     pub east_asian: bool,
     /// Characters that height is measured on (empty = `chars`).
     pub body: Vec<char>,
+    /// Keep the font's own shaping rules and convert every glyph (D-117: Arabic, Hebrew, Thai,
+    /// Devanagari…): the characters are those the font maps, and `chars` is ignored.
+    pub layout: bool,
+    /// The letter height is the height of these letters (the alef, the Thai consonants…); empty =
+    /// the capitals.
+    pub height_of: Vec<char>,
 }
 
 /// Characters converted from user fonts.
@@ -157,6 +169,8 @@ impl Options {
             category: None,
             east_asian: false,
             body: Vec::new(),
+            layout: false,
+            height_of: Vec::new(),
         }
     }
 }
@@ -236,6 +250,8 @@ struct Converter<'a> {
     glyphs: HashMap<char, GlyphData>,
     problems: Vec<(char, String)>,
     widths: Vec<f64>,
+    /// Glyphs of letters stored under glyph ids (`Options::layout`): their widths set the style.
+    letters: HashSet<char>,
 }
 
 impl Converter<'_> {
@@ -269,13 +285,16 @@ impl Converter<'_> {
     }
 
     fn strokes_glyph(&mut self, c: char, advance: i32, polys: &[Polygon], raw: &[Polygon]) -> GlyphData {
-        let p = self.params_for(c);
+        let mut p = self.params_for(c);
+        if self.opts.layout {
+            p.edges = Some((0.0, f64::from(advance)));
+        }
         let s = strokify::strokify(polys, raw, &p);
         for msg in s.problems {
             self.problems.push((c, msg));
         }
         let strokes: Vec<_> = s.strokes.iter().filter_map(|s| fit::fit_stroke(s, p.fit)).collect();
-        if c.is_alphanumeric() && !kasfont::is_private(c) {
+        if (c.is_alphanumeric() && !kasfont::is_private(c)) || self.letters.contains(&c) {
             for st in &strokes {
                 self.widths.extend(st.widths.iter().map(|&(_, w)| f64::from(w)));
             }
@@ -414,13 +433,22 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     if opts.east_asian {
         src.fit_body(if opts.body.is_empty() { &opts.chars } else { &opts.body });
     }
+    if !opts.height_of.is_empty() {
+        src.fit_height(&opts.height_of);
+    }
     let mut notes: Vec<String> = Vec::new();
     if opts.user {
         notes.push(LICENCE_NOTE.into());
     }
     // Characters the font maps directly.
-    let wanted: Vec<char> = opts.chars.clone();
+    let wanted: Vec<char> = if opts.layout { src.mapped_chars() } else { opts.chars.clone() };
     let mut names = Names { of: HashMap::new(), next_private: 0 };
+    if opts.layout {
+        // Every glyph under its glyph id: the shaper picks them (positional forms, ligatures, marks).
+        for gid in 1..src.face.number_of_glyphs() {
+            names.of.insert(gid, kasfont::glyph_id_char(gid));
+        }
+    }
     let mut present: Vec<char> = Vec::new();
     for &c in &wanted {
         if let Some(g) = src.glyph(c) {
@@ -431,8 +459,20 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     if !present.iter().any(|c| c.is_alphabetic()) {
         return Err(Error::Invalid("the font has no letters Kasnak can convert".into()));
     }
-    let mut cv =
-        Converter { src, opts, names, glyphs: HashMap::new(), problems: Vec::new(), widths: Vec::new() };
+    let letters: HashSet<char> = present
+        .iter()
+        .filter(|c| opts.layout && c.is_alphabetic())
+        .filter_map(|&c| src.glyph(c).map(|g| kasfont::glyph_id_char(g.0)))
+        .collect();
+    let mut cv = Converter {
+        src,
+        opts,
+        names,
+        glyphs: HashMap::new(),
+        problems: Vec::new(),
+        widths: Vec::new(),
+        letters,
+    };
     for &c in &present {
         if let Some(g) = cv.src.glyph(c) {
             // A glyph shared by several characters is converted once per character name.
@@ -455,6 +495,11 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
             }
         }
     }
+    if opts.layout {
+        for gid in 1..cv.src.face.number_of_glyphs() {
+            cv.convert_glyph(kasfont::glyph_id_char(gid), GlyphId(gid), 0);
+        }
+    }
     if opts.east_asian {
         for (c, g) in cv.src.vertical_forms(&present) {
             cv.convert_glyph(kasfont::vertical_form(c), g, 0);
@@ -463,7 +508,8 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     // Missing accented letters built from the font's own letters and marks.
     let mut built = Vec::new();
     for &c in &wanted {
-        if !cv.glyphs.contains_key(&c)
+        if !opts.layout
+            && !cv.glyphs.contains_key(&c)
             && latin::decompose(c).is_some()
             && let Some(msg) = cv.synthesize(c)
         {
@@ -506,7 +552,8 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
             .chain(('А'..='я').chain('Α'..='Ω').chain('α'..='ω')) // Russian, Greek (D-115)
             .filter(|c| cv.glyphs.contains_key(c))
             .collect();
-    let kerning = cv.src.kerning(&kern_chars, 4.0);
+    // Fonts with shaping rules kern by them (GPOS).
+    let kerning = if opts.layout { Vec::new() } else { cv.src.kerning(&kern_chars, 4.0) };
     let mut kern_base: Vec<(char, char)> = cv
         .glyphs
         .keys()
@@ -554,11 +601,12 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     let letters = cv.glyphs.keys().filter(|c| !kasfont::is_private(**c)).count();
     notes.push(format!("Converted {letters} characters into satin columns along their centre lines."));
     let mut problems: Vec<(char, String)> =
-        cv.problems.iter().filter(|p| !kasfont::is_private(p.0)).cloned().collect();
+        cv.problems.iter().filter(|p| opts.layout || !kasfont::is_private(p.0)).cloned().collect();
     problems.sort_by_key(|p| p.0);
     problems.dedup_by_key(|p| p.0);
     if !problems.is_empty() {
-        let list: Vec<String> = problems.iter().take(16).map(|(c, why)| format!("{c} ({why})")).collect();
+        let list: Vec<String> =
+            problems.iter().take(16).map(|(c, why)| format!("{} ({why})", glyph_label(*c))).collect();
         let more =
             if problems.len() > 16 { format!(" and {} more", problems.len() - 16) } else { String::new() };
         notes.push(format!(
@@ -569,7 +617,9 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
     let required: HashSet<char> = latin::required_chars().into_iter().collect();
     let mut missing: Vec<char> = required.iter().copied().filter(|c| !cv.glyphs.contains_key(c)).collect();
     missing.sort_unstable();
-    if !missing.is_empty() && missing.len() < 120 {
+    if opts.layout {
+        // Fonts for other scripts: the Latin letters they lack are no news.
+    } else if !missing.is_empty() && missing.len() < 120 {
         let list: String = missing.iter().filter(|c| !c.is_whitespace()).collect();
         if !list.is_empty() {
             notes.push(format!("The font has no glyphs for: {list} (they are sewn as a box)."));
@@ -585,6 +635,11 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
         style.min_height_mm, style.max_height_mm, style.min_width_mm
     ));
 
+    let layout = opts.layout.then(|| LayoutData {
+        scale: cv.src.scale,
+        rise: cv.src.rise.round() as i32,
+        tables: cv.src.shaping_tables(),
+    });
     let mut glyphs: Vec<GlyphData> = cv.glyphs.into_values().collect();
     glyphs.sort_by_key(|g| g.ch);
     let data = FontData {
@@ -598,8 +653,14 @@ pub(crate) fn convert_with(bytes: &[u8], opts: &Options) -> Result<(FontData, Ve
         kern_base,
         routes: Vec::new(),
         median_width: None,
+        layout,
     };
     Ok((data, notes))
+}
+
+/// A character for the notes; a glyph without one by its number.
+fn glyph_label(c: char) -> String {
+    if kasfont::is_private(c) { format!("glyph {}", c as u32 - PRIVATE_BASE) } else { c.to_string() }
 }
 
 /// Size range and widths from the measured stroke widths (`info.rs` rule).

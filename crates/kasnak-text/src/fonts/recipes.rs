@@ -375,7 +375,41 @@ pub(crate) const RECIPES: &[Recipe] = &[
         tracking: 0,
         sets: &[KS_X_1001, FULL_WIDTH, JAMO],
     },
+    // ---- D-117: Arabic, Hebrew, Thai and Devanagari (the fonts keep their own shaping rules) ----
+    Recipe {
+        name: "kasnak-arabic",
+        kind: FontCategory::Serif,
+        category: "Arabic, Persian and Urdu, naskh",
+        package: "noto-naskh-arabic",
+        file: "500Medium/NotoNaskhArabic_500Medium.ttf",
+        family: "Noto Naskh Arabic Medium",
+        params: base,
+        // Below 14 mm the three dots of پ چ ژ ش run into one another (kasfont_words).
+        style: |s| Style { min_height_mm: 14.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
+    Recipe {
+        name: "kasnak-arabic-kufi",
+        kind: FontCategory::Sans,
+        category: "Arabic, Persian and Urdu, kufi",
+        package: "reem-kufi",
+        file: "500Medium/ReemKufi_500Medium.ttf",
+        family: "Reem Kufi Medium",
+        params: base,
+        // Its round dots stay apart down to 12 mm.
+        style: |s| Style { min_height_mm: 12.0, max_height_mm: 60.0, run_below_mm: 6.0, ..s },
+        tracking: 0,
+        sets: &[],
+    },
 ];
+
+/// Fonts that keep their source's shaping rules (D-117), and the letters whose height is the letter
+/// height: the alef, Hebrew letters, Thai consonants, the Devanagari headline.
+fn script_height(name: &str) -> Option<&'static str> {
+    let prefix = |p: &str| name == p || name.starts_with(&format!("{p}-"));
+    if prefix("kasnak-arabic") { Some("ا") } else { None }
+}
 
 // Character sets: the national standards (which characters a font of that country has).
 /// Simplified Chinese: GB 2312, 6 763 characters.
@@ -641,6 +675,8 @@ fn build_builtin_fonts() {
             category: Some(r.kind),
             east_asian: !r.sets.is_empty(),
             body: Vec::new(),
+            layout: script_height(r.name).is_some(),
+            height_of: script_height(r.name).unwrap_or_default().chars().collect(),
         };
         let t = std::time::Instant::now();
         let (mut data, notes) = convert_with(&bytes, &opts).expect("convert");
@@ -722,6 +758,7 @@ fn a_rebuild_keeps_the_old_glyphs() {
         kern_base: vec![],
         routes: vec![],
         median_width: None,
+        layout: None,
     };
     let old = font(
         vec![
