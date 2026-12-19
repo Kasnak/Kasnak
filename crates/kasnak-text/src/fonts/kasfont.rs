@@ -661,7 +661,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<FontData> {
         }
         layout = Some(LayoutData { scale, rise, tables: r.b[r.i..end].to_vec() });
     }
-    Ok(FontData { name, license, source, metrics, style, glyphs, kerning, kern_base, routes, median_width, layout })
+    Ok(FontData {
+        name,
+        license,
+        source,
+        metrics,
+        style,
+        glyphs,
+        kerning,
+        kern_base,
+        routes,
+        median_width,
+        layout,
+    })
 }
 
 #[cfg(test)]

@@ -758,6 +758,7 @@ fn a_rebuild_keeps_the_old_glyphs() {
         kern_base: vec![],
         routes: vec![],
         median_width: None,
+        layout: None,
     };
     let old = font(
         vec![

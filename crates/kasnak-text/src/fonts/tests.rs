@@ -640,3 +640,14 @@ mod arabic {
         }
     }
 }
+
+/// Every built-in font file reads and writes back byte for byte: the optional sections (routes, median width of
+/// D-115, shaping rules of D-117) neither change nor drop anything of a file (D-31).
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+#[test]
+fn builtin_font_files_round_trip() {
+    for f in registry::FONTS {
+        let data = super::kasfont::decode(f.bytes).unwrap_or_else(|e| panic!("{}: {e}", f.name));
+        assert!(super::kasfont::encode(&data) == f.bytes, "{} changes when read and written back", f.name);
+    }
+}
