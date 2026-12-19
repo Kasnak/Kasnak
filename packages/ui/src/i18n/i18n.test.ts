@@ -5,6 +5,7 @@ import { de } from './de';
 import { es } from './es';
 import { fr } from './fr';
 import { createI18n, LANGUAGES, matchLanguage } from '.';
+import { lessonsEn } from '../lessons/i18n';
 
 type Tree = { [k: string]: string | Tree };
 
@@ -26,6 +27,8 @@ const SOURCES = import.meta.glob(['../**/*.{ts,tsx}', '!../**/*.test.*', '!../te
 }) as Record<string, string>;
 
 const enKeys = flatten(en as unknown as Tree);
+// D-119: the lesson strings are mounted at runtime (English and Turkish; other languages fall back to English)
+const usedKeys = flatten({ ...en, lessons: lessonsEn } as unknown as Tree);
 const trKeys = flatten(tr as unknown as Tree);
 // every language but English, with its strings (the beta ones are loaded on demand in the app)
 const OTHERS = { tr, de, es, fr } as const;
@@ -70,7 +73,7 @@ describe('translations', () => {
     for (const [file, src] of Object.entries(SOURCES)) {
       for (const re of [keyRe, labelRe, hintRe]) {
         for (const m of src.matchAll(re)) {
-          if (!has(enKeys, m[1])) missing.push(`${m[1]} (${file})`);
+          if (!has(usedKeys, m[1])) missing.push(`${m[1]} (${file})`);
         }
       }
     }

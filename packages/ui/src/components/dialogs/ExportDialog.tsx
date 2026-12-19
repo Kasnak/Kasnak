@@ -87,7 +87,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <button type="button" className="k-btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="k-btn primary" disabled={over || !!busy || !stem.trim() || !picked.length || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
+          <button type="button" className="k-btn primary" data-lesson="export-go" disabled={over || !!busy || !stem.trim() || !picked.length || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
             <Download size={15} aria-hidden /> {picked.length > 1 ? t('export.exportMany', { n: picked.length }) : t('export.exportAs', { ext: (picked[0] ?? formats[0]).toUpperCase() })}
           </button>
         </>

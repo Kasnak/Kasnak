@@ -32,6 +32,11 @@ the build was made from uncommitted changes.
   click, or the button in the properties): the panel shows the stitches before and after side by side and what was found.
   Underlay and travel are left out (Kasnak sews its own), what is not recognised stays as stitches, and the original
   stitches stay hidden in the design until you delete them. One undo step; nothing changes until it is used.
+- **Lessons for beginners** (PLAN.md D-119): four short lessons, each 1 to 3 minutes, for people who have never
+  digitized: your first design, shapes and fills, from a picture (desktop app) and getting it on fabric. A small card
+  beside the canvas says what to do and a soft ring marks the real button; you do every step yourself and the lesson
+  moves on when it has happened. Pause, skip or start over at any time. Offered once on the first start, then in
+  Help ▸ Lessons for beginners and on the empty hoop. English and Turkish.
 
 ## [0.8.0] — 2026-12-16
 
