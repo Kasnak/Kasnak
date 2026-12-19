@@ -2638,6 +2638,7 @@ dependencies = [
  "kasnak-geom",
  "kasnak-image",
  "kasnak-plan",
+ "kasnak-recognise",
  "kasnak-render",
  "kasnak-report",
  "kasnak-stitch",
@@ -2726,6 +2727,16 @@ dependencies = [
  "kasnak-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kasnak-recognise"
+version = "0.8.0"
+dependencies = [
+ "kasnak-core",
+ "kasnak-geom",
+ "kasnak-stitch",
+ "serde",
 ]
 
 [[package]]

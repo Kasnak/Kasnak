@@ -21,6 +21,7 @@ import { quickbarEs } from './quickbar';
 import { crashEs } from './crash';
 // MA-16: break into columns
 import { columnsEs } from './columns';
+import { convertEs } from './convert';
 import { commentsEs } from './comments';
 
 export const es: Translation = {
@@ -42,6 +43,7 @@ export const es: Translation = {
   quickbar: quickbarEs,
   crash: crashEs,
   columns: columnsEs,
+  convert: convertEs,
   comments: commentsEs,
   app: {
     untitled: 'Diseño sin título',
@@ -97,6 +99,17 @@ export const es: Translation = {
     hm: '{{h}} h {{m}} min',
     m: '{{m}} min',
     s: '{{s}} s',
+  },
+  appMenu: {
+    services: 'Servicios',
+    hide: 'Ocultar Kasnak',
+    hideOthers: 'Ocultar otros',
+    showAll: 'Mostrar todo',
+    quit: 'Salir de Kasnak',
+    window: 'Ventana',
+    minimize: 'Minimizar',
+    zoom: 'Zoom',
+    fullscreen: 'Pantalla completa',
   },
   menu: {
     // ui-arrange (K1): the shaping commands' group
@@ -593,6 +606,7 @@ export const es: Translation = {
     shape_combine: 'compuesto fusionar unir varias partes',
     shape_breakApart: 'separar dividir partes islas',
     shape_breakColumns: 'satén columnas rieles convertir separar editable', // MA-16
+    shape_convertStitches: 'archivo de máquina dst pes vp3 importado puntadas reconocer editable tamaño objetos', // D-118
     shape_outline: 'desplazar borde contorno alrededor',
     shape_simplify: 'suavizar reducir nodos puntos',
     shape_knockdown: 'toalla felpa polar base pelo aplanado',
@@ -733,7 +747,7 @@ export const es: Translation = {
     contour: 'Filas que siguen el contorno hacia dentro, como anillos.',
     applique: 'Cose una pieza de tela: línea de colocación, puntada de sujeción y después una cubierta de satén.',
     manual: 'Cada posición de la aguja se coloca a mano.',
-    imported: 'Puntadas de un archivo de máquina. Mueve, gira y cambia el color libremente; un redimensionado grande reduce la calidad.',
+    imported: 'Puntadas de un archivo de máquina. Mueve, gira y cambia el color libremente; para cambiar el tamaño o editarlas, conviértelas antes en objetos.',
     // ui-panels (K1/K2)
     stipple: 'Una línea sinuosa rellena la forma: ligera y rápida, muy usada en acolchado y fondos.',
     cross: 'Filas de pequeñas puntadas en X sobre una cuadrícula, como el punto de cruz a mano.',

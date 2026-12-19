@@ -30,7 +30,7 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 
 CSS grid in `styles/layouts.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
 under the canvas). **Interface styles (D-69)**, picked in Settings ▸ Style (`ui.style`, store `uiStyle`,
-`html[data-ui-style]`): `canvas` (default) floats the top bar, tool bar and full-height right panel as
+`html[data-ui-style]`): `studio` is the default (owner, 2026-12-19; `canvas` was before), `canvas` floats the top bar, tool bar and full-height right panel as
 rounded cards on the canvas ground and keeps the menus behind the Kasnak button; `guided` shows one
 labelled tab per tool group (`ToolBar` › `GroupTab`, its tools in a non-modal popover) and a labelled
 Menu button; `studio` keeps the menu bar and docks everything densely. The diagram above is the
@@ -969,6 +969,7 @@ card shows ("Shaping…").
 | Simplify… | — | panel: tolerance with live "Points: 120 → 34" |
 | Remove holes | — | outer outlines only |
 | Fill holes as new objects… | — | panel: exact or with overlap (mm); new objects in the active thread right after the shape, in its group |
+| Convert to objects… (D-118) | — | stitches from a machine file become satin, fill and running objects: function panel (`convert/ConvertPanel.tsx`) with the selected imported objects or the whole design, the stitches before and after side by side, what was found (satin columns, fills, running and triple runs, kept as stitches, stitches left out), **Convert** = one undo step; the originals stay hidden in the object list. Also a button under the hint of selected imported stitches and in the context menu |
 | Add knockdown under the selection | — | outline of the selection (or the whole design) + 2 mm as an `open_fill` with `knockdownParams()`, sewn first, in the thread closest to the fabric colour; suggested (toast) when the fabric becomes towel / fleece |
 
 Panels (`ArrangePanels.tsx`) are small non-modal cards at the top left of the canvas: every change

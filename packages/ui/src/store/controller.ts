@@ -291,7 +291,7 @@ export class Controller {
     this.set({
       language: lang,
       theme: theme ?? 'system',
-      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'canvas',
+      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'studio',
       showGrid: grid ?? true,
       showRulers: rulers ?? true,
       showJumps: jumps ?? false,

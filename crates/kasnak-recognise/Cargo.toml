@@ -1,0 +1,16 @@
+[package]
+name = "kasnak-recognise"
+description = "Turns the needle points of a machine file back into satin, fill and running objects (D-118)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kasnak-core.workspace = true
+kasnak-geom.workspace = true
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+kasnak-stitch.workspace = true

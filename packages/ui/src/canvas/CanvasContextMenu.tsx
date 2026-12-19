@@ -78,6 +78,8 @@ function MenuContent() {
           {/* ui-lettering (K4): letters (text), envelope, guide */}
           {state.selection.length === 1 && state.design?.objects.some((o) => o.id === state.selection[0] && o.shape.type === 'text') && item('edit.adjustLetters')}
           {state.tool !== 'envelope' && item('edit.envelope')}
+          {/* D-118: stitches from a machine file */}
+          {state.design?.objects.some((o) => state.selection.includes(o.id) && o.stitch.type === 'imported') && item('shape.convertStitches')}
           {item('edit.toggleGuide')}
           {item('edit.delete')}
           <CM.Separator className="k-menu-sep" />
