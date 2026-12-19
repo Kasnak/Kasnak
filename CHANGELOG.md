@@ -33,8 +33,10 @@ the build was made from uncommitted changes.
   and kufi (from 12 mm). Letters take their joined forms, lam and alef become one letter, dots and vowel marks sit where
   they belong, and letters that join are sewn in one go, without a cut between them. Numbers and Latin words inside
   Arabic text keep their own order.
-- New text typed in Arabic takes the Arabic font by itself and is aligned to the right; the text field writes and edits
-  from right to left. The font list has a group for Arabic.
+- **Hebrew lettering** with two fonts, sans (from 10 mm) and serif (from 12 mm): vowel points and the shin and sin dots
+  sit where they belong (PLAN.md D-117).
+- New text typed in Arabic or Hebrew takes the font for it by itself and is aligned to the right; the text field writes
+  and edits from right to left. The font list has groups for Arabic and Hebrew.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.

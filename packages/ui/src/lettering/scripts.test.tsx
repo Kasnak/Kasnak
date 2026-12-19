@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean', 'kasnak-arabic'];
+const FONTS = ['kasnak-sans', 'kasnak-script', 'kasnak-chinese-simplified', 'kasnak-chinese-traditional', 'kasnak-japanese', 'kasnak-korean', 'kasnak-arabic', 'kasnak-hebrew'];
 
 async function setup(text: string, isNew = false) {
   const o = newObject({ type: 'text', ...defaultTextSpec(), text }, defaultStitch('satin'), 0, 'Text');
@@ -130,6 +130,9 @@ describe('Arabic lettering (D-117)', () => {
     expect(scriptSample('kasnak-arabic')).toBe('تطريز');
     expect(startsRtl('786 محمد Ali')).toBe(true);
     expect(startsRtl('Ali محمد')).toBe(false);
+    expect(((await scriptFont(c, 'שלום')) as { name: string } | null)?.name).toBe('kasnak-hebrew');
+    expect(scriptSample('kasnak-hebrew-serif')).toBe('רקמה');
+    expect(startsRtl('2026 שלום')).toBe(true);
   });
 
   it('new Arabic text takes the Arabic font and is aligned to the right', async () => {
@@ -147,6 +150,14 @@ describe('Arabic lettering (D-117)', () => {
     fireEvent.blur(screen.getByLabelText('Text'));
     await waitFor(() => expect(s.spec().text).toBe('شكرا جزيلا'));
     expect(s.spec().align).toBe('center');
+  });
+
+  it('new Hebrew text takes its font, is aligned right and gets room for its marks', async () => {
+    const s = await setup('Text', true);
+    show(s);
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'שלום' } });
+    await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-hebrew' }));
+    expect(s.spec()).toMatchObject({ align: 'right', line_spacing: 1.7 });
   });
 
   it('names the groups of the font list', () => {
