@@ -11,6 +11,16 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Lettering in Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Kazakh, Greek and Vietnamese**
+  (PLAN.md D-115). Kasnak Sans and Kasnak Block have the Cyrillic letters, drawn in their own style. Twelve more built-in
+  fonts have all of Cyrillic (four more the Russian letters), five have Greek and nineteen have Vietnamese, as far as
+  the font they were made from has them.
+- A text in one of these languages finds a font that has all its letters: new text in Kasnak Sans changes font only
+  when a letter is missing, and other text offers the font in the text panel.
+- Designs already saved sew exactly as before: no letter that a font had has changed. One exception on purpose: text that
+  sewed empty boxes for missing letters now sews those letters (the text panel already warned about them), so the rest of
+  that line moves.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.

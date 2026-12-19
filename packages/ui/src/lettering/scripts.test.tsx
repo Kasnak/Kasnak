@@ -67,6 +67,15 @@ describe('Chinese, Japanese and Korean lettering', () => {
     expect(await name('山', ['zh-TW'])).toBe('kasnak-chinese-traditional');
   });
 
+  it('finds a font that has every letter of a Cyrillic, Greek or Vietnamese text (D-115)', async () => {
+    const { c, store } = await setup('A');
+    store.setState({ fonts: { builtin: [...FONTS, 'kasnak-serif'], system: [] } });
+    const name = async (text: string) => ((await scriptFont(c, text, ['en'])) as { name: string } | null)?.name ?? null;
+    expect(await name('Привет')).toBe('kasnak-sans');
+    expect(await name('Ελλάδα')).toBe('kasnak-serif');
+    expect(await name('Tiếng Việt')).toBeNull(); // none of these fonts has ế
+  });
+
   it('knows the language of fonts and texts', () => {
     expect(fontScript('kasnak-japanese-brush')).toBe('japanese');
     expect(fontScript('kasnak-script')).toBeNull();

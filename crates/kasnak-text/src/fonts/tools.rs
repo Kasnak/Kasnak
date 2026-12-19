@@ -1043,18 +1043,19 @@ fn centre_line_match(
 }
 
 /// The stitches of a built-in font (`KASNAK_FONT`) against its columns: sews every character (every
-/// `KASNAK_EVERY`-th) at `KASNAK_H` mm (default 20) and prints those with the largest share of thread
-/// outside the columns and fills, where a column was sewn differently from how it was drawn.
+/// `KASNAK_EVERY`-th, or only those in `KASNAK_CHARS`) at `KASNAK_H` mm (default 20) and prints those with the largest
+/// share of thread outside the columns and fills, where a column was sewn differently from how it was drawn.
 #[test]
 #[ignore]
 fn kasfont_sewn() {
     let name = std::env::var("KASNAK_FONT").expect("KASNAK_FONT");
     let h = num("KASNAK_H", 20.0);
+    let only = std::env::var("KASNAK_CHARS").ok();
     let chars: Vec<char> = super::registry::font(&name)
         .expect("font")
         .chars()
         .into_iter()
-        .filter(|c| !c.is_whitespace())
+        .filter(|c| !c.is_whitespace() && only.as_ref().is_none_or(|o| o.contains(*c)))
         .step_by(num("KASNAK_EVERY", 1.0) as usize)
         .collect();
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -1171,4 +1172,36 @@ fn sewn_overlap(objects: &[Object], polys: &[kasnak_geom::Polygon], scale: f64) 
     }
     let union = (sewn_n + src_n - both).max(1) as f64;
     (both as f64 / src_n.max(1) as f64, both as f64 / sewn_n.max(1) as f64, both as f64 / union)
+}
+
+/// One picture of several lines of lettering for docs and pull requests: `KASNAK_LINES` = `font|text` per
+/// line, lines separated by `;`, at `KASNAK_H` mm (default 12), written to `font-sheets/<KASNAK_STEM>.png`. A font
+/// `file:<path>` is a `.kasfont` file (an older build of a font, for a picture before and after).
+#[test]
+#[ignore]
+fn lettering_picture() {
+    let h = num("KASNAK_H", 12.0);
+    let (mut all, mut y) = (Vec::new(), 0.0);
+    for line in std::env::var("KASNAK_LINES").expect("KASNAK_LINES").split(';') {
+        let (font, text) = line.split_once('|').expect("font|text");
+        let file = font.strip_prefix("file:").map(|p| Arc::new(std::fs::read(p).expect("font file")));
+        let font = match file {
+            Some(_) => FontRef::Embedded { asset: "font.kasfont".into() },
+            None => FontRef::Builtin { name: font.trim().into() },
+        };
+        let assets = |name: &str| file.clone().filter(|_| name == "font.kasfont");
+        let spec =
+            TextSpec { text: text.into(), font, height_mm: h, align: TextAlign::Left, ..TextSpec::default() };
+        let (pat, _) = stitch_text_v(spec, &assets, Design::new().settings.defaults_version);
+        let b = pat.bounds();
+        all.extend(pat.commands.iter().map(|c| StitchCmd::new(c.x - b.min.x, c.y - b.min.y + y, c.kind)));
+        y += b.height() + h * 0.5;
+    }
+    let pattern = StitchPattern {
+        commands: all,
+        threads: vec![Thread::new(Rgb::new(30, 30, 40), "Black")],
+        name: String::new(),
+    };
+    let stem = std::env::var("KASNAK_STEM").unwrap_or_else(|_| "picture".into());
+    std::fs::write(out_dir().join(format!("{stem}.png")), render(&pattern, num("KASNAK_PX", 8.0))).unwrap();
 }

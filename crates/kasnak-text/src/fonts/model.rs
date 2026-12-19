@@ -274,7 +274,8 @@ impl KasFont {
         chars.sort_unstable();
         chars.dedup();
         widths.sort_by(f64::total_cmp);
-        let median_width = widths.get(widths.len() / 2).copied().unwrap_or(80.0).max(1.0);
+        let measured = widths.get(widths.len() / 2).copied().unwrap_or(80.0);
+        let median_width = data.median_width.map_or(measured, f64::from).max(1.0);
         let mut advances: Vec<i32> = data
             .glyphs
             .iter()
@@ -426,6 +427,7 @@ mod tests {
             kerning: vec![('I', 'I', -20)],
             kern_base: vec![('İ', 'I')],
             routes: Vec::new(),
+            median_width: None,
         }
     }
 
