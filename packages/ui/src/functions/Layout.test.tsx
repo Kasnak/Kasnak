@@ -21,6 +21,8 @@ import { barPosition } from './SelectionBar';
 import { clampWidth } from './functionPanel';
 import { displayLabel } from '../app/labels';
 import { createI18n } from '../i18n';
+import { ar } from '../i18n/ar';
+import { dropIndex } from '../components/shell/SequencePanel';
 
 afterEach(cleanup);
 
@@ -478,5 +480,42 @@ describe('audit fixes', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Towel fill/ }));
     await waitFor(() => expect(d().objects[0].stitch).toMatchObject({ spacing: 0.36 }));
     await waitFor(() => expect(undoTitle()).toMatch(/Apply style “Towel fill”/));
+  });
+});
+
+describe('right to left (D-116): Arabic and Hebrew mirror the interface, not the canvas', () => {
+  it('the move-view nudge, the selection bar and a drop in the sewing order follow the mirrored side', () => {
+    // the function panel covers the left 300 px: pan right until the selection clears it
+    expect(nudgeFor(200, 400, 1000, 300, true)).toBe(124);
+    expect(nudgeFor(700, 900, 1000, 300, true)).toBe(0);
+    expect(barPosition({ x: 10, y: 200 }, { x: 100, y: 300 }, { w: 120, h: 32 }, { width: 800, height: 600 }, 300, true).x).toBe(308);
+    // cards run right to left: card 0 at 300..400, card 1 at 200..300
+    const cards = [
+      { index: 0, left: 300, width: 100 },
+      { index: 1, left: 200, width: 100 },
+    ];
+    expect(dropIndex(380, cards, 2, true)).toBe(0);
+    expect(dropIndex(320, cards, 2, true)).toBe(1);
+    expect(dropIndex(210, cards, 2, true)).toBe(2);
+    expect(dropIndex(320, cards.map((c, i) => ({ ...c, left: 100 * i })), 2)).toBe(2); // left to right as before
+  });
+
+  it('the function drawer, hanging on its left side, widens to the right (keys and pointer)', async () => {
+    await renderApp(undefined, { settings: { [SETTINGS.language]: 'ar' } });
+    await waitFor(() => expect(document.documentElement.dir).toBe('rtl'));
+    const card = screen.getAllByRole('option')[0];
+    fireEvent.pointerDown(card, { button: 0 });
+    fireEvent.pointerUp(card, { button: 0 });
+    fireEvent.keyDown(screen.getByRole('button', { name: ar.decor.styles.menu }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: (n) => n.includes(ar.decor.styles.save.replace('…', '')) }));
+    const panel = await fnPanel(ar.decor.styles.manager);
+    const handle = within(panel).getByRole('separator', { name: ar.layout.fn.resize });
+    const w0 = Number(handle.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    await waitFor(() => expect(Number(handle.getAttribute('aria-valuenow'))).toBe(w0 + 20));
+    fireEvent.pointerDown(handle, { button: 0, clientX: 500 });
+    fireEvent.pointerMove(handle, { clientX: 540 });
+    fireEvent.pointerUp(handle, { clientX: 540 });
+    await waitFor(() => expect(Number(handle.getAttribute('aria-valuenow'))).toBe(w0 + 60));
   });
 });

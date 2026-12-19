@@ -1,5 +1,6 @@
 /* Kasnak's stylesheet (D-69): feature styles, then the design system (tokens and core components),
    then the window layout of each interface style. Later files win where they meet. */
 @import './index.css';
+@import '../lessons/lessons.css'; /* D-119 beginner lessons */
 @import './system.css';
 @import './layouts.css';

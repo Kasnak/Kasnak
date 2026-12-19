@@ -2183,3 +2183,9 @@ export const en = {
 };
 
 export type Translation = typeof en;
+
+type PluralForm = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
+/** Another language's strings: the English keys, but plural keys (`x_one`, `x_few`…) in that language's own forms (checked by i18n.test.ts). */
+export type Localized<T> = {
+  [K in keyof T as K extends `${string}_${PluralForm}` ? never : K]: T[K] extends string ? string : Localized<T[K]>;
+} & { [plural: `${string}_${PluralForm}`]: string };

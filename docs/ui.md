@@ -664,6 +664,35 @@ The top bar's **Sew-out** button (next to Final look) opens it already playing; 
 - The panel rows wrap rather than scroll at 1366 × 768 and below; under 760 px the object name is
   hidden.
 
+## 7e. Beginner lessons (D-119)
+
+Four short lessons for people who have never digitized (`src/lessons/`): **Your first design** (text, font, size,
+sew-out, export), **Shapes and fills** (draw, satin and fill, stitch angle, colour, satin border), **From a picture**
+(desktop only: image to embroidery, then clean up) and **Getting it on fabric** (machine and hoop, fabric, sewing
+order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
+
+- **Never blocking:** `LessonCard` is a small card in the canvas area against the properties panel (and against the
+  function drawer when one is open, `--k-fn-inset`), above the canvas options bar. No modal, no focus taken. It can be
+  paused (folds to a tab), a step skipped, a lesson started over, closed at any time.
+- **The user does each step in the real app.** A check every 300 ms (`state.ts`) finds the step's target, marks it with
+  `data-lesson-target` (a soft ring, still under reduced motion) and moves on once the step really happened: an object
+  exists, a setting changed against the app as it was when the step began, a file was exported (the export history), a
+  picker was opened and closed again. A step already true when it begins is passed by itself (lesson 4 with a design
+  in the hoop skips "start with a design").
+- **Targets are stable hooks, never positions:** `data-tool`, `data-group` (guided style's group tabs as fallback),
+  `data-lesson="…"` on the few controls without one (empty-hoop cards, Add satin border, the export window's button,
+  the image panel's pick and make buttons), or accessible names written as `{i18nKey}` in the selector, so
+  `[aria-label="{sim.button}"]` finds Sew-out in every language. The first visible match wins and is scrolled into
+  view once. `Lessons.test.tsx` walks every lesson on the mock engine, clicking the highlighted control each time.
+- **Offered once:** when the first-start welcome closes (not when the welcome opens at the templates; setting
+  `ui.lessons` = `{ done, offered }`). Always in Help ▸ Lessons for beginners (on macOS the menu bar's Help menu, built from
+  `HELP_IDS`), the command palette and the empty hoop's "New to embroidery?" link. Finished lessons get a check mark.
+  No step points at a menu item, so the lessons work the same with the menus in the macOS menu bar.
+- **Web:** "From a picture" shows "In the desktop app" with a link to kasnak.org (D-23), and "Next lesson" skips it.
+- **Text:** `lessons/i18n.ts` (English, Turkish), mounted at runtime by `addLessonStrings` so `i18n/en.ts` and the
+  other languages are untouched; other languages show English until they get their own. Button names in the text come
+  from the app's own labels (`names`), so a renamed button renames the lesson text too.
+
 ## 8. AI assistant (desktop, `engine.ai`)
 
 Provider picker (local/cloud badge), provider settings (presets, base URL, model list,
@@ -679,7 +708,7 @@ whole objects and would overwrite newer edits.
 
 i18next instance per app (`createI18n`), resources in `i18n/en.ts` (key source) and `i18n/tr.ts`
 (typed `Translation`, so a missing/extra key is a type error). Plurals use `_one`/`_other`.
-Language: saved setting, else the system language (`tr*` → Turkish), else English. Built-in
+Language: saved setting, else the system language when it is one of ours (`tr*` → Turkish), else English. Built-in
 fabric names/notes and generic machine names are translated by id with the engine's text as
 fallback; engine warnings show the engine's detailed English message in English and a
 translated summary per `code` in other languages. The test `i18n.test.ts` checks key parity,
@@ -687,8 +716,30 @@ interpolation variables and that every literal key used in the source exists. Co
 plurals (`counts.colors`, …). New documents in Turkish get Turkish names for the engine's default
 threads (`defaultThreads.*`).
 
-**Add a language:** add `xx.ts` typed as `Translation`, register it in `i18n/index.ts`
-(`resources`, `LANGUAGES`) and extend `Language` in the store.
+Beta languages (German, Spanish, French: D-66; Simplified and Traditional Chinese, Japanese,
+Korean, Russian, Ukrainian, Greek, Vietnamese, Arabic, Hebrew, Hindi, Thai: D-116) are folders
+`i18n/<id>/` (`index.ts` + one file per feature module), each its own chunk loaded when picked
+(`LAZY` in `i18n/index.ts`; `load: 'currentOnly'`, so `zh-Hant` does not also ask for `zh`). The newer
+ones are typed `Localized<…>` (`i18n/en.ts`): the English keys, but counts in the language's own
+plural forms (`_one`/`_few`/`_many` in Russian, all six in Arabic, only `_other` in Chinese…, plus
+`_zero` wherever English has one); `i18n.test.ts` checks every language against
+`Intl.PluralRules`. Terms: `docs/i18n-glossary.md`. `matchLanguage` maps system tags (`zh-TW`,
+`zh-Hant`, `zh-HK` → `zh-Hant`, other `zh*` → `zh-Hans`, `iw` → `he`).
+
+**Right to left (D-116):** `LANGUAGES` entries with `rtl` (Arabic, Hebrew) set
+`<html dir="rtl">` (`KasnakApp.tsx`, with Radix's `Direction.Provider` for menus and submenus). Write
+CSS with logical properties — `margin-inline-start`, `padding-inline`, `inset-inline-end`,
+`border-inline-start`, `border-start-end-radius`, `text-align: start` — never `left`/`right`, except
+for things that must not mirror: the canvas and its layers, rulers, the stitch player's timeline and
+buttons, number fields (all listed in the D-116 block at the end of `styles/index.css`) and positions
+computed in screen coordinates. A centred `left: 50%` + `translateX(-50%)` stays. Icons that point
+along the reading (chevrons, arrows, undo / redo, the panel toggle) flip by their lucide class in
+that block; media icons of the player do not. Interface fonts per script: `--font-script` in
+`styles/system.css`, chosen by `:root:lang(…)`.
+
+**Add a language:** a folder `i18n/<id>/` like `de/` (or `xx.ts` typed as `Translation` for a bundled
+one), an entry in `LANGUAGES` (own name, `beta`, `rtl`) and `LAZY`, its section in the glossary, and
+`OTHERS` in `i18n.test.ts`.
 
 ## 10. Styling and accessibility
 

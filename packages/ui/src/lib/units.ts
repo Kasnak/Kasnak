@@ -122,12 +122,17 @@ export function formatLength(mm: number, unit: LengthUnit, opts: FormatLengthOpt
   return (text === '-0' ? '0' : text) + suffix;
 }
 
+/** Arabic-Indic and Persian digits and the Arabic decimal / group marks → ASCII, so numbers typed on an Arabic keyboard read too (D-116). */
+export function latinDigits(text: string): string {
+  return text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/\u066b/g, '.').replace(/\u066c/g, '');
+}
+
 /**
  * A plain number ("1.5", "1,5", "-2", ".5") or a fraction ("3/16", "1 3/16", "1-3/16").
  * `null` when the text is not a number.
  */
 export function parseQuantity(text: string): number | null {
-  const t = text.trim().replace(/−/g, '-');
+  const t = latinDigits(text).trim().replace(/−/g, '-');
   const frac = /^([+-]?)\s*(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)$/.exec(t);
   if (frac) {
     const den = Number(frac[4]);
@@ -146,7 +151,7 @@ export function parseQuantity(text: string): number | null {
  * `unit`; an explicit unit wins: "5mm", "0.5 cm", "1/2 in", "1 1/4\"", "2 inç".
  */
 export function parseLength(text: string, unit: LengthUnit): number | null {
-  let s = text.trim().toLowerCase();
+  let s = latinDigits(text).trim().toLowerCase();
   if (!s) return null;
   let explicit: 'mm' | 'cm' | 'in' | null = null;
   const m = /(mm|cm|inches|inch|inç|in|"|″|”)$/.exec(s);

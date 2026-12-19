@@ -130,7 +130,7 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
       {/* UX F2: the object's actions right under its header (sticky, wrapping) */}
       <div className="k-object-actions" role="group" aria-label={t('props.actions')}>
         {canAddBorder(obj) && (
-          <button type="button" className="k-btn small" onClick={() => void c.addSatinBorder()} title={t('menu.addBorderHint')}>
+          <button type="button" className="k-btn small" data-lesson="add-border" onClick={() => void c.addSatinBorder()} title={t('menu.addBorderHint')}>
             <SquareDashed size={14} aria-hidden /> {t('menu.addBorder')}
           </button>
         )}

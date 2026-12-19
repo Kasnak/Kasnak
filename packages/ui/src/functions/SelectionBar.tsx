@@ -30,6 +30,7 @@ import type { AppState } from '../store/store';
 import { useApp, useAppShallow, useAppStore, useController } from '../app/context';
 import { ROTATE_OFFSET_PX, selectionBox } from '../tools/handles';
 import { worldToScreen } from '../lib/view';
+import { languageDir } from '../i18n';
 import { linkOf } from '../decor/linkGeometry';
 import { canLink, createLinks, defaultLinkKind, removeDecoration, setLinkKind } from '../decor/links';
 import { LinkKindButtons } from '../decor/LinkPanel';
@@ -51,10 +52,11 @@ const EDGE = 8;
 /** The widest the selection bar gets (screen px). */
 const BAR_MAX = 640;
 
-/** Where the bar goes for a selection box `a..z` (screen px), or null when it cannot be shown. */
-export function barPosition(a: { x: number; y: number }, z: { x: number; y: number }, bar: { w: number; h: number }, view: { width: number; height: number }, rightInset = 0): { x: number; y: number } {
-  const right = view.width - rightInset;
-  const x = Math.max(EDGE, Math.min(right - bar.w - EDGE, (a.x + z.x) / 2 - bar.w / 2));
+/** Where the bar goes for a selection box `a..z` (screen px), clear of the function panel `inset` px wide on the right (`rtl`: on the left, D-116). */
+export function barPosition(a: { x: number; y: number }, z: { x: number; y: number }, bar: { w: number; h: number }, view: { width: number; height: number }, inset = 0, rtl = false): { x: number; y: number } {
+  const left = rtl ? inset : 0;
+  const right = view.width - (rtl ? 0 : inset);
+  const x = Math.max(left + EDGE, Math.min(right - bar.w - EDGE, (a.x + z.x) / 2 - bar.w / 2));
   let y = a.y - ROTATE_OFFSET_PX - GAP - bar.h;
   if (y < EDGE) y = z.y + GAP + 6; // no room above: below the selection
   if (y + bar.h > view.height - EDGE) y = EDGE; // no room either: the top edge
@@ -104,7 +106,7 @@ function ObjectBar() {
         el.style.visibility = 'hidden';
         return;
       }
-      const p = barPosition(worldToScreen(s.view, s.viewport, b.min), worldToScreen(s.view, s.viewport, b.max), size.current, s.viewport, inset);
+      const p = barPosition(worldToScreen(s.view, s.viewport, b.min), worldToScreen(s.view, s.viewport, b.max), size.current, s.viewport, inset, languageDir(s.language) === 'rtl');
       el.style.transform = `translate(${p.x}px, ${p.y}px)`;
       el.style.visibility = '';
     };
@@ -267,7 +269,7 @@ function NeedleBar() {
         return;
       }
       const p = worldToScreen(s.view, s.viewport, n.at);
-      const at = barPosition(p, p, size.current, s.viewport, inset);
+      const at = barPosition(p, p, size.current, s.viewport, inset, languageDir(s.language) === 'rtl');
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       el.style.visibility = '';
     };

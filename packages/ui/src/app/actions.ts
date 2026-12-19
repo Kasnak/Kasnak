@@ -110,6 +110,8 @@ import { Bug } from 'lucide-react'; // MA-15: Report a problem
 import { openReportPanel } from '../crash';
 import { createColumnsActions } from '../columns/actions'; // MA-16
 import { convertAction } from '../convert/ConvertPanel'; // D-118
+import { GraduationCap } from 'lucide-react'; // D-119: beginner lessons
+import { openLessons } from '../lessons/state';
 // canvas comments (pins)
 import { MapPinPlus } from 'lucide-react';
 import { createCommentActions } from '../comments/actions';
@@ -463,6 +465,7 @@ export function createActions(c: Controller): Action[] {
     { id: 'help.shortcuts', group: 'help', label: 'help.shortcuts', icon: Keyboard, keys: ['?', 'shift+/'], run: () => c.openDialog({ kind: 'shortcuts' }) },
     { id: 'help.settings', group: 'help', label: 'menu.settings', icon: Settings, keys: ['mod+,'], run: () => c.openDialog({ kind: 'settings' }) },
     { id: 'help.welcome', group: 'help', label: 'help.welcome', run: () => c.openDialog({ kind: 'welcome', startAt: 'templates' }) },
+    { id: 'help.lessons', group: 'help', label: 'lessons.menu', icon: GraduationCap, run: () => openLessons(c) }, // D-119
     {
       id: 'help.website',
       group: 'help',

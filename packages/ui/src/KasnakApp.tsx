@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import * as Tooltip from '@radix-ui/react-tooltip';
+import * as Direction from '@radix-ui/react-direction'; // D-116: menus open the mirrored way in Arabic and Hebrew
 import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
 import { eventCombo, findAction, tabCombos } from './app/actions';
-import { createI18n } from './i18n';
+import { createI18n, languageDir } from './i18n';
 import { Controller } from './store/controller';
 import { createAppStore, documentName, isDirty } from './store/store';
 import { CanvasView } from './canvas/CanvasView';
@@ -46,6 +47,8 @@ import { IssuesCanvas } from './issues/IssuesCanvas';
 // MA-15: crash logs, the crash screen and the "closed unexpectedly" notice
 import { CrashBoundary, installCrash } from './crash';
 import { useAppMenu } from './components/shell/appMenu';
+// D-119: beginner lessons
+import { addLessonStrings, installLessons, LessonCard } from './lessons';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -58,6 +61,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   const [ctx] = useState(() => {
     const store = createAppStore();
     const i18n = createI18n('en');
+    addLessonStrings(i18n); // D-119
     const controller = new Controller(engine, store, i18n);
     return { store, i18n, controller, engine };
   });
@@ -79,8 +83,11 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const stopUpdateCheck = scheduleUpdateCheck(ctx.controller);
     // MA-15: UI errors to the crash log, the notice after a crash
     const uninstallCrash = installCrash(ctx.controller);
+    // D-119: beginner lessons (saved progress, the first-start offer, the step checks)
+    const uninstallLessons = installLessons(ctx.controller);
     void ctx.controller.init();
     return () => {
+      uninstallLessons();
       stopUpdateCheck();
       uninstallCrash();
       uninstallLibrary();
@@ -170,6 +177,7 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.lang = language;
+    document.documentElement.dir = languageDir(language); // D-116: Arabic and Hebrew mirror the interface
   }, [language]);
 
   // D-69: the interface style's tokens apply to portals (menus, dialogs, tooltips) too.
@@ -363,6 +371,7 @@ function Shell() {
   }, [c]);
 
   return (
+    <Direction.Provider dir={languageDir(language)}>
     <div
       className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}${propsCollapsed ? ' k-props-collapsed' : ''}`}
       data-platform={c.engine.platform}
@@ -387,6 +396,8 @@ function Shell() {
           <IssuesCanvas />
           <HelpCard />
           <SimEventCard />
+          {/* D-119: the lesson card, beside the properties panel */}
+          <LessonCard />
         </div>
         <SimulatorPanel />
         <SequencePanel />
@@ -416,5 +427,6 @@ function Shell() {
       <Toasts />
       <BusyOverlay />
     </div>
+    </Direction.Provider>
   );
 }

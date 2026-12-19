@@ -1,0 +1,169 @@
+/* Beginner lessons (D-119): a small card beside the canvas against the properties panel (and the
+   function drawer when one is open), and a gentle highlight on the real control. Logical properties
+   only, so both mirror in a right-to-left layout. */
+
+.k-lesson {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-end: calc(12px + var(--k-fn-inset, 0px));
+  z-index: 35;
+  inline-size: min(330px, calc(100% - 24px));
+  max-block-size: calc(100% - 48px);
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--fs-sm);
+  animation: k-pop 0.12s ease-out;
+}
+/* above the canvas options bar (selection size and position, tool options) */
+.k-canvas-wrap:has(.k-tool-options) > .k-lesson {
+  inset-block-end: 64px;
+  max-block-size: calc(100% - 100px);
+}
+.k-lesson.paused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: auto;
+  max-inline-size: calc(100% - 24px);
+  padding-block: 6px;
+  padding-inline: 12px 8px;
+}
+.k-lesson-paused-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.k-lesson-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.k-lesson-icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--accent-text);
+}
+.k-lesson-icon.ok {
+  color: var(--ok);
+}
+.k-lesson-titles {
+  flex: 1;
+  min-inline-size: 0;
+}
+.k-lesson-kind {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.k-lesson-titles h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+.k-lesson-progress {
+  block-size: 3px;
+  margin-block: 8px 2px;
+  border-radius: 2px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.k-lesson-progress > span {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+  transition: inline-size var(--dur, 0.15s) var(--ease, ease);
+}
+.k-lesson-text {
+  margin: 8px 0 0;
+  line-height: 1.45;
+  color: var(--text);
+}
+.k-lesson-lost {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--text-2);
+}
+.k-lesson-lost > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+.k-lesson-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-block-start: 10px;
+}
+.k-lesson-list {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.k-lesson-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-block-start: 1px solid var(--border);
+}
+.k-lesson-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.k-lesson-row.done .k-lesson-num {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.k-lesson-row-text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  gap: 1px;
+}
+.k-lesson-meta {
+  color: var(--text-3);
+}
+.k-lesson-sub {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* The control a step points at: a soft ring that breathes (still when motion is reduced). */
+[data-lesson-target] {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+  border-radius: 6px;
+  animation: k-lesson-pulse 1.6s ease-in-out infinite;
+}
+@keyframes k-lesson-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-lesson-target] {
+    animation: none;
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
