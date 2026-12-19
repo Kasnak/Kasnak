@@ -1,6 +1,7 @@
 // HostApi for the desktop: native dialogs (plugin-dialog) + Rust file/settings/autosave commands.
 
 import { Channel } from '@tauri-apps/api/core';
+import { createAppMenu, isMacDesktop } from './appMenu';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { CrashStatus, HostApi, PickedFile, RecoveryInfo, SavedFile, UpdateInfo, WindowApi } from '@kasnak/engine-api';
@@ -76,6 +77,8 @@ const frameless = typeof navigator !== 'undefined' && /Windows/.test(navigator.u
 export function createDesktopHost(shared: DesktopShared): HostApi {
   return {
     buildInfo: __KASNAK_BUILD__,
+    // macOS: the menus in the system menu bar; the UI hides its own.
+    appMenu: isMacDesktop() ? createAppMenu() : undefined,
 
     async openFile({ title, filters }): Promise<PickedFile | null> {
       const path = await open({ title, filters, multiple: false, directory: false });

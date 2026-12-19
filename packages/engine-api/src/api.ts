@@ -188,6 +188,50 @@ export interface CrashApi {
   status(): Promise<CrashStatus>;
 }
 
+/** One entry of a system menu bar menu (`HostApi.appMenu`). */
+export type AppMenuItem =
+  | {
+      kind: 'action';
+      /** Action id; choosing the item calls `onAction(id)`. */
+      id: string;
+      label: string;
+      enabled: boolean;
+      /** Set for on/off items (View ▸ Grid). */
+      checked?: boolean;
+      /** Key combo as the action registry writes it ('mod+shift+z'); shown and handled by the system. */
+      keys?: string;
+    }
+  | { kind: 'separator' }
+  /** The system's own clipboard commands: they reach text fields and the page's copy / paste events. */
+  | { kind: 'native'; item: 'cut' | 'copy' | 'paste'; label: string };
+
+export interface AppMenuSection {
+  label: string;
+  items: AppMenuItem[];
+}
+
+/** Words of the system menus the UI does not own (macOS app and Window menus), translated. */
+export interface AppMenuWords {
+  services: string;
+  hide: string;
+  hideOthers: string;
+  showAll: string;
+  quit: string;
+  window: string;
+  minimize: string;
+  zoom: string;
+  fullscreen: string;
+}
+
+/** The system menu bar (desktop on macOS). */
+export interface AppMenuApi {
+  /**
+   * Replace the menu bar: an app menu (`app` items, then Services, Hide…, Quit), `menus` in order,
+   * then a Window menu. Choosing an action item calls `onAction` with its id.
+   */
+  set(app: AppMenuItem[], menus: AppMenuSection[], words: AppMenuWords, onAction: (id: string) => void): Promise<void>;
+}
+
 /** Platform services (dialogs, settings, autosave). */
 export interface HostApi {
   /** Optional (D-65): the running build. */
@@ -256,6 +300,8 @@ export interface HostApi {
   updates?: UpdatesApi;
   /** Optional (desktop on Windows, D-71): the window has no system title bar; the UI draws one. */
   window?: WindowApi;
+  /** Optional (desktop on macOS): the menus live in the system menu bar; the UI hides its own. */
+  appMenu?: AppMenuApi;
   /** Optional (desktop, MA-15): crash logs; the UI falls back to localStorage. */
   crashes?: CrashApi;
 }

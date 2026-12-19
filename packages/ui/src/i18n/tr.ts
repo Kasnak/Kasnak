@@ -122,6 +122,18 @@ export const tr: Translation = {
     m: '{{m}} dk',
     s: '{{s}} sn',
   },
+  // Desktop on macOS: the system menus Kasnak does not own (`appMenu.ts`).
+  appMenu: {
+    services: 'Servisler',
+    hide: 'Kasnak’ı Gizle',
+    hideOthers: 'Diğerlerini Gizle',
+    showAll: 'Tümünü Göster',
+    quit: 'Kasnak’tan Çık',
+    window: 'Pencere',
+    minimize: 'Simge Durumuna Küçült',
+    zoom: 'Büyüt/Küçült',
+    fullscreen: 'Tam Ekrana Geç',
+  },
   menu: {
     // ui-arrange (K1): the shaping commands' group
     shape: 'Şekil',
