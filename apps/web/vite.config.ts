@@ -43,9 +43,9 @@ function serviceWorker(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         // Beta UI languages (D-66) load on demand and are cached at runtime when first picked.
-        // So are the large Chinese, Japanese and Korean fonts (D-112).
+        // So are the large Chinese, Japanese and Korean fonts (D-112) and those of other writings (D-117).
         const onDemand = (f: string): boolean => {
-          if (/kasnak-(chinese|japanese|korean)[^/]*\.kasfont$/.test(f)) return true;
+          if (/kasnak-(chinese|japanese|korean|arabic|hebrew|thai|hindi)[^/]*\.kasfont$/.test(f)) return true;
           const chunk = bundle[f];
           return chunk.type === 'chunk' && /[\\/]i18n[\\/](de|es|fr)[\\/]/.test(chunk.facadeModuleId ?? '');
         };

@@ -21,6 +21,12 @@ the build was made from uncommitted changes.
 - Designs already saved sew exactly as before: no letter that a font had has changed. One exception on purpose: text that
   sewed empty boxes for missing letters now sews those letters (the text panel already warned about them), so the rest of
   that line moves.
+- **Arabic lettering**, also Persian and Urdu, with two fonts made for embroidery (PLAN.md D-117): naskh (from 14 mm)
+  and kufi (from 12 mm). Letters take their joined forms, lam and alef become one letter, dots and vowel marks sit where
+  they belong, and letters that join are sewn in one go, without a cut between them. Numbers and Latin words inside
+  Arabic text keep their own order.
+- New text typed in Arabic takes the Arabic font by itself and is aligned to the right; the text field writes and edits
+  from right to left. The font list has a group for Arabic.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.

@@ -95,8 +95,8 @@ interface WasmEngineHandle {
 /** The built-in font files next to the .wasm (D-63), emitted by the bundler as separate assets. */
 const FONT_URLS = import.meta.glob('../pkg/fonts/*.kasfont', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
-/** Files of the large fonts (D-112), which are left for later. */
-const LARGE_FONT = /^kasnak-(chinese|japanese|korean)/;
+/** Files of the large fonts (D-112) and those of other writings (D-117), which are left for later. */
+const LARGE_FONT = /^kasnak-(chinese|japanese|korean|arabic|hebrew|thai|hindi)/;
 
 interface WasmGlue extends FontGlue {
   default(input: { module_or_path: string | URL }): Promise<unknown>;

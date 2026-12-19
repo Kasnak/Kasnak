@@ -410,7 +410,11 @@ mod east_asian {
 
     #[test]
     fn fonts_have_their_characters_and_latin() {
-        assert_eq!(WORDS.len(), registry::FONTS.iter().filter(|f| f.on_demand).count());
+        let east_asian = registry::FONTS
+            .iter()
+            .filter(|f| f.on_demand && registry::font(f.name).is_some_and(|k| k.cell().is_some()))
+            .count();
+        assert_eq!(WORDS.len(), east_asian);
         for &(name, words) in WORDS {
             let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
             for c in words.chars().chain("KASNAKkasnak0123456789".chars()) {
@@ -478,6 +482,7 @@ mod east_asian {
         assert_eq!(font("爱"), Some("kasnak-chinese-simplified"));
         assert_eq!(font("愛與和平"), Some("kasnak-chinese-traditional"));
         assert_eq!(font("刺繍"), Some("kasnak-japanese"));
+        assert_eq!(font("بسم الله"), Some("kasnak-arabic"));
     }
 }
 
@@ -498,8 +503,14 @@ fn stored_routes_equal_searched_routes() {
         let font = super::model::KasFont::from_bytes(f.bytes).unwrap();
         // The search takes long for characters of a dozen strokes: a few of them are enough.
         let step = if f.on_demand { 7 } else { 1 };
-        for c in sampled(f).into_iter().rev().step_by(step) {
-            let g = &font.glyph(c).unwrap().glyph;
+        // Fonts with shaping rules (D-117) sew the glyphs they store by glyph id.
+        let chars: Vec<char> = if data.layout.is_some() {
+            data.glyphs.iter().map(|g| g.ch).filter(|&c| super::kasfont::is_private(c)).collect()
+        } else {
+            sampled(f)
+        };
+        for c in chars.into_iter().rev().step_by(step) {
+            let g = &font.any_glyph(c).unwrap().glyph;
             let plans = stored.get(&c);
             assert_eq!(
                 plans.is_some(),
@@ -566,5 +577,66 @@ fn letters_that_were_boxes_are_sewn_now() {
     ] {
         // U+E000 (private use) has no glyph in any font: the box.
         assert_ne!(shapes(font, text), shapes(font, "\u{E000}"), "{font}: {text} is a box");
+    }
+}
+
+/// Arabic (D-117): the fonts keep their shaping rules; letters join and read from the right.
+#[cfg(not(feature = "external-fonts"))] // needs the compiled-in fonts
+mod arabic {
+    use super::*;
+
+    const FONTS: [&str; 2] = ["kasnak-arabic", "kasnak-arabic-kufi"];
+
+    /// Letters of one line that sew something (drawing order, left to right) by their text.
+    fn letters(text: &str, font: &str) -> Vec<String> {
+        let o = text_object(text, FontRef::Builtin { name: font.into() }, 20.0, GlyphStitch::Auto);
+        let Shape::Text(spec) = &o.shape else { unreachable!() };
+        let f = registry::font(font).unwrap();
+        let lines = super::super::sew::shape_lines(
+            f,
+            text,
+            spec,
+            &o.underlay,
+            kasnak_core::defaults::DEFAULTS_VERSION,
+        );
+        // Letters that sew nothing are left out (the empty alef of the kufi lam-alef), spaces kept.
+        lines[0]
+            .iter()
+            .filter(|g| !g.parts.is_empty() || g.label.trim().is_empty())
+            .map(|g| g.label.clone())
+            .collect()
+    }
+
+    #[test]
+    fn arabic_fonts_shape_join_and_read_from_the_right() {
+        for name in FONTS {
+            let font = registry::font(name).unwrap_or_else(|| panic!("{name} does not load"));
+            assert!(
+                font.layout().is_some() && font.license.starts_with("SIL OFL 1.1") && font.cell().is_none()
+            );
+            for c in "ابتثجحخدذرزسشصضطظعغفقكلمنهويءآأإةى پچژگکیہے ٠١٢٣٤٥٦٧٨٩ ۰۱۲ 0123456789".chars()
+            {
+                assert!(c.is_whitespace() || font.glyph(c).is_some(), "{name} lacks {c}");
+            }
+            // Joined letters are one; the first letter is on the right.
+            assert_eq!(letters("محمد", name), ["محمد"], "{name}");
+            assert_eq!(letters("ب ج", name), ["ج", " ", "ب"], "{name}");
+            // Lam and alef become one letter; numbers keep their order.
+            assert_eq!(letters("لا", name), ["لا"], "{name}");
+            let l = letters("عام 2026", name);
+            // The alef never joins the letter after it.
+            assert_eq!(l, ["2", "0", "2", "6", " ", "م", "عا"], "{name}");
+        }
+        assert_eq!(crate::font_for_script("شكرا"), Some("kasnak-arabic"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn joined_words_sew_without_cuts() {
+        for name in FONTS {
+            for h in [14.0, 25.0] {
+                assert_eq!(crate::sew_tests::trims("محمد", h, name, GlyphStitch::Auto), 0, "{name} {h}");
+            }
+        }
     }
 }
