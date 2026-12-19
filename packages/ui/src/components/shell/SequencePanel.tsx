@@ -12,6 +12,7 @@ import { useApp, useController } from '../../app/context';
 import { objectAt } from '../../lib/sim';
 import { colorBlocks } from '../../lib/objects';
 import { EMPTY_OBJECTS } from '../../store/store';
+import { languageDir } from '../../i18n';
 // ui-production (K3, CO-08)
 import { viewPalette } from '../../production/colorways';
 import { ObjectIcon } from '../common/ObjectIcon';
@@ -73,6 +74,7 @@ export function SequencePanel() {
   const entered = useApp((s) => s.arrangeDoc.enteredGroup);
   // Group rows add a header line per nesting level: the film grows a little (max 3 levels).
   const depth = useApp((s) => Math.min(3, groupDepth(s.design)));
+  const rtl = useApp((s) => languageDir(s.language) === 'rtl');
   const stripRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragState | null>(null);
   const anchor = useRef<ObjectId | null>(null);
@@ -91,13 +93,12 @@ export function SequencePanel() {
   }, [selection]);
 
   const targetFromX = (clientX: number): number => {
-    const cards = stripRef.current?.querySelectorAll<HTMLElement>('[data-seq-index]');
-    if (!cards || cards.length === 0) return 0;
-    for (const card of cards) {
+    const cards = [...(stripRef.current?.querySelectorAll<HTMLElement>('[data-seq-index]') ?? [])];
+    const rects = cards.map((card) => {
       const r = card.getBoundingClientRect();
-      if (clientX < r.left + r.width / 2) return Number(card.dataset.seqIndex);
-    }
-    return objects.length;
+      return { index: Number(card.dataset.seqIndex), left: r.left, width: r.width };
+    });
+    return dropIndex(clientX, rects, objects.length, rtl);
   };
 
   const startDrag = (e: React.PointerEvent, ids: ObjectId[]) => {
@@ -526,4 +527,14 @@ ${t('sequence.appliqueHint')}` : o.name}
       <ArrangeHost />
     </section>
   );
+}
+
+/** Where a card dropped at `x` goes in the sewing order: before the first card whose middle it has not passed (the strip runs right to left in Arabic and Hebrew, D-116). */
+export function dropIndex(x: number, cards: { index: number; left: number; width: number }[], count: number, rtl = false): number {
+  if (cards.length === 0) return 0;
+  for (const c of cards) {
+    const mid = c.left + c.width / 2;
+    if (rtl ? x > mid : x < mid) return c.index;
+  }
+  return count;
 }
