@@ -14,6 +14,7 @@ the build was made from uncommitted changes.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.
+
 ### Added
 - **Convert to objects** (PLAN.md D-118): a design opened from a machine file (DST, PES, VP3, JEF, EXP, …) can be turned
   back into satin columns, fills, running and triple runs, so it can be resized and changed and the stitches are worked
