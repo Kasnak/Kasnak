@@ -1398,7 +1398,7 @@ export const ru: Localized<Translation> = {
     blank: 'Пустой дизайн',
     blankSub: 'Начать с нуля',
     notEmpty: 'Шаблоны доступны для пустого дизайна. Сначала создайте новый дизайн.',
-    nameText: 'Your Name', // sewn in the built-in font; Latin until it has Cyrillic (D-115)
+    nameText: 'Ваше имя',
     nameObj: 'Имя',
     heartFill: 'Сердце',
     heartBorder: 'Окантовка сердца',

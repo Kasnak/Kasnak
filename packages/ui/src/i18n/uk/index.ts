@@ -1400,7 +1400,7 @@ export const uk: Localized<Translation> = {
     blank: 'Порожній дизайн',
     blankSub: 'Почати з нуля',
     notEmpty: 'Шаблони доступні для порожнього дизайну. Спочатку створіть новий дизайн.',
-    nameText: 'Your Name', // sewn in the built-in font; Latin until it has Cyrillic (D-115)
+    nameText: 'Ваше ім’я',
     nameObj: 'Ім’я',
     heartFill: 'Серце',
     heartBorder: 'Облямівка серця',

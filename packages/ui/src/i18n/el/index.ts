@@ -1374,7 +1374,7 @@ export const el: Localized<Translation> = {
     blank: 'Κενό σχέδιο',
     blankSub: 'Ξεκινήστε από την αρχή',
     notEmpty: 'Τα πρότυπα είναι διαθέσιμα για κενό σχέδιο. Δημιουργήστε πρώτα νέο σχέδιο.',
-    nameText: 'Your Name', // sewn in the built-in font; Latin until it has Greek (D-115)
+    nameText: 'Your Name', // sewn in Kasnak Sans, which has no Greek letters yet (D-115)
     nameObj: 'Όνομα',
     heartFill: 'Καρδιά',
     heartBorder: 'Περίγραμμα καρδιάς',
