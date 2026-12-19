@@ -1200,6 +1200,24 @@ mod z {
     }
 
     #[test]
+    fn convert_stitches_is_pure_and_ts_shaped() {
+        let mut core = EngineCore::new();
+        // A satin column as a machine file holds it: needle points 3 mm apart across, 0.2 mm along.
+        let stitches = (0..60)
+            .map(|i| StitchCmd::stitch(Point::new(0.2 * i as f64, if i % 2 == 0 { 0.0 } else { 3.0 })))
+            .collect();
+        let o = Object::new(Shape::Stitches { stitches }, StitchKind::Imported, 0);
+        core.apply_json(&add(o)).unwrap();
+        let rev = core.state().revision;
+        let r: Value = serde_json::from_str(&core.convert_stitches_json("[]").unwrap()).unwrap();
+        assert_eq!(r["objects"], json!(1), "{r}");
+        assert_eq!(r["report"]["satins"], json!(1), "{r}");
+        assert!(r["commands"].as_array().is_some_and(|c| c.len() == 2), "{r}");
+        assert_eq!(core.state().revision, rev, "nothing applied");
+        assert_eq!(core.convert_stitches_json("{oops").unwrap_err().name, "ParseError");
+    }
+
+    #[test]
     fn a_batch_tool_call_is_one_step_and_respects_the_web_limits() {
         let mut core = EngineCore::new();
         core.set_limits(Limits { max_stitches: None, max_objects: Some(2) });

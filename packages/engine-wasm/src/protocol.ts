@@ -52,6 +52,7 @@ import type {
   ReportRequest,
   SimplifyOptions,
   SimplifyResult,
+  ConvertStitchesResult,
   StitchMetrics,
   SwatchOptions,
   SvgImportOptions,
@@ -158,6 +159,7 @@ export interface WorkerMethods {
   // ----- wave Z (D-66) -----
   /** Pure: commands to apply as one `batch`, and the totals before / after. */
   simplifyDesign: { args: [options: SimplifyOptions]; result: SimplifyResult };
+  convertStitches: { args: [ids: ObjectId[]]; result: ConvertStitchesResult };
   /** Pure: the swatch commands to apply as one `batch`. */
   makeSwatches: { args: [id: ObjectId, options: SwatchOptions]; result: Command[] };
   /** Stitch-quality numbers and the trims of the planned stitches (kasnak-measure). */

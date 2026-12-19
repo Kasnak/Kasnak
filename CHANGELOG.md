@@ -14,6 +14,13 @@ the build was made from uncommitted changes.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.
+### Added
+- **Convert to objects** (PLAN.md D-118): a design opened from a machine file (DST, PES, VP3, JEF, EXP, …) can be turned
+  back into satin columns, fills, running and triple runs, so it can be resized and changed and the stitches are worked
+  out again with the right density. Select the imported stitches and choose *Convert to objects…* (Shape menu, right
+  click, or the button in the properties): the panel shows the stitches before and after side by side and what was found.
+  Underlay and travel are left out (Kasnak sews its own), what is not recognised stays as stitches, and the original
+  stitches stay hidden in the design until you delete them. One undo step; nothing changes until it is used.
 
 ## [0.8.0] — 2026-12-16
 

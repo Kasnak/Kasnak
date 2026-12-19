@@ -22,6 +22,16 @@ impl EngineCore {
 }
 
 impl EngineCore {
+    /// `ConvertStitchesResult` JSON (D-118) for the imported objects `ids` (`ObjectId[]` JSON, empty = all);
+    /// nothing is applied.
+    pub fn convert_stitches_json(&mut self, ids: &str) -> WebResult<String> {
+        let ids: Vec<String> = serde_json::from_str(ids).map_err(|e| WebError::parse("object id list", e))?;
+        let ids = ids.iter().map(|i| parse_id(i)).collect::<WebResult<Vec<_>>>()?;
+        to_json(&self.engine.convert_stitches(&ids)?)
+    }
+}
+
+impl EngineCore {
     /// `StitchMetrics` JSON of the planned stitches, measured with the design and machine.
     pub fn measure_json(&mut self) -> WebResult<String> {
         let p = self.engine.stitch_pattern()?;

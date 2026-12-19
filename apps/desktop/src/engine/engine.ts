@@ -52,6 +52,7 @@ import type {
   ReportRequest,
   SimplifyOptions,
   SimplifyResult,
+  ConvertStitchesResult,
   StitchMetrics,
   SvgImportOptions,
   SwatchOptions,
@@ -314,6 +315,7 @@ function documentEngine(doc: string, common: Common): EngineApi {
 
     // wave Z (D-66)
     simplifyDesign: (options: SimplifyOptions) => call<SimplifyResult>('simplify_design', withDoc({ options })),
+    convertStitches: (ids: ObjectId[]) => call<ConvertStitchesResult>('convert_stitches', withDoc({ ids })),
     makeSwatches: (id: ObjectId, options: SwatchOptions) => call<Command[]>('make_swatches', withDoc({ id, options })),
     measure: () => call<StitchMetrics>('measure', withDoc()),
     cuts: () => call<CutInfo[]>('cuts', withDoc()),

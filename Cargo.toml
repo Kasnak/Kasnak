@@ -24,6 +24,7 @@ kasnak-render = { path = "crates/kasnak-render" }
 kasnak-report = { path = "crates/kasnak-report" }
 kasnak-text = { path = "crates/kasnak-text" }
 kasnak-image = { path = "crates/kasnak-image" }
+kasnak-recognise = { path = "crates/kasnak-recognise" }
 kasnak-ai = { path = "crates/kasnak-ai" }
 kasnak-tools = { path = "crates/kasnak-tools" }
 kasnak-mcp = { path = "crates/kasnak-mcp" }

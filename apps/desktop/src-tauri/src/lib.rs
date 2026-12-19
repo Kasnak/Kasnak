@@ -186,6 +186,7 @@ pub fn run() {
             engine_k45::builtin_motifs,
             engine_k45::motif_from_object,
             engine_z::simplify_design,
+            engine_z::convert_stitches,
             engine_z::make_swatches,
             engine_z::measure,
             engine_z::cuts,
