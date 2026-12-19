@@ -664,6 +664,35 @@ The top bar's **Sew-out** button (next to Final look) opens it already playing; 
 - The panel rows wrap rather than scroll at 1366 × 768 and below; under 760 px the object name is
   hidden.
 
+## 7e. Beginner lessons (D-119)
+
+Four short lessons for people who have never digitized (`src/lessons/`): **Your first design** (text, font, size,
+sew-out, export), **Shapes and fills** (draw, satin and fill, stitch angle, colour, satin border), **From a picture**
+(desktop only: image to embroidery, then clean up) and **Getting it on fabric** (machine and hoop, fabric, sewing
+order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
+
+- **Never blocking:** `LessonCard` is a small card in the canvas area against the properties panel (and against the
+  function drawer when one is open, `--k-fn-inset`), above the canvas options bar. No modal, no focus taken. It can be
+  paused (folds to a tab), a step skipped, a lesson started over, closed at any time.
+- **The user does each step in the real app.** A check every 300 ms (`state.ts`) finds the step's target, marks it with
+  `data-lesson-target` (a soft ring, still under reduced motion) and moves on once the step really happened: an object
+  exists, a setting changed against the app as it was when the step began, a file was exported (the export history), a
+  picker was opened and closed again. A step already true when it begins is passed by itself (lesson 4 with a design
+  in the hoop skips "start with a design").
+- **Targets are stable hooks, never positions:** `data-tool`, `data-group` (guided style's group tabs as fallback),
+  `data-lesson="…"` on the few controls without one (empty-hoop cards, Add satin border, the export window's button,
+  the image panel's pick and make buttons), or accessible names written as `{i18nKey}` in the selector, so
+  `[aria-label="{sim.button}"]` finds Sew-out in every language. The first visible match wins and is scrolled into
+  view once. `Lessons.test.tsx` walks every lesson on the mock engine, clicking the highlighted control each time.
+- **Offered once:** when the first-start welcome closes (not when the welcome opens at the templates; setting
+  `ui.lessons` = `{ done, offered }`). Always in Help ▸ Lessons for beginners (on macOS the menu bar's Help menu, built from
+  `HELP_IDS`), the command palette and the empty hoop's "New to embroidery?" link. Finished lessons get a check mark.
+  No step points at a menu item, so the lessons work the same with the menus in the macOS menu bar.
+- **Web:** "From a picture" shows "In the desktop app" with a link to kasnak.org (D-23), and "Next lesson" skips it.
+- **Text:** `lessons/i18n.ts` (English, Turkish), mounted at runtime by `addLessonStrings` so `i18n/en.ts` and the
+  other languages are untouched; other languages show English until they get their own. Button names in the text come
+  from the app's own labels (`names`), so a renamed button renames the lesson text too.
+
 ## 8. AI assistant (desktop, `engine.ai`)
 
 Provider picker (local/cloud badge), provider settings (presets, base URL, model list,
