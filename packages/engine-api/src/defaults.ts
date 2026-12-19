@@ -135,7 +135,7 @@ export const knockdownParams = (): OpenFillParams => ({ ...defaultOpenFill(), pa
 export const defaultRoughEdge = (): RoughEdge => ({ amount: 1.5, randomness: 0.7, sides: 'both' });
 
 /** Generation defaults version (Rust `defaults::DEFAULTS_VERSION`, D-31 / D-45). */
-export const DEFAULTS_VERSION = 9; // Rust is at 9: crossing strokes of letters (D-113)
+export const DEFAULTS_VERSION = 10; // Rust is at 10: the same stitches on every system (D-120)
 
 /** From this defaults version a missing `remove_overlaps` / `skip_hidden_edge_run` means on. */
 export const HIDDEN_STITCHING_VERSION = 6;

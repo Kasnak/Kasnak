@@ -18,6 +18,15 @@ validation, statistics, import/export and rendering.
   for satin density / push compensation and lock stitches the user never changed — as one undo
   step "Update to current defaults"; a design that is already current gets no undo step. Every
   object regenerates (the version is part of the stitch cache key, §2).
+- **Portable maths (D-120).** Designs at defaults v10 or later sew the same on Windows, macOS,
+  Linux and in the web edition: every public `Engine` method starts with `self.maths()` (a
+  `kasnak_core::fmath::Scope` from the design's version), and so do the stitch and lettering entry
+  points that take a version (`generate_blocks`, `expand_text_with_assets`), and the generation crates call `sin`, `cos`, `atan2`, `hypot` and
+  friends only through `fmath::KMath` (`x.k_sin()`), which uses the pure-Rust `libm` in that scope
+  and the system's maths otherwise (older designs, unchanged). Work sent to other threads takes the
+  caller's `fmath::portable()` with it; caches whose results depend on it key on it. The guard test
+  `tests/portable_math.rs` fails on a direct call in generation code, and `tests/defaults_v10.rs`
+  pins v10 stitches that every system must reproduce.
 - `reduce_thread_stacks(ids)` ("Reduce thread stacks", the `thread_stack` check's fix) runs the
   layer cap (`layer_cap.rs`, D-81) over `ids` (empty = every visible, unlocked, non-guide object)
   of any design as one undo step "Reduce thread stacks" (none when nothing lowers the stacks);

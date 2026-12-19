@@ -6,6 +6,7 @@
 
 use crate::polygon::{Polygon, rotate_polygons};
 use kasnak_core::Point;
+use kasnak_core::fmath::KMath as _;
 
 /// Maximum number of rows a single scan may produce (protects against absurd spacing).
 pub const MAX_ROWS: i64 = 2_000_000;
@@ -32,7 +33,7 @@ impl Frame {
     /// Frame whose local x axis points along `angle` (radians, clockwise on screen).
     pub fn new(angle: f64) -> Self {
         let a = if angle.is_finite() { angle } else { 0.0 };
-        Frame { cos: a.cos(), sin: a.sin() }
+        Frame { cos: a.k_cos(), sin: a.k_sin() }
     }
 
     /// World → local.
@@ -52,7 +53,7 @@ impl Frame {
 
     /// Rotation angle of the frame (radians).
     pub fn angle(&self) -> f64 {
-        self.sin.atan2(self.cos)
+        self.sin.k_atan2(self.cos)
     }
 }
 

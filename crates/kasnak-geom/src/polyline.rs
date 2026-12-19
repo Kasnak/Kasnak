@@ -4,6 +4,7 @@
 //! Conventions: a *ring* is a closed polyline whose first point is **not** repeated at the
 //! end (same as [`kasnak_core::Polyline`]). Angles are radians unless the name says `_deg`.
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Point, Rect};
 
 /// Length of an open polyline.
@@ -138,7 +139,7 @@ pub fn turn_angle(a: Point, b: Point, c: Point) -> f64 {
         return 0.0;
     }
     let cos = (u.dot(v) / (lu * lv)).clamp(-1.0, 1.0);
-    cos.acos()
+    cos.k_acos()
 }
 
 /// Intersection of segments `a`–`b` and `c`–`d`: parameters `(t, u)` with

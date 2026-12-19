@@ -6,6 +6,7 @@
 //! a stitch segment enter and leave the field, and what are a point's coordinates in the hoop's
 //! own frame (machine files of a hooping are written relative to the hoop centre).
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Hoop, HoopShape, Point, Rect};
 
 /// A hoop sewing field placed on the design.
@@ -43,7 +44,7 @@ impl Field {
     }
 
     fn from_parts(center: Point, rotation: f64, half_w: f64, half_h: f64, oval: bool) -> Field {
-        let (sin, cos) = rotation.sin_cos();
+        let (sin, cos) = rotation.k_sin_cos();
         Field { center, rotation, half_w, half_h, oval, cos, sin }
     }
 
@@ -161,7 +162,7 @@ impl Field {
             (0..n)
                 .map(|k| {
                     let a = std::f64::consts::TAU * k as f64 / n as f64;
-                    Point::new(self.half_w * a.cos(), self.half_h * a.sin())
+                    Point::new(self.half_w * a.k_cos(), self.half_h * a.k_sin())
                 })
                 .collect()
         } else {

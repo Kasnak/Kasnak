@@ -1,5 +1,6 @@
 //! Basic geometry primitives: points, rectangles and affine transforms.
 
+use crate::fmath::KMath as _;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 
@@ -30,7 +31,7 @@ impl Point {
 
     /// Length of this point interpreted as a vector.
     pub fn length(self) -> f64 {
-        self.x.hypot(self.y)
+        self.x.k_hypot(self.y)
     }
 
     /// Unit vector in the same direction, or zero if the length is zero.
@@ -61,7 +62,7 @@ impl Point {
 
     /// Rotate around the origin by `angle` radians.
     pub fn rotate(self, angle: f64) -> Point {
-        let (s, c) = angle.sin_cos();
+        let (s, c) = angle.k_sin_cos();
         Point::new(self.x * c - self.y * s, self.x * s + self.y * c)
     }
 
@@ -224,7 +225,7 @@ impl Affine {
 
     /// Rotation by `angle` radians around the origin.
     pub fn rotate(angle: f64) -> Affine {
-        let (s, c) = angle.sin_cos();
+        let (s, c) = angle.k_sin_cos();
         Affine([c, s, -s, c, 0.0, 0.0])
     }
 

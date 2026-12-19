@@ -146,6 +146,7 @@ impl Engine {
     /// the preview text of the first visible placeholder of that column (empty when no text
     /// uses the column). `None` when the design has no roster. For worksheets and previews.
     pub fn resolved_roster(&self) -> Option<Roster> {
+        let _maths = self.maths();
         let roster = self.design.roster.as_ref()?;
         let preview: Vec<String> = roster
             .columns
@@ -192,6 +193,7 @@ impl Engine {
         combined: bool,
         colorway: Option<usize>,
     ) -> Result<Vec<NamedFile>> {
+        let _maths = kasnak_core::fmath::Scope::for_version(self.design.settings.defaults_version);
         self.check_colorway(colorway)?;
         if !format.can_write() {
             return Err(Error::Unsupported(format!("Kasnak cannot write {} files", format.extension())));

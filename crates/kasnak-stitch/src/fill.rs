@@ -25,6 +25,7 @@ use crate::common::{
 use crate::fill_k5::FillK5;
 use crate::shape::{Geo, Line, open_lines, polygons_of};
 use crate::underlay;
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Error, FillParams, Point, Result, Underlay};
 use kasnak_geom::polygon::{all_rings, rotate_polygons};
 use kasnak_geom::{
@@ -1381,8 +1382,8 @@ pub(crate) fn append_under_rows(
 fn cross_rows(a: Point, path: &[Point], angle: f64, router: &Router, travel_len: f64) -> Vec<Point> {
     let frame = Frame::new(angle);
     let normal = frame.axis().perp();
-    let min_tan = MIN_CROSS_DEG.to_radians().tan();
-    let tooth_tan = TOOTH_CROSS_DEG.to_radians().tan();
+    let min_tan = MIN_CROSS_DEG.to_radians().k_tan();
+    let tooth_tan = TOOTH_CROSS_DEG.to_radians().k_tan();
     let mut out = Vec::with_capacity(path.len());
     let mut s = a;
     for &e in path {
@@ -1639,9 +1640,9 @@ pub(crate) fn generate_resolved(
     let warp = if guided {
         match crate::fill_k5::guide_field(&k5.guides) {
             Some((segs, mean)) => {
-                spec.angle = mean.y.atan2(mean.x);
+                spec.angle = mean.y.k_atan2(mean.x);
                 // A straight field (every segment within 0.5° of the mean) needs no map.
-                let straight = segs.iter().all(|(_, d)| d.dot(mean) > 0.5f64.to_radians().cos());
+                let straight = segs.iter().all(|(_, d)| d.dot(mean) > 0.5f64.to_radians().k_cos());
                 if straight { None } else { Warp::new_oriented(polys, segs, mean) }
             }
             None => None,
@@ -1825,8 +1826,8 @@ mod tests {
         let mut inner = Vec::new();
         for i in 0..90 {
             let a = i as f64 / 90.0 * std::f64::consts::TAU;
-            outer.push(p(20.0 * a.cos(), 20.0 * a.sin()));
-            inner.push(p(8.0 * a.cos(), 8.0 * a.sin()));
+            outer.push(p(20.0 * a.k_cos(), 20.0 * a.k_sin()));
+            inner.push(p(8.0 * a.k_cos(), 8.0 * a.k_sin()));
         }
         let polys = polygons_from_rings(&[outer, inner]);
         let plan = tatami(&polys, &spec(0.0), None, None);
@@ -1904,7 +1905,7 @@ mod tests {
             assert!(outline || router.inside(s, e), "{s:?} -> {e:?} leaves the shape");
             assert!(s.dist(e) <= 2.5 + 1e-6, "{s:?} -> {e:?} is {:.2} mm", s.dist(e));
             let d = frame.to_local(e - s);
-            let deg = d.y.abs().atan2(d.x.abs()).to_degrees();
+            let deg = d.y.abs().k_atan2(d.x.abs()).to_degrees();
             assert!(outline || deg >= MIN_CROSS_DEG, "{s:?} -> {e:?} lies {deg:.1}° off the rows");
         }
     }
@@ -1915,7 +1916,7 @@ mod tests {
         let (mut run, mut best) = (0.0_f64, 0.0_f64);
         for w in pts.windows(2) {
             let d = frame.to_local(w[1] - w[0]);
-            run = if d.y.abs() < MIN_CROSS_DEG.to_radians().tan() * d.x.abs() {
+            run = if d.y.abs() < MIN_CROSS_DEG.to_radians().k_tan() * d.x.abs() {
                 run + w[0].dist(w[1])
             } else {
                 0.0

@@ -28,6 +28,7 @@ impl Engine {
     /// Errors: unknown id, not satin (text: no satin letter sewn as columns), a multicolour
     /// satin, or a satin sewn as no column (e.g. a fixed-angle area).
     pub fn break_into_columns(&mut self, id: ObjectId) -> Result<Vec<ObjectId>> {
+        let _maths = self.maths();
         let design = self.design.clone();
         let index = design.object_index(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         let object = &design.objects[index];

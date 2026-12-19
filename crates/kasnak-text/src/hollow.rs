@@ -29,6 +29,7 @@
 //! [`materialise`] turns them into one `StitchKind::Manual` path (needle points exactly as
 //! listed).
 
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Path, Point, StitchKind, SubPath, TextSpec};
 use kasnak_geom::stroke::stroke;
 use kasnak_geom::{JoinStyle, Polygon};
@@ -169,7 +170,11 @@ fn corners(d: &[Point]) -> Vec<(usize, f64)> {
     let turn = |i: usize| -> f64 {
         let (a, b, c) = (d[(i + n - k) % n], d[i], d[(i + k) % n]);
         let (u, v) = ((b - a).normalized(), (c - b).normalized());
-        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).acos().to_degrees() }
+        if u == Point::ZERO || v == Point::ZERO {
+            0.0
+        } else {
+            u.dot(v).clamp(-1.0, 1.0).k_acos().to_degrees()
+        }
     };
     let turns: Vec<f64> = (0..n).map(turn).collect();
     let mut out = Vec::new();
@@ -391,7 +396,7 @@ fn merge_short_spans(d: &[Point], cum: &[f64], cs: &mut Vec<usize>, step: f64) {
         let k = ((CORNER_WINDOW_MM / DENSE_MM).round() as usize).clamp(1, n / 4 + 1);
         let (a, b, c) = (d[(i + n - k) % n], d[i], d[(i + k) % n]);
         let (u, v) = ((b - a).normalized(), (c - b).normalized());
-        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).acos() }
+        if u == Point::ZERO || v == Point::ZERO { 0.0 } else { u.dot(v).clamp(-1.0, 1.0).k_acos() }
     };
     let span_len = |cs: &[usize], j: usize| -> f64 {
         let (a, b) = (cs[j], if j + 1 < cs.len() { cs[j + 1] } else { cs[0] + n });
@@ -671,7 +676,7 @@ mod tests {
         let circle: Vec<Point> = (0..400)
             .map(|k| {
                 let a = k as f64 / 400.0 * std::f64::consts::TAU;
-                Point::new(5.0 * a.cos(), 5.0 * a.sin())
+                Point::new(5.0 * a.k_cos(), 5.0 * a.k_sin())
             })
             .collect();
         let notched = vec![

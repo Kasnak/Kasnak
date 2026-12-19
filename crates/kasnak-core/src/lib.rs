@@ -16,6 +16,7 @@ pub mod command;
 pub mod defaults;
 pub mod design;
 pub mod error;
+pub mod fmath;
 pub mod geom;
 pub mod object;
 pub mod params;

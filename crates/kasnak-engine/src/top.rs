@@ -15,6 +15,7 @@ impl Engine {
     /// The top stitching of the design (see the module docs). `cmd` is applied to a scratch copy
     /// first, as in [`Engine::preview_pattern`] (e.g. the active colourway's palette).
     pub fn top_pattern(&mut self, cmd: Option<Command>) -> Result<StitchPattern> {
+        let _maths = self.maths();
         let mut scratch = (*self.design).clone();
         if let Some(cmd) = cmd {
             apply_command(&mut scratch, cmd)?;

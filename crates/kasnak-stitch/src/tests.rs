@@ -2,6 +2,7 @@
 
 use super::*;
 use kasnak_core::defaults::{builtin_fabrics, builtin_machines};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{
     AppliqueParams, ContourParams, FillParams, Path, PathNode, Rect, RunParams, SatinParams, Shape, SubPath,
     Underlay, UnderlayKind, UnderlayLayer,
@@ -33,7 +34,7 @@ fn star(cx: f64, cy: f64, r1: f64, r2: f64, n: usize) -> Path {
         .map(|i| {
             let a = i as f64 / (2 * n) as f64 * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
             let r = if i % 2 == 0 { r1 } else { r2 };
-            p(cx + r * a.cos(), cy + r * a.sin())
+            p(cx + r * a.k_cos(), cy + r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -554,7 +555,7 @@ fn random_polygon(rng: &mut Rng) -> Path {
         .map(|i| {
             let a = i as f64 / n as f64 * std::f64::consts::TAU;
             let r = base * (0.35 + 0.65 * rng.next());
-            p(r * a.cos(), r * a.sin())
+            p(r * a.k_cos(), r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -648,11 +649,11 @@ fn timing_100mm_fill() {
     }
     // Fixed-angle satin: a closed shape (scan satin), a long wavy line and a big loop.
     let wave: Vec<Point> =
-        (0..=4000).map(|i| p(i as f64 * 0.25, 8.0 * (i as f64 * 0.25 / 12.0).sin())).collect();
+        (0..=4000).map(|i| p(i as f64 * 0.25, 8.0 * (i as f64 * 0.25 / 12.0).k_sin())).collect();
     let circle: Vec<Point> = (0..720)
         .map(|i| {
             let a = i as f64 / 720.0 * std::f64::consts::TAU;
-            p(100.0 * a.cos(), 100.0 * a.sin())
+            p(100.0 * a.k_cos(), 100.0 * a.k_sin())
         })
         .collect();
     for (name, shape, centre_line) in [
@@ -683,12 +684,12 @@ fn s_curve(r: f64) -> Vec<Point> {
     // Upper arc: centre (0, -r), from just right of the centre over the top to (0, 0).
     for i in 0..=80 {
         let a = (-10.0f64).to_radians() - (260.0f64).to_radians() * i as f64 / 80.0;
-        pts.push(p(r * a.cos(), -r + r * a.sin()));
+        pts.push(p(r * a.k_cos(), -r + r * a.k_sin()));
     }
     // Lower arc: centre (0, r), from (0, 0) around the right and bottom to the left.
     for i in 1..=80 {
         let a = (-90.0f64).to_radians() + (260.0f64).to_radians() * i as f64 / 80.0;
-        pts.push(p(r * a.cos(), r + r * a.sin()));
+        pts.push(p(r * a.k_cos(), r + r * a.k_sin()));
     }
     pts
 }
@@ -698,7 +699,7 @@ fn near_circle(r: f64, overlap: f64) -> Vec<Point> {
     (0..=n)
         .map(|i| {
             let a = (std::f64::consts::TAU + overlap) * i as f64 / n as f64;
-            p(r * a.cos(), r * a.sin())
+            p(r * a.k_cos(), r * a.k_sin())
         })
         .collect()
 }
@@ -1139,7 +1140,7 @@ fn scribble(n: usize, seed: u64) -> Path {
         .map(|_| {
             let a = rng.next() * std::f64::consts::TAU;
             let r = 50.0 * rng.next().sqrt();
-            p(r * a.cos(), r * a.sin())
+            p(r * a.k_cos(), r * a.k_sin())
         })
         .collect();
     Path::polyline(&pts, true)
@@ -1331,7 +1332,7 @@ fn concentric_contour_has_no_gap_where_rings_meet() {
         (0..180)
             .map(|i| {
                 let a = i as f64 / 180.0 * std::f64::consts::TAU;
-                p(r * a.cos(), r * a.sin())
+                p(r * a.k_cos(), r * a.k_sin())
             })
             .collect()
     };
@@ -1450,7 +1451,7 @@ fn segments(s: &ObjectStitches) -> Vec<(Point, Point)> {
 
 /// Angle (degrees, 0..90) between the line along `d` and the direction `deg`.
 fn line_angle_diff(d: Point, deg: f64) -> f64 {
-    let x = (d.y.atan2(d.x).to_degrees() - deg).rem_euclid(180.0);
+    let x = (d.y.k_atan2(d.x).to_degrees() - deg).rem_euclid(180.0);
     x.min(180.0 - x)
 }
 
@@ -1470,7 +1471,7 @@ fn fixed_cases() -> Vec<FixedCase> {
         (0..n)
             .map(|i| {
                 let a = i as f64 / n as f64 * std::f64::consts::TAU;
-                p(r * a.cos(), r * a.sin())
+                p(r * a.k_cos(), r * a.k_sin())
             })
             .collect()
     };
@@ -1525,7 +1526,7 @@ fn fixed_cases() -> Vec<FixedCase> {
         (0..=40)
             .map(|i| {
                 let x = i as f64;
-                p(x, dy + 3.0 * (x / 40.0 * std::f64::consts::PI).sin())
+                p(x, dy + 3.0 * (x / 40.0 * std::f64::consts::PI).k_sin())
             })
             .collect()
     };
@@ -1578,7 +1579,7 @@ fn centre_dir(p: Point, q: Point, centre: &[Point], closed: bool, zone: f64) -> 
                 let end =
                     !closed && (mid.dist(centre[0]) < 2.0 * zone || mid.dist(centre[n - 1]) < 2.0 * zone);
                 let corner = end || (sharp(i) && c.dist(a) < zone) || (sharp(j) && c.dist(b) < zone);
-                best = (d, dir.y.atan2(dir.x).to_degrees(), corner);
+                best = (d, dir.y.k_atan2(dir.x).to_degrees(), corner);
             }
         }
         if best.0.is_finite() {
@@ -1653,7 +1654,7 @@ fn fixed_angle_satin_keeps_its_angle_covers_and_stays_inside() {
                 }
                 let dev = line_angle_diff(b - a, angle);
                 // Zig-zag slant: consecutive stitches advance spacing / 2 (D-33).
-                let slant = (1.05 * spacing / 2.0 / len).atan().to_degrees();
+                let slant = (1.05 * spacing / 2.0 / len).k_atan().to_degrees();
                 if dev <= slant + 1.0 {
                     exact += 1;
                     continue;
@@ -2373,11 +2374,11 @@ fn leaf(l: f64, w: f64) -> Path {
     let mut pts = Vec::new();
     for i in 0..=n {
         let t = i as f64 / n as f64;
-        pts.push(p(-l / 2.0 + l * t, -w / 2.0 * (std::f64::consts::PI * t).sin()));
+        pts.push(p(-l / 2.0 + l * t, -w / 2.0 * (std::f64::consts::PI * t).k_sin()));
     }
     for i in 1..n {
         let t = 1.0 - i as f64 / n as f64;
-        pts.push(p(-l / 2.0 + l * t, w / 2.0 * (std::f64::consts::PI * t).sin()));
+        pts.push(p(-l / 2.0 + l * t, w / 2.0 * (std::f64::consts::PI * t).k_sin()));
     }
     Path::polyline(&pts, true)
 }
@@ -2699,7 +2700,7 @@ fn band_polygon(c: &[Point], width: f64) -> Vec<kasnak_geom::Polygon> {
 #[test]
 fn k2_corner_styles() {
     use kasnak_core::CornerStyle::*;
-    let deg60 = p(20.0 + 20.0 * 60f64.to_radians().cos(), 20.0 * 60f64.to_radians().sin());
+    let deg60 = p(20.0 + 20.0 * 60f64.to_radians().k_cos(), 20.0 * 60f64.to_radians().k_sin());
     let lines: Vec<(&str, Vec<Point>)> =
         vec![("90", vec![p(0., 0.), p(20., 0.), p(20., 20.)]), ("60", vec![p(0., 0.), p(20., 0.), deg60])];
     for (name, c) in lines {
@@ -2861,7 +2862,7 @@ fn direction_near(s: &ObjectStitches, at: Point, r: f64, min_len: f64) -> f64 {
     let mut angles: Vec<f64> = segments(s)
         .into_iter()
         .filter(|(a, b)| a.lerp(*b, 0.5).dist(at) < r && a.dist(*b) > min_len)
-        .map(|(a, b)| (b.y - a.y).atan2(b.x - a.x).to_degrees().rem_euclid(180.0))
+        .map(|(a, b)| (b.y - a.y).k_atan2(b.x - a.x).to_degrees().rem_euclid(180.0))
         .collect();
     angles.sort_by(f64::total_cmp);
     angles.get(angles.len() / 2).copied().unwrap_or(f64::NAN)
@@ -2875,7 +2876,7 @@ fn k2_angle_lines() {
     let mut f = Object::new(shape.clone(), StitchKind::Fill(FillParams::default()), 0);
     f.underlay = Underlay::None;
     // One line at 30° = angle_deg 30.
-    let (c30, s30d) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let (c30, s30d) = (30f64.to_radians().k_cos(), 30f64.to_radians().k_sin());
     f.angle_lines = vec![[p(5.0, 5.0), p(5.0 + c30 * 10.0, 5.0 + s30d * 10.0)]];
     let one = gen_obj(&f).unwrap();
     let mut g = f.clone();
@@ -2888,7 +2889,7 @@ fn k2_angle_lines() {
     }
     // Two lines: 10° on the left, 60° on the right.
     let line = |c: Point, deg: f64| {
-        let d = p(deg.to_radians().cos(), deg.to_radians().sin()) * 8.0;
+        let d = p(deg.to_radians().k_cos(), deg.to_radians().k_sin()) * 8.0;
         [c - d, c + d]
     };
     f.angle_lines = vec![line(p(6.0, 12.0), 10.0), line(p(34.0, 12.0), 60.0)];
@@ -3172,12 +3173,12 @@ fn arc_band(r_out: f64, r_in: f64, a0: f64, a1: f64) -> Path {
     let mut pts: Vec<Point> = (0..=n)
         .map(|i| {
             let a = a0 + (a1 - a0) * i as f64 / n as f64;
-            p(r_out * a.cos(), r_out * a.sin())
+            p(r_out * a.k_cos(), r_out * a.k_sin())
         })
         .collect();
     pts.extend((0..=n).rev().map(|i| {
         let a = a0 + (a1 - a0) * i as f64 / n as f64;
-        p(r_in * a.cos(), r_in * a.sin())
+        p(r_in * a.k_cos(), r_in * a.k_sin())
     }));
     Path::polyline(&pts, true)
 }
@@ -3187,7 +3188,7 @@ fn arc_band(r_out: f64, r_in: f64, a0: f64, a1: f64) -> Path {
 #[test]
 fn k2_angle_lines_stay_inside_concave_shapes() {
     let line = |c: Point, deg: f64, l: f64| {
-        let d = p(deg.to_radians().cos(), deg.to_radians().sin()) * l;
+        let d = p(deg.to_radians().k_cos(), deg.to_radians().k_sin()) * l;
         [c - d, c + d]
     };
     let cases: Vec<(&str, Path, Vec<[Point; 2]>)> = vec![
@@ -3229,7 +3230,7 @@ fn k2_angle_lines_stay_inside_concave_shapes() {
 #[ignore]
 fn probe_fixed_angle_defaults() {
     let wave: Vec<Point> =
-        (0..=4000).map(|i| p(i as f64 * 0.25, 8.0 * (i as f64 * 0.25 / 12.0).sin())).collect();
+        (0..=4000).map(|i| p(i as f64 * 0.25, 8.0 * (i as f64 * 0.25 / 12.0).k_sin())).collect();
     for (name, shape) in [
         ("star", Shape::Path { path: star(0.0, 0.0, 150.0, 60.0, 5) }),
         ("wave", Shape::Path { path: Path::polyline(&wave, false) }),
@@ -3369,7 +3370,7 @@ fn arc_spacing(s: &ObjectStitches, r: f64, width: f64, arc: f64) -> (f64, f64, f
     let (rin, rout) = (r - width / 2.0, r + width / 2.0);
     let angles = |rad: f64| -> Vec<f64> {
         let mut a: Vec<f64> =
-            pts.iter().filter(|q| (q.length() - rad).abs() < 0.05).map(|q| q.y.atan2(q.x)).collect();
+            pts.iter().filter(|q| (q.length() - rad).abs() < 0.05).map(|q| q.y.k_atan2(q.x)).collect();
         a.sort_by(f64::total_cmp);
         a.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
         a
@@ -3394,7 +3395,7 @@ fn k2_v2_wide_tight_turn() {
     let centre: Vec<Point> = (0..=180)
         .map(|i| {
             let a = arc * i as f64 / 180.0;
-            p(r * a.cos(), r * a.sin())
+            p(r * a.k_cos(), r * a.k_sin())
         })
         .collect();
     let mut o = Object::new(

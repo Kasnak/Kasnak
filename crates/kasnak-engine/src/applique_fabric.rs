@@ -26,6 +26,7 @@ impl Engine {
     /// Fabric pieces of the visible appliqué objects that have a fabric (AP-07), in design
     /// order, for drawing under the stitches. Empty for designs without appliqué fabrics.
     pub fn applique_fabrics(&mut self) -> Vec<FabricRegion> {
+        let _maths = self.maths();
         let design = self.design.clone();
         let mut out = Vec::new();
         for o in design.objects.iter().filter(|o| o.visible && !o.guide) {

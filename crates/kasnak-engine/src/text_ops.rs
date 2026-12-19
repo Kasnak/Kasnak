@@ -4,6 +4,7 @@
 
 use crate::Engine;
 use crate::generation::{GenEnv, generate};
+use kasnak_core::fmath::KMath as _;
 use kasnak_core::{Command, Design, Error, FontRef, Group, GroupId, Object, ObjectId, Result, Shape};
 use kasnak_core::{Point, Rect};
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,7 @@ impl Engine {
     /// local direction and stretch of that mapping at the baseline centre. Errors: unknown id,
     /// not a text object, or a text that cannot be laid out (e.g. a missing font).
     pub fn glyph_layout(&self, id: ObjectId) -> Result<Vec<GlyphPlacement>> {
+        let _maths = self.maths();
         let object = self.design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         if !matches!(object.shape, Shape::Text(_)) {
             return Err(Error::Invalid("glyph layout needs a text object".into()));
@@ -109,7 +111,7 @@ impl Engine {
             .into_iter()
             .map(|l| {
                 let a = l.angle_deg.to_radians();
-                let (dx, dy) = (Point::new(a.cos(), a.sin()), Point::new(-a.sin(), a.cos()));
+                let (dx, dy) = (Point::new(a.k_cos(), a.k_sin()), Point::new(-a.k_sin(), a.k_cos()));
                 let base = place(l.base);
                 let along = place(l.base + dx * PROBE_MM) - base;
                 let across = place(l.base + dy * PROBE_MM) - base;
@@ -117,7 +119,7 @@ impl Engine {
                 let usable = |s: f64| if s.is_finite() && s > 0.0 { s } else { 1.0 };
                 let (sx, sy) = (usable(sx), usable(sy));
                 let angle_deg =
-                    if along.length() > 0.0 { along.y.atan2(along.x).to_degrees() } else { l.angle_deg };
+                    if along.length() > 0.0 { along.y.k_atan2(along.x).to_degrees() } else { l.angle_deg };
                 let b = l.bounds;
                 let bounds = if b.is_empty() {
                     b
@@ -143,6 +145,7 @@ impl Engine {
     /// Errors: unknown id, not a text object, a text that cannot be expanded (e.g. a missing
     /// font) or that has no letters.
     pub fn text_to_objects(&mut self, id: ObjectId) -> Result<Vec<ObjectId>> {
+        let _maths = self.maths();
         let design = self.design.clone();
         let index = design.object_index(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         let text = &design.objects[index];
@@ -233,6 +236,7 @@ impl Engine {
     /// step) uses it. Text objects that were waiting for this font regenerate. `file_name` is
     /// only used for error messages.
     pub fn put_font_asset(&mut self, bytes: &[u8], file_name: &str) -> Result<String> {
+        let _maths = self.maths();
         if bytes.len() > crate::MAX_ASSET_BYTES {
             return Err(Error::Invalid(format!(
                 "{file_name} is too large ({} MB; the limit is {} MB)",
@@ -261,6 +265,7 @@ impl Engine {
     /// A built-in font was registered after the start (`kasnak_text::take_wanted_fonts`): every text is
     /// laid out again.
     pub fn fonts_loaded(&mut self) {
+        let _maths = self.maths();
         let text = |o: &Object| matches!(o.shape, Shape::Text(_));
         self.cache.retain(|_, e| !text(&e.object));
         self.preview_cache.retain(|_, e| !text(&e.object));
@@ -273,6 +278,7 @@ impl Engine {
     /// Size range, characters, kind and licence of a font (LT-02, LT-15, LT-16; forwards
     /// `kasnak_text::font_info_with_assets` with the design's embedded fonts).
     pub fn font_info(&self, font: &FontRef) -> Result<kasnak_text::FontInfo> {
+        let _maths = self.maths();
         let lookup = |name: &str| self.assets.get(name).cloned();
         kasnak_text::font_info_with_assets(font, &lookup)
     }

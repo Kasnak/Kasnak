@@ -64,6 +64,7 @@ impl Engine {
     /// a text object (it sews from its lettering settings); a setting that does not apply to
     /// the object's stitch type (e.g. `lean` on a fill, `width` on a closed satin shape).
     pub fn make_swatches(&self, id: ObjectId, opts: SwatchOptions) -> Result<Vec<Command>> {
+        let _maths = self.maths();
         let design = self.design();
         let obj = design.object(id).ok_or_else(|| Error::Invalid(format!("no object {id}")))?;
         if !(2..=25).contains(&opts.steps) {
