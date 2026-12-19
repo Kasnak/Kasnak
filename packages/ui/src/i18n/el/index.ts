@@ -18,6 +18,7 @@ import { drawEl } from './draw';
 import { quickbarEl } from './quickbar';
 import { crashEl } from './crash';
 import { columnsEl } from './columns';
+import { convertEl } from './convert'; // D-118
 import { commentsEl } from './comments';
 
 export const el: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const el: Localized<Translation> = {
   quickbar: quickbarEl,
   crash: crashEl,
   columns: columnsEl,
+  convert: convertEl,
   comments: commentsEl,
   app: {
     untitled: 'Σχέδιο χωρίς τίτλο',
@@ -90,6 +92,18 @@ export const el: Localized<Translation> = {
     tokenRegenerated: 'Δημιουργήθηκε νέο διακριτικό. Ενημερώστε το στις εφαρμογές AI σας.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'Υπηρεσίες',
+    hide: 'Απόκρυψη Kasnak',
+    hideOthers: 'Απόκρυψη άλλων',
+    showAll: 'Εμφάνιση όλων',
+    quit: 'Τερματισμός Kasnak',
+    window: 'Παράθυρο',
+    minimize: 'Ελαχιστοποίηση',
+    zoom: 'Ζουμ',
+    fullscreen: 'Είσοδος σε πλήρη οθόνη',
+  },
   time: {
     hm: '{{h}} ώρ. {{m}} λεπ.',
     m: '{{m}} λεπ.',
@@ -577,6 +591,7 @@ export const el: Localized<Translation> = {
     shape_combine: 'συνδυασμός σύνθετο ένωση πολυμερές combine compound',
     shape_breakApart: 'διάσπαση διαχωρισμός τμήματα νησίδες break apart',
     shape_breakColumns: 'στήλες σατέν ράγες μετατροπή διάσπαση επεξεργάσιμο satin columns',
+    shape_convertStitches: 'αρχείο μηχανής dst pes vp3 εισαγωγή βελονιές αναγνώριση επεξεργάσιμο μέγεθος αντικείμενα convert stitches objects', // D-118
     shape_outline: 'μετατόπιση περίγραμμα γύρω offset outline contour',
     shape_simplify: 'απλοποίηση εξομάλυνση μείωση κόμβοι σημεία simplify',
     shape_knockdown: 'πετσέτα φλις βάση πέλος συμπίεση knockdown',
@@ -710,7 +725,7 @@ export const el: Localized<Translation> = {
     contour: 'Σειρές που ακολουθούν το περίγραμμα προς τα μέσα, σαν δακτύλιοι.',
     applique: 'Ράψτε πάνω ένα κομμάτι υφάσματος: γραμμή τοποθέτησης, βελονιά στερέωσης και μετά κάλυψη σατέν.',
     manual: 'Κάθε θέση βελόνας τοποθετείται με το χέρι.',
-    imported: 'Βελονιές από αρχείο μηχανής. Μετακινήστε, περιστρέψτε και αλλάξτε χρώματα ελεύθερα. Μεγάλη αλλαγή μεγέθους μειώνει την ποιότητα.',
+    imported: 'Βελονιές από αρχείο μηχανής. Μετακινήστε, περιστρέψτε και αλλάξτε χρώματα ελεύθερα. Για αλλαγή μεγέθους ή επεξεργασία, μετατρέψτε τες πρώτα σε αντικείμενα.',
     stipple: 'Μια περιπλανώμενη γραμμή γεμίζει το σχήμα — ελαφρύ και γρήγορο, δημοφιλές για καπιτονέ και φόντα.',
     cross: 'Σειρές από μικρές βελονιές X σε πλέγμα, όπως η σταυροβελονιά στο χέρι.',
     open_fill: 'Ελαφριά διακοσμητικά μοτίβα (ζιγκ-ζαγκ, πλέγμα, σπείρα …) που αφήνουν το ύφασμα να φαίνεται.',

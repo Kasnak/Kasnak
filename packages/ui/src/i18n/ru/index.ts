@@ -18,6 +18,7 @@ import { drawRu } from './draw';
 import { quickbarRu } from './quickbar';
 import { crashRu } from './crash';
 import { columnsRu } from './columns';
+import { convertRu } from './convert'; // D-118
 import { commentsRu } from './comments';
 
 export const ru: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const ru: Localized<Translation> = {
   quickbar: quickbarRu,
   crash: crashRu,
   columns: columnsRu,
+  convert: convertRu,
   comments: commentsRu,
   app: {
     untitled: 'Дизайн без названия',
@@ -90,6 +92,18 @@ export const ru: Localized<Translation> = {
     tokenRegenerated: 'Создан новый токен. Обновите его в своих ИИ-приложениях.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'Службы',
+    hide: 'Скрыть Kasnak',
+    hideOthers: 'Скрыть остальные',
+    showAll: 'Показать все',
+    quit: 'Завершить Kasnak',
+    window: 'Окно',
+    minimize: 'Свернуть',
+    zoom: 'Изменить масштаб',
+    fullscreen: 'Перейти в полноэкранный режим',
+  },
   time: {
     hm: '{{h}} ч {{m}} мин',
     m: '{{m}} мин',
@@ -585,6 +599,7 @@ export const ru: Localized<Translation> = {
     shape_combine: 'составной объединить соединить многочастный combine compound',
     shape_breakApart: 'разбить разделить части острова break apart',
     shape_breakColumns: 'гладь столбики стороны преобразовать разбить редактируемые satin columns',
+    shape_convertStitches: 'файл машины dst pes vp3 импорт стежки распознать редактируемые размер объекты convert stitches objects', // D-118
     shape_outline: 'отступ окантовка контур вокруг обводка offset outline',
     shape_simplify: 'сгладить упростить уменьшить узлы точки simplify',
     shape_knockdown: 'махра полотенце флис основа ворс прибивочный шов knockdown',
@@ -720,7 +735,7 @@ export const ru: Localized<Translation> = {
     contour: 'Ряды, идущие от контура внутрь, как кольца.',
     applique: 'Пришить кусок ткани: линия размещения, прихватка, затем обметка гладью.',
     manual: 'Каждый прокол иглы ставится вручную.',
-    imported: 'Стежки из файла для машины. Их можно свободно перемещать, поворачивать и перекрашивать; сильное изменение размера снижает качество.',
+    imported: 'Стежки из файла для машины. Их можно свободно перемещать, поворачивать и перекрашивать; чтобы изменить размер или форму, сначала преобразуйте их в объекты.',
     stipple: 'Одна блуждающая линия заполняет фигуру — легко и быстро, популярно для квилтинга и фонов.',
     cross: 'Ряды маленьких крестиков по сетке, как при ручной вышивке крестиком.',
     open_fill: 'Лёгкие декоративные узоры (зигзаг, сетка, спираль …), сквозь которые видна ткань.',

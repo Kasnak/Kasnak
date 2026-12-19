@@ -18,6 +18,7 @@ import { drawAr } from './draw';
 import { quickbarAr } from './quickbar';
 import { crashAr } from './crash';
 import { columnsAr } from './columns';
+import { convertAr } from './convert'; // D-118
 import { commentsAr } from './comments';
 
 export const ar: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const ar: Localized<Translation> = {
   quickbar: quickbarAr,
   crash: crashAr,
   columns: columnsAr,
+  convert: convertAr,
   comments: commentsAr,
   app: {
     untitled: 'تصميم بلا عنوان',
@@ -90,6 +92,18 @@ export const ar: Localized<Translation> = {
     tokenRegenerated: 'أُنشئ رمز مميز جديد. حدّثه في تطبيقات الذكاء الاصطناعي.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'الخدمات',
+    hide: 'إخفاء Kasnak',
+    hideOthers: 'إخفاء الآخرين',
+    showAll: 'إظهار الكل',
+    quit: 'إنهاء Kasnak',
+    window: 'نافذة',
+    minimize: 'تصغير',
+    zoom: 'تكبير/تصغير',
+    fullscreen: 'الدخول إلى ملء الشاشة',
+  },
   time: {
     hm: '{{h}} س {{m}} د',
     m: '{{m}} د',
@@ -593,6 +607,7 @@ export const ar: Localized<Translation> = {
     shape_combine: 'مركب دمج ضم متعدد الأجزاء combine compound',
     shape_breakApart: 'تفكيك فصل أجزاء جزر break apart',
     shape_breakColumns: 'أعمدة ساتان حواف تحويل تقسيم قابل للتعديل satin columns',
+    shape_convertStitches: 'ملف ماكينة dst pes vp3 استيراد غرز تعرّف تعديل حجم كائنات convert stitches objects', // D-118
     shape_outline: 'إزاحة حد محيط إطار حول outline offset',
     shape_simplify: 'تنعيم تقليل نقاط تبسيط simplify',
     shape_knockdown: 'منشفة صوف وبر قاعدة تسطيح knockdown',
@@ -730,7 +745,7 @@ export const ar: Localized<Translation> = {
     contour: 'صفوف تتبع المحيط نحو الداخل، كالحلقات.',
     applique: 'خياطة قطعة قماش: خط التموضع، ثم غرزة التثبيت، ثم تغطية ساتان.',
     manual: 'كل موضع للإبرة يوضع يدويًا.',
-    imported: 'غرز من ملف ماكينة. انقلها ودوّرها وغيّر ألوانها بحرية؛ أما تغيير الحجم كثيرًا فيخفض الجودة.',
+    imported: 'غرز من ملف ماكينة. انقلها ودوّرها وغيّر ألوانها بحرية؛ ولتغيير حجمها أو تعديلها حوّلها إلى كائنات أولًا.',
     stipple: 'خط واحد متعرج يملأ الشكل — خفيف وسريع، شائع في التضريب والخلفيات.',
     cross: 'صفوف من غرز X صغيرة على شبكة، مثل غرزة الصليب اليدوية.',
     open_fill: 'أنماط زخرفية خفيفة (متعرج، شبكة، لولب …) يظهر القماش من خلالها.',

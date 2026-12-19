@@ -18,6 +18,7 @@ import { drawKo } from './draw';
 import { quickbarKo } from './quickbar';
 import { crashKo } from './crash';
 import { columnsKo } from './columns';
+import { convertKo } from './convert'; // D-118
 import { commentsKo } from './comments';
 
 export const ko: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const ko: Localized<Translation> = {
   quickbar: quickbarKo,
   crash: crashKo,
   columns: columnsKo,
+  convert: convertKo,
   comments: commentsKo,
   app: {
     untitled: '제목 없는 디자인',
@@ -90,6 +92,18 @@ export const ko: Localized<Translation> = {
     tokenRegenerated: '새 토큰을 만들었습니다. AI 앱에서 토큰을 업데이트하세요.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: '서비스',
+    hide: 'Kasnak 가리기',
+    hideOthers: '기타 가리기',
+    showAll: '모두 보기',
+    quit: 'Kasnak 종료',
+    window: '윈도우',
+    minimize: '최소화',
+    zoom: '확대/축소',
+    fullscreen: '전체 화면 시작',
+  },
   time: {
     hm: '{{h}}시간 {{m}}분',
     m: '{{m}}분',
@@ -573,6 +587,7 @@ export const ko: Localized<Translation> = {
     shape_combine: '결합 복합 합치기 여러 부분 compound merge join multi-part',
     shape_breakApart: '분리 나누기 부분 섬 split separate parts islands',
     shape_breakColumns: '새틴 컬럼 레일 변환 나누기 편집 satin columns rails convert split editable',
+    shape_convertStitches: '기계 파일 dst pes vp3 가져오기 땀 인식 편집 크기 개체 convert stitches objects', // D-118
     shape_outline: '오프셋 테두리 윤곽 둘레 윤곽선 offset border contour around outline',
     shape_simplify: '단순화 매끄럽게 줄이기 점 smooth reduce nodes points',
     shape_knockdown: '눌림 땀 타월 플리스 바탕 파일 towel fleece base pile knock-down',
@@ -705,7 +720,7 @@ export const ko: Localized<Translation> = {
     contour: '윤곽선을 따라 안쪽으로 고리처럼 들어가는 줄입니다.',
     applique: '원단 조각을 붙여 수놓습니다: 배치선, 고정 땀, 그다음 새틴 덮기.',
     manual: '바늘 위치를 모두 손으로 놓습니다.',
-    imported: '기계 파일의 땀입니다. 자유롭게 이동, 회전, 색 변경할 수 있지만 크기를 크게 바꾸면 품질이 떨어집니다.',
+    imported: '기계 파일의 땀입니다. 자유롭게 이동, 회전, 색 변경할 수 있습니다. 크기를 바꾸거나 수정하려면 먼저 개체로 변환하세요.',
     stipple: '구불구불한 선 하나가 도형을 채웁니다. 가볍고 빨라서 퀼팅과 배경에 많이 씁니다.',
     cross: '손 십자수처럼 격자 위에 작은 X 땀을 줄지어 놓습니다.',
     open_fill: '원단이 비쳐 보이는 가벼운 장식 무늬(지그재그, 격자, 코일 …)입니다.',

@@ -18,6 +18,7 @@ import { drawJa } from './draw';
 import { quickbarJa } from './quickbar';
 import { crashJa } from './crash';
 import { columnsJa } from './columns';
+import { convertJa } from './convert'; // D-118
 import { commentsJa } from './comments';
 
 export const ja: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const ja: Localized<Translation> = {
   quickbar: quickbarJa,
   crash: crashJa,
   columns: columnsJa,
+  convert: convertJa,
   comments: commentsJa,
   app: {
     untitled: '無題のデザイン',
@@ -90,6 +92,18 @@ export const ja: Localized<Translation> = {
     tokenRegenerated: '新しいトークンを作成しました。AI アプリ側でも更新してください。',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'サービス',
+    hide: 'Kasnakを非表示',
+    hideOthers: 'ほかを非表示',
+    showAll: 'すべてを表示',
+    quit: 'Kasnakを終了',
+    window: 'ウインドウ',
+    minimize: 'しまう',
+    zoom: '拡大/縮小',
+    fullscreen: 'フルスクリーンにする',
+  },
   time: {
     hm: '{{h}}時間{{m}}分',
     m: '{{m}}分',
@@ -573,6 +587,7 @@ export const ja: Localized<Translation> = {
     shape_combine: '組み合わせ 複合 結合 複数パーツ combine compound',
     shape_breakApart: '分解 分離 パーツ 島 break apart',
     shape_breakColumns: 'サテン コラム レール 変換 分解 編集 satin columns',
+    shape_convertStitches: 'ミシン用ファイル dst pes vp3 読み込み ステッチ 認識 編集 サイズ オブジェクト convert stitches objects', // D-118
     shape_outline: 'オフセット 縁取り 輪郭 周囲 アウトライン offset outline',
     shape_simplify: 'なめらか 減らす ポイント 単純化 simplify smooth',
     shape_knockdown: 'タオル フリース パイル 毛足 押さえ縫い knockdown',
@@ -705,7 +720,7 @@ export const ja: Localized<Translation> = {
     contour: '輪郭に沿って内側へ、輪のように進む列です。',
     applique: '布を縫い付けます：配置線、仮止め、最後にサテンでカバー。',
     manual: '針の位置をすべて手で配置します。',
-    imported: 'ミシン用ファイルのステッチです。移動、回転、色の変更は自由にできますが、大きくサイズ変更すると品質が落ちます。',
+    imported: 'ミシン用ファイルのステッチです。移動、回転、色の変更は自由にできます。サイズ変更や編集をするには、先にオブジェクトに変換してください。',
     stipple: '1本の曲がりくねった線で図形を埋めます。軽くて速く、キルティングや背景によく使われます。',
     cross: '手刺しゅうのクロスステッチのように、小さな X のステッチをグリッド上に並べた列です。',
     open_fill: '生地が透けて見える、軽い装飾パターン（ジグザグ、格子、コイル…）です。',

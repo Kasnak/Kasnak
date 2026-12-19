@@ -18,6 +18,7 @@ import { drawHe } from './draw';
 import { quickbarHe } from './quickbar';
 import { crashHe } from './crash';
 import { columnsHe } from './columns';
+import { convertHe } from './convert'; // D-118
 import { commentsHe } from './comments';
 
 export const he: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const he: Localized<Translation> = {
   quickbar: quickbarHe,
   crash: crashHe,
   columns: columnsHe,
+  convert: convertHe,
   comments: commentsHe,
   app: {
     untitled: 'עיצוב ללא שם',
@@ -90,6 +92,18 @@ export const he: Localized<Translation> = {
     tokenRegenerated: 'נוצר אסימון חדש. יש לעדכן אותו באפליקציות ה-AI.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'שירותים',
+    hide: 'הסתר את Kasnak',
+    hideOthers: 'הסתר אחרים',
+    showAll: 'הצג הכל',
+    quit: 'צא מ-Kasnak',
+    window: 'חלון',
+    minimize: 'מזער',
+    zoom: 'זום',
+    fullscreen: 'היכנס למסך מלא',
+  },
   time: {
     hm: '{{h}} שע׳ {{m}} דק׳',
     m: '{{m}} דק׳',
@@ -581,6 +595,7 @@ export const he: Localized<Translation> = {
     shape_combine: 'צירוף מיזוג חיבור מרובה חלקים compound merge combine',
     shape_breakApart: 'פירוק הפרדה חלקים איים split separate break apart',
     shape_breakColumns: 'סאטן עמודות מסילות המרה פיצול עריכה satin columns rails',
+    shape_convertStitches: 'קובץ מכונה dst pes vp3 ייבוא תפרים זיהוי עריכה גודל אובייקטים convert stitches objects', // D-118
     shape_outline: 'היסט גבול קו מתאר מסביב offset border contour outline',
     shape_simplify: 'פישוט החלקה הפחתת נקודות smooth simplify nodes points',
     shape_knockdown: 'מגבת פליז בסיס סיבים שיטוח towel fleece knockdown',
@@ -715,7 +730,7 @@ export const he: Localized<Translation> = {
     contour: 'שורות שעוקבות אחרי קו המתאר פנימה, כמו טבעות.',
     applique: 'תפירת פיסת בד: קו מיקום, תפר הצמדה ואז כיסוי סאטן.',
     manual: 'כל מיקום מחט מוצב ידנית.',
-    imported: 'תפרים מקובץ מכונה. אפשר להזיז, לסובב ולשנות צבע בחופשיות; שינוי גודל גדול מוריד את האיכות.',
+    imported: 'תפרים מקובץ מכונה. אפשר להזיז, לסובב ולשנות צבע בחופשיות; כדי לשנות גודל או לערוך, יש להמיר אותם קודם לאובייקטים.',
     stipple: 'קו מתפתל אחד ממלא את הצורה — קל ומהיר, נפוץ בקווילטינג וברקעים.',
     cross: 'שורות של תפרי X קטנים על רשת, כמו תפר צלב ביד.',
     open_fill: 'דוגמאות דקורטיביות קלות (זיגזג, רשת, סליל …) שמשאירות את הבד גלוי.',

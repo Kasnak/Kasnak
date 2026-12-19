@@ -18,6 +18,7 @@ import { drawZhHant } from './draw';
 import { quickbarZhHant } from './quickbar';
 import { crashZhHant } from './crash';
 import { columnsZhHant } from './columns';
+import { convertZhHant } from './convert'; // D-118
 import { commentsZhHant } from './comments';
 
 export const zhHant: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const zhHant: Localized<Translation> = {
   quickbar: quickbarZhHant,
   crash: crashZhHant,
   columns: columnsZhHant,
+  convert: convertZhHant,
   comments: commentsZhHant,
   app: {
     untitled: '未命名花樣',
@@ -90,6 +92,18 @@ export const zhHant: Localized<Translation> = {
     tokenRegenerated: '已產生新權杖。請在你的 AI 應用程式中更新。',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: '服務',
+    hide: '隱藏 Kasnak',
+    hideOthers: '隱藏其他',
+    showAll: '顯示全部',
+    quit: '結束 Kasnak',
+    window: '視窗',
+    minimize: '縮到最小',
+    zoom: '縮放',
+    fullscreen: '進入全螢幕',
+  },
   time: {
     hm: '{{h}} 小時 {{m}} 分',
     m: '{{m}} 分',
@@ -573,6 +587,7 @@ export const zhHant: Localized<Translation> = {
     shape_combine: '組合 複合 合併 多部分 combine compound',
     shape_breakApart: '拆開 分離 部分 島 break apart split',
     shape_breakColumns: '緞紋柱 軌道 轉換 拆分 可編輯 satin columns',
+    shape_convertStitches: '機器檔案 dst pes vp3 匯入 針跡 辨識 可編輯 縮放 物件 convert stitches objects', // D-118
     shape_outline: '偏移 邊框 輪廓 外框 offset outline border',
     shape_simplify: '平滑 簡化 減少 節點 simplify smooth',
     shape_knockdown: '毛巾 刷毛布 絨布 壓底針 毛絨 knockdown towel fleece',
@@ -705,7 +720,7 @@ export const zhHant: Localized<Translation> = {
     contour: '沿輪廓向內排列的多行針跡，像一圈圈的環。',
     applique: '縫上一塊布料：定位線、固定線，再加上緞紋包邊。',
     manual: '每個落針位置都由手動放置。',
-    imported: '來自機器檔案的針跡。可自由移動、旋轉和重新著色；大幅縮放會降低品質。',
+    imported: '來自機器檔案的針跡。可自由移動、旋轉和重新著色；如需縮放或修改，請先轉換為物件。',
     stipple: '以一條蜿蜒的線填滿形狀——輕盈快速，常用於拼布壓線和背景。',
     cross: '格線上一排排的小 X 針跡，就像手工十字繡。',
     open_fill: '輕盈的裝飾紋樣（之字形、格狀、螺旋…），可透出布料。',

@@ -18,6 +18,7 @@ import { drawTh } from './draw';
 import { quickbarTh } from './quickbar';
 import { crashTh } from './crash';
 import { columnsTh } from './columns';
+import { convertTh } from './convert'; // D-118
 import { commentsTh } from './comments';
 
 export const th: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const th: Localized<Translation> = {
   quickbar: quickbarTh,
   crash: crashTh,
   columns: columnsTh,
+  convert: convertTh,
   comments: commentsTh,
   app: {
     untitled: 'ลายปักไม่มีชื่อ',
@@ -90,6 +92,18 @@ export const th: Localized<Translation> = {
     tokenRegenerated: 'สร้างโทเค็นใหม่แล้ว อัปเดตในแอป AI ของคุณด้วย',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'บริการ',
+    hide: 'ซ่อน Kasnak',
+    hideOthers: 'ซ่อนรายการอื่น',
+    showAll: 'แสดงทั้งหมด',
+    quit: 'ออกจาก Kasnak',
+    window: 'หน้าต่าง',
+    minimize: 'ย่อ',
+    zoom: 'ซูม',
+    fullscreen: 'เข้าสู่โหมดเต็มหน้าจอ',
+  },
   time: {
     hm: '{{h}} ชม. {{m}} นาที',
     m: '{{m}} นาที',
@@ -573,6 +587,7 @@ export const th: Localized<Translation> = {
     shape_combine: 'รวม ผสาน หลายส่วน compound combine',
     shape_breakApart: 'แยก แยกส่วน ชิ้นส่วน เกาะ',
     shape_breakColumns: 'ซาติน แถบซาติน ราง แปลง แยก แก้ไขได้',
+    shape_convertStitches: 'ไฟล์จักรปัก dst pes vp3 นำเข้า ฝีเข็ม จดจำ แก้ไข ขนาด วัตถุ convert stitches objects', // D-118
     shape_outline: 'เส้นขอบ ขอบ ล้อมรอบ offset contour',
     shape_simplify: 'เรียบ ลดจุด จุด simplify',
     shape_knockdown: 'ผ้าขนหนู ผ้าฟลีซ ฐาน ขนผ้า ฝีเข็มกดขน knockdown',
@@ -705,7 +720,7 @@ export const th: Localized<Translation> = {
     contour: 'แถวที่ไล่ตามเส้นขอบเข้าด้านใน เหมือนวงแหวน',
     applique: 'เย็บผ้าชิ้นหนึ่งติดลงไป: เส้นวางตำแหน่ง ฝีเข็มยึด แล้วจึงคลุมด้วยซาติน',
     manual: 'กำหนดทุกตำแหน่งเข็มด้วยมือ',
-    imported: 'ฝีเข็มจากไฟล์จักรปัก ย้าย หมุน และเปลี่ยนสีได้อิสระ แต่การปรับขนาดมากจะลดคุณภาพ',
+    imported: 'ฝีเข็มจากไฟล์จักรปัก ย้าย หมุน และเปลี่ยนสีได้อิสระ หากต้องการปรับขนาดหรือแก้ไข ให้แปลงเป็นวัตถุก่อน',
     stipple: 'เส้นคดเคี้ยวเส้นเดียวถมเต็มรูปทรง เบาและปักเร็ว นิยมใช้กับงานควิลต์และพื้นหลัง',
     cross: 'แถวฝีเข็มรูป X ขนาดเล็กบนตาราง เหมือนครอสติชด้วยมือ',
     open_fill: 'ลวดลายตกแต่งแบบเบา (ซิกแซก ตาราง ขดลวด …) ที่ให้เห็นเนื้อผ้า',

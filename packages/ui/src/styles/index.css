@@ -9925,6 +9925,28 @@ rect.k-decor-knob:hover {
   color: var(--ok);
   font-weight: 600;
 }
+/* D-118: convert to objects (convert/ConvertPanel.tsx) */
+.k-convert-pictures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.k-convert-picture {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.k-convert-picture canvas {
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas-bg, #fff);
+}
 .k-check-limits {
   display: grid;
   gap: 4px;

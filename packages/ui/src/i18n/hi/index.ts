@@ -18,6 +18,7 @@ import { drawHi } from './draw';
 import { quickbarHi } from './quickbar';
 import { crashHi } from './crash';
 import { columnsHi } from './columns';
+import { convertHi } from './convert'; // D-118
 import { commentsHi } from './comments';
 
 export const hi: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const hi: Localized<Translation> = {
   quickbar: quickbarHi,
   crash: crashHi,
   columns: columnsHi,
+  convert: convertHi,
   comments: commentsHi,
   app: {
     untitled: 'बिना नाम का डिज़ाइन',
@@ -90,6 +92,18 @@ export const hi: Localized<Translation> = {
     tokenRegenerated: 'नया टोकन बन गया। इसे अपने AI ऐप में बदल दें।',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'सेवाएँ',
+    hide: 'Kasnak छिपाएँ',
+    hideOthers: 'अन्य को छिपाएँ',
+    showAll: 'सभी दिखाएँ',
+    quit: 'Kasnak छोड़ें',
+    window: 'विंडो',
+    minimize: 'छोटा करें',
+    zoom: 'ज़ूम करें',
+    fullscreen: 'फ़ुल स्क्रीन में जाएँ',
+  },
   time: {
     hm: '{{h}} घंटे {{m}} मिनट',
     m: '{{m}} मिनट',
@@ -577,6 +591,7 @@ export const hi: Localized<Translation> = {
     shape_combine: 'कंपाउंड मिलाएँ जोड़ें कई हिस्से compound merge join multi-part',
     shape_breakApart: 'अलग करें हिस्से टापू split separate parts islands',
     shape_breakColumns: 'सैटिन कॉलम रेल बदलें तोड़ें satin columns rails convert split editable',
+    shape_convertStitches: 'मशीन फ़ाइल dst pes vp3 इम्पोर्ट स्टिच पहचान एडिट साइज़ ऑब्जेक्ट convert stitches objects', // D-118
     shape_outline: 'ऑफ़सेट बॉर्डर कंटूर चारों ओर रूपरेखा offset border contour around outline',
     shape_simplify: 'चिकना कम पॉइंट सरल smooth reduce nodes points',
     shape_knockdown: 'तौलिया फ़्लीस बेस रोएँ नॉकडाउन towel fleece base pile knock-down',
@@ -710,7 +725,7 @@ export const hi: Localized<Translation> = {
     contour: 'रूपरेखा के साथ अंदर की ओर चलती पंक्तियाँ, छल्लों की तरह।',
     applique: 'कपड़े का टुकड़ा सिलकर लगाएँ: प्लेसमेंट लाइन, टैक-डाउन, फिर सैटिन कवर।',
     manual: 'सुई की हर जगह हाथ से रखी जाती है।',
-    imported: 'मशीन फ़ाइल के स्टिच। खुलकर खिसकाएँ, घुमाएँ और रंग बदलें; ज़्यादा साइज़ बदलने से क्वालिटी घटती है।',
+    imported: 'मशीन फ़ाइल के स्टिच। खुलकर खिसकाएँ, घुमाएँ और रंग बदलें; साइज़ बदलने या एडिट करने के लिए पहले इन्हें ऑब्जेक्ट में बदलें।',
     stipple: 'एक घूमती लाइन आकृति भरती है — हल्की और जल्दी, क्विल्टिंग और बैकग्राउंड के लिए पसंद की जाती है।',
     cross: 'ग्रिड पर छोटे X स्टिच की पंक्तियाँ, हाथ की क्रॉस-स्टिच जैसी।',
     open_fill: 'हल्के सजावटी पैटर्न (ज़िग-ज़ैग, ग्रिड, कुंडली …) जिनसे कपड़ा दिखता रहता है।',

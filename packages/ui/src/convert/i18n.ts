@@ -1,0 +1,56 @@
+// D-118: strings of "Convert to objects" (stitches from a machine file → satin, fill and running
+// objects). English first; Turkish below with the same keys (checked by i18n.test.ts).
+
+export const convertEn = {
+  action: 'Convert to objects…',
+  title: 'Convert to objects',
+  intro: 'Kasnak finds the satin columns, fills and running lines in stitches from a machine file. Then you can resize and change them, and the stitches are worked out again with the right density.',
+  keep: 'The original stitches stay in the design, hidden, until you delete them.',
+  scope: 'Convert',
+  scopeSelected: 'Selected',
+  scopeAll: 'Whole design',
+  before: 'Before',
+  after: 'After',
+  found: 'Found',
+  rows: {
+    satins: 'Satin columns',
+    fills: 'Fills',
+    runs: 'Running lines',
+    triples: 'Triple runs',
+    kept: 'Kept as stitches',
+  },
+  dropped: '{{n}} stitches of underlay, travel and tie-ins are left out: Kasnak sews its own.',
+  working: 'Reading the stitches…',
+  nothing: 'Nothing to convert: no stitches from a machine file here, or nothing recognised in them.',
+  failed: 'The stitches could not be read: {{message}}',
+  apply: 'Convert',
+  cmd: 'Convert to objects',
+  done: 'Converted. The original stitches are hidden in the object list.',
+};
+
+export const convertTr: typeof convertEn = {
+  action: 'Nesnelere dönüştür…',
+  title: 'Nesnelere dönüştür',
+  intro: 'Kasnak, makine dosyasından gelen dikişlerdeki saten sütunları, dolguları ve düz dikişleri bulur. Sonra onları boyutlandırıp değiştirebilirsiniz; dikişler doğru sıklıkla yeniden hesaplanır.',
+  keep: 'Asıl dikişler, siz silene kadar tasarımda gizli olarak kalır.',
+  scope: 'Dönüştür',
+  scopeSelected: 'Seçili',
+  scopeAll: 'Tüm tasarım',
+  before: 'Önce',
+  after: 'Sonra',
+  found: 'Bulunan',
+  rows: {
+    satins: 'Saten sütun',
+    fills: 'Dolgu',
+    runs: 'Düz dikiş',
+    triples: 'Üçlü dikiş',
+    kept: 'Dikiş olarak kalan',
+  },
+  dropped: 'Alt dikiş, geçiş ve düğümlemeye ait {{n}} dikiş alınmadı: Kasnak bunları kendisi diker.',
+  working: 'Dikişler okunuyor…',
+  nothing: 'Dönüştürülecek bir şey yok: burada makine dosyasından gelen dikiş yok ya da içlerinde bir şey tanınmadı.',
+  failed: 'Dikişler okunamadı: {{message}}',
+  apply: 'Dönüştür',
+  cmd: 'Nesnelere dönüştür',
+  done: 'Dönüştürüldü. Asıl dikişler nesne listesinde gizli duruyor.',
+};

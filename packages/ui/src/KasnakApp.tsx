@@ -46,6 +46,7 @@ import { FunctionPanelHost, installFunctions, PropsStrip } from './functions';
 import { IssuesCanvas } from './issues/IssuesCanvas';
 // MA-15: crash logs, the crash screen and the "closed unexpectedly" notice
 import { CrashBoundary, installCrash } from './crash';
+import { useAppMenu } from './components/shell/appMenu';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -138,6 +139,8 @@ function Shell() {
   const { t } = useTranslation();
   const c = useController();
   const actions = useActions();
+  // Desktop on macOS: the menus in the system menu bar.
+  useAppMenu();
   const theme = useApp((s) => s.theme);
   const uiStyle = useApp((s) => s.uiStyle);
   const language = useApp((s) => s.language);
@@ -337,7 +340,10 @@ function Shell() {
     const inField = (e: Event) => isTypingTarget(e.target) || isTypingTarget(document.activeElement);
     const onCopy = (e: ClipboardEvent) => {
       if (inField(e)) return;
-      const data = c.pendingSystemCopy;
+      // From the menu bar (macOS) no key went first: take the selection now.
+      const data =
+        c.pendingSystemCopy ??
+        (c.store.getState().selection.length ? (e.type === 'cut' ? c.cutSelection() : c.copySelection()) : null);
       c.pendingSystemCopy = null;
       if (!data || !e.clipboardData) return;
       e.clipboardData.setData('text/plain', serializeClipboard(data));

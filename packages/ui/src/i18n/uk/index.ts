@@ -20,6 +20,7 @@ import { drawUk } from './draw';
 import { quickbarUk } from './quickbar';
 import { crashUk } from './crash';
 import { columnsUk } from './columns';
+import { convertUk } from './convert'; // D-118
 import { commentsUk } from './comments';
 
 export const uk: Localized<Translation> = {
@@ -41,6 +42,7 @@ export const uk: Localized<Translation> = {
   quickbar: quickbarUk,
   crash: crashUk,
   columns: columnsUk,
+  convert: convertUk,
   comments: commentsUk,
   app: {
     untitled: 'Дизайн без назви',
@@ -92,6 +94,18 @@ export const uk: Localized<Translation> = {
     tokenRegenerated: 'Створено новий токен. Оновіть його у своїх ШІ-застосунках.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'Послуги',
+    hide: 'Приховати Kasnak',
+    hideOthers: 'Приховати інші',
+    showAll: 'Показати всі',
+    quit: 'Вийти з Kasnak',
+    window: 'Вікно',
+    minimize: 'Згорнути',
+    zoom: 'Масштаб',
+    fullscreen: 'Увійти в повноекранний режим',
+  },
   time: {
     hm: '{{h}} год {{m}} хв',
     m: '{{m}} хв',
@@ -587,6 +601,7 @@ export const uk: Localized<Translation> = {
     shape_combine: 'складений об’єднати з’єднати багатоскладовий combine',
     shape_breakApart: 'розділити роз’єднати частини острівці',
     shape_breakColumns: 'гладь стовпчики рейки перетворити розбити редагувати',
+    shape_convertStitches: 'файл машини dst pes vp3 імпорт стібки розпізнати редагування розмір об’єкти convert stitches objects', // D-118
     shape_outline: 'зсув облямівка контур навколо обведення offset',
     shape_simplify: 'згладити спростити зменшити вузли точки',
     shape_knockdown: 'рушник фліс основа ворс прибивний шов knockdown',
@@ -722,7 +737,7 @@ export const uk: Localized<Translation> = {
     contour: 'Ряди, що йдуть за контуром усередину, як кільця.',
     applique: 'Пришийте шматок тканини: лінія розміщення, прихоплення, потім гладеве обметування.',
     manual: 'Кожен прокол голки ставиться вручну.',
-    imported: 'Стібки з файлу для машини. Вільно переміщуйте, обертайте й змінюйте кольори; велика зміна розміру знижує якість.',
+    imported: 'Стібки з файлу для машини. Вільно переміщуйте, обертайте й змінюйте кольори; щоб змінити розмір чи форму, спершу перетворіть їх на об’єкти.',
     stipple: 'Одна блукаюча лінія заповнює фігуру — легко й швидко, популярно для квілтингу й фонів.',
     cross: 'Ряди маленьких хрестиків на сітці, як у ручній вишивці хрестиком.',
     open_fill: 'Легкі декоративні візерунки (зигзаг, сітка, спіраль …), крізь які видно тканину.',

@@ -125,6 +125,10 @@ describe('K4 / K5 engine calls (desktop)', () => {
     invoke.mockResolvedValueOnce(result);
     expect(await e.simplifyDesign!({ group_threads: true, connect_mm: 3 })).toEqual(result);
     expect(invoke).toHaveBeenLastCalledWith('simplify_design', { doc: 'd1', options: { group_threads: true, connect_mm: 3 } }, undefined);
+    const converted = { objects: 0, report: {}, commands: [] };
+    invoke.mockResolvedValueOnce(converted);
+    expect(await e.convertStitches!(['o1'])).toEqual(converted);
+    expect(invoke).toHaveBeenLastCalledWith('convert_stitches', { doc: 'd1', ids: ['o1'] }, undefined);
     invoke.mockResolvedValueOnce([]);
     const options = { param: 'spacing' as const, from: 0.3, to: 0.6, steps: 4 };
     expect(await e.makeSwatches!('o1', options)).toEqual([]);

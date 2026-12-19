@@ -18,6 +18,7 @@ import { drawVi } from './draw';
 import { quickbarVi } from './quickbar';
 import { crashVi } from './crash';
 import { columnsVi } from './columns';
+import { convertVi } from './convert'; // D-118
 import { commentsVi } from './comments';
 
 export const vi: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const vi: Localized<Translation> = {
   quickbar: quickbarVi,
   crash: crashVi,
   columns: columnsVi,
+  convert: convertVi,
   comments: commentsVi,
   app: {
     untitled: 'Mẫu thêu chưa đặt tên',
@@ -90,6 +92,18 @@ export const vi: Localized<Translation> = {
     tokenRegenerated: 'Đã tạo token mới. Hãy cập nhật nó trong các ứng dụng AI của bạn.',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: 'Dịch vụ',
+    hide: 'Ẩn Kasnak',
+    hideOthers: 'Ẩn mục khác',
+    showAll: 'Hiển thị tất cả',
+    quit: 'Thoát Kasnak',
+    window: 'Cửa sổ',
+    minimize: 'Thu nhỏ',
+    zoom: 'Thu phóng',
+    fullscreen: 'Vào toàn màn hình',
+  },
   time: {
     hm: '{{h}} giờ {{m}} phút',
     m: '{{m}} phút',
@@ -573,6 +587,7 @@ export const vi: Localized<Translation> = {
     shape_combine: 'kết hợp gộp nhiều phần ghép compound combine',
     shape_breakApart: 'tách rời phần đảo split break apart',
     shape_breakColumns: 'cột satin ray chuyển đổi tách sửa được satin columns',
+    shape_convertStitches: 'file máy thêu dst pes vp3 nhập mũi thêu nhận dạng chỉnh sửa kích thước đối tượng convert stitches objects', // D-118
     shape_outline: 'viền đường viền bao quanh offset outline contour',
     shape_simplify: 'đơn giản hóa làm mượt giảm nút điểm simplify smooth',
     shape_knockdown: 'mũi đè nền khăn bông nỉ lông vải knockdown towel fleece',
@@ -705,7 +720,7 @@ export const vi: Localized<Translation> = {
     contour: 'Các hàng chạy theo đường viền vào trong, như những vòng tròn.',
     applique: 'May một miếng vải lên: đường định vị, mũi chặn, rồi satin phủ.',
     manual: 'Mỗi vị trí kim đều được đặt bằng tay.',
-    imported: 'Mũi thêu từ file máy thêu. Tự do di chuyển, xoay và đổi màu; đổi kích thước nhiều làm giảm chất lượng.',
+    imported: 'Mũi thêu từ file máy thêu. Tự do di chuyển, xoay và đổi màu; muốn đổi kích thước hay chỉnh sửa, hãy chuyển thành đối tượng trước.',
     stipple: 'Một đường uốn lượn lấp đầy hình — nhẹ và nhanh, phổ biến cho chần bông và nền.',
     cross: 'Các hàng mũi chữ X nhỏ trên lưới, như thêu chữ thập bằng tay.',
     open_fill: 'Họa tiết trang trí nhẹ (zigzag, lưới, xoắn …) để lộ vải bên dưới.',

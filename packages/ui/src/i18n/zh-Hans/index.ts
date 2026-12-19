@@ -18,6 +18,7 @@ import { drawZhHans } from './draw';
 import { quickbarZhHans } from './quickbar';
 import { crashZhHans } from './crash';
 import { columnsZhHans } from './columns';
+import { convertZhHans } from './convert'; // D-118
 import { commentsZhHans } from './comments';
 
 export const zhHans: Localized<Translation> = {
@@ -39,6 +40,7 @@ export const zhHans: Localized<Translation> = {
   quickbar: quickbarZhHans,
   crash: crashZhHans,
   columns: columnsZhHans,
+  convert: convertZhHans,
   comments: commentsZhHans,
   app: {
     untitled: '未命名花样',
@@ -90,6 +92,18 @@ export const zhHans: Localized<Translation> = {
     tokenRegenerated: '已生成新令牌。请在你的 AI 应用中更新。',
   },
   units: { mm: 'mm', cm: 'cm', mm2: 'mm²', in: 'in' },
+  // Desktop on macOS: the system menus Kasnak does not own (appMenu.ts); Apple's own words where known.
+  appMenu: {
+    services: '服务',
+    hide: '隐藏 Kasnak',
+    hideOthers: '隐藏其他',
+    showAll: '全部显示',
+    quit: '退出 Kasnak',
+    window: '窗口',
+    minimize: '最小化',
+    zoom: '缩放',
+    fullscreen: '进入全屏幕',
+  },
   time: {
     hm: '{{h}} 小时 {{m}} 分钟',
     m: '{{m}} 分钟',
@@ -573,6 +587,7 @@ export const zhHans: Localized<Translation> = {
     shape_combine: '组合 复合 合并 多部分 combine compound',
     shape_breakApart: '拆分 分离 打散 部分 break apart',
     shape_breakColumns: '缎纹柱 轨道 转换 拆分 可编辑 satin column',
+    shape_convertStitches: '机器文件 dst pes vp3 导入 针迹 识别 可编辑 缩放 对象 convert stitches objects', // D-118
     shape_outline: '偏移 边框 轮廓 外框 描边 offset outline',
     shape_simplify: '平滑 减少 节点 简化 simplify',
     shape_knockdown: '毛巾 摇粒绒 压底 绒毛 knockdown',
@@ -705,7 +720,7 @@ export const zhHans: Localized<Translation> = {
     contour: '沿轮廓向内的一圈圈针迹，像年轮一样。',
     applique: '缝上一块布：定位线、固定线，然后是缎纹包边。',
     manual: '每个落针点都手动放置。',
-    imported: '来自机器文件的针迹。可自由移动、旋转和换色；大幅缩放会降低质量。',
+    imported: '来自机器文件的针迹。可自由移动、旋转和换色；如需缩放或修改，请先转换为对象。',
     stipple: '一条蜿蜒的线填满形状——轻薄快速，常用于绗缝和背景。',
     cross: '网格上一行行小 X 针，就像手工十字绣。',
     open_fill: '轻盈的装饰图案（之字形、网格、螺旋 …），能透出面料。',
