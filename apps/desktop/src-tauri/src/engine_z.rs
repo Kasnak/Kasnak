@@ -5,7 +5,7 @@
 use crate::engine_cmds::parse_options;
 use crate::session::{CmdResult, with_doc};
 use kasnak_core::{Command, ObjectId};
-use kasnak_engine::{SimplifyOptions, SimplifyResult, SwatchOptions};
+use kasnak_engine::{ConvertStitchesResult, SimplifyOptions, SimplifyResult, SwatchOptions};
 use kasnak_measure::{CutInfo, StitchMetrics};
 use serde_json::Value;
 use tauri::AppHandle;
@@ -19,6 +19,16 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 pub async fn simplify_design(app: AppHandle, doc: String, options: Value) -> CmdResult<SimplifyResult> {
     let options: SimplifyOptions = parse_options(options, "simplify options")?;
     with_doc(&app, &doc, "simplify_design", move |s| s.engine.simplify_design(&options).map_err(err)).await
+}
+
+/// `convertStitches(ids)` (D-118): imported stitches `ids` (empty = all) as objects; nothing is applied.
+#[tauri::command]
+pub async fn convert_stitches(
+    app: AppHandle,
+    doc: String,
+    ids: Vec<ObjectId>,
+) -> CmdResult<ConvertStitchesResult> {
+    with_doc(&app, &doc, "convert_stitches", move |s| s.engine.convert_stitches(&ids).map_err(err)).await
 }
 
 /// `makeSwatches(id, options)`: the `AddObject` commands of the swatches; nothing is applied.

@@ -30,6 +30,7 @@ import { toggleGuide } from '../../lettering/commands';
 import { StyleMenu } from '../../decor/StylesPanel';
 // ui-fixes (owner report 2026-10-26)
 import { PropsCollapseButton } from '../../functions/PropsToggle';
+import { convertible, openConvertPanel } from '../../convert/ConvertPanel';
 
 /** The guide toggle of the header (OS-13: shown and printed, never stitched). */
 function GuideToggle({ objects }: { objects: KObject[] }) {
@@ -180,6 +181,14 @@ export function ObjectPanel({ obj }: { obj: KObject }) {
         {kinds.length === 1 && !text && (
           <Section title={t(`stitch.${obj.stitch.type}`)}>
             <p className="k-field-hint">{t(`stitchHint.${obj.stitch.type}`)}</p>
+            {/* D-118: stitches from a machine file become satin, fill and running objects */}
+            {c.engine.convertStitches && convertible(obj) && (
+              <div className="k-inline-actions">
+                <button type="button" className="k-btn small" onClick={() => openConvertPanel(c)}>
+                  {t('convert.action')}
+                </button>
+              </div>
+            )}
             <StitchParams {...edit} advancedFeature={adv} part="main" />
           </Section>
         )}

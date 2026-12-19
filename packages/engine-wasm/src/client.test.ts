@@ -371,6 +371,8 @@ describe('waves K4 / K5 (D-54…D-61)', () => {
     // wave Z (D-66)
     await a.simplifyDesign!({ threads: 3, unite: 'same_type' });
     expect(last()).toMatchObject({ method: 'simplifyDesign', args: [{ threads: 3, unite: 'same_type' }] });
+    await a.convertStitches!(['o1']);
+    expect(last()).toMatchObject({ method: 'convertStitches', args: [['o1']] });
     await a.makeSwatches!('o1', { param: 'angle', from: 0, to: 90, steps: 3 });
     expect(last()).toMatchObject({ method: 'makeSwatches', args: ['o1', { param: 'angle', from: 0, to: 90, steps: 3 }] });
     await a.measure!();

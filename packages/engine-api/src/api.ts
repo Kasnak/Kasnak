@@ -549,6 +549,12 @@ export interface EngineApi {
    */
   simplifyDesign?(options: SimplifyOptions): Promise<SimplifyResult>;
   /**
+   * Optional (D-118): turn stitches imported from a machine file (`ids`, empty = all that can be
+   * converted) into satin, fill and running objects. Pure: returns what was found and the commands
+   * (apply them as one `batch`); each original stays in the design, hidden, before what it became.
+   */
+  convertStitches?(ids: ObjectId[]): Promise<ConvertStitchesResult>;
+  /**
    * Optional: test swatches of object `id`: copies in a grid with one setting stepped from
    * `from` to `to`, each labelled with its value. Pure: returns the commands to apply as one `batch`.
    */
@@ -595,6 +601,30 @@ export interface SimplifyResult {
   before: SimplifyTotals;
   after: SimplifyTotals;
   /** Apply as one `batch`; empty when nothing would change. */
+  commands: Command[];
+}
+
+/** What `convertStitches` found (D-118). Needle drops are counted in the imported stitches. */
+export interface ConvertStitchesReport {
+  satins: number;
+  fills: number;
+  runs: number;
+  triple_runs: number;
+  /** Pieces kept as stitches (not recognised). */
+  kept: number;
+  /** Needle drops read. */
+  stitches: number;
+  /** Needle drops of underlay, travel, tie-ins and connections left out (Kasnak sews its own). */
+  dropped: number;
+  /** Needle drops kept as stitches. */
+  kept_stitches: number;
+}
+
+export interface ConvertStitchesResult {
+  /** Imported objects that would be converted. */
+  objects: number;
+  report: ConvertStitchesReport;
+  /** Apply as one `batch`; empty when there is nothing to convert. */
   commands: Command[];
 }
 

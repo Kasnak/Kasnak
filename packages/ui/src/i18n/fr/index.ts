@@ -21,6 +21,7 @@ import { quickbarFr } from './quickbar';
 import { crashFr } from './crash';
 // MA-16: break into columns
 import { columnsFr } from './columns';
+import { convertFr } from './convert';
 import { commentsFr } from './comments';
 
 export const fr: Translation = {
@@ -42,6 +43,7 @@ export const fr: Translation = {
   quickbar: quickbarFr,
   crash: crashFr,
   columns: columnsFr,
+  convert: convertFr,
   comments: commentsFr,
   app: {
     untitled: 'Dessin sans titre',
@@ -593,6 +595,7 @@ export const fr: Translation = {
     shape_combine: 'composé fusionner joindre multi-parties',
     shape_breakApart: 'séparer dissocier parties îlots',
     shape_breakColumns: 'satin colonnes rails convertir séparer modifiable', // MA-16
+    shape_convertStitches: 'fichier machine dst pes vp3 importé points reconnaître modifiable taille objets', // D-118
     shape_outline: 'décalage bordure contour autour',
     shape_simplify: 'lisser réduire nœuds points',
     shape_knockdown: 'serviette polaire base bouclette écrasement',
@@ -733,7 +736,7 @@ export const fr: Translation = {
     contour: 'Des rangs qui suivent le contour vers l’intérieur, comme des anneaux.',
     applique: 'Coudre un morceau de tissu : ligne de placement, point de fixation, puis recouvrement en satin.',
     manual: 'Chaque pénétration de l’aiguille est placée à la main.',
-    imported: 'Points d’un fichier machine. Déplacez, pivotez et recolorez librement ; un fort redimensionnement réduit la qualité.',
+    imported: 'Points d’un fichier machine. Déplacez, pivotez et recolorez librement ; pour les redimensionner ou les modifier, convertissez-les d’abord en objets.',
     // ui-panels (K1/K2)
     stipple: 'Une seule ligne sinueuse remplit la forme — légère et rapide, appréciée pour le quilting et les fonds.',
     cross: 'Des rangs de petits points en X sur une grille, comme le point de croix à la main.',

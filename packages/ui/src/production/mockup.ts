@@ -36,7 +36,7 @@ function loadSvg(svg: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function stitchLayer(pattern: PatternData, area: BoundsLike, ppm: number, realistic: boolean): HTMLCanvasElement | null {
+export function stitchLayer(pattern: PatternData, area: BoundsLike, ppm: number, realistic: boolean): HTMLCanvasElement | null {
   const bw = area.maxX - area.minX;
   const bh = area.maxY - area.minY;
   const scale = Math.max(0.5, Math.min(ppm, 4096 / Math.max(bw, bh)));
