@@ -8,7 +8,7 @@ import { KasnakApp } from '../KasnakApp';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { SETTINGS } from '../store/controller';
 import { createI18n } from '../i18n';
-import { addLessonStrings, lessonsEn, lessonsTr } from './i18n';
+import { addLessonStrings, lessonsEn, lessonsTr, lessonTextAttrs } from './i18n';
 import { LESSONS, resolveSelector } from './lessons';
 import type { AppMenuItem, AppMenuSection, HostApi, KObject } from '@kasnak/engine-api';
 import type { AppState } from '../store/store';
@@ -215,6 +215,25 @@ describe('beginner lessons (D-119)', () => {
     await waitFor(() => expect(engine.mock.settings.get(LESSONS_SETTING)).toMatchObject({ offered: true }));
     fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.notNow }));
     expect(card()).toBeNull();
+  });
+
+  it('in a language without its own lessons the card is marked English, left to right', async () => {
+    expect(lessonTextAttrs('en')).toEqual({});
+    expect(lessonTextAttrs('tr')).toEqual({});
+    expect(lessonTextAttrs('ar')).toEqual({ dir: 'ltr', lang: 'en' });
+    expect(lessonTextAttrs('zh-Hant')).toEqual({ dir: 'ltr', lang: 'en' });
+    // Arabic interface (right to left): the lessons open from the menu bar, in English, left to right.
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'ar' } });
+    const set = vi.fn(async (..._: unknown[]) => undefined);
+    (engine.host as HostApi).appMenu = { set };
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.documentElement.dir).toBe('rtl'));
+    await waitFor(() => expect(set).toHaveBeenCalled());
+    const onAction = (set.mock.calls.at(-1) as unknown as [unknown, unknown, unknown, (id: string) => void])[3];
+    act(() => onAction('help.lessons'));
+    await waitFor(() => expect(card()?.querySelector('h3')?.textContent).toBe(lessonsEn.card.title));
+    expect(card()?.getAttribute('dir')).toBe('ltr');
+    expect(card()?.getAttribute('lang')).toBe('en');
   });
 
   it('is not offered by the welcome window opened at the templates (an upgrading user)', async () => {
