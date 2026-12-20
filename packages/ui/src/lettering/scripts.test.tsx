@@ -139,29 +139,23 @@ describe('Arabic lettering (D-117)', () => {
     expect(scriptSample('kasnak-hindi-bold')).toBe('कढ़ाई');
   });
 
-  it('new Arabic text takes the Arabic font and is aligned to the right', async () => {
+  it('new Arabic text takes the Arabic font and stays centred like other new text', async () => {
     const s = await setup('Text', true);
     show(s);
     const field = screen.getByLabelText('Text');
     expect(field.getAttribute('dir')).toBe('auto');
     fireEvent.change(field, { target: { value: 'شكرا' } });
     await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-arabic' }));
-    expect(s.spec()).toMatchObject({ text: 'شكرا', align: 'right' });
-    // Centred by the user, it stays centred while the name is typed on.
-    fireEvent.click(screen.getByTitle('Centre'));
-    await waitFor(() => expect(s.spec().align).toBe('center'));
-    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'شكرا جزيلا' } });
-    fireEvent.blur(screen.getByLabelText('Text'));
-    await waitFor(() => expect(s.spec().text).toBe('شكرا جزيلا'));
-    expect(s.spec().align).toBe('center');
+    // Right-aligned at the hoop centre it would reach out of the hoop on the left.
+    expect(s.spec()).toMatchObject({ text: 'شكرا', align: 'center' });
   });
 
-  it('new Hebrew text takes its font, is aligned right and gets room for its marks', async () => {
+  it('new Hebrew text takes its font, stays centred and gets room for its marks', async () => {
     const s = await setup('Text', true);
     show(s);
     fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'שלום' } });
     await waitFor(() => expect(s.spec().font).toEqual({ source: 'builtin', name: 'kasnak-hebrew' }));
-    expect(s.spec()).toMatchObject({ align: 'right', line_spacing: 1.7 });
+    expect(s.spec()).toMatchObject({ align: 'center', line_spacing: 1.7 });
   });
 
   it('new Thai text gets room for its marks and stays left to right', async () => {

@@ -46,8 +46,8 @@ the build was made from uncommitted changes.
   stack above and below their consonant.
 - **Hindi lettering** (Devanagari: also Marathi, Nepali, Sanskrit) with two fonts, from 12 mm: conjuncts and vowel signs
   come out right, and the headline joins a word into one piece sewn without a cut.
-- New text typed in Arabic or Hebrew takes the font for it by itself and is aligned to the right; the text field writes
-  and edits from right to left. The font list has groups for Arabic, Hebrew, Thai and Hindi.
+- New text typed in Arabic or Hebrew takes the font for it by itself and stays centred, like other new text; the text
+  field writes and edits from right to left. The font list has groups for Arabic, Hebrew, Thai and Hindi.
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.
