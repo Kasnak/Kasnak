@@ -11,14 +11,20 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
-### Fixed
-- **A design sews the same on every computer** (PLAN.md D-120). Windows, macOS, Linux and the web app each rounded
-  the last digit of some sums (angles, distances) a little differently, so the same design could sew a few stitches
-  differently on each: 11 of Kasnak's 69 test designs differed between the Windows app and the web app. New designs
-  (generation defaults version 10) now use the same arithmetic everywhere, and all 69 sew identically. Designs saved
-  before keep sewing exactly as they did on the computer that opens them, until you click **Update** in the Design
-  panel.
+## [0.9.0] — 2026-12-20
+
 ### Added
+- **Convert to objects** (PLAN.md D-118): a design opened from a machine file (DST, PES, VP3, JEF, EXP, …) can be turned
+  back into satin columns, fills, running and triple runs, so it can be resized and changed and the stitches are worked
+  out again with the right density. Select the imported stitches and choose *Convert to objects…* (Shape menu, right
+  click, or the button in the properties): the panel shows the stitches before and after side by side and what was found.
+  Underlay and travel are left out (Kasnak sews its own), what is not recognised stays as stitches, and the original
+  stitches stay hidden in the design until you delete them. One undo step; nothing changes until it is used.
+- **Lessons for beginners** (PLAN.md D-119): four short lessons, each 1 to 3 minutes, for people who have never
+  digitized: your first design, shapes and fills, from a picture (desktop app) and getting it on fabric. A small card
+  beside the canvas says what to do and a soft ring marks the real button; you do every step yourself and the lesson
+  moves on when it has happened. Pause, skip or start over at any time. Offered once on the first start, then in
+  Help ▸ Lessons for beginners and on the empty hoop. English and Turkish.
 - **Twelve more interface languages (beta)** in Settings ▸ Language, each in its own name: 中文（简体）, 中文（繁體）,
   日本語, 한국어, Русский, Українська, Ελληνικά, Tiếng Việt, العربية, עברית, हिन्दी and ไทย (PLAN.md D-116). If your
   system uses one of them, Kasnak starts in it. They were translated by machine with the words of each country's
@@ -48,22 +54,21 @@ the build was made from uncommitted changes.
   come out right, and the headline joins a word into one piece sewn without a cut.
 - New text typed in Arabic or Hebrew takes the font for it by itself and stays centred, like other new text; the text
   field writes and edits from right to left. The font list has groups for Arabic, Hebrew, Thai and Hindi.
+- **macOS: Kasnak's menus are in the Mac menu bar** (File, Edit, Arrange, Shape, Decorate, View, Window, Help), in the
+  app's language, with ⌘ shortcuts, greyed-out items and ticks. On a Mac the window no longer draws its own menus.
+
 ### Changed
 - **Studio is the default look** for new users and for everyone who never picked one: the full menu bar and docked
   panels. A look you chose in Settings ▸ Style stays as it is.
+- **macOS: signed and notarized by Apple.** The Mac download opens without the "can't be opened" warning.
 
-### Added
-- **Convert to objects** (PLAN.md D-118): a design opened from a machine file (DST, PES, VP3, JEF, EXP, …) can be turned
-  back into satin columns, fills, running and triple runs, so it can be resized and changed and the stitches are worked
-  out again with the right density. Select the imported stitches and choose *Convert to objects…* (Shape menu, right
-  click, or the button in the properties): the panel shows the stitches before and after side by side and what was found.
-  Underlay and travel are left out (Kasnak sews its own), what is not recognised stays as stitches, and the original
-  stitches stay hidden in the design until you delete them. One undo step; nothing changes until it is used.
-- **Lessons for beginners** (PLAN.md D-119): four short lessons, each 1 to 3 minutes, for people who have never
-  digitized: your first design, shapes and fills, from a picture (desktop app) and getting it on fabric. A small card
-  beside the canvas says what to do and a soft ring marks the real button; you do every step yourself and the lesson
-  moves on when it has happened. Pause, skip or start over at any time. Offered once on the first start, then in
-  Help ▸ Lessons for beginners and on the empty hoop. English and Turkish.
+### Fixed
+- **A design sews the same on every computer** (PLAN.md D-120). Windows, macOS, Linux and the web app each rounded
+  the last digit of some sums (angles, distances) a little differently, so the same design could sew a few stitches
+  differently on each: 11 of Kasnak's 69 test designs differed between the Windows app and the web app. New designs
+  (generation defaults version 10) now use the same arithmetic everywhere, and all 69 sew identically. Designs saved
+  before keep sewing exactly as they did on the computer that opens them, until you click **Update** in the Design
+  panel.
 
 ## [0.8.0] — 2026-12-16
 
