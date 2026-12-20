@@ -20,6 +20,7 @@ import { crashHi } from './crash';
 import { columnsHi } from './columns';
 import { convertHi } from './convert'; // D-118
 import { commentsHi } from './comments';
+import { lessonsHi } from './lessons'; // D-119
 
 export const hi: Localized<Translation> = {
   shell: shellHi,
@@ -42,6 +43,7 @@ export const hi: Localized<Translation> = {
   columns: columnsHi,
   convert: convertHi,
   comments: commentsHi,
+  lessons: lessonsHi,
   app: {
     untitled: 'बिना नाम का डिज़ाइन',
     unsaved: 'बिना सहेजे बदलाव',

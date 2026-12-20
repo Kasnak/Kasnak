@@ -20,6 +20,7 @@ import { crashZhHant } from './crash';
 import { columnsZhHant } from './columns';
 import { convertZhHant } from './convert'; // D-118
 import { commentsZhHant } from './comments';
+import { lessonsZhHant } from './lessons'; // D-119
 
 export const zhHant: Localized<Translation> = {
   shell: shellZhHant,
@@ -42,6 +43,7 @@ export const zhHant: Localized<Translation> = {
   columns: columnsZhHant,
   convert: convertZhHant,
   comments: commentsZhHant,
+  lessons: lessonsZhHant,
   app: {
     untitled: '未命名花樣',
     unsaved: '未儲存的變更',

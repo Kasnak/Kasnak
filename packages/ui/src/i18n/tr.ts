@@ -36,6 +36,8 @@ import { columnsTr } from '../columns/i18n';
 import { convertTr } from '../convert/i18n';
 // canvas comments (pins)
 import { commentsTr } from '../comments/i18n';
+// D-119: beginner lessons
+import { lessonsTr } from '../lessons/i18n';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -67,6 +69,7 @@ export const tr: Translation = {
   columns: columnsTr,
   convert: convertTr,
   comments: commentsTr,
+  lessons: lessonsTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',

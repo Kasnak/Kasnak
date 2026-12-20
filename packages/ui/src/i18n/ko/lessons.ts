@@ -1,0 +1,87 @@
+// Korean (beta, machine-translated) strings of lessons/i18n.ts; same keys as lessonsEn, terms in docs/i18n-glossary.md.
+// A noun follows each button name (버튼, 도구, 영역…), so no particle depends on the name's last letter.
+import type { lessonsEn } from '../../lessons/i18n';
+import type { Localized } from '../en';
+
+export const lessonsKo: Localized<typeof lessonsEn> = {
+  menu: '초보자를 위한 레슨',
+  emptyLink: '자수가 처음이신가요? 짧은 레슨',
+  card: {
+    title: '레슨',
+    intro: '첫 디자인을 위한 짧은 레슨입니다. 모든 단계를 실제 앱에서 직접 해 봅니다.',
+    offerTitle: '기계 자수가 처음이신가요?',
+    offerIntro: '짧은 레슨 네 개로 빈 자수틀에서 기계용 파일까지 만들어 봅니다. 레슨마다 1~3분이 걸리며 언제든지 멈출 수 있습니다.',
+    start: '시작',
+    again: '다시 하기',
+    minutes: '{{n}}분',
+    done: '완료',
+    desktopOnly: '데스크톱 앱 전용',
+    getDesktop: '데스크톱 앱 받기(무료)',
+    notNow: '나중에',
+    close: '레슨 닫기',
+    pause: '레슨 일시 중지',
+    resume: '계속',
+    paused: '레슨 일시 중지됨',
+    skip: '단계 건너뛰기',
+    restart: '처음부터 다시',
+    all: '모든 레슨',
+    next: '다음 레슨',
+    stepOf: '{{total}}단계 중 {{n}}단계',
+    finished: '잘하셨습니다!',
+    lost: '보이지 않나요? 창을 더 넓히거나 오른쪽 패널을 표시하세요.',
+    lostSelect: '보이지 않나요? 캔버스에서 디자인을 클릭해 선택하거나 오른쪽 패널에서 해당 섹션을 여세요.',
+    lostOrder: '보이지 않나요? 창 아래쪽의 {{order}} 영역을 여세요.',
+  },
+  first: {
+    title: '첫 디자인',
+    summary: '텍스트를 추가하고, 글꼴과 크기를 고르고, 자수되는 모습을 본 뒤 기계용으로 저장합니다.',
+    finish: '첫 디자인이 완성되었습니다. 파일을 USB 메모리나 기계에 복사해 자수하세요.',
+    steps: {
+      text: { title: '텍스트 추가하기', body: '빈 자수틀에서 <b>{{addText}}</b> 버튼을 클릭하거나, 왼쪽에서 <b>{{tool}}</b> 도구를 고른 뒤 자수틀 안을 클릭하세요.' },
+      type: { title: '원하는 글자 쓰기', body: '오른쪽의 <b>{{box}}</b> 상자에 이름이나 단어를 입력하세요. Ctrl+Enter를 누르거나 상자 밖을 클릭하면 적용됩니다.' },
+      font: { title: '글꼴 고르기', body: '<b>{{font}}</b> 목록을 열고 마음에 드는 것을 고르세요. 글꼴에 포인터를 올리면 디자인에 미리 적용해 볼 수 있습니다.' },
+      size: { title: '크기 정하기', body: '<b>{{height}}</b> 값으로 글자를 얼마나 높게 할지 정합니다. 10 mm는 작은 편이고, 티셔츠에 넣는 이름은 보통 20~30 mm입니다. 글꼴에 비해 크기가 너무 작으면 Kasnak이 알려 줍니다.' },
+      sew: { title: '자수되는 모습 보기', body: '위쪽의 <b>{{sew}}</b> 버튼을 클릭하세요. 바늘이 기계가 놓는 순서대로 디자인을 한 땀씩 놓습니다.' },
+      export: { title: '기계용으로 저장하기', body: '<b>{{export}}</b> 버튼을 클릭하세요. 사용하는 기계가 읽는 형식이 이미 선택되어 있습니다. 창 아래쪽의 버튼을 클릭하고 파일을 보관하세요.' },
+    },
+  },
+  shapes: {
+    title: '도형과 채우기',
+    summary: '도형을 그리고, 채우기와 새틴을 써 보고, 땀 각도를 돌리고 색을 바꿉니다.',
+    finish: '새틴 테두리가 있는 채우기 도형을 만들었습니다. 다른 도형도 그려 보거나 자수되는 모습을 확인하세요.',
+    steps: {
+      tool: { title: '도형 고르기', body: '왼쪽 도구에서 <b>{{ellipse}}</b> 도구나 다른 도형을 고르세요.' },
+      draw: { title: '그리기', body: '자수틀 안에서 드래그해 도형을 그리세요.' },
+      satin: { title: '새틴 써 보기', body: '<b>{{type}}</b> 아래에서 <b>{{satin}}</b> 버튼을 클릭하세요. 새틴 땀은 가장자리에서 가장자리로 놓여 매끄럽고 윤이 납니다. 좁은 도형과 테두리에 잘 어울리며, 넓은 도형에서는 땀이 길고 헐거워집니다.' },
+      fill: { title: '채우기로 돌아가기', body: '이제 <b>{{fill}}</b> 버튼을 클릭하세요. 채우기는 짧은 땀을 여러 줄로 놓아 넓은 면을 덮습니다.' },
+      angle: { title: '땀 방향 돌리기', body: '<b>{{angle}}</b> 아래에서 90°를 클릭하거나 캔버스의 둥근 핸들을 드래그하세요. 줄의 각도가 달라지면 빛을 받는 모습도 달라집니다.' },
+      color: { title: '색 고르기', body: '<b>{{thread}}</b> 아래에서 색을 클릭하세요. 색 하나가 기계의 실 하나입니다.' },
+      border: { title: '새틴 테두리 추가하기', body: '<b>{{border}}</b> 버튼을 클릭하세요. Kasnak이 채우기 바로 다음에 새틴 가장자리를 놓습니다. 익숙한 패치 모양이 됩니다.' },
+    },
+  },
+  picture: {
+    title: '그림으로 만들기',
+    summary: '그림을 넣고 Kasnak이 자수로 바꾸게 한 다음 정리합니다.',
+    finish: '그림이 자수가 되었습니다. 손으로 조금씩 고치는 것은 당연한 일입니다. 디지타이징하는 사람이라면 누구나 그렇게 합니다.',
+    steps: {
+      open: { title: '이미지를 자수로 열기', body: '빈 자수틀에서 <b>{{image}}</b> 버튼을 클릭하거나 왼쪽 도구의 그림 버튼을 클릭하세요.' },
+      pick: { title: '그림 고르기', body: '상자를 클릭해 그림을 고르세요. 색이 적고 단색 면으로 된 로고나 그림이 가장 잘 됩니다.' },
+      make: { title: '자수로 만들기', body: '크기가 자수틀에 맞는지 확인하고 색 수는 적게 두세요. 그런 다음 <b>{{make}}</b> 버튼을 클릭하세요.' },
+      clean: { title: '정리하기', body: '아래쪽 <b>{{order}}</b> 영역에서 필요 없는 작은 조각을 클릭하고 Delete를 누르거나, 조각을 골라 스티치 종류를 바꾸세요.' },
+      sew: { title: '자수되는 모습 보기', body: '자수하기 전에 <b>{{sew}}</b> 버튼을 클릭해 결과를 확인하세요.' },
+    },
+  },
+  fabric: {
+    title: '원단에 자수하기',
+    summary: '자수틀과 기계, 원단, 자수 순서, 완성 모습, 기계 파일.',
+    finish: '원단 뒤에 심지를 대고 자수틀에 끼운 다음, 파일을 기계에 넣고 표시된 순서대로 자수하세요.',
+    steps: {
+      design: { title: '디자인으로 시작하기', body: '이 레슨에는 자수틀에 무언가가 있어야 합니다. 빈 자수틀에서 <b>{{templates}}</b> 링크를 클릭하거나 처음 두 레슨 중 하나를 해 보세요.' },
+      machine: { title: '기계와 자수틀', body: '위쪽의 <b>{{machine}}</b> 버튼을 클릭하세요. 기계를 확인하고 사용할 자수틀을 고르세요. 디자인이 자수틀 안에 들어가야 합니다.' },
+      fabric: { title: '원단', body: '<b>{{fabric}}</b> 버튼을 클릭하고 무엇에 자수할지 고르세요. Kasnak이 그에 맞춰 밀도, 언더레이, 당김 보정을 정합니다. 잘 늘어나는 티셔츠는 데님보다 더 단단히 받쳐 주어야 합니다.' },
+      order: { title: '자수 순서', body: '아래쪽의 <b>{{order}}</b> 영역은 무엇을 먼저 놓는지 보여 줍니다. 카드를 드래그해 순서를 바꾸거나, <b>{{auto}}</b> 버튼을 클릭해 색상 변경을 줄이세요.' },
+      look: { title: '완성 모습', body: '<b>{{look}}</b> 버튼을 클릭하면 완성된 자수를 원단 위에서 볼 수 있습니다. 다 보았으면 닫으세요.' },
+      save: { title: '기계 파일 저장하기', body: '<b>{{export}}</b> 버튼을 클릭하고 기계에 쓸 파일을 보관하세요.' },
+    },
+  },
+};

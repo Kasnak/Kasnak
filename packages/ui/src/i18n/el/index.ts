@@ -20,6 +20,7 @@ import { crashEl } from './crash';
 import { columnsEl } from './columns';
 import { convertEl } from './convert'; // D-118
 import { commentsEl } from './comments';
+import { lessonsEl } from './lessons'; // D-119
 
 export const el: Localized<Translation> = {
   shell: shellEl,
@@ -42,6 +43,7 @@ export const el: Localized<Translation> = {
   columns: columnsEl,
   convert: convertEl,
   comments: commentsEl,
+  lessons: lessonsEl,
   app: {
     untitled: 'Σχέδιο χωρίς τίτλο',
     unsaved: 'Μη αποθηκευμένες αλλαγές',

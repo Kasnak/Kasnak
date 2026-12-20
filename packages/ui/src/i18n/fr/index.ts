@@ -23,6 +23,7 @@ import { crashFr } from './crash';
 import { columnsFr } from './columns';
 import { convertFr } from './convert';
 import { commentsFr } from './comments';
+import { lessonsFr } from './lessons'; // D-119
 
 export const fr: Translation = {
   shell: shellFr,
@@ -45,6 +46,7 @@ export const fr: Translation = {
   columns: columnsFr,
   convert: convertFr,
   comments: commentsFr,
+  lessons: lessonsFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',

@@ -691,9 +691,14 @@ order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
   `HELP_IDS`), the command palette and the empty hoop's "New to embroidery?" link. Finished lessons get a check mark.
   No step points at a menu item, so the lessons work the same with the menus in the macOS menu bar.
 - **Web:** "From a picture" shows "In the desktop app" with a link to kasnak.org (D-23), and "Next lesson" skips it.
-- **Text:** `lessons/i18n.ts` (English, Turkish), mounted at runtime by `addLessonStrings` so `i18n/en.ts` and the
-  other languages are untouched; other languages show English until they get their own. Button names in the text come
-  from the app's own labels (`names`), so a renamed button renames the lesson text too.
+- **Text:** English and Turkish in `lessons/i18n.ts`, every other language in `i18n/<id>/lessons.ts`, mounted as
+  `lessons.*` like the other modules (so a beta language's lessons load with its chunk, and `i18n.test.ts` checks keys
+  and placeholders). Button names in the text come from the app's own labels (`names`), so a renamed button renames
+  the lesson text too; `Lessons.test.tsx` checks in every language that the same names are bold. The beta languages'
+  lessons are machine-translated and unread by native speakers (`docs/i18n-glossary.md`).
+- **Right to left:** the card has no direction of its own, it follows the interface. The English text says "the panel
+  on the right" and "the tools on the left"; Arabic and Hebrew name the mirrored sides (panel left, tools right), and
+  the test fails if one of them does not.
 
 ## 8. AI assistant (desktop, `engine.ai`)
 
