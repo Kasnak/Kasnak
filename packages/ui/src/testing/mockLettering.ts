@@ -184,6 +184,7 @@ export function mockFontInfo(font: FontRef, assets: Map<string, Uint8Array>): Fo
     'kasnak-serif': 'ПриветΕλάδα',
     'kasnak-arabic': 'شكرا',
     'kasnak-hebrew': 'שלום',
+    'kasnak-thai': 'สวัสดี',
   };
   const chars = [...mockFontChars(), ...((font.source === 'builtin' && own[font.name]) || '')];
   if (font.source === 'builtin') {
