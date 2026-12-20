@@ -825,8 +825,9 @@ glyphs. Fonts without the section shape character by character as before, so not
 - **Joining strokes are kept.** The converter drops short branches of the centre lines as spurs; a short branch that
   runs to the glyph's left or right edge is the stroke that joins the next letter and is kept (`Params::edges`).
 - **Height** (`Options::height_of`): the alef is as tall as a capital in other fonts, so a 20 mm text has a 20 mm alef.
-- **New text** typed in Arabic takes `kasnak-arabic` and is aligned to the right (once, when the font changes: the user's
-  own alignment stays); writings with marks far above and below also get a larger line spacing
+- **New text** typed in Arabic takes `kasnak-arabic` and keeps the centre alignment of new text (aligned right at the
+  hoop centre it would reach out of the hoop on the left; Right is one click away); writings with marks far above and
+  below also get a larger line spacing
   (`script_line_spacing`). The text field types and edits right to left (`dir="auto"`). `font_for_script` gives the
   same font to AI tools.
 
@@ -870,7 +871,7 @@ build_builtin_fonts -- --ignored` (under a minute). Words: `KASNAK_FONT=… KASN
 
 The same machinery as Arabic, without joins: the line reads from the right, vowel points and the shin and sin dots sit
 where the font's `GPOS` puts them, final forms (ך ם ן ף ץ) are characters of their own, and brackets around a Latin word
-are mirrored. New text typed in Hebrew takes `kasnak-hebrew`, is aligned to the right and gets a line spacing of 1.7: ל
+are mirrored. New text typed in Hebrew takes `kasnak-hebrew`, stays centred and gets a line spacing of 1.7: ל
 reaches 1.26 letter heights above the baseline, the final letters and qamats 0.36 below it, so lines 1.3 apart touch. Smallest size: below 10 mm
 (sans) the dagesh runs into its letter and the points into each other; text without points sews clean at 8 mm.
 
