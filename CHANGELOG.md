@@ -11,6 +11,11 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Fixed
+- **Top bar in 中文, 日本語, 한국어 and ไทย:** at some window widths the buttons on the right lay over undo, redo and the
+  quick strip (in Japanese at 1366 px, the "get the desktop app" button). The bar now makes room in these languages the
+  way it does in the others: it folds that button to an icon, then shortens the pickers. Other languages are unchanged.
+
 ## [0.9.0] — 2026-12-20
 
 ### Added
