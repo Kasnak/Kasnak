@@ -34,12 +34,12 @@ machine file made by Kasnak.
 
 - **Plans the stitches for you.** Underlay, pull compensation, lock stitches, trims and sewing order are set
   automatically, and you can change any of them.
-- **Sews names and text.** Use the built-in Kasnak fonts, with all Turkish letters and with Chinese, Japanese and Korean, or the fonts on your computer, on
-  lines, arcs, circles and paths.
+- **Sews names and text.** Use the built-in Kasnak fonts, which also cover Cyrillic, Greek, Vietnamese, Arabic, Hebrew,
+  Thai, Hindi, Chinese, Japanese and Korean, or the fonts on your computer, on lines, arcs, circles and paths.
 - **Digitizes pictures.** Drop in a drawing, a logo or a photo, or click on a tracing image to digitize it piece by piece.
 - **Warns you before the machine does.** It marks satin that is too wide, thread that piles up and designs that do not
   fit the hoop, and suggests fixes.
-- **Works in five languages.** English and Turkish, with German, French and Spanish in beta.
+- **Works in 17 languages.** English and Turkish, and 15 more in beta, Arabic and Hebrew from right to left.
 
 <table>
   <tr>
@@ -87,7 +87,7 @@ Kasnak chose the four threads, the stitch directions and the order by itself.
 | | File | Good to know |
 |---|---|---|
 | **Windows** | [`…_x64-setup.exe`](https://github.com/Kasnak/Kasnak/releases/latest) | 64-bit |
-| **Mac** | [`…_aarch64.dmg`](https://github.com/Kasnak/Kasnak/releases) | Apple Silicon. Not every version has a Mac file, so take the newest one that does. Not signed by Apple yet: after the first try, allow it in System Settings ▸ Privacy & Security with **Open Anyway**. |
+| **Mac** | [`…_aarch64.dmg`](https://github.com/Kasnak/Kasnak/releases/latest) | Apple Silicon. Signed and notarized by Apple. |
 | **Linux** | [`…_amd64.deb` or `.AppImage`](https://github.com/Kasnak/Kasnak/releases/latest) | Ubuntu 22.04, Debian 12 or newer |
 
 Kasnak looks for new versions by itself and installs one when you agree. Every update is signed and checked first, and you
@@ -109,7 +109,7 @@ when it reads one of these files:
 | `VP3` | Pfaff, Husqvarna Viking |
 | `EXP` | Melco, Bernina |
 
-It opens all five as well. For `EMB` files it shows the preview picture, because their design data is encrypted. Designs are
+It opens all five as well, and can turn their stitches back into shapes you can resize and change. For `EMB` files it shows the preview picture, because their design data is encrypted. Designs are
 saved as `.kas`, an open format with previews in Windows Explorer.
 
 ## AI, only if you want it
@@ -121,7 +121,7 @@ Claude and Cursor can also work on your open design through [MCP](docs/mcp.md). 
 
 - **Sewn something?** [Tell us how it went on your machine](https://github.com/Kasnak/Kasnak/issues/new?template=machine_test.md). Real sew-outs help the most.
 - **Found a problem?** [Report it](https://github.com/Kasnak/Kasnak/issues/new?template=bug_report.md), or [suggest a feature](https://github.com/Kasnak/Kasnak/issues/new?template=feature_request.md).
-- **Speak German, French or Spanish?** Those texts are machine translations. [Correct a term](docs/i18n-glossary.md) and it is fixed everywhere.
+- **Speak one of the beta languages?** Those texts are machine translations that no native speaker has checked yet. [Correct a term](docs/i18n-glossary.md) and it is fixed everywhere.
 - **Write code?** Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [plan](PLAN.md). Kasnak is written from scratch, and the clean-room rules there matter.
 
 <details>
