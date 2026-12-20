@@ -23,6 +23,7 @@ import { crashDe } from './crash';
 import { columnsDe } from './columns';
 import { convertDe } from './convert';
 import { commentsDe } from './comments';
+import { lessonsDe } from './lessons'; // D-119
 
 export const de: Translation = {
   shell: shellDe,
@@ -45,6 +46,7 @@ export const de: Translation = {
   columns: columnsDe,
   convert: convertDe,
   comments: commentsDe,
+  lessons: lessonsDe,
   app: {
     untitled: 'Unbenanntes Design',
     unsaved: 'Ungespeicherte Änderungen',

@@ -10,14 +10,11 @@ import { CircleCheckBig, ExternalLink, GraduationCap, Info, Pause, Play, RotateC
 import { useController } from '../app/context';
 import { lessonById, LESSONS, type Lesson } from './lessons';
 import { availableLessons, closeLessons, lessonsStore, pauseLesson, showLessonList, skipStep, startLesson, type LessonsState } from './state';
-import { lessonTextAttrs } from './i18n';
 
 const BOLD = { b: <strong /> };
 
 export function LessonCard() {
-  const { t, i18n } = useTranslation();
-  // English fallback inside a right-to-left interface stays readable (see `lessonTextAttrs`).
-  const text = lessonTextAttrs(i18n.language);
+  const { t } = useTranslation();
   const c = useController();
   const st = useStore(lessonsStore(c), (s) => s);
   // A button that replaces the view (Start, Pause, Resume, Next lesson, All lessons) would leave the focus on
@@ -42,7 +39,7 @@ export function LessonCard() {
 
   if (st.paused) {
     return (
-      <aside className="k-lesson paused" aria-label={t('lessons.card.title')} {...text}>
+      <aside className="k-lesson paused" aria-label={t('lessons.card.title')}>
         <GraduationCap size={16} aria-hidden className="k-lesson-icon" />
         <span className="k-lesson-paused-text k-lesson-focus" tabIndex={-1}>
           {t('lessons.card.paused')} · {title}
@@ -59,7 +56,7 @@ export function LessonCard() {
   if (!step) {
     const nextLesson = availableLessons(c).find((l) => l.id !== lesson.id && !st.done.includes(l.id));
     return (
-      <aside className="k-lesson" aria-labelledby="k-lesson-title" {...text}>
+      <aside className="k-lesson" aria-labelledby="k-lesson-title">
         <header className="k-lesson-head">
           <CircleCheckBig size={18} aria-hidden className="k-lesson-icon ok" />
           <div className="k-lesson-titles">
@@ -90,7 +87,7 @@ export function LessonCard() {
   const names = Object.fromEntries(Object.entries(step.names ?? {}).map(([k, key]) => [k, t(key).replace(/…$/, '')]));
   const total = lesson.steps.length;
   return (
-    <aside className="k-lesson" aria-labelledby="k-lesson-title" {...text}>
+    <aside className="k-lesson" aria-labelledby="k-lesson-title">
       <header className="k-lesson-head">
         <GraduationCap size={18} aria-hidden className="k-lesson-icon" />
         <div className="k-lesson-titles">
@@ -130,8 +127,7 @@ export function LessonCard() {
 }
 
 function LessonList({ st, close, then }: { st: LessonsState; close: ReactNode; then: (run: () => void) => () => void }) {
-  const { t, i18n } = useTranslation();
-  const text = lessonTextAttrs(i18n.language);
+  const { t } = useTranslation();
   const c = useController();
   const canRun = new Set(availableLessons(c).map((l) => l.id));
   const row = (l: Lesson, i: number) => {
@@ -167,7 +163,7 @@ function LessonList({ st, close, then }: { st: LessonsState; close: ReactNode; t
     );
   };
   return (
-    <aside className="k-lesson" aria-labelledby="k-lesson-title" {...text}>
+    <aside className="k-lesson" aria-labelledby="k-lesson-title">
       <header className="k-lesson-head">
         <GraduationCap size={18} aria-hidden className="k-lesson-icon" />
         <div className="k-lesson-titles">

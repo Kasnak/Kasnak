@@ -48,7 +48,7 @@ import { IssuesCanvas } from './issues/IssuesCanvas';
 import { CrashBoundary, installCrash } from './crash';
 import { useAppMenu } from './components/shell/appMenu';
 // D-119: beginner lessons
-import { addLessonStrings, installLessons, LessonCard } from './lessons';
+import { installLessons, LessonCard } from './lessons';
 
 export interface KasnakAppProps {
   engine: EngineApi;
@@ -61,7 +61,6 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   const [ctx] = useState(() => {
     const store = createAppStore();
     const i18n = createI18n('en');
-    addLessonStrings(i18n); // D-119
     const controller = new Controller(engine, store, i18n);
     return { store, i18n, controller, engine };
   });

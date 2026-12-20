@@ -7,8 +7,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { KasnakApp } from '../KasnakApp';
 import { createMockEngine, type MockEngineOptions } from '../testing/mockEngine';
 import { SETTINGS } from '../store/controller';
-import { createI18n } from '../i18n';
-import { addLessonStrings, lessonsEn, lessonsTr, lessonTextAttrs } from './i18n';
+import { createI18n, LANGUAGES } from '../i18n';
+import { ar } from '../i18n/ar';
+import { lessonsEn } from './i18n';
 import { LESSONS, resolveSelector } from './lessons';
 import type { AppMenuItem, AppMenuSection, HostApi, KObject } from '@kasnak/engine-api';
 import type { AppState } from '../store/store';
@@ -217,12 +218,7 @@ describe('beginner lessons (D-119)', () => {
     expect(card()).toBeNull();
   });
 
-  it('in a language without its own lessons the card is marked English, left to right', async () => {
-    expect(lessonTextAttrs('en')).toEqual({});
-    expect(lessonTextAttrs('tr')).toEqual({});
-    expect(lessonTextAttrs('ar')).toEqual({ dir: 'ltr', lang: 'en' });
-    expect(lessonTextAttrs('zh-Hant')).toEqual({ dir: 'ltr', lang: 'en' });
-    // Arabic interface (right to left): the lessons open from the menu bar, in English, left to right.
+  it('in Arabic the lessons are Arabic, read right to left, and the ring is on the real button', async () => {
     const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, [SETTINGS.language]: 'ar' } });
     const set = vi.fn(async (..._: unknown[]) => undefined);
     (engine.host as HostApi).appMenu = { set };
@@ -231,9 +227,20 @@ describe('beginner lessons (D-119)', () => {
     await waitFor(() => expect(set).toHaveBeenCalled());
     const onAction = (set.mock.calls.at(-1) as unknown as [unknown, unknown, unknown, (id: string) => void])[3];
     act(() => onAction('help.lessons'));
-    await waitFor(() => expect(card()?.querySelector('h3')?.textContent).toBe(lessonsEn.card.title));
-    expect(card()?.getAttribute('dir')).toBe('ltr');
-    expect(card()?.getAttribute('lang')).toBe('en');
+    await atStep(ar.lessons.card.title);
+    // no direction or language of its own: the card follows the right-to-left interface
+    expect(card()?.hasAttribute('dir')).toBe(false);
+    expect(card()?.hasAttribute('lang')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: `${ar.lessons.card.start}: ${ar.lessons.first.title}` }));
+    await atStep(ar.lessons.first.steps.text.title);
+    const addText = await target();
+    expect(addText.dataset.lesson).toBe('empty-text');
+    // the bold name in the text is the highlighted button's own Arabic label
+    expect(card()?.querySelector('.k-lesson-text strong')?.textContent).toBe(ar.empty.text);
+    expect(addText.textContent).toContain(ar.empty.text);
+    fireEvent.click(addText);
+    await atStep(ar.lessons.first.steps.type.title);
+    expect((await target()).tagName).toBe('TEXTAREA');
   });
 
   it('is not offered by the welcome window opened at the templates (an upgrading user)', async () => {
@@ -302,16 +309,31 @@ describe('beginner lessons (D-119)', () => {
     });
   });
 
-  it('has the same Turkish keys and every name a step shows', () => {
+  it('every language has the lessons, with the same names in bold, and every name a step shows', async () => {
     const flat = (o: object, p = ''): [string, string][] =>
       Object.entries(o).flatMap(([k, v]) => (typeof v === 'string' ? [[`${p}${k}`, v]] : flat(v as object, `${p}${k}.`)));
     const en = new Map(flat(lessonsEn));
-    const tr = new Map(flat(lessonsTr));
-    expect([...tr.keys()]).toEqual([...en.keys()]);
     const vars = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
-    for (const [k, v] of en) expect(vars(tr.get(k) ?? ''), k).toEqual(vars(v));
+    const BOLD = /<b>\{\{(\w+)\}\}<\/b>/g;
+    const bold = (s: string) => [...s.matchAll(BOLD)].map((m) => m[1]).sort();
     const i18n = createI18n('en');
-    addLessonStrings(i18n);
+    for (const { id } of LANGUAGES) {
+      await i18n.changeLanguage(id); // the beta languages load their own chunk, lessons included
+      const own = new Map(flat((i18n.getResourceBundle(id, 'translation') as { lessons: object }).lessons));
+      expect([...own.keys()], id).toEqual([...en.keys()]);
+      for (const [k, v] of en) {
+        const text = own.get(k) ?? '';
+        expect(vars(text), `${id}: ${k}`).toEqual(vars(v));
+        // a button name is bold wherever English has it bold, and nothing else is marked up
+        expect(bold(text), `${id}: ${k}`).toEqual(bold(v));
+        expect(text.replace(BOLD, ''), `${id}: ${k}`).not.toMatch(/[<>]/);
+        // right to left the interface is mirrored: the panel is on the left, the tools on the right
+        const side = { ar: { right: 'اليمين', left: 'اليسار' }, he: { right: 'ימין', left: 'שמאל' } }[id as string];
+        if (side && /on the right/.test(v)) expect(text, `${id}: ${k}`).toContain(side.left);
+        if (side && /on the left/.test(v)) expect(text, `${id}: ${k}`).toContain(side.right);
+      }
+    }
+    await i18n.changeLanguage('en');
     for (const lesson of LESSONS) {
       expect(i18n.exists(`lessons.${lesson.id}.title`)).toBe(true);
       for (const step of lesson.steps) {

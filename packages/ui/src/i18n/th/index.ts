@@ -20,6 +20,7 @@ import { crashTh } from './crash';
 import { columnsTh } from './columns';
 import { convertTh } from './convert'; // D-118
 import { commentsTh } from './comments';
+import { lessonsTh } from './lessons'; // D-119
 
 export const th: Localized<Translation> = {
   shell: shellTh,
@@ -42,6 +43,7 @@ export const th: Localized<Translation> = {
   columns: columnsTh,
   convert: convertTh,
   comments: commentsTh,
+  lessons: lessonsTh,
   app: {
     untitled: 'ลายปักไม่มีชื่อ',
     unsaved: 'การเปลี่ยนแปลงที่ยังไม่บันทึก',

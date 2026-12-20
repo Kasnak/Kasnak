@@ -1,9 +1,8 @@
-// Strings of the beginner lessons (D-119), mounted as `lessons.*` by addLessonStrings() for English and
-// Turkish; every other language falls back to English until it gets its own (D-116 translations).
+// Strings of the beginner lessons (D-119): English and Turkish here, mounted as `lessons.*` by i18n/en.ts and
+// i18n/tr.ts; every other language has them in i18n/<id>/lessons.ts.
 // `<b>` marks a real button's name; `{{…}}` names come from the app's own labels (lessons.ts `names`).
+// "On the right" (the panel) and "on the left" (the tools) are swapped in the right-to-left languages.
 // English is en-GB (colour, centre).
-
-import type { i18n as I18n } from 'i18next';
 
 export const lessonsEn = {
   menu: 'Lessons for beginners',
@@ -170,21 +169,3 @@ export const lessonsTr: typeof lessonsEn = {
     },
   },
 };
-
-/** Languages the lessons are written in; every other language shows them in English. */
-export const LESSON_LANGUAGES = ['en', 'tr'];
-
-/**
- * How the card is marked while the lessons fall back to English: left to right and `lang="en"`, so
- * English sentences keep their order and punctuation inside a right-to-left interface (Arabic,
- * Hebrew). Nothing for a language the lessons are written in.
- */
-export function lessonTextAttrs(language: string): { dir?: 'ltr'; lang?: string } {
-  return LESSON_LANGUAGES.includes(language.split('-')[0]) ? {} : { dir: 'ltr', lang: 'en' };
-}
-
-/** Mounts the lesson strings; call right after the i18n instance is made (before the first render). */
-export function addLessonStrings(i18n: I18n): void {
-  i18n.addResourceBundle('en', 'translation', { lessons: lessonsEn }, true, true);
-  i18n.addResourceBundle('tr', 'translation', { lessons: lessonsTr }, true, true);
-}
