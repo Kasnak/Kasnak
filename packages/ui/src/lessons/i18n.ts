@@ -43,7 +43,7 @@ export const lessonsEn = {
       font: { title: 'Choose a font', body: 'Open <b>{{font}}</b> and pick one you like. Point at a font to try it on your design.' },
       size: { title: 'Set the size', body: '<b>{{height}}</b> sets how tall the letters are. 10 mm is small; a name on a T-shirt is often 20 to 30 mm. Kasnak tells you when a font is too small for its size.' },
       sew: { title: 'Watch it sew', body: 'Click <b>{{sew}}</b> at the top. The needle sews your design stitch by stitch, in the order your machine will.' },
-      export: { title: 'Save it for your machine', body: 'Click <b>{{export}}</b>. The format your machine reads is ticked already: click the blue button in the window and keep the file.' },
+      export: { title: 'Save it for your machine', body: 'Click <b>{{export}}</b>. The format your machine reads is ticked already: click the button at the bottom of the window and keep the file.' },
     },
   },
   shapes: {
@@ -126,7 +126,7 @@ export const lessonsTr: typeof lessonsEn = {
       font: { title: 'Yazı tipi seçin', body: '<b>{{font}}</b> listesini açıp beğendiğinizi seçin. Bir yazı tipinin üzerine gelince tasarımınızda denenir.' },
       size: { title: 'Boyutu ayarlayın', body: '<b>{{height}}</b> harflerin boyunu belirler. 10 mm küçüktür; tişört üzerindeki bir isim çoğunlukla 20-30 mm olur. Yazı tipi bu boy için fazla küçükse Kasnak uyarır.' },
       sew: { title: 'Dikilişini izleyin', body: 'Üstteki <b>{{sew}}</b> düğmesine tıklayın. İğne tasarımınızı makinenizin dikeceği sırayla, dikiş dikiş işler.' },
-      export: { title: 'Makineniz için kaydedin', body: '<b>{{export}}</b> düğmesine tıklayın. Makinenizin okuduğu biçim zaten işaretli: penceredeki mavi düğmeye tıklayıp dosyayı saklayın.' },
+      export: { title: 'Makineniz için kaydedin', body: '<b>{{export}}</b> düğmesine tıklayın. Makinenizin okuduğu biçim zaten işaretli: pencerenin altındaki düğmeye tıklayıp dosyayı saklayın.' },
     },
   },
   shapes: {

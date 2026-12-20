@@ -41,7 +41,7 @@ export const lessonsVi: Localized<typeof lessonsEn> = {
       font: { title: 'Chọn phông chữ', body: 'Mở <b>{{font}}</b> và chọn một phông bạn thích. Rê chuột lên một phông chữ để thử nó trên mẫu thêu của bạn.' },
       size: { title: 'Đặt kích cỡ', body: '<b>{{height}}</b> quyết định chữ cao bao nhiêu. 10 mm là nhỏ; tên trên áo thun thường cao 20 đến 30 mm. Kasnak sẽ báo cho bạn khi cỡ chữ quá nhỏ so với phông chữ.' },
       sew: { title: 'Xem máy thêu', body: 'Nhấp <b>{{sew}}</b> ở phía trên. Kim thêu mẫu của bạn từng mũi một, theo đúng thứ tự máy của bạn sẽ thêu.' },
-      export: { title: 'Lưu cho máy của bạn', body: 'Nhấp <b>{{export}}</b>. Định dạng mà máy của bạn đọc được đã được đánh dấu sẵn: hãy nhấp nút màu xanh trong cửa sổ và giữ lại file.' },
+      export: { title: 'Lưu cho máy của bạn', body: 'Nhấp <b>{{export}}</b>. Định dạng mà máy của bạn đọc được đã được đánh dấu sẵn: hãy nhấp nút ở cuối cửa sổ và giữ lại file.' },
     },
   },
   shapes: {

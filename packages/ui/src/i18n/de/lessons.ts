@@ -15,7 +15,7 @@ export const lessonsDe: Localized<typeof lessonsEn> = {
     minutes: '{{n}} Min.',
     done: 'Erledigt',
     desktopOnly: 'In der Desktop-App',
-    getDesktop: 'Desktop-App holen (kostenlos)',
+    getDesktop: 'Desktop-App herunterladen (kostenlos)',
     notNow: 'Nicht jetzt',
     close: 'Lektionen schließen',
     pause: 'Lektion pausieren',
@@ -41,7 +41,7 @@ export const lessonsDe: Localized<typeof lessonsEn> = {
       font: { title: 'Schriftart wählen', body: 'Öffnen Sie <b>{{font}}</b> und wählen Sie eine, die Ihnen gefällt. Zeigen Sie auf eine Schriftart, um sie an Ihrem Design auszuprobieren.' },
       size: { title: 'Größe einstellen', body: '<b>{{height}}</b> legt fest, wie hoch die Buchstaben sind. 10 mm ist klein; ein Name auf einem T-Shirt hat oft 20 bis 30 mm. Kasnak warnt Sie, wenn die Größe für eine Schriftart zu klein ist.' },
       sew: { title: 'Beim Sticken zusehen', body: 'Klicken Sie oben auf <b>{{sew}}</b>. Die Nadel stickt Ihr Design Stich für Stich, in der Reihenfolge, in der es Ihre Maschine tun wird.' },
-      export: { title: 'Für Ihre Maschine speichern', body: 'Klicken Sie auf <b>{{export}}</b>. Das Format, das Ihre Maschine liest, ist schon angehakt: Klicken Sie im Fenster auf die blaue Schaltfläche und bewahren Sie die Datei auf.' },
+      export: { title: 'Für Ihre Maschine speichern', body: 'Klicken Sie auf <b>{{export}}</b>. Das Format, das Ihre Maschine liest, ist schon angehakt: Klicken Sie unten im Fenster auf die Schaltfläche und bewahren Sie die Datei auf.' },
     },
   },
   shapes: {

@@ -41,7 +41,7 @@ export const lessonsZhHans: Localized<typeof lessonsEn> = {
       font: { title: '选择字体', body: '打开<b>{{font}}</b>，挑一个你喜欢的。把指针停在某个字体上，就能在花样上试看效果。' },
       size: { title: '设置大小', body: '<b>{{height}}</b>决定字母有多高。10 mm 算小；T 恤上的名字通常是 20 到 30 mm。如果大小对某个字体来说太小，Kasnak 会提醒你。' },
       sew: { title: '观看绣制', body: '单击顶部的<b>{{sew}}</b>。针会按照机器实际的顺序，一针一针地绣出你的花样。' },
-      export: { title: '保存给你的机器', body: '单击<b>{{export}}</b>。你的机器能读取的格式已经勾选好了：单击窗口里的蓝色按钮，并保存好文件。' },
+      export: { title: '保存给你的机器', body: '单击<b>{{export}}</b>。你的机器能读取的格式已经勾选好了：单击窗口底部的按钮，并保存好文件。' },
     },
   },
   shapes: {

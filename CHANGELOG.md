@@ -19,6 +19,11 @@ the build was made from uncommitted changes.
   (the tools on the right, the panel on the left). Translated by machine with each language's embroidery words
   (`docs/i18n-glossary.md`); **no native speaker has read them yet**, so corrections are very welcome.
 
+### Fixed
+- The last step of the first lesson said to click "the blue button" in the export window. That button is blue in only
+  one of the three looks (amber in the default one), so the text now says "the button at the bottom of the window",
+  in English, Turkish and every other language.
+
 ## [0.9.0] — 2026-12-20
 
 ### Added

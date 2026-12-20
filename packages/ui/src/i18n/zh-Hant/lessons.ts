@@ -15,7 +15,7 @@ export const lessonsZhHant: Localized<typeof lessonsEn> = {
     minutes: '{{n}} 分鐘',
     done: '已完成',
     desktopOnly: '僅限桌面版',
-    getDesktop: '取得桌面版（免費）',
+    getDesktop: '下載桌面版（免費）',
     notNow: '稍後再說',
     close: '關閉課程',
     pause: '暫停課程',
@@ -41,7 +41,7 @@ export const lessonsZhHant: Localized<typeof lessonsEn> = {
       font: { title: '選擇字型', body: '開啟<b>{{font}}</b>，挑一個你喜歡的。把游標停在某個字型上，就能在花樣上試看效果。' },
       size: { title: '設定大小', body: '<b>{{height}}</b>決定字母有多高。10 mm 算小；T 恤上的名字通常是 20 到 30 mm。如果大小對某個字型來說太小，Kasnak 會提醒你。' },
       sew: { title: '觀看刺繡過程', body: '按一下頂端的<b>{{sew}}</b>。針會依照機器實際的順序，一針一針繡出你的花樣。' },
-      export: { title: '儲存給你的機器', body: '按一下<b>{{export}}</b>。你的機器能讀取的格式已經勾選好了：按一下視窗裡的藍色按鈕，並保存好檔案。' },
+      export: { title: '儲存給你的機器', body: '按一下<b>{{export}}</b>。你的機器能讀取的格式已經勾選好了：按一下視窗底部的按鈕，並保存好檔案。' },
     },
   },
   shapes: {

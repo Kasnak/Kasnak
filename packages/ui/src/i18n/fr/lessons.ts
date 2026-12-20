@@ -41,7 +41,7 @@ export const lessonsFr: Localized<typeof lessonsEn> = {
       font: { title: 'Choisissez une police', body: 'Ouvrez <b>{{font}}</b> et choisissez celle qui vous plaît. Survolez une police pour l’essayer sur votre dessin.' },
       size: { title: 'Réglez la taille', body: '<b>{{height}}</b> fixe la taille des lettres. 10 mm, c’est petit ; un nom sur un tee-shirt fait souvent de 20 à 30 mm. Kasnak vous prévient quand la taille est trop petite pour une police.' },
       sew: { title: 'Regardez-le se broder', body: 'Cliquez sur <b>{{sew}}</b> en haut. L’aiguille brode votre dessin point par point, dans l’ordre que suivra votre machine.' },
-      export: { title: 'Enregistrez-le pour votre machine', body: 'Cliquez sur <b>{{export}}</b>. Le format que lit votre machine est déjà coché : cliquez sur le bouton bleu de la fenêtre et conservez le fichier.' },
+      export: { title: 'Enregistrez-le pour votre machine', body: 'Cliquez sur <b>{{export}}</b>. Le format que lit votre machine est déjà coché : cliquez sur le bouton en bas de la fenêtre et conservez le fichier.' },
     },
   },
   shapes: {

@@ -15,7 +15,7 @@ export const lessonsEs: Localized<typeof lessonsEn> = {
     minutes: '{{n}} min',
     done: 'Hecha',
     desktopOnly: 'En la aplicación de escritorio',
-    getDesktop: 'Descargar la aplicación de escritorio (gratis)',
+    getDesktop: 'Obtener la aplicación de escritorio (gratis)',
     notNow: 'Ahora no',
     close: 'Cerrar las lecciones',
     pause: 'Pausar la lección',
@@ -41,7 +41,7 @@ export const lessonsEs: Localized<typeof lessonsEn> = {
       font: { title: 'Elige una fuente', body: 'Abre <b>{{font}}</b> y elige una que te guste. Pasa el puntero sobre una fuente para probarla en tu diseño.' },
       size: { title: 'Ajusta el tamaño', body: '<b>{{height}}</b> define lo altas que son las letras. 10 mm es pequeño; un nombre en una camiseta suele medir de 20 a 30 mm. Kasnak te avisa cuando el tamaño es demasiado pequeño para una fuente.' },
       sew: { title: 'Mira cómo se borda', body: 'Haz clic en <b>{{sew}}</b> arriba. La aguja borda tu diseño puntada a puntada, en el orden en que lo hará tu máquina.' },
-      export: { title: 'Guárdalo para tu máquina', body: 'Haz clic en <b>{{export}}</b>. El formato que lee tu máquina ya está marcado: haz clic en el botón azul de la ventana y guarda el archivo.' },
+      export: { title: 'Guárdalo para tu máquina', body: 'Haz clic en <b>{{export}}</b>. El formato que lee tu máquina ya está marcado: haz clic en el botón de la parte inferior de la ventana y guarda el archivo.' },
     },
   },
   shapes: {
