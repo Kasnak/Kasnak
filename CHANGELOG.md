@@ -11,6 +11,10 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Fixed
+- **Top bar in 中文, 日本語, 한국어 and ไทย:** at some window widths the buttons on the right lay over undo, redo and the
+  quick strip (in Japanese at 1366 px, the "get the desktop app" button). The bar now makes room in these languages the
+  way it does in the others: it folds that button to an icon, then shortens the pickers. Other languages are unchanged.
 ### Added
 - **The lessons for beginners in every interface language** (PLAN.md D-119): Deutsch, Español, Français, 中文（简体）,
   中文（繁體）, 日本語, 한국어, Русский, Українська, Ελληνικά, Tiếng Việt, العربية, עברית, हिन्दी and ไทย had them in

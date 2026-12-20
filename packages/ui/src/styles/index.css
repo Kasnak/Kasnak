@@ -270,6 +270,10 @@
   min-width: 0;
   /* TopBar measures overflow and steps through compact levels; nothing may spill over. */
   overflow: hidden;
+  /* One line, always. Text that may break between any two letters (Chinese, Japanese, Korean, Thai) would
+     let the left group shrink under its own buttons: they then lie over the right group and no overflow
+     is measured. */
+  white-space: nowrap;
 }
 .k-topbar-left,
 .k-topbar-right {

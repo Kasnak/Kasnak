@@ -44,7 +44,9 @@ differ per language): it renders at compact level 0 and, while its content overf
 ☰ menu (File/Edit/Arrange/View/Help submenus), 5 no logo text / desktop link (moves into ☰),
 6 icon-only Export, 7 no fabric picker / settings button, 8 no machine picker (both stay in the
 Design panel and ☰ ▸ Help). Any width change resets to level 0. The document name keeps ≥ 64 px
-and truncates with an ellipsis. The **status bar** uses container queries: low-priority items
+and truncates with an ellipsis. The bar is `white-space: nowrap`: Chinese, Japanese, Korean and Thai text
+may break between any two letters, so without it the left group could shrink under its own buttons, which
+then lay over the right group while no overflow was measured (pictures: `docs/ux/top-bar-japanese.png`). The **status bar** uses container queries: low-priority items
 hide first; the warnings button and zoom controls never shrink or overlap.
 
 ## 2. Architecture
