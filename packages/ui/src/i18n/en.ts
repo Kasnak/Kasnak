@@ -36,6 +36,8 @@ import { columnsEn } from '../columns/i18n';
 import { convertEn } from '../convert/i18n';
 // canvas comments (pins): their strings live in comments/i18n.ts
 import { commentsEn } from '../comments/i18n';
+// D-119: beginner lessons
+import { lessonsEn } from '../lessons/i18n';
 
 export const en = {
   // ui-shell (K1/K2)
@@ -67,6 +69,7 @@ export const en = {
   columns: columnsEn,
   convert: convertEn,
   comments: commentsEn,
+  lessons: lessonsEn,
   app: {
     untitled: 'Untitled design',
     unsaved: 'Unsaved changes',

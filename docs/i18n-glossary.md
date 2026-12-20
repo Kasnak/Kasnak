@@ -22,6 +22,10 @@ and then in the language's files.
   symbols `…`, `·`, `→`, `↔`, `×`. Numbers stay in Western digits (0–9), also in Arabic and Hindi.
 - Arabic and Hebrew turn the whole interface right to left (`dir="rtl"`); the design canvas,
   rulers and the stitch player stay left to right.
+- The lessons for beginners (D-119) are in `<lang>/lessons.ts` (English source: `lessons/i18n.ts`).
+  A button name stays `<b>{{name}}</b>`: the app fills in the real button's own name. The English
+  text says "the panel on the right" and "the tools on the left"; Arabic and Hebrew say the
+  opposite, because their interface is mirrored.
 - Corrections: open an issue or a pull request that changes this page and the strings together.
 
 ## German (Deutsch, `de`)

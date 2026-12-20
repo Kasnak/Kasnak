@@ -22,6 +22,7 @@ import { crashUk } from './crash';
 import { columnsUk } from './columns';
 import { convertUk } from './convert'; // D-118
 import { commentsUk } from './comments';
+import { lessonsUk } from './lessons'; // D-119
 
 export const uk: Localized<Translation> = {
   shell: shellUk,
@@ -44,6 +45,7 @@ export const uk: Localized<Translation> = {
   columns: columnsUk,
   convert: convertUk,
   comments: commentsUk,
+  lessons: lessonsUk,
   app: {
     untitled: 'Дизайн без назви',
     unsaved: 'Незбережені зміни',

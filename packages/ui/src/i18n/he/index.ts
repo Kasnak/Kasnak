@@ -20,6 +20,7 @@ import { crashHe } from './crash';
 import { columnsHe } from './columns';
 import { convertHe } from './convert'; // D-118
 import { commentsHe } from './comments';
+import { lessonsHe } from './lessons'; // D-119
 
 export const he: Localized<Translation> = {
   shell: shellHe,
@@ -42,6 +43,7 @@ export const he: Localized<Translation> = {
   columns: columnsHe,
   convert: convertHe,
   comments: commentsHe,
+  lessons: lessonsHe,
   app: {
     untitled: 'עיצוב ללא שם',
     unsaved: 'שינויים שלא נשמרו',

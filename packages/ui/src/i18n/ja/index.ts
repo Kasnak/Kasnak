@@ -20,6 +20,7 @@ import { crashJa } from './crash';
 import { columnsJa } from './columns';
 import { convertJa } from './convert'; // D-118
 import { commentsJa } from './comments';
+import { lessonsJa } from './lessons'; // D-119
 
 export const ja: Localized<Translation> = {
   shell: shellJa,
@@ -42,6 +43,7 @@ export const ja: Localized<Translation> = {
   columns: columnsJa,
   convert: convertJa,
   comments: commentsJa,
+  lessons: lessonsJa,
   app: {
     untitled: '無題のデザイン',
     unsaved: '未保存の変更',

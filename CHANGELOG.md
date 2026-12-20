@@ -11,6 +11,19 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **The lessons for beginners in every interface language** (PLAN.md D-119): Deutsch, Español, Français, 中文（简体）,
+  中文（繁體）, 日本語, 한국어, Русский, Українська, Ελληνικά, Tiếng Việt, العربية, עברית, हिन्दी and ไทย had them in
+  English; now the card speaks the language of the interface. The button names in the text are the real buttons' own
+  names. In Arabic and Hebrew the card reads right to left and names the sides as they are in the mirrored interface
+  (the tools on the right, the panel on the left). Translated by machine with each language's embroidery words
+  (`docs/i18n-glossary.md`); **no native speaker has read them yet**, so corrections are very welcome.
+
+### Fixed
+- The last step of the first lesson said to click "the blue button" in the export window. That button is blue in only
+  one of the three looks (amber in the default one), so the text now says "the button at the bottom of the window",
+  in English, Turkish and every other language.
+
 ## [0.9.0] — 2026-12-20
 
 ### Added

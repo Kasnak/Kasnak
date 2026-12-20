@@ -20,6 +20,7 @@ import { crashRu } from './crash';
 import { columnsRu } from './columns';
 import { convertRu } from './convert'; // D-118
 import { commentsRu } from './comments';
+import { lessonsRu } from './lessons'; // D-119
 
 export const ru: Localized<Translation> = {
   shell: shellRu,
@@ -42,6 +43,7 @@ export const ru: Localized<Translation> = {
   columns: columnsRu,
   convert: convertRu,
   comments: commentsRu,
+  lessons: lessonsRu,
   app: {
     untitled: 'Дизайн без названия',
     unsaved: 'Несохранённые изменения',

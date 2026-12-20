@@ -20,6 +20,7 @@ import { crashVi } from './crash';
 import { columnsVi } from './columns';
 import { convertVi } from './convert'; // D-118
 import { commentsVi } from './comments';
+import { lessonsVi } from './lessons'; // D-119
 
 export const vi: Localized<Translation> = {
   shell: shellVi,
@@ -42,6 +43,7 @@ export const vi: Localized<Translation> = {
   columns: columnsVi,
   convert: convertVi,
   comments: commentsVi,
+  lessons: lessonsVi,
   app: {
     untitled: 'Mẫu thêu chưa đặt tên',
     unsaved: 'Thay đổi chưa lưu',

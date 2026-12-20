@@ -23,6 +23,7 @@ import { crashEs } from './crash';
 import { columnsEs } from './columns';
 import { convertEs } from './convert';
 import { commentsEs } from './comments';
+import { lessonsEs } from './lessons'; // D-119
 
 export const es: Translation = {
   shell: shellEs,
@@ -45,6 +46,7 @@ export const es: Translation = {
   columns: columnsEs,
   convert: convertEs,
   comments: commentsEs,
+  lessons: lessonsEs,
   app: {
     untitled: 'Diseño sin título',
     unsaved: 'Cambios sin guardar',
