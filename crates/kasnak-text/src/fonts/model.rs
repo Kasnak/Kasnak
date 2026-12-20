@@ -306,7 +306,7 @@ pub(crate) struct KasFont {
     /// Characters of the font (no helper glyphs), sorted.
     chars: Vec<char>,
     /// Prepared glyphs, by index in `data.glyphs`.
-    built: Vec<OnceLock<KGlyph>>,
+    built: Vec<[OnceLock<KGlyph>; 2]>,
     /// Stored route plans by character.
     plans: HashMap<char, [Option<crate::builtin::RoutePlan>; 2]>,
     notdef: KGlyph,
@@ -444,7 +444,7 @@ impl KasFont {
             license: data.license.clone(),
             source: data.source.clone(),
             style: data.style,
-            built: (0..data.glyphs.len()).map(|_| OnceLock::new()).collect(),
+            built: (0..data.glyphs.len()).map(|_| [OnceLock::new(), OnceLock::new()]).collect(),
             data,
             by_char,
             chars,
@@ -475,7 +475,8 @@ impl KasFont {
     /// Any stored glyph, helper glyphs included.
     pub(crate) fn any_glyph(&self, c: char) -> Option<&KGlyph> {
         let &i = self.by_char.get(&c)?;
-        Some(self.built[i].get_or_init(|| self.prepare(i)))
+        // Prepared once per maths mode (D-120): the end analysis of the strokes uses sin / cos.
+        Some(self.built[i][kasnak_core::fmath::portable() as usize].get_or_init(|| self.prepare(i)))
     }
 
     /// Strokes, width profiles, areas and stored routes of glyph `i` of the file.

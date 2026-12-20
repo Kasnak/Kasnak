@@ -52,8 +52,9 @@ pub(crate) struct Glyph {
     pub top_x: f64,
     /// x of the anchor for marks below (cedilla).
     pub bottom_x: f64,
-    /// Sewing routes, computed on first use (index: [`Parity`] as usize).
-    routes: [OnceLock<Route>; 2],
+    /// Sewing routes, computed on first use. Index: the maths they were searched with
+    /// (`fmath::portable()` as usize, D-120: distances differ in the last bit), then [`Parity`].
+    routes: [[OnceLock<Route>; 2]; 2],
     /// Stored plans of the routes (converted fonts): rebuilt instead of searched.
     plans: [Option<RoutePlan>; 2],
 }
@@ -174,7 +175,7 @@ impl Glyph {
     /// Sewing order of the strokes for columns of the given parity (cached). A stored plan
     /// that does not fit the strokes is ignored.
     pub(crate) fn route(&self, parity: Parity) -> &Route {
-        self.routes[parity as usize].get_or_init(|| {
+        self.routes[kasnak_core::fmath::portable() as usize][parity as usize].get_or_init(|| {
             self.plans[parity as usize]
                 .as_ref()
                 .and_then(|p| route::replay(&self.strokes, parity, p))
@@ -666,8 +667,11 @@ pub(crate) fn analyse_ends(strokes: &[Stroke]) -> Vec<[f64; 2]> {
 // Font registry and conversion to millimetres
 // ---------------------------------------------------------------------------------------
 
-static SANS: OnceLock<StrokeFont> = OnceLock::new();
-static BLOCK: OnceLock<StrokeFont> = OnceLock::new();
+// One copy per maths mode (index: `fmath::portable()` as usize, D-120): the arcs of the letters and
+// the analysis of their stroke ends use sin / cos, so a font built for a v10 design must not serve an
+// older design opened later in the same session, or the other way round.
+static SANS: [OnceLock<StrokeFont>; 2] = [OnceLock::new(), OnceLock::new()];
+static BLOCK: [OnceLock<StrokeFont>; 2] = [OnceLock::new(), OnceLock::new()];
 
 /// Name of the squared second style.
 pub(crate) const BLOCK_FONT: &str = "kasnak-block";
@@ -679,9 +683,9 @@ pub(crate) const FONT_NAMES: &[&str] = &[kasnak_core::DEFAULT_BUILTIN_FONT, BLOC
 pub(crate) fn font(name: &str) -> Option<&'static StrokeFont> {
     let name = name.trim();
     if name.eq_ignore_ascii_case(kasnak_core::DEFAULT_BUILTIN_FONT) {
-        Some(SANS.get_or_init(sans::build))
+        Some(SANS[kasnak_core::fmath::portable() as usize].get_or_init(sans::build))
     } else if name.eq_ignore_ascii_case(BLOCK_FONT) {
-        Some(BLOCK.get_or_init(block::build))
+        Some(BLOCK[kasnak_core::fmath::portable() as usize].get_or_init(block::build))
     } else {
         None
     }

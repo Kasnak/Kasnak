@@ -254,7 +254,7 @@ impl Engine {
             // Results cached while the font was missing are stale now.
             self.cache.retain(|_, e| !uses_font(&e.object, &name));
             self.preview_cache.retain(|_, e| !uses_font(&e.object, &name));
-            self.outline_cache.retain(|_, (o, _)| !uses_font(o, &name));
+            self.outline_cache.retain(|_, (o, _, _)| !uses_font(o, &name));
             self.pattern = None;
             self.blocks = None;
             self.colorways = None;
@@ -269,7 +269,7 @@ impl Engine {
         let text = |o: &Object| matches!(o.shape, Shape::Text(_));
         self.cache.retain(|_, e| !text(&e.object));
         self.preview_cache.retain(|_, e| !text(&e.object));
-        self.outline_cache.retain(|_, (o, _)| !text(o));
+        self.outline_cache.retain(|_, (o, _, _)| !text(o));
         self.pattern = None;
         self.blocks = None;
         self.colorways = None;

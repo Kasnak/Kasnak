@@ -24,7 +24,10 @@ validation, statistics, import/export and rendering.
   points that take a version (`generate_blocks`, `expand_text_with_assets`), and the generation crates call `sin`, `cos`, `atan2`, `hypot` and
   friends only through `fmath::KMath` (`x.k_sin()`), which uses the pure-Rust `libm` in that scope
   and the system's maths otherwise (older designs, unchanged). Work sent to other threads takes the
-  caller's `fmath::portable()` with it; caches whose results depend on it key on it. The guard test
+  caller's `fmath::portable()` with it; caches whose results depend on it key on it or keep one slot per mode: `cache::Key` and the satin
+  memo carry the mode; `builtin::SANS` / `BLOCK`, `Glyph::routes` and `KasFont::built` are arrays indexed by
+  `fmath::portable() as usize`; the engine's `outline_cache` stores the mode with each entry. A new
+  process-wide cache in a generation crate must do one of the two. The guard test
   `tests/portable_math.rs` fails on a direct call in generation code, and `tests/defaults_v10.rs`
   pins v10 stitches that every system must reproduce.
 - `reduce_thread_stacks(ids)` ("Reduce thread stacks", the `thread_stack` check's fix) runs the
