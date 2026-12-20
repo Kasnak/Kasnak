@@ -256,7 +256,8 @@ pub struct Engine {
     redo: Vec<HistoryEntry>,
     cache: HashMap<ObjectId, CacheEntry>,
     preview_cache: HashMap<ObjectId, CacheEntry>,
-    outline_cache: HashMap<ObjectId, (Object, Outlines)>,
+    /// Per object: the object and the maths mode (D-120) the outlines were made with.
+    outline_cache: HashMap<ObjectId, (Object, bool, Outlines)>,
     pattern: Option<(u64, Arc<StitchPattern>)>,
     revision: u64,
     /// Unknown data of the loaded `.kas` file (newer versions), written back by `save_kas`.
@@ -1067,15 +1068,17 @@ impl Engine {
 
     /// Outlines of an object (cached; transform applied).
     fn outlines_of(&mut self, object: &Object) -> Outlines {
-        if let Some((o, r)) = self.outline_cache.get(&object.id)
+        let portable = kasnak_core::fmath::portable();
+        if let Some((o, p, r)) = self.outline_cache.get(&object.id)
             && o == object
+            && *p == portable
         {
             return r.clone();
         }
         let r = guard(|| geometry::object_outlines_with(object, Some(&self.assets)))
             .map(Arc::new)
             .map_err(|e| CachedError::from_error(&e));
-        self.outline_cache.insert(object.id, (object.clone(), r.clone()));
+        self.outline_cache.insert(object.id, (object.clone(), portable, r.clone()));
         r
     }
 

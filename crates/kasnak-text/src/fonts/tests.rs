@@ -683,3 +683,58 @@ fn hebrew_reads_from_the_right() {
     }
     assert_eq!(crate::font_for_script("שלום"), Some("kasnak-hebrew"));
 }
+
+/// D-120: the letters prepared once per process are kept apart for the two maths modes. A design
+/// at defaults v10 (portable maths) and an older one (the system's) opened in one session each get
+/// letters analysed with their own maths, whichever came first.
+#[test]
+fn prepared_letters_are_kept_per_maths_mode() {
+    use crate::builtin::{self, Parity, analyse_ends};
+    use kasnak_core::fmath::Scope;
+
+    let same = |a: &[[f64; 2]], b: &[[f64; 2]]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(x, y)| x[0].to_bits() == y[0].to_bits() && x[1].to_bits() == y[1].to_bits())
+    };
+    for portable in [true, false, true] {
+        let _maths = Scope::set(portable);
+        // The stroke fonts drawn in code: one font per mode, analysed in that mode.
+        for name in [kasnak_core::DEFAULT_BUILTIN_FONT, builtin::BLOCK_FONT] {
+            let font = builtin::font(name).unwrap();
+            let other = {
+                let _other = Scope::set(!portable);
+                builtin::font(name).unwrap()
+            };
+            assert!(!std::ptr::eq(font, other), "{name}: one copy for both maths modes");
+            for c in ['a', 'R', '8'] {
+                let g = font.glyph(c).unwrap();
+                assert!(same(&g.ext, &analyse_ends(&g.strokes)), "{name} {c}: ends analysed in another mode");
+            }
+        }
+        // A converted font: its letters are prepared per mode, routes included.
+        let font = registry::font("kasnak-script").unwrap();
+        for c in ['a', 'R', '8'] {
+            let g = font.glyph(c).unwrap();
+            let other = {
+                let _other = Scope::set(!portable);
+                font.glyph(c).unwrap()
+            };
+            assert!(!std::ptr::eq(g, other), "kasnak-script {c}: one prepared letter for both maths modes");
+            assert!(
+                same(&g.glyph.ext, &analyse_ends(&g.glyph.strokes)),
+                "kasnak-script {c}: ends analysed in another mode"
+            );
+            let route = g.glyph.route(Parity::Far) as *const _;
+            let other_route = {
+                let _other = Scope::set(!portable);
+                g.glyph.route(Parity::Far) as *const _
+            };
+            assert!(
+                !std::ptr::eq(route, other_route),
+                "kasnak-script {c}: one cached route for both maths modes"
+            );
+        }
+    }
+}
