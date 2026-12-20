@@ -171,6 +171,18 @@ export const lessonsTr: typeof lessonsEn = {
   },
 };
 
+/** Languages the lessons are written in; every other language shows them in English. */
+export const LESSON_LANGUAGES = ['en', 'tr'];
+
+/**
+ * How the card is marked while the lessons fall back to English: left to right and `lang="en"`, so
+ * English sentences keep their order and punctuation inside a right-to-left interface (Arabic,
+ * Hebrew). Nothing for a language the lessons are written in.
+ */
+export function lessonTextAttrs(language: string): { dir?: 'ltr'; lang?: string } {
+  return LESSON_LANGUAGES.includes(language.split('-')[0]) ? {} : { dir: 'ltr', lang: 'en' };
+}
+
 /** Mounts the lesson strings; call right after the i18n instance is made (before the first render). */
 export function addLessonStrings(i18n: I18n): void {
   i18n.addResourceBundle('en', 'translation', { lessons: lessonsEn }, true, true);
