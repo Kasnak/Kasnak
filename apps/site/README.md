@@ -27,7 +27,7 @@ to `kasnak.github.io`.
 ## Where things are
 
 - **Pages:** the list is `PAGES` in `src/pages.ts`, with the address in each language. The English pages are
-  `index.html`, `open-embroidery-files/` and `machines/`; the build makes the Turkish ones from them, and adds
+  `index.html`, `open-embroidery-files/`, `machines/` and `privacy/`; the build makes the Turkish ones from them, and adds
   the language links, the sitemap and the data for search engines (PLAN.md D-114).
 - **Text:** English is in those pages, Turkish in `src/i18n.ts`. A test fails when one is missing.
 - **Sewing:** `src/sew.ts` plays Melco EXP machine files (`src/sew/*.exp`) stitch by stitch. `src/engine.ts`

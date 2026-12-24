@@ -79,7 +79,7 @@ export const TR: Record<string, string> = {
   'ft.code': 'Kaynak kod',
   'ft.help': 'Katkıda bulunun',
   'ft.lic': 'Lisans',
-  'ft.count': 'Ziyaretler çerezsiz sayılır',
+  'ft.count': 'Gizlilik: çerez yok, hesap yok',
 
   // open-embroidery-files/
   'of.title': 'PES, DST, JEF nakış dosyası açma ve dönüştürme | Kasnak',
@@ -118,6 +118,25 @@ export const TR: Record<string, string> = {
   'mp.more': 'Makineniz listede yok mu? DST, PES, JEF, VP3 ya da EXP okuyorsa Kasnak’ı yine kullanabilirsiniz. <a href="https://github.com/Kasnak/Kasnak/issues">Bize yazın</a>, ekleyelim.',
   'mp.get': 'Kasnak’ı indirin',
   'mp.open': 'Dosya açın ve dönüştürün',
+
+  // privacy/
+  'pr.title': 'Gizlilik | Kasnak',
+  'pr.desc': 'Kasnak’ta hesap ve reklam yoktur, tasarımlarınız sizde kalır. Web sitesi, Kasnak Web ve masaüstü uygulaması neyi kime gönderir?',
+  'pr.h': 'Gizlilik',
+  'pr.p': 'Kasnak’ta hesap ve reklam yoktur, veri satmayız. Siz bir yere göndermeyi seçmedikçe tasarımlarınız cihazınızda kalır.',
+  'pr.1h': 'Bu web sitesi ve Kasnak Web',
+  'pr.1a': 'kasnak.org ve app.kasnak.org ziyaretlerini <a href="https://www.goatcounter.com/privacy">GoatCounter</a> ile sayarız. Çerez kullanmaz, IP adresi saklamaz. Açılan sayfa, geldiğiniz site, tarayıcı türü, ekran boyutu ve ülke gibi bilgileri görürüz; kim olduğunuzu görmeyiz.',
+  'pr.1b': 'İki site de GitHub’da barınır. Her barındırma hizmeti gibi GitHub da bir sayfayı açtığınızda IP adresinizi alır. Web sitesi en yeni sürümü de GitHub’a sorar. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’ın gizlilik bildirimine</a> bakın.',
+  'pr.1c': 'Tema gibi ayarlarınız tarayıcınızda tutulur. Kasnak Web tasarımlarınızı tarayıcınızda açar, bir yere yüklemez.',
+  'pr.2h': 'Masaüstü uygulaması',
+  'pr.2a': 'Uygulama hiçbir şey saymaz ve hakkınızda rapor göndermez. Günde bir kez GitHub’a yeni sürüm olup olmadığını sorar; bunu Ayarlar’dan kapatabilirsiniz. Kasnak çökerse rapor, siz paylaşmaya karar verene kadar bilgisayarınızda kalır.',
+  'pr.3h': 'Kullanırsanız yapay zekâ',
+  'pr.3a': 'Yapay zekâ yardımcısı ancak siz bir hizmet ayarladıktan sonra çalışır. Kasnak, çevrimiçi bir hizmete tasarım ya da resim göndermeden önce size sorar; sonrasında o hizmetin gizlilik kuralları geçerlidir. Erişim anahtarınız bilgisayarınızın parola deposunda saklanır. Diğer yapay zekâ uygulamaları Kasnak’a ancak siz Ayarlar’da izin verirseniz ulaşır.',
+  'pr.4h': 'Sosyal medya hesaplarımız',
+  'pr.4a': 'Instagram, Facebook, Threads ve Pinterest gibi kendi hesaplarımızdaki gönderileri, kendi sunucumuzdaki bir araçla planlar ve yayımlarız. Bu araç yalnızca bizim hesaplarımıza bağlanır, yalnızca kendi gönderilerimizi ve onların sayılarını okur. Başkaları hakkında veri toplamaz. Bize bir ağda yazdıklarınız o ağın kurallarına tabidir.',
+  'pr.5h': 'Sorular',
+  'pr.5a': 'Bize <a href="https://github.com/Kasnak/Kasnak/issues">GitHub’da</a> sorun; oraya yazdıklarınız herkese açıktır. Bu sayfada bir şey değiştiğinde aşağıdaki tarihi değiştiririz; eski sürümler Kasnak’ın açık kaynak kodunda kalır.',
+  'pr.date': 'Son değişiklik: 25 Aralık 2026.',
 };
 
 /** Strings built in code. */
