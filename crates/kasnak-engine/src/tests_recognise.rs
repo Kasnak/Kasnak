@@ -143,7 +143,7 @@ fn mean_distance(of: &[Vec<Point>], to: &[Vec<Point>]) -> Option<f64> {
             n += 1;
         }
     }
-    (n > 0 && !to.is_empty()).then(|| sum / n as f64)
+    (n > 0 && !to.is_empty()).then_some(sum / n as f64)
 }
 
 /// The design's satin objects (columns, satin shapes, satin text) as the columns Kasnak sews.
