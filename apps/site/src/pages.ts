@@ -12,6 +12,7 @@ export const PAGES: Record<string, string> = {
   '/': '/tr/',
   '/open-embroidery-files/': '/tr/nakis-dosyasi-acma/',
   '/machines/': '/tr/nakis-makineleri/',
+  '/privacy/': '/tr/gizlilik/',
 };
 export const fileOf = (path: string): string => `${path.slice(1)}index.html`;
 
