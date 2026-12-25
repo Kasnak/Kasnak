@@ -546,7 +546,7 @@ fn centre_fraction(o: &Object, q: Point) -> Option<f64> {
         }
     }
     let (dist, s) = best?;
-    (dist <= p.width.max(1.0) + 2.0 && total > 0.0).then(|| s / total)
+    (dist <= p.width.max(1.0) + 2.0 && total > 0.0).then_some(s / total)
 }
 
 /// Cut a column around position `t` (0..1 along its centre line) into three pieces: before the
