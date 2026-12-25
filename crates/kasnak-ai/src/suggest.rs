@@ -70,7 +70,7 @@ fn area_and_width(design: &Design, id: ObjectId) -> Option<(f64, f64)> {
     let polys = path.transform(&o.transform).flatten(0.05);
     let area: f64 = polys.iter().map(|p| p.signed_area()).sum::<f64>().abs();
     let perimeter: f64 = polys.iter().map(|p| p.length()).sum();
-    (perimeter > 0.0).then(|| (area, 2.0 * area / perimeter))
+    (perimeter > 0.0).then_some((area, 2.0 * area / perimeter))
 }
 
 fn region_list(design: &Design, ids: &[ObjectId], id_len: usize) -> String {
