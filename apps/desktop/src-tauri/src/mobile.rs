@@ -2,11 +2,12 @@
 //!
 //! The system pickers and "Open with" hand out an address (`content://…` on Android, `file://…`
 //! on iOS) instead of a path; plugin-fs opens both kinds. Sharing hands copies in the app's cache
-//! to another app: a small Kotlin plugin on Android (`SharePlugin.kt`), `navigator.share` on iOS.
+//! to another app. A small Kotlin plugin writes and shares on Android (`FilesPlugin.kt`); iOS shares
+//! with `navigator.share`.
 
 use crate::host::MAX_READ_BYTES;
 use crate::session::CmdResult;
-use std::io::{Read, Write};
+use std::io::Read;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
@@ -29,11 +30,16 @@ pub fn read(app: &AppHandle, address: &str) -> CmdResult<Vec<u8>> {
 }
 
 /// Replace the content of the file the save dialog made.
+#[cfg(not(target_os = "android"))]
 pub fn write(app: &AppHandle, address: &str, bytes: &[u8]) -> CmdResult<()> {
+    use std::io::Write;
     let options = OpenOptions::new().write(true).truncate(true).create(true).clone();
     let mut file = open(app, address, options)?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| format!("cannot save the file: {e}"))
 }
+
+#[cfg(target_os = "android")]
+pub use android::write;
 
 /// The name people see for a picked file (an Android address does not contain it).
 #[tauri::command]
@@ -49,20 +55,31 @@ pub mod android {
     use crate::framing::{base_name, split_frame};
     use crate::host::raw_body;
     use crate::session::{CmdResult, blocking};
+    use base64::Engine as _;
     use serde::Deserialize;
     use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
     use tauri::{AppHandle, Manager, Wry, ipc::Request};
 
-    /// `SharePlugin.kt` in the Android project.
-    struct Share(PluginHandle<Wry>);
+    /// `FilesPlugin.kt` in the Android project.
+    struct Files(PluginHandle<Wry>);
 
-    pub fn share_plugin() -> TauriPlugin<Wry> {
-        Builder::new("kasnak-share")
+    pub fn files_plugin() -> TauriPlugin<Wry> {
+        Builder::new("kasnak-files")
             .setup(|app, api| {
-                app.manage(Share(api.register_android_plugin("org.kasnak.app", "SharePlugin")?));
+                app.manage(Files(api.register_android_plugin("org.kasnak.app", "FilesPlugin")?));
                 Ok(())
             })
             .build()
+    }
+
+    /// Not through plugin-fs: it detaches the file descriptor, so Android notes the size before the
+    /// bytes are there and other apps see an empty file.
+    pub fn write(app: &AppHandle, address: &str, bytes: &[u8]) -> CmdResult<()> {
+        let base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        app.state::<Files>()
+            .0
+            .run_mobile_plugin::<()>("write", serde_json::json!({ "address": address, "base64": base64 }))
+            .map_err(|e| format!("cannot save the file: {e}"))
     }
 
     #[derive(Deserialize)]
@@ -91,7 +108,7 @@ pub mod android {
                 std::fs::write(&path, bytes).map_err(|e| format!("cannot share {}: {e}", f.name))?;
                 paths.push(path);
             }
-            app.state::<Share>()
+            app.state::<Files>()
                 .0
                 .run_mobile_plugin::<()>("share", serde_json::json!({ "files": paths }))
                 .map_err(|e| e.to_string())

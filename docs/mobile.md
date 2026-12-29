@@ -17,15 +17,17 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
 - **Desktop only** (`cfg(desktop)` in `lib.rs`, a desktop target table in `Cargo.toml`): MCP, AI assistant, design
   library, updater, single instance, window state, Portrait. The front end asks `engine.platform === 'mobile'`;
   `apps/desktop/src/engine/host.ts` picks the phone host at build time (`TAURI_ENV_PLATFORM`).
-- **Files** (`src/mobile.rs`): the pickers and "Open with" give an address (`content://…`, `file://…`), read and written
-  through `tauri-plugin-fs`. An opened file is read once and has no place to save to, so the first Save asks; after that
-  Save writes to the chosen file. The system pickers cannot filter by `.kas` or `.dst`, so every file can be picked and
-  the engine says when it cannot read one.
+- **Files** (`src/mobile.rs`): the pickers and "Open with" give an address (`content://…`, `file://…`), read through
+  `tauri-plugin-fs`; on Android `FilesPlugin.kt` writes them, because through plugin-fs other apps see an empty file. An
+  opened file is read once and has no place to save to, so the first Save asks; after that Save writes to the chosen
+  file. The system pickers cannot filter by `.kas` or `.dst`, so every file can be picked and the engine says when it
+  cannot read one.
+- **Bytes to Rust**: Android's web view hides request bodies, so `ipc.ts` sends them as base64 there.
 - **Opened from another app**: `RunEvent::Opened` puts the address in the same queue as a double-clicked file on a
   computer. Android has no type for `.dst` and friends and sends them as `application/octet-stream`, so Kasnak is
   offered for any such file.
 - **Share…** in the export window: Android copies the files to the app's cache (`share/`) and opens the share sheet
-  (`SharePlugin.kt`, read-only FileProvider addresses). iOS uses the web view's `navigator.share`.
+  (`FilesPlugin.kt`, read-only FileProvider addresses). iOS uses the web view's `navigator.share`.
 - **Closed by the system**: phones end apps in the background without asking. The autosave runs a few seconds after each
   change and stays until the design is saved, so the next start offers it back.
 - **Bars and keyboard**: on Android `MainActivity.kt` keeps the page clear of the status bar, a camera cutout and the
@@ -74,7 +76,7 @@ Ready without a Mac: the code behind `cfg(mobile)` / `cfg(target_os = "ios")`, `
 6. Check what could not be checked here:
    - opening from Files, Mail and "Share" in another app: `.kas`, `.dst`, `.pes`;
    - saving, then saving again to the same file, also after the app was in the background;
-   - **Share…**: if the web view offers no `navigator.share` with files, a small Swift plugin beside `SharePlugin.kt` is needed;
+   - **Share…**: if the web view offers no `navigator.share` with files, a small Swift plugin like `FilesPlugin.kt` is needed;
    - pinch, pan, Apple Pencil with a resting palm, long press for the menu, double tap;
    - the keyboard over the text field, the notch and the home bar, turning the device, two apps side by side on iPad;
    - leaving the app with unsaved work and coming back after the system closed it.

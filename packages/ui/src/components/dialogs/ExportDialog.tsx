@@ -146,7 +146,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </label>
           );
         })}
-        {picked.length > 1 && <p className="k-field-hint">{t(c.root.host.pickFolder && c.root.host.writeNewFile ? 'export.folderHint' : 'export.downloadHint')}</p>}
+        {picked.length > 1 && c.engine.platform !== 'mobile' && <p className="k-field-hint">{t(c.root.host.pickFolder && c.root.host.writeNewFile ? 'export.folderHint' : 'export.downloadHint')}</p>}
       </div>
       <div className="k-field">
         <label className="k-field-label" htmlFor="k-export-name">
@@ -178,7 +178,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         <span className="k-field-label">{t('prod.exportSet.title')}</span>
         <ToggleRow label={t('prod.exportSet.worksheet')} checked={worksheet && canReport} disabled={!canReport} hint={canReport ? undefined : t('prod.report.unavailableShort')} onChange={setWorksheet} />
         <ToggleRow label={t('prod.exportSet.png')} checked={png} onChange={setPng} />
-        <p className="k-field-hint">{t(c.root.host.writeFile ? 'prod.exportSet.hintDesktop' : 'prod.exportSet.hintWeb', { machine: machine ? machineLabel(t, machine) : '' })}</p>
+        {c.engine.platform !== 'mobile' && <p className="k-field-hint">{t(c.root.host.writeFile ? 'prod.exportSet.hintDesktop' : 'prod.exportSet.hintWeb', { machine: machine ? machineLabel(t, machine) : '' })}</p>}
       </div>
       )}
       {stats && (
