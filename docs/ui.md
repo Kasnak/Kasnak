@@ -1132,10 +1132,10 @@ tool groups. Upright: canvas, then the open panel, then `PhoneSheetBar` (**Prope
 open at a time) and the tools at the bottom. Sideways: tools left, the panel right. The status line floats on
 the canvas as pills (stitches, issues, Show, fit); the tool options are one row that scrolls sideways. Selecting
 something leaves the canvas free; the properties open by themselves only when one of their fields asks for the
-focus (new text). Tablets keep the normal layout. Without a saved choice, touch screens start with large touch
+focus (new text). Tablets keep the normal layout and start in the Guided style, whose tool bar fits with large targets. Without a saved choice, touch screens start with large touch
 targets; tooltips need a pointer that can hover. The insets of a notch or home bar are `env(safe-area-inset-*)`
 (`viewport-fit=cover` in the apps' `index.html`). Pictures: `docs/ux/phone-layout.jpg` (grey frame = before),
-`docs/ux/phone-sideways-tablet.jpg`. Checks: `PhoneLayout.test.tsx`.
+`docs/ux/phone-sideways-tablet.jpg`, `docs/ux/tablet-toolbar.jpg` (iPad). Checks: `PhoneLayout.test.tsx`.
 
 ### Interface size and touch (CU-09)
 

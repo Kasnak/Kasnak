@@ -54,4 +54,13 @@ describe('phone layout', () => {
     await waitFor(() => expect(order.getAttribute('aria-expanded')).toBe('true'));
     expect(props.getAttribute('aria-expanded')).toBe('false');
   });
+
+  it.each([
+    ['guided', undefined],
+    ['studio', 'studio'],
+  ])('a tablet starts in the %s style when %s was chosen', async (style, saved) => {
+    device(820, 1180);
+    render(<KasnakApp engine={createMockEngine({ settings: { [SETTINGS.firstRun]: true, ...(saved && { [SETTINGS.uiStyle]: saved }) } })} />);
+    await waitFor(() => expect(document.querySelector<HTMLElement>('.kasnak-app')?.dataset).toMatchObject({ touch: '', uiStyle: style }));
+  });
 });

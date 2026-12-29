@@ -4,6 +4,7 @@
 // the store; they never call the engine directly for document changes.
 
 import type { i18n as I18n, TFunction } from 'i18next';
+import { coarsePointer } from '../app/device';
 import { matchLanguage } from '../i18n';
 import {
   FORMATS,
@@ -291,7 +292,8 @@ export class Controller {
     this.set({
       language: lang,
       theme: theme ?? 'system',
-      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'studio',
+      // with large touch targets the studio tool bar is longer than a tablet's screen (D-121)
+      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : coarsePointer() ? 'guided' : 'studio',
       showGrid: grid ?? true,
       showRulers: rulers ?? !this.store.getState().phone,
       showJumps: jumps ?? false,
