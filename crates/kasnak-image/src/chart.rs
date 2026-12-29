@@ -8,7 +8,7 @@
 //! working on the image colors; only the returned threads (color, name, brand, code) come from
 //! the chart.
 
-use crate::color::{Lab, ciede2000, lab_to_rgb};
+use crate::color::{Lab, lab_to_rgb};
 use crate::quantize::{BG, Quantized};
 use kasnak_core::{Error, Result, Thread};
 use kasnak_threads::ThreadChart;
@@ -75,7 +75,9 @@ impl ChartMatcher {
     }
 
     /// Index of the chart thread nearest to `c` among those at least `min_de00` from `other`.
+    #[cfg(any(feature = "portrait-model", test))]
     pub fn nearest_apart(&self, c: Lab, other: Lab, min_de00: f64) -> Option<usize> {
+        use crate::color::ciede2000;
         let lab = |i: usize| crate::color::rgb8_to_lab(self.threads[i].color);
         let far = (0..self.candidates).filter(|&i| ciede2000(lab(i), other) >= min_de00);
         far.min_by(|&a, &b| ciede2000(lab(a), c).total_cmp(&ciede2000(lab(b), c)))

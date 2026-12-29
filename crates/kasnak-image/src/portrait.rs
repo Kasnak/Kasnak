@@ -1369,7 +1369,7 @@ fn paint_area(w: usize, h: usize, pts: &[(f64, f64)], mut f: impl FnMut(usize)) 
         let mut xs: Vec<f64> = (0..n)
             .filter_map(|k| {
                 let (a, b) = (pts[k], pts[(k + 1) % n]);
-                ((a.1 <= v) != (b.1 <= v)).then(|| a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1))
+                ((a.1 <= v) != (b.1 <= v)).then_some(a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1))
             })
             .collect();
         xs.sort_by(f64::total_cmp);

@@ -687,7 +687,7 @@ fn side_x(lens: &[(f64, f64)], side: f64, v: f64, outer: bool) -> Option<f64> {
     let n = lens.len();
     let xs = (0..n).filter_map(|k| {
         let (a, b) = (lens[k], lens[(k + 1) % n]);
-        ((a.1 <= v) != (b.1 <= v)).then(|| side * (a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1)))
+        ((a.1 <= v) != (b.1 <= v)).then_some(side * (a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1)))
     });
     let x = if outer { xs.max_by(f64::total_cmp) } else { xs.min_by(f64::total_cmp) };
     x.map(|x| side * x)
