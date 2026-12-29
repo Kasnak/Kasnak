@@ -11,6 +11,11 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
+  handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and
+  **Cancel** buttons. After a pen was used, a finger moves the view and a resting palm does nothing. The mouse works as before.
+
 ## [0.9.1] — 2026-12-20
 
 ### Added

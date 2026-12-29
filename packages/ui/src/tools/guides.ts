@@ -10,6 +10,7 @@ import { cmdLabel } from '../app/labels';
 import type { Controller } from '../store/controller';
 import { snapPoint } from './snap';
 import type { ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 /** Pointer distance (screen px) that grabs a guide. */
 export const GUIDE_HIT_PX = 4;
@@ -31,7 +32,7 @@ export const guidesOf = (ctx: Pick<ToolContext, 'state'>): Guide[] => ctx.state(
 export function guideAt(ctx: ToolContext, screen: Point): number | null {
   const gs = guidesOf(ctx);
   let best: number | null = null;
-  let bd = GUIDE_HIT_PX;
+  let bd = reach(GUIDE_HIT_PX);
   gs.forEach((g, i) => {
     const s = ctx.toScreen(g.orientation === 'vertical' ? { x: g.position, y: 0 } : { x: 0, y: g.position });
     const d = g.orientation === 'vertical' ? Math.abs(s.x - screen.x) : Math.abs(s.y - screen.y);

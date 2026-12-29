@@ -24,6 +24,7 @@ import { overrideOf, resetOverrides, rotateVec, withOverrides } from '../letteri
 import { singleText } from '../lettering/commands';
 import { createGlyphFeed, hasGlyphLayout } from '../lettering/glyphFeed';
 import { glyphObjectKey, placementDeltaToLetter, placementsOnCanvas, type EngineLetters } from '../lettering/placements';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 9;
 const DRAG_PX = 3;
@@ -215,13 +216,13 @@ export function createLettersTool(ctx: ToolContext): Tool {
     const grab = ls.find((l) => sel.has(l.index));
     if (grab) {
       const k = knobs(grab);
-      if (dist(k.rotate, e.screen) <= HIT_PX) return 'rotate';
-      if (dist(k.scale, e.screen) <= HIT_PX) return 'scale';
+      if (dist(k.rotate, e.screen) <= reach(HIT_PX)) return 'rotate';
+      if (dist(k.scale, e.screen) <= reach(HIT_PX)) return 'scale';
     }
     const sh = shadowHandle();
-    if (sh && dist(ctx.toScreen(sh), e.screen) <= HIT_PX + 1) return 'shadow';
+    if (sh && dist(ctx.toScreen(sh), e.screen) <= reach(HIT_PX) + 1) return 'shadow';
     let best: number | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     for (const l of ls) {
       const d = dist(ctx.toScreen(l.centre), e.screen);
       if (d < bd) {
@@ -317,7 +318,7 @@ export function createLettersTool(ctx: ToolContext): Tool {
     flushNudge();
     const o = target();
     if (!o) {
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => id && ctx.controller.select([id]));
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => id && ctx.controller.select([id]));
       return;
     }
     const h = hitTest(e);
@@ -359,7 +360,7 @@ export function createLettersTool(ctx: ToolContext): Tool {
       return;
     }
     const d = drag;
-    const far = 'screen' in d ? dist(e.screen, d.screen) > DRAG_PX : true;
+    const far = 'screen' in d ? dist(e.screen, d.screen) > reach(DRAG_PX) : true;
     if (!d.moved && !far) return;
     d.moved = true;
     const loc = ctx.t('lettering.letters.unit');
@@ -477,7 +478,7 @@ export function createLettersTool(ctx: ToolContext): Tool {
           publish();
           return;
         }
-        void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+        void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
           if (id && id !== objId) ctx.controller.select([id]);
           else if (!id) leave();
         });

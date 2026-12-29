@@ -11,6 +11,7 @@ import { angleLineTarget, canHaveAngleLines, toShapeLine, worldAngleLines } from
 import type { MarksPreview } from './marks';
 import { nearestOnLine } from './reshapeGeometry';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 7;
 const DRAG_PX = 4;
@@ -62,7 +63,7 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
 
   const hitEnd = (o: KObject, screen: Point): { index: number; end: 0 | 1 } | null => {
     let best: { index: number; end: 0 | 1 } | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     worldAngleLines(o).forEach(([a, b], index) =>
       ([a, b] as const).forEach((p, end) => {
         const d = dist(ctx.toScreen(p), screen);
@@ -76,7 +77,7 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
   };
 
   const hitLine = (o: KObject, world: Point): number | null => {
-    const tol = ctx.px(HIT_PX);
+    const tol = ctx.px(reach(HIT_PX));
     let best: number | null = null;
     let bd = tol;
     worldAngleLines(o).forEach(([a, b], i) => {
@@ -112,7 +113,7 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
       const o = target();
       if (!o) {
         // pick an object that takes angle lines
-        void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+        void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
           const hit = id ? ctx.state().design?.objects.find((x) => x.id === id) : null;
           if (hit && canHaveAngleLines(hit)) ctx.controller.select([hit.id]);
           else if (hit) ctx.controller.toast('info', ctx.t('canvasK1.angleLinesNotHere'));
@@ -137,7 +138,7 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
     },
     move(e) {
       if (!drag) return;
-      if (!drag.moved && dist(e.screen, drag.start) <= DRAG_PX) return;
+      if (!drag.moved && dist(e.screen, drag.start) <= reach(DRAG_PX)) return;
       drag.moved = true;
       if (drag.k === 'new') drag.b = constrain(drag.a, e.world, e.shift);
       else {

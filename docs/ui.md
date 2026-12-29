@@ -1133,6 +1133,14 @@ Touch mode (`.kasnak-app[data-touch]`, `html[data-k-touch]`) gives 40 px buttons
 switches and chips, and draws canvas handles 1.6× (hit tolerances are the tools' business; ui-canvas
 reads `touchMode`). Host settings `ui.scale`, `ui.touch`.
 
+**Fingers and pens on the canvas (D-121)**, `CanvasView`: two fingers zoom and pan (`pinchBy`), one finger is the
+tool's. The first finger waits until it moves 8 px or lifts, because a second one may follow; so a pinch never
+places a point or moves an object. A press longer than 600 ms opens the context menu and is not a tap. After a pen
+was used, a moving finger pans, a tap still selects, and touches while the pen is down (a resting palm) are ignored.
+Tools compare distances with `reach(…)` (`lib/fingers.ts`): twice as far while a finger is in use, unchanged for mouse
+and pen; a new tool should do the same. Tools that end with Enter show **Done** and **Cancel** in the options bar in touch
+mode. Checks: `Touch.test.tsx`.
+
 ### Context help (HL-05)
 
 F1 (rebindable, works while typing) opens a card over the canvas for the focused panel (history,

@@ -19,6 +19,7 @@ import { curveNodes } from './arcs';
 import { roundnessOf, tensionFor } from './spline';
 import { loadTracePrefs } from './tracePrefs';
 import { markNewText } from '../lettering/fonts';
+import { reach } from '../lib/fingers';
 
 /**
  * Snap a pointer for drawing (`bypass`: the held modifier that places freely). With `from` (the
@@ -210,7 +211,7 @@ export function createPenTool(ctx: ToolContext): Tool {
     down(e) {
       // right click: an automatic smooth point (as the point tools' curve points)
       if (e.button !== 0 && e.button !== 2) return;
-      if (!base && nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= CLOSE_PX) {
+      if (!base && nodes.length >= 2 && dist(ctx.toScreen(nodes[0].p), e.screen) <= reach(CLOSE_PX)) {
         finish(true);
         return;
       }

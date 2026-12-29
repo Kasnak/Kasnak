@@ -41,6 +41,7 @@ import { nextInStack, objectsByStroke, objectsUnder } from './lasso';
 import type { MarksPreview } from './marks';
 // shaping builders: rotation centre, copies on release (Ctrl: move, Alt / Ctrl: turn), Transform again
 import { commitTransform as commitWithMemory, pivotOf, pivotRadiusPx, pivotShown, pivotTarget, setPivot, togglePivotShown } from '../builders/transform';
+import { reach } from '../lib/fingers';
 
 const DRAG_THRESHOLD_PX = 3;
 
@@ -92,16 +93,25 @@ export function createSelectTool(ctx: ToolContext): Tool {
   const handleAt = (screen: Point): HandleId | null => {
     const sb = screenBox();
     if (!sb || movable().length === 0) return null;
+    // Inside a small box a finger means "move": the handles reach in no further than a quarter of it.
+    const inside = screen.x > sb.min.x && screen.x < sb.max.x && screen.y > sb.min.y && screen.y < sb.max.y;
+    const quarter = Math.min(sb.max.x - sb.min.x, sb.max.y - sb.min.y) / 4;
+    let best = inside ? Math.min(reach(HANDLE_HIT_PX), Math.max(HANDLE_HIT_PX, quarter)) : reach(HANDLE_HIT_PX);
+    let id: HandleId | null = null;
     for (const h of handlePoints(sb.min, sb.max)) {
-      if (dist(h.p, screen) <= HANDLE_HIT_PX) return h.id;
+      const d = dist(h.p, screen);
+      if (d < best || (d === best && !id)) {
+        best = d;
+        id = h.id;
+      }
     }
-    return null;
+    return id;
   };
 
   const angleKnobAt = (screen: Point): boolean => {
     const s = ctx.state();
     const h = stateAngleHandle(s, ctx.toScreen);
-    return !!h && dist(h.knob, screen) <= HANDLE_HIT_PX + 2;
+    return !!h && dist(h.knob, screen) <= reach(HANDLE_HIT_PX) + 2;
   };
 
   /** The rotation-centre target under the pointer. */
@@ -119,7 +129,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
     if (!o) return null;
     for (const which of ['exit', 'entry'] as const) {
       const p = o[which];
-      if (p && dist(ctx.toScreen(p), screen) <= HANDLE_HIT_PX) return { id: o.id, which };
+      if (p && dist(ctx.toScreen(p), screen) <= reach(HANDLE_HIT_PX)) return { id: o.id, which };
     }
     return null;
   };
@@ -132,8 +142,8 @@ export function createSelectTool(ctx: ToolContext): Tool {
   const backdropHandleAt = (screen: Point): { op: 'resize' | 'rotate'; corner: number } | null => {
     const h = backdropHandles(ctx.state(), ctx.toScreen);
     if (!h) return null;
-    if (dist(h.knob, screen) <= HANDLE_HIT_PX + 2) return { op: 'rotate', corner: 0 };
-    const i = h.corners.findIndex((c) => dist(c, screen) <= HANDLE_HIT_PX);
+    if (dist(h.knob, screen) <= reach(HANDLE_HIT_PX) + 2) return { op: 'rotate', corner: 0 };
+    const i = h.corners.findIndex((c) => dist(c, screen) <= reach(HANDLE_HIT_PX));
     return i >= 0 ? { op: 'resize', corner: i } : null;
   };
   const startBackdrop = (op: 'move' | 'resize' | 'rotate', at: Point, corner = 0) => {
@@ -341,7 +351,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
         const s = ctx.state();
         if (mode.kind !== 'idle' || !s.design || s.design.objects.length === 0) break;
         try {
-          const id = await ctx.controller.hitTest(p, ctx.px(5));
+          const id = await ctx.controller.hitTest(p, ctx.px(reach(5)));
           if (mode.kind === 'idle') void ctx.controller.setHover(id);
         } catch {
           /* ignore */
@@ -356,13 +366,13 @@ export function createSelectTool(ctx: ToolContext): Tool {
   const radiusHandleAt = (screen: Point): { rr: SelectedRoundedRect; corner: number } | null => {
     const rr = selectedRoundedRect(ctx.state());
     if (!rr) return null;
-    const h = radiusHandles(rr, ctx.toScreen).find((x) => dist(x.screen, screen) <= HANDLE_HIT_PX - 2);
+    const h = radiusHandles(rr, ctx.toScreen).find((x) => dist(x.screen, screen) <= reach(HANDLE_HIT_PX) - 2);
     return h ? { rr, corner: h.corner } : null;
   };
 
   /** SE-04: select the next object down the stack under the pointer and offer a chooser. */
   const stackPick = async (e: CanvasPointer) => {
-    const stack = await objectsUnder(ctx, e.world, ctx.px(5));
+    const stack = await objectsUnder(ctx, e.world, ctx.px(reach(5)));
     const s = ctx.state();
     const cur = s.selection.length === 1 ? s.selection[0] : null;
     const next = nextInStack(stack, cur);
@@ -453,7 +463,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
       const pending: Extract<Mode, { kind: 'pending' }> = { kind: 'pending', start: e, inside, hit: undefined, last: e, dragging: false, guide: guideAt(ctx, e.screen) };
       mode = pending;
       void ctx.controller
-        .hitTest(e.world, ctx.px(5))
+        .hitTest(e.world, ctx.px(reach(5)))
         .then((hit) => {
           if (mode !== pending) return;
           pending.hit = hit;
@@ -492,7 +502,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
       }
       if (mode.kind === 'pending') {
         mode.last = e;
-        if (!mode.dragging && dist(e.screen, mode.start.screen) >= DRAG_THRESHOLD_PX) {
+        if (!mode.dragging && dist(e.screen, mode.start.screen) >= reach(DRAG_THRESHOLD_PX)) {
           mode.dragging = true;
           if (mode.inside || mode.hit !== undefined) beginDrag(mode);
         }
@@ -519,7 +529,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
           };
           if (m.hit !== undefined) finish(m.hit);
           else
-            void ctx.controller.hitTest(m.start.world, ctx.px(5)).then(finish);
+            void ctx.controller.hitTest(m.start.world, ctx.px(reach(5))).then(finish);
           break;
         }
         case 'guide':
@@ -550,7 +560,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
           if (!moved || m.ids.length === 0) {
             ctx.controller.cancelPreview();
             // a click on the rotate handle shows / hides the rotation-centre target
-            if (m.kind === 'rotate' && dist(ctx.toScreen(m.start), e.screen) < DRAG_THRESHOLD_PX) togglePivotShown(ctx.controller);
+            if (m.kind === 'rotate' && dist(ctx.toScreen(m.start), e.screen) < reach(DRAG_THRESHOLD_PX)) togglePivotShown(ctx.controller);
             break;
           }
           // Ctrl on release leaves a moved copy (Alt already means "no snapping" there); a turn leaves a copy with Alt
@@ -615,7 +625,7 @@ export function createSelectTool(ctx: ToolContext): Tool {
         return;
       }
       void ctx.controller
-        .hitTest(e.world, ctx.px(5))
+        .hitTest(e.world, ctx.px(reach(5)))
         .then((hit) => {
           if (!hit) {
             // CV-05: double-click a guide to type its position
