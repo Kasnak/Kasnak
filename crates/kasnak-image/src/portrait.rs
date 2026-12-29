@@ -149,6 +149,14 @@ const BEARD_MIN_SHARE: f64 = 0.2;
 /// Lower-face pixels with less chroma than this share of the face's median chroma (greyish)
 /// join a beard they touch (grey beards).
 const BEARD_GREY_CHROMA: f32 = 0.5;
+/// A grey or white patch in a full beard (a white chin; from level 3) gets a colour of its own:
+/// at least this much lighter than the hair's colour, greyish like a grey beard, and at least
+/// this large (mm², share of its beard). Smaller streaks stay part of the beard.
+const GREY_PATCH_DL: f32 = 16.0;
+const GREY_PATCH_MM2: f64 = 12.0;
+const GREY_PATCH_SHARE: f64 = 0.08;
+/// Its colour is its lighter tones (the gaps between the hairs are dark).
+const GREY_PATCH_L_PCT: f64 = 0.7;
 /// Gaps in a beard up to this size (mm) are closed; its outline is smoothed over the same radius.
 const BEARD_CLOSE_MM: f64 = 0.6;
 /// Dark photos: the people's lightness is stretched from its 2nd to its 98th percentile up to
@@ -1481,6 +1489,42 @@ fn find_glasses(
     found
 }
 
+/// Grey or white patches ([`GREY_PATCH_DL`]) of the full beards `beard`, as smooth shapes. Colours
+/// are averaged over the beard's own pixels first: a patch is hairs of both colours.
+fn grey_patches(
+    beard: &[bool],
+    lab: &[Lab],
+    (hair, skin): (Lab, Lab),
+    w: usize,
+    h: usize,
+    px_mm: f64,
+) -> Vec<usize> {
+    let r = ((BEARD_CLOSE_MM / px_mm).round() as usize).max(1);
+    let mean = |f: &dyn Fn(Lab) -> f32| -> Vec<f32> {
+        let v: Vec<f32> = beard.iter().zip(lab).map(|(&b, &c)| if b { f(c) } else { 0.0 }).collect();
+        blur(&v, w, h, r as f32)
+    };
+    let (weight, l) = (mean(&|_| 1.0), mean(&|c| c.l));
+    let (a, b) = (mean(&|c| c.a), mean(&|c| c.b));
+    let light: Vec<u8> = (0..w * h)
+        .map(|i| {
+            let k = weight[i].max(1e-3);
+            let grey = (a[i] / k).hypot(b[i] / k) <= BEARD_GREY_CHROMA * skin.chroma();
+            u8::from(beard[i] && grey && l[i] / k >= hair.l + GREY_PATCH_DL)
+        })
+        .collect();
+    let light = mode_filter_n(&light, w, h, r, 2);
+    let labels: Vec<u16> = (0..w * h).map(|i| if beard[i] { light[i].into() } else { BG }).collect();
+    let whole: Vec<u16> = beard.iter().map(|&b| if b { 0 } else { BG }).collect();
+    let (seg, beards) = (segment::segment(&labels, w, h), segment::segment(&whole, w, h));
+    let keep = |i: &usize| {
+        let (patch, all) = (&seg.regions[seg.id[*i] as usize], &beards.regions[beards.id[*i] as usize]);
+        let least = (GREY_PATCH_MM2 / (px_mm * px_mm)).max(GREY_PATCH_SHARE * all.area as f64);
+        beard[*i] && patch.color == 1 && patch.area as f64 >= least
+    };
+    (0..w * h).filter(keep).collect()
+}
+
 /// Colour analysis of the working image `work` with model classes `cls` (`px_mm`: estimated
 /// working pixel size; `hires`: the photo around a working-pixel rectangle for a face of the
 /// given width, for glasses).
@@ -1513,6 +1557,7 @@ pub(crate) fn analyze(
     for p in glasses.iter().flat_map(|g| &g.pieces) {
         paint_line(w, h, &p.pts, p.closed, 0.5 * p.width_px + 1.0, |i| frames[i] = true);
     }
+    let shaven = cls.clone();
     let accent =
         beards(&mut cls, &work.lab, w, h, (BEARD_MIN_MM2 / (px_mm * px_mm)) as usize, px_mm, lv, &frames);
     let facial_hair = robust_color(&work.lab, accent.iter().copied(), HAIR_L_PCT).map(|c| (accent, c));
@@ -1529,11 +1574,26 @@ pub(crate) fn analyze(
         (centers.len() - 1) as u16
     };
     let lab = &work.lab;
-    if let Some(c) = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR), HAIR_L_PCT) {
+    let skin = |c: u8| c == C_BODY || c == C_FACE;
+    if let Some(mut c) = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR), HAIR_L_PCT) {
+        let beard: Vec<bool> = (0..n).map(|i| cls[i] == C_HAIR && shaven[i] != C_HAIR).collect();
+        let face = robust_color(lab, (0..n).filter(|&i| skin(cls[i])), SKIN_L_PCT);
+        let patches = match face {
+            Some(face) if lv.small_hair_share.is_some() && beard.contains(&true) => {
+                grey_patches(&beard, lab, (c, face), w, h, px_mm)
+            }
+            _ => Vec::new(),
+        };
+        let mut grey = vec![false; n];
+        patches.iter().for_each(|&i| grey[i] = true);
+        c = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR && !grey[i]), HAIR_L_PCT).unwrap_or(c);
         let k = add(c, Part::Hair, &mut centers);
         (0..n).filter(|&i| cls[i] == C_HAIR).for_each(|i| labels[i] = k);
+        if let Some(c) = robust_color(lab, patches.iter().copied(), GREY_PATCH_L_PCT) {
+            let k = add(c, Part::Hair, &mut centers);
+            patches.iter().for_each(|&i| labels[i] = k);
+        }
     }
-    let skin = |c: u8| c == C_BODY || c == C_FACE;
     let mut skin_color = None;
     if let Some(mut c) = robust_color(lab, (0..n).filter(|&i| skin(cls[i])), SKIN_L_PCT) {
         let hue = c.b.atan2(c.a).to_degrees().clamp(SKIN_HUE_DEG.0, SKIN_HUE_DEG.1).to_radians();
@@ -1669,7 +1729,8 @@ pub(crate) fn analyze(
             (!r.is_bg()).then_some((r.color as usize, p))
         })
         .collect();
-    let face: Vec<bool> = cls.iter().map(|&c| c == C_FACE).collect();
+    // Beards are face here: no mouth line in a faceless portrait.
+    let face: Vec<bool> = shaven.iter().map(|&c| c == C_FACE).collect();
     let face = crate::dilate(&face, w, h, (EDGE_FACE_MM / px_mm).ceil() as usize);
     let allowed: Vec<bool> = (0..n).map(|i| !face[i] && !near_boundary[i]).collect();
     // Finger and hand separations are short.
@@ -2036,11 +2097,16 @@ fn accent_threads(
         .collect()
 }
 
+/// Sewing depth of a part's colours: clothes first, accessories last.
+fn sewing_depth(p: Part) -> f64 {
+    p as u8 as f64 * 1e9
+}
+
 /// Fill angle per region: one per colour, so all pieces of one colour (the hair on both sides of
 /// a face, the skin of arms and hands) look like one fill; touching colours at least 30° apart
 /// where possible (greedy, largest colour first), each as close as possible to the preferred angle
 /// of its largest region (rows across elongated shapes).
-pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>]) -> Vec<f64> {
+pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>], depth: &[f64]) -> Vec<f64> {
     const CANDIDATES: [f64; 6] = [0.0, 30.0, 60.0, 90.0, -60.0, -30.0];
     let diff = |a: f64, b: f64| {
         let d = (a - b).rem_euclid(180.0);
@@ -2066,6 +2132,11 @@ pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>]) -
                 touch[c].insert(seg.regions[q as usize].color as usize);
             }
         }
+    }
+    // A grey patch counts with the hair, so it does not turn the rows of the face.
+    let hair: Vec<usize> = (0..nc).filter(|&c| depth.get(c) == Some(&sewing_depth(Part::Hair))).collect();
+    if let [first, patches @ ..] = hair.as_slice() {
+        area[*first] += patches.iter().map(|&c| area[c]).sum::<u64>();
     }
     let mut order: Vec<usize> = (0..nc).filter(|&c| largest[c].is_some()).collect();
     order.sort_by_key(|&c| (std::cmp::Reverse(area[c]), c));
@@ -2141,7 +2212,7 @@ pub(crate) fn objects(
         }
         return Ok(assign_threads(objects, &centers, chart));
     }
-    let depth: Vec<f64> = parts.iter().map(|&p| p as u8 as f64 * 1e9).collect();
+    let depth: Vec<f64> = parts.iter().map(|&p| sewing_depth(p)).collect();
     let mut objects = build_objects(s, &seg, &classes, &centers, px_mm, &to_mm, &[], Some(&depth));
     let vec = Vectorize {
         tol_px: (s.tolerance_mm() / px_mm).max(0.8),
@@ -2872,6 +2943,33 @@ mod tests {
         assert_eq!(cls[60 * w + 41], C_HAIR, "the grey streak");
         assert_eq!(cls[60 * w + 30], C_HAIR, "the enclosed mouth");
         assert_eq!(cls[20 * w + 30], C_FACE, "the upper face");
+    }
+
+    #[test]
+    fn a_white_chin_is_a_patch_but_streaks_lips_and_light_brown_are_not() {
+        let (w, h) = (100, 60);
+        let (hair, skin) = (Lab::new(20.0, 5.0, 7.0), Lab::new(74.0, 12.0, 18.0));
+        let mut lab = vec![hair; w * h];
+        let mut beard = vec![false; w * h];
+        for y in 5..55 {
+            for x in 5..95 {
+                beard[y * w + x] = true;
+                lab[y * w + x] = match (x, y) {
+                    // The chin: white hairs with dark gaps between them.
+                    (30..60, 35..55) if (x + y) % 3 > 0 => Lab::new(75.0, -2.0, 4.0),
+                    (30..60, 15..20) => Lab::new(55.0, 28.0, 15.0), // lips
+                    (70..73, 10..40) => Lab::new(75.0, -2.0, 4.0),  // a streak
+                    (8..25, 30..50) => Lab::new(45.0, 10.0, 22.0),  // lit brown hairs
+                    _ => hair,
+                };
+            }
+        }
+        let patch = grey_patches(&beard, &lab, (hair, skin), w, h, 0.5);
+        let has = |x: usize, y: usize| patch.contains(&(y * w + x));
+        assert!(has(45, 45) && has(33, 50), "the chin");
+        assert!(!has(45, 17) && !has(71, 25) && !has(15, 40) && !has(50, 28), "nothing else");
+        let c = robust_color(&lab, patch.iter().copied(), GREY_PATCH_L_PCT).unwrap();
+        assert_eq!(c.l, 75.0, "the white of the hairs, not of the gaps");
     }
 
     fn garment_work(f: impl Fn(usize, usize) -> Option<Lab>) -> (Working, Vec<u8>) {

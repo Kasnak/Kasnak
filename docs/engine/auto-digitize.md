@@ -467,7 +467,13 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    streaks) is filled and the outline is smoothed over the same radius, so it reads as one shape. A
    beard of at least 2 mm² and 20 % of the face becomes hair (the upper face is never touched, so
    shadows there never turn into hair; on the bench, beards cover 22–29 % of the face, the largest
-   false blob — a shadowed chin — 18 %). **Small facial hair** (detail ≥ 3, faces without a full
+   false blob — a shadowed chin — 18 %). A **grey or white patch** in a full beard (a white chin;
+   detail ≥ 3, `grey_patches`, D-121) gets a colour of its own, the lighter tones of its hairs:
+   averaged over 0.6 mm, at least 16 L\* lighter than the hair's colour and under half the skin's
+   chroma, ≥ 12 mm² and ≥ 8 % of its beard, so streaks, lips and lit brown hair stay beard. It
+   counts with the hair when the fill angles are ranked (the face keeps its rows), and the whole
+   beard counts as face for the detail lines (no mouth line). On the bench the one white chin is
+   78 mm², 25 % of its beard; the other two full beards have no such pixel. **Small facial hair** (detail ≥ 3, faces without a full
    beard) is an **accent sewn on top of the skin**, like the glasses: it is not a region, so it
    changes neither the hair's colour nor the skin's area (an earlier version made it hair: the
    goatee darkened the pair photo's hair thread, two line shades then needed threads of their own,
@@ -604,8 +610,8 @@ threads, 14,057 stitches), the man with the cap (the black cap joins the hair's 
 machine, against the version before it): the older couple 6 threads, 14,403 stitches (was 5,
 14,051: her sunglasses, his round frames and light collar), the man in the dark 6,069 (6,178: a stray
 skin patch on his shirt is gone), the man with the cap 9,408 (9,391), the couple at night the same
-stitches in a lighter brown jacket, the other eight picture for picture the same; no cell
-over 6 layers. Digitizing a photo takes 0.4–0.8 s longer (five photos, one at a time: 1.2–2.7 s
+stitches in a lighter brown jacket, the bearded man 4 threads, 8,292 (3, 8,067: his white chin),
+the other seven picture for picture the same; no cell over 6 layers. Digitizing a photo takes 0.4–0.8 s longer (five photos, one at a time: 1.2–2.7 s
 before, 1.7–3.4 s now).
 
 **Weak / untested.** Dark or back-lit photos give dark silhouettes with few lines (the

@@ -1488,7 +1488,7 @@ fn build_objects(
     };
     let design_angle = design_fill_angle(seg, classes);
     #[cfg(any(feature = "portrait-model", test))]
-    let region_angles = portrait_depth.map(|_| portrait::fill_angles(seg, classes));
+    let region_angles = portrait_depth.map(|d| portrait::fill_angles(seg, classes, d));
     #[cfg(not(any(feature = "portrait-model", test)))]
     let region_angles: Option<Vec<f64>> = None;
     // Illustrations and photos: outlines come from the line-art layer (or there are none);

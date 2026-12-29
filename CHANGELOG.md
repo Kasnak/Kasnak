@@ -17,6 +17,8 @@ the build was made from uncommitted changes.
   Sunglasses get dark lenses.
 - Portrait (faceless): **a shirt or its print no longer melts into the skin.** A beige or pink shirt keeps a colour
   and a thread of its own next to the arms and the neck, and prints belong to the shirt.
+- Portrait (faceless): **a white or grey patch in a beard is sewn in its own colour** (from the middle detail level)
+  instead of the hair's.
 
 ## [0.9.1] — 2026-12-20
 
