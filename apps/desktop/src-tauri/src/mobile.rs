@@ -65,8 +65,15 @@ pub async fn keyboard_connected(app: AppHandle) -> bool {
     return ios::keyboard_connected(&app);
 }
 
-#[cfg(target_os = "ios")]
-pub use ios::hide_status_bar;
+/// iPhones held sideways hide the clock and the battery, but tao's window controller keeps them on. The page says
+/// when: tao reports no new size when the phone turns.
+#[tauri::command]
+pub async fn hide_status_bar(app: AppHandle, hide: bool) {
+    #[cfg(target_os = "ios")]
+    ios::hide_status_bar(&app, hide);
+    #[cfg(target_os = "android")]
+    let _ = (app, hide);
+}
 
 #[cfg(target_os = "ios")]
 mod ios {
@@ -90,17 +97,12 @@ mod ios {
         !keyboard.is_null()
     }
 
-    /// iPhones held sideways hide the clock and the battery, but tao's window controller keeps them on.
-    pub fn hide_status_bar(app: &AppHandle, sideways: bool) {
+    pub fn hide_status_bar(app: &AppHandle, hide: bool) {
         if let Some(page) = app.webview_windows().values().next() {
             let _ = page.with_webview(move |view| {
                 let controller = view.view_controller() as *mut AnyObject;
-                // SAFETY: on the main thread; tao gives its controller class this setter, and idiom 0 is a phone.
-                unsafe {
-                    let device: *mut AnyObject = msg_send![class!(UIDevice), currentDevice];
-                    let idiom: isize = msg_send![device, userInterfaceIdiom];
-                    let _: () = msg_send![controller, setPrefersStatusBarHidden: sideways && idiom == 0];
-                }
+                // SAFETY: on the main thread; tao gives its controller class this setter.
+                let _: () = unsafe { msg_send![controller, setPrefersStatusBarHidden: hide] };
             });
         }
     }

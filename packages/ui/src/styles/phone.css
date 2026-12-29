@@ -244,7 +244,14 @@
 }
 /* typing: the keyboard takes half the window, so the bars make room for the field */
 :root[data-k-keyboard] .kasnak-app[data-phone='portrait'] > :is(.k-toolbar, .k-sheetbar),
-:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-selbar, .k-tool-options):not(:focus-within) {
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-statusbar, .k-sequence, .k-selbar, .k-tool-options):not(:focus-within) {
+  display: none;
+}
+/* the top bar too, unless a lesson is about to point at one of its buttons */
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) {
+  --k-top-h: 0px;
+}
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) > .k-topbar {
   display: none;
 }
 
@@ -258,6 +265,10 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
+}
+/* searching while held sideways: the fonts found need the room */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-popover > .k-lt-chips {
+  display: none;
 }
 :root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips > .k-chip {
   flex: none;
@@ -276,8 +287,8 @@
   overflow-y: auto;
 }
 /* The object's name and its two rows of buttons stay on top of the panel, except where they would fill it. */
-.kasnak-app[data-phone] .k-panel-scroll {
-  scroll-padding-top: 160px;
+:root[data-k-finger] .k-panel-scroll {
+  scroll-padding-top: 170px;
 }
 @media (max-height: 720px) {
   .kasnak-app[data-phone] .k-object-top {

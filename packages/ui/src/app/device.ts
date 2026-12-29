@@ -9,7 +9,7 @@ export type PhoneLayout = 'portrait' | 'landscape' | null;
 
 const matches = (query: string): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
-/** A finger is the main pointer (phones, tablets), also when Android names an attached mouse or pen as the main one. */
+/** A finger is the main pointer (phones, tablets), also when Android names an attached mouse or pen as the main one: styles ask for `data-k-finger` on the root, not for `(pointer: coarse)`. */
 export const coarsePointer = (): boolean => matches('(pointer: coarse)') || /Android|iPhone|iPad/.test(navigator.userAgent);
 
 /** Is this a field the on-screen keyboard writes into? */

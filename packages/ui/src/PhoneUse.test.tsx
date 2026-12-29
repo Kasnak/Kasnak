@@ -137,7 +137,7 @@ describe('lists', () => {
     touchPhone();
     const engine = started();
     await addText();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Duplicate' })[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Duplicate' }))[0]);
     await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
     fireEvent.click(document.querySelectorAll('.k-sheetbar button')[1]);
     const cards = await waitFor(() => {
@@ -229,7 +229,7 @@ describe('lessons', () => {
     const sheet = (n: number) => document.querySelectorAll('.k-sheetbar button')[n].getAttribute('aria-expanded');
     await at(lessonsEn.fabric.steps.design.title);
     await addText();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Duplicate' })[0]); // the order step needs two
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Duplicate' }))[0]); // the order step needs two
     await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
     fireEvent.click(document.querySelectorAll('.k-sheetbar button')[0]); // the lesson has to open it again itself
     await at(lessonsEn.fabric.steps.machine.title);
