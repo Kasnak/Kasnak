@@ -120,6 +120,19 @@ describe('finishing a text', () => {
 });
 
 describe('rows that show when they are pointed at', () => {
+  // iOS points with the tap: a button that appears then swallows the tap, so with a finger it has to be there before
+  it('have no buttons that appear only then', async () => {
+    const { readFileSync } = await vi.importActual<{ readFileSync(file: string, as: 'utf8'): string }>('node:fs'); // vitest empties imported styles
+    const css = readFileSync('src/styles/index.css', 'utf8');
+    const target = (selector: string) => selector.trim().split(/\s+/).at(-1)!;
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /(^|[\s;])(opacity: 1|visibility: visible|display: (?!none))/.test(m[2])).flatMap((m) => m[1].split(','));
+    const pointed = rules.filter((r) => /:hover\s+\S/.test(r)).map(target);
+    const finger = rules.filter((r) => r.includes('[data-k-finger]')).map(target);
+    expect(pointed.length).toBeGreaterThan(4);
+    // the cards of the sewing order show theirs once they are selected
+    expect(pointed.filter((t) => !finger.includes(t) && t !== '.k-seq-actions')).toEqual([]);
+  });
+
   it('do not change under a finger: an iPhone swallows a tap that changes the page', async () => {
     touchPhone();
     started();

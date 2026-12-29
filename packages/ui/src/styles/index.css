@@ -4803,7 +4803,8 @@ p.k-field-hint {
 }
 .k-palette-item.active .k-palette-pin,
 .k-palette-item:hover .k-palette-pin,
-.k-palette-pin.active {
+.k-palette-pin.active,
+:root[data-k-finger] .k-palette-pin {
   opacity: 1;
 }
 .k-palette-pin.active {
