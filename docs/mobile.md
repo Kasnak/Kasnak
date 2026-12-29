@@ -6,7 +6,7 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
 
 | | Android | iPhone, iPad |
 |---|---|---|
-| State | builds on Windows; see "Tried so far" | **never built, never run**: the code and configuration are ready, a Mac is needed |
+| State | built and tried in an emulator; see "Tried so far" | **never built, never run**: the code and configuration are ready, a Mac is needed |
 | Identifier | `org.kasnak.app` | `org.kasnak.app` |
 | Oldest system | Android 7 (API 24) with an up-to-date Android System WebView (Chrome 111 or newer) | 16.4 (the interface needs `color-mix()` and container queries) |
 | Project | `src-tauri/gen/android` (in git, edited by hand) | `src-tauri/gen/apple`, made on the Mac by `tauri ios init` |
@@ -57,7 +57,16 @@ key or its password; losing it means a new app identity outside Play.
 
 ### Tried so far
 
-Nothing yet.
+29 December 2026, version 0.9.1 with the phone layout and touch input, in the Android 14 emulator (Pixel 7 size, web view
+Chrome 113) on GitHub's Linux machines:
+
+- **Test build**: start; draw a rectangle with a finger; zoom with two; lettering with the on-screen keyboard; save, then save
+  again to the same file; open from the system's file list and from another app; export VP3 and DST; the share sheet;
+  unsaved work offered again and restored after the app was ended; turned sideways.
+- **Release build** (made smaller by R8): start, open from another app, export window, share sheet.
+
+Not tried: a real phone or tablet, real fingers or a pen, a tablet-sized Android screen, Android 7 to 13, receiving a shared
+file in another app, a whole APK build on Windows (it was stopped before it finished).
 
 ## iPhone and iPad: what the Mac is needed for
 
