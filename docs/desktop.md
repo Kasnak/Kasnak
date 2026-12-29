@@ -26,7 +26,7 @@ apps/desktop/
 └─ src-tauri/                crate `kasnak-desktop` (binary `kasnak-desktop`, product "Kasnak")
    ├─ tauri.conf.json        window, CSP, bundle, .kas file association + exported UTI
    ├─ tauri.{windows,macos,linux}.conf.json  per-platform bundle additions
-   ├─ tauri.{android,ios}.conf.json, Info.ios.plist, gen/android  the phone and tablet apps (docs/mobile.md)
+   ├─ tauri.{android,ios}.conf.json, Info.ios.plist, gen/{android,apple}  the phone and tablet apps (docs/mobile.md)
    ├─ windows/installer-hooks.nsh  NSIS hooks: thumbnail provider + kasnak-mcp.exe
    ├─ linux/                 kasnak.thumbnailer + MIME type XML
    ├─ capabilities/          core + dialog permissions for the main window

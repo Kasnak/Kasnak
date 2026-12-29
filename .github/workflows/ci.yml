@@ -51,30 +51,22 @@ jobs:
       - name: Engine chain compiles for wasm32
         run: cargo check -p kasnak-engine -p kasnak-wasm --target wasm32-unknown-unknown
 
-  mobile:
-    name: Phone and tablet apps (${{ matrix.target }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: aarch64-linux-android
-          - os: macos-latest
-            target: aarch64-apple-ios
-    runs-on: ${{ matrix.os }}
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-linux-android
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # Compiles only: building and running the apps is by hand (docs/mobile.md).
+      # Compiles only: building and running the phone apps is by hand, iOS on a Mac (docs/mobile.md).
       - name: The app compiles
         run: |
-          export PATH="$PATH:${ANDROID_NDK_LATEST_HOME:-}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$PATH:$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android=aarch64-linux-android24-clang AR_aarch64_linux_android=llvm-ar
-          cargo clippy -p kasnak-desktop --target ${{ matrix.target }} -- -D warnings
+          cargo clippy -p kasnak-desktop --target aarch64-linux-android -- -D warnings
 
   frontend:
     name: Frontend

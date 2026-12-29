@@ -6,10 +6,10 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
 
 | | Android | iPhone, iPad |
 |---|---|---|
-| State | built and tried in an emulator; see "Tried so far" | **never built, never run**: the code and configuration are ready, a Mac is needed |
+| State | built and tried in an emulator; see "Tried so far" | built and tried in the iPhone and iPad simulators; never on a real device |
 | Identifier | `org.kasnak.app` | `org.kasnak.app` |
 | Oldest system | Android 7 (API 24) with an up-to-date Android System WebView (Chrome 111 or newer) | 16.4 (the interface needs `color-mix()` and container queries) |
-| Project | `src-tauri/gen/android` (in git, edited by hand) | `src-tauri/gen/apple`, made on the Mac by `tauri ios init` |
+| Project | `src-tauri/gen/android` (in git, edited by hand) | `src-tauri/gen/apple` (in git, made by `tauri ios init`; `project.yml` is edited by hand) |
 | Settings | `tauri.android.conf.json` over `tauri.conf.json` | `tauri.ios.conf.json`, `Info.ios.plist` over `tauri.conf.json` |
 
 ## How it is put together
@@ -20,12 +20,13 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
 - **Files** (`src/mobile.rs`): the pickers and "Open with" give an address (`content://…`, `file://…`), read through
   `tauri-plugin-fs`; on Android `FilesPlugin.kt` writes them, because through plugin-fs other apps see an empty file. An
   opened file is read once and has no place to save to, so the first Save asks; after that Save writes to the chosen
-  file. The system pickers cannot filter by `.kas` or `.dst`, so every file can be picked and the engine says when it
+  file. iOS gives file addresses with `%20` for a space; `file_name` turns them into names. The system pickers cannot filter by `.kas` or `.dst`, so every file can be picked and the engine says when it
   cannot read one.
 - **Bytes to Rust**: Android's web view hides request bodies, so `ipc.ts` sends them as base64 there.
 - **Opened from another app**: `RunEvent::Opened` puts the address in the same queue as a double-clicked file on a
   computer. Android has no type for `.dst` and friends and sends them as `application/octet-stream`, so Kasnak is
-  offered for any such file.
+  offered for any such file. On iOS `.kas` must not be declared as a kind of zip archive: the Files app would unpack a
+  design instead of opening it.
 - **Share…** in the export window: Android copies the files to the app's cache (`share/`) and opens the share sheet
   (`FilesPlugin.kt`, read-only FileProvider addresses). iOS uses the web view's `navigator.share`.
 - **Closed by the system**: phones end apps in the background without asking. The autosave runs a few seconds after each
@@ -68,28 +69,48 @@ Chrome 113) on GitHub's Linux machines:
 Not tried: a real phone or tablet, real fingers or a pen, a tablet-sized Android screen, Android 7 to 13, receiving a shared
 file in another app, a whole APK build on Windows (it was stopped before it finished).
 
-## iPhone and iPad: what the Mac is needed for
+## iPhone and iPad
 
-Ready without a Mac: the code behind `cfg(mobile)` / `cfg(target_os = "ios")`, `tauri.ios.conf.json`, `Info.ios.plist`
-(file types, no opening in place), the layout and touch input. CI checks that the Rust code compiles for
-`aarch64-apple-ios`; that says nothing about whether the app runs.
+Only on a Mac; GitHub does not build this app. Needs: Xcode with the iOS platform and a simulator, XcodeGen, CocoaPods, and once
 
-1. Xcode with the iOS platform, its command-line tools and CocoaPods (`brew install cocoapods`);
-   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`; `pnpm install`.
-2. `cd apps/desktop && pnpm tauri ios init`, then commit `src-tauri/gen/apple`.
-3. App icons (Apple refuses transparent ones):
-   `pnpm tauri icon src-tauri/icons/kasnak-icon-1024.png --ios-color "#F4EFE6" -o /tmp/icons` and copy
-   `/tmp/icons/ios/*` to `src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/`.
-4. `pnpm tauri ios dev "iPhone 17"` and an iPad simulator: start, draw, letter, save, open again, export DST and PES.
-5. Set `APPLE_DEVELOPMENT_TEAM` (in the shell, not in the repository) and run on a real iPhone and iPad.
-6. Check what could not be checked here:
-   - opening from Files, Mail and "Share" in another app: `.kas`, `.dst`, `.pes`;
-   - saving, then saving again to the same file, also after the app was in the background;
-   - **Share…**: if the web view offers no `navigator.share` with files, a small Swift plugin like `FilesPlugin.kt` is needed;
-   - pinch, pan, Apple Pencil with a resting palm, long press for the menu, double tap;
-   - the keyboard over the text field, the notch and the home bar, turning the device, two apps side by side on iPad;
-   - leaving the app with unsaved work and coming back after the system closed it.
-7. `pnpm tauri ios build --export-method app-store-connect`, upload to App Store Connect, TestFlight.
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
+
+```bash
+cd apps/desktop
+pnpm tauri ios build --debug --target aarch64-sim --ci   # an app for the simulator: no signing, no Apple account
+xcrun simctl install booted src-tauri/gen/apple/build/arm64-sim/Kasnak.app
+xcrun simctl launch booted org.kasnak.app
+cargo clippy -p kasnak-desktop --target aarch64-apple-ios-sim -- -D warnings
+```
+
+The Xcode project is made from `gen/apple/project.yml`: change that file, then run `xcodegen generate` in `gen/apple`
+(with the ignored `Externals` folder empty, or its build output ends up in the project). `TARGETED_DEVICE_FAMILY: "1,2"`
+is what makes it an iPad app too. A build writes the file types into
+`kasnak-desktop_iOS/Info.plist`; change them in `tauri.ios.conf.json` and `Info.ios.plist`. The icons are not transparent, because Apple refuses those:
+`pnpm tauri icon src-tauri/icons/kasnak-icon-1024.png --ios-color "#F4EFE6" -o /tmp/icons`, then copy `/tmp/icons/ios/*` to
+`Assets.xcassets/AppIcon.appiconset/`.
+
+### Tried so far
+
+29 December 2026, version 0.9.1 with the phone layout and touch input, test build, iOS 27.3 simulators (iPhone 17 and iPad Air
+11-inch), 14 steps by script on each, the pictures looked at (`docs/ux/iphone-ipad-simulator.jpg`): start; draw a rectangle; pinch
+to zoom; lettering with the on-screen keyboard; save, then save again to the same file; export VP3 and DST; the share sheet;
+open with the file picker and with a tap in the Files app; unsaved work restored after the app was ended; turned sideways.
+
+Not tried: a real iPhone or iPad, real fingers, Apple Pencil with a resting palm, a release build, iOS 16 to 26, receiving a
+shared file in another app, two apps side by side on an iPad.
+
+### What is left for a real device and the App Store
+
+These need the owner's Apple account, so nobody does them without the owner:
+
+1. Register `org.kasnak.app`, set `APPLE_DEVELOPMENT_TEAM` in the shell (not in the repository), switch on Developer Mode on
+   the device, connect it and run `pnpm tauri ios dev "<device>"`. **Any build for a device may make certificates and profiles
+   in the account**, because Tauri lets Xcode do that; the simulator build above does not.
+2. Go through "Not tried" on a real iPhone and iPad.
+3. `pnpm tauri ios build --export-method app-store-connect`, upload to App Store Connect, TestFlight, review.
 
 ## What only the owner can do
 

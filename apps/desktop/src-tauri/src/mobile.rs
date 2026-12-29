@@ -45,6 +45,12 @@ pub use android::write;
 #[tauri::command]
 pub async fn file_name(app: AppHandle, path: String) -> CmdResult<String> {
     crate::session::blocking("file_name", move || {
+        // iOS gives file addresses, with %20 for a space.
+        #[cfg(target_os = "ios")]
+        let path = tauri::Url::parse(&path)
+            .ok()
+            .and_then(|url| url.to_file_path().ok())
+            .map_or(path, |file| file.to_string_lossy().into_owned());
         app.path().file_name(&path).ok_or_else(|| "the file has no name".into())
     })
     .await

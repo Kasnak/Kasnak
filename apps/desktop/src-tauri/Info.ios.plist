@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Files opened from other apps arrive as copies (Kasnak reads them once; Save asks for a place). -->
+	<!-- A tap on a design in Files opens Kasnak; with false it only shows a preview. Kasnak reads the file once. -->
 	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
+	<true/>
 	<!-- The machine formats belong to others: imported types, used only when no other app declares them. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>

@@ -16,7 +16,7 @@
         "rank": "Owner",
         "exportedType": {
           "identifier": "org.kasnak.kas",
-          "conformsTo": ["public.data", "public.zip-archive"]
+          "conformsTo": ["public.data"]
         }
       },
       {
