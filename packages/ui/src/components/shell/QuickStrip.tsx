@@ -94,7 +94,7 @@ function QuickPicker({ empty }: { empty: boolean }) {
       <Popover.Portal>
         <Popover.Content className="k-popover k-quick-popover" align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <h4 className="k-popover-title">{t('shell.quick.title')}</h4>
-          <p className="k-popover-hint">{t('shell.quick.hint')}</p>
+          <p className="k-popover-hint k-key-words">{t('shell.quick.hint')}</p>
           <input className="k-input k-quick-search" autoFocus={!coarsePointer()} value={q} placeholder={t('shell.quick.search')} aria-label={t('shell.quick.search')} onChange={(e) => setQ(e.target.value)} />
           <ul className="k-quick-list" aria-label={t('shell.quick.title')}>
             {items.map(({ a, label, group }) => {

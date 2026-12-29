@@ -1279,10 +1279,14 @@ p.k-empty-drop {
   color: var(--text-2);
   min-width: 0;
 }
+/* what has no room goes whole: it wraps to a second line, which nobody sees */
 .k-status-items {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 30px 16px;
+  height: 1.5em;
+  line-height: 1.5;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -2421,7 +2425,7 @@ p.k-field-hint {
   color: var(--text);
 }
 .k-palette-list {
-  max-height: 360px;
+  max-height: min(360px, calc((86vh - 64px) / var(--k-ui-scale, 1)));
   overflow-y: auto;
   margin: 0;
   padding: 6px;
@@ -3029,15 +3033,14 @@ p.k-field-hint {
 .k-preview-note {
   margin: 0;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 440px) {
   .k-preview {
     flex-direction: column;
   }
-  .k-preview-stage {
-    min-height: 300px;
-  }
   .k-preview-side {
+    flex: 0 1 auto;
     width: auto;
+    max-height: min(45%, calc(100% - 360px)); /* a small phone: the picture first */
   }
 }
 .k-final-main {
@@ -3959,6 +3962,7 @@ p.k-field-hint {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: max-content;
   max-width: calc(100% - 56px);
   padding-block: 5px;
   padding-inline: 12px 6px;
@@ -4696,9 +4700,15 @@ p.k-field-hint {
   padding: 9px 14px;
 }
 .kasnak-app[data-touch] .k-switch,
-:root[data-k-touch] .k-popover .k-switch {
-  transform: scale(1.25);
-  margin: 4px;
+:root[data-k-touch] :is(.k-popover, .k-modal) .k-switch {
+  transform: scale(1.5);
+  margin: 5px 9px;
+}
+:root[data-k-touch] :is(.k-link-btn, .k-check, .k-keys-chip) {
+  min-height: 32px;
+}
+:root[data-k-touch] .k-slider {
+  height: 32px;
 }
 .kasnak-app[data-touch] .k-segmented button {
   min-height: 44px;
@@ -5176,7 +5186,7 @@ p.k-field-hint {
   position: absolute;
   top: 30px;
   inset-inline-end: 12px;
-  z-index: 30;
+  z-index: 36; /* asked for a moment ago, so above an open lesson */
   width: min(340px, calc(100% - 24px));
   max-height: calc(100% - 44px);
   overflow: auto;
@@ -6992,6 +7002,9 @@ p.k-field-hint {
   grid-template-columns: minmax(280px, 360px) 1fr;
   gap: 16px;
   min-height: 0;
+}
+.k-prod-report.no-preview {
+  grid-template-columns: 1fr;
 }
 @media (max-width: 760px) {
   .k-prod-report {

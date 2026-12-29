@@ -237,6 +237,10 @@ fn detection_by_magic_extension_and_heuristic() {
     assert_eq!(detect(b"", None), None);
     assert_eq!(detect(b"hello world, not embroidery!", None), None);
     assert_eq!(detect(b"garbage", Some("design.JEF")), Some(Format::Jef));
+    for name in ["letter.dst", "letter.exp", "letter.tap"] {
+        assert_eq!(detect("Dear Ada,\r\nthe roses are lovely. Gül\n".as_bytes(), Some(name)), None, "{name}");
+        assert_eq!(detect(b"PK\x03\x04\x14\0\0\0", Some(name)), None, "a .kas named {name}");
+    }
     assert_eq!(detect(b"garbage", Some("design.pec")), Some(Format::Pes));
     assert_eq!(detect(&[0u8; 100], None), None);
 }

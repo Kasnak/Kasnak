@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { KasnakApp } from './KasnakApp';
 import { reach, setFinger } from './lib/fingers';
+import { rectanglePath } from './lib/shapes';
+import { makePathObject } from './lib/objects';
 import { pinchBy, screenToWorld } from './lib/view';
 import { SETTINGS } from './store/controller';
 import { createMockEngine } from './testing/mockEngine';
@@ -89,6 +91,15 @@ describe('fingers and pen on the canvas', () => {
     fireEvent.contextMenu(screen.getByRole('application', { name: 'Design canvas' }));
     pointer('up', 1, 200, 150);
     expect(points()).toBe(0);
+  });
+
+  it('a finger held on a shape opens the menu of that shape, also on an iPhone, which sends no contextmenu event', async () => {
+    const objects = [makePathObject(rectanglePath({ x: -999, y: -999 }, { x: 999, y: 999 }), 0, 'Everywhere')];
+    render(<KasnakApp engine={createMockEngine({ design: { ...createMockEngine().mock.getDesign(), objects }, settings: { [SETTINGS.firstRun]: true } })} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    pointer('down', 1, 200, 150);
+    expect(await screen.findByRole('menuitem', { name: /^Duplicate/ }, { timeout: 2000 })).toBeTruthy();
+    pointer('up', 1, 200, 150);
   });
 
   it('once a pen draws, a moving finger pans and a palm does nothing', async () => {

@@ -311,8 +311,16 @@ fn split_object(object: &Object, at: Point, stitches: Option<&[StitchCmd]>) -> R
             let first_side = side(start);
             let (mut one, mut two) = (Path::new(), Path::new());
             for piece in pieces {
-                let c = piece.bounds().center();
-                if side(c) == first_side {
+                // The point farthest from the cut tells the side: the middle of a cut-off corner's box
+                // lies on the cut itself.
+                let off = |q: &Point| cut_dir.cross(*q - at).abs();
+                let far = piece
+                    .flatten(0.1)
+                    .into_iter()
+                    .flat_map(|l| l.points)
+                    .max_by(|p, q| off(p).total_cmp(&off(q)))
+                    .unwrap_or(at);
+                if side(far) == first_side {
                     one.subpaths.extend(piece.subpaths);
                 } else {
                     two.subpaths.extend(piece.subpaths);
@@ -457,6 +465,28 @@ mod tests {
         let lb: f64 = pb.flatten(0.01).iter().map(|l| l.length()).sum();
         assert!((la - lb).abs() < 0.05, "{la} {lb}");
         assert!((la + lb - 2.0 * std::f64::consts::PI * 10.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_slanted_fill_is_cut_anywhere() {
+        let o = Object::new(
+            Shape::Path { path: Path::rect(0.0, 0.0, 30.0, 30.0) },
+            StitchKind::Fill(FillParams { angle_deg: 45.0, ..Default::default() }),
+            0,
+        );
+        for x in [3.0, 8.0, 14.0, 22.0, 27.0] {
+            let (a, b) = split_object(&o, p(x, x), None).unwrap();
+            let area = |o: &Object| {
+                let Shape::Path { path } = &o.shape else { panic!() };
+                path.flatten(0.01).iter().map(|l| l.signed_area().abs()).sum::<f64>()
+            };
+            let corner = if x < 15.0 { 2.0 * x * x } else { 2.0 * (30.0 - x) * (30.0 - x) };
+            let (small, large) = (area(&a).min(area(&b)), area(&a).max(area(&b)));
+            assert!(
+                (small - corner).abs() < 0.1 && (small + large - 900.0).abs() < 0.1,
+                "{x}: {small} {large}"
+            );
+        }
     }
 
     #[test]

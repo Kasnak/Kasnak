@@ -2039,6 +2039,7 @@ export const he: Localized<Translation> = {
     clickOrder: {
       start: 'סדר לחיצות',
       hint: 'יש ללחוץ על האובייקטים בסדר שבו הם צריכים להירקם. Enter מחיל, Backspace מבטל את הלחיצה האחרונה, Esc מבטל הכול.',
+      hint_touch: 'יש להקיש על האובייקטים בסדר שבו הם צריכים להירקם.',
       status_one: 'נלחץ אובייקט אחד · Enter מחיל',
       status_two: 'נלחצו שני אובייקטים · Enter מחיל',
       status_other: 'נלחצו {{count}} אובייקטים · Enter מחיל',
@@ -2106,6 +2107,7 @@ export const he: Localized<Translation> = {
     paste: {
       imageName: 'תמונה מודבקת',
       useKeyboard: 'כדי להדביק תמונה יש ללחוץ Ctrl+V על הקנבס.',
+      useKeyboard_touch: 'אי אפשר להדביק תמונות כאן. יש לשמור את התמונה כקובץ ולהוסיף אותה משם.',
       noImage: 'אין תמונה בלוח.',
     },
     panel: {

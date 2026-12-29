@@ -1995,6 +1995,7 @@ export const ko: Localized<Translation> = {
     clickOrder: {
       start: '클릭 순서',
       hint: '수놓을 순서대로 개체를 클릭하세요. Enter로 적용, Backspace로 마지막 클릭 취소, Esc로 취소합니다.',
+      hint_touch: '수놓을 순서대로 개체를 탭하세요.',
       status_other: '개체 {{count}}개 클릭함 · Enter로 적용',
       apply: '순서 적용',
       undo: '마지막 클릭 취소',
@@ -2054,6 +2055,7 @@ export const ko: Localized<Translation> = {
     paste: {
       imageName: '붙여 넣은 이미지',
       useKeyboard: '이미지를 붙여 넣으려면 캔버스에서 Ctrl+V를 누르세요.',
+      useKeyboard_touch: '여기서는 이미지를 붙여 넣을 수 없습니다. 이미지를 파일로 저장한 뒤 그 파일을 추가하세요.',
       noImage: '클립보드에 이미지가 없습니다.',
     },
     panel: {

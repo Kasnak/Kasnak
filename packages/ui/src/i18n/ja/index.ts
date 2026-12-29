@@ -1995,6 +1995,7 @@ export const ja: Localized<Translation> = {
     clickOrder: {
       start: 'クリック順',
       hint: '縫う順にオブジェクトをクリックしてください。Enter で適用、Backspace で最後のクリックを取り消し、Esc でキャンセルします。',
+      hint_touch: '縫う順にオブジェクトをタップしてください。',
       status_other: '{{count}}個のオブジェクトをクリック済み · Enter で適用',
       apply: '順序を適用',
       undo: '最後のクリックを取り消す',
@@ -2054,6 +2055,7 @@ export const ja: Localized<Translation> = {
     paste: {
       imageName: '貼り付けた画像',
       useKeyboard: '画像を貼り付けるには、キャンバス上で Ctrl+V を押してください。',
+      useKeyboard_touch: 'ここでは画像を貼り付けられません。画像をファイルとして保存し、そこから追加してください。',
       noImage: 'クリップボードに画像がありません。',
     },
     panel: {

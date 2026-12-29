@@ -1995,6 +1995,7 @@ export const vi: Localized<Translation> = {
     clickOrder: {
       start: 'Thứ tự nhấp',
       hint: 'Nhấp các đối tượng theo thứ tự cần thêu. Enter để áp dụng, Backspace để lùi lần nhấp cuối, Esc để hủy.',
+      hint_touch: 'Chạm các đối tượng theo thứ tự cần thêu.',
       status_other: 'Đã nhấp {{count}} đối tượng · Enter để áp dụng',
       apply: 'Áp dụng thứ tự',
       undo: 'Hoàn tác lần nhấp cuối',
@@ -2054,6 +2055,7 @@ export const vi: Localized<Translation> = {
     paste: {
       imageName: 'Ảnh đã dán',
       useKeyboard: 'Nhấn Ctrl+V trên khung vẽ để dán ảnh.',
+      useKeyboard_touch: 'Không thể dán ảnh ở đây. Hãy lưu ảnh thành tệp rồi thêm từ tệp đó.',
       noImage: 'Không có ảnh nào trong bộ nhớ tạm.',
     },
     panel: {

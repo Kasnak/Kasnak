@@ -2061,6 +2061,7 @@ export const es: Translation = {
     clickOrder: {
       start: 'Orden de clics',
       hint: 'Haz clic en los objetos en el orden en que deben bordarse. Enter aplica, Backspace deshace el último clic, Esc cancela.',
+      hint_touch: 'Toca los objetos en el orden en que deben bordarse.',
       status_one: '{{count}} objeto clicado · Enter aplica',
       status_other: '{{count}} objetos clicados · Enter aplica',
       apply: 'Aplicar orden',
@@ -2124,6 +2125,7 @@ export const es: Translation = {
     paste: {
       imageName: 'Imagen pegada',
       useKeyboard: 'Pulsa Ctrl+V en el lienzo para pegar una imagen.',
+      useKeyboard_touch: 'Aquí no se pueden pegar imágenes. Guarda la imagen como archivo y añádela desde ahí.',
       noImage: 'No hay ninguna imagen en el portapapeles.',
     },
     panel: {

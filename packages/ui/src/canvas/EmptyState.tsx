@@ -26,7 +26,7 @@ export function EmptyState() {
     rerender((n) => n + 1);
   };
   return (
-    <div className="k-empty" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="k-empty">
       <button type="button" className="k-empty-close k-icon-btn" aria-label={t('empty.close')} title={t('empty.close')} onClick={close}>
         <X size={16} aria-hidden />
       </button>

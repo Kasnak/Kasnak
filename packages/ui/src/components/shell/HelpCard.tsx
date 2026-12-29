@@ -66,7 +66,7 @@ export function HelpCard() {
         </section>
       )}
       {content.keys.length > 0 && (
-        <section>
+        <section className="k-key-words">
           <h4>{t('shell.help.keys')}</h4>
           <dl className="k-help-keys">
             {content.keys.map((k) => (
@@ -84,7 +84,7 @@ export function HelpCard() {
           </dl>
         </section>
       )}
-      <footer className="k-help-foot">
+      <footer className="k-help-foot k-key-words">
         <button type="button" className="k-link-btn" onClick={() => c.openDialog({ kind: 'shortcuts' })}>
           <Keyboard size={13} aria-hidden /> {t('shell.help.allShortcuts')}
         </button>

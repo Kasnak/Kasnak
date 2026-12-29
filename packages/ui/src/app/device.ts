@@ -16,6 +16,19 @@ export const coarsePointer = (): boolean => matches('(pointer: coarse)') || /And
 export const isTextField = (el: Element | null): el is HTMLElement =>
   !!el?.matches('textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"])');
 
+/**
+ * Called before something else takes the focus: Android keeps its bar with "Copy" over the app for what stays selected
+ * in a field the finger has left. The text box keeps it for the list of characters beside it.
+ */
+export function unselectField(next: EventTarget | null): void {
+  const field = document.activeElement as HTMLInputElement | null;
+  if (!coarsePointer() || field === next || !field?.matches('input, textarea') || field.selectionStart === field.selectionEnd) return;
+  if (field.matches('textarea') && field.closest('.k-field')?.contains(next as Node)) return;
+  field.setSelectionRange(field.selectionEnd, field.selectionEnd);
+}
+
+const control = (el: Element): Element => el.closest('button, a, label, select, input, textarea, [role]') ?? el;
+
 /** For a list with a search field (`onOpenAutoFocus`): on touch screens it opens without the keyboard, which would cover the list. */
 export function openWithoutKeyboard(e: Event): void {
   if (!coarsePointer()) return;
@@ -74,6 +87,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   const tallest = new Map<number, number>(); // by window width: upright and sideways
   let width = window.innerWidth;
   let turned = false;
+  let finger = false;
   const update = () => {
     const bottom = view ? Math.round(view.offsetTop + view.height) : window.innerHeight;
     const covered = view && view.scale === 1 ? Math.max(0, window.innerHeight - bottom) : 0;
@@ -81,6 +95,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     const full = Math.max(height, tallest.get(window.innerWidth) ?? screenHeight());
     tallest.set(window.innerWidth, full);
     const open = full - height > 100 && (isTextField(document.activeElement) || 'kKeyboard' in root.dataset);
+    if (!open && finger && 'kKeyboard' in root.dataset) return; // a slow tap would press a button of the bars that come back
     if (open) root.dataset.kKeyboard = '';
     else delete root.dataset.kKeyboard;
     root.style.setProperty('--k-keyboard', `${open ? covered : 0}px`);
@@ -104,10 +119,30 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   const left = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (finger) return left();
       if (!isTextField(document.activeElement)) delete root.dataset.kKeyboard;
       update();
     }, 600);
   };
+  let under: Element | null = null; // what the finger touched that ends the typing
+  const touch = (e: TouchEvent) => {
+    if (e.type === 'touchstart') under = isTextField(document.activeElement) ? control(e.target as Element) : null;
+    finger = e.touches.length > 0;
+    if (!finger) setTimeout(update, 50); // after the click
+  };
+  // The page moves as the keyboard goes, and the tap would press the button that is under the finger by then.
+  const click = (e: MouseEvent) => {
+    if (under?.isConnected && under !== control(e.target as Element)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    under = null; // a label sends a second click, to its field
+  };
+  window.addEventListener('click', click, true);
+  const press = (e: MouseEvent) => unselectField(e.target);
+  document.addEventListener('mousedown', press, true);
+  const touches = ['touchstart', 'touchend', 'touchcancel'] as const;
+  for (const t of touches) window.addEventListener(t, touch, { capture: true, passive: true });
   window.addEventListener('resize', update);
   view?.addEventListener('resize', update);
   view?.addEventListener('scroll', update);
@@ -119,6 +154,9 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     view?.removeEventListener('resize', update);
     view?.removeEventListener('scroll', update);
     document.removeEventListener('focusout', left);
+    document.removeEventListener('mousedown', press, true);
+    window.removeEventListener('click', click, true);
+    for (const t of touches) window.removeEventListener(t, touch, { capture: true });
     delete root.dataset.kKeyboard;
     root.style.removeProperty('--k-keyboard');
   };

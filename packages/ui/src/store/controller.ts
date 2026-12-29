@@ -89,6 +89,9 @@ import {
   pickHoop,
 } from './store';
 
+/** Tools that place points until Enter ends the path. */
+export const FINISH_TOOLS: ReadonlySet<ToolId> = new Set(['line', 'satin', 'pen', 'closedShape', 'openShape', 'column', 'hole', 'manual', 'applique', 'region', 'ring', 'knife']);
+
 export const SETTINGS = {
   language: 'ui.language',
   theme: 'ui.theme',
@@ -915,6 +918,12 @@ export class Controller {
   }
 
   // ----- undo / redo ------------------------------------------------------------------------
+
+  /** The Undo of the person drawing: while a path is being placed, its last point; else the last change. */
+  undoStep(): void {
+    if (this.s.toolPreview && FINISH_TOOLS.has(this.s.tool) && this.activeTool?.key?.(new KeyboardEvent('keydown', { key: 'Backspace' }))) return;
+    void this.undo();
+  }
 
   undo(): Promise<void> {
     return this.run(async () => {

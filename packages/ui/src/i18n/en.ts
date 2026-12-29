@@ -2087,6 +2087,7 @@ export const en = {
     clickOrder: {
       start: 'Click order',
       hint: 'Click the objects in the order they should be sewn. Enter applies, Backspace takes the last click back, Esc cancels.',
+      hint_touch: 'Tap the objects in the order they should be sewn.',
       status_one: '{{count}} object clicked · Enter applies',
       status_other: '{{count}} objects clicked · Enter applies',
       apply: 'Apply order',
@@ -2150,6 +2151,7 @@ export const en = {
     paste: {
       imageName: 'Pasted image',
       useKeyboard: 'Press Ctrl+V on the canvas to paste an image.',
+      useKeyboard_touch: 'Pictures cannot be pasted here. Save the picture as a file and add it from there.',
       noImage: 'There is no image on the clipboard.',
     },
     panel: {

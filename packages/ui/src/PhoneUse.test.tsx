@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { KasnakApp } from './KasnakApp';
 import { watchKeyboard } from './app/device';
+import { NumberField } from './components/common/controls';
+import { NumberInput } from './components/common/NumberInput';
 import { lessonsEn } from './lessons/i18n';
 import { SETTINGS } from './store/controller';
 import { createMockEngine, type MockEngineOptions } from './testing/mockEngine';
@@ -119,6 +121,29 @@ describe('finishing a text', () => {
   });
 });
 
+describe('drawing by points', () => {
+  it('two quick taps side by side are two points; twice on one spot ends the line', async () => {
+    touchPhone();
+    const engine = started();
+    await waitFor(() => expect(document.querySelector('[data-lesson="empty-text"]')).not.toBeNull());
+    fireEvent.click(document.querySelector('.k-gtab[data-group="lines"]')!);
+    fireEvent.click(document.querySelector('.k-gtab-pop [data-tool="line"]')!);
+    const canvas = document.querySelector('.k-canvas')!;
+    const tap = (x: number, y: number) => { finger('down', canvas, x, y); finger('up', canvas, x, y); };
+    const twice = (x: number, y: number) => fireEvent.dblClick(canvas, { clientX: x, clientY: y });
+    const lines = () => engine.mock.getDesign().objects.length;
+    tap(100, 300);
+    tap(160, 340);
+    twice(160, 340); // Android says so of any two quick taps
+    await act(async () => {});
+    expect(lines()).toBe(0);
+    tap(200, 300);
+    tap(203, 302);
+    twice(203, 302);
+    await waitFor(() => expect(lines()).toBe(1));
+  });
+});
+
 describe('rows that show when they are pointed at', () => {
   // iOS points with the tap: a button that appears then swallows the tap, so with a finger it has to be there before
   it('have no buttons that appear only then', async () => {
@@ -205,8 +230,26 @@ describe('lists', () => {
   });
 });
 
+describe('sliders', () => {
+  it('a finger that scrolls the panel instead takes the previewed value back', () => {
+    const commit = vi.fn(), preview = vi.fn();
+    const { rerender } = render(<NumberField label="Overlap" value={2} min={0} max={10} slider onPreview={preview} onCommit={commit} />);
+    const slider = screen.getByRole<HTMLInputElement>('slider');
+    fireEvent.change(slider, { target: { value: '8' } });
+    expect(preview).toHaveBeenLastCalledWith(8);
+    rerender(<NumberField label="Overlap" value={8} min={0} max={10} slider onPreview={preview} onCommit={commit} />); // the owner of the value followed
+    finger('cancel', slider, 0, 0);
+    expect(preview).toHaveBeenLastCalledWith(2);
+    fireEvent.blur(slider);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.change(slider, { target: { value: '5' } });
+    finger('up', slider, 0, 0);
+    expect(commit.mock.calls).toEqual([[5]]);
+  });
+});
+
 describe('the on-screen keyboard', () => {
-  it('is known by the height of the window, not by the focus', () => {
+  it('is known by the height of the window, not by the focus', async () => {
     touchPhone();
     const field = document.body.appendChild(document.createElement('textarea'));
     const height = (px: number) => {
@@ -222,12 +265,82 @@ describe('the on-screen keyboard', () => {
     expect(isOpen()).toBe(true);
     field.blur();
     expect(isOpen()).toBe(true); // it is still on its way out: nothing may move under the finger
+    const touch = (touches: object[]) => window.dispatchEvent(Object.assign(new Event('touchstart'), { touches }));
+    touch([{}]);
     height(844);
-    expect(isOpen()).toBe(false);
+    expect(isOpen()).toBe(true); // gone, but the finger still presses
+    touch([]);
+    await waitFor(() => expect(isOpen()).toBe(false));
     height(500);
     expect(isOpen()).toBe(false); // a smaller window without a text field
     stop();
     field.remove();
+  });
+
+  it('a field the finger leaves keeps nothing selected, or the Copy bar of Android stays on the screen', () => {
+    touchPhone();
+    document.body.innerHTML = '<input value="1600"><div class="k-field"><textarea>Ada</textarea><button>Characters</button></div><button>Other</button>';
+    const [input, text] = [document.querySelector('input')!, document.querySelector('textarea')!];
+    const [characters, other] = document.querySelectorAll('button');
+    const left = (el: HTMLInputElement | HTMLTextAreaElement) => el.value.slice(el.selectionStart!, el.selectionEnd!);
+    const stop = watchKeyboard();
+    input.focus();
+    input.select();
+    fireEvent.mouseDown(input);
+    expect(left(input)).toBe('1600'); // a tap on the field itself
+    fireEvent.mouseDown(other!);
+    expect(left(input)).toBe('');
+    text.focus();
+    text.select();
+    fireEvent.mouseDown(characters!);
+    expect(left(text)).toBe('Ada'); // the character takes the place of the word
+    fireEvent.mouseDown(other!);
+    expect(left(text)).toBe('');
+    stop();
+    document.body.innerHTML = '';
+  });
+
+  it('a tap that ends the typing presses only what the finger touched, not a button that has moved under it', () => {
+    const stop = watchKeyboard();
+    const pressed = vi.fn();
+    render(
+      <>
+        <textarea aria-label="Text" />
+        <div role="application" data-testid="canvas" />
+        <button onClick={pressed}>
+          <i data-testid="icon" />
+          <span>Duplicate</span>
+        </button>
+      </>,
+    );
+    const tap = (from: Element, to: Element) => {
+      fireEvent.touchStart(from, { touches: [{}] });
+      fireEvent.touchEnd(from, { touches: [] });
+      fireEvent.click(to);
+    };
+    const words = screen.getByText('Duplicate');
+    screen.getByRole('textbox').focus();
+    tap(screen.getByTestId('canvas'), words);
+    expect(pressed).not.toHaveBeenCalled();
+    tap(screen.getByTestId('icon'), words); // both parts of the button
+    expect(pressed).toHaveBeenCalledTimes(1);
+    act(() => (document.activeElement as HTMLElement).blur());
+    tap(screen.getByTestId('canvas'), words); // nobody types: as always
+    expect(pressed).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('a number below zero can be typed on an iPhone, whose number pad has no minus', () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get');
+    const keyboard = (min?: number) => {
+      cleanup();
+      render(<NumberInput ariaLabel="Place" value={3} min={min} onCommit={() => {}} />);
+      return screen.getByRole('spinbutton').getAttribute('inputmode');
+    };
+    agent.mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)');
+    expect([keyboard(), keyboard(-180), keyboard(0)]).toEqual(['text', 'text', 'decimal']);
+    agent.mockReturnValue('Mozilla/5.0 (Linux; Android 14)');
+    expect(keyboard()).toBe('decimal');
   });
 
   it('on an iPhone says that no real keyboard is in use, which iOS itself gets wrong', () => {

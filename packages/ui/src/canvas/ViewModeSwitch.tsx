@@ -12,7 +12,7 @@ export function ViewModeSwitch() {
   const simulator = useApp((s) => s.simulator.open);
   if (!c.engine.features.realisticRender || simulator) return null;
   return (
-    <div className="k-view-switch" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="k-view-switch">
       <Segmented<'flat' | 'realistic'>
         ariaLabel={t('view.mode')}
         value={mode}

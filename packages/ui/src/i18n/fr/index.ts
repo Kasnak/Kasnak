@@ -2061,6 +2061,7 @@ export const fr: Translation = {
     clickOrder: {
       start: 'Ordre des clics',
       hint: 'Cliquez sur les objets dans l’ordre où ils doivent être brodés. Enter applique, Backspace annule le dernier clic, Esc annule.',
+      hint_touch: 'Touchez les objets dans l’ordre où ils doivent être brodés.',
       status_one: '{{count}} objet cliqué · Enter applique',
       status_other: '{{count}} objets cliqués · Enter applique',
       apply: 'Appliquer l’ordre',
@@ -2124,6 +2125,7 @@ export const fr: Translation = {
     paste: {
       imageName: 'Image collée',
       useKeyboard: 'Appuyez sur Ctrl+V sur le plan de travail pour coller une image.',
+      useKeyboard_touch: 'Impossible de coller une image ici. Enregistrez l’image dans un fichier et ajoutez-la depuis ce fichier.',
       noImage: 'Il n’y a aucune image dans le presse-papiers.',
     },
     panel: {

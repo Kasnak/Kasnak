@@ -9,6 +9,22 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* On Android two quick taps select a word and bring up its Copy bar, also the word on a button. */
+:root[data-k-finger] :is(button, label, select, [role='button'], [role^='menuitem'], [role='tab'], [role='option']) {
+  user-select: none;
+}
+
+/* Click order: all of what to do, above its buttons where there is no room beside them. */
+:is(:root[data-k-finger], .kasnak-app[data-phone]) .k-arr-bar {
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
+}
+:is(:root[data-k-finger], .kasnak-app[data-phone]) .k-arr-bar-text {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
 /* The keyboard covers the page on iOS: the app ends above it, as on Android, where the window gets shorter. */
 :root[data-k-keyboard] .kasnak-app {
   padding-bottom: max(env(safe-area-inset-bottom), var(--k-keyboard, 0px));
@@ -17,6 +33,13 @@
 :root[data-k-keyboard] .k-modal:not(.k-modal-full) {
   top: calc((100dvh - var(--k-keyboard, 0px)) / 2);
   max-height: calc(100dvh - var(--k-keyboard, 0px) - 16px - 2 * env(safe-area-inset-top));
+}
+/* held sideways the keyboard leaves less than a title, a field and the buttons need: the whole window scrolls */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-modal:not(.k-modal-full) {
+  overflow-y: auto;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-modal:not(.k-modal-full) > * {
+  flex: none;
 }
 :root[data-k-keyboard] .k-palette {
   top: calc(env(safe-area-inset-top) + 8px);
@@ -64,6 +87,8 @@
 }
 .kasnak-app[data-phone] .k-status-items {
   flex: 1;
+  flex-wrap: nowrap;
+  height: auto;
 }
 .kasnak-app[data-phone] .k-status-items > :not(.s-stitches),
 .kasnak-app[data-phone] .k-tool-hint,
@@ -89,11 +114,27 @@
   .kasnak-app[data-phone] .s-stitches > .k-muted {
     display: none;
   }
+  /* the count stays whole, long words of the checks end in dots */
+  .kasnak-app[data-phone] .k-status-items {
+    flex: 1 0 auto;
+  }
+  .kasnak-app[data-phone] .k-status-warnings {
+    display: block;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kasnak-app[data-phone] .k-status-warnings > svg {
+    margin-inline-end: 5px;
+    vertical-align: -2px;
+  }
 }
 /* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
 .kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
-/* no keyboard, so no shortcuts: more room for the names in the menus */
-:root:has(.kasnak-app[data-phone]) :is(.k-menu-shortcut, .k-palette .k-kbd) {
+:root:has(.kasnak-app[data-phone]) :is(.k-menu-shortcut:not(.k-menu-slot), .k-palette .k-kbd),
+/* no keyboard, so no words about its keys, and more room for the names in the menus */
+:root[data-k-no-keys] :is(.k-menu-shortcut:not(.k-menu-slot), .k-palette .k-kbd, .k-show-row .k-kbd, .k-key-words) {
   display: none;
 }
 :root:has(.kasnak-app[data-phone]) .k-menu {
@@ -112,12 +153,41 @@
 }
 
 /* the bar above the selection scrolls sideways instead of leaving the window */
-.kasnak-app[data-phone] .k-selbar {
+:root[data-k-finger] .k-selbar {
   max-width: calc(100% - 16px);
   overflow-x: auto;
   scrollbar-width: none;
 }
-.kasnak-app[data-phone] .k-selbar > * {
+:root[data-k-finger] .k-selbar > * {
+  flex: none;
+}
+
+/* what is smaller than a fingertip */
+:root[data-k-finger] :is(.k-swatch-row .k-swatch, .k-color-block-actions .k-mini-btn, .k-prod-fabric-swatch) {
+  width: 30px;
+  height: 30px;
+}
+:root[data-k-finger] :is(.k-color-block-head, .k-sequence-toggle, .k-prod-cw-btn, .k-prod-check) {
+  min-height: 30px;
+}
+/* room for its two buttons, which lie over it and are always there for a finger */
+:root[data-k-finger] .k-color-block-head {
+  margin-inline-end: 62px;
+}
+/* beside its large buttons the name of an object had 16 px left on a tablet */
+:root[data-k-finger] .k-object-header {
+  flex-wrap: wrap;
+}
+:root[data-k-finger] .k-object-header .k-name-input {
+  min-width: 110px;
+}
+
+/* so does the header of the sewing order: what the chosen card offers shrank to nothing between its neighbours */
+:root[data-k-finger] .k-sequence-header {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root[data-k-finger] .k-sequence-header > * {
   flex: none;
 }
 
@@ -155,6 +225,27 @@
   overflow-y: auto;
 }
 
+/* On touch screens the panel of a function takes the place of the properties: beside or above them it would lie on the design. */
+:root[data-k-finger] .kasnak-app {
+  --k-fn-inset: 0px !important;
+}
+:root[data-k-finger] .k-right:has(> .k-fn-panel:not([hidden])) > :not(.k-fn-panel),
+.kasnak-app[data-phone='portrait']:has(.k-fn-panel:not([hidden])) .k-sequence,
+:root[data-k-finger] .k-fn-resize {
+  display: none;
+}
+:root[data-k-finger] .kasnak-app .k-right > .k-fn-panel:not([hidden]) {
+  position: static;
+  width: auto !important;
+  height: 100%;
+  border-width: 0;
+  box-shadow: none;
+}
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-right > .k-fn-panel:not([hidden]) {
+  height: 46vh;
+  height: 46dvh;
+}
+
 /* ===== held upright ===== */
 
 .kasnak-app.kasnak-app[data-phone='portrait'] {
@@ -187,17 +278,12 @@
 }
 .kasnak-app[data-phone='portrait'] .k-sequence-header {
   height: 44px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.kasnak-app[data-phone='portrait'] .k-sequence-header > * {
-  flex: none;
 }
 .kasnak-app.kasnak-app[data-phone='portrait'] .k-sequence:not(.collapsed) {
   height: auto;
 }
-/* an open sheet leaves half the canvas and has the same settings: the two bars wait until it closes */
-.kasnak-app[data-phone='portrait']:not(.k-props-collapsed) :is(.k-tool-options, .k-selbar) {
+/* an open sheet leaves half the canvas and has the same settings: the two bars wait until it closes, except for Done and Cancel */
+.kasnak-app[data-phone='portrait']:not(.k-props-collapsed, :has(.k-fn-panel:not([hidden]))) :is(.k-tool-options:not(:has(> .k-btn.primary)), .k-selbar) {
   display: none;
 }
 .k-sheetbar {
@@ -262,6 +348,26 @@
   display: none;
 }
 
+/* no list is wider than the phone (its padding and border come on top) */
+:root:has(.kasnak-app[data-phone]) .k-popover {
+  max-width: calc(100vw - 42px);
+}
+/* nor higher than the room beside its button (24 px of padding and 2 of border): the top of "Gaps" was off a small phone */
+:root:has(.kasnak-app[data-phone='landscape']) .k-popover:not(.k-lt-font-popover) {
+  max-height: calc(var(--radix-popover-content-available-height, 100dvh) - 26px);
+  overflow-y: auto;
+}
+/* searching a machine: the button the list hangs on is behind the keyboard */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone]) [data-radix-popper-content-wrapper]:has(> .k-machine-popover) {
+  inset: auto 8px calc(8px + var(--k-keyboard, 0px)) !important;
+  transform: none !important;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone]) .k-popover.k-machine-popover {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: min(60dvh, calc(100dvh - 16px - env(safe-area-inset-top) - var(--k-keyboard, 0px)));
+}
 /* a list beside the panel is never wider than the room there; its filters take one row, swiped sideways */
 :root:has(.kasnak-app[data-phone='landscape']) .k-popover:is([data-side='left'], [data-side='right']) {
   box-sizing: border-box;
@@ -316,6 +422,9 @@
 /* The object's name and its two rows of buttons stay on top of the panel, except where they would fill it. */
 :root[data-k-finger] .k-panel-scroll {
   scroll-padding-top: 170px;
+}
+:root[data-k-finger] .kasnak-app:not([data-phone]) .k-panel-scroll {
+  scroll-padding-top: 214px; /* a tablet's narrow panel breaks the name's row in two */
 }
 @media (max-height: 720px) {
   .kasnak-app[data-phone] .k-object-top {
@@ -375,8 +484,12 @@
     'top top top'
     'tools main right';
 }
-.kasnak-app.kasnak-app[data-phone='landscape'].k-props-collapsed {
+.kasnak-app.kasnak-app[data-phone='landscape'].k-props-collapsed:not(:has(.k-fn-panel:not([hidden]))) {
   --k-right-w: 40px;
+}
+/* also on a narrow phone: its button is the only way back to the properties */
+.kasnak-app[data-phone='landscape'] .k-props-strip {
+  display: flex;
 }
 .kasnak-app.kasnak-app[data-phone='landscape'] > .k-toolbar {
   padding: 0 4px 6px;

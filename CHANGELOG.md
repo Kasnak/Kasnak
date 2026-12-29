@@ -61,6 +61,49 @@ the build was made from uncommitted changes.
   - Searching a font with an iPhone held sideways shows the fonts found: its keyboard left room for the search field only.
   - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a
     hidden button of the card.
+- **Found by the new app tests** (`tests/apps`), on touch screens:
+  - A **comment** can be written: its box closed again right after the tap.
+  - **Fill with holes** and **Appliqué** have Done and Cancel like the other drawing tools.
+  - **Undo while drawing** takes back the last point (as Backspace does). It took the object drawn before.
+  - An **angle line** can be deleted from its menu (hold the finger on it), and the **shape builder** has a Remove areas
+    button for what Alt does on a keyboard.
+  - A **small shape or letter** can be moved: its rounding, angle and size handles lay over it. They come back when you zoom in.
+  - The panel of a function takes the place of the properties. It lay on the design, or above the screen.
+  - Messages use the width of the screen, the element keys menu shows its keys, the pen closes its tool group.
+  - Notes about keys (Ctrl, Alt, Esc, F1) show only while a real keyboard is connected.
+  - Help opens above an open lesson, not under it.
+  - **Sliders** in the properties work on Android. The knob moved, but the design kept its old value. A finger that
+    scrolls the panel and starts on a slider or its name changes nothing.
+  - Android's bar with **Copy, Share, Select all** goes when you leave a number you tapped. It stayed over the design, and
+    came back after every save.
+  - **A tap beside the text no longer makes a copy of it.** On an iPhone about one tap in three also pressed "Duplicate", which
+    had moved under the finger.
+  - On an iPhone a **number below zero** can be typed: the keyboard for places and angles had no minus key.
+  - The lesson about shapes shows its colours on a tablet held sideways: they were under the name of the shape.
+  - A slow tap that ends a text on a phone held sideways no longer presses Undo, which comes back under the finger.
+  - **Points placed quickly** no longer end a line on Android, which calls two taps up to 100 px apart a double tap. Two
+    quick taps on a button no longer select its words.
+  - **Print / PDF** shows no broken preview on Android, which cannot show a PDF inside an app. Saving works as before.
+  - **Holding a finger on a shape** opens the menu of that shape on an iPhone and iPad too. It was the menu of the empty canvas.
+  - The **buttons of a window** can be reached while the keyboard is open on a phone held sideways, the command list ends on
+    the screen, a machine found by its name is in sight, and the lists of machines and checks are not wider than the phone.
+  - **Final look** shows all its settings on a phone, where they were cut off below the screen, and more of the picture on
+    a small one.
+  - Switches, sliders, links, colours and the buttons in the sewing order are large enough for a finger, and the header of
+    the sewing order scrolls on a tablet. A line can be finished while the properties are open.
+  - "Gaps" and other small windows stay on a small phone held sideways. Their upper part was off the screen.
+  - **Click order** can be used with a finger: the bar of the selected object is out of the way, and its instructions are
+    readable. "Paste image" no longer asks for Ctrl+V where there is no keyboard.
+  - On a tablet held upright the bar above the selection scrolls instead of leaving the canvas, and the status line drops
+    what has no room instead of cutting it off.
+- **Mirror symmetry:** "Both" no longer puts a copy exactly on the shape, which sewed it twice. Designs already saved stay as
+  they are.
+- **Shrink to fit the hoop** leaves room at the edge. The design still came too close to it, so the check stayed.
+- **Pen (curves)** works again after Add, Delete or Convert point: the command did nothing.
+- The size under the selection is in the unit you chose; it was always in mm. A position of zero no longer shows as "-0".
+- **Split object at the needle** works anywhere on a slanted fill. A cut that took off a corner was refused.
+- Kasnak reads the `.kasthreads` files it writes, also those written before.
+- A letter or a `.kas` file named `.dst`, `.exp` or `.tap` is refused; it opened as a design of nonsense stitches.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
   the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
 

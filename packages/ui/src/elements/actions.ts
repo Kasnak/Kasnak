@@ -19,7 +19,7 @@ export const slotCombo = (slot: KeySlot, web: boolean): string => (web ? `alt+sh
 
 /** The key shown for a slot (custom shortcuts included). */
 export function slotKeyLabel(c: Controller, slot: KeySlot): string {
-  const k = effectiveKeys(c, slotActionId(slot))[0];
+  const k = c.store.getState().hasKeyboard && effectiveKeys(c, slotActionId(slot))[0];
   return k ? formatCombo(k) : `#${slot}`;
 }
 

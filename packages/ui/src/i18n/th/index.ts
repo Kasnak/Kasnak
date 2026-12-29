@@ -1995,6 +1995,7 @@ export const th: Localized<Translation> = {
     clickOrder: {
       start: 'ลำดับการคลิก',
       hint: 'คลิกวัตถุตามลำดับที่ควรปัก Enter เพื่อใช้ Backspace ย้อนการคลิกล่าสุด Esc ยกเลิก',
+      hint_touch: 'แตะวัตถุตามลำดับที่ควรปัก',
       status_other: 'คลิกแล้ว {{count}} วัตถุ · Enter เพื่อใช้',
       apply: 'ใช้ลำดับ',
       undo: 'เลิกทำการคลิกล่าสุด',
@@ -2054,6 +2055,7 @@ export const th: Localized<Translation> = {
     paste: {
       imageName: 'ภาพที่วาง',
       useKeyboard: 'กด Ctrl+V บนพื้นที่ทำงานเพื่อวางภาพ',
+      useKeyboard_touch: 'วางภาพที่นี่ไม่ได้ ให้บันทึกภาพเป็นไฟล์แล้วเพิ่มจากไฟล์นั้น',
       noImage: 'ไม่มีภาพในคลิปบอร์ด',
     },
     panel: {
