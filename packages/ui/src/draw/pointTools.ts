@@ -21,6 +21,7 @@ import { roundnessOf, tensionFor } from '../tools/spline';
 import { loadTracePrefs } from '../tools/tracePrefs';
 import type { CanvasPointer, Tool, ToolContext } from '../tools/types';
 import { penMode, type PenMode } from './penMode';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 8;
 const SEG_PX = 6;
@@ -164,7 +165,7 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
     const objs = (s.design?.objects ?? []).filter((o) => o.shape.type === 'path' && o.visible && !o.locked);
     const sel = objs.filter((o) => s.selection.includes(o.id));
     const rest = objs.filter((o) => !s.selection.includes(o.id)).reverse();
-    const pad = ctx.px(HIT_PX);
+    const pad = ctx.px(reach(HIT_PX));
     return [...sel, ...rest].filter((o) => {
       const b = s.bounds[o.id];
       return !b || rectContainsPoint(b, world, pad);
@@ -173,7 +174,7 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
 
   const nodeAt = (e: CanvasPointer): NodeHit | null => {
     let best: NodeHit | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     for (const o of candidates(e.world))
       worldPathOf(o).subpaths.forEach((sp, si) =>
         sp.nodes.forEach((n, i) => {
@@ -190,7 +191,7 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
   const segAt = (e: CanvasPointer): SegHit | null => {
     let best: (SegHit & { d: number }) | null = null;
     for (const o of candidates(e.world)) {
-      const h = nearestOnPath(worldPathOf(o), e.world, ctx.px(SEG_PX));
+      const h = nearestOnPath(worldPathOf(o), e.world, ctx.px(reach(SEG_PX)));
       if (h && (!best || h.d < best.d)) best = { o, sp: h.sp, i: h.i, t: h.t, p: h.p, d: h.d };
     }
     return best;
@@ -201,7 +202,7 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
     const o = focus();
     if (!o) return null;
     let best: (NodeHit & { which: 'h_in' | 'h_out' }) | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     worldPathOf(o).subpaths.forEach((sp, si) =>
       sp.nodes.forEach((n, i) => {
         for (const which of ['h_in', 'h_out'] as const) {
@@ -345,7 +346,7 @@ export function createPointTool(ctx: ToolContext, mode: Exclude<PenMode, 'draw'>
         updateHover(e);
         return;
       }
-      if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+      if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
       d.moved = true;
       const m = d.o.transform ?? IDENTITY_AFFINE;
       const work = deepClone(d.orig);

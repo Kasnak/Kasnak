@@ -23,6 +23,10 @@ the build was made from uncommitted changes.
   were below the edge of the screen.
 - Phones and tablets no longer correct the spelling of lettering, which could change a name.
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
+### Added
+- **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
+  handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and
+  **Cancel** buttons. After a pen was used, a finger moves the view and a resting palm does nothing. The mouse works as before.
 
 ## [0.9.1] — 2026-12-20
 

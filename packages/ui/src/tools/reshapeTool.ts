@@ -36,6 +36,7 @@ import { isWeakSnap, showSnapHint, snapPoint } from './snap';
 import { mapPath } from '../lib/bezier';
 import { formatLength } from '../lib/units';
 import { cornerKey, maxTangent, radiusOf, roundCorners, sharpCorners, type Corner } from '../builders/roundCorners';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 8;
 const SEG_PX = 6;
@@ -401,7 +402,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       if (!n) continue;
       for (const which of ['h_in', 'h_out'] as const) {
         const h = n[which];
-        if (h && dist(screenOf(h), screen) <= HIT_PX) return { sp: r.sp, i: r.i, which };
+        if (h && dist(screenOf(h), screen) <= reach(HIT_PX)) return { sp: r.sp, i: r.i, which };
       }
     }
     return null;
@@ -409,7 +410,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
 
   const hitItem = (screen: Point, world: Point): string | null => {
     let best: string | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     // Rail points win over rung ends sitting on them (strictly nearer needed to switch).
     const consider = (k: string, local: Point) => {
       const d = dist(screenOf(local), screen);
@@ -429,7 +430,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     });
     if (geo.stitches.length) {
       // many points: compare in world mm first
-      const tol = tolMm(HIT_PX);
+      const tol = tolMm(reach(HIT_PX));
       geo.stitches.forEach((c, i) => {
         if (!isPositional(c)) return;
         const w = W(c);
@@ -443,13 +444,13 @@ export function createReshapeTool(ctx: ToolContext): Tool {
   const hitSegment = (world: Point) => {
     const wp = worldPath();
     if (!wp) return null;
-    const h = nearestOnPath(wp, world, tolMm(SEG_PX));
+    const h = nearestOnPath(wp, world, tolMm(reach(SEG_PX)));
     return h ? { sp: h.sp, i: h.i, t: h.t, p: h.p } : null;
   };
 
   const hitRung = (world: Point): number | null => {
     let best: number | null = null;
-    let bd = tolMm(SEG_PX);
+    let bd = tolMm(reach(SEG_PX));
     geo.rungs.forEach((rg, r) => {
       const d = nearestOnLine(W(rg[0]), W(rg[1]), world).d;
       if (d <= bd) {
@@ -461,7 +462,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
   };
 
   const hitStitchSeg = (world: Point): { i: number; p: Point } | null => {
-    const tol = tolMm(SEG_PX);
+    const tol = tolMm(reach(SEG_PX));
     let best: { i: number; p: Point; d: number } | null = null;
     const st = geo.stitches;
     for (let i = 0; i + 1 < st.length; i++) {
@@ -509,7 +510,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const m = pinMarks();
     const flag = (p: Point, o: Point) => {
       const s = ctx.toScreen(p);
-      return dist({ x: s.x + o.x, y: s.y + o.y }, screen) <= HIT_PX;
+      return dist({ x: s.x + o.x, y: s.y + o.y }, screen) <= reach(HIT_PX);
     };
     if (m.start && flag(m.start.p, PIN_FLAG.entry)) return 'entry';
     if (m.end && flag(m.end.p, PIN_FLAG.exit)) return 'exit';
@@ -518,7 +519,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
 
   const angleKnobAt = (screen: Point): boolean => {
     const h = stateAngleHandle(ctx.state(), ctx.toScreen);
-    return !!h && dist(h.knob, screen) <= HANDLE_HIT_PX + 2;
+    return !!h && dist(h.knob, screen) <= reach(HANDLE_HIT_PX) + 2;
   };
 
   // ----- snapping -------------------------------------------------------------------------------
@@ -539,7 +540,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
       return r.p;
     }
     let best: Point | null = null;
-    let bd = MAGNET_PX;
+    let bd = reach(MAGNET_PX);
     geo.path?.subpaths.forEach((sp, s) =>
       sp.nodes.forEach((n, i) => {
         const k = nodeKey(s, i);
@@ -847,7 +848,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     flushSmooth();
     if (!objId) {
       // Pick an object to reshape.
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
         if (id) ctx.controller.select([id]);
       });
       return;
@@ -940,7 +941,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
     const d = drag;
     switch (d.k) {
       case 'items': {
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         const r = parseKey(d.grab);
         let targetLocal: Point;
@@ -971,7 +972,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       }
       case 'handle': {
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         const g = deepClone(d.orig);
         const n = g.path?.subpaths[d.sp]?.nodes[d.i];
@@ -989,7 +990,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       }
       case 'segment': {
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         const g = deepClone(d.orig);
         const sub = g.path?.subpaths[d.sp];
@@ -1005,7 +1006,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       }
       case 'corner': {
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         const c = d.corner;
         const b = bisector(c);
@@ -1022,13 +1023,13 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       }
       case 'marquee':
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         d.to = e.world;
         publish();
         return;
       case 'pin':
-        if (!d.moved && dist(e.screen, d.start) <= DRAG_PX) return;
+        if (!d.moved && dist(e.screen, d.start) <= reach(DRAG_PX)) return;
         d.moved = true;
         d.p = e.alt ? e.world : (snapGrabPin(e) ?? e.world);
         publish();
@@ -1059,7 +1060,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
   const snapGrabPin = (e: CanvasPointer): Point | null => {
     const wp = worldPath();
     if (!wp) return null;
-    const h = nearestOnPath(wp, e.world, tolMm(MAGNET_PX));
+    const h = nearestOnPath(wp, e.world, tolMm(reach(MAGNET_PX)));
     return h ? h.p : null;
   };
 
@@ -1121,7 +1122,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
           publish();
           return;
         }
-        void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+        void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
           if (id && id !== objId) ctx.controller.select([id]);
           else if (!id) leave();
         });
@@ -1297,7 +1298,7 @@ export function createReshapeTool(ctx: ToolContext): Tool {
         return;
       }
       if (k || hitSegment(e.world)) return;
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
         if (id && id !== objId) ctx.controller.select([id]);
       });
     },
