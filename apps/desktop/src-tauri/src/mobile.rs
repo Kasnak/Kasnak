@@ -45,10 +45,7 @@ pub async fn file_name(app: AppHandle, path: String) -> CmdResult<String> {
 }
 
 #[cfg(target_os = "android")]
-pub use android::{share_files, share_plugin};
-
-#[cfg(target_os = "android")]
-mod android {
+pub mod android {
     use crate::framing::{base_name, split_frame};
     use crate::host::raw_body;
     use crate::session::{CmdResult, blocking};

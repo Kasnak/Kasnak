@@ -19,7 +19,7 @@
 //! [`queue_open_files`], which emits `kasnak://open-files`; the page then collects them with
 //! `take_open_files` (also once when it subscribes, for files that arrived earlier).
 
-use crate::framing::{base_name, frame, now_rfc3339, percent_decode};
+use crate::framing::{frame, now_rfc3339, percent_decode};
 use crate::session::{CmdResult, blocking};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -374,7 +374,6 @@ fn absolute_path(path: &str) -> CmdResult<PathBuf> {
 }
 
 /// Read a whole file with the size limit used by `read_file`.
-#[cfg(desktop)]
 fn read_limited(path: &Path) -> CmdResult<Vec<u8>> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let meta = fs::metadata(path).map_err(|e| format!("cannot open {name}: {e}"))?;
@@ -479,7 +478,8 @@ pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
         {
             fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         }
-        write_atomic(&p, &bytes).map_err(|e| format!("cannot save {}: {e}", base_name(&path)))?;
+        write_atomic(&p, &bytes)
+            .map_err(|e| format!("cannot save {}: {e}", crate::framing::base_name(&path)))?;
         // D-73: saved designs show in the library's recent list (exports are not designs here).
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("kas")) {
             crate::library::note_recent(&app, &p);

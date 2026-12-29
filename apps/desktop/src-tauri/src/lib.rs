@@ -82,7 +82,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(mobile::share_plugin());
+    let builder = builder.plugin(mobile::android::share_plugin());
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -224,7 +224,7 @@ pub fn run() {
             #[cfg(mobile)]
             mobile::file_name,
             #[cfg(target_os = "android")]
-            mobile::share_files,
+            mobile::android::share_files,
             crash::crash_report_write,
             crash::crash_status,
             #[cfg(desktop)]
