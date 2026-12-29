@@ -825,6 +825,14 @@
 
 .k-menu {
   min-width: 232px;
+  /* a long menu in a short window (large touch targets, a phone) scrolls, clear of the clock */
+  max-height: calc(
+    min(
+        var(--radix-dropdown-menu-content-available-height, var(--radix-context-menu-content-available-height, 100vh)),
+        100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+      ) - 14px /* its own padding and edge */
+  );
+  overflow-y: auto;
   padding: 5px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1046,7 +1054,8 @@
   display: flex;
   flex-direction: column;
   width: min(480px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
+  /* centred, so the larger inset (clock, home bar) counts twice */
+  max-height: calc(100vh - 48px - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom)));
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--float-radius);

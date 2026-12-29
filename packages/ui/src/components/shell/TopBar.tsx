@@ -145,9 +145,9 @@ function ViewItems({ actions }: { actions: Action[] }) {
           <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
         </Menu.SubTrigger>
         <Menu.Portal>
-          <Menu.SubContent className="k-menu" collisionPadding={8}>
+          <SubContent>
             <ShowMenuItems />
-          </Menu.SubContent>
+          </SubContent>
         </Menu.Portal>
       </Menu.Sub>
       <Menu.Sub>
@@ -159,7 +159,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
           <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
         </Menu.SubTrigger>
         <Menu.Portal>
-          <Menu.SubContent className="k-menu" collisionPadding={8}>
+          <SubContent>
             <Menu.RadioGroup value={fabricColor} onValueChange={(v) => c.setFabricColor(v)}>
               {FABRIC_COLORS.map((f) => (
                 <Menu.RadioItem key={f.id} className="k-menu-item" value={f.color} onSelect={(e) => e.preventDefault()}>
@@ -169,7 +169,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
                 </Menu.RadioItem>
               ))}
             </Menu.RadioGroup>
-          </Menu.SubContent>
+          </SubContent>
         </Menu.Portal>
       </Menu.Sub>
       <Menu.Separator className="k-menu-sep" />
@@ -207,6 +207,16 @@ function AppMenu({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A phone has no room beside a menu: there the next one lies over it. */
+function SubContent({ children }: { children: ReactNode }) {
+  const phone = useApp((s) => s.phone);
+  return (
+    <Menu.SubContent className="k-menu" collisionPadding={8} sideOffset={phone === 'portrait' ? -200 : 0}>
+      {children}
+    </Menu.SubContent>
+  );
+}
+
 function SubMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Menu.Sub>
@@ -216,9 +226,9 @@ function SubMenu({ label, children }: { label: string; children: ReactNode }) {
         <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
       </Menu.SubTrigger>
       <Menu.Portal>
-        <Menu.SubContent className="k-menu" collisionPadding={8}>
+        <SubContent>
           {children}
-        </Menu.SubContent>
+        </SubContent>
       </Menu.Portal>
     </Menu.Sub>
   );

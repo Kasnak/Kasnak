@@ -16,6 +16,10 @@ the build was made from uncommitted changes.
   (on the left when the phone is held sideways), and the properties and the sewing order open one at a time from a
   bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
 
+### Fixed
+- **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File
+  were below the edge of the screen.
+
 ## [0.9.1] — 2026-12-20
 
 ### Added

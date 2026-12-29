@@ -3,7 +3,8 @@
    windows on a computer. Tablets use the normal layout with large touch targets (CU-09). */
 
 /* The notch, rounded corners and the home bar: only where the window goes under them (the apps). */
-.kasnak-app {
+.kasnak-app,
+.k-modal.k-modal-full {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
@@ -65,6 +66,15 @@
 }
 .kasnak-app[data-phone] .k-status-zoom {
   padding: 0;
+}
+/* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
+.kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
+/* no keyboard, so no shortcuts: more room for the names in the menus */
+:root:has(.kasnak-app[data-phone]) .k-menu-shortcut {
+  display: none;
+}
+:root:has(.kasnak-app[data-phone]) .k-menu {
+  max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 16px));
 }
 /* One window at a time: the lessons cover the start window. Nobody drops files on a phone. */
 .kasnak-app[data-phone]:has(.k-lesson-list) .k-empty,
