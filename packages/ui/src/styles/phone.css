@@ -66,6 +66,11 @@
 .kasnak-app[data-phone] .k-status-zoom {
   padding: 0;
 }
+/* One window at a time: the lessons cover the start window. Nobody drops files on a phone. */
+.kasnak-app[data-phone]:has(.k-lesson-list) .k-empty,
+.kasnak-app[data-phone] .k-empty-drop {
+  display: none;
+}
 .kasnak-app[data-phone] .k-view-switch {
   top: 48px;
 }
