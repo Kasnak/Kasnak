@@ -225,8 +225,6 @@ pub fn run() {
             mobile::file_name,
             #[cfg(mobile)]
             mobile::keyboard_connected,
-            #[cfg(mobile)]
-            mobile::hide_status_bar,
             #[cfg(target_os = "android")]
             mobile::android::share_files,
             crash::crash_report_write,

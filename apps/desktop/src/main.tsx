@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import { invoke } from '@tauri-apps/api/core';
 import { KasnakApp } from '@kasnak/ui';
 import '@kasnak/ui/styles.css';
 import type { EngineApi } from '@kasnak/engine-api';
@@ -35,13 +34,6 @@ if (import.meta.env.DEV) {
   void devSelfCheck(engine);
 } else {
   suppressNativeContextMenu();
-}
-
-if (/iPhone/.test(navigator.userAgent)) {
-  const sideways = window.matchMedia('(orientation: landscape)');
-  const hide = () => void invoke('hide_status_bar', { hide: sideways.matches });
-  sideways.addEventListener('change', hide);
-  hide();
 }
 
 const root = document.getElementById('root');

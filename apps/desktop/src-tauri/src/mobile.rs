@@ -65,16 +65,6 @@ pub async fn keyboard_connected(app: AppHandle) -> bool {
     return ios::keyboard_connected(&app);
 }
 
-/// iPhones held sideways hide the clock and the battery, but tao's window controller keeps them on. The page says
-/// when: tao reports no new size when the phone turns.
-#[tauri::command]
-pub async fn hide_status_bar(app: AppHandle, hide: bool) {
-    #[cfg(target_os = "ios")]
-    ios::hide_status_bar(&app, hide);
-    #[cfg(target_os = "android")]
-    let _ = (app, hide);
-}
-
 #[cfg(target_os = "ios")]
 mod ios {
     use block2::RcBlock;
@@ -95,16 +85,6 @@ mod ios {
         // SAFETY: a class property without arguments; nil without a keyboard.
         let keyboard: *mut AnyObject = unsafe { msg_send![class!(GCKeyboard), coalescedKeyboard] };
         !keyboard.is_null()
-    }
-
-    pub fn hide_status_bar(app: &AppHandle, hide: bool) {
-        if let Some(page) = app.webview_windows().values().next() {
-            let _ = page.with_webview(move |view| {
-                let controller = view.view_controller() as *mut AnyObject;
-                // SAFETY: on the main thread; tao gives its controller class this setter.
-                let _: () = unsafe { msg_send![controller, setPrefersStatusBarHidden: hide] };
-            });
-        }
     }
 
     /// The first call also starts to watch for keyboards that come and go.
