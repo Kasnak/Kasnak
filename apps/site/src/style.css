@@ -210,7 +210,7 @@ summary::after { content: '+'; font: 400 26px/1 var(--ui); color: var(--accent);
 [open] summary::after { transform: rotate(45deg); }
 details p { padding: 0 48px 20px 0; color: var(--text-2); max-width: 66ch; }
 
-footer { margin-top: 40px; }
+footer { margin-top: 40px; padding-bottom: 34px; }
 .garden { position: relative; height: 420px; overflow: hidden; border-bottom: 1px solid var(--strong); width: min(1440px, 100%); margin-inline: auto; }
 .garden .sew { position: absolute; bottom: -22px; }
 .sign { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: center; padding: 44px 0 20px; }
@@ -218,7 +218,7 @@ footer { margin-top: 40px; }
 /* cloth behind the icon until its own cloth is sewn: Kasnak leaves out stitches that end up hidden */
 .mark::before { content: ''; position: absolute; left: 14.3%; top: 18.5%; width: 71.4%; aspect-ratio: 1; border-radius: 50%; background: #fbf6ea; }
 .mark .sew { position: absolute; left: 50%; top: 54.2%; }
-.links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; padding: 20px 0 44px; font-size: 15px; }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 26px; padding-top: 10px; font-size: 15px; }
 .links p { margin-right: auto; color: var(--text-2); }
 .links a { padding: 10px 0; }
 
@@ -238,6 +238,7 @@ footer { margin-top: 40px; }
 }
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 32px); }
+  .links p { width: 100%; }
   .bar .wrap { gap: 4px; }
   .tools { gap: 0; }
   .lockup { font-size: 22px; gap: 8px; }
