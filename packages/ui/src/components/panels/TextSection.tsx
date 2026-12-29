@@ -138,6 +138,8 @@ export function TextSection({
           ref={areaRef}
           className="k-textarea"
           dir="auto"
+          autoCorrect="off" // a phone must not change a customer's name
+          spellCheck={false}
           rows={Math.min(4, Math.max(1, text.split('\n').length))}
           value={text}
           onChange={(e) => {
