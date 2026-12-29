@@ -245,7 +245,10 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
             placeholder={t('lettering.fonts.search')}
             aria-label={t('lettering.fonts.search')}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              if (listRef.current) listRef.current.scrollTop = 0; // the best match, not where the whole list was scrolled to
+            }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();

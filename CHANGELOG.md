@@ -58,6 +58,7 @@ the build was made from uncommitted changes.
   - The full-screen windows, such as Final look, fit an iPhone held sideways: their Close button was outside the screen.
   - A tap on one piece of a freshly digitized picture could hit the piece's bin; the bin now shows for a single piece only.
   - The mouse hints in the status bar no longer show on tablets.
+  - Searching a font with an iPhone held sideways shows the fonts found: its keyboard left room for the search field only.
   - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a
     hidden button of the card.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above

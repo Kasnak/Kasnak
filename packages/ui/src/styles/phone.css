@@ -274,8 +274,28 @@
   scrollbar-width: none;
 }
 /* searching while held sideways: the fonts found need the room */
-:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-popover > .k-lt-chips {
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-popover > :is(.k-lt-chips, .k-lt-font-foot) {
   display: none;
+}
+/* an iPhone's keyboard leaves two rows: the search field beside the fonts, both from the top of the screen */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) [data-radix-popper-content-wrapper]:has(> .k-lt-font-popover) {
+  inset: 4px auto auto max(8px, env(safe-area-inset-left)) !important;
+  transform: none !important;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover {
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: flex-start;
+  width: min(640px, calc(100vw - 16px - 2 * env(safe-area-inset-left)));
+  max-height: min(320px, calc(100dvh - 8px - var(--k-keyboard, 0px)));
+  padding: 6px;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-search {
+  width: 34%;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-list {
+  align-self: stretch;
+  min-height: 0;
 }
 :root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips > .k-chip {
   flex: none;
