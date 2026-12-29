@@ -201,6 +201,12 @@ describe('the on-screen keyboard', () => {
     view.height = 500;
     view.dispatchEvent(new Event('resize'));
     expect(onScreen).toHaveBeenCalled();
+    expect(document.documentElement.style.getPropertyValue('--k-keyboard')).toBe('344px');
+    // iOS pushes the whole page up for a field further down: it is put back, the app ends above the keyboard
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    view.offsetTop = 200;
+    view.dispatchEvent(new Event('scroll'));
+    expect(scroll).toHaveBeenCalledWith(0, 0);
     stop();
     field.remove();
   });
@@ -229,10 +235,14 @@ describe('lessons', () => {
     await at(lessonsEn.fabric.steps.machine.title);
     await waitFor(() => expect(document.querySelector('[data-lesson-target]')?.getAttribute('data-group')).toBe('design.machine'));
     expect(document.querySelector('.k-lesson-text')?.textContent).toMatch(/^Look under/);
-    for (const step of ['machine', 'fabric']) {
-      if (step === 'fabric') await at(lessonsEn.fabric.steps.fabric.title);
-      fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.skip }));
-    }
+    // opening a system list is not yet a choice: the step waits until the list is left
+    const list = await waitFor(() => document.querySelector<HTMLSelectElement>('[data-group="design.machine"] .k-group-body select')!);
+    act(() => list.focus());
+    await new Promise((r) => setTimeout(r, 700));
+    expect(document.querySelector('.k-lesson h3')?.textContent).toBe(lessonsEn.fabric.steps.machine.title);
+    act(() => list.blur());
+    await at(lessonsEn.fabric.steps.fabric.title);
+    fireEvent.click(screen.getByRole('button', { name: lessonsEn.card.skip }));
     await at(lessonsEn.fabric.steps.order.title);
     await waitFor(() => expect(sheet(1)).toBe('true'));
   });

@@ -48,7 +48,11 @@ the build was made from uncommitted changes.
     text field gets the focus.
   - **The sewing preview shows the sewing:** on a phone its controls take one swipeable row each. Before, they covered the
     whole design on a small phone.
-  - Typing with a phone held sideways: the floating bars make room for the canvas.
+  - Typing with a phone held sideways: the floating bars make room for the canvas. On an iPhone the app, its windows and
+    the command list now end above the keyboard, as on Android, and the clock makes room when the phone is sideways.
+  - Lessons: a step about a list waits until the list is left, not until it is touched.
+  - A tap on one piece of a freshly digitized picture could hit the piece's bin; the bin now shows for a single piece only.
+  - The mouse hints in the status bar no longer show on tablets.
   - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a
     hidden button of the card.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above

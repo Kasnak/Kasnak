@@ -82,6 +82,10 @@ fn probe_script(request: u64) -> String {
 
 /// Window event hook: hold close requests of the main window until the probe is answered.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    #[cfg(target_os = "ios")]
+    if let WindowEvent::Resized(size) = event {
+        crate::mobile::hide_status_bar(window.app_handle(), size.width > size.height);
+    }
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     if window.label() != MAIN {
         return;

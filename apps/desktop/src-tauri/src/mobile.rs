@@ -66,6 +66,9 @@ pub async fn keyboard_connected(app: AppHandle) -> bool {
 }
 
 #[cfg(target_os = "ios")]
+pub use ios::hide_status_bar;
+
+#[cfg(target_os = "ios")]
 mod ios {
     use block2::RcBlock;
     use objc2::{class, msg_send, runtime::AnyObject};
@@ -85,6 +88,21 @@ mod ios {
         // SAFETY: a class property without arguments; nil without a keyboard.
         let keyboard: *mut AnyObject = unsafe { msg_send![class!(GCKeyboard), coalescedKeyboard] };
         !keyboard.is_null()
+    }
+
+    /// iPhones held sideways hide the clock and the battery, but tao's window controller keeps them on.
+    pub fn hide_status_bar(app: &AppHandle, sideways: bool) {
+        if let Some(page) = app.webview_windows().values().next() {
+            let _ = page.with_webview(move |view| {
+                let controller = view.view_controller() as *mut AnyObject;
+                // SAFETY: on the main thread; tao gives its controller class this setter, and idiom 0 is a phone.
+                unsafe {
+                    let device: *mut AnyObject = msg_send![class!(UIDevice), currentDevice];
+                    let idiom: isize = msg_send![device, userInterfaceIdiom];
+                    let _: () = msg_send![controller, setPrefersStatusBarHidden: sideways && idiom == 0];
+                }
+            });
+        }
     }
 
     /// The first call also starts to watch for keyboards that come and go.

@@ -903,6 +903,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the hints speak of mouse and keys */
+@media (hover: none) {
+  .k-status-hint {
+    display: none;
+  }
+}
 .k-status-hint {
   flex: 1 1 30%;
   min-width: 0;
@@ -1208,7 +1214,8 @@ p.k-empty-drop {
   .k-seq-card:not(.selected, .locked, .hidden-obj) .k-seq-actions {
     display: none;
   }
-  .k-seq-card.selected .k-seq-actions > .k-mini-btn.danger {
+  /* with several cards selected (a picture just digitized) a tap picks one of them, it must not meet a bin */
+  .k-sequence-strip[data-one] .k-seq-card.selected .k-seq-actions > .k-mini-btn.danger {
     display: inline-flex;
     width: 34px;
     height: 34px;

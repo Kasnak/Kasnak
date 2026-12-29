@@ -475,7 +475,7 @@ ${t('sequence.appliqueHint')}` : o.name}
           ))}
       </header>
       {open && (
-        <div className="k-sequence-strip" ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
+        <div className="k-sequence-strip" data-one={selection.length === 1 || undefined} ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
           {objects.length === 0 && <div className="k-sequence-empty">{t('sequence.empty')}</div>}
           {blocks.map((b, bi) => {
             const th = palette[b.thread];

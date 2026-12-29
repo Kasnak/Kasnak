@@ -71,8 +71,15 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     const open = full - height > 100 && (isTextField(document.activeElement) || 'kKeyboard' in root.dataset);
     if (open) root.dataset.kKeyboard = '';
     else delete root.dataset.kKeyboard;
-    if (open && covered > 100) onScreen?.();
     root.style.setProperty('--k-keyboard', `${open ? covered : 0}px`);
+    if (!open || !view || window.innerHeight - view.height < 100) return;
+    onScreen?.();
+    // iOS pushed the page up for the field, but everything now ends above the keyboard: back in place, field in view
+    const field = document.activeElement;
+    if (view.offsetTop > 0) {
+      window.scrollTo(0, 0);
+      field?.scrollIntoView?.({ block: 'nearest' });
+    }
   };
   // A window that stays small without a text field is a small window (split screen), not a keyboard.
   let timer: ReturnType<typeof setTimeout> | undefined;

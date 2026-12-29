@@ -97,13 +97,15 @@ const autoSequenced = (x: StepContext) => {
 
 /**
  * A picker step: something was picked, or the picker was opened and closed again (the user looked). Where the top bar
- * has no such button (phones) the target is the group in the panel: there, a list or a field in it was used.
+ * has no such button (phones) the target is the group in the panel: there, a list or a field in it was used and left.
  */
 function lookedOrPicked(x: StepContext, picked: boolean): boolean {
   const group = x.target?.matches('[data-group]') ? x.target : null;
   const open = group ? !!group.querySelector('[aria-haspopup][aria-expanded="true"]') : x.target?.getAttribute('aria-expanded') === 'true';
-  if (open || group?.querySelector('.k-group-body')?.contains(document.activeElement)) x.memo.opened = true;
-  return picked || (!!x.memo.opened && !open);
+  // a system list has no "open" state: while its field has the focus, the user is still choosing
+  const using = open || !!group?.querySelector('.k-group-body')?.contains(document.activeElement);
+  if (using) x.memo.opened = true;
+  return picked || (!!x.memo.opened && !using);
 }
 
 const SEW: LessonStep = { id: 'sew', targets: ['[aria-label="{sim.button}"]'], names: { sew: 'sim.button' }, done: (x) => x.s.simulator.open };

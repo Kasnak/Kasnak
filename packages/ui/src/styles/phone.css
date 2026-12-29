@@ -8,6 +8,22 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* The keyboard covers the page on iOS: the app ends above it, as on Android, where the window gets shorter. */
+:root[data-k-keyboard] .kasnak-app {
+  padding-bottom: max(env(safe-area-inset-bottom), var(--k-keyboard, 0px));
+}
+
+:root[data-k-keyboard] .k-modal:not(.k-modal-full) {
+  top: calc((100dvh - var(--k-keyboard, 0px)) / 2);
+  max-height: calc(100dvh - var(--k-keyboard, 0px) - 16px - 2 * env(safe-area-inset-top));
+}
+:root[data-k-keyboard] .k-palette {
+  top: calc(env(safe-area-inset-top) + 8px);
+}
+:root[data-k-keyboard] .k-palette-list {
+  max-height: min(360px, calc(100dvh - var(--k-keyboard, 0px) - env(safe-area-inset-top) - 72px));
+}
+
 /* ===== both ways up ===== */
 
 .kasnak-app.kasnak-app[data-phone] {
@@ -70,7 +86,7 @@
 /* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
 .kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
 /* no keyboard, so no shortcuts: more room for the names in the menus */
-:root:has(.kasnak-app[data-phone]) .k-menu-shortcut {
+:root:has(.kasnak-app[data-phone]) :is(.k-menu-shortcut, .k-palette .k-kbd) {
   display: none;
 }
 :root:has(.kasnak-app[data-phone]) .k-menu {
@@ -299,6 +315,12 @@
 }
 .kasnak-app[data-phone='landscape'] .k-lesson {
   inline-size: min(300px, 38vw);
+}
+/* the start window makes room for the card, which would lie on its last button */
+.kasnak-app[data-phone='landscape'] .k-canvas-wrap:has(> .k-lesson) .k-empty {
+  left: 8px;
+  width: calc(100% - 28px - min(300px, 38vw));
+  transform: translateY(-50%);
 }
 .kasnak-app[data-phone='portrait']:has(.k-lesson) > .k-statusbar {
   display: none;
