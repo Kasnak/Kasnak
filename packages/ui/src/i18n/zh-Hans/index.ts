@@ -1995,6 +1995,7 @@ export const zhHans: Localized<Translation> = {
     clickOrder: {
       start: '单击顺序',
       hint: '按绣制顺序依次单击对象。Enter 应用，Backspace 撤回上一次单击，Esc 取消。',
+      hint_touch: '按绣制顺序依次点按对象。',
       status_other: '已单击 {{count}} 个对象 · Enter 应用',
       apply: '应用顺序',
       undo: '撤回上一次单击',
@@ -2054,6 +2055,7 @@ export const zhHans: Localized<Translation> = {
     paste: {
       imageName: '粘贴的图片',
       useKeyboard: '在画布上按 Ctrl+V 粘贴图片。',
+      useKeyboard_touch: '此处无法粘贴图片。请将图片存为文件，再从文件添加。',
       noImage: '剪贴板上没有图片。',
     },
     panel: {

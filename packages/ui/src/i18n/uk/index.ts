@@ -2063,6 +2063,7 @@ export const uk: Localized<Translation> = {
     clickOrder: {
       start: 'Порядок клацань',
       hint: 'Клацайте об’єкти в тому порядку, у якому їх треба вишивати. Enter застосовує, Backspace скасовує останнє клацання, Esc скасовує все.',
+      hint_touch: 'Торкайтеся об’єктів у тому порядку, у якому їх треба вишивати.',
       status_one: 'Клацнуто {{count}} об’єкт · Enter застосовує',
       status_few: 'Клацнуто {{count}} об’єкти · Enter застосовує',
       status_many: 'Клацнуто {{count}} об’єктів · Enter застосовує',
@@ -2134,6 +2135,7 @@ export const uk: Localized<Translation> = {
     paste: {
       imageName: 'Вставлене зображення',
       useKeyboard: 'Натисніть Ctrl+V у робочій області, щоб вставити зображення.',
+      useKeyboard_touch: 'Тут не можна вставити зображення. Збережіть його як файл і додайте звідти.',
       noImage: 'У буфері обміну немає зображення.',
     },
     panel: {

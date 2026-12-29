@@ -2,11 +2,11 @@
 // (hoop outline, selection, handles, tool previews). Owns pan/zoom and feeds pointer events to
 // the active tool.
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent, type PointerEvent as RPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Point } from '@kasnak/engine-api';
 import { useAppStore, useApp, useController } from '../app/context';
-import { isTextField } from '../app/device';
+import { isTextField, unselectField } from '../app/device';
 import { screenToWorld, worldToScreen, zoomAt, panBy, pinchBy, isMouseWheel } from '../lib/view';
 import { setFinger } from '../lib/fingers';
 import { createTool, type CanvasPointer, type Tool, type ToolContext } from '../tools';
@@ -44,6 +44,8 @@ const RECENT_STITCHES = 24;
 
 /** A finger may wander this far and still be a tap (screen px). */
 const TOUCH_SLOP_PX = 8;
+/** Android calls two taps up to 100 px apart a double tap; quickly placed points are none. */
+const DOUBLE_TAP_PX = 24;
 /** Shorter than the context menu's own long press (Radix: 700 ms). */
 const LONG_PRESS_MS = 600;
 
@@ -65,6 +67,7 @@ export function CanvasView() {
   const fingers = useRef(new Map<number, Point>());
   const gesture = useRef<'none' | 'wait' | 'tool' | 'pan' | 'pinch'>('none');
   const touchStart = useRef<{ p: CanvasPointer; at: number } | null>(null);
+  const touchBefore = useRef<Point | null>(null);
   const pen = useRef<'none' | 'seen' | 'down'>('none');
   /** This finger came down while a text field was in use: it finishes the text and does nothing else. */
   const finishesText = useRef(false);
@@ -312,7 +315,14 @@ export function CanvasView() {
     };
   };
 
+  /** The press is on a bar above the canvas, or in a box one of them opened. Such a press goes on to the page, which closes an open menu. */
+  const onBar = (e: SyntheticEvent) => {
+    const at = e.target as Element;
+    return !containerRef.current?.contains(at) || !!at.closest('.k-tool-options, .k-selbar, .k-view-switch, .k-empty');
+  };
+
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (onBar(e)) return;
     // Right click opens the context menu, except for tools that place curve points with it.
     if (e.button === 2 && !Controller.RIGHT_CLICK_TOOLS.has(toolId)) return;
     if (e.pointerType === 'pen') pen.current = 'down';
@@ -321,8 +331,10 @@ export function CanvasView() {
       gesture.current = 'none';
       fingers.current.clear();
       panLast.current = null;
+      touchStart.current = null;
     }
     if (fingers.current.size === 0) finishesText.current = e.pointerType === 'touch' && isTextField(document.activeElement);
+    unselectField(e.target);
     containerRef.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture?.(e.pointerId);
     setFinger(e.pointerType === 'touch');
@@ -330,6 +342,7 @@ export function CanvasView() {
       if (pen.current === 'down') return;
       if (fingers.current.size === 0) {
         gesture.current = 'wait';
+        touchBefore.current = touchStart.current?.p.screen ?? null;
         touchStart.current = { p: toPointer(e), at: e.timeStamp };
       } else if (fingers.current.size === 1 && (gesture.current === 'wait' || gesture.current === 'pan')) {
         gesture.current = 'pinch';
@@ -491,6 +504,13 @@ export function CanvasView() {
     else await controller.importPicked(file.name, bytes);
   };
 
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (onBar(e)) return;
+    const [a, b] = [touchBefore.current, touchStart.current];
+    if (a && b && (Math.hypot(b.p.screen.x - a.x, b.p.screen.y - a.y) > DOUBLE_TAP_PX || e.timeStamp - b.at > LONG_PRESS_MS)) return;
+    tool.doubleClick?.(toPointer(e));
+  };
+
   const effectiveCursor = panning ? 'grabbing' : pointPick ? 'crosshair' : cursor;
 
   return (
@@ -503,6 +523,11 @@ export function CanvasView() {
         role="application"
         aria-label={t('canvas.label')}
         onPointerDown={onPointerDown}
+        // The press has focused the canvas already; after a tap the browser does it once more and would take the
+        // focus from a box that opened meanwhile (a new comment closed at once).
+        onMouseDown={(e) => {
+          if (!onBar(e) && (e.target as Element).closest('button, input, select, textarea, [tabindex]') === containerRef.current) e.preventDefault();
+        }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
@@ -510,7 +535,7 @@ export function CanvasView() {
         onContextMenu={() => {
           if (gesture.current === 'wait') gesture.current = 'none'; // a long press, not a tap
         }}
-        onDoubleClick={(e) => tool.doubleClick?.(toPointer(e))}
+        onDoubleClick={onDoubleClick}
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
             e.preventDefault();

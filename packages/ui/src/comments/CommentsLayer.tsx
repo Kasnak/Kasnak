@@ -185,7 +185,7 @@ function CommentPopover({ comment, n, edit, name }: { comment?: DesignComment; n
             }
           }}
         />
-        <p className="k-field-hint">{t('comments.keys')}</p>
+        <p className="k-field-hint k-key-words">{t('comments.keys')}</p>
         <div className="k-comment-actions">
           {comment && (
             <button

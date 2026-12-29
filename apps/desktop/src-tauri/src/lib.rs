@@ -262,7 +262,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while starting Kasnak");
 
+    #[cfg(target_os = "ios")]
+    mobile::ios::watch_start();
     app.run(|app, event| match event {
+        #[cfg(target_os = "ios")]
+        RunEvent::Ready => host::queue_open_files(app, mobile::ios::start_files()),
         RunEvent::Exit => {
             #[cfg(desktop)]
             mcp::on_exit(app);

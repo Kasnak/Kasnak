@@ -2017,6 +2017,7 @@ export const hi: Localized<Translation> = {
     clickOrder: {
       start: 'क्लिक का क्रम',
       hint: 'ऑब्जेक्ट पर उसी क्रम में क्लिक करें जिसमें उन्हें सिलना है। Enter लागू करता है, Backspace आख़िरी क्लिक वापस लेता है, Esc रद्द करता है।',
+      hint_touch: 'ऑब्जेक्ट पर उसी क्रम में टैप करें जिसमें उन्हें सिलना है।',
       status_one: '{{count}} ऑब्जेक्ट पर क्लिक हुआ · Enter लागू करता है',
       status_other: '{{count}} ऑब्जेक्ट पर क्लिक हुआ · Enter लागू करता है',
       apply: 'क्रम लागू करें',
@@ -2080,6 +2081,7 @@ export const hi: Localized<Translation> = {
     paste: {
       imageName: 'पेस्ट की गई इमेज',
       useKeyboard: 'इमेज पेस्ट करने के लिए कैनवास पर Ctrl+V दबाएँ।',
+      useKeyboard_touch: 'यहाँ इमेज पेस्ट नहीं की जा सकती। इमेज को फ़ाइल के रूप में सेव करें और वहाँ से जोड़ें।',
       noImage: 'क्लिपबोर्ड पर कोई इमेज नहीं है।',
     },
     panel: {

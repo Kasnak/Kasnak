@@ -285,6 +285,21 @@ describe('Print / PDF (OU-04…07)', () => {
     c.dispose();
   });
 
+  it('shows no preview where the page cannot show a PDF (Android)', async () => {
+    const can = Object.getOwnPropertyDescriptor(navigator, 'pdfViewerEnabled');
+    for (const value of [true, false]) {
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { value, configurable: true });
+      const { c } = await setup(undefined, {}, { kind: 'production', view: { id: 'report' } });
+      const dialog = await screen.findByRole('dialog', { name: 'Print / PDF' });
+      expect(!!dialog.querySelector('.k-prod-report-preview')).toBe(value);
+      expect((within(dialog).getByRole('button', { name: /Save PDF/ }) as HTMLButtonElement).disabled).toBe(false);
+      c.dispose();
+      cleanup();
+    }
+    if (can) Object.defineProperty(navigator, 'pdfViewerEnabled', can);
+    else delete (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled;
+  });
+
   it('explains when the engine cannot make PDFs', async () => {
     const { c } = await setup(undefined, { report: false }, { kind: 'production', view: { id: 'report' } });
     const dialog = await screen.findByRole('dialog', { name: 'Print / PDF' });

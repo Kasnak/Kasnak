@@ -2105,6 +2105,7 @@ export const ar: Localized<Translation> = {
     clickOrder: {
       start: 'ترتيب النقر',
       hint: 'انقر على الكائنات بالترتيب الذي يجب أن تُطرَّز به. Enter للتطبيق، وBackspace يلغي آخر نقرة، وEsc للإلغاء.',
+      hint_touch: 'اضغط على الكائنات بالترتيب الذي يجب أن تُطرَّز به.',
       status_zero: 'لم يُنقر أي كائن · Enter للتطبيق',
       status_one: 'نُقر كائن واحد · Enter للتطبيق',
       status_two: 'نُقر كائنان · Enter للتطبيق',
@@ -2184,6 +2185,7 @@ export const ar: Localized<Translation> = {
     paste: {
       imageName: 'صورة ملصقة',
       useKeyboard: 'اضغط Ctrl+V على لوحة الرسم للصق صورة.',
+      useKeyboard_touch: 'لا يمكن لصق الصور هنا. احفظ الصورة كملف ثم أضفها منه.',
       noImage: 'لا توجد صورة في الحافظة.',
     },
     panel: {

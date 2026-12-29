@@ -149,7 +149,7 @@ function Tile({ item }: { item: ElementItem }) {
                   {KEY_SLOTS.map((slot) => (
                     <Menu.Item key={slot} className="k-menu-item" onSelect={() => putOnKey(c, slot, item)}>
                       <span className="k-menu-label">{keyChoiceLabel(c, keys[slot], lang, t('elements.panel.keyFree'))}</span>
-                      <span className="k-menu-shortcut">{slotKeyLabel(c, slot)}</span>
+                      <span className="k-menu-shortcut k-menu-slot">{slotKeyLabel(c, slot)}</span>
                     </Menu.Item>
                   ))}
                 </Menu.SubContent>

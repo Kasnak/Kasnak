@@ -59,11 +59,13 @@ export function installImagePaste(c: Controller): () => void {
   return () => window.removeEventListener('paste', onPaste, true);
 }
 
+const cannotRead = (c: Controller) => c.toast('info', c.t(c.store.getState().hasKeyboard ? 'arr.paste.useKeyboard' : 'arr.paste.useKeyboard_touch'));
+
 /** Menu / palette "Paste image": read an image with the async clipboard API (where allowed). */
 export async function pasteImageFromClipboard(c: Controller): Promise<boolean> {
   const cb = (globalThis.navigator as Navigator | undefined)?.clipboard as (Clipboard & { read?: () => Promise<ClipboardItems> }) | undefined;
   if (!cb || typeof cb.read !== 'function') {
-    c.toast('info', c.t('arr.paste.useKeyboard'));
+    cannotRead(c);
     return false;
   }
   try {
@@ -75,7 +77,7 @@ export async function pasteImageFromClipboard(c: Controller): Promise<boolean> {
     }
     c.toast('info', c.t('arr.paste.noImage'));
   } catch {
-    c.toast('info', c.t('arr.paste.useKeyboard'));
+    cannotRead(c);
   }
   return false;
 }

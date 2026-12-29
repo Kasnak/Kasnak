@@ -71,7 +71,9 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const canPreview = available && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+  // Android has no viewer for PDFs inside a page: the frame would say "Web page not available".
+  const showsPdf = navigator.pdfViewerEnabled !== false;
+  const canPreview = available && showsPdf && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
 
   const chooseKind = (k: ReportKind) => {
     setKind(k);
@@ -176,7 +178,7 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
         </>
       }
     >
-      <div className="k-prod-report">
+      <div className={`k-prod-report${showsPdf ? '' : ' no-preview'}`}>
         <div className="k-prod-report-side">
           {!available && <div className="k-banner warning">{t('prod.report.unavailable')}</div>}
           <div className="k-prod-kinds" role="radiogroup" aria-label={t('prod.report.kind')}>
@@ -312,24 +314,26 @@ export function ReportDialog({ initialKind, onClose }: { initialKind?: ReportKin
             <p className="k-field-hint">{t('prod.report.companyHint')}</p>
           </Disclosure>
         </div>
-        <div className="k-prod-report-preview" aria-live="polite">
-          {canPreview && previewUrl ? (
-            <iframe className="k-prod-pdf" title={t('prod.report.preview')} src={`${previewUrl}#navpanes=0&view=FitH`} />
-          ) : (
-            <div className="k-prod-pdf-empty">
-              {(() => {
-                const Icon = KIND_ICONS[kind];
-                return <Icon size={40} aria-hidden />;
-              })()}
-              <span>{previewError ? t('prod.report.failed', { message: previewError }) : canPreview ? t('prod.report.previewLoading') : t('prod.report.noPreview')}</span>
-            </div>
-          )}
-          {previewing && previewUrl && (
-            <span className="k-prod-pdf-busy">
-              <LoaderCircle size={14} className="k-spin" aria-hidden /> {t('prod.report.updating')}
-            </span>
-          )}
-        </div>
+        {showsPdf && (
+          <div className="k-prod-report-preview" aria-live="polite">
+            {canPreview && previewUrl ? (
+              <iframe className="k-prod-pdf" title={t('prod.report.preview')} src={`${previewUrl}#navpanes=0&view=FitH`} />
+            ) : (
+              <div className="k-prod-pdf-empty">
+                {(() => {
+                  const Icon = KIND_ICONS[kind];
+                  return <Icon size={40} aria-hidden />;
+                })()}
+                <span>{previewError ? t('prod.report.failed', { message: previewError }) : canPreview ? t('prod.report.previewLoading') : t('prod.report.noPreview')}</span>
+              </div>
+            )}
+            {previewing && previewUrl && (
+              <span className="k-prod-pdf-busy">
+                <LoaderCircle size={14} className="k-spin" aria-hidden /> {t('prod.report.updating')}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );
