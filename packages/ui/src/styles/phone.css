@@ -234,9 +234,9 @@
 .kasnak-app.kasnak-app[data-phone='portrait'] .k-decorate-btn {
   flex: 1 0 auto;
   width: auto;
-  min-width: 52px;
+  min-width: 48px; /* all seven beside the thread at 400 px */
   min-height: 54px;
-  padding: 4px;
+  padding: 4px 2px;
   font-size: 11px;
 }
 .kasnak-app[data-phone='portrait'] .k-toolbar > .k-thread-swatch {
