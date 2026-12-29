@@ -2604,6 +2604,7 @@ dependencies = [
 name = "kasnak-desktop"
 version = "0.9.1"
 dependencies = [
+ "base64 0.22.1",
  "kasnak-ai",
  "kasnak-core",
  "kasnak-engine",

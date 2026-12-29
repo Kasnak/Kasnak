@@ -21,6 +21,7 @@
 
 use crate::framing::{frame, now_rfc3339, percent_decode};
 use crate::session::{CmdResult, blocking};
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs::{self, File, OpenOptions};
@@ -337,12 +338,18 @@ fn header(request: &Request<'_>, name: &str) -> CmdResult<String> {
     percent_decode(raw)
 }
 
-/// Raw request body bytes (copied, so the work can move to a blocking thread).
+/// Raw request body bytes (copied, so the work can move to a blocking thread). Android's web view
+/// cannot send raw bodies: `ipc.ts` sends `{ base64 }` there.
 pub fn raw_body(request: &Request<'_>) -> CmdResult<Vec<u8>> {
     match request.body() {
         InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-        InvokeBody::Json(_) => Err("expected a binary request body".into()),
+        InvokeBody::Json(json) => json_bytes(json),
     }
+}
+
+fn json_bytes(json: &Value) -> CmdResult<Vec<u8>> {
+    let text = json.get("base64").and_then(|v| v.as_str()).ok_or("expected a binary request body")?;
+    base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("invalid request body: {e}"))
 }
 
 /// Decoded `x-kasnak-name` header.
@@ -641,6 +648,13 @@ pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_from_androids_web_view() {
+        assert_eq!(json_bytes(&serde_json::json!({ "base64": "UEsA/w==" })).unwrap(), [0x50, 0x4b, 0, 0xff]);
+        assert!(json_bytes(&serde_json::json!({ "base64": "not base64" })).is_err());
+        assert!(json_bytes(&serde_json::json!({ "path": "x" })).is_err());
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("kasnak-desktop-test-{tag}-{}", std::process::id()));
