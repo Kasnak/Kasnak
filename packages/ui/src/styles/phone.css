@@ -84,6 +84,12 @@
 .kasnak-app[data-phone] .k-status-zoom {
   padding: 0;
 }
+/* beside an open panel there is room for the count, not for the machine's limit as well */
+@container (max-width: 340px) {
+  .kasnak-app[data-phone] .s-stitches > .k-muted {
+    display: none;
+  }
+}
 /* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
 .kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
 /* no keyboard, so no shortcuts: more room for the names in the menus */
