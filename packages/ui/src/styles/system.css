@@ -1122,9 +1122,10 @@
 
 .k-toasts {
   position: fixed;
-  left: 50%;
+  /* measured by <Toasts/>: the bottom of the canvas area, centred on it */
+  left: var(--k-toast-x, 50%);
   transform: translateX(-50%);
-  bottom: 44px;
+  bottom: var(--k-toast-bottom, 44px);
   display: flex;
   flex-direction: column;
   align-items: center;

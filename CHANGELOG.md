@@ -11,6 +11,10 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Fixed
+- **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
+  the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
+
 ## [0.9.1] — 2026-12-20
 
 ### Added

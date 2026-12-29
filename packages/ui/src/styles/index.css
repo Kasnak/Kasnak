@@ -9687,12 +9687,7 @@ rect.k-decor-knob:hover {
 /* ===== end ui-fixes (owner report 2026-10-26) ===== */
 
 /* ===== ui-fn (arrange/digitize): the shaping commands and image → embroidery in the function panel,
-   the simulator's bar at the needle, toasts above the sewing-order strip ===== */
-.k-toasts {
-  /* measured by <Toasts/>: the bottom of the canvas area, centred on it */
-  bottom: var(--k-toast-bottom, 44px);
-  left: var(--k-toast-x, 50%); /* measured from the left by <Toasts/> */
-}
+   the simulator's bar at the needle ===== */
 /* outline, divide, simplify, fill holes, step and repeat (arrange/ArrangePanels.tsx) */
 .k-arr-fn {
   gap: 10px;
