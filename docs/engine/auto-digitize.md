@@ -416,7 +416,7 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    (up to 3 % of the face width): scale-normalised Hessian (σ²·λ, turned into ΔL\* by the gain of
    a dark bar at its best scale, 0.484; a dark spot, both eigenvalues positive, counts less), and
    both sides 2σ away must be lighter (a step edge — the face's own outline — gives nothing).
-   **Rims** (D-121): two superellipse lens rims (exponent 1.6 to 8: ellipse to rounded rectangle) of
+   **Rims** (D-122): two superellipse lens rims (exponent 1.6 to 8: ellipse to rounded rectangle) of
    one height on one line, rolled with the head. Each has its own half-width (9–30 % of the face
    width, height 0.4–1.2 × width, at most 2 : 1 between them) and the pair may lie up to 35 % of
    the face width off its centre: on a turned head the lenses are neither mirrored nor central.
@@ -453,7 +453,7 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    hair (a dark cap, an arm of the glasses); of the skin's → skin; of the wall's next to them → the
    head part around them (stubble against a light wall, which made a white patch on a buzz cut). A
    hat or a clip of its own colour stays an accessory.
-5. **Regions.** First, **prints** (`prints_to_clothes`, D-121): the model calls many of them "others"
+5. **Regions.** First, **prints** (`prints_to_clothes`, D-122): the model calls many of them "others"
    and some skin. An "others" piece (with the holes the model leaves in it) becomes clothes when at
    least 80 % of its outline lies on clothes (a bouquet between two people stays an accessory); a
    body-skin piece when 90 % does and at least half of that shows no edge (ΔE00 under 6 across it:
@@ -468,7 +468,7 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    beard of at least 2 mm² and 20 % of the face becomes hair (the upper face is never touched, so
    shadows there never turn into hair; on the bench, beards cover 22–29 % of the face, the largest
    false blob — a shadowed chin — 18 %). A **grey or white patch** in a full beard (a white chin;
-   detail ≥ 3, `grey_patches`, D-121) gets a colour of its own, the lighter tones of its hairs:
+   detail ≥ 3, `grey_patches`, D-122) gets a colour of its own, the lighter tones of its hairs:
    averaged over 0.6 mm, at least 16 L\* lighter than the hair's colour and under half the skin's
    chroma, ≥ 12 mm² and ≥ 8 % of its beard, so streaks, lips and lit brown hair stay beard. It
    counts with the hair when the fill angles are ranked (the face keeps its rows), and the whole
@@ -517,7 +517,7 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    detail))` mm² × the level's region scale merge or go; thin slivers merge (`merge_thin_regions`).
    Touching colours closer than ΔE00 12 are pushed apart in lightness; colours on one chart thread
    (or closer than ΔE00 8) merge; at most 6 region colours with `max_colors` 0 (else `max_colors`).
-   The **skin** stands apart (D-121): what touches it keeps ΔE00 15, and it is the other colour that
+   The **skin** stands apart (D-122): what touches it keeps ΔE00 15, and it is the other colour that
    moves; no shirt, print or hair merges with it (over the cap the other colours join each other
    first), and on a chart a colour whose thread is within ΔE00 12 of the skin's takes the nearest
    one that is not. A beige shirt on beige arms stays a shirt.
@@ -551,7 +551,7 @@ A triple run, 0.9 mm stitches (shorter on tight curves), so a small rim stays ro
 wide, close to a real frame at chest-print size (the owner's black plastic frame is 0.3 mm there).
 A thick frame of at least 0.45 mm on the design is a centre-line satin of its real width,
 0.8–2.5 mm without pull compensation, when that leaves at least 70 % of the lens height open. (Until
-D-121 it was 1.5 × the frame, at least 1.0 mm + 0.4 mm compensation: a mask, not glasses.) A satin
+D-122 it was 1.5 × the frame, at least 1.0 mm + 0.4 mm compensation: a mask, not glasses.) A satin
 bridge or arm stops at the rim satin's edge (no pile-up: the owner's pair photo had a 7-layer spot
 there), and a bridge or arm shorter than 0.8 mm (1.5 satin widths) once trimmed is left out (a
 blob). The paths are smooth Bezier paths through the fitted points (24 nodes per rim), not traced.
@@ -606,7 +606,7 @@ load + first run 0.47 s:
 No cell over 6 layers (no purple spot) on any of them. With D-102 at detail 3 (the default) the
 numbers are the same except the older couple (the man's round glasses, as a triple run: 7
 threads, 14,057 stitches), the man with the cap (the black cap joins the hair's thread: 5,
-9,403) and the woman in the studio (5,279); still no cell over 6 layers. With D-121 (same
+9,403) and the woman in the studio (5,279); still no cell over 6 layers. With D-122 (same
 machine, against the version before it): the older couple 6 threads, 14,403 stitches (was 5,
 14,051: her sunglasses, his round frames and light collar), the man in the dark 6,069 (6,178: a stray
 skin patch on his shirt is gone), the man with the cap 9,408 (9,391), the couple at night the same
@@ -621,7 +621,7 @@ trousers next to it (the walking couple: the man's jacket is a lit and a shaded 
 clothes (prints, stripes, lace, bouquets) become one or two flat areas, sometimes with a stray
 patch; two people of the same skin or the same black shirt that touch are one area unless the photo
 has an edge between them; small people in a large photo get few model pixels (the second pass
-helps); fingers at chest-print size rarely give lines; not yet sewn out. Glasses (D-102, D-121):
+helps); fingers at chest-print size rarely give lines; not yet sewn out. Glasses (D-102, D-122):
 found on all four owner faces (two people, two photos), on the older man with thick round frames,
 whose head is turned, and on the woman beside him with sunglasses; none invented on the other bench
 photos (a woman with heavy eye make-up is the closest: see the bridge rule above). The bench woman
@@ -632,7 +632,7 @@ symmetric about the face's box centre, which is off on a turned head. A light li
 garment in the realistic preview is the fill's own connection from the end of its underlay to the
 start of its top rows (a hidden travel nearly parallel to the rows), not a portrait line:
 `kasnak-stitch`'s `fill::append_hidden` takes the shortest route under the rows; see PLAN D-102.
-Shirts in the skin's colour were tried with eight recoloured photos (D-121). A whole print of the
+Shirts in the skin's colour were tried with eight recoloured photos (D-122). A whole print of the
 skin's colour that the model calls skin, with an edge all round, is still sewn as skin: it looks the
 same as a hand on the shirt.
 

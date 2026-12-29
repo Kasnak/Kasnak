@@ -12,7 +12,7 @@ the build was made from uncommitted changes.
 ## [Unreleased]
 
 ### Fixed
-- Portrait (faceless): **glasses look like the real ones** (PLAN.md D-121). Lenses keep their own shape (round,
+- Portrait (faceless): **glasses look like the real ones** (PLAN.md D-122). Lenses keep their own shape (round,
   square, drop), also on a turned head, and frames are sewn about as thin as they are instead of as a thick mask.
   Sunglasses get dark lenses.
 - Portrait (faceless): **a shirt or its print no longer melts into the skin.** A beige or pink shirt keeps a colour
