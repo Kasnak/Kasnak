@@ -10,6 +10,7 @@ import { createMockEngine } from './testing/mockEngine';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A device: its screen, how it is held, and whether a finger is the main pointer. */
@@ -33,6 +34,13 @@ describe('phone layout', () => {
     expect(phoneLayout()).toBeNull();
     vi.stubGlobal('innerWidth', 700);
     expect(phoneLayout()).toBe('portrait');
+  });
+
+  it('an Android phone stays a phone when a mouse is attached', () => {
+    device(863, 360, false);
+    expect(phoneLayout()).toBeNull();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 7; wv)');
+    expect(phoneLayout()).toBe('landscape');
   });
 
   it('a phone opens the properties and the sewing order one at a time, from the bar above the tools', async () => {

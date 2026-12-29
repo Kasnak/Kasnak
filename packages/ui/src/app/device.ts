@@ -9,8 +9,8 @@ export type PhoneLayout = 'portrait' | 'landscape' | null;
 
 const matches = (query: string): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
-/** A finger is the main pointer (phones, tablets). */
-export const coarsePointer = (): boolean => matches('(pointer: coarse)');
+/** A finger is the main pointer (phones, tablets), also when Android names an attached mouse or pen as the main one. */
+export const coarsePointer = (): boolean => matches('(pointer: coarse)') || /Android|iPhone|iPad/.test(navigator.userAgent);
 
 /** False on touch screens without a mouse: no tooltips. */
 export const canHover = (): boolean => !matches('(hover: none)');
