@@ -53,5 +53,12 @@ describe('phone layout', () => {
     fireEvent.click(order);
     await waitFor(() => expect(order.getAttribute('aria-expanded')).toBe('true'));
     expect(props.getAttribute('aria-expanded')).toBe('false');
+
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.scrollIntoView = vi.fn();
+    field.focus();
+    window.dispatchEvent(new Event('resize')); // the keyboard
+    expect(field.scrollIntoView).toHaveBeenCalled();
+    field.remove();
   });
 });

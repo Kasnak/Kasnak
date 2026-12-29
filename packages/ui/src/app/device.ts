@@ -30,6 +30,8 @@ export function watchPhone(store: AppStore): () => void {
   const update = () => {
     const phone = phoneLayout();
     if (store.getState().phone !== phone) store.setState({ phone });
+    // the keyboard opened: keep the field being typed in above it
+    if (phone && document.activeElement?.matches('input, textarea')) document.activeElement.scrollIntoView({ block: 'center' });
   };
   update();
   window.addEventListener('resize', update);
