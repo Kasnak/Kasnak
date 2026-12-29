@@ -1,0 +1,31 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "org.kasnak.app",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "iOS": {
+      "minimumSystemVersion": "16.4"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["kas"],
+        "name": "Kasnak design",
+        "description": "Kasnak embroidery design",
+        "mimeType": "application/x-kasnak-design",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "org.kasnak.kas",
+          "conformsTo": ["public.data"]
+        }
+      },
+      {
+        "ext": ["dst", "pes", "vp3", "jef", "exp"],
+        "contentTypes": ["org.kasnak.machine-file"],
+        "name": "Embroidery machine file",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}
