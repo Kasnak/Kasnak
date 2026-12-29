@@ -94,7 +94,7 @@ describe('text panel (LT-02, LT-15, LT-16, LT-17, LT-19, LT-14, LT-22)', () => {
     expect(options.length).toBe(1);
     // previews of "Ada" arrive from the scratch document
     await waitFor(() => expect(list.querySelector('svg.k-lt-preview')).not.toBeNull());
-    fireEvent.mouseEnter(options[0]);
+    fireEvent.pointerEnter(options[0]);
     await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
     fireEvent.click(within(options[0]).getByRole('button', { name: /Add Kasnak Script to favourites/ }));
     expect(engine.mock.settings.get(LETTERING_SETTINGS.favourites)).toEqual(['b:kasnak-script']);
@@ -217,7 +217,7 @@ describe('envelope (LT-11, AR-21) in the function panel and the guide toggle (OS
     const panel = await screen.findByRole('complementary', { name: 'Envelope' });
     const tiles = within(panel).getByRole('radiogroup', { name: 'Envelope shapes' });
     const arch = within(tiles).getByRole('radio', { name: 'Arch up' });
-    fireEvent.mouseEnter(arch);
+    fireEvent.pointerEnter(arch);
     await waitFor(() => expect(store.getState().previewPattern).not.toBeNull());
     fireEvent.click(arch);
     await settle();

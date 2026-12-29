@@ -52,6 +52,10 @@ the build was made from uncommitted changes.
     the command list now end above the keyboard, as on Android.
   - An iPhone held sideways kept the empty margins of the upright phone, a fifth of its screen, and none beside the camera.
   - Lessons: a step about a list waits until the list is left, not until it is touched.
+  - On an iPhone and iPad the first tap on a row of the command list, the font list, the motifs and the text shapes did
+    nothing: the row lit up as if a mouse pointed at it, and iOS swallows a tap that changes the page.
+  - Turning the phone while typing keeps the text box in sight, and leaving the app in the middle of a word keeps the word.
+  - The full-screen windows, such as Final look, fit an iPhone held sideways: their Close button was outside the screen.
   - A tap on one piece of a freshly digitized picture could hit the piece's bin; the bin now shows for a single piece only.
   - The mouse hints in the status bar no longer show on tablets.
   - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a

@@ -280,7 +280,8 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
                   role="option"
                   aria-selected={r.key === curKey}
                   className={`k-lt-font-row${i === active ? ' active' : ''}${r.key === curKey ? ' current' : ''}`}
-                  onMouseEnter={() => {
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'touch') return; // on touch the change would swallow the tap (iOS)
                     setActive(i);
                     if (hoverTimer.current) clearTimeout(hoverTimer.current);
                     hoverTimer.current = setTimeout(() => livePreview(r.key), 90);

@@ -123,7 +123,7 @@ export function CommandPalette({ onClose, scope }: { onClose: () => void; scope?
                   role="option"
                   aria-selected={i === active}
                   className={`k-palette-item${i === active ? ' active' : ''}`}
-                  onMouseEnter={() => setActive(i)}
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && setActive(i)} // on touch the change would swallow the tap (iOS)
                   onClick={() => run(i)}
                 >
                   <span className="k-menu-icon">{Icon && <Icon size={15} aria-hidden />}</span>

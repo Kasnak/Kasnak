@@ -119,6 +119,24 @@ describe('finishing a text', () => {
   });
 });
 
+describe('rows that show when they are pointed at', () => {
+  it('do not change under a finger: an iPhone swallows a tap that changes the page', async () => {
+    touchPhone();
+    started();
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    const rows = await waitFor(() => {
+      const found = document.querySelectorAll('.k-palette-item');
+      expect(found.length).toBeGreaterThan(2);
+      return found;
+    });
+    const enter = (pointerType: string) => fireEvent(rows[2], Object.assign(new MouseEvent('pointerover', { bubbles: true }), { pointerType }));
+    enter('touch');
+    expect(rows[2].getAttribute('aria-selected')).toBe('false');
+    enter('mouse');
+    expect(rows[2].getAttribute('aria-selected')).toBe('true');
+  });
+});
+
 describe('leaving the app', () => {
   it('a word that is still in its box goes into the design, for the phone may close the app', async () => {
     touchPhone();
@@ -236,16 +254,21 @@ describe('lessons', () => {
   it('on a phone a step opens the panel it is about', async () => {
     touchPhone();
     const engine = started();
-    fireEvent.click(await screen.findByRole('button', { name: lessonsEn.emptyLink }));
+    await addText();
+    const there = (selector: string) =>
+      waitFor(() => {
+        const found = document.querySelector(selector);
+        expect(found, selector).not.toBeNull();
+        return found!;
+      });
+    fireEvent.click(await there('.k-selbar-quick [aria-label="Duplicate"]')); // the order step needs two
+    await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    fireEvent.change(await there('.k-palette input'), { target: { value: lessonsEn.menu } });
+    fireEvent.click(await there('[id="k-cmd-help.lessons"]'));
     fireEvent.click(await screen.findByRole('button', { name: `Start: ${lessonsEn.fabric.title}` }));
     const at = (title: string) => waitFor(() => expect(document.querySelector('.k-lesson h3')?.textContent).toBe(title));
     const sheet = (n: number) => document.querySelectorAll('.k-sheetbar button')[n].getAttribute('aria-expanded');
-    await at(lessonsEn.fabric.steps.design.title);
-    await addText();
-    // the order step needs two; a search by role is too slow here, the lesson moves on and clears the selection
-    fireEvent.click(await waitFor(() => document.querySelector('.k-selbar-quick [aria-label="Duplicate"]')!));
-    await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
-    fireEvent.click(document.querySelectorAll('.k-sheetbar button')[0]); // the lesson has to open it again itself
     await at(lessonsEn.fabric.steps.machine.title);
     await waitFor(() => expect(document.querySelector('[data-lesson-target]')?.getAttribute('data-group')).toBe('design.machine'));
     expect(document.querySelector('.k-lesson-text')?.textContent).toMatch(/^Look under/);
