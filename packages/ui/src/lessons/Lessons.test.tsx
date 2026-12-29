@@ -337,10 +337,11 @@ describe('beginner lessons (D-119)', () => {
     for (const lesson of LESSONS) {
       expect(i18n.exists(`lessons.${lesson.id}.title`)).toBe(true);
       for (const step of lesson.steps) {
-        const body = i18n.t(`lessons.${lesson.id}.steps.${step.id}.body`);
+        // the text for a mouse and the one for a finger may name different buttons
+        const both = ['body', 'body_touch'].map((k) => en.get(`${lesson.id}.steps.${step.id}.${k}`) ?? '').join();
         expect(i18n.exists(`lessons.${lesson.id}.steps.${step.id}.title`), `${lesson.id}.${step.id}`).toBe(true);
         // every {{name}} in the text has a real control's label behind it
-        expect(vars(body).sort(), `${lesson.id}.${step.id}`).toEqual(Object.keys(step.names ?? {}).sort());
+        expect([...new Set(vars(both))].sort(), `${lesson.id}.${step.id}`).toEqual(Object.keys(step.names ?? {}).sort());
         for (const key of Object.values(step.names ?? {})) expect(i18n.exists(key), key).toBe(true);
       }
     }

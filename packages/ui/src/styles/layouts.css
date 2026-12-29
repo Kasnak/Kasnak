@@ -21,6 +21,7 @@
     'status status status';
   background: var(--bg);
   overflow: hidden;
+  overflow: clip; /* hidden still scrolls when a script brings something into view, and the whole app moved up */
   user-select: none;
 }
 .k-tool-btn {

@@ -163,6 +163,12 @@ export function tick(c: Controller): void {
     target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
   const missing = !!step.targets?.length && !target;
+  // Phones show one panel at a time (D-121): the step opens the one it is about, once.
+  if (missing && s.phone && step.lost && !r.memo.sheet && (step.lost !== 'select' || s.selection.length)) {
+    r.memo.sheet = true;
+    if (step.lost === 'design') c.select([]);
+    c.store.setState({ propsCollapsed: step.lost === 'order', sequenceOpen: step.lost === 'order' });
+  }
   if (missing !== st.missing) store.setState({ missing });
 }
 

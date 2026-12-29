@@ -56,6 +56,67 @@ pub async fn file_name(app: AppHandle, path: String) -> CmdResult<String> {
     .await
 }
 
+/// Is a real keyboard connected? The page hears of changes through its `kasnak-keyboard` event.
+#[tauri::command]
+pub async fn keyboard_connected(app: AppHandle) -> bool {
+    #[cfg(target_os = "android")]
+    return android::keyboard_connected(&app);
+    #[cfg(target_os = "ios")]
+    return ios::keyboard_connected(&app);
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use block2::RcBlock;
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
+    use std::ptr::NonNull;
+    use std::sync::Once;
+    use tauri::{AppHandle, Manager};
+
+    // The Xcode project links it into the app (gen/apple/project.yml), this line into the library cargo builds.
+    #[link(name = "GameController", kind = "framework")]
+    unsafe extern "C" {
+        static GCKeyboardDidConnectNotification: &'static NSString;
+        static GCKeyboardDidDisconnectNotification: &'static NSString;
+    }
+
+    fn connected() -> bool {
+        // SAFETY: a class property without arguments; nil without a keyboard.
+        let keyboard: *mut AnyObject = unsafe { msg_send![class!(GCKeyboard), coalescedKeyboard] };
+        !keyboard.is_null()
+    }
+
+    /// The first call also starts to watch for keyboards that come and go.
+    pub fn keyboard_connected(app: &AppHandle) -> bool {
+        static WATCH: Once = Once::new();
+        WATCH.call_once(|| {
+            // SAFETY: both names are constants of the GameController framework.
+            for name in unsafe { [GCKeyboardDidConnectNotification, GCKeyboardDidDisconnectNotification] } {
+                let app = app.clone();
+                let changed = RcBlock::new(move |_: NonNull<NSNotification>| {
+                    if let Some(page) = app.webview_windows().values().next() {
+                        let event =
+                            format!("new CustomEvent('kasnak-keyboard', {{ detail: {} }})", connected());
+                        let _ = page.eval(format!("window.dispatchEvent({event})"));
+                    }
+                });
+                // SAFETY: the block only touches thread-safe handles; the observer lives as long as the app.
+                let observer = unsafe {
+                    NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                        Some(name),
+                        None,
+                        None,
+                        &changed,
+                    )
+                };
+                std::mem::forget(observer);
+            }
+        });
+        connected()
+    }
+}
+
 #[cfg(target_os = "android")]
 pub mod android {
     use crate::framing::{base_name, split_frame};
@@ -86,6 +147,15 @@ pub mod android {
             .0
             .run_mobile_plugin::<()>("write", serde_json::json!({ "address": address, "base64": base64 }))
             .map_err(|e| format!("cannot save the file: {e}"))
+    }
+
+    pub fn keyboard_connected(app: &AppHandle) -> bool {
+        #[derive(Deserialize)]
+        struct Keyboard {
+            connected: bool,
+        }
+        let answer = app.state::<Files>().0.run_mobile_plugin::<Keyboard>("keyboard", ());
+        answer.is_ok_and(|k| k.connected)
     }
 
     #[derive(Deserialize)]

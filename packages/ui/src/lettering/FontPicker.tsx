@@ -8,6 +8,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, FilePlus2, Star } from 'lucide-react';
 import type { FontInfo, KObject, Polyline } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
+import { canHover, coarsePointer, openWithoutKeyboard } from '../app/device';
 import type { Mutator } from '../components/panels/useObjectEdit';
 import { applyFont, FONT_CATEGORIES, fontCategory, fontFromKey, fontKey, fontName, loadFontInfo, prettyFontName, toggleFavourite, type FontCategory } from './fonts';
 import { fontPreviews, previewText } from './probe';
@@ -236,11 +237,11 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-lt-font-popover" side="left" align="start" sideOffset={8} collisionPadding={8} onEscapeKeyDown={stopPreview}>
+        <Popover.Content className="k-popover k-lt-font-popover" side="left" align="start" sideOffset={8} collisionPadding={8} onEscapeKeyDown={stopPreview} onOpenAutoFocus={openWithoutKeyboard}>
           <input
             className="k-input k-lt-font-search"
             type="search"
-            autoFocus
+            autoFocus={!coarsePointer()}
             placeholder={t('lettering.fonts.search')}
             aria-label={t('lettering.fonts.search')}
             value={query}
@@ -314,7 +315,7 @@ export function FontPicker({ obj, preview, cancel }: { obj: KObject; preview: (m
             })}
           </div>
           <div className="k-lt-font-foot">
-            <span className="k-muted">{t('lettering.fonts.previewHint')}</span>
+            {canHover() && <span className="k-muted">{t('lettering.fonts.previewHint')}</span>}
             {typeof c.engine.convertFont === 'function' && (
               <button
                 type="button"

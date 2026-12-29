@@ -1120,7 +1120,7 @@ p.k-empty-drop {
   border: 1px solid var(--border);
   cursor: pointer;
   outline: none;
-  touch-action: none;
+  touch-action: none; /* a finger scrolls the strip in SequencePanel.tsx */
 }
 .k-seq-card:hover {
   border-color: var(--border-strong);
@@ -1201,6 +1201,21 @@ p.k-empty-drop {
 .k-seq-card.locked .k-seq-actions,
 .k-seq-card.hidden-obj .k-seq-actions {
   opacity: 1;
+}
+/* A finger has no hover: buttons it cannot see must not lie under a tap. The properties have them all. */
+@media (pointer: coarse) {
+  .k-seq-card .k-seq-actions > .k-mini-btn:not(.on),
+  .k-seq-card:not(.selected, .locked, .hidden-obj) .k-seq-actions {
+    display: none;
+  }
+  .k-seq-card.selected .k-seq-actions > .k-mini-btn.danger {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+  }
+  .k-color-block-actions {
+    opacity: 1;
+  }
 }
 .k-seq-card:hover .k-seq-num,
 .k-seq-card.selected .k-seq-num,
@@ -2219,10 +2234,18 @@ p.k-field-hint {
 /* welcome */
 .k-welcome-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin: 4px 0 6px;
+}
+.k-welcome-row > .k-field-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
 }
 .k-welcome-row .k-segmented {
   width: auto;
@@ -7857,13 +7880,14 @@ p.k-field-hint {
 }
 .k-lt-font-popover {
   width: min(420px, calc(100vw - 24px));
-  max-height: min(560px, calc(100vh - 32px));
+  max-height: min(560px, calc(100dvh - 32px - var(--k-keyboard, 0px)));
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px;
 }
 .k-lt-font-search {
+  flex: none;
   width: 100%;
 }
 .k-lt-chips {

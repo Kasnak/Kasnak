@@ -223,6 +223,8 @@ pub fn run() {
             host::open_url,
             #[cfg(mobile)]
             mobile::file_name,
+            #[cfg(mobile)]
+            mobile::keyboard_connected,
             #[cfg(target_os = "android")]
             mobile::android::share_files,
             crash::crash_report_write,

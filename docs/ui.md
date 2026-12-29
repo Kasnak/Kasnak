@@ -673,6 +673,8 @@ sew-out, export), **Shapes and fills** (draw, satin and fill, stitch angle, colo
 (desktop only: image to embroidery, then clean up) and **Getting it on fabric** (machine and hoop, fabric, sewing
 order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
 
+- **On touch screens** a step uses its `body_touch` text where it has one (i18next context `touch`): nothing a finger
+  cannot do, no sides that differ between phone and tablet. Phones open the panel a step is about themselves (`lost`), once.
 - **Never blocking:** `LessonCard` is a small card in the canvas area against the properties panel (and against the
   function drawer when one is open, `--k-fn-inset`), above the canvas options bar. No modal, no focus taken. It can be
   paused (folds to a tab), a step skipped, a lesson started over, closed at any time.

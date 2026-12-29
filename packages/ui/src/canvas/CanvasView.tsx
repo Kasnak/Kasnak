@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { useTranslation } from 'react-i18next';
 import type { Point } from '@kasnak/engine-api';
 import { useAppStore, useApp, useController } from '../app/context';
+import { isTextField } from '../app/device';
 import { screenToWorld, worldToScreen, zoomAt, panBy, pinchBy, isMouseWheel } from '../lib/view';
 import { setFinger } from '../lib/fingers';
 import { createTool, type CanvasPointer, type Tool, type ToolContext } from '../tools';
@@ -65,6 +66,8 @@ export function CanvasView() {
   const gesture = useRef<'none' | 'wait' | 'tool' | 'pan' | 'pinch'>('none');
   const touchStart = useRef<{ p: CanvasPointer; at: number } | null>(null);
   const pen = useRef<'none' | 'seen' | 'down'>('none');
+  /** This finger came down while a text field was in use: it finishes the text and does nothing else. */
+  const finishesText = useRef(false);
   const [dropActive, setDropActive] = useState(false);
 
   const toolCtx: ToolContext = useMemo(
@@ -319,6 +322,7 @@ export function CanvasView() {
       fingers.current.clear();
       panLast.current = null;
     }
+    if (fingers.current.size === 0) finishesText.current = e.pointerType === 'touch' && isTextField(document.activeElement);
     containerRef.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture?.(e.pointerId);
     setFinger(e.pointerType === 'touch');
@@ -367,6 +371,10 @@ export function CanvasView() {
 
   /** The waiting finger is the tool's. */
   const startTouch = () => {
+    if (finishesText.current) {
+      gesture.current = 'none';
+      return;
+    }
     const p = touchStart.current!.p;
     gesture.current = 'tool';
     tool.move?.(p); // tools expect the pointer to arrive before it presses
@@ -434,6 +442,7 @@ export function CanvasView() {
         if (e.type === 'pointercancel' || e.timeStamp - touchStart.current!.at > LONG_PRESS_MS) return;
         startTouch();
         gesture.current = 'none';
+        if (finishesText.current) return;
       }
     } else if (gesture.current !== 'none') return;
     if (panLast.current) {

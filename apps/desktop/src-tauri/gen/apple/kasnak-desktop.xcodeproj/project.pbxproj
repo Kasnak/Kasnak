@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		02C9247F42426F90FB0DA6C1 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0E59263160A2C9CB29FDB02B /* main.mm */; };
 		03B490D5857273F2AF9FAA99 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */; };
+		52F14EE77B777B942EF53694 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A1FD7B027902090F1818C33 /* GameController.framework */; };
 		19384A136DA94D5664D2EF9B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3CE3D45828A5718FEF3DEEB0 /* WebKit.framework */; };
 		1DD462817CA2EF2754ED068D /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61E68FAE265A179F204CA81A /* QuartzCore.framework */; };
 		228551DC3134DF72DAAFA9B5 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4600A01D0AABB52108F0FCDD /* Metal.framework */; };
@@ -43,6 +44,7 @@
 		61E68FAE265A179F204CA81A /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		9E58FA7F25E9B163082A7DD8 /* engine_cmds.rs */ = {isa = PBXFileReference; path = engine_cmds.rs; sourceTree = "<group>"; };
 		A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		0A1FD7B027902090F1818C33 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
 		B1AF990A4724DB5A043F5959 /* engine_z.rs */ = {isa = PBXFileReference; path = engine_z.rs; sourceTree = "<group>"; };
 		B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		B5FE3B2731558CD7C4090F51 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
@@ -64,6 +66,7 @@
 			files = (
 				A04410BD7AF55EA736B4DCB4 /* libapp.a in Frameworks */,
 				03B490D5857273F2AF9FAA99 /* CoreGraphics.framework in Frameworks */,
+				52F14EE77B777B942EF53694 /* GameController.framework in Frameworks */,
 				228551DC3134DF72DAAFA9B5 /* Metal.framework in Frameworks */,
 				30C06654885B2A33A0099FA6 /* MetalKit.framework in Frameworks */,
 				1DD462817CA2EF2754ED068D /* QuartzCore.framework in Frameworks */,
@@ -127,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */,
+				0A1FD7B027902090F1818C33 /* GameController.framework */,
 				FF9A96E47D434CA41DFDF46A /* libapp.a */,
 				4600A01D0AABB52108F0FCDD /* Metal.framework */,
 				B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */,

@@ -12,7 +12,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, ChevronRight, CircleArrowUp, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Play, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
-import { useUiStyle } from '../../app/device';
+import { openWithoutKeyboard, useUiStyle } from '../../app/device';
 import { useActions, useShortcut } from '../../app/useActions';
 import { installUpdate, showReleaseNotes, skipUpdate } from '../../app/updates';
 // ui-shell (K1/K2): quick strip (CU-05), Show items (CV-10), pin from menus
@@ -592,7 +592,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8}>
+        <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <h4 className="k-popover-title">{t('machine.title')}</h4>
           {/* MA-01: brand → model by class; ui-panels (OU-03): my machines are copied into the design by chooseMachine */}
           <MachineBrowser value={machine.id} mine={userMachines} onPick={(m) => void (machines.some((b) => b.id === m.id) ? c.setMachine(m.id) : chooseMachine(c, m))} />

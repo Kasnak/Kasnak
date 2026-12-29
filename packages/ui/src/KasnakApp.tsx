@@ -8,7 +8,7 @@ import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
 import { eventCombo, findAction, tabCombos } from './app/actions';
-import { useUiStyle, watchPhone } from './app/device'; // D-121: phones and tablets
+import { useUiStyle, watchKeyboard, watchPhone } from './app/device'; // D-121: phones and tablets
 import { createI18n, languageDir } from './i18n';
 import { Controller } from './store/controller';
 import { createAppStore, documentName, isDirty } from './store/store';
@@ -69,6 +69,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
 
   useEffect(() => {
     const stopPhone = watchPhone(ctx.store); // first: the start-up layout depends on it
+    const stopKeyboard = watchKeyboard(() => ctx.store.setState({ hasKeyboard: false }));
     // ui-shell (K1/K2): preferences, per-tab view state, history tracking, density map.
     const uninstall = installShell(ctx.controller);
     // ui-library (K3): controller hooks (IO-07, IO-02), library prefs, drop on the canvas
@@ -90,6 +91,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     void ctx.controller.init();
     return () => {
       stopPhone();
+      stopKeyboard();
       uninstallLessons();
       stopUpdateCheck();
       uninstallCrash();
@@ -222,11 +224,12 @@ function Shell() {
   }, [c]);
 
   // Phones (D-121): the properties open when a field in them asks for the focus (new text, the font
-  // picker); selecting something keeps the canvas free.
+  // picker); selecting something keeps the canvas free. The sew-out needs the canvas: the sheets close.
   useEffect(
     () =>
       c.store.subscribe((s, prev) => {
         if (s.phone && s.focusField && s.focusField !== prev.focusField) c.store.setState({ propsCollapsed: false, sequenceOpen: false });
+        if (s.phone && s.simulator.open && !prev.simulator.open) c.store.setState({ propsCollapsed: true, sequenceOpen: false });
       }),
     [c],
   );

@@ -76,6 +76,9 @@
 :root:has(.kasnak-app[data-phone]) .k-menu {
   max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 16px));
 }
+.k-welcome:is(:root:has(.kasnak-app[data-phone='portrait']) *) .k-template-grid {
+  grid-template-columns: 1fr 1fr;
+}
 /* One window at a time: the lessons cover the start window. Nobody drops files on a phone. */
 .kasnak-app[data-phone]:has(.k-lesson-list) .k-empty,
 .kasnak-app[data-phone] .k-empty-drop {
@@ -107,6 +110,28 @@
 .kasnak-app[data-phone] .k-tool-options > * {
   flex: none;
 }
+/* the sewing preview shows the sewing, not its controls: each row scrolls sideways, and its end stays in reach */
+.kasnak-app[data-phone] .k-sim-panel :is(.k-sim-row, .k-sim-info, .k-sim-opts) {
+  flex-wrap: nowrap;
+}
+.kasnak-app[data-phone] .k-sim-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kasnak-app[data-phone] .k-sim-row > * {
+  flex: none;
+}
+.kasnak-app[data-phone] .k-sim-row:first-child > :last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  margin-inline-start: auto;
+  background: var(--panel);
+}
+.kasnak-app[data-phone='landscape'] .k-sim-panel {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
 /* ===== held upright ===== */
 
 .kasnak-app.kasnak-app[data-phone='portrait'] {
@@ -202,7 +227,80 @@
   margin: 0;
 }
 /* typing: the keyboard takes half the window, so the bars make room for the field */
-.kasnak-app[data-phone='portrait']:has(.k-right :is(input:not([type='checkbox'], [type='range']), textarea):focus) > :is(.k-toolbar, .k-sheetbar) {
+:root[data-k-keyboard] .kasnak-app[data-phone='portrait'] > :is(.k-toolbar, .k-sheetbar),
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-selbar, .k-tool-options):not(:focus-within) {
+  display: none;
+}
+
+/* a list beside the panel is never wider than the room there; its filters take one row, swiped sideways */
+:root:has(.kasnak-app[data-phone='landscape']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  max-width: var(--radix-popover-content-available-width);
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips > .k-chip {
+  flex: none;
+}
+/* a list that opens beside the panel on a wide screen has no room there: it covers the panel, and the canvas stays in view */
+:root:has(.kasnak-app[data-phone='portrait']) [data-radix-popper-content-wrapper]:has(> .k-popover:is([data-side='left'], [data-side='right'])) {
+  inset: auto 8px calc(8px + env(safe-area-inset-bottom) + var(--k-keyboard, 0px)) !important;
+  transform: none !important;
+  min-width: 0 !important;
+}
+:root:has(.kasnak-app[data-phone='portrait']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: min(60dvh, calc(100dvh - 72px - var(--k-keyboard, 0px)));
+  overflow-y: auto;
+}
+/* The object's name and its two rows of buttons stay on top of the panel, except where they would fill it. */
+.kasnak-app[data-phone] .k-panel-scroll {
+  scroll-padding-top: 160px;
+}
+@media (max-height: 720px) {
+  .kasnak-app[data-phone] .k-object-top {
+    position: static;
+  }
+  .kasnak-app[data-phone] .k-panel-scroll {
+    scroll-padding-top: 12px;
+  }
+}
+/* A lesson keeps a strip above the canvas for itself: the card would lie on the design. */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) {
+  display: flex;
+  flex-direction: column;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) > .k-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson {
+  position: static;
+  order: -1;
+  inline-size: auto;
+  max-inline-size: none;
+  max-block-size: 60%;
+  flex: none;
+  padding: 8px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* the list of lessons and the end of one: no design to look at meanwhile */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson:has(.k-lesson-list, .k-lesson-icon.ok) {
+  max-block-size: 100%;
+}
+.kasnak-app[data-phone='landscape'] .k-lesson {
+  inline-size: min(300px, 38vw);
+}
+.kasnak-app[data-phone='portrait']:has(.k-lesson) > .k-statusbar {
   display: none;
 }
 

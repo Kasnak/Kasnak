@@ -33,8 +33,10 @@ export interface LessonStep {
   targets?: string[];
   /** Placeholders in the step's text → i18n keys of the real controls' names. */
   names?: Record<string, string>;
-  /** Where to look when the target can't be found: the panel of a selected object, or the folded sewing-order strip. */
-  lost?: 'select' | 'order';
+  /** Ctrl+Enter ends this step's typing: on phones and tablets only said with a real keyboard. */
+  keys?: true;
+  /** Where to look when the target can't be found: the panel of a selected object, of the design, or the folded sewing-order strip. */
+  lost?: 'select' | 'design' | 'order';
   done: (x: StepContext) => boolean;
 }
 
@@ -93,10 +95,14 @@ const autoSequenced = (x: StepContext) => {
   return x.s.toasts.some((t) => !before.has(t.id) && t.message === said);
 };
 
-/** A picker step: something was picked, or the picker was opened and closed again (the user looked). */
+/**
+ * A picker step: something was picked, or the picker was opened and closed again (the user looked). Where the top bar
+ * has no such button (phones) the target is the group in the panel: there, a list or a field in it was used.
+ */
 function lookedOrPicked(x: StepContext, picked: boolean): boolean {
-  const open = x.target?.getAttribute('aria-expanded') === 'true';
-  if (open) x.memo.opened = true;
+  const group = x.target?.matches('[data-group]') ? x.target : null;
+  const open = group ? !!group.querySelector('[aria-haspopup][aria-expanded="true"]') : x.target?.getAttribute('aria-expanded') === 'true';
+  if (open || group?.querySelector('.k-group-body')?.contains(document.activeElement)) x.memo.opened = true;
   return picked || (!!x.memo.opened && !open);
 }
 
@@ -117,7 +123,8 @@ export const LESSONS: Lesson[] = [
       {
         id: 'type',
         targets: ['textarea[id^="text-"]'],
-        names: { box: 'text.text' },
+        names: { box: 'text.text', done: 'decor.tool.done' },
+        keys: true,
         lost: 'select',
         done: (x) => changed(x, newest(x, isText), (o) => textSpec(o)?.text),
       },
@@ -204,7 +211,7 @@ export const LESSONS: Lesson[] = [
       {
         id: 'clean',
         targets: ['[role="listbox"][aria-label="{sequence.title}"]'],
-        names: { order: 'sequence.title' },
+        names: { order: 'sequence.title', delete: 'menu.delete' },
         lost: 'order',
         // a piece deleted, or its stitch type or thread changed
         done: (x) => pieces(x.s) !== pieces(x.start),
@@ -221,12 +228,14 @@ export const LESSONS: Lesson[] = [
         id: 'machine',
         targets: ['[aria-label="{machine.pickerTip}"]', '[data-group="design.machine"]'],
         names: { machine: 'machine.pickerTip' },
+        lost: 'design',
         done: (x) => lookedOrPicked(x, currentMachine(x.s)?.id !== currentMachine(x.start)?.id || currentHoop(x.s)?.id !== currentHoop(x.start)?.id),
       },
       {
         id: 'fabric',
-        targets: ['[aria-label="{fabric.title}"]', '[data-group="design.fabric"]'],
+        targets: ['.k-topbar [aria-label="{fabric.title}"]', '[data-group="design.fabric"]'],
         names: { fabric: 'fabric.title' },
+        lost: 'design',
         done: (x) => lookedOrPicked(x, currentFabric(x.s)?.id !== currentFabric(x.start)?.id),
       },
       {

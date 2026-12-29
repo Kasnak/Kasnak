@@ -7,7 +7,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { CircleCheckBig, ExternalLink, GraduationCap, Info, Pause, Play, RotateCcw, SkipForward, X } from 'lucide-react';
-import { useController } from '../app/context';
+import { useApp, useController } from '../app/context';
+import { coarsePointer } from '../app/device';
 import { lessonById, LESSONS, type Lesson } from './lessons';
 import { availableLessons, closeLessons, lessonsStore, pauseLesson, showLessonList, skipStep, startLesson, type LessonsState } from './state';
 
@@ -17,6 +18,7 @@ export function LessonCard() {
   const { t } = useTranslation();
   const c = useController();
   const st = useStore(lessonsStore(c), (s) => s);
+  const hasKeyboard = useApp((s) => s.hasKeyboard);
   // A button that replaces the view (Start, Pause, Resume, Next lesson, All lessons) would leave the focus on
   // <body>: move it to the new view's heading instead.
   const [focusAsk, setFocusAsk] = useState(0);
@@ -86,6 +88,7 @@ export function LessonCard() {
 
   const names = Object.fromEntries(Object.entries(step.names ?? {}).map(([k, key]) => [k, t(key).replace(/…$/, '')]));
   const total = lesson.steps.length;
+  const context = coarsePointer() ? 'touch' : undefined; // the texts with `_touch`: no mouse, no keys, no "on the right"
   return (
     <aside className="k-lesson" aria-labelledby="k-lesson-title">
       <header className="k-lesson-head">
@@ -107,11 +110,12 @@ export function LessonCard() {
         <span style={{ inlineSize: `${(st.step / total) * 100}%` }} />
       </div>
       <p className="k-lesson-text" aria-live="polite">
-        <Trans i18nKey={`lessons.${lesson.id}.steps.${step.id}.body`} values={names} components={BOLD} />
+        <Trans i18nKey={`lessons.${lesson.id}.steps.${step.id}.body`} context={context} values={names} components={BOLD} />
+        {context && step.keys && hasKeyboard && <> {t('lessons.card.keys')}</>}
       </p>
       {st.missing && (
         <p className="k-lesson-lost">
-          <Info size={14} aria-hidden /> {t(step.lost === 'select' ? 'lessons.card.lostSelect' : step.lost === 'order' ? 'lessons.card.lostOrder' : 'lessons.card.lost', { order: t('sequence.title') })}
+          <Info size={14} aria-hidden /> {t(step.lost === 'select' ? 'lessons.card.lostSelect' : step.lost === 'order' ? 'lessons.card.lostOrder' : 'lessons.card.lost', { order: t('sequence.title'), panel: t('props.title'), context })}
         </p>
       )}
       <footer className="k-lesson-foot">
