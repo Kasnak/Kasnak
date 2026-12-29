@@ -11,6 +11,11 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- **Phones have their own layout** (PLAN.md D-121): the canvas gets most of the screen, the tools sit at the bottom
+  (on the left when the phone is held sideways), and the properties and the sewing order open one at a time from a
+  bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
+
 ## [0.9.1] — 2026-12-20
 
 ### Added

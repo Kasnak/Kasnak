@@ -293,13 +293,13 @@ export class Controller {
       theme: theme ?? 'system',
       uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'studio',
       showGrid: grid ?? true,
-      showRulers: rulers ?? true,
+      showRulers: rulers ?? !this.store.getState().phone,
       showJumps: jumps ?? false,
       renderMode: renderMode === 'realistic' && this.engine.features.realisticRender ? 'realistic' : 'flat',
       aiProviderId: aiProvider,
       // Phones start with the sewing order and the properties sheet folded (UX F27).
-      sequenceOpen: seqOpen ?? !isPhone(),
-      propsCollapsed: isPhone(),
+      sequenceOpen: this.store.getState().phone ? false : (seqOpen ?? true),
+      propsCollapsed: !!this.store.getState().phone,
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
       // ui-production (K3, CO-08): the old view preference is the fabric of designs that have none
@@ -2597,14 +2597,6 @@ async function readSystemText(): Promise<string | null> {
     return await Promise.race([cb.readText(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
   } catch {
     return null;
-  }
-}
-
-function isPhone(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 760;
-  } catch {
-    return false;
   }
 }
 

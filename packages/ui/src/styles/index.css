@@ -2439,17 +2439,6 @@ p.k-field-hint {
 }
 
 @media (max-width: 760px) {
-  .k-right {
-    max-height: 40vh;
-    border-top: 1px solid var(--border);
-  }
-  .k-right.collapsed {
-    max-height: 40px;
-    overflow: hidden;
-  }
-  .k-right > .k-sheet-toggle {
-    display: flex;
-  }
   .k-empty-actions {
     grid-template-columns: 1fr;
   }
@@ -3187,28 +3176,6 @@ p.k-field-hint {
 }
 .k-check input {
   accent-color: var(--accent);
-}
-
-/* UX F27: phone bottom-sheet handle (hidden on larger screens) */
-.k-sheet-toggle {
-  display: none;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 40px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-.k-sheet-grip {
-  width: 28px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-strong);
 }
 
 /* UX F33: flat / realistic switch in the canvas corner */
@@ -9256,10 +9223,8 @@ rect.k-decor-knob:hover {
 }
 
 /* ----- the properties panel hidden for more canvas (desktop): a thin strip with the show button ----- */
-@media (min-width: 761px) {
-  .k-props-collapsed .k-right > :not(.k-props-strip):not(.k-fn-panel):not(.k-fn-tab) {
-    display: none;
-  }
+.kasnak-app:not([data-phone='portrait']).k-props-collapsed .k-right > :not(.k-props-strip):not(.k-fn-panel):not(.k-fn-tab) {
+  display: none;
 }
 .k-props-strip {
   display: flex;

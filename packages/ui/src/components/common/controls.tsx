@@ -5,10 +5,12 @@ import { createContext, useContext, useId, useRef, useState, type ReactNode } fr
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronRight } from 'lucide-react';
 import { clampStep, NumberInput } from './NumberInput';
+import { canHover } from '../../app/device';
 
 // ----- tooltip + icon button --------------------------------------------------------------
 
 export function Tip({ label, shortcut, children, side = 'bottom' }: { label: string; shortcut?: string; children: ReactNode; side?: 'top' | 'bottom' | 'left' | 'right' }) {
+  if (!canHover()) return children; // a finger has no hover: the tip would only cover what was tapped
   return (
     <Tooltip.Root delayDuration={350}>
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
