@@ -101,6 +101,17 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
+      {/* no keyboard for Enter and Esc (D-121); first, because a phone scrolls the rest of this bar */}
+      {touchMode && drawing && FINISH_TOOLS.has(tool) && (
+        <>
+          <button type="button" className="k-btn small primary" onClick={() => toolImpl.key?.(new KeyboardEvent('keydown', { key: 'Enter' }))}>
+            <Check size={14} aria-hidden /> {t('nodes.done')}
+          </button>
+          <button type="button" className="k-btn small" onClick={() => toolImpl.cancel()}>
+            <X size={14} aria-hidden /> {t('common.cancel')}
+          </button>
+        </>
+      )}
       {showSkew && (
         <Segmented<'scale' | 'skew'>
           ariaLabel={t('tools.handles')}
@@ -181,17 +192,6 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
       {/* ui-decor (K5): guide curves, split lines, stamp */}
       {DECOR_TOOLS.has(tool) && <DecorToolChip />}
       {BRUSH_TOOLS.has(tool) && <BrushOptions />}
-      {/* no keyboard for Enter and Esc (D-121) */}
-      {touchMode && drawing && FINISH_TOOLS.has(tool) && (
-        <>
-          <button type="button" className="k-btn small primary" onClick={() => toolImpl.key?.(new KeyboardEvent('keydown', { key: 'Enter' }))}>
-            <Check size={14} aria-hidden /> {t('nodes.done')}
-          </button>
-          <button type="button" className="k-btn small" onClick={() => toolImpl.cancel()}>
-            <X size={14} aria-hidden /> {t('common.cancel')}
-          </button>
-        </>
-      )}
       {(fillsPicker || linesPicker) && <NewStitchChip fills={fillsPicker} lines={linesPicker} />}
       {tool === 'polygon' && (
         <label className="k-inline-field">

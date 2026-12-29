@@ -63,6 +63,26 @@ describe('fingers and pen on the canvas', () => {
     expect(points()).toBe(1);
   });
 
+  it('Done and Cancel stand in for Enter and Esc, first in the options bar', async () => {
+    const engine = createMockEngine({ settings: { [SETTINGS.firstRun]: true, 'ui.touch': true } });
+    render(<KasnakApp engine={engine} />);
+    await waitFor(() => expect(document.querySelector('.kasnak-app[data-touch]')).not.toBeNull());
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    const tap = (x: number, y: number) => {
+      pointer('down', 1, x, y);
+      pointer('up', 1, x, y);
+    };
+    tap(100, 100);
+    await waitFor(() => expect(points()).toBe(1));
+    tap(200, 100);
+    await waitFor(() => expect(points()).toBe(2));
+    expect(document.querySelector('.k-tool-options button')?.textContent?.trim()).toBe('Done');
+    const before = engine.mock.getDesign().objects.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(engine.mock.getDesign().objects.length).toBe(before + 1));
+  });
+
   it('a long press is for the menu, not the tool', async () => {
     await renderApp('l');
     pointer('down', 1, 200, 150);
