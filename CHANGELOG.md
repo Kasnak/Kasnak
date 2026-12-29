@@ -11,6 +11,13 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **Kasnak for Android phones and tablets**, first version (PLAN.md D-121, `docs/mobile.md`): the whole editor with the
+  engine of the desktop app and without the web edition's limits. Designs and machine files open from the file picker or
+  from another app, and the export window can hand the result to another app (**Share…**). Not in it: AI assistant and
+  MCP, portraits, the design library, USB sticks and updates from inside the app. iPhone and iPad are prepared but not
+  built yet.
+
 ## [0.9.1] — 2026-12-20
 
 ### Added

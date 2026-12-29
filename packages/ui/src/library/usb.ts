@@ -122,8 +122,9 @@ export async function quickSaveToUsb(c: Controller): Promise<void> {
 
 // ----- share (OU-12) ---------------------------------------------------------------------------------
 
-/** 'web' = Web Share with files; 'reveal' = desktop "Show in folder"; null = not offered. */
-export function shareMode(c: Controller): 'web' | 'reveal' | null {
+/** 'app' = the phone's share sheet; 'web' = Web Share with files; 'reveal' = desktop "Show in folder"; null = not offered. */
+export function shareMode(c: Controller): 'app' | 'web' | 'reveal' | null {
+  if (c.root.host.shareFiles) return 'app';
   if (c.root.platform === 'desktop') return typeof c.root.host.revealPath === 'function' ? 'reveal' : null;
   try {
     const nav = globalThis.navigator as Navigator | undefined;
@@ -134,7 +135,7 @@ export function shareMode(c: Controller): 'web' | 'reveal' | null {
   }
 }
 
-/** OU-12: share the design (web) or show its file in the file manager (desktop). */
+/** OU-12: share the design (web, phones) or show its file in the file manager (desktop). */
 export async function shareDesign(c: Controller): Promise<void> {
   const mode = shareMode(c);
   if (mode === 'reveal') {
@@ -150,7 +151,7 @@ export async function shareDesign(c: Controller): Promise<void> {
     }
     return;
   }
-  if (mode !== 'web') return;
+  if (!mode) return;
   const format = c.machineFormats()[0] ?? 'dst';
   const stem = safeFileStem(suggestedStem(c.store.getState(), c.t('app.untitled')), 'design');
   try {
@@ -158,6 +159,12 @@ export async function shareDesign(c: Controller): Promise<void> {
       c.run(() => c.engine.exportMachine(format)),
       c.run(() => c.engine.renderPng({ width_px: 800, height_px: 800, background: '#ffffff', realistic: false, show_jumps: false, padding_px: 24 })).catch(() => null),
     ]);
+    if (mode === 'app') {
+      const shared = [{ name: `${stem}.${format}`, data: machine }];
+      if (png) shared.push({ name: `${stem}.png`, data: png });
+      await c.root.host.shareFiles!(shared);
+      return;
+    }
     const files = [new File([machine as BlobPart], `${stem}.${format}`, { type: 'application/octet-stream' })];
     if (png) files.push(new File([png as BlobPart], `${stem}.png`, { type: 'image/png' }));
     const nav = globalThis.navigator;

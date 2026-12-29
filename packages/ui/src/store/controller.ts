@@ -387,10 +387,10 @@ export class Controller {
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS);
     this.stopAutosaveSoon?.();
-    this.stopAutosaveSoon = this.root.platform === 'web' ? this.autosaveSoon() : null;
+    this.stopAutosaveSoon = this.root.platform === 'desktop' ? null : this.autosaveSoon();
   }
 
-  /** Web: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
+  /** Web, phones: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
   private autosaveSoon(): () => void {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = this.store.subscribe((s, prev) => {
@@ -2177,7 +2177,7 @@ export class Controller {
   /** Save to the known path (desktop) or fall back to Save As. */
   async save(): Promise<boolean> {
     const { path, name } = this.s.file;
-    if (path && this.engine.platform === 'desktop' && extension(name ?? path) === 'kas') return this.saveTo(path);
+    if (path && this.engine.platform !== 'web' && extension(name ?? path) === 'kas') return this.saveTo(path);
     return this.saveAs();
   }
 

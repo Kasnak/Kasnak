@@ -23,6 +23,8 @@
 //! - [`crash`]: crash logs (panic hook, UI errors) and the crash notice for "Report a problem".
 //! - [`updates`], [`file_update`] (Windows): signed in-app updates; on Windows only the program
 //!   files are swapped in, then the app restarts.
+//! - [`mobile`] (Android, iOS): files by address and sharing with other apps. Phones and tablets
+//!   run the same engine without `ai`, `mcp`, `library` and `updates` (PLAN.md D-121).
 //!
 //! Window chrome: the title shows the design name and a dirty marker; closing with
 //! unsaved changes asks for confirmation; window size/position are remembered
@@ -32,6 +34,7 @@
 //! (`tauri-plugin-single-instance`), which queues them for `HostApi.onOpenFiles`; macOS
 //! open-document events take the same path.
 
+#[cfg(desktop)]
 pub mod ai;
 pub mod crash;
 pub mod engine_cmds;
@@ -42,20 +45,26 @@ pub mod engine_z;
 pub mod file_update;
 pub mod framing;
 pub mod host;
+#[cfg(desktop)]
 pub mod library;
+#[cfg(desktop)]
 pub mod mcp;
+#[cfg(mobile)]
+pub mod mobile;
 pub mod session;
+#[cfg(desktop)]
 pub mod updates;
 pub mod window;
 
 use session::Documents;
 use tauri::{Manager, RunEvent};
-use tauri_plugin_window_state::StateFlags;
 
 /// Set to run several independent Kasnak processes (QA, development).
+#[cfg(desktop)]
 pub const MULTI_INSTANCE_ENV: &str = "KASNAK_MULTI_INSTANCE";
 
-/// Start the desktop app.
+/// Start the app.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
     {
@@ -67,47 +76,30 @@ pub fn run() {
         }
         file_update::wait_for_old(&args);
     }
-    let mut builder = tauri::Builder::default();
-    if std::env::var_os(MULTI_INSTANCE_ENV).is_none() {
-        // Must be the first plugin: a second launch hands its arguments to the running app
-        // and exits.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            let files =
-                host::file_args(argv.into_iter().skip(1).map(Into::into), Some(std::path::Path::new(&cwd)));
-            if files.is_empty() {
-                if let Some(w) = app.get_webview_window(window::MAIN) {
-                    let _ = w.unminimize();
-                    let _ = w.set_focus();
-                }
-            } else {
-                host::queue_open_files(app, files);
-            }
-        }));
-    }
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = desktop_plugins(builder);
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(mobile::share_plugin());
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // D-68: in-app updates (feed and public key in tauri.conf.json).
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
-                .build(),
-        )
         .manage(Documents::new())
         .manage(window::CloseState::default())
-        .manage(mcp::McpState::default())
-        .manage(updates::PendingUpdate::default())
         .setup(|app| {
             // MA-15: crash logs and the panic hook first, so a failing start is logged too.
             let crashes = crash::install(app.handle())?;
             let host = host::HostState::init(app.handle())?;
-            crashes.set_last_exit(host.unclean_exit);
+            // Phones close apps in the background: no crash, and the autosave is offered as usual.
+            crashes.set_last_exit(cfg!(desktop) && host.unclean_exit);
             app.manage(crashes);
             app.manage(host);
             #[cfg(windows)]
             file_update::cleanup(app.handle());
             window::create_main_window(app.handle())?;
+            #[cfg(desktop)]
             mcp::autostart(app.handle());
             // Warm the font list (system font enumeration can take a moment).
             std::thread::spawn(|| {
@@ -190,21 +182,35 @@ pub fn run() {
             engine_z::make_swatches,
             engine_z::measure,
             engine_z::cuts,
+            #[cfg(desktop)]
             library::library_folders,
+            #[cfg(desktop)]
             library::library_add_folder,
+            #[cfg(desktop)]
             library::library_remove_folder,
+            #[cfg(desktop)]
             library::library_recent,
+            #[cfg(desktop)]
             library::library_add_recent_folder,
+            #[cfg(desktop)]
             library::library_scan,
+            #[cfg(desktop)]
             library::library_thumbnail,
+            #[cfg(desktop)]
             library::library_open,
+            #[cfg(desktop)]
             library::library_convert,
+            #[cfg(desktop)]
             library::library_contact_sheet,
+            #[cfg(desktop)]
             library::reveal_path,
+            #[cfg(desktop)]
             library::pick_folder,
+            #[cfg(desktop)]
             library::removable_drives,
             host::read_file,
             host::write_file,
+            #[cfg(desktop)]
             host::write_new_file,
             host::load_setting,
             host::save_setting,
@@ -215,22 +221,40 @@ pub fn run() {
             host::startup_file,
             host::take_open_files,
             host::open_url,
+            #[cfg(mobile)]
+            mobile::file_name,
+            #[cfg(target_os = "android")]
+            mobile::share_files,
             crash::crash_report_write,
             crash::crash_status,
+            #[cfg(desktop)]
             ai::ai_presets,
+            #[cfg(desktop)]
             ai::ai_providers,
+            #[cfg(desktop)]
             ai::ai_save_provider,
+            #[cfg(desktop)]
             ai::ai_remove_provider,
+            #[cfg(desktop)]
             ai::ai_test_provider,
+            #[cfg(desktop)]
             ai::ai_list_models,
+            #[cfg(desktop)]
             ai::ai_chat,
+            #[cfg(desktop)]
             ai::ai_suggest_regions,
             window::close_probe_reply,
+            #[cfg(desktop)]
             mcp::mcp_status,
+            #[cfg(desktop)]
             mcp::mcp_set_enabled,
+            #[cfg(desktop)]
             mcp::mcp_regenerate_token,
+            #[cfg(desktop)]
             mcp::mcp_set_selection,
+            #[cfg(desktop)]
             updates::update_check,
+            #[cfg(desktop)]
             updates::update_install,
         ])
         .build(tauri::generate_context!())
@@ -238,8 +262,12 @@ pub fn run() {
 
     app.run(|app, event| match event {
         RunEvent::Exit => {
+            #[cfg(desktop)]
             mcp::on_exit(app);
-            if let Some(host) = app.try_state::<host::HostState>() {
+            // Phones close the app without asking: unsaved changes stay for the next start.
+            if (cfg!(desktop) || !app.state::<Documents>().any_dirty())
+                && let Some(host) = app.try_state::<host::HostState>()
+            {
                 host.clean_exit();
             }
         }
@@ -250,6 +278,45 @@ pub fn run() {
                 urls.into_iter().filter_map(|u| u.to_file_path().ok()).filter(|p| p.is_file()).collect();
             host::queue_open_files(app, files);
         }
+        // "Open with Kasnak" and "Share" in other apps. The queue carries Android addresses as they are.
+        #[cfg(mobile)]
+        RunEvent::Opened { urls } => {
+            let scheme = if cfg!(target_os = "android") { "content" } else { "file" };
+            let files = urls.into_iter().filter(|u| u.scheme() == scheme);
+            host::queue_open_files(app, files.map(|u| u.to_string().into()).collect());
+        }
         _ => {}
     });
+}
+
+/// Plugins and state that phones and tablets do without (D-121).
+#[cfg(desktop)]
+fn desktop_plugins(mut builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    use tauri_plugin_window_state::StateFlags;
+    if std::env::var_os(MULTI_INSTANCE_ENV).is_none() {
+        // Must be the first plugin: a second launch hands its arguments to the running app
+        // and exits.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let files =
+                host::file_args(argv.into_iter().skip(1).map(Into::into), Some(std::path::Path::new(&cwd)));
+            if files.is_empty() {
+                if let Some(w) = app.get_webview_window(window::MAIN) {
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            } else {
+                host::queue_open_files(app, files);
+            }
+        }));
+    }
+    builder
+        // D-68: in-app updates (feed and public key in tauri.conf.json).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
+        .manage(mcp::McpState::default())
+        .manage(updates::PendingUpdate::default())
 }

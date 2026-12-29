@@ -289,6 +289,8 @@ export interface HostApi {
   writeNewFile?(path: string, data: Uint8Array): Promise<string>;
   /** Optional (desktop): reveal a file in the system file manager (export history, OU-14). */
   revealPath?(path: string): Promise<void>;
+  /** Optional (phones and tablets, D-121): offer files to other apps through the system's share sheet. */
+  shareFiles?(files: { name: string; data: Uint8Array }[]): Promise<void>;
   /** Optional (desktop): let the user choose a folder (conversion / USB destinations); null = cancelled. */
   pickFolder?(options?: { title?: string }): Promise<string | null>;
   /**
@@ -407,7 +409,8 @@ export interface DocumentChangedEvent {
 // ----- engine ----------------------------------------------------------------------------
 
 export interface EngineApi {
-  readonly platform: 'desktop' | 'web';
+  /** 'mobile' (D-121): the desktop's engine on a phone or tablet. */
+  readonly platform: 'desktop' | 'web' | 'mobile';
   readonly features: Features;
   readonly host: HostApi;
   /** null when features.ai is false. */

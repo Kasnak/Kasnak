@@ -31,7 +31,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Largest file `read_file` accepts (embroidery and image files are far smaller).
-const MAX_READ_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_READ_BYTES: u64 = 512 * 1024 * 1024;
 /// Header carrying a percent-encoded file name or path.
 pub const NAME_HEADER: &str = "x-kasnak-name";
 /// Header carrying a percent-encoded JSON value (options).
@@ -138,6 +138,7 @@ pub fn queue_open_files(app: &AppHandle, files: Vec<PathBuf>) {
     }
     let _ = app.emit(OPEN_FILES_EVENT, ());
     if let Some(w) = app.get_webview_window(crate::window::MAIN) {
+        #[cfg(desktop)]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -363,6 +364,7 @@ pub fn options_header(request: &Request<'_>) -> CmdResult<Value> {
     serde_json::from_str(&text).map_err(|e| format!("bad options: {e}"))
 }
 
+#[cfg(desktop)]
 fn absolute_path(path: &str) -> CmdResult<PathBuf> {
     let p = PathBuf::from(path);
     if path.trim().is_empty() || !p.is_absolute() {
@@ -372,6 +374,7 @@ fn absolute_path(path: &str) -> CmdResult<PathBuf> {
 }
 
 /// Read a whole file with the size limit used by `read_file`.
+#[cfg(desktop)]
 fn read_limited(path: &Path) -> CmdResult<Vec<u8>> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let meta = fs::metadata(path).map_err(|e| format!("cannot open {name}: {e}"))?;
@@ -443,6 +446,9 @@ pub fn forget_autosave(app: &AppHandle, doc_key: &str) {
 /// Read a file chosen in an open dialog.
 #[tauri::command]
 pub async fn read_file(app: AppHandle, path: String) -> CmdResult<Response> {
+    #[cfg(mobile)]
+    return blocking("read_file", move || Ok(Response::new(crate::mobile::read(&app, &path)?))).await;
+    #[cfg(desktop)]
     blocking("read_file", move || {
         let p = absolute_path(&path)?;
         let bytes = read_limited(&p)?;
@@ -460,6 +466,9 @@ pub async fn read_file(app: AppHandle, path: String) -> CmdResult<Response> {
 pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
     let path = name_header(&request)?;
     let bytes = raw_body(&request)?;
+    #[cfg(mobile)]
+    return blocking("write_file", move || crate::mobile::write(&app, &path, &bytes)).await;
+    #[cfg(desktop)]
     blocking("write_file", move || {
         let p = absolute_path(&path)?;
         if p.file_name().is_none() {
@@ -482,6 +491,7 @@ pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
 
 /// Like `write_file`, but never replaces a file (`HostApi.writeNewFile`: an export of several
 /// formats into a chosen folder): `rose.pes` exists → `rose (2).pes`. Returns the path written.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn write_new_file(request: Request<'_>) -> CmdResult<String> {
     let path = name_header(&request)?;
@@ -491,6 +501,7 @@ pub async fn write_new_file(request: Request<'_>) -> CmdResult<String> {
 }
 
 /// Write `bytes` at `path`, or at the first free `stem (n).ext` beside it.
+#[cfg(desktop)]
 fn write_new(path: &Path, bytes: &[u8]) -> CmdResult<PathBuf> {
     let (Some(dir), Some(stem), Some(ext)) =
         (path.parent(), path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
