@@ -30,8 +30,10 @@ export function phoneLayout(): PhoneLayout {
   if (typeof window === 'undefined') return null;
   const { screen, innerWidth } = window;
   if (coarsePointer() && Math.min(screen?.width || Infinity, screen?.height || Infinity) < 600) {
-    // an iPhone always says portrait here, but its keyboard does not change the window's shape
-    const type = /iPhone/.test(navigator.userAgent) ? undefined : screen.orientation?.type;
+    // An iPhone always says portrait here, and turned while typing its window can be wide and short; it has no windows
+    // side by side, so the width tells.
+    if (/iPhone/.test(navigator.userAgent)) return innerWidth > Math.min(screen.width, screen.height) ? 'landscape' : 'portrait';
+    const type = screen.orientation?.type;
     return (type ? type.startsWith('landscape') : matches('(orientation: landscape)')) ? 'landscape' : 'portrait';
   }
   return innerWidth > 0 && innerWidth <= 760 ? 'portrait' : null;

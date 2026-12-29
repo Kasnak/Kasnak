@@ -119,6 +119,19 @@ describe('finishing a text', () => {
   });
 });
 
+describe('leaving the app', () => {
+  it('a word that is still in its box goes into the design, for the phone may close the app', async () => {
+    touchPhone();
+    const engine = started();
+    const box = await addText();
+    fireEvent.change(box, { target: { value: 'Ada' } });
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(engine.mock.getDesign().objects[0]!.shape).toMatchObject({ text: 'Ada' }));
+    await waitFor(() => expect(engine.mock.autosaves.length).toBeGreaterThan(1));
+  });
+});
+
 describe('lists', () => {
   it('the font list opens without the keyboard on touch, and ready to type on a computer', async () => {
     for (const touch of [true, false]) {
@@ -229,7 +242,8 @@ describe('lessons', () => {
     const sheet = (n: number) => document.querySelectorAll('.k-sheetbar button')[n].getAttribute('aria-expanded');
     await at(lessonsEn.fabric.steps.design.title);
     await addText();
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Duplicate' }))[0]); // the order step needs two
+    // the order step needs two; a search by role is too slow here, the lesson moves on and clears the selection
+    fireEvent.click(await waitFor(() => document.querySelector('.k-selbar-quick [aria-label="Duplicate"]')!));
     await waitFor(() => expect(engine.mock.getDesign().objects).toHaveLength(2));
     fireEvent.click(document.querySelectorAll('.k-sheetbar button')[0]); // the lesson has to open it again itself
     await at(lessonsEn.fabric.steps.machine.title);

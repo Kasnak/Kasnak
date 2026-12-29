@@ -408,7 +408,14 @@ export class Controller {
       }, AUTOSAVE_SOON_MS);
     });
     const onHide = () => {
-      if (document.visibilityState === 'hidden') void this.autosave();
+      if (document.visibilityState !== 'hidden') return;
+      // a phone may end the app now: a word still in its box belongs to the design first
+      const field = document.activeElement;
+      if (this.root.platform === 'mobile' && field instanceof HTMLElement) {
+        field.blur();
+        setTimeout(() => void this.autosave(), 300);
+      }
+      void this.autosave();
     };
     document.addEventListener('visibilitychange', onHide);
     return () => {
