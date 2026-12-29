@@ -52,6 +52,14 @@ export function watchPhone(store: AppStore): () => void {
   };
 }
 
+/** How tall the window is without a keyboard when it was never seen that way: the phone was turned while typing. */
+function screenHeight(): number {
+  const { width = 0, height = 0 } = window.screen ?? {};
+  const [short, long] = width < height ? [width, height] : [height, width];
+  const [w, h] = window.innerWidth > short ? [long, short] : [short, long];
+  return coarsePointer() && w - window.innerWidth < 100 ? h : 0; // else a window beside another app
+}
+
 /**
  * The on-screen keyboard: `data-k-keyboard` on the root while it is open, and in `--k-keyboard` the height it
  * covers (iOS; Android makes the window shorter instead). It follows the window, not the focus: bars that came
@@ -62,16 +70,24 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   const root = document.documentElement;
   const view = window.visualViewport;
   const tallest = new Map<number, number>(); // by window width: upright and sideways
+  let width = window.innerWidth;
+  let turned = false;
   const update = () => {
     const bottom = view ? Math.round(view.offsetTop + view.height) : window.innerHeight;
     const covered = view && view.scale === 1 ? Math.max(0, window.innerHeight - bottom) : 0;
     const height = Math.min(window.innerHeight, view ? view.height * view.scale : Infinity);
-    const full = Math.max(height, tallest.get(window.innerWidth) ?? 0);
+    const full = Math.max(height, tallest.get(window.innerWidth) ?? screenHeight());
     tallest.set(window.innerWidth, full);
     const open = full - height > 100 && (isTextField(document.activeElement) || 'kKeyboard' in root.dataset);
     if (open) root.dataset.kKeyboard = '';
     else delete root.dataset.kKeyboard;
     root.style.setProperty('--k-keyboard', `${open ? covered : 0}px`);
+    if (window.innerWidth !== width) turned = true;
+    width = window.innerWidth;
+    if (open && turned) {
+      turned = false;
+      setTimeout(() => document.activeElement?.scrollIntoView?.({ block: 'center' }), 300); // once the panels have moved
+    }
     if (!open || !view || window.innerHeight - view.height < 100) return;
     onScreen?.();
     // iOS pushed the page up for the field, but everything now ends above the keyboard: back in place, field in view
