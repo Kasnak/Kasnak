@@ -14,6 +14,7 @@ kasnak-core.workspace = true
 kasnak-engine.workspace = true
 kasnak-text.workspace = true
 kasnak-measure = { path = "../kasnak-measure" }
+kasnak-formats.workspace = true
 kasnak-render.workspace = true
 kasnak-threads.workspace = true
 serde = { version = "1", features = ["derive"] }

@@ -2831,6 +2831,7 @@ dependencies = [
  "base64 0.22.1",
  "kasnak-core",
  "kasnak-engine",
+ "kasnak-formats",
  "kasnak-measure",
  "kasnak-render",
  "kasnak-text",

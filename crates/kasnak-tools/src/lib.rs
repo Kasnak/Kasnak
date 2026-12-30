@@ -43,7 +43,7 @@
 //! Wave K3 (D-49…D-53): colorways (`edit_colorways`), palette tools and the needle map
 //! (`production.rs`), palette followers on every commit (`followers.rs`, the app's
 //! `withPaletteFollowers`), thread usage / shopping list (`get_stats`), exports in a colorway,
-//! SVG / DXF and PDF reports (`export_design`), import options, user charts and conversion tables,
+//! SVG / DXF and PDF reports (`export_design`; machine files are read back, `render.rs`), import options, user charts and conversion tables,
 //! custom machines and reverse direction.
 //!
 //! Waves K4 / K5 (D-54…D-62): text effects, envelopes, pins, guides, fill options, appliqué
@@ -86,6 +86,7 @@ mod lettering;
 mod params;
 mod params_k45;
 mod production;
+mod render;
 mod review;
 mod settings;
 mod shaping;

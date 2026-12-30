@@ -22,7 +22,7 @@ use kasnak_core::{
     Path, PathNode, Point, Rect, RunParams, SatinParams, Shape, StitchKind, SubPath, TextAlign, TextSpec,
     Thread, Underlay,
 };
-use kasnak_engine::{Engine, Format, RenderOptions, SvgImportOptions};
+use kasnak_engine::{Engine, Format, SvgImportOptions};
 use serde_json::{Map, Value, json};
 
 /// Thread chosen by `palette_index` / `color`: index, optional `SetPalette`, change line.
@@ -400,8 +400,7 @@ impl<'a> Ctx<'a> {
             .map(|(i, o)| object_record(d, o, i, len))
             .collect();
         let selection: Vec<String> = self.selection.iter().map(|id| short_id(*id, len)).collect();
-        let mut v =
-            json!({"total": d.objects.len(), "offset": offset, "objects": objects, "selection": selection});
+        let mut v = json!({"design": d.meta.name, "total": d.objects.len(), "offset": offset, "objects": objects, "selection": selection});
         if !d.groups.is_empty() {
             v["groups"] = json!(groups_json(d, len));
         }
@@ -705,35 +704,6 @@ impl<'a> Ctx<'a> {
             });
         }
         Ok((out, None))
-    }
-
-    fn render_preview(&mut self, args: &Map<String, Value>) -> Outcome {
-        let size = args.get("size_px").and_then(number).unwrap_or(768.0).clamp(256.0, 1024.0) as u32;
-        let colorway = self.colorway_arg(args.get("colorway"), false)?;
-        if let Some(h) = args.get("hooping").filter(|v| !v.is_null()) {
-            // HO-07: what one hooping sews, in hoop coordinates (its file, marks and basting).
-            let n = self.design().hoopings.len();
-            let k = number(h).filter(|k| *k >= 1.0 && k.fract() == 0.0 && (*k as usize) <= n).ok_or_else(
-                || {
-                    if n == 0 {
-                        "the design has no hoopings".to_string()
-                    } else {
-                        format!("hooping must be 1–{n}")
-                    }
-                },
-            )? as usize;
-            let pattern = self.engine.hooping_pattern(k - 1).map_err(|e| error_text(&e))?;
-            let options = RenderOptions { width_px: size, height_px: size, ..Default::default() };
-            let png = kasnak_render::render_png(&pattern, &options)
-                .map_err(|e| format!("could not render hooping {k}: {e}"))?;
-            let v = json!({"image": "attached", "size_px": size, "hooping": k, "stitches": pattern.stitch_count(),
-                "note": "hoop coordinates (origin = hoop centre)"});
-            return Ok((v, Some(png)));
-        }
-        let options = RenderOptions { width_px: size, height_px: size, colorway, ..Default::default() };
-        let png =
-            self.engine.render_png(&options).map_err(|e| format!("could not render the design: {e}"))?;
-        Ok((json!({"image": "attached", "size_px": size}), Some(png)))
     }
 
     // ----- editing tools ----------------------------------------------------------------
@@ -2670,14 +2640,9 @@ impl Ctx<'_> {
                 let format = Format::from_extension(&wanted).ok_or_else(|| {
                     format!("unknown format '{wanted}'. Use dst, pes, jef, exp, vp3, kas, svg, dxf or pdf")
                 })?;
-                if !format.can_write() {
-                    return Err(format!("{} files cannot be written", format.display_name()));
-                }
-                let options = kasnak_engine::ExportOptions { colorway };
-                let bytes = self
-                    .engine
-                    .export_with(format, &options)
-                    .map_err(|e| format!("could not export: {}", error_text(&e)))?;
+                let (bytes, file) = self.machine_file(format, colorway)?;
+                let planned = self.engine.colorway_pattern(colorway).map_err(|e| error_text(&e))?;
+                info["read_back"] = crate::render::file_facts(format, &file, &planned.threads);
                 (bytes, format.extension())
             }
         };

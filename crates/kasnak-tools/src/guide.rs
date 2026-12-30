@@ -122,8 +122,10 @@ fabrics, fonts, thread charts and export formats.
 transform, add_text, add_shape, import_svg …). apply_command takes a raw Kasnak command JSON for \
 anything else.
 3. Check the result: get_stats, run_validation (fix errors such as a design larger than the hoop, \
-too dense areas or objects too small to sew) and render_preview when you can see images.
+too dense areas or objects too small to sew) and render_preview when you can see images (zoom with ids or \
+region; view layers shows thick spots).
 4. Use undo if a step went wrong. Delete or replace content only when the user asks.
-5. At the end, export_design in a format of the user's machine (list_catalog machines lists its \
+5. At the end, export_design in a format of the user's machine (its read_back says what is in the file; \
+render_preview format draws it; list_catalog machines lists its \
 formats; set_design_settings selects machine and hoop), or save the .kas design file.
 ";

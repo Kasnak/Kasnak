@@ -185,6 +185,21 @@ pub fn render_rgba_with_fabrics(
     Ok(draw(pattern, options, bounds, fabrics))
 }
 
+/// [`render_rgba_with_fabrics`] of one part of the design: exactly `region` (design mm) is fitted
+/// into the picture; stitches that leave it are cut off. An empty or non-finite region is an error.
+pub fn render_rgba_region(
+    pattern: &StitchPattern,
+    options: &RenderOptions,
+    region: Rect,
+    fabrics: &[FabricRegion],
+) -> Result<RgbaImage> {
+    check_size(options)?;
+    if region.is_empty() || !valid(region.min.x, region.min.y) || !valid(region.max.x, region.max.y) {
+        return Err(Error::Invalid("the region to show is empty or too far away".into()));
+    }
+    Ok(draw(pattern, options, region, fabrics))
+}
+
 /// [`render_thumbnail_jpeg`] with fabric regions (appliqué pieces, AP-07) under the stitches.
 pub fn render_thumbnail_jpeg_with_fabrics(
     pattern: &StitchPattern,

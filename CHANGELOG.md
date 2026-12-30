@@ -20,6 +20,9 @@ the build was made from uncommitted changes.
   bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
 - **Tablets start in the Guided style:** with large touch targets the tool bar of the other styles is longer than the
   screen. A style you picked yourself stays.
+- **AI assistants see more of a design** (MCP and the in-app assistant): `render_preview` zooms to objects or to a part,
+  shows where thread piles up, uses the fabric colour, and can draw the exported machine file itself. After an export the
+  answer says what is in the file: stitches, colour changes, trims, size and thread order.
 
 ### Fixed
 - **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File

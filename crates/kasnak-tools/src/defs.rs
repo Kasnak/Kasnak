@@ -1035,10 +1035,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         defs.push(def(
             "render_preview",
             "Render preview",
-            "Render the current design as a PNG image to look at.",
+            "Render the current design as a PNG image to look at, on its fabric colour. Zoom with `ids` or `region` to judge small letters and edges (the whole design hides them); view layers shows where thread piles up; `format` shows the machine file itself, read back, to check an export.",
             obj(
                 json!({
                     "size_px": {"type": "integer", "description": "image size in pixels (256–1024, default 768)"},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "zoom to these objects"},
+                    "region": {"type": "array", "items": {"type": "number"}, "description": "zoom to this part: [x0, y0, x1, y1] mm"},
+                    "view": {"type": "string", "enum": ["stitches", "layers"], "description": "stitches (default) or layers: thread layers per mm² in colours (7 and more are too thick)"},
+                    "format": {"type": "string", "enum": ["dst", "pes", "jef", "exp", "vp3"], "description": "draw what the machine finds in this file"},
                     "colorway": {"type": "string", "description": "render this colorway (index or name)"},
                     "hooping": {"type": "integer", "description": "only what hooping n sews (hoop coordinates)"}
                 }),
