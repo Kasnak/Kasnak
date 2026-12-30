@@ -1,0 +1,75 @@
+# Throwaway: the app scenarios in a browser of phone and tablet size (branch test/app-browser only, never merged).
+name: Apps in a browser
+on:
+  push:
+    branches: [test/app-browser]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - id: pkg
+        uses: actions/cache@v4
+        with:
+          path: packages/engine-wasm/pkg
+          key: wasm-${{ hashFiles('crates/**', 'Cargo.lock', 'assets/**') }}
+      - if: steps.pkg.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - if: steps.pkg.outputs.cache-hit != 'true'
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.129 --locked
+          pnpm install --frozen-lockfile
+          node packages/engine-wasm/scripts/build-wasm.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg
+          path: packages/engine-wasm/pkg
+          include-hidden-files: true
+  browser:
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        round: [1]
+        size: [phone, small, tablet]
+        way: [upright, sideways]
+        files: ['files', 'commands-app,commands-edit', 'tools,languages,lessons', 'panels', 'windows,journeys,first-try,keyboard']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg
+          path: packages/engine-wasm/pkg
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: |
+          pnpm install --frozen-lockfile
+          npx --yes playwright install --with-deps chromium-headless-shell
+          sudo apt-get install -y -q fonts-roboto fonts-noto-core fonts-noto-cjk
+          # the system font of Android, not Noto Sans, which is wider
+          mkdir -p ~/.config/fontconfig
+          echo '<fontconfig><match><test name="family"><string>system-ui</string></test><edit name="family" mode="prepend" binding="strong"><string>Roboto</string></edit></match><match><test name="family"><string>sans-serif</string></test><edit name="family" mode="prepend" binding="strong"><string>Roboto</string></edit></match></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f; fc-match system-ui
+          echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+      - run: node tests/apps/run.mjs browser ${{ matrix.size }} --${{ matrix.way }} --files=${{ matrix.files }} --out=out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.size }}-${{ matrix.way }}-${{ strategy.job-index }}
+          path: out
