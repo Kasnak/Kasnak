@@ -33,6 +33,9 @@ the build was made from uncommitted changes.
   from another app, and the export window can hand the result to another app (**Share…**). Not in it: AI assistant and
   MCP, portraits, the design library, USB sticks and updates from inside the app. Tried in
   emulators and simulators only, not yet on real devices, and not yet in any store.
+### Fixed
+- **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
+  the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
 
 ## [0.9.1] — 2026-12-20
 
