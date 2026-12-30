@@ -134,11 +134,12 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     under = e.pointerType === 'touch' && isTextField(document.activeElement) ? control(e.target as Element) : null;
   };
   const click = (e: MouseEvent) => {
-    if (under?.isConnected && under !== control(e.target as Element)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
+    const touched = under;
     under = null; // a label sends a second click, to its field
+    if (!touched?.isConnected || touched === control(e.target as Element)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (touched.matches('button, a')) (touched as HTMLElement).click(); // it moved away under the finger: Save of a comment
   };
   window.addEventListener('pointerdown', down, true); // at `touchstart` the canvas already has the focus
   window.addEventListener('click', click, true);
