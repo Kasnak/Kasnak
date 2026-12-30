@@ -7,7 +7,6 @@ import { basename, join } from 'node:path';
 import { Page, sleep, until, patience } from './page.mjs';
 
 const PKG = 'org.kasnak.app';
-const PORT = 9222;
 let gone = false;
 const adb = (...a) => {
   if (gone) throw new Error('the device is gone');
@@ -114,8 +113,8 @@ class AndroidApp extends Page {
     const url = await until('the page', async () => {
       const pid = sh(`pidof ${PKG} || true`).trim();
       if (!pid) return null;
-      adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-      return (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((p) => p.type === 'page')?.webSocketDebuggerUrl;
+      const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`).toString().trim(); // a free one: two devices at once
+      return (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((p) => p.type === 'page')?.webSocketDebuggerUrl;
     }, 60000);
     await this.connect(url);
     await this.send('Runtime.enable');
