@@ -173,6 +173,17 @@ describe('phone and tablet host (D-121)', () => {
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'mark_saved')).toHaveLength(2);
   });
 
+  it('says the type of a new file, or Android puts "(1)" behind the ending of the second one', async () => {
+    vi.mocked(save).mockResolvedValue(null);
+    const types: unknown[] = [];
+    for (const defaultName of ['rose.kas', 'rose.dst', 'rose.PNG', 'rose.csv', 'no ending']) {
+      await createMobileHost(shared()).saveFile({ defaultName, filters: [], data: new Uint8Array([7]) });
+      types.push(vi.mocked(save).mock.lastCall![0]!.filters![0].extensions);
+    }
+    const other = ['application/octet-stream'];
+    expect(types).toEqual([other, other, ['png'], ['csv'], other]);
+  });
+
   it('shares files on Android as one frame', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15)' });
     answers({});
