@@ -80,6 +80,7 @@ export const TR: Record<string, string> = {
   'ft.help': 'Katkıda bulunun',
   'ft.lic': 'Lisans',
   'ft.count': 'Gizlilik: çerez yok, hesap yok',
+  'ft.follow': 'Kasnak’ı takip edin',
 
   // open-embroidery-files/
   'of.title': 'PES, DST, JEF nakış dosyası açma ve dönüştürme | Kasnak',
