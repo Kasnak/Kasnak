@@ -149,7 +149,11 @@ class IosApp extends Page {
     await sleep(500);
     await this.settle();
   }
-  async pinch(x, y, from, to) { await this.order({ do: 'pinch', scale: to / from }); await sleep(600); }
+  async pinch(x, y, from, to) {
+    const on = await this.ev(`document.elementFromPoint(${x}, ${y})?.closest('[aria-label]')?.getAttribute('aria-label') ?? ''`);
+    await this.order({ do: 'pinch', on, scale: to / from });
+    await sleep(600);
+  }
   async type(text) { await this.order({ do: 'type', text }); await sleep(500); }
   /** After a key of a real keyboard the one on the screen stays away until the next boot, so what fingers can do goes without. */
   async key(key, { ctrl = false, shift = false } = {}) {

@@ -882,7 +882,7 @@ export default [
       const faults = [];
       for (let i = 0; i < 6; i++) {
         await pick(app, 'comment');
-        await tapAt(app, [-20 + i * 5, -10]);
+        await tapAt(app, [-30 + i * 12, -10]); // beside the pin before it
         await sleep(800);
         if (!(await app.typing())) faults.push(i);
         else { await app.type('Blue'); await app.press(/^Save$/, '.k-comment-pop button'); }

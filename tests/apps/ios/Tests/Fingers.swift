@@ -50,7 +50,11 @@ final class Fingers: XCTestCase {
     case "hold": at(m).press(forDuration: m["seconds"] as? Double ?? 1)
     case "drag":
       at(m).press(forDuration: m["hold"] as? Double ?? 0.05, thenDragTo: at(m, "x1", "y1"), withVelocity: .init(m["speed"] as? Double ?? 400), thenHoldForDuration: 0.1)
-    case "pinch": app.webViews.firstMatch.pinch(withScale: m["scale"] as? Double ?? 2, velocity: m["scale"] as? Double ?? 2 > 1 ? 2 : -2)
+    case "pinch":
+      // on the picture itself: two fingers far apart on the whole page start on the bars around it
+      let named = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", m["on"] as? String ?? "")).firstMatch
+      let scale = m["scale"] as? Double ?? 2
+      (named.exists ? named : app.webViews.firstMatch).pinch(withScale: scale, velocity: scale > 1 ? 2 : -2)
     case "type":
       // typing without a field ends the whole test
       let focus = NSPredicate(format: "hasKeyboardFocus == true")

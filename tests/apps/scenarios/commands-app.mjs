@@ -509,7 +509,14 @@ const NEEDLE = {
   'view.simStop': pinned('stop'),
   'view.simTieOff': pinned('tie_off'),
   'view.simSplit': async (app) => {
-    await until('the round shape in two', async () => (await objects(app)).length === 3);
+    const inTwo = () => until('the round shape in two', async () => (await objects(app)).length === 3, 4000);
+    // at the end of a row, on the edge of the shape, there is nothing to cut off: a little further on
+    for (const part of [0.72, 0.735, 0.75]) {
+      if (await inTwo().catch(() => false)) break;
+      await needle(app, part);
+      ok(await command(app, 'view.simSplit'), 'it is switched on further on');
+    }
+    await inTwo();
     ok(await command(app, 'view.simulator'), 'the player closes');
     await until('the player to go', async () => !(await count(app, '.k-sim-panel')));
   },

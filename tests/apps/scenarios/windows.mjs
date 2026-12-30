@@ -2,10 +2,10 @@
 // Final look and the checks. What the files hold is proved in files.mjs; here it is what a finger can do in a window.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { equal, ok, sleep, until } from '../page.mjs';
 import { drawPicture } from '../pictures.mjs';
-import { command, design, draw, emptySpot, intoEditor, stitches } from '../steps.mjs';
+import { command, design, draw, emptySpot, fileNamed, intoEditor, stitches } from '../steps.mjs';
 
 // ---------------------------------------------------------------- test data
 
@@ -43,7 +43,7 @@ const by = (id) => async (app) => ok(await command(app, id), `${id} is switched 
 const button = (re) => (app) => app.press(re, '.k-modal button');
 /** Gives the app the file it asked for. A device has it already, from `start.files`. */
 async function give(app, path) {
-  if (app.kind !== 'browser') return app.pickFile(new RegExp(`^${basename(path).replace(/[.()]/g, '\\$&')}`));
+  if (app.kind !== 'browser') return app.pickFile(fileNamed(path));
   const { result } = await until('the question for a file', async () => {
     const r = await app.send('Runtime.evaluate', { expression: `document.querySelector('body > input[type=file]')` });
     return r.result.objectId && r;
@@ -400,7 +400,8 @@ export default [
         await noKeyboard(app); // a window fills the little screen that is left above it
         const b = await app.box('.k-modal');
         ok(b.y > 4 || b.x > 4, 'there is a place beside the window');
-        if (b.y > 4) await app.tap(b.x + b.w / 2, b.y / 2); else await app.tap(b.x / 2, b.y + b.h / 2);
+        // close to it: at the top of the screen is the clock, which takes the tap
+        if (b.y > 4) await app.tap(b.x + b.w / 2, b.y - Math.min(12, b.y / 2)); else await app.tap(b.x / 2, b.y + b.h / 2);
       };
       const ways = { Cancel: button(/^Cancel$/), X: (a) => a.press(/^Close$/, '.k-modal-close'), 'a tap beside': beside };
       const table = Object.fromEntries(Object.entries(ANSWERS).filter(([id]) => here(app)[id]));
