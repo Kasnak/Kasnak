@@ -334,6 +334,11 @@ describe('the on-screen keyboard', () => {
     screen.getByRole('textbox').focus();
     tap(words, screen.getByRole('textbox')); // the button has moved away under the finger
     expect(pressed).toHaveBeenCalledTimes(3);
+    screen.getByRole('textbox').focus();
+    document.elementFromPoint = () => words;
+    tap(screen.getByTestId('canvas'), words); // just beside the button, and the phone gives it the tap
+    expect(pressed).toHaveBeenCalledTimes(4);
+    Reflect.deleteProperty(document, 'elementFromPoint');
     stop();
   });
 
