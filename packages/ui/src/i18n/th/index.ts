@@ -21,6 +21,7 @@ import { columnsTh } from './columns';
 import { convertTh } from './convert'; // D-118
 import { commentsTh } from './comments';
 import { lessonsTh } from './lessons'; // D-119
+import { touchTh } from './touch'; // D-121
 
 export const th: Localized<Translation> = {
   shell: shellTh,
@@ -44,6 +45,7 @@ export const th: Localized<Translation> = {
   convert: convertTh,
   comments: commentsTh,
   lessons: lessonsTh,
+  touch: touchTh,
   app: {
     untitled: 'ลายปักไม่มีชื่อ',
     unsaved: 'การเปลี่ยนแปลงที่ยังไม่บันทึก',

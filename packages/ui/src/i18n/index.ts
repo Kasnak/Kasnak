@@ -3,6 +3,7 @@
 
 import i18next, { type BackendModule, type i18n as I18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { coarsePointer } from '../app/device';
 import { en } from './en';
 import { tr } from './tr';
 
@@ -47,8 +48,10 @@ export function languageDir(lang: Language): 'rtl' | 'ltr' {
   return LANGUAGES.some((l) => l.id === lang && 'rtl' in l) ? 'rtl' : 'ltr';
 }
 
+type Strings = { touch: Record<string, string> };
+
 // One dynamic import per language, so each one is its own chunk.
-const LAZY: Record<string, () => Promise<object>> = {
+const LAZY: Record<string, () => Promise<Strings>> = {
   de: () => import('./de').then((m) => m.de),
   es: () => import('./es').then((m) => m.es),
   fr: () => import('./fr').then((m) => m.fr),
@@ -66,6 +69,18 @@ const LAZY: Record<string, () => Promise<object>> = {
   th: () => import('./th').then((m) => m.th),
 };
 
+/** The strings for this device: on touch screens, those of `touch` (touch.ts) take the place of the same keys. */
+function forDevice<T extends Strings>(strings: T): T {
+  if (!coarsePointer()) return strings;
+  const out = structuredClone(strings);
+  for (const [key, text] of Object.entries(strings.touch)) {
+    const path = key.split('.');
+    const last = path.pop()!;
+    path.reduce<any>((o, k) => o[k], out)[last] = text;
+  }
+  return out;
+}
+
 const lazyBackend: BackendModule = {
   type: 'backend',
   init() {},
@@ -73,7 +88,7 @@ const lazyBackend: BackendModule = {
     const load = LAZY[lng];
     if (!load) return done(new Error(`no strings for language "${lng}"`), false);
     load().then(
-      (strings) => done(null, strings),
+      (strings) => done(null, forDevice(strings)),
       (e: Error) => done(e, false),
     );
   },
@@ -85,7 +100,7 @@ export function createI18n(lng: Language = 'en'): I18n {
     .use(initReactI18next)
     .use(lazyBackend)
     .init({
-      resources: { en: { translation: en }, tr: { translation: tr } },
+      resources: { en: { translation: forDevice(en) }, tr: { translation: forDevice(tr) } },
       partialBundledLanguages: true,
       lng,
       fallbackLng: 'en',

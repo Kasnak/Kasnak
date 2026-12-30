@@ -21,6 +21,7 @@ import { columnsHe } from './columns';
 import { convertHe } from './convert'; // D-118
 import { commentsHe } from './comments';
 import { lessonsHe } from './lessons'; // D-119
+import { touchHe } from './touch'; // D-121
 
 export const he: Localized<Translation> = {
   shell: shellHe,
@@ -44,6 +45,7 @@ export const he: Localized<Translation> = {
   convert: convertHe,
   comments: commentsHe,
   lessons: lessonsHe,
+  touch: touchHe,
   app: {
     untitled: 'עיצוב ללא שם',
     unsaved: 'שינויים שלא נשמרו',

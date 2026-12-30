@@ -24,6 +24,7 @@ import { columnsFr } from './columns';
 import { convertFr } from './convert';
 import { commentsFr } from './comments';
 import { lessonsFr } from './lessons'; // D-119
+import { touchFr } from './touch'; // D-121
 
 export const fr: Translation = {
   shell: shellFr,
@@ -47,6 +48,7 @@ export const fr: Translation = {
   convert: convertFr,
   comments: commentsFr,
   lessons: lessonsFr,
+  touch: touchFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',

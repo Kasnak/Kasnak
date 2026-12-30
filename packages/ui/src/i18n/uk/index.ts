@@ -23,6 +23,7 @@ import { columnsUk } from './columns';
 import { convertUk } from './convert'; // D-118
 import { commentsUk } from './comments';
 import { lessonsUk } from './lessons'; // D-119
+import { touchUk } from './touch'; // D-121
 
 export const uk: Localized<Translation> = {
   shell: shellUk,
@@ -46,6 +47,7 @@ export const uk: Localized<Translation> = {
   convert: convertUk,
   comments: commentsUk,
   lessons: lessonsUk,
+  touch: touchUk,
   app: {
     untitled: 'Дизайн без назви',
     unsaved: 'Незбережені зміни',
