@@ -53,7 +53,6 @@ export async function recordSewOut(
   r.resize(o.width, o.height, 1);
   r.setPattern(pattern.buffer, pattern.threads.map((t) => t.color));
   r.setFabrics(o.fabrics?.length ? o.fabrics : null); // ui-decor (K5, AP-07)
-  r.setOptions({ simulation: { untrimmedJumps: true, needle: true, recent: 0 } });
 
   // view: the hoop and the design with a margin
   const hw = (o.hoop?.width ?? 100) / 2;
@@ -107,7 +106,9 @@ export async function recordSewOut(
     }
   };
   const drawSew = (progress: number) => {
-    r.setOptions({ mode: o.realistic ? 'realistic' : 'flat', showJumps: false, progress, background: undefined });
+    // the needle and its foot leave at the end, or they cover the last letter
+    const simulation = { untrimmedJumps: true, needle: progress < timeline.count, recent: 0 };
+    r.setOptions({ mode: o.realistic ? 'realistic' : 'flat', showJumps: false, progress, background: undefined, simulation });
     r.render();
     drawBase();
     ctx.drawImage(glCanvas, 0, 0, o.width, o.height);
