@@ -25,7 +25,8 @@ const CONTROLS = 'button,a,label,input,textarea,select,[role=button],[role=menui
  * says about an element (Chrome before 128: `zoom` of the element and everything around it).
  */
 const RECT = `(el) => {
-  const r = el.getBoundingClientRect();
+  const r = el.getBoundingClientRect(), size = Number(document.documentElement.style.getPropertyValue('--k-ui-scale')) || 1;
+  if (size === 1) return r;
   window.kZoomLeftOut ??= (() => {
     const d = document.createElement('div');
     d.style.cssText = 'position:fixed;zoom:2;width:10px';
@@ -36,7 +37,8 @@ const RECT = `(el) => {
   })();
   if (!window.kZoomLeftOut) return r;
   let z = 1;
-  for (let e = el; e; e = e.parentElement) z *= Number(getComputedStyle(e).zoom) || 1;
+  // only this one: the web view of a phone may count the density of its screen as a zoom too
+  for (let e = el; e; e = e.parentElement) if (Math.abs(getComputedStyle(e).zoom - size) < 0.001) z *= size;
   return new DOMRect(r.x * z, r.y * z, r.width * z, r.height * z);
 }`;
 
