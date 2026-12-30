@@ -14,6 +14,8 @@ export const PAGES: Record<string, string> = {
   '/machines/': '/tr/nakis-makineleri/',
   '/privacy/': '/tr/gizlilik/',
 };
+/** Kasnak's own pages elsewhere: they tell search engines which Kasnak this is. The footer links to the same ones. */
+export const PROFILES = ['https://github.com/Kasnak/Kasnak', 'https://www.instagram.com/kasnakorg/', 'https://www.facebook.com/kasnakorg', 'https://www.threads.com/@kasnakorg', 'https://www.pinterest.com/kasnakorg/'];
 export const fileOf = (path: string): string => `${path.slice(1)}index.html`;
 
 /** Every machine in plain HTML, for readers and search engines alike. */
@@ -35,7 +37,7 @@ const facts = (tr: boolean, description: string): string => JSON.stringify({
     {
       '@type': 'SoftwareApplication', name: 'Kasnak', description, url: SITE + (tr ? '/tr/' : '/'), image: `${SITE}/img/share.png`, inLanguage: tr ? 'tr' : 'en',
       applicationCategory: 'DesignApplication', operatingSystem: 'Windows, macOS, Linux', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      license: 'https://www.gnu.org/licenses/agpl-3.0.html', downloadUrl: 'https://github.com/Kasnak/Kasnak/releases/latest', sameAs: 'https://github.com/Kasnak/Kasnak',
+      license: 'https://www.gnu.org/licenses/agpl-3.0.html', downloadUrl: 'https://github.com/Kasnak/Kasnak/releases/latest', sameAs: PROFILES,
     },
   ],
 });
