@@ -64,6 +64,7 @@ export function mp4Writer(config: VideoEncoderConfig, fps: number) {
   let decoder: VideoDecoderConfig | undefined;
   let failed: unknown;
   let count = 0;
+  let full = false;
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
       const data = new Uint8Array(chunk.byteLength);
@@ -77,6 +78,7 @@ export function mp4Writer(config: VideoEncoderConfig, fps: number) {
   return {
     async add(canvas: HTMLCanvasElement): Promise<void> {
       const frame = new VideoFrame(canvas, { timestamp: Math.round((count * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      full = !!frame.colorSpace.fullRange;
       encoder.encode(frame, { keyFrame: count++ % (fps * 2) === 0 });
       frame.close();
       while (!failed && encoder.encodeQueueSize > 2) await new Promise((r) => setTimeout(r, 4));
@@ -87,7 +89,10 @@ export function mp4Writer(config: VideoEncoderConfig, fps: number) {
       const d = decoder?.description;
       if (failed || !d || samples.length !== count) throw failed ?? new Error('the encoder gave no video');
       const avcC = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d);
-      return mp4File({ width: config.width, height: config.height, fps, avcC, color: decoder?.colorSpace, samples });
+      const c = decoder?.colorSpace;
+      // an iPhone calls its video full range although it is not; its pictures say nothing about their colours
+      const color = { primaries: c?.primaries, transfer: c?.transfer, matrix: c?.matrix, fullRange: full && c?.fullRange };
+      return mp4File({ width: config.width, height: config.height, fps, avcC, color, samples });
     },
     close(): void {
       if (encoder.state !== 'closed') encoder.close();
