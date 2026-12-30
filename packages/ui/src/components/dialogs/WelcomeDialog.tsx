@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, CircleHelp, FilePlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleHelp, FilePlus, Languages } from 'lucide-react';
 import type { KObject, Thread } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { Modal } from '../common/Modal';
@@ -11,6 +11,7 @@ import { buildTemplates, type Template } from '../../app/templates';
 import { pathToSvg } from '../../lib/bezier';
 import { machineLabel } from '../../app/labels';
 import { Disclosure } from '../common/controls';
+import { LANGUAGES, matchLanguage } from '../../i18n';
 import { MachineBrowser } from '../../machines/MachineBrowser';
 import { GENERIC_BRAND } from '../../machines/machineList';
 // ui-library (K3, LB-11): the user's own templates next to the starters
@@ -52,6 +53,8 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
   const { t } = useTranslation();
   const c = useController();
   const language = useApp((s) => s.language);
+  // The apps for phones and tablets start in English: the phone's own language is one tap away (D-121).
+  const own = c.engine.platform === 'mobile' ? LANGUAGES.find((l) => l.id === matchLanguage(navigator.language) && l.id !== language) : undefined;
   const machines = useApp((s) => s.machines);
   // Only a machine the user chose before is preselected (UX F13).
   const initial = useApp((s) => s.defaultMachine ?? null);
@@ -113,8 +116,15 @@ export function WelcomeDialog({ startAt }: { startAt?: 'templates' }) {
       {step === 1 && (
         <>
           <div className="k-welcome-row">
-            <span className="k-field-label">{t('settings.language')}</span>
+            <span className="k-field-label">
+              <Languages size={16} aria-hidden /> {t('settings.language')}
+            </span>
             <LanguageSelect />
+            {own && (
+              <button type="button" className="k-btn" lang={own.id} onClick={() => void c.setLanguage(own.id)}>
+                {own.name}
+              </button>
+            )}
           </div>
           <p className="k-field-hint">{t('settings.betaNote')}</p>
           <h4 className="k-welcome-h">{t('welcome.machineQuestion')}</h4>

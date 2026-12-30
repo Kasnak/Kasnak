@@ -72,7 +72,7 @@ describe('motif run / motif fill (OS-09, FS-10)', () => {
     // the library is drawn (32 built-ins, 20 of them motifs)
     await waitFor(() => expect(within(group).getAllByRole('radio').length).toBe(20));
     const before = engine.mock.calls.filter((x) => x === 'previewPattern').length;
-    fireEvent.mouseEnter(within(group).getByRole('radio', { name: 'Heart' }));
+    fireEvent.pointerEnter(within(group).getByRole('radio', { name: 'Heart' }));
     await waitFor(() => expect(engine.mock.calls.filter((x) => x === 'previewPattern').length).toBeGreaterThan(before));
     expect(d().objects[0].stitch).toMatchObject({ motif: 'builtin:flower' });
     fireEvent.click(within(group).getByRole('radio', { name: 'Heart' }));

@@ -5,7 +5,24 @@
 /* The notch, rounded corners and the home bar: only where the window goes under them (the apps). */
 .kasnak-app,
 .k-modal.k-modal-full {
+  box-sizing: border-box;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* The keyboard covers the page on iOS: the app ends above it, as on Android, where the window gets shorter. */
+:root[data-k-keyboard] .kasnak-app {
+  padding-bottom: max(env(safe-area-inset-bottom), var(--k-keyboard, 0px));
+}
+
+:root[data-k-keyboard] .k-modal:not(.k-modal-full) {
+  top: calc((100dvh - var(--k-keyboard, 0px)) / 2);
+  max-height: calc(100dvh - var(--k-keyboard, 0px) - 16px - 2 * env(safe-area-inset-top));
+}
+:root[data-k-keyboard] .k-palette {
+  top: calc(env(safe-area-inset-top) + 8px);
+}
+:root[data-k-keyboard] .k-palette-list {
+  max-height: min(360px, calc(100dvh - var(--k-keyboard, 0px) - env(safe-area-inset-top) - 72px));
 }
 
 /* ===== both ways up ===== */
@@ -67,14 +84,23 @@
 .kasnak-app[data-phone] .k-status-zoom {
   padding: 0;
 }
+/* beside an open panel there is room for the count, not for the machine's limit as well */
+@container (max-width: 340px) {
+  .kasnak-app[data-phone] .s-stitches > .k-muted {
+    display: none;
+  }
+}
 /* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
 .kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
 /* no keyboard, so no shortcuts: more room for the names in the menus */
-:root:has(.kasnak-app[data-phone]) .k-menu-shortcut {
+:root:has(.kasnak-app[data-phone]) :is(.k-menu-shortcut, .k-palette .k-kbd) {
   display: none;
 }
 :root:has(.kasnak-app[data-phone]) .k-menu {
   max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 16px));
+}
+.k-welcome:is(:root:has(.kasnak-app[data-phone='portrait']) *) .k-template-grid {
+  grid-template-columns: 1fr 1fr;
 }
 /* One window at a time: the lessons cover the start window. Nobody drops files on a phone. */
 .kasnak-app[data-phone]:has(.k-lesson-list) .k-empty,
@@ -107,6 +133,28 @@
 .kasnak-app[data-phone] .k-tool-options > * {
   flex: none;
 }
+/* the sewing preview shows the sewing, not its controls: each row scrolls sideways, and its end stays in reach */
+.kasnak-app[data-phone] .k-sim-panel :is(.k-sim-row, .k-sim-info, .k-sim-opts) {
+  flex-wrap: nowrap;
+}
+.kasnak-app[data-phone] .k-sim-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kasnak-app[data-phone] .k-sim-row > * {
+  flex: none;
+}
+.kasnak-app[data-phone] .k-sim-row:first-child > :last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  margin-inline-start: auto;
+  background: var(--panel);
+}
+.kasnak-app[data-phone='landscape'] .k-sim-panel {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
 /* ===== held upright ===== */
 
 .kasnak-app.kasnak-app[data-phone='portrait'] {
@@ -193,16 +241,126 @@
 .kasnak-app.kasnak-app[data-phone='portrait'] .k-decorate-btn {
   flex: 1 0 auto;
   width: auto;
-  min-width: 52px;
+  min-width: 48px; /* all seven beside the thread at 400 px */
   min-height: 54px;
-  padding: 4px;
+  padding: 4px 2px;
   font-size: 11px;
 }
 .kasnak-app[data-phone='portrait'] .k-toolbar > .k-thread-swatch {
   margin: 0;
 }
 /* typing: the keyboard takes half the window, so the bars make room for the field */
-.kasnak-app[data-phone='portrait']:has(.k-right :is(input:not([type='checkbox'], [type='range']), textarea):focus) > :is(.k-toolbar, .k-sheetbar) {
+:root[data-k-keyboard] .kasnak-app[data-phone='portrait'] > :is(.k-toolbar, .k-sheetbar),
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-statusbar, .k-sequence, .k-selbar, .k-tool-options):not(:focus-within) {
+  display: none;
+}
+/* the top bar too, unless a lesson is about to point at one of its buttons */
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) {
+  --k-top-h: 0px;
+}
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) > .k-topbar {
+  display: none;
+}
+
+/* a list beside the panel is never wider than the room there; its filters take one row, swiped sideways */
+:root:has(.kasnak-app[data-phone='landscape']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  max-width: var(--radix-popover-content-available-width);
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* searching while held sideways: the fonts found need the room */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-popover > :is(.k-lt-chips, .k-lt-font-foot) {
+  display: none;
+}
+/* an iPhone's keyboard leaves two rows: the search field beside the fonts, both from the top of the screen */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) [data-radix-popper-content-wrapper]:has(> .k-lt-font-popover) {
+  inset: 4px auto auto max(8px, env(safe-area-inset-left)) !important;
+  transform: none !important;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover {
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: flex-start;
+  width: min(640px, calc(100vw - 16px - 2 * env(safe-area-inset-left)));
+  max-height: min(320px, calc(100dvh - 8px - var(--k-keyboard, 0px)));
+  padding: 6px;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-search {
+  width: 34%;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-list {
+  align-self: stretch;
+  min-height: 0;
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips > .k-chip {
+  flex: none;
+}
+/* a list that opens beside the panel on a wide screen has no room there: it covers the panel, and the canvas stays in view */
+:root:has(.kasnak-app[data-phone='portrait']) [data-radix-popper-content-wrapper]:has(> .k-popover:is([data-side='left'], [data-side='right'])) {
+  inset: auto 8px calc(8px + env(safe-area-inset-bottom) + var(--k-keyboard, 0px)) !important;
+  transform: none !important;
+  min-width: 0 !important;
+}
+:root:has(.kasnak-app[data-phone='portrait']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: min(60dvh, calc(100dvh - 72px - var(--k-keyboard, 0px)));
+  overflow-y: auto;
+}
+/* The object's name and its two rows of buttons stay on top of the panel, except where they would fill it. */
+:root[data-k-finger] .k-panel-scroll {
+  scroll-padding-top: 170px;
+}
+@media (max-height: 720px) {
+  .kasnak-app[data-phone] .k-object-top {
+    position: static;
+  }
+  .kasnak-app[data-phone] .k-panel-scroll {
+    scroll-padding-top: 12px;
+  }
+}
+/* A lesson keeps a strip above the canvas for itself: the card would lie on the design. */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) {
+  display: flex;
+  flex-direction: column;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) > .k-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson {
+  position: static;
+  order: -1;
+  inline-size: auto;
+  max-inline-size: none;
+  max-block-size: 60%;
+  flex: none;
+  padding: 8px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* the list of lessons and the end of one: no design to look at meanwhile */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson:has(.k-lesson-list, .k-lesson-icon.ok) {
+  max-block-size: 100%;
+}
+.kasnak-app[data-phone='landscape'] .k-lesson {
+  inline-size: min(300px, 38vw);
+}
+/* the start window makes room for the card, which would lie on its last button */
+.kasnak-app[data-phone='landscape'] .k-canvas-wrap:has(> .k-lesson) .k-empty {
+  left: 8px;
+  width: calc(100% - 28px - min(300px, 38vw));
+  transform: translateY(-50%);
+}
+.kasnak-app[data-phone='portrait']:has(.k-lesson) > .k-statusbar {
   display: none;
 }
 

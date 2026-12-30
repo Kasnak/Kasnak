@@ -34,6 +34,33 @@ the build was made from uncommitted changes.
   MCP, portraits, the design library, USB sticks and updates from inside the app. Tried in
   emulators and simulators only, not yet on real devices, and not yet in any store.
 ### Fixed
+- **First try of the phone app** (PLAN.md D-121), all of it on touch screens:
+  - The apps for phones and tablets start in **English** and ask for the language on the first screen, with the phone's own
+    language one tap away. A language you chose stays. The computer and web editions still follow the system's language.
+  - **Finishing a text:** a tap anywhere outside the box finishes it, and there is a **Done** button. Before, the tools
+    came back under the tapping finger and it pressed one of them. Ctrl+Enter is mentioned only while a real keyboard is
+    connected.
+  - **The font list opens on the screen** (it opened beside it) and without the on-screen keyboard. The machine list, the
+    command search and the other lists that open beside a panel do the same.
+  - **The lessons can be done with a finger:** their own wording for touch in every language, no Ctrl, Delete key or
+    pointing; each step opens the panel it is about; the lesson no longer lies on the design of an upright phone.
+  - **An iPhone held sideways** gets the arrangement for that; it kept the upright one. Its page no longer grows when a small
+    text field gets the focus.
+  - **The sewing preview shows the sewing:** on a phone its controls take one swipeable row each. Before, they covered the
+    whole design on a small phone.
+  - Typing with a phone held sideways: the floating bars make room for the canvas. On an iPhone the app, its windows and
+    the command list now end above the keyboard, as on Android.
+  - An iPhone held sideways kept the empty margins of the upright phone, a fifth of its screen, and none beside the camera.
+  - Lessons: a step about a list waits until the list is left, not until it is touched.
+  - On an iPhone and iPad the first tap on a row of the command list, the font list, the motifs and the text shapes did
+    nothing: the row lit up and showed its pin as if a mouse pointed at it, and iOS swallows a tap that does that.
+  - Turning the phone while typing keeps the text box in sight, and leaving the app in the middle of a word keeps the word.
+  - The full-screen windows, such as Final look, fit an iPhone held sideways: their Close button was outside the screen.
+  - A tap on one piece of a freshly digitized picture could hit the piece's bin; the bin now shows for a single piece only.
+  - The mouse hints in the status bar no longer show on tablets.
+  - Searching a font with an iPhone held sideways shows the fonts found: its keyboard left room for the search field only.
+  - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a
+    hidden button of the card.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
   the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
 

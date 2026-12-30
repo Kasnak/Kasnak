@@ -262,6 +262,14 @@ export function createMobileHost(shared: DesktopShared): HostApi {
 
     onOpenFiles: openFilesWith(read),
 
+    // The apps' native code sends the event (FilesPlugin.kt, src/mobile.rs).
+    onKeyboard(listener) {
+      const changed = (e: Event) => listener((e as CustomEvent<boolean>).detail);
+      window.addEventListener('kasnak-keyboard', changed);
+      call<boolean>('keyboard_connected').then(listener, () => undefined);
+      return () => window.removeEventListener('kasnak-keyboard', changed);
+    },
+
     async shareFiles(files): Promise<void> {
       if (/Android/.test(navigator.userAgent)) {
         const header = files.map((f) => ({ name: f.name, length: f.data.byteLength }));

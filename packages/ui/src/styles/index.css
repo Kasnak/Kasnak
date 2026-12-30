@@ -241,10 +241,8 @@
 .k-strong {
   font-weight: 600;
 }
-@media (pointer: coarse) {
-  .k-tab-close {
-    opacity: 1;
-  }
+:root[data-k-finger] .k-tab-close {
+  opacity: 1;
 }
 
 .k-right {
@@ -903,6 +901,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the hints speak of mouse and keys */
+:root[data-k-finger] :is(.k-status-hint, .k-sequence-hint:not(.k-arr-live)) {
+  display: none;
+}
 .k-status-hint {
   flex: 1 1 30%;
   min-width: 0;
@@ -1120,7 +1122,7 @@ p.k-empty-drop {
   border: 1px solid var(--border);
   cursor: pointer;
   outline: none;
-  touch-action: none;
+  touch-action: none; /* a finger scrolls the strip in SequencePanel.tsx */
 }
 .k-seq-card:hover {
   border-color: var(--border-strong);
@@ -1200,6 +1202,20 @@ p.k-empty-drop {
 }
 .k-seq-card.locked .k-seq-actions,
 .k-seq-card.hidden-obj .k-seq-actions {
+  opacity: 1;
+}
+/* A finger has no hover: buttons it cannot see must not lie under a tap. The properties have them all. */
+:root[data-k-finger] .k-seq-card .k-seq-actions > .k-mini-btn:not(.on),
+:root[data-k-finger] .k-seq-card:not(.selected, .locked, .hidden-obj) .k-seq-actions {
+  display: none;
+}
+/* with several cards selected (a picture just digitized) a tap picks one of them, it must not meet a bin */
+:root[data-k-finger] .k-sequence-strip[data-one] .k-seq-card.selected .k-seq-actions > .k-mini-btn.danger {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+}
+:root[data-k-finger] .k-color-block-actions {
   opacity: 1;
 }
 .k-seq-card:hover .k-seq-num,
@@ -2219,10 +2235,18 @@ p.k-field-hint {
 /* welcome */
 .k-welcome-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin: 4px 0 6px;
+}
+.k-welcome-row > .k-field-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
 }
 .k-welcome-row .k-segmented {
   width: auto;
@@ -4779,7 +4803,8 @@ p.k-field-hint {
 }
 .k-palette-item.active .k-palette-pin,
 .k-palette-item:hover .k-palette-pin,
-.k-palette-pin.active {
+.k-palette-pin.active,
+:root[data-k-finger] .k-palette-pin {
   opacity: 1;
 }
 .k-palette-pin.active {
@@ -6486,10 +6511,8 @@ p.k-field-hint {
 .k-lib-tpl-remove:focus-visible {
   opacity: 1;
 }
-@media (pointer: coarse) {
-  .k-lib-tpl-remove {
-    opacity: 1;
-  }
+:root[data-k-finger] .k-lib-tpl-remove {
+  opacity: 1;
 }
 .k-lib-tpl-add {
   margin-top: 10px;
@@ -7857,13 +7880,14 @@ p.k-field-hint {
 }
 .k-lt-font-popover {
   width: min(420px, calc(100vw - 24px));
-  max-height: min(560px, calc(100vh - 32px));
+  max-height: min(560px, calc(100dvh - 32px - var(--k-keyboard, 0px)));
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px;
 }
 .k-lt-font-search {
+  flex: none;
   width: 100%;
 }
 .k-lt-chips {
@@ -8833,10 +8857,8 @@ rect.k-decor-knob:hover {
 .k-el-more[data-state="open"] {
   opacity: 1;
 }
-@media (pointer: coarse) {
-  .k-el-more {
-    opacity: 1;
-  }
+:root[data-k-finger] .k-el-more {
+  opacity: 1;
 }
 .k-el-empty {
   grid-column: 1 / -1;

@@ -2604,6 +2604,7 @@ name = "kasnak-desktop"
 version = "0.9.1"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "kasnak-ai",
  "kasnak-core",
  "kasnak-engine",
@@ -2613,6 +2614,8 @@ dependencies = [
  "kasnak-mcp",
  "kasnak-measure",
  "kasnak-report",
+ "objc2",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",

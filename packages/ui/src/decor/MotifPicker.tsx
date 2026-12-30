@@ -114,7 +114,7 @@ export function MotifPicker({
         <Popover.Content className="k-popover k-decor-motif-pop" side="left" align="start" sideOffset={6} collisionPadding={8} onEscapeKeyDown={() => close(true)}>
           <div role="radiogroup" aria-label={label} className="k-decor-motif-groups" onMouseLeave={() => preview(null)}>
             {allowNone && (
-              <button type="button" role="radio" aria-checked={!value} className={`k-decor-motif-none${!value ? ' on' : ''}`} onClick={() => pick(null)} onMouseEnter={() => preview(null)}>
+              <button type="button" role="radio" aria-checked={!value} className={`k-decor-motif-none${!value ? ' on' : ''}`} onClick={() => pick(null)} onPointerEnter={(ev) => ev.pointerType !== 'touch' && preview(null)}>
                 {t('decor.motif.none')}
               </button>
             )}
@@ -137,7 +137,7 @@ export function MotifPicker({
                             aria-label={n}
                             title={n}
                             className={`k-decor-motif-tile${e.id === value ? ' on' : ''}`}
-                            onMouseEnter={() => preview(e.id)}
+                            onPointerEnter={(ev) => ev.pointerType !== 'touch' && preview(e.id)} // on touch the change would swallow the tap (iOS)
                             onFocus={() => preview(e.id)}
                             onClick={() => pick(e.id)}
                             onKeyDown={(ev) => {

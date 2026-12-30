@@ -36,6 +36,19 @@ describe('phone layout', () => {
     expect(phoneLayout()).toBe('portrait');
   });
 
+  it('an iPhone held sideways, which says portrait all the time', () => {
+    device(390, 844);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)');
+    expect(phoneLayout()).toBe('portrait');
+    vi.stubGlobal('innerWidth', 844);
+    expect(phoneLayout()).toBe('landscape');
+    // turned upright while typing: the window is wider than tall, the phone is not
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 246);
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: /coarse|landscape/.test(query) }));
+    expect(phoneLayout()).toBe('portrait');
+  });
+
   it('an Android phone stays a phone when a mouse is attached', () => {
     device(863, 360, false);
     expect(phoneLayout()).toBeNull();

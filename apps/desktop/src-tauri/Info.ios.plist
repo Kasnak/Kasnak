@@ -30,5 +30,13 @@
 			</dict>
 		</dict>
 	</array>
+	<!-- Without it the window keeps its upright margins when an iPhone is turned sideways. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict/>
+	</dict>
 </dict>
 </plist>

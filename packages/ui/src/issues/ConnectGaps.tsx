@@ -10,6 +10,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Link2 } from 'lucide-react';
 import type { PatternData, Point } from '@kasnak/engine-api';
 import { useApp, useController } from '../app/context';
+import { openWithoutKeyboard } from '../app/device';
 import { cmdLabel } from '../app/labels';
 import { formatNum } from '../lib/format';
 import { CMD_STITCH, CMD_TRIM, decodeBuffer } from '../lib/stitchBuffer';
@@ -65,7 +66,7 @@ export function ConnectGaps() {
         <Link2 size={14} aria-hidden /> {t('issues.connect.button', { value: formatNum(value, i18n.language) })}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-connect-popover" side="top" align="end" sideOffset={6} collisionPadding={8}>
+        <Popover.Content className="k-popover k-connect-popover" side="top" align="end" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <h4 className="k-popover-title">{t('issues.connect.title')}</h4>
           <NumberField
             label={t('issues.connect.label')}

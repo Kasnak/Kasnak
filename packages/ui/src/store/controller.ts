@@ -163,6 +163,7 @@ export class Controller {
   private current!: DocSession;
   private sessionCounter = 0;
   private unsubscribeOpenFiles: (() => void) | null = null;
+  private unsubscribeKeyboard: (() => void) | null = null;
   private pasteTimer: ReturnType<typeof setTimeout> | null = null;
   private pasteMode: PasteMode = 'auto';
   /** Data a keyboard copy/cut put on the app clipboard; the following copy event writes it to the system clipboard. */
@@ -286,8 +287,9 @@ export class Controller {
       load<UiStyle>(SETTINGS.uiStyle),
     ]);
     if (stale()) return;
-    // the stored choice, else (first run) the system / browser language when it is one of ours
-    const lang: Language = matchLanguage(language) ?? matchLanguage(navigatorLanguage()) ?? 'en';
+    // the stored choice, else the system / browser language when it is one of ours; the first start on a phone or
+    // tablet is in English and asks (D-121)
+    const lang: Language = matchLanguage(language) ?? (this.engine.platform === 'mobile' && !firstRun ? null : matchLanguage(navigatorLanguage())) ?? 'en';
     await this.i18n.changeLanguage(lang);
     this.set({
       language: lang,
@@ -351,6 +353,9 @@ export class Controller {
     // Files the OS asks the running app to open (second launch, file association) — D-39.
     this.unsubscribeOpenFiles?.();
     this.unsubscribeOpenFiles = host.onOpenFiles?.((files) => void this.openFiles(files)) ?? null;
+    this.unsubscribeKeyboard?.();
+    this.set({ hasKeyboard: !coarsePointer() });
+    this.unsubscribeKeyboard = host.onKeyboard?.((hasKeyboard) => this.set({ hasKeyboard })) ?? null;
     void this.loadMcp();
 
     // A file the app was launched with (desktop file association / command line).
@@ -403,7 +408,14 @@ export class Controller {
       }, AUTOSAVE_SOON_MS);
     });
     const onHide = () => {
-      if (document.visibilityState === 'hidden') void this.autosave();
+      if (document.visibilityState !== 'hidden') return;
+      // a phone may end the app now: a word still in its box belongs to the design first
+      const field = document.activeElement;
+      if (this.root.platform === 'mobile' && field instanceof HTMLElement) {
+        field.blur();
+        setTimeout(() => void this.autosave(), 300);
+      }
+      void this.autosave();
     };
     document.addEventListener('visibilitychange', onHide);
     return () => {
@@ -424,6 +436,8 @@ export class Controller {
     }
     this.unsubscribeOpenFiles?.();
     this.unsubscribeOpenFiles = null;
+    this.unsubscribeKeyboard?.();
+    this.unsubscribeKeyboard = null;
   }
 
   /**
@@ -2371,6 +2385,7 @@ export class Controller {
   async finishWelcome(machineId: string | null, template: KObject[] | null, palette: Thread[] | null, templateName?: string): Promise<void> {
     this.closeDialog();
     void this.engine.host.saveSetting(SETTINGS.firstRun, true).catch(() => undefined);
+    if (this.engine.platform === 'mobile') void this.engine.host.saveSetting(SETTINGS.language, this.s.language).catch(() => undefined);
     if (machineId) {
       // An explicit choice becomes the saved default; an empty document adopts it right away
       // (without an undo step). A design with objects keeps its own machine.

@@ -342,6 +342,8 @@ export interface AppState {
   uiStyle: UiStyle;
   /** The phone arrangement of the panels, null on tablets and computers (app/device.ts, D-121). */
   phone: 'portrait' | 'landscape' | null;
+  /** A real keyboard: only then texts mention its keys (D-121). */
+  hasKeyboard: boolean;
   aiOpen: boolean;
   aiProviderId: string | null;
   aiProviders: AiProvider[];
@@ -566,6 +568,7 @@ export function initialState(): AppState {
     theme: 'system',
     uiStyle: 'studio',
     phone: null,
+    hasKeyboard: true,
     aiOpen: false,
     aiProviderId: null,
     aiProviders: [],

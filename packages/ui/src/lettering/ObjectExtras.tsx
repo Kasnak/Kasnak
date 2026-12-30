@@ -43,7 +43,7 @@ export function EnvelopePresets({ obj, preview, cancel, onChosen }: Pick<EditPro
             aria-checked={cur === p.id}
             className={`k-lt-env-tile${cur === p.id ? ' on' : ''}`}
             title={t(`lettering.envelope.preset.${p.id}`)}
-            onMouseEnter={() => show(p.id)}
+            onPointerEnter={(e) => e.pointerType !== 'touch' && show(p.id)} // on touch the change would swallow the tap (iOS)
             onFocus={() => show(p.id)}
             onBlur={stop}
             onClick={() => {

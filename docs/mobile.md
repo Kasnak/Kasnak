@@ -31,6 +31,14 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
   (`FilesPlugin.kt`, read-only FileProvider addresses). iOS uses the web view's `navigator.share`.
 - **Closed by the system**: phones end apps in the background without asking. The autosave runs a few seconds after each
   change and stays until the design is saved, so the next start offers it back.
+- **On-screen keyboard**: `watchKeyboard()` (`packages/ui/src/app/device.ts`) marks the page while it is open, by the height
+  of the window and not by the focus: whatever comes back when a field loses the focus moves under the finger that is
+  still tapping. A list with a search field opens with `openWithoutKeyboard`.
+- **A real keyboard**: `host.onKeyboard` says whether one is connected, also when it comes or goes (Android: the
+  configuration, `FilesPlugin.kt`; iOS: `GCKeyboard`, `src/mobile.rs`). Hints about keys show only then.
+  When the on-screen keyboard covers the page on iOS, no real one is in use, whatever `GCKeyboard` says (a simulator always
+  reports one).
+- **iPhone held sideways**: `screen.orientation` says portrait all the time there; `phoneLayout()` looks at the window.
 - **Bars and keyboard**: on Android `MainActivity.kt` keeps the page clear of the status bar, a camera cutout and the
   keyboard; on iOS the style sheet does it (`env(safe-area-inset-*)`).
 
