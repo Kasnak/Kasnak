@@ -207,8 +207,7 @@ const LIBRARY = {
   'file.saveAsTemplate': async (app) => {
     await until('the window', async () => (await words(app, '.k-modal-title')) === 'Save as template');
     await app.press(/./, '.k-modal input');
-    await app.key('a', { ctrl: true });
-    await app.type('Badge');
+    await app.write('Badge');
     await app.press(/^Save template$/, '.k-modal button');
     await told(app, /Saved the template “Badge”/);
   },

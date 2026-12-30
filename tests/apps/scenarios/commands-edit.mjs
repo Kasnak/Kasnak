@@ -112,8 +112,7 @@ const inPanel = (app, re) => app.press(re, '.k-fn-panel button');
 async function number(app, label, n, where = '.k-fn-panel') {
   const field = `${where} input[aria-label="${label}"]:not([type=range])`;
   await app.press(/./, field);
-  await app.key('a', { ctrl: true });
-  await app.type(String(n));
+  await app.write(String(n));
   await app.key('Enter');
   await until(`${label} ${n}`, () => app.ev(`parseFloat(document.querySelector('${field}').value) === ${n}`), 4000);
   if (await app.typing()) await app.tap(...(await emptySpot(app, where))); // puts the keyboard away
@@ -763,8 +762,7 @@ const FILLS = {
     async then(app) {
       await panel(app, /^Stitch styles$/);
       await app.press(/./, '.k-decor-style-name input');
-      await app.key('a', { ctrl: true });
-      await app.type('My rows');
+      await app.write('My rows');
       await app.press(/^Save$/, '.k-decor-style-name button');
     },
     check: (now, was, { app }) => told(app, /^Style “My rows” saved in your styles/),
@@ -890,8 +888,7 @@ const ELEMENTS = {
       await panel(app, /^Monogram$/);
       await inPanel(app, /^Classic three letters$/);
       await app.press(/./, '#k-el-initials');
-      await app.key('a', { ctrl: true });
-      await app.type('KLM');
+      await app.write('KLM');
       await app.choose('#k-el-frame', /^Circle/);
       await inPanel(app, /^Add monogram$/);
     },
@@ -908,8 +905,7 @@ const ELEMENTS = {
     async then(app) {
       await panel(app, /^Save as element$/);
       await app.press(/./, '#k-el-name');
-      await app.key('a', { ctrl: true });
-      await app.type('Patch');
+      await app.write('Patch');
       await inPanel(app, /^Save$/);
       await told(app, /^“Patch” saved to My elements/);
       await app.press(/^Patch/, '.k-el-tile, .k-elements button');

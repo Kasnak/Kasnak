@@ -174,14 +174,12 @@ const ANSWERS = {
 
 async function rewrite(app, sel, text) {
   await app.press(/^/, sel);
-  await app.key('a', { ctrl: true });
-  await app.type(text);
+  await app.write(text);
 }
 /** A field with a number, by the start of its name. */
 async function number(app, name, value) {
   await app.press(new RegExp(`^${name}`), '[role=spinbutton]');
-  await app.key('a', { ctrl: true });
-  await app.type(String(value));
+  await app.write(String(value));
   await app.key('Enter');
 }
 /** Puts the on-screen keyboard away, the field keeps its text. */
@@ -798,8 +796,7 @@ export default [
       await on('Untitled design 2', /^Rename/);
       await until('the field for the name', () => app.typing());
       await app.settle();
-      await app.key('a', { ctrl: true });
-      await app.type('Rose');
+      await app.write('Rose');
       await app.key('Enter');
       await are('Untitled design', 'Rose');
       await on('Untitled design', /^Duplicate tab/);

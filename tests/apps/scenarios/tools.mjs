@@ -28,8 +28,7 @@ const offers = (app, re) => app.has(re, '.k-tool-options button');
 async function number(app, label, n) {
   const field = `.k-tool-options input[aria-label="${label}"]:not([type=range])`;
   await app.press(/./, field);
-  await app.key('a', { ctrl: true });
-  await app.type(String(n));
+  await app.write(String(n));
   await app.key('Enter');
   await until(`${label} ${n}`, () => app.ev(`parseFloat(document.querySelector('${field}').value) === ${n}`));
   if (!(await app.typing())) return;
@@ -602,8 +601,7 @@ export default [
       await until('the new text', async () => (await design(app)).objects.length === 1);
       await until('the text box with the focus', () => app.typing());
       await app.settle();
-      await app.key('a', { ctrl: true });
-      await app.type('Ada');
+      await app.write('Ada');
       await app.press(/^Done$/);
       const [o] = await until('the typed text', async () => { const { objects } = await design(app); return objects[0]?.shape.text === 'Ada' && objects; });
       near([world(o, { x: 0, y: 0 })], [[-20, -10]], 'where the finger was');
