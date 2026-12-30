@@ -1,6 +1,6 @@
 // Phones and tablets (D-121): what fingers and a pen do on the canvas.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { KasnakApp } from './KasnakApp';
 import { reach, setFinger } from './lib/fingers';
@@ -44,6 +44,22 @@ describe('fingers and pen on the canvas', () => {
       expect(b.x).toBeCloseTo(a.x);
       expect(b.y).toBeCloseTo(a.y);
     }
+  });
+
+  it('a field on the canvas keeps the menu of the system, the canvas its own', async () => {
+    render(<KasnakApp engine={createMockEngine({ settings: { [SETTINGS.firstRun]: true } })} />);
+    await waitFor(() => expect(document.querySelector('.k-properties .k-panel-scroll')).not.toBeNull());
+    const canvas = screen.getByRole('application', { name: 'Design canvas' });
+    const field = canvas.appendChild(document.createElement('input'));
+    expect(fireEvent.contextMenu(field)).toBe(true); // nothing prevents the menu of the system
+    expect(screen.queryByRole('menu')).toBeNull();
+    vi.useFakeTimers();
+    fireEvent(field, Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerId: 1, pointerType: 'touch' }));
+    vi.advanceTimersByTime(1000);
+    vi.useRealTimers();
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.contextMenu(canvas);
+    expect(await screen.findByRole('menu')).toBeTruthy();
   });
 
   it('a tap is a click for the tool; a pinch zooms and places nothing', async () => {

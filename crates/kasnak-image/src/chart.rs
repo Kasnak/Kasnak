@@ -74,6 +74,15 @@ impl ChartMatcher {
         i.unwrap_or(0)
     }
 
+    /// Index of the chart thread nearest to `c` among those at least `min_de00` from `other`.
+    #[cfg(any(feature = "portrait-model", test))]
+    pub fn nearest_apart(&self, c: Lab, other: Lab, min_de00: f64) -> Option<usize> {
+        use crate::color::ciede2000;
+        let lab = |i: usize| crate::color::rgb8_to_lab(self.threads[i].color);
+        let far = (0..self.candidates).filter(|&i| ciede2000(lab(i), other) >= min_de00);
+        far.min_by(|&a, &b| ciede2000(lab(a), c).total_cmp(&ciede2000(lab(b), c)))
+    }
+
     /// Merge the clusters of `q` that match the same thread (pixel-weighted mean color, first
     /// cluster's position); labels are renumbered.
     pub fn merge_clusters(&self, q: &mut Quantized) {

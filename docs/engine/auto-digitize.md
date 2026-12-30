@@ -45,7 +45,7 @@ pub fn digitize_region_with_chart(image_bytes: &[u8], pixel: (u32, u32), mm_per_
 pub fn preview_colors_with_chart(image_bytes: &[u8], options: &AutoDigitizeOptions,
                                  chart: Option<&ThreadChart>) -> Result<ColorPreview>;
 pub use kasnak_threads::ThreadChart;
-```
+  ```
 
 Options (serde: struct `#[serde(default)]`, so every field may be omitted; enums are
 `snake_case` strings):
@@ -416,86 +416,111 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    (up to 3 % of the face width): scale-normalised Hessian (σ²·λ, turned into ΔL\* by the gain of
    a dark bar at its best scale, 0.484; a dark spot, both eigenvalues positive, counts less), and
    both sides 2σ away must be lighter (a step edge — the face's own outline — gives nothing).
-   **Rims**: two superellipse lens rims (exponent 2 to 5: ellipse to rounded rectangle, height
-   0.45–1 × width) mirrored about a centre line within 5 % of the face's, centres 16–33 % of the
-   face width from it, half-width 14–30 % (an eye alone is smaller), at least 4 % apart, rolled
-   with the head. A rim sample is *supported* where a ridge of ≥ 8 ΔL\* runs along the rim (within
-   1 px, contrast × cos² of the angle between the ridge's and the rim's normals); the fit score
-   counts contrast up to 20 ΔL\* (eyebrows count no more than a frame). Coarse search on a grid
-   of ≈ 64 cells across the face (ridges pooled per cell in 8 directions; single-rim scores per
-   shape and centre, then mirrored pairs with a vertical offset for the roll), the 6 best distinct
-   pairs refined at full resolution by coordinate descent on all 7 parameters. Because the pair
-   is one mirrored shape, a faint side (thin wire, a reflection) is completed from the strong
-   one. **Bridge**: the best-supported straight or arched line between the rims' inner sides in
-   their upper half. **Arms**: from each rim's outer upper side outwards (≤ 25 % of the face
-   width, straight, ±25°) over the face, the hair or "others", and back to the last face-skin or
-   hair pixel, so an arm ends at the head's silhouette, never over the background; kept at
-   ≥ 50 % support; an arm found on one side only is mirrored to the other. **Confidence**: the stronger rim ≥ 60 % supported with every quarter
-   (outer, inner, top, bottom) ≥ 30 %, the weaker rim ≥ 35 %, the bridge ≥ 40 %; where the model
-   saw no frame fragment in the eye band (< 0.3 % of the face) every share must be 15 points
-   higher. Otherwise there are no glasses. **Thickness** (the dark run across each supporting
-   pixel, half-depth) and **colour** (25th lightness percentile, median a\*, b\*) of the frame
-   come from the supporting pixels: frames ≥ 1.05 % of the face width thick are *thick* (the
-   owner's black plastic frames measured 1.2–1.3 %, metal wire 0.7–0.9 %). "Others" fragments
-   on the head (touching a face or the hair) then go: mostly in an eye band → face skin (found
-   glasses or not, never a blob); of the hair's colour (ΔE00 < 15) → hair (a dark cap, an arm of
-   the glasses); of the skin's → skin; of the wall's next to them → the head part around them
-   (stubble against a light wall, which made a white patch on a buzz cut). A hat or a clip of
-   its own colour stays an accessory.
-5. **Regions.** Dark photos first: the lightness over the people is stretched from its 2nd to
-   its 98th percentile up to a range of 80 L\* (gain ≤ 2.2, the darkest tone fixed, so black stays
-   black; a normal photo is not touched). **Beards**: the model calls a beard face skin, so in
-   the face below 45 % of its height, pixels at least 18 L\* darker than the face's median seed
-   a beard that grows through the lower face's greyish pixels (chroma under half the face's:
-   grey beards); gaps up to 0.6 mm are closed, every hole it encloses (the mouth, grey streaks)
-   is filled and the outline is smoothed over the same radius, so it reads as one shape. A beard
-   of at least 2 mm² and 20 % of the face becomes hair (the upper face is never touched, so
-   shadows there never turn into hair; on the bench, beards cover 22–29 % of the face, the
-   largest false blob — a shadowed chin — 18 %). **Small facial hair** (detail ≥ 3, faces
-   without a full beard) is an **accent sewn on top of the skin**, like the glasses: it is not a
-   region, so it changes neither the hair's colour nor the skin's area (an earlier version
-   made it hair: the goatee darkened the pair photo's hair thread, two line shades then needed
-   threads of their own, and the smaller skin area flipped the red shirt's rank-based fill angle
-   from 15° to −45°). A second pass seeds against the lighter of the face's median and its
-   median in the pixel's column band (8 across the face: a face lit from one side, whose
-   moustache half on the lit side is not 18 darker than the whole face's median); seeds and
-   growth are no more colourful than 0.9 × the skin's median chroma (measured: hair 0.1–0.85,
-   lips 1.15–1.45). After the closing the **lips** (that colourful and at least 8° redder in hue
-   than the skin: 29–33° against 45–54°) are taken out and thin bridges at the mouth's corners
-   cut (an opening of half the closing radius), so the moustache and the goatee stay apart around
-   the mouth instead of forming a ring that reads as a mouth. Kept: a **goatee** of ≥ 1 % of the
-   face, reaching within 6 % of the face width of the chin and at least 20 % of it tall (a
-   shadow under the lip is flatter); with it, a **moustache** above it: a piece reaching the
-   face's centre line, completed from its mirror image about that line (its half on a lit cheek
-   was too light to seed), at least 25 % of the face width wide and 1.5 × as wide as tall. All
-   within 60 % of the face width above the chin and centred (±10 %). The kept pieces are
-   smoothed once more (mode filter over the closing radius) and crumbs under half the small share
-   dropped. They are stitched as their own small regions (fill or satin by width) after every
-   fill, in the closest design colour (the accessory rule; usually the hair's or a black
-   garment's), and the skin under them is left to the engine's hidden-stitch removal.
-   Pixels under found glasses frames never seed a beard. Hair → one colour (its
-   35th lightness percentile: the darker tones, median a\*, b\*). Face and body skin → one colour (70th lightness percentile; hue kept within 35–70°
-   and chroma ≥ 16, so a colour cast or a ginger beard does not give a grey or mauve skin);
-   holes in the face (only face skin around them, ≤ 15 % of the face: eyes, brows, glasses,
-   mouth) and small non-clothes holes in body skin (≤ 4 mm²) are filled — a beard reaching the
-   neck stays. Clothes → **garments**: fine k-means colours (`quantize`, 10 clusters), a mode
+   **Rims** (D-122): two superellipse lens rims (exponent 1.6 to 8: ellipse to rounded rectangle) of
+   one height on one line, rolled with the head. Each has its own half-width (9–30 % of the face
+   width, height 0.4–1.2 × width, at most 2 : 1 between them) and the pair may lie up to 35 % of
+   the face width off its centre: on a turned head the lenses are neither mirrored nor central.
+   Unequal lenses and more than 5 % off the centre cost score, so on a face seen from the front a
+   faint side (thin wire, a reflection) still follows the strong one. A rim sample is *supported*
+   where a ridge of ≥ 8 ΔL\* runs along the rim (within 1 px, contrast × cos² of the angle between
+   the ridge's and the rim's normals); the fit score counts contrast up to 20 ΔL\* (eyebrows count
+   no more than a frame). Coarse search on a grid of ≤ 50 cells across the face (ridges pooled per
+   cell in 16 directions; single-rim scores per shape and place, then pairs), the 12 best distinct
+   pairs refined at full resolution by coordinate descent on all 8 parameters; the best by rims
+   and bridge wins. **Shape**: the superellipse only finds the lenses. Their outline is then pulled
+   onto the frame in the photo: a closed shortest path around the rim within 5 % of the face width,
+   the same shift on both sides, smoothed (a square corner, a flat brow and a drop stay, eyebrows
+   and shine leave no waves). **Dark lenses** (sunglasses): when no frame is found, the same search
+   runs on steps from dark inside to light outside; both rims ≥ 75 % with every quarter ≥ 50 %,
+   half-width ≥ 14 %, and the lens darker than the cheeks: its median by ≥ 14 L\*, 80 % of it by ≥
+   7. A light frame's bridge does not show, so none is asked for. **Bridge**: the best-supported
+   straight or arched line between the rims' inner sides in their upper half. **Arms**: from each
+   rim's outer upper side outwards (≤ 50 % of the face width, straight, ±15°, straight back
+   preferred) over the face, the hair or "others", and back to the last face-skin or hair pixel, so
+   an arm ends at the head's silhouette, never over the background; an arm under 50 % support
+   mirrors the other one or goes straight back, at most 15 % of the face width, except on the far
+   side of a turned head. **Confidence**: the stronger rim ≥ 60 % supported with every quarter
+   (outer, inner, top, bottom) ≥ 30 %, the weaker rim ≥ 35 %, the bridge ≥ 40 %; where the model saw
+   no frame fragment in the eye band (< 0.3 % of the face) every share must be 15 points higher. An
+   unusual pair (a lens under 14 % of the face width, unequal, or off the centre) needs both rims ≥
+   60 % with every quarter and the bridge ≥ 75 %: eyes with make-up have rims all round but half a
+   bridge (0.56; the older man's thick frames 1.0). Otherwise there are no glasses. **Thickness**
+   (the dark run across each supporting pixel, half-depth) and **colour** (25th lightness
+   percentile, median a\*, b\*) of the frame come from the supporting pixels: frames ≥ 1.05 % of the
+   face width thick are *thick* (the owner's black plastic frames measured 1.2–1.3 %, metal wire
+   0.7–0.9 %). "Others" fragments on the head (touching a face or the hair) then go: mostly in an
+   eye band → face skin (found glasses or not, never a blob); of the hair's colour (ΔE00 < 15) →
+   hair (a dark cap, an arm of the glasses); of the skin's → skin; of the wall's next to them → the
+   head part around them (stubble against a light wall, which made a white patch on a buzz cut). A
+   hat or a clip of its own colour stays an accessory.
+5. **Regions.** First, **prints** (`prints_to_clothes`, D-122): the model calls many of them "others"
+   and some skin. An "others" piece (with the holes the model leaves in it) becomes clothes when at
+   least 80 % of its outline lies on clothes (a bouquet between two people stays an accessory); a
+   body-skin piece when 90 % does and at least half of that shows no edge (ΔE00 under 6 across it:
+   the model cut a print in two; a hand on a shirt has an edge all round). So a print gets a
+   garment's colour, never the skin's. Dark photos next: the lightness over the people is stretched
+   from its 2nd to its 98th percentile up to a range of 80 L\* (gain ≤ 2.2, the darkest tone fixed,
+   so black stays black; a normal photo is not touched). **Beards**: the model calls a beard face
+   skin, so in the face below 45 % of its height, pixels at least 18 L\* darker than the face's
+   median seed a beard that grows through the lower face's greyish pixels (chroma under half the
+   face's: grey beards); gaps up to 0.6 mm are closed, every hole it encloses (the mouth, grey
+   streaks) is filled and the outline is smoothed over the same radius, so it reads as one shape. A
+   beard of at least 2 mm² and 20 % of the face becomes hair (the upper face is never touched, so
+   shadows there never turn into hair; on the bench, beards cover 22–29 % of the face, the largest
+   false blob — a shadowed chin — 18 %). A **grey or white patch** in a full beard (a white chin;
+   detail ≥ 3, `grey_patches`, D-122) gets a colour of its own, the lighter tones of its hairs:
+   averaged over 0.6 mm, at least 16 L\* lighter than the hair's colour and under half the skin's
+   chroma, ≥ 12 mm² and ≥ 8 % of its beard, so streaks, lips and lit brown hair stay beard. It
+   counts with the hair when the fill angles are ranked (the face keeps its rows), and the whole
+   beard counts as face for the detail lines (no mouth line). On the bench the one white chin is
+   78 mm², 25 % of its beard; the other two full beards have no such pixel. **Small facial hair** (detail ≥ 3, faces without a full
+   beard) is an **accent sewn on top of the skin**, like the glasses: it is not a region, so it
+   changes neither the hair's colour nor the skin's area (an earlier version made it hair: the
+   goatee darkened the pair photo's hair thread, two line shades then needed threads of their own,
+   and the smaller skin area flipped the red shirt's rank-based fill angle from 15° to −45°). A
+   second pass seeds against the lighter of the face's median and its median in the pixel's column
+   band (8 across the face: a face lit from one side, whose moustache half on the lit side is not 18
+   darker than the whole face's median); seeds and growth are no more colourful than 0.9 × the
+   skin's median chroma (measured: hair 0.1–0.85, lips 1.15–1.45). After the closing the **lips**
+   (that colourful and at least 8° redder in hue than the skin: 29–33° against 45–54°) are taken out
+   and thin bridges at the mouth's corners cut (an opening of half the closing radius), so the
+   moustache and the goatee stay apart around the mouth instead of forming a ring that reads as a
+   mouth. Kept: a **goatee** of ≥ 1 % of the face, reaching within 6 % of the face width of the chin
+   and at least 20 % of it tall (a shadow under the lip is flatter); with it, a **moustache** above
+   it: a piece reaching the face's centre line, completed from its mirror image about that line (its
+   half on a lit cheek was too light to seed), at least 25 % of the face width wide and 1.5 × as
+   wide as tall. All within 60 % of the face width above the chin and centred (±10 %). The kept
+   pieces are smoothed once more (mode filter over the closing radius) and crumbs under half the
+   small share dropped. They are stitched as their own small regions (fill or satin by width) after
+   every fill, in the closest design colour (the accessory rule; usually the hair's or a black
+   garment's), and the skin under them is left to the engine's hidden-stitch removal. Pixels under
+   found glasses frames never seed a beard. Hair → one colour (its 35th lightness percentile: the
+   darker tones, median a\*, b\*). Face and body skin → one colour (70th lightness percentile; hue
+   kept within 35–70° and chroma ≥ 16, so a colour cast or a ginger beard does not give a grey or
+   mauve skin); holes in the face (only face skin around them, ≤ 15 % of the face: eyes, brows,
+   glasses, mouth) and small non-clothes holes in body skin (≤ 4 mm²) are filled — a beard reaching
+   the neck stays. Clothes → **garments**: fine k-means colours (`quantize`, 10 clusters), a mode
    filter, then region merging: touching areas merge while their mean colours are within 15 with
-   lightness counting half (shading is not a new garment), or within 30 across a soft boundary
-   (mean colour step under 3.5 ΔE76 per pixel over a three-pixel span: a lit and a shaded half;
-   a seam between two garments measured 4.6–16 on the bench, the one soft merge 3.1); areas under
-   1.5 % of the clothes (≥ 2 × the minimum region) merge into their most similar clothes
-   neighbour. Then **prints and fringes**: an area whose outline is ragged (perimeter ≥ 3.5 × a
-   disc's of its area) joins the neighbour it shares the most boundary with, and two areas whose
-   boundary is at least 3 × as long as its box's diagonal (colours interleaved along a wiggly
-   line) become one — both only between colours within 25 (shades and print colours of one
-   garment, not a white shirt inside a dark jacket) and never for a detail enclosed by a garment
-   (boundary over 70 % of its outline: a bow tie, a logo). Each garment takes its median colour;
-   one made of such pieces takes the largest piece's when it covers ≥ 60 %, else the
-   area-weighted mean. Others → each piece its own colour, or a region colour within ΔE00
-   15; tiny pieces merge into their neighbour. Islands under `max(min_region_mm2, lerp(6, 1.5,
-   detail))` mm² × the level's region scale merge or go; thin slivers merge (`merge_thin_regions`). Touching colours closer
-   than ΔE00 12 are pushed apart in lightness; colours on one chart thread (or closer than
-   ΔE00 8) merge; at most 6 region colours with `max_colors` 0 (else `max_colors`).
+   lightness counting half (shading is not a new garment), or within 30 across a soft boundary (mean
+   colour step under 3.5 ΔE76 per pixel over a three-pixel span: a lit and a shaded half; a seam
+   between two garments measured 4.6–16 on the bench, the one soft merge 3.1); areas under 1.5 % of
+   the clothes (≥ 2 × the minimum region) merge into their most similar clothes neighbour. Then
+   **prints and fringes**: an area whose outline is ragged (perimeter ≥ 3.5 × a disc's of its area)
+   joins the neighbour it shares the most boundary with, and two areas whose boundary is at least 3
+   × as long as its box's diagonal (colours interleaved along a wiggly line) become one — both only
+   between colours within 25 (shades and print colours of one garment, not a white shirt inside a
+   dark jacket) and never for a detail enclosed by a garment (boundary over 70 % of its outline: a
+   bow tie, a logo). Each garment takes its median colour; one made of such pieces takes the largest
+   piece's when it covers ≥ 60 %, else the area-weighted mean. Others → each piece its own colour,
+   or a region colour within ΔE00 15 (the skin's only when the piece lies more on skin than on
+   clothes); tiny pieces merge into their neighbour. Islands under `max(min_region_mm2, lerp(6, 1.5,
+   detail))` mm² × the level's region scale merge or go; thin slivers merge (`merge_thin_regions`).
+   Touching colours closer than ΔE00 12 are pushed apart in lightness; colours on one chart thread
+   (or closer than ΔE00 8) merge; at most 6 region colours with `max_colors` 0 (else `max_colors`).
+   The **skin** stands apart (D-122): what touches it keeps ΔE00 15, and it is the other colour that
+   moves; no shirt, print or hair merges with it (over the cap the other colours join each other
+   first), and on a chart a colour whose thread is within ΔE00 12 of the skin's takes the nearest
+   one that is not. A beige shirt on beige arms stays a shirt.
 6. **Detail lines** (from detail level 3; budget, length and busy-region limit by level). (a) Every boundary between two touching parts that ended on the same thread.
    (b) Edges of the lightness blurred by 0.35 mm: Sobel, non-maximum suppression, hysteresis per
    region (strong = the region's 88th percentile, at least a 9 ΔL\* step; weak = half), only
@@ -522,18 +547,20 @@ tract code); `kasnak-mcp.exe` and the wasm do not get the model.
    tall** (chest print; `height_mm`).
 
 **Glasses, stitched.** Lenses narrower than 3 mm on the design are not sewn (too small to read).
-Wire frames: a triple run, 1.2 mm stitches (shorter on tight curves), so a small rim stays
-round. Thick frames: a centre-line satin 1.5 × the frame's size on the design, 1.0–1.5 mm, and
-narrow enough (with its 2 × 0.2 mm pull compensation) to leave at least 60 % of the lens height
-open; when even 1.0 mm cannot, a triple run instead (never a solid bar: the older man on the
-bench had one). A satin bridge or arm stops at the rim satin's edge (no pile-up: the owner's
-pair photo had a 7-layer spot there), and a bridge or arm shorter than 1.5 mm once trimmed is
-left out (a blob). The paths are smooth Bezier paths through the fitted points (24 nodes per rim), not
-traced. The lenses stay open: the skin fill under them is untouched. Thread: the closest design
-colour within ΔE00 15 of the frame colour (the accessory rule; usually the hair's), else its own
-colour while under the thread cap (7 with `max_colors` 0), else the closest; never the skin's
-or one within ΔE00 12 of it (frames that pale take the skin's line shade). Every object on the
-facial hair's or the glasses' thread ends with a trim (`Connector::Trim`): a beard ending 2 mm
+A triple run, 0.9 mm stitches (shorter on tight curves), so a small rim stays round: about 0.4 mm
+wide, close to a real frame at chest-print size (the owner's black plastic frame is 0.3 mm there).
+A thick frame of at least 0.45 mm on the design is a centre-line satin of its real width,
+0.8–2.5 mm without pull compensation, when that leaves at least 70 % of the lens height open. (Until
+D-122 it was 1.5 × the frame, at least 1.0 mm + 0.4 mm compensation: a mask, not glasses.) A satin
+bridge or arm stops at the rim satin's edge (no pile-up: the owner's pair photo had a 7-layer spot
+there), and a bridge or arm shorter than 0.8 mm (1.5 satin widths) once trimmed is left out (a
+blob). The paths are smooth Bezier paths through the fitted points (24 nodes per rim), not traced.
+Clear lenses stay open: the skin fill under them is untouched. Dark ones are small areas in the lens
+colour (at half its chroma: skin shines through the glass), sewn before the rims. Thread: the
+closest design colour within ΔE00 15 of the frame colour (the accessory rule; usually the hair's),
+else its own colour while under the thread cap (7 with `max_colors` 0), else the closest; never the
+skin's or one within ΔE00 12 of it (frames that pale take the skin's line shade). Every object on
+the facial hair's or the glasses' thread ends with a trim (`Connector::Trim`): a beard ending 2 mm
 below a rim otherwise got a short connecting stitch across the face.
 
 **Detail level** (`portrait_detail`, the app's Portrait "Detail" slider; `portrait::LEVELS`):
@@ -579,28 +606,35 @@ load + first run 0.47 s:
 No cell over 6 layers (no purple spot) on any of them. With D-102 at detail 3 (the default) the
 numbers are the same except the older couple (the man's round glasses, as a triple run: 7
 threads, 14,057 stitches), the man with the cap (the black cap joins the hair's thread: 5,
-9,403) and the woman in the studio (5,279); still no cell over 6 layers.
+9,403) and the woman in the studio (5,279); still no cell over 6 layers. With D-122 (same
+machine, against the version before it): the older couple 6 threads, 14,403 stitches (was 5,
+14,051: her sunglasses, his round frames and light collar), the man in the dark 6,069 (6,178: a stray
+skin patch on his shirt is gone), the man with the cap 9,408 (9,391), the couple at night the same
+stitches in a lighter brown jacket, the bearded man 4 threads, 8,292 (3, 8,067: his white chin),
+the other seven picture for picture the same; no cell over 6 layers. Digitizing a photo takes 0.4–0.8 s longer (five photos, one at a time: 1.2–2.7 s
+before, 1.7–3.4 s now).
 
 **Weak / untested.** Dark or back-lit photos give dark silhouettes with few lines (the
 levelling helps only so far); shadows can
 still split a garment (a lit and a shaded half), and a garment's deep shadow can join the dark
-trousers next to it (the walking couple: the man's jacket is a lit and a shaded area); patterned clothes (prints, stripes, lace, bouquets) become one or two flat
-areas, sometimes with a stray patch; two people of the same skin or the same black shirt that
-touch are one area unless the photo has an edge between them; small people in a large photo get
-few model pixels (the second pass helps); fingers at chest-print size rarely give lines; not yet
-sewn out. Glasses (D-102): found on all four owner faces (two people, two photos) and on the
-one bench man who wears thick round frames (fitted as flatter rounded rectangles, sewn as a
-triple run: his small lenses leave no room for a satin); the bench
-woman with glasses at the sea has lenses under 3 mm on the design (not sewn); no glasses
-invented on the 12 bench photos (a woman with heavy eye make-up and dark brows scored a pair of
-eye-sized rims before the lens minimum was raised to 14 % of the face width). Tinted or rimless
-glasses, sunglasses (filled dark lenses), a turned head (the rims are forced symmetric) and faces
-under 60 px in the photo get none. A moustache without a goatee is not drawn (a mouth or dark
-lips look the same to the rule); a moustache is made symmetric about the face's box centre,
-which is off on a turned head. A light line along a face or a garment in the realistic preview
-is the fill's own connection from the end of its underlay to the start of its top rows (a hidden
-travel nearly parallel to the rows), not a portrait line: `kasnak-stitch`'s `fill::append_hidden`
-takes the shortest route under the rows; see PLAN D-102.
+trousers next to it (the walking couple: the man's jacket is a lit and a shaded area); patterned
+clothes (prints, stripes, lace, bouquets) become one or two flat areas, sometimes with a stray
+patch; two people of the same skin or the same black shirt that touch are one area unless the photo
+has an edge between them; small people in a large photo get few model pixels (the second pass
+helps); fingers at chest-print size rarely give lines; not yet sewn out. Glasses (D-102, D-122):
+found on all four owner faces (two people, two photos), on the older man with thick round frames,
+whose head is turned, and on the woman beside him with sunglasses; none invented on the other bench
+photos (a woman with heavy eye make-up is the closest: see the bridge rule above). The bench woman
+at the sea has lenses under 3 mm on the design (not sewn). Rimless or light frames with clear
+lenses, lenses that mirror the sky, and faces under 60 px in the photo get none. A moustache without
+a goatee is not drawn (a mouth or dark lips look the same to the rule); a moustache is made
+symmetric about the face's box centre, which is off on a turned head. A light line along a face or a
+garment in the realistic preview is the fill's own connection from the end of its underlay to the
+start of its top rows (a hidden travel nearly parallel to the rows), not a portrait line:
+`kasnak-stitch`'s `fill::append_hidden` takes the shortest route under the rows; see PLAN D-102.
+Shirts in the skin's colour were tried with eight recoloured photos (D-122). A whole print of the
+skin's colour that the model calls skin, with an edge all round, is still sewn as skin: it looks the
+same as a hand on the shirt.
 
 ## Click-to-digitize modes (`region_mode`, IN-20)
 
@@ -756,21 +790,25 @@ duplicating the line-art lines.
   modes with the geometry numbers above, satin refusal over 8 mm, chart on a clicked region.
 - Portrait: unit tests in `src/portrait.rs` on a synthetic class map (no model needed): eyes
   filled but a beard kept, a dark lower face turned into a beard but an upper-face shadow not,
-  dark photos levelled and normal ones not, stray blobs and a cut-off stranger dropped, colours pushed apart and capped, shades, and a whole scene — hair,
-  skin, a black shirt with a lighter fold, blue trousers, an arm across — giving four regions, a
-  detail line on the fold and none in the face, clothes → skin → hair → lines, and more than one
-  fill angle; glasses (`portrait::glasses` and `portrait`): a synthetic face with two dark rings,
-  a bridge and arms gives two closed rims on the rings (centre and size), a bridge and both
-  arms, wire (1.5 px) or thick (6 px), dark; the same face without rings (eyes and brows only)
-  gives none; through `analyze` the glasses are sewn after every fill (satin for thick frames),
-  no "others" fragment is left, level 1 sews none; head fragments (wall-coloured stubble → hair,
-  an eye-band fragment → face skin, a red clip and an earring stay); a moustache over red lips
-  and a goatee under them become the accent from level 3 (the classes untouched), never at
-  levels 1–2, the lips and a dark eye in a bald face's lower half never; and more detail never less
-  (lines, line length and objects non-decreasing over levels 1–5, none at 1–2).
-  `tests/portrait.rs`: with the feature, the model on a generated head-and-shoulders
-  picture (shape, classes, time) and the whole style (90 mm tall, ≤ 7 threads, preview); without
-  it, the clear error. The bench is `crates/kasnak-engine/tests/portrait_bench.rs` (above).
+  dark photos levelled and normal ones not, stray blobs and a cut-off stranger dropped, colours
+  pushed apart and capped, shades, and a whole scene — hair, skin, a black shirt with a lighter
+  fold, blue trousers, an arm across — giving four regions, a detail line on the fold and none in
+  the face, clothes → skin → hair → lines, and more than one fill angle; glasses
+  (`portrait::glasses` and `portrait`): a synthetic face with two dark rings, a bridge and arms
+  gives two closed rims on the rings (centre and size), a bridge and both arms, wire (1.5 px) or
+  thick (6 px), dark; the same face without rings (eyes and brows only) gives none, nor do eyes with
+  a make-up line; square lenses keep their corners, a turned head its unequal round rims off the
+  centre and the long near arm, dark lenses without a frame are sunglasses; a print and the half of
+  it called skin become clothes, a hand and a bag do not; a skin-coloured shirt is pushed off the
+  skin, never merged with it, and gets its own chart thread; through `analyze` the glasses are sewn
+  after every fill (satin for thick frames), no "others" fragment is left, level 1 sews none; head
+  fragments (wall-coloured stubble → hair, an eye-band fragment → face skin, a red clip and an
+  earring stay); a moustache over red lips and a goatee under them become the accent from level 3
+  (the classes untouched), never at levels 1–2, the lips and a dark eye in a bald face's lower half
+  never; and more detail never less (lines, line length and objects non-decreasing over levels 1–5,
+  none at 1–2). `tests/portrait.rs`: with the feature, the model on a generated head-and-shoulders
+  picture (shape, classes, time) and the whole style (90 mm tall, ≤ 7 threads, preview); without it,
+  the clear error. The bench is `crates/kasnak-engine/tests/portrait_bench.rs` (above).
 - Full-precision regression check (developer tool, private images stay local):
   `cargo run -p kasnak-image --release --example fingerprint -- <images> --click X,Y …` prints an
   FNV hash of the complete output per image and option set; compare it with the same tool built
