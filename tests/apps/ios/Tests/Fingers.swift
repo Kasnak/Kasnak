@@ -56,8 +56,11 @@ final class Fingers: XCTestCase {
     func new(_ name: String) -> AnyObject { (NSClassFromString(name) as AnyObject).perform(NSSelectorFromString("alloc")).takeUnretainedValue() }
     guard let device = XCUIDevice.shared.perform(NSSelectorFromString("eventSynthesizer"))?.takeUnretainedValue() else { return ["error": "no way to send two fingers"] }
     let empty = new("XCSynthesizedEventRecord"), (record, r) = call(empty, "initWithName:interfaceOrientation:", Record.self)
-    let event = record(empty, r, "two fingers", XCUIDevice.shared.orientation.isLandscape ? 3 : 1).takeUnretainedValue()
-    for (from, to) in ways {
+    let event = record(empty, r, "two fingers", 1).takeUnretainedValue()
+    let high = app.frame.height, turned = XCUIDevice.shared.orientation.isLandscape
+    // these places are always those of the upright screen
+    func upright(_ p: CGPoint) -> CGPoint { turned ? CGPoint(x: high - p.y, y: p.x) : p }
+    for (from, to) in ways.map({ (upright($0.0), upright($0.1)) }) {
       let raw = new("XCPointerEventPath"), (touch, t) = call(raw, "initForTouchAtPoint:offset:", Touch.self)
       let path = touch(raw, t, from, 0).takeUnretainedValue(), (move, v) = call(path, "moveToPoint:atOffset:", Move.self), (lift, l) = call(path, "liftUpAtOffset:", Lift.self)
       for i in 1...20 { let k = Double(i) / 20; move(path, v, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k), 0.1 + k * 0.5) }
