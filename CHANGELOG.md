@@ -12,6 +12,9 @@ the build was made from uncommitted changes.
 ## [Unreleased]
 
 ### Changed
+- **The video of the sewing is an MP4 or a GIF** (it was WebM, which many apps do not take), and it has every picture.
+  It was filmed live, so a phone that could not follow lost most of it: only the title, or a word without its last
+  letter. Now a slow device takes longer instead. The last picture shows the finished piece without the needle on it.
 - **Phones have their own layout** (PLAN.md D-121): the canvas gets most of the screen, the tools sit at the bottom
   (on the left when the phone is held sideways), and the properties and the sewing order open one at a time from a
   bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
