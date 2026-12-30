@@ -100,7 +100,7 @@ export default [
       await addText(app, 'Ada');
       await app.rotate();
       equal(await app.ev(`document.activeElement.value`), 'Ada', 'the text box after the turn');
-      ok(await app.has(/./, '.k-properties textarea'), 'the text box is still in sight');
+      await until('the text box to be in sight', () => app.has(/./, '.k-properties textarea')); // a slow device lays the page out late
       await app.press(/^Done$/);
       await until('the text to be finished', async () => !(await app.typing()));
       equal((await design(app)).objects.map((o) => o.shape.text), ['Ada'], 'after one turn');
