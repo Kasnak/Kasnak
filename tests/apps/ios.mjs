@@ -139,7 +139,8 @@ class IosApp extends Page {
 
   // ---- fingers: a place in the page is a place on the screen, unless the keyboard pushed the page up
 
-  async #up() { return this.ev(`window.visualViewport?.offsetTop ?? 0`); }
+  // (below zero while the keyboard for numbers is open: then the page has not moved)
+  async #up() { return this.ev(`Math.max(0, window.visualViewport?.offsetTop ?? 0)`); }
   async tap(x, y) { await this.order({ do: 'tap', x, y: y - (await this.#up()) }); await sleep(300); await this.settle(); }
   async taps(places) { for (const [x, y] of places) await this.tap(x, y); }
   async hold(x, y, seconds = 1) { await this.order({ do: 'hold', x, y: y - (await this.#up()), seconds }); await sleep(300); }
@@ -245,7 +246,7 @@ class IosApp extends Page {
   /** The system's save window: take its folder and name; a file of that name stays, too. */
   async confirmSave() {
     await this.system(/^(Save|Move)$/);
-    for (let i = 0; i < 4; i++) { // the question about a file of that name can come late, and the first tap too early
+    for (let i = 0; i < 12; i++) { // the question about a file of that name can come late, and the first tap too early
       await this.system(/^Keep Both$/, { seconds: 2 }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
       await sleep(1000);
       if (!(await this.system(/^(Tags|Keep Both)$/, { seconds: 1, look: true }).catch(() => null))) return;
