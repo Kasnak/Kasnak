@@ -222,6 +222,12 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
 }
 
 /**
+ * Endings Android knows a type for. It keeps the ending of a second file with the same name only when the
+ * type fits: without one "heart.png" became "heart.png (1)", which no app opens.
+ */
+const KNOWN_TO_ANDROID = /\.(png|svg|pdf|csv|json|zip|webm|dxf)$/i;
+
+/**
  * Phones and tablets (D-121): the same services with files by address (src-tauri/src/mobile.rs) and
  * sharing; no folders, drives, library or in-app updates.
  */
@@ -252,7 +258,8 @@ export function createMobileHost(shared: DesktopShared): HostApi {
     },
 
     async saveFile({ defaultName, data, path }): Promise<SavedFile | null> {
-      const target = path ?? (await save({ defaultPath: defaultName }));
+      const type = KNOWN_TO_ANDROID.exec(defaultName)?.[1].toLowerCase() ?? 'application/octet-stream';
+      const target = path ?? (await save({ defaultPath: defaultName, filters: [{ name: '', extensions: [type] }] }));
       if (target === null) return null;
       await call<void>('write_file', data, { [NAME_HEADER]: encodeHeaderValue(target) });
       const name = await nameOf(target);
