@@ -24,8 +24,9 @@ something is missing there.
 - **iPhone, iPad:** Apple's test finger moves only in one straight line, so freehand shapes are drawn on Android and in the
   browser. A simulator reports the keyboard of its Mac, so hints like "Ctrl+Enter" show there.
 - **Android:** drags outside the canvas are made by the system (`adb shell input`). Touches of Chrome's debug protocol that
-  scroll a page can stop the web view of an emulator from drawing until the app starts again. Its slow graphics lose most
-  pictures of the video of the sewing (13 of 87; a computer keeps 123 of 124), so record one on a real phone.
+  scroll a page can stop the web view of an emulator from drawing until the app starts again.
+- **The video of the sewing on a device:** the app lets no page play a video, so there its pictures are only counted. The
+  file is kept beside the results (`…-title.mp4`, `…-plain.mp4`, `…-plain.gif`): look at its end.
 - **No scenario yet:** the panel of the angle lines, managing styles, turning a hoop, hoop shapes and favourites, own fabrics as
   files, thread charts from a file, renaming and deleting colour sets, renaming cards, dragging a whole group.
 
