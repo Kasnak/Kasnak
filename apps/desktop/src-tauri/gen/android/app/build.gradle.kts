@@ -14,6 +14,16 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The release key lives outside the repository (docs/mobile.md, "A release"): storeFile, password, keyAlias.
+val releaseKey = Properties().apply {
+    val propFile = System.getenv("KASNAK_ANDROID_KEY")?.let(::File) ?: rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    } else if (gradle.startParameter.taskNames.any { it.contains("Release") }) {
+        throw GradleException("No key to sign the release with: $propFile does not exist. Set KASNAK_ANDROID_KEY to the properties file of the key (docs/mobile.md).")
+    }
+}
+
 android {
     compileSdk = 37
     namespace = "org.kasnak.app"
@@ -24,6 +34,14 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKey.getProperty("storeFile")?.let(::File)
+            storePassword = releaseKey.getProperty("password")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("password")
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +57,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
             optimization {
                enable = true
             }

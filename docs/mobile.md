@@ -59,10 +59,22 @@ pnpm tauri android dev                                    # live on a phone with
 The APK is in `src-tauri/gen/android/app/build/outputs/apk/universal/`. `adb install -r <apk>` puts it on a phone; or copy
 it there and open it (Android asks to allow installing from that app). The version comes from `tauri.conf.json`.
 
-**A release** needs an upload key that lives outside the repository. `gen/android/keystore.properties` (ignored by git:
-`storeFile`, `password`, `keyAlias`) is the place Tauri's guide uses; the signing block in `app/build.gradle.kts` is not
-written yet because there is no key. Play wants an `.aab` (`--aab`), the releases page an `.apk` (`--apk`). Never commit the
-key or its password; losing it means a new app identity outside Play.
+**A release** is one command, on the computer that has the key:
+
+```bash
+export KASNAK_ANDROID_KEY=<path>/keystore.properties   # storeFile (with /, not \), password, keyAlias
+sh apps/desktop/scripts/build-android.sh   # → target-android/release/bundle/android/Kasnak_<version>_android.{apk,aab}
+```
+
+- The key lives outside the repository. Without the variable, `gen/android/keystore.properties` (ignored by git) is read; without
+  either, a release build stops. Never commit the key or its password; losing it means a new app identity.
+- The `.apk` is for the releases page: phones and tablets with a 64-bit ARM processor. The `.aab` is for Google Play, which sends each
+  device its own part; it also holds x86_64 for Chromebooks. 32-bit devices are left out, because the app was never tried on one.
+- `$ANDROID_HOME/build-tools/<version>/apksigner verify --print-certs <apk>` must show the SHA-256
+  `bc8e43982889c63c672e225972ff2f35c94b99ad8331d90ac12168fff44c1617`.
+- Google Play must get [this same key](https://developer.android.com/studio/publish/app-signing) in Play App Signing before the app
+  goes to open testing or production. Otherwise nobody can move between the file from the releases page and Play without uninstalling.
+- A test app has another signature, so a release cannot be installed over it: save the designs outside the app, uninstall it, then install.
 
 ### Tried so far
 
@@ -75,7 +87,7 @@ Chrome 113) on GitHub's Linux machines:
 - **Release build** (made smaller by R8): start, open from another app, export window, share sheet.
 
 Not tried: a real phone or tablet, real fingers or a pen, a tablet-sized Android screen, Android 7 to 13, receiving a shared
-file in another app, a whole APK build on Windows (it was stopped before it finished).
+file in another app.
 
 ## iPhone and iPad
 
@@ -132,7 +144,7 @@ app. What is covered, and what is not: `tests/apps/COVERAGE.md`.
   account need not.
 - **An APK outside Play**: Google is asking the makers of all Android apps to register, for every way of installing, country
   by country from 2027. The Play account covers it; without it people need extra steps in their settings.
-- **The Android upload key**: make it, keep a copy in a safe place, never in the repository.
+- **The Android key**: it exists since 30 December 2026. Keep a copy of it and of its password in a second safe place.
 - **Apple**: the developer account that already signs the Mac app; accept its current agreements, register
   `org.kasnak.app`, make a distribution certificate and the App Store Connect entry.
 - **The licence question of D-121** (AGPL and Apple's store terms): decide before code from other people is merged.
