@@ -340,6 +340,8 @@ export interface AppState {
   language: Language;
   theme: ThemePref;
   uiStyle: UiStyle;
+  /** The phone arrangement of the panels, null on tablets and computers (app/device.ts, D-121). */
+  phone: 'portrait' | 'landscape' | null;
   aiOpen: boolean;
   aiProviderId: string | null;
   aiProviders: AiProvider[];
@@ -563,6 +565,7 @@ export function initialState(): AppState {
     language: 'en',
     theme: 'system',
     uiStyle: 'studio',
+    phone: null,
     aiOpen: false,
     aiProviderId: null,
     aiProviders: [],

@@ -173,6 +173,10 @@
   padding: 0 14px;
   border-radius: var(--radius-pill);
 }
+.kasnak-app[data-ui-style='guided'] .k-picker.icon-only {
+  width: 44px;
+  padding: 0;
+}
 .k-menu-btn {
   gap: 8px;
   color: var(--text);
@@ -363,44 +367,11 @@
     --k-right-w: 288px;
   }
 }
-@media (min-width: 761px) {
-  .kasnak-app.kasnak-app.k-props-collapsed {
-    --k-right-w: 36px;
-  }
+.kasnak-app.kasnak-app.k-props-collapsed {
+  --k-right-w: 36px;
 }
 
-/* Phones: one layout for every style (top bar, tools, canvas, the properties sheet, status). */
-@media (max-width: 760px) {
-  .kasnak-app.kasnak-app {
-    gap: 0;
-    padding: 0;
-    grid-template-columns: calc(48px * var(--k-ui-scale, 1)) minmax(0, 1fr);
-    grid-template-rows: calc(50px * var(--k-ui-scale, 1)) minmax(0, 1fr) auto calc(30px * var(--k-ui-scale, 1));
-    grid-template-areas:
-      'top top'
-      'tools main'
-      'right right'
-      'status status';
-    background: var(--bg);
-  }
-  .kasnak-app.kasnak-app > .k-topbar,
-  .kasnak-app.kasnak-app > .k-toolbar,
-  .kasnak-app.kasnak-app > .k-right {
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .kasnak-app.kasnak-app > .k-toolbar {
-    align-self: stretch;
-  }
-  .k-gtab,
-  .kasnak-app[data-ui-style='guided'] .k-decorate-btn {
-    min-height: 44px;
-  }
-  .k-gtab-label,
-  .kasnak-app[data-ui-style='guided'] .k-decorate-btn::after {
-    display: none;
-  }
-}
+/* Phones have their own layout for every style: phone.css (D-121). */
 
 /* ===== details shared by every style ===== */
 
