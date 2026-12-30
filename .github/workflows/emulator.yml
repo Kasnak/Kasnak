@@ -1,0 +1,195 @@
+# -gpu swangle_indirect: the old driver of the emulator 37.3.10 (swiftshader_indirect) crashes when Final look opens.
+# Throwaway: runs the Android app in an emulator (branch test/android-emulator only, never merged).
+name: Android emulator
+on:
+  push:
+    branches: [test/android-emulator]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=$(git ls-tree HEAD apps packages crates Cargo.lock | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v4
+        with:
+          path: kasnak.apk
+          key: apk-${{ steps.key.outputs.key }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME" JAVA_HOME="$JAVA_HOME_17_X64"
+          export CARGO_PROFILE_DEV_DEBUG=0
+          pnpm install --frozen-lockfile
+          pnpm --dir apps/desktop exec tauri android build --apk --debug --target x86_64
+          cp apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk kasnak.apk
+          ls -la kasnak.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: kasnak.apk
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        files: ['zz-probe']
+        device: [pixel_tablet]
+        copy: [1, 2, 3]
+        way: [sideways]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools"
+          sdkmanager --install emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n phone -d ${{ matrix.device }} -k "system-images;android-34;google_apis;x86_64"
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat emulator.log; exit 1; }
+          adb shell pm disable-user --user 0 com.google.android.gms
+          adb shell settings put global heads_up_notifications_enabled 0
+          sleep 10
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Try the app
+        timeout-minutes: 25 # less than the job, so that the results are kept
+        run: |
+          export PATH="$PATH:$ANDROID_HOME/platform-tools"
+          # a device that has just started is busy for a while: the app once, and a minute of rest
+          adb install -r kasnak.apk && adb shell am start -W -n org.kasnak.app/.MainActivity && sleep 75
+          node tests/apps/run.mjs android --apk=kasnak.apk --${{ matrix.way }} --files=${{ matrix.files }} --out=out
+      - if: always()
+        run: |
+          export PATH="$PATH:$ANDROID_HOME/platform-tools"
+          mkdir -p out
+          timeout 20 adb devices -l > out/machine.txt 2>&1 || true
+          { free -m; df -h / ; pgrep -af qemu | cut -c1-120; sudo dmesg | grep -iE "oom|killed|segfault|qemu|kvm" | tail -30; } >> out/machine.txt 2>&1 || true
+          cp emulator.log out/ || true
+          tail -25 emulator.log; cat out/machine.txt
+          timeout 60 adb logcat -d > out/logcat.txt || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.device }}-${{ matrix.way }}-${{ strategy.job-index }}
+          path: out
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=$(git ls-tree HEAD apps packages crates Cargo.lock | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v4
+        with:
+          path: rel
+          key: release-${{ steps.key.outputs.key }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android,aarch64-linux-android
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME" JAVA_HOME="$JAVA_HOME_17_X64"
+          pnpm install --frozen-lockfile
+          # a release build needs a key (PR 57): one for this run only
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.jks" -storepass testtest -alias t -keyalg RSA -validity 30 -dname CN=test
+          printf 'storeFile=%s\npassword=testtest\nkeyAlias=t\n' "$RUNNER_TEMP/k.jks" > "$RUNNER_TEMP/k.properties"
+          export KASNAK_ANDROID_KEY="$RUNNER_TEMP/k.properties"
+          pnpm --dir apps/desktop exec tauri android build --apk --split-per-abi --target aarch64 --target x86_64
+          mkdir -p rel && find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" -exec cp {} rel/ \;
+          ls -la rel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: rel
+  test-release:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: rel
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools"
+          sdkmanager --install emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n phone -d pixel_7 -k "system-images;android-34;google_apis;x86_64"
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat emulator.log; exit 1; }
+          adb shell pm disable-user --user 0 com.google.android.gms
+          adb shell settings put global heads_up_notifications_enabled 0
+          sleep 10
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Try the release build
+        run: |
+          export PATH="$PATH:$ANDROID_HOME/platform-tools"
+          mkdir -p out
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          keytool -genkeypair -keystore t.jks -storepass testtest -alias t -keyalg RSA -validity 30 -dname CN=test
+          $BT/zipalign -f -p 4 rel/*x86_64*.apk aligned.apk
+          $BT/apksigner sign --ks t.jks --ks-pass pass:testtest --out signed.apk aligned.apk
+          timeout 300 node release.mjs signed.apk
+      - if: always()
+        run: |
+          export PATH="$PATH:$ANDROID_HOME/platform-tools"
+          mkdir -p out
+          timeout 20 adb devices -l > out/machine.txt 2>&1 || true
+          { free -m; df -h / ; pgrep -af qemu | cut -c1-120; sudo dmesg | grep -iE "oom|killed|segfault|qemu|kvm" | tail -30; } >> out/machine.txt 2>&1 || true
+          cp emulator.log out/ || true
+          tail -25 emulator.log; cat out/machine.txt
+          timeout 60 adb logcat -d > out/logcat.txt || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-release
+          path: out
