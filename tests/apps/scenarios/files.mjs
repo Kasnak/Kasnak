@@ -945,7 +945,7 @@ export default [
         const [, minutes, seconds] = (await app.text('.k-modal')).match(/about (\d+):(\d+) long/).map(Number);
         await app.press(/^Record$/, '.k-modal-footer button');
         await until('all pictures', () => app.ev(`(document.querySelector('.k-sim-recording progress')?.value ?? 1) === 1`), 240000);
-        const { bytes } = await saved(app, `-sew-out.${format}`);
+        const { bytes } = await saved(app, `.${format}`); // the second MP4 is "… 2.mp4" or "… (1).mp4"
         writeFileSync(`${app.shots}-${withTitle ? 'title' : 'plain'}.${format}`, bytes);
         await until('the window to close', async () => !(await title(app)));
         // every picture is in the file, however slow the device is
