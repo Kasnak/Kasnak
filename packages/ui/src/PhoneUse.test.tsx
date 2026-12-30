@@ -331,6 +331,9 @@ describe('the on-screen keyboard', () => {
     act(() => (document.activeElement as HTMLElement).blur());
     tap(screen.getByTestId('canvas'), words); // nobody types: as always
     expect(pressed).toHaveBeenCalledTimes(2);
+    screen.getByRole('textbox').focus();
+    tap(words, screen.getByRole('textbox')); // the button has moved away under the finger
+    expect(pressed).toHaveBeenCalledTimes(3);
     stop();
   });
 
