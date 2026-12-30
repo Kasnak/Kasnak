@@ -225,7 +225,7 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
  * Endings Android knows a type for. It keeps the ending of a second file with the same name only when the
  * type fits: without one "heart.png" became "heart.png (1)", which no app opens.
  */
-const KNOWN_TO_ANDROID = /\.(png|svg|pdf|csv|json|zip|webm|dxf)$/i;
+const KNOWN_TO_ANDROID = /\.(png|svg|pdf|csv|json|zip|mp4|gif|dxf)$/i;
 
 /**
  * Phones and tablets (D-121): the same services with files by address (src-tauri/src/mobile.rs) and
