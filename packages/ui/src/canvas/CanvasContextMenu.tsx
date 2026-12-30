@@ -135,6 +135,16 @@ function MenuContent() {
   );
 }
 
+/**
+ * A field in the bars on the canvas has the system's own menu (copy, paste). A tap on one asks for a menu too, where it
+ * selects the text. Only Radix reads this mark, so the event itself still reaches the field.
+ */
+const spareField = (e: React.SyntheticEvent) => {
+  const field = !!(e.target as Element).closest('input, textarea');
+  if (field) e.defaultPrevented = true;
+  return field;
+};
+
 export function CanvasContextMenu({ children, toPointer }: { children: ReactNode; toPointer: (e: React.MouseEvent) => Point }) {
   const c = useController();
   // Where the menu opens. An iPhone sends no contextmenu event: there Radix opens it for a finger that stays down.
@@ -152,11 +162,12 @@ export function CanvasContextMenu({ children, toPointer }: { children: ReactNode
         asChild
         onPointerDown={(e) => {
           at.current = e;
+          spareField(e); // Radix opens the menu for a finger that stays down
         }}
         onContextMenu={(e) => {
           at.current = e;
           // Tools that use the right button (curve points): no menu.
-          if (Controller.RIGHT_CLICK_TOOLS.has(c.store.getState().tool)) e.preventDefault();
+          if (!spareField(e) && Controller.RIGHT_CLICK_TOOLS.has(c.store.getState().tool)) e.preventDefault();
         }}
       >
         {children}
