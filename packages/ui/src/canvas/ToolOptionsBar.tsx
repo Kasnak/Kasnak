@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sticker } from 'lucide-react';
+import { Check, Sticker, X } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../app/context';
 import { cmdLabel } from '../app/labels';
 import { NumberInput } from '../components/common/NumberInput';
@@ -11,6 +11,7 @@ import { Segmented } from '../components/common/controls';
 import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
+import type { ToolId } from '../store/store';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
 import { TraceOptions } from '../tools/TraceOptions';
 import { ReshapeOptions } from '../tools/ReshapeOptions';
@@ -25,6 +26,9 @@ import { DECOR_TOOLS, DecorToolChip } from '../decor/DecorToolChip'; // ui-decor
 import { TransformBar } from './TransformBar'; // ui-fixes (owner report 2026-10-26)
 import { BrushOptions } from '../brushes/BrushOptions';
 import { BRUSH_TOOLS } from '../brushes/tools';
+
+/** Tools that place points until Enter ends the path. */
+const FINISH_TOOLS = new Set<ToolId>(['line', 'satin', 'pen', 'closedShape', 'openShape', 'column', 'hole', 'manual', 'applique', 'region', 'ring', 'knife']);
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -42,7 +46,8 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const handleMode = useApp((s) => s.handleMode);
   // Hints may depend on the selection and the tool's progress: re-render when they change.
   useApp((s) => s.selection);
-  useApp((s) => s.toolPreview);
+  const drawing = useApp((s) => s.toolPreview !== null);
+  const touchMode = useApp((s) => s.touchMode);
   const closedSelection = useApp((s) => {
     if (s.selection.length !== 1 || !s.design) return null;
     const o = s.design.objects.find((x) => x.id === s.selection[0]);
@@ -96,6 +101,17 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
     <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
+      {/* no keyboard for Enter and Esc (D-121); first, because a phone scrolls the rest of this bar */}
+      {touchMode && drawing && FINISH_TOOLS.has(tool) && (
+        <>
+          <button type="button" className="k-btn small primary" onClick={() => toolImpl.key?.(new KeyboardEvent('keydown', { key: 'Enter' }))}>
+            <Check size={14} aria-hidden /> {t('nodes.done')}
+          </button>
+          <button type="button" className="k-btn small" onClick={() => toolImpl.cancel()}>
+            <X size={14} aria-hidden /> {t('common.cancel')}
+          </button>
+        </>
+      )}
       {showSkew && (
         <Segmented<'scale' | 'skew'>
           ariaLabel={t('tools.handles')}

@@ -11,6 +11,7 @@ import { transformPath } from '../lib/bezier';
 import { dist, IDENTITY_AFFINE, invert } from '../lib/geometry';
 import type { AppState, ToolId } from '../store/store';
 import type { ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 export const CONTINUE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['line', 'satin', 'pen', 'openShape']);
 const HIT_PX = 8;
@@ -61,8 +62,8 @@ export function reverseNodes(nodes: PathNode[]): PathNode[] {
 /** The end of `o` under the pointer (screen), oriented as a base; `skip` leaves one end out. */
 function endAt(ctx: ToolContext, o: KObject, screen: Point, skip?: 'start' | 'end'): ContinueBase | null {
   const nodes = worldNodes(o);
-  if (skip !== 'end' && dist(ctx.toScreen(nodes[nodes.length - 1].p), screen) <= HIT_PX) return { object: o, atStart: false, nodes };
-  if (skip !== 'start' && dist(ctx.toScreen(nodes[0].p), screen) <= HIT_PX) return { object: o, atStart: true, nodes: reverseNodes(nodes) };
+  if (skip !== 'end' && dist(ctx.toScreen(nodes[nodes.length - 1].p), screen) <= reach(HIT_PX)) return { object: o, atStart: false, nodes };
+  if (skip !== 'start' && dist(ctx.toScreen(nodes[0].p), screen) <= reach(HIT_PX)) return { object: o, atStart: true, nodes: reverseNodes(nodes) };
   return null;
 }
 

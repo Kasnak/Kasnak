@@ -5,7 +5,7 @@ import { readExp } from '../src/exp';
 import { fromPattern } from '../src/engine';
 import { TR } from '../src/i18n';
 import MACHINES from '../src/machines.json';
-import { english, fileOf, PAGES, turkish } from '../src/pages';
+import { english, fileOf, PAGES, PROFILES, turkish } from '../src/pages';
 import { isPhone, pickAssets } from '../src/releases';
 import manifest from '../src/sew.json';
 
@@ -50,6 +50,12 @@ describe('translation', () => {
       expect(tr).toContain(`property="og:url" content="https://kasnak.org${PAGES[p]}"`);
       expect(tr).not.toContain('-en.webp"');
     }
+  });
+});
+
+describe('profiles', () => {
+  it('links in the footer of every page to each one search engines are told about', () => {
+    for (const p of Object.keys(PAGES)) for (const url of PROFILES) expect(page(p)).toContain(`<a href="${url}"`);
   });
 });
 

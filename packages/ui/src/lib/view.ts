@@ -47,6 +47,15 @@ export function zoomAt(v: View, s: Size, screen: Point, factor: number): View {
   return { centerX: v.centerX + (before.x - after.x), centerY: v.centerY + (before.y - after.y), zoom };
 }
 
+/** Two fingers move from `from` to `to`: the design stays under them (zoom and pan in one). */
+export function pinchBy(v: View, s: Size, from: [Point, Point], to: [Point, Point]): View {
+  const mid = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const gap = ([a, b]: [Point, Point]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  const m0 = mid(from);
+  const m1 = mid(to);
+  return zoomAt(panBy(v, m1.x - m0.x, m1.y - m0.y), s, m1, gap(to) / gap(from));
+}
+
 export function panBy(v: View, dxScreen: number, dyScreen: number): View {
   return { ...v, centerX: v.centerX - dxScreen / v.zoom, centerY: v.centerY - dyScreen / v.zoom };
 }

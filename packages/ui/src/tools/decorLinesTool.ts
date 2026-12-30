@@ -14,6 +14,7 @@ import { freehandToPath } from '../lib/simplify';
 import { fillParams, isDecorFill, MAX_GUIDE_CURVES, pathToShape, pathToWorld, selectedFill, withFill } from '../decor/fills';
 import type { MarksPreview } from './marks';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 8;
 const DRAG_PX = 3;
@@ -102,7 +103,7 @@ export function createDecorLinesTool(ctx: ToolContext, kind: DecorLineKind): Too
 
   const hitNode = (o: KObject, screen: Point) => {
     let best: { line: number; sp: number; node: number; p: Point } | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     worldLines(o).forEach((l, line) =>
       l.subpaths.forEach((sp, spi) =>
         sp.nodes.forEach((n, node) => {
@@ -119,7 +120,7 @@ export function createDecorLinesTool(ctx: ToolContext, kind: DecorLineKind): Too
 
   const hitLine = (o: KObject, screen: Point): number | null => {
     let best: number | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     worldLines(o).forEach((l, i) => {
       for (const fl of flattenPath(mapPath(l, ctx.toScreen), 0.5)) {
         for (let k = 1; k < fl.points.length; k++) {
@@ -154,7 +155,7 @@ export function createDecorLinesTool(ctx: ToolContext, kind: DecorLineKind): Too
       if (e.button !== 0) return;
       const o = target();
       if (!o) {
-        void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+        void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
           const hit = id ? ctx.state().design?.objects.find((x) => x.id === id) : null;
           if (hit && isDecorFill(hit) && !hit.locked) ctx.controller.select([hit.id]);
           else if (hit) ctx.controller.toast('info', ctx.t('decor.fill.linesNotHere'));
@@ -179,7 +180,7 @@ export function createDecorLinesTool(ctx: ToolContext, kind: DecorLineKind): Too
     },
     move(e) {
       if (!drag) return;
-      if (!drag.moved && dist(e.screen, drag.start) <= DRAG_PX) return;
+      if (!drag.moved && dist(e.screen, drag.start) <= reach(DRAG_PX)) return;
       drag.moved = true;
       if (drag.k === 'draw') {
         drag.straight = drag.straight || e.shift;
