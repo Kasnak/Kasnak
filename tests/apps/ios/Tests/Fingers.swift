@@ -127,7 +127,10 @@ final class Fingers: XCTestCase {
           if m["look"] as? Bool != true {
             // XCTest cancels a question of the system by itself before a tap on a place; a tap on its own button is fine
             let same = NSPredicate(format: "label == %@", e.label)
-            let asked = (m["apps"] as? [String] ?? []).map { XCUIApplication(bundleIdentifier: $0).alerts.buttons.matching(same).firstMatch }
+            let asked = (m["apps"] as? [String] ?? []).map { b in
+              let of = XCUIApplication(bundleIdentifier: b)
+              return (m["question"] as? Bool == true ? of.buttons : of.alerts.buttons).matching(same).firstMatch // an iPad has questions that are no alerts
+            }
             if let answer = asked.first(where: { $0.exists }) { answer.tap() } else { at(["x": Double(e.frame.midX), "y": Double(e.frame.midY)]).tap() }
           }
           return ["found": e.label, "x": Double(e.frame.midX), "y": Double(e.frame.minY), "h": Double(e.frame.height)]

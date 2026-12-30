@@ -202,7 +202,7 @@ class IosApp extends Page {
 
   // ---- windows of the system
 
-  system(re, { seconds = 20, look = false } = {}) { return this.order({ do: 'system', label: re.source, seconds, look, apps: [BUNDLE, 'com.apple.DocumentsApp', 'com.apple.springboard'] }); }
+  system(re, { seconds = 20, look = false, question = false } = {}) { return this.order({ do: 'system', label: re.source, seconds, look, question, apps: [BUNDLE, 'com.apple.DocumentsApp', 'com.apple.springboard'] }); }
   async pickEntry(sel, entry) {
     const exactly = new RegExp('^' + entry.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&') + '$');
     const at = await this.box(sel), high = await this.ev('innerHeight');
@@ -248,9 +248,9 @@ class IosApp extends Page {
   async confirmSave() {
     await this.system(/^(Save|Move)$/);
     for (let i = 0; i < 12; i++) { // the question about a file of that name can come late, and the first tap too early
-      await this.system(/^Keep Both$/, { seconds: 2 }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
+      await this.system(/^Keep Both$/, { seconds: 2, question: true }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
       await sleep(1000);
-      if (!(await this.system(/^(Tags|Keep Both)$/, { seconds: 1, look: true }).catch(() => null))) return sleep(700); // it slides away
+      if (await this.system(/ — Kasnak$/, { seconds: 2, look: true }).catch(() => null)) return sleep(700); // the page is back, the window slides away
     }
   }
 
