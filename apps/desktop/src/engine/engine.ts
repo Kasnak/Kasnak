@@ -61,7 +61,7 @@ import type {
   Warning,
 } from '@kasnak/engine-api';
 import { createDesktopAi } from './ai';
-import { createDesktopHost, type DesktopShared } from './host';
+import { MOBILE, createDesktopHost, createMobileHost, type DesktopShared } from './host';
 import { call, callBinary } from './ipc';
 import {
   DOC_HEADER,
@@ -96,8 +96,9 @@ export const DESKTOP_FEATURES: Features = Object.freeze({
 interface Common {
   shared: DesktopShared;
   host: HostApi;
-  ai: AiApi;
-  mcp: McpApi;
+  /** null on phones and tablets (D-121). */
+  ai: AiApi | null;
+  mcp: McpApi | null;
 }
 
 /** Event the Rust side emits when an MCP tool (or another outside source) changed a document. */
@@ -153,8 +154,8 @@ function documentEngine(doc: string, common: Common): EngineApi {
   const docHeader = { [DOC_HEADER]: encodeHeaderValue(doc) };
 
   return {
-    platform: 'desktop',
-    features: DESKTOP_FEATURES,
+    platform: common.mcp ? 'desktop' : 'mobile',
+    features: common.ai ? DESKTOP_FEATURES : { ...DESKTOP_FEATURES, ai: false },
     host: common.host,
     ai: common.ai,
     mcp: common.mcp,
@@ -172,7 +173,7 @@ function documentEngine(doc: string, common: Common): EngineApi {
     // tabs
     documentId: doc,
     listDocuments: async () => (await documentIds()).map((id) => documentEngine(id, common)),
-    setSelection: (ids: ObjectId[]) => call<void>('mcp_set_selection', withDoc({ ids })),
+    setSelection: common.mcp ? (ids: ObjectId[]) => call<void>('mcp_set_selection', withDoc({ ids })) : undefined,
     createDocument: async () => documentEngine(await call<string>('create_document'), common),
     activate: async () => {
       await call<void>('activate_document', withDoc());
@@ -342,10 +343,12 @@ export function encodeReportRequest(request: ReportRequest): Uint8Array {
  * Create the desktop engine adapter for the active document (the first one at startup; after
  * a page reload the document the UI had open). Further tabs come from `createDocument()`.
  */
-export async function createDesktopEngine(): Promise<EngineApi> {
+export async function createDesktopEngine(mobile = MOBILE): Promise<EngineApi> {
   const [doc] = await documentIds();
   if (!doc) throw new Error('the engine has no open document');
   const shared: DesktopShared = { kasRevisions: new WeakMap(), activeDoc: doc };
-  const common: Common = { shared, host: createDesktopHost(shared), ai: createDesktopAi(), mcp: createDesktopMcp() };
+  const common: Common = mobile
+    ? { shared, host: createMobileHost(shared), ai: null, mcp: null }
+    : { shared, host: createDesktopHost(shared), ai: createDesktopAi(), mcp: createDesktopMcp() };
   return documentEngine(doc, common);
 }

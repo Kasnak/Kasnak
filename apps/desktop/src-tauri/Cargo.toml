@@ -13,7 +13,8 @@ publish = false
 
 [lib]
 name = "kasnak_desktop_lib"
-crate-type = ["rlib"]
+# staticlib: iOS, cdylib: Android (D-121).
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "kasnak-desktop"
@@ -24,24 +25,33 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 kasnak-core.workspace = true
-kasnak-engine = { workspace = true, features = ["portrait-model"] }
+kasnak-engine.workspace = true
 kasnak-file.workspace = true
 kasnak-formats.workspace = true
 kasnak-image.workspace = true
 kasnak-report.workspace = true
-kasnak-mcp.workspace = true
 kasnak-measure = { path = "../../../crates/kasnak-measure" }
-kasnak-ai = { path = "../../../crates/kasnak-ai" }
 # Keep major.minor in step with @tauri-apps/api 2.12 and @tauri-apps/plugin-dialog 2.8.
 tauri = { version = "2.12", features = [] }
 tauri-plugin-dialog = "2.8"
 tauri-plugin-opener = "2.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22" # file bytes from Android's web view (host.rs)
+
+# What phones and tablets do without (D-121).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+kasnak-engine = { workspace = true, features = ["portrait-model"] }
+kasnak-mcp.workspace = true
+kasnak-ai = { path = "../../../crates/kasnak-ai" }
 tauri-plugin-window-state = "2.5"
 tauri-plugin-single-instance = "2.4"
 # D-68: in-app updates (signed with Kasnak's update key, installed in passive mode).
 tauri-plugin-updater = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# Files picked on Android and iOS have an address, not a path (already in the tree: plugin-dialog).
+tauri-plugin-fs = "2.7"
 
 [target.'cfg(windows)'.dependencies]
 # MA-15: the Windows version in crash logs (already in the tree through Tauri).
