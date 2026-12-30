@@ -868,7 +868,6 @@ export default [
   // faults of the app, one by one: the reason in `broken` goes when it is repaired
   ...[['a keyboard', KEY_WORDS], ['a mouse', MOUSE_WORDS]].map(([what, words]) => ({
     name: `Commands: no words for ${what}`,
-    broken: words === MOUSE_WORDS ? 'some 200 texts say "click", in 17 languages each' : undefined,
     on: words === KEY_WORDS ? ['browser', 'android'] : undefined, // a simulator reports the Mac's keyboard, and then the app speaks of keys
     upright: true,
     async run(app) {

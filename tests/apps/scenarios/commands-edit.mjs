@@ -284,7 +284,7 @@ const ORDER = {
   'arrange.clickOrder': order([], [0, 2, 1, 3], {
     async then(app, { objects }) {
       for (const i of [0, 3]) await tapAt(app, middle(objects[i]));
-      await app.press(/^Undo last click$/, '.k-arr-bar button');
+      await app.press(/^Undo last tap$/, '.k-arr-bar button');
       await tapAt(app, middle(objects[2]));
       await app.press(/^Apply order$/, '.k-arr-bar button');
     },

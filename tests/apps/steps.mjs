@@ -66,7 +66,7 @@ export async function command(app, id) {
   await app.press(/^Help/, '[role=menuitem]');
   await app.press(/^Command palette/, '[role=menuitem]');
   await app.press(/./, '.k-palette-search input');
-  await app.type(NAMES.get(id).replace(/…$/, ''));
+  await app.type(NAMES.get(id).replace(/…$/, '').replace('click', 'tap')); // the list has the names computers show
   const item = `[id="k-cmd-${id}"]`;
   if (!(await app.ev(`!!document.querySelector('${item}')`))) {
     await app.key('Escape');

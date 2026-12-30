@@ -664,7 +664,7 @@ const ORDER = [
   ['where it starts', async (app) => { await tapCard(app, 1); await app.press(/^Entry: /, '.k-seq-details button'); }, { 'objects.1.entry': (p) => Number.isFinite(p?.x) }],
   ['gaps sewn over', async (app) => { await strip(/^Gaps/)(app); await writeIn(app, '.k-connect-popover', 10); }, { 'settings.travel_threshold': 10 }],
   ['the order of the taps', async (app) => {
-    await strip(/^Click order/)(app);
+    await strip(/^Tap order/)(app);
     for (const n of [4, 2]) await app.press(/./, card(n));
     await app.press(/^Apply order/, '.k-sequence button');
   }, inOrder(0, 1, 4, 2, 3, 5)],
