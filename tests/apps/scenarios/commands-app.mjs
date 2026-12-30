@@ -37,7 +37,10 @@ const zoom = async (app) => Number((await words(app, '.k-zoom-value')).replace(/
 const objects = async (app) => (await design(app)).objects;
 /** A phone keeps its panels closed until they are asked for; a tablet starts with them. */
 const onPhone = (app) => app.ev(`!!document.querySelector('[data-phone]')`);
-const told = (app, re) => until(`the message ${re}`, () => app.has(re, '.k-toast'));
+const told = (app, re) => until(`the message ${re}`, async () => {
+  if (await app.has(re, '.k-toast')) return true;
+  throw new Error(`there is ${JSON.stringify((await app.look(/./, '.k-toast')).map((m) => m.name))}, window ${await words(app, '.k-modal-title')}`);
+});
 /** The middle of the canvas as a picture: only the browser gives it fast enough, on a device it is left out. */
 async function canvas(app) {
   if (app.kind !== 'browser') return undefined;
@@ -194,7 +197,7 @@ const FILES = {
   'file.open': async (app) => {
     await give(app, kept(app, app.second));
     await until('the design that was saved', async () => (await objects(app)).length === 2);
-    ok((await stitches(app)) > 1000, 'it has its stitches');
+    await until('its stitches', async () => (await stitches(app)) > 1000);
   },
 };
 
