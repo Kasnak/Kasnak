@@ -60,7 +60,7 @@ const write = (place, name, text, field = 'input:not([type=range])') => async (a
   await app.press(exact(name), `${part(place)} ${field}`);
   await until(`the field ${name}`, () => app.typing());
   await app.settle();
-  await app.write(text);
+  await app.write(app.kind === 'ios' ? String(text).replace(',', '.') : text); // the number keys of an English iPhone have no comma
   await doneTyping(app);
 };
 /** Pulls the knob of a slider to a part of its way (0…1). */
