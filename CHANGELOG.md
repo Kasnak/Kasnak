@@ -25,6 +25,8 @@ the build was made from uncommitted changes.
 - **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File
   were below the edge of the screen.
 - Phones and tablets no longer correct the spelling of lettering, which could change a name.
+- **Number fields in the tool bar on a touch screen:** a tap on one opened the menu of the canvas on a computer, and so did a
+  finger held on it on a phone. Fields now have the system's own menu (copy, paste).
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
 ### Added
 - **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
