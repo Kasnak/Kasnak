@@ -601,6 +601,35 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
                 &["svg"],
             ),
         ),
+        def(
+            "digitize_image",
+            "Picture to embroidery",
+            if files {
+                "Turn a picture (PNG, JPEG, WebP, BMP or GIF) into embroidery objects, like the app's picture-to-embroidery function: flat colours become fills and satins in few threads, at most 6 thread layers deep where possible, centred in the hoop on top of what is there. The picture is `path`, `image_base64`, or without both the design's tracing image. One undo step; look at the result with render_preview, and undo and call again with other values if it is not right."
+            } else {
+                "Turn a picture into embroidery objects, like the app's picture-to-embroidery function: flat colours become fills and satins in few threads, at most 6 thread layers deep where possible, centred in the hoop on top of what is there. The picture is the design's tracing image (the user adds it in the app), or `image_base64` (PNG, JPEG, WebP, BMP or GIF; only for small pictures). One undo step; look at the result with render_preview, and undo and call again with other values if it is not right."
+            },
+            {
+                let mut p = json!({
+                    "image_base64": {"type": "string", "description": "the picture file as base64 (a data URL is fine)"},
+                    "width_mm": {"type": "number", "description": "width of the embroidery mm (default: 80 % of the hoop, at most 100)"},
+                    "height_mm": {"type": "number", "description": "height mm instead of the width (the other follows)"},
+                    "style": {"type": "string", "enum": crate::picture::PICTURE_STYLES, "description": "auto (default), logo (flat colours, satin strokes), illustration (cartoon: dark lines sewn last), photo (colour areas only), portrait (people as faceless flat shapes; desktop app only)"},
+                    "max_colors": {"type": "integer", "description": "most threads 1–32 (default: automatic, up to 12); fewer = simpler and quicker to sew"},
+                    "detail": {"type": "number", "description": "0 = simple shapes … 1 = fine detail (default 0.5)"},
+                    "min_region_mm2": {"type": "number", "description": "drop or merge areas smaller than this mm² (default 2)"},
+                    "remove_background": {"type": "boolean", "description": "leave the background colour unsewn (default true)"},
+                    "outlines": {"type": "boolean", "description": "sew an outline around every area (default false)"},
+                    "thread_chart": {"type": "string", "description": "use only threads of this chart (list_catalog thread_charts)"},
+                    "crop": {"type": "array", "items": {"type": "number"}, "description": "only this part of the picture: [x, y, width, height] in pixels"},
+                    "portrait_detail": {"type": "integer", "description": "portrait: 1 (silhouettes) – 5 (most lines), default 3"}
+                });
+                if files {
+                    p["path"] = json!({"type": "string", "description": "absolute path of the picture file"});
+                }
+                obj(p, &[])
+            },
+        ),
         destructive(def(
             "shape_objects",
             "Shape objects",

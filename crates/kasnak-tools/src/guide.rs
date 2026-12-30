@@ -119,7 +119,7 @@ user wants it, then resolve_comment; answer or ask with add_comment reply_to.
 1. Look first: list_objects (or get_design for the full JSON); list_catalog for machines, hoops, \
 fabrics, fonts, thread charts and export formats.
 2. Make small, targeted changes with the specific tools (set_stitch_type, set_params, set_thread, \
-transform, add_text, add_shape, import_svg …). apply_command takes a raw Kasnak command JSON for \
+transform, add_text, add_shape, import_svg, digitize_image for a picture …). apply_command takes a raw Kasnak command JSON for \
 anything else.
 3. Check the result: get_stats, run_validation (fix errors such as a design larger than the hoop, \
 too dense areas or objects too small to sew) and render_preview when you can see images.

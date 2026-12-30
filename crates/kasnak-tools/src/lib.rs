@@ -29,7 +29,7 @@
 //! writing files).
 //! Editing: `set_stitch_type`, `set_params`, `set_thread`, `reorder`, `add_text`, `add_shape`,
 //! `transform`, `delete_objects`, `auto_sequence`, `set_design_settings`, `import_svg`,
-//! `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `edit_colorways`, `edit_hoopings`,
+//! `digitize_image` (`picture.rs`), `shape_objects`, `edit_groups`, `edit_guides`, `edit_palette`, `edit_colorways`, `edit_hoopings`,
 //! `edit_roster`, `edit_links`, `edit_styles`, `edit_motifs`, `apply_command`, `new_design`, `undo`,
 //! `redo`. Files (native + `files`): `open_file`, `save_design`, and `export_design` with `path`.
 //!
@@ -70,7 +70,7 @@
 //! [`design_context`].
 //!
 //! Additions: the [`summary`] helpers (short ids, bounds, compact object records) used by
-//! `kasnak-ai`.
+//! `kasnak-ai`; [`scratch_engine`] (a private copy with the document's assets) used by `kasnak-wasm`.
 
 mod arrange;
 mod batch;
@@ -85,11 +85,14 @@ mod hoopings;
 mod lettering;
 mod params;
 mod params_k45;
+mod picture;
 mod production;
 mod review;
 mod settings;
 mod shaping;
 pub mod summary;
+
+pub use batch::scratch_engine;
 
 use kasnak_core::{Command, Design, Error, ObjectId, Result};
 use kasnak_engine::Engine;

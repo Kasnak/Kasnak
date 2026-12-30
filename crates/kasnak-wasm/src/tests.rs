@@ -492,6 +492,24 @@ mod tools {
             .map(|json| serde_json::from_str(&json).unwrap())
     }
 
+    /// The copy on which the limits are checked has the document's images: digitizing the tracing
+    /// image must not slip past them.
+    #[test]
+    fn digitizing_the_tracing_image_respects_web_limits() {
+        let logo = include_bytes!("../../../tests/samples/images/badge_logo.png");
+        let mut core = EngineCore::new();
+        let asset = core.engine.put_asset(logo, "logo.png").unwrap();
+        let backdrop = kasnak_core::Backdrop { asset, ..Default::default() };
+        core.engine.apply(Command::SetBackdrop { backdrop: Some(backdrop) }).unwrap();
+        core.set_limits(Limits { max_stitches: None, max_objects: Some(1) });
+        let e = call(&mut core, "digitize_image", serde_json::json!({"width_mm": 40})).unwrap_err();
+        assert_eq!(e.name, WebError::LIMIT);
+        assert_eq!(object_count(&core), 0);
+        core.set_limits(Limits::default());
+        call(&mut core, "digitize_image", serde_json::json!({"width_mm": 40})).unwrap();
+        assert!(object_count(&core) > 1);
+    }
+
     fn object_count(core: &EngineCore) -> usize {
         serde_json::from_str::<serde_json::Value>(&core.design_json().unwrap()).unwrap()["objects"]
             .as_array()

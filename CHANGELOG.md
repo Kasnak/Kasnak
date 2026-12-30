@@ -11,6 +11,11 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Added
+- **AI assistants can turn a picture into embroidery** (`digitize_image`, PLAN.md D-124): over MCP and in the in-app
+  assistant, with the same function and starting values as the app's own panel. In the open window it takes the design's
+  tracing image, so an assistant still reads no files there. AI and MCP stay optional and off until you turn them on.
+
 ### Changed
 - **The video of the sewing is an MP4 or a GIF** (it was WebM, which many apps do not take), and it has every picture.
   It was filmed live, so a phone that could not follow lost most of it: only the title, or a word without its last

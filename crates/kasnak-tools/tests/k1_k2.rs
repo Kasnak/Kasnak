@@ -122,7 +122,7 @@ fn new_tools_are_defined_for_every_client() {
     }
     // The tool list stays small: related operations share a tool (wave Z, D-66, added nine; defaults v6
     // added reduce_thread_stacks; canvas comments added list_comments, add_comment and resolve_comment).
-    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 48);
+    assert!(definitions(&ToolOptions { vision: true, files: true }).len() <= 49);
 }
 
 #[test]
