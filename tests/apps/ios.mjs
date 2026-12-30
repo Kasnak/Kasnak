@@ -205,9 +205,10 @@ class IosApp extends Page {
   async pickEntry(sel, entry) {
     const exactly = new RegExp('^' + entry.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&') + '$');
     const at = await this.box(sel), high = await this.ev('innerHeight');
+    let why = '';
     for (let i = 0, before; i < 8; i++) {
       // a long list scrolls; entries beyond its edges are found too, so bring it to the middle, or as far as it goes
-      const e = await this.system(exactly, { seconds: 3, look: true }).catch(() => null);
+      const e = await this.system(exactly, { seconds: 3, look: true }).catch((x) => { why ||= x.message; return null; });
       if (e && e.y > 50 && (e.y < high * 0.6 || e.y === before)) {
         await this.order({ do: 'tap', x: e.x, y: e.y + 20 });
         return sleep(800);
@@ -217,7 +218,7 @@ class IosApp extends Page {
       await this.order({ do: 'drag', x: at.x + at.w / 2, y: high * (0.5 - way * 0.15), x1: at.x + at.w / 2, y1: high * (0.5 + way * 0.15), speed: 200 });
       await sleep(800);
     }
-    throw new Error(`no "${entry}" in the list`);
+    throw new Error(`no "${entry}" in the list: ${why.slice(-600)}`);
   }
   /** The system's file picker. */
   async pickFile(re) {
