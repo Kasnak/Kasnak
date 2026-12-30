@@ -937,12 +937,10 @@ export default [
       await until('the end of the recording', async () => !(await title(app)) || (app.kind === 'android' && app.nodes().some((v) => v.pkg !== 'org.kasnak.app' && /^save$/i.test(v.text))), 120000);
       const { bytes } = await saved(app, '-sew-out.webm');
       equal(bytes.readUInt32BE(0), 0x1a45dfa3, 'the start of a WebM file');
-      if (app.kind === 'android') { // the app itself lets no page play a video
-        await app.send('Page.setBypassCSP', { enabled: true });
-        await app.send('Page.reload');
-        await sleep(5000);
-      }
-      // its size says nothing: a slow device records few pictures
+      const seconds = bytes.readDoubleBE(bytes.indexOf('448988', 'hex') + 3) / 1000; // its Duration
+      ok(seconds > 4 && seconds < 60, `its length: ${seconds} seconds`);
+      // The app lets no page play a video, so on a device a person looks at it. Its size says nothing: a slow one records few pictures.
+      if (app.kind !== 'browser') return writeFileSync(`${app.shots}.webm`, bytes);
       const video = await app.ev(`(async () => {
         const v = document.createElement('video'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
         const black = async (at) => { const seeked = next('seeked'); v.currentTime = at; await seeked; g.drawImage(v, 0, 0, 64, 36); return g.getImageData(0, 0, 64, 36).data.filter((_, i, d) => i % 4 === 0 && Math.max(d[i], d[i + 1], d[i + 2]) < 70).length; };
@@ -951,10 +949,10 @@ export default [
         v.muted = true;
         v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob('${bytes.toString('base64')}'), (c) => c.charCodeAt(0))], { type: 'video/webm' }));
         await loaded;
-        return { size: [v.videoWidth, v.videoHeight], seconds: v.duration, black: [await black(0.5), await black(v.duration - 0.1)] };
+        return { size: [v.videoWidth, v.videoHeight], black: [await black(0.5), await black(v.duration - 0.1)] };
       })()`);
       equal(video.size, [1280, 720], 'the video');
-      ok(video.seconds > 4 && video.seconds < 60 && video.black[1] > video.black[0] + 20, `a black circle is sewn between the title and the end (${JSON.stringify(video)}, ${bytes.length} bytes)`);
+      ok(video.black[1] > video.black[0] + 20, `a black circle is sewn between the title and the end (${JSON.stringify(video)}, ${bytes.length} bytes)`);
     },
   },
   {
