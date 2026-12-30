@@ -169,8 +169,8 @@ pub mod android {
     use crate::framing::{base_name, split_frame};
     use crate::host::raw_body;
     use crate::session::{CmdResult, blocking};
-    use base64::Engine as _;
     use serde::Deserialize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
     use tauri::{AppHandle, Manager, Wry, ipc::Request};
 
@@ -187,13 +187,20 @@ pub mod android {
     }
 
     /// Not through plugin-fs: it detaches the file descriptor, so Android notes the size before the
-    /// bytes are there and other apps see an empty file.
+    /// bytes are there and other apps see an empty file. The bytes go by a copy in the cache, because a message
+    /// to Kotlin ends at 20 million characters.
     pub fn write(app: &AppHandle, address: &str, bytes: &[u8]) -> CmdResult<()> {
-        let base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-        app.state::<Files>()
-            .0
-            .run_mobile_plugin::<()>("write", serde_json::json!({ "address": address, "base64": base64 }))
-            .map_err(|e| format!("cannot save the file: {e}"))
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        let copy = dir.join(format!("save-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let saved = std::fs::write(&copy, bytes).map_err(|e| e.to_string()).and_then(|()| {
+            app.state::<Files>()
+                .0
+                .run_mobile_plugin::<()>("write", serde_json::json!({ "address": address, "file": copy }))
+                .map_err(|e| e.to_string())
+        });
+        let _ = std::fs::remove_file(&copy);
+        saved.map_err(|e| format!("cannot save the file: {e}"))
     }
 
     pub fn keyboard_connected(app: &AppHandle) -> bool {
