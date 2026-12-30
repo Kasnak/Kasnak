@@ -1187,7 +1187,7 @@ export const he: Localized<Translation> = {
     stopPlace: 'יש להניח את בד האפליקציה מעל קו המיקום, ואז להמשיך.',
     stopTrim: 'יש לגזום את הבד קרוב לתפרי ההצמדה, ואז להמשיך.',
     exportVideo: 'ייצוא וידאו…',
-    videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו.',
+    videoUnsupported: 'המכשיר הזה לא יכול ליצור MP4, רק GIF.',
     videoDescription: 'הקלטת הרקמה כסרטון MP4 או GIF במהירות שנבחרה.',
     videoSize: 'גודל',
     titleCard: 'כרטיס פתיחה עם שם העיצוב',

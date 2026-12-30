@@ -1240,7 +1240,7 @@ export const en = {
     stopPlace: 'Place the appliqué fabric over the placement line, then continue.',
     stopTrim: 'Trim the fabric close to the tack-down stitches, then continue.',
     exportVideo: 'Export video…',
-    videoUnsupported: 'This browser can’t record video.',
+    videoUnsupported: 'This device can’t make an MP4, only a GIF.',
     videoDescription: 'Records the sew-out as an MP4 video or a GIF at the chosen speed.',
     videoSize: 'Size',
     titleCard: 'Title card with the design name',

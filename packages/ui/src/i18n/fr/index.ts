@@ -1213,7 +1213,7 @@ export const fr: Translation = {
     stopPlace: 'Placez le tissu d’appliqué sur la ligne de placement, puis continuez.',
     stopTrim: 'Coupez le tissu près des points de fixation, puis continuez.',
     exportVideo: 'Exporter la vidéo…',
-    videoUnsupported: 'Ce navigateur ne peut pas enregistrer de vidéo.',
+    videoUnsupported: 'Cet appareil ne peut pas créer de MP4, seulement un GIF.',
     videoDescription: 'Enregistre l’essai de broderie sous forme de vidéo MP4 ou de GIF à la vitesse choisie.',
     videoSize: 'Taille',
     titleCard: 'Carton-titre avec le nom du dessin',

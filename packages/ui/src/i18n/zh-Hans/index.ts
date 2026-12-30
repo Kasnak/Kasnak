@@ -1163,7 +1163,7 @@ export const zhHans: Localized<Translation> = {
     stopPlace: '把贴布放在定位线上，然后继续。',
     stopTrim: '沿固定线附近修剪布料，然后继续。',
     exportVideo: '导出视频…',
-    videoUnsupported: '此浏览器无法录制视频。',
+    videoUnsupported: '此设备无法生成 MP4，只能生成 GIF。',
     videoDescription: '以所选速度将试绣过程录制为 MP4 视频或 GIF。',
     videoSize: '尺寸',
     titleCard: '带花样名称的片头',

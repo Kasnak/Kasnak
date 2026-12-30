@@ -1175,7 +1175,7 @@ export const hi: Localized<Translation> = {
     stopPlace: 'ऐप्लिके कपड़ा प्लेसमेंट लाइन के ऊपर रखें, फिर जारी रखें।',
     stopTrim: 'कपड़े को टैक-डाउन स्टिच के पास से काटें, फिर जारी रखें।',
     exportVideo: 'वीडियो एक्सपोर्ट करें…',
-    videoUnsupported: 'यह ब्राउज़र वीडियो रिकॉर्ड नहीं कर सकता।',
+    videoUnsupported: 'यह डिवाइस MP4 नहीं बना सकता, केवल GIF।',
     videoDescription: 'टेस्ट सिलाई को चुनी गई स्पीड पर MP4 वीडियो या GIF में रिकॉर्ड करता है।',
     videoSize: 'साइज़',
     titleCard: 'डिज़ाइन के नाम वाला टाइटल कार्ड',
