@@ -8,7 +8,7 @@ import { ClipboardCopy, Download } from 'lucide-react';
 import { useApp, useController } from '../app/context';
 import { Modal } from '../components/common/Modal';
 import { NumberField, Select } from '../components/common/controls';
-import { formatInt, formatNum, safeFileStem } from '../lib/format';
+import { errorMessage, formatInt, formatNum, safeFileStem } from '../lib/format';
 import { suggestedStem } from '../store/store';
 import { EMPTY_COLORWAYS, activeColorwayIndex, colorwayPalette, viewPalette } from './colorways';
 import { recordExport, savedToast } from './exports';
@@ -43,7 +43,7 @@ export function ShoppingListDialog({ onClose }: { onClose: () => void }) {
     const stem = safeFileStem(suggestedStem(c.store.getState(), t('app.untitled')), 'design');
     const saved = await c.root.host
       .saveFile({ title: t('prod.shopping.title'), defaultName: `${stem}-${t('prod.shopping.fileSuffix')}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }], data: new TextEncoder().encode(csv()) })
-      .catch(() => null);
+      .catch((e) => c.toast('error', t('errors.export', { message: errorMessage(e) })));
     if (saved) {
       recordExport(c, { name: saved.name, path: saved.path, kind: 'report', format: 'csv' });
       savedToast(c, saved.name, saved.path);

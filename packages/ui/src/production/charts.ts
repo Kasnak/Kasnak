@@ -435,7 +435,7 @@ export async function exportChart(c: Controller, chart: ThreadChart, format: 'ka
   const name = `${stem(chart.name) || 'chart'}.${format === 'csv' ? 'csv' : KASTHREADS_EXT}`;
   const saved = await c.root.host
     .saveFile({ title: c.t('prod.charts.export'), defaultName: name, filters: [{ name: format === 'csv' ? 'CSV' : c.t('prod.charts.fileFilter'), extensions: [format === 'csv' ? 'csv' : KASTHREADS_EXT] }], data })
-    .catch(() => null);
+    .catch((e) => c.toast('error', c.t('errors.export', { message: errorMessage(e) })));
   if (saved) c.toast('success', c.t('export.done', { name: saved.name }));
   return !!saved;
 }

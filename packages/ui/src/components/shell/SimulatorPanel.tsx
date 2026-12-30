@@ -24,7 +24,7 @@ import type { Point } from '@kasnak/engine-api';
 import { useApp, useAppStore, useController } from '../../app/context';
 import { clockText, objectAt, timeAt } from '../../lib/sim';
 import { CMD_COLOR_CHANGE, CMD_JUMP, CMD_STITCH, CMD_STOP, CMD_TRIM, stitchesBefore } from '../../lib/stitchBuffer';
-import { formatInt, safeFileStem } from '../../lib/format';
+import { errorMessage, formatInt, safeFileStem } from '../../lib/format';
 import { worldToScreen } from '../../lib/view';
 import { NeedleSound, soundSupported } from '../../lib/simSound';
 import { recordSewOut, videoSupported } from '../../lib/simVideo';
@@ -362,7 +362,7 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const saved = await c.root.host
         .saveFile({ title: t('sim.exportVideo'), defaultName: `${safeFileStem(name, 'design')}-sew-out.webm`, filters: [{ name: 'WebM', extensions: ['webm'] }], data: bytes })
-        .catch(() => null);
+        .catch((e) => c.toast('error', t('errors.export', { message: errorMessage(e) })));
       if (saved) c.toast('success', t('export.done', { name: saved.name }));
       onClose();
     } catch (e) {

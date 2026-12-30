@@ -26,6 +26,7 @@ import {
 import { EMPTY_OVERRIDES } from '../../shell/prefs';
 import { setShortcutOverrides } from '../../shell/install';
 import { normText } from '../../shell/text';
+import { errorMessage } from '../../lib/format';
 import { togglePin } from '../shell/QuickStrip';
 
 const GROUPS: ActionGroup[] = ['file', 'edit', 'arrange', 'shape', 'view', 'tools', 'help'];
@@ -90,7 +91,7 @@ export function ShortcutsDialog({ onClose, edit: startEdit }: { onClose: () => v
     const data = new TextEncoder().encode(exportShortcuts(overrides));
     const saved = await c.root.host
       .saveFile({ title: t('shell.keys.exportFile'), defaultName: 'kasnak-shortcuts.json', filters: [{ name: t('shell.keys.fileFilter'), extensions: ['json'] }], data })
-      .catch(() => null);
+      .catch((e) => c.toast('error', t('errors.export', { message: errorMessage(e) })));
     if (saved) c.toast('success', t('shell.keys.exported'));
   };
   const importFile = async () => {
