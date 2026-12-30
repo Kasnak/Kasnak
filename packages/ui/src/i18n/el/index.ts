@@ -21,6 +21,7 @@ import { columnsEl } from './columns';
 import { convertEl } from './convert'; // D-118
 import { commentsEl } from './comments';
 import { lessonsEl } from './lessons'; // D-119
+import { touchEl } from './touch'; // D-121
 
 export const el: Localized<Translation> = {
   shell: shellEl,
@@ -44,6 +45,7 @@ export const el: Localized<Translation> = {
   convert: convertEl,
   comments: commentsEl,
   lessons: lessonsEl,
+  touch: touchEl,
   app: {
     untitled: 'Σχέδιο χωρίς τίτλο',
     unsaved: 'Μη αποθηκευμένες αλλαγές',
@@ -1173,11 +1175,11 @@ export const el: Localized<Translation> = {
     stopPlace: 'Τοποθετήστε το ύφασμα της απλικέ πάνω από τη γραμμή τοποθέτησης και συνεχίστε.',
     stopTrim: 'Κόψτε το ύφασμα κοντά στις βελονιές στερέωσης και συνεχίστε.',
     exportVideo: 'Εξαγωγή βίντεο…',
-    videoUnsupported: 'Αυτό το πρόγραμμα περιήγησης δεν μπορεί να εγγράψει βίντεο.',
-    videoDescription: 'Εγγράφει την προσομοίωση κεντήματος ως βίντεο WebM με την επιλεγμένη ταχύτητα.',
+    videoUnsupported: 'Αυτή η συσκευή δεν μπορεί να φτιάξει MP4, μόνο GIF.',
+    videoDescription: 'Εγγράφει την προσομοίωση κεντήματος ως βίντεο MP4 ή GIF με την επιλεγμένη ταχύτητα.',
     videoSize: 'Μέγεθος',
     titleCard: 'Κάρτα τίτλου με το όνομα του σχεδίου',
-    videoLength: 'Το βίντεο θα διαρκεί περίπου {{time}} (η εγγραφή διαρκεί το ίδιο).',
+    videoLength: 'Το βίντεο θα διαρκεί περίπου {{time}}.',
     videoSubtitle: 'Χρόνος κεντήματος περίπου {{time}}',
     record: 'Εγγραφή',
     recording: 'Εγγραφή της προσομοίωσης…',
@@ -2017,6 +2019,7 @@ export const el: Localized<Translation> = {
     clickOrder: {
       start: 'Σειρά κλικ',
       hint: 'Κάντε κλικ στα αντικείμενα με τη σειρά που πρέπει να κεντηθούν. Το Enter εφαρμόζει, το Backspace αναιρεί το τελευταίο κλικ, το Esc ακυρώνει.',
+      hint_touch: 'Πατήστε τα αντικείμενα με τη σειρά που πρέπει να κεντηθούν.',
       status_one: 'Πατήθηκε {{count}} αντικείμενο · Enter για εφαρμογή',
       status_other: 'Πατήθηκαν {{count}} αντικείμενα · Enter για εφαρμογή',
       apply: 'Εφαρμογή σειράς',
@@ -2080,6 +2083,7 @@ export const el: Localized<Translation> = {
     paste: {
       imageName: 'Επικολλημένη εικόνα',
       useKeyboard: 'Πατήστε Ctrl+V στον καμβά για να επικολλήσετε μια εικόνα.',
+      useKeyboard_touch: 'Εδώ δεν γίνεται επικόλληση εικόνων. Αποθηκεύστε την εικόνα ως αρχείο και προσθέστε την από εκεί.',
       noImage: 'Δεν υπάρχει εικόνα στο πρόχειρο.',
     },
     panel: {

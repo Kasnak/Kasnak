@@ -5,9 +5,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Check, Italic } from 'lucide-react';
 import type { Baseline, GlyphStitch, KObject, TextAlign, TextSpec } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
+import { coarsePointer } from '../../app/device';
 import { FieldRow, NumberField, Section, Segmented, Select } from '../common/controls';
 import type { Mutator } from './useObjectEdit';
 import { cmdLabel } from '../../app/labels';
@@ -55,6 +56,8 @@ export function TextSection({
   const focusField = useApp((s) => s.focusField);
   const spec = obj.shape.type === 'text' ? obj.shape : null;
   const [text, setText] = useState(spec?.text ?? '');
+  const hasKeyboard = useApp((s) => s.hasKeyboard);
+  const [typing, setTyping] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fontInfo = useFontInfo(c, spec?.font ?? null);
@@ -131,6 +134,11 @@ export function TextSection({
           <label className="k-field-label" htmlFor={`text-${obj.id}`}>
             {t('text.text')}
           </label>
+          {typing && coarsePointer() && (
+            <button type="button" className="k-btn primary small" onClick={() => areaRef.current?.blur()}>
+              <Check size={14} aria-hidden /> {t('decor.tool.done')}
+            </button>
+          )}
           <CharPicker font={spec.font} onInsert={insert} />
         </div>
         <textarea
@@ -138,6 +146,8 @@ export function TextSection({
           ref={areaRef}
           className="k-textarea"
           dir="auto"
+          autoCorrect="off" // a phone must not change a customer's name
+          spellCheck={false}
           rows={Math.min(4, Math.max(1, text.split('\n').length))}
           value={text}
           onChange={(e) => {
@@ -149,7 +159,9 @@ export function TextSection({
           }}
           onSelect={rememberCaret}
           onKeyUp={rememberCaret}
+          onFocus={() => setTyping(true)}
           onBlur={() => {
+            setTyping(false);
             rememberCaret();
             commitText();
           }}
@@ -165,7 +177,7 @@ export function TextSection({
             }
           }}
         />
-        <div className="k-field-hint">{t('text.textHint')}</div>
+        {hasKeyboard && <div className="k-field-hint">{t('text.textHint')}</div>}
       </div>
       <FieldRow label={t('text.font')} stacked>
         <FontPicker obj={obj} preview={preview} cancel={cancel} />

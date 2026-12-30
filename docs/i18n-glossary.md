@@ -26,6 +26,8 @@ and then in the language's files.
   A button name stays `<b>{{name}}</b>`: the app fills in the real button's own name. The English
   text says "the panel on the right" and "the tools on the left"; Arabic and Hebrew say the
   opposite, because their interface is mirrored.
+- What touch screens say instead of a text about the mouse or keys is in `<lang>/touch.ts` (English and
+  Turkish: `i18n/touch.ts`), under the same key.
 - Corrections: open an issue or a pull request that changes this page and the strings together.
 
 ## German (Deutsch, `de`)
@@ -74,6 +76,7 @@ Formal "Sie"; buttons and menu items in the infinitive ("Speichern", "Abbrechen"
 | digitize · auto-digitize · trace | digitalisieren · automatisch digitalisieren · nachzeichnen |
 | object · shape · outline · hole | Objekt · Form · Umriss · Loch |
 | point (node) · handle | Punkt · Anfasser |
+| click (mouse) · tap (finger) | klicken · tippen |
 | sewing order · travel run · entry / exit point | Stickreihenfolge · Verbindungsstich · Einstiegs- / Ausstiegspunkt |
 | sew-out · simulator | Probestickerei · Sticksimulation |
 | machine file · export · import | Maschinendatei · exportieren · importieren |
@@ -132,6 +135,7 @@ buttons and menu items in the infinitive ("Guardar", "Cancelar"); quotes “…�
 | digitize · auto-digitize · trace | digitalizar · autodigitalizar · calcar |
 | object · shape · outline · hole | objeto · forma · contorno · agujero |
 | point (node) · handle | punto · manejador |
+| click (mouse) · tap (finger) | hacer clic · tocar |
 | sewing order · travel run · entry / exit point | orden de bordado · puntada de recorrido · punto de entrada / salida |
 | sew-out · simulator | prueba de bordado · simulador de bordado |
 | machine file · export · import | archivo de máquina · exportar · importar |
@@ -190,6 +194,7 @@ buttons and menu items in the infinitive ("Guardar", "Cancelar"); quotes “…�
 | digitize · auto-digitize · trace | digitaliser · digitalisation automatique · décalquer |
 | object · shape · outline · hole | objet · forme · contour · trou |
 | point (node) · handle | nœud · poignée |
+| click (mouse) · tap (finger) | cliquer · toucher (appui) |
 | sewing order · travel run · entry / exit point | ordre de broderie · point de déplacement · point d’entrée / de sortie |
 | sew-out · simulator | essai de broderie · simulateur de broderie |
 | machine file · export · import | fichier machine · exporter · importer |
@@ -250,6 +255,7 @@ words and numbers where it reads better ("3 个对象" is fine without it too).
 | digitize · auto-digitize · trace | 打版 · 自动打版 · 描图 | 打版 · 自動打版 · 描圖 |
 | object · shape · outline · hole | 对象 · 形状 · 轮廓 · 孔洞 | 物件 · 形狀 · 輪廓 · 孔洞 |
 | point (node) · handle | 节点 · 控制柄 | 節點 · 控制桿 |
+| click (mouse) · tap (finger) | 单击 · 点按 | 按一下 · 輕觸 |
 | sewing order · travel run · entry / exit point | 绣制顺序 · 走线 · 起针点 / 收针点 | 刺繡順序 · 走線 · 入針點 / 出針點 |
 | sew-out · simulator | 试绣 · 模拟器 | 試繡 · 模擬器 |
 | machine file · export · import | 机器文件 · 导出 · 导入 | 機器檔案 · 匯出 · 匯入 |
@@ -310,6 +316,7 @@ users know (サテン, フィル, ジャンプ); Japanese words where they are t
 | digitize · auto-digitize · trace | デジタイズ · 自動デジタイズ · トレース |
 | object · shape · outline · hole | オブジェクト · 図形 · 輪郭 · 穴 |
 | point (node) · handle | ポイント · ハンドル |
+| click (mouse) · tap (finger) | クリック · タップ |
 | sewing order · travel run · entry / exit point | 縫い順 · 移動縫い · 縫い始め点 / 縫い終わり点 |
 | sew-out · simulator | 試し縫い · シミュレーター |
 | machine file · export · import | ミシン用ファイル · 書き出し · 読み込み |
@@ -368,6 +375,7 @@ spacing between words.
 | digitize · auto-digitize · trace | 디지타이징 · 자동 디지타이징 · 따라 그리기 |
 | object · shape · outline · hole | 개체 · 도형 · 윤곽선 · 구멍 |
 | point (node) · handle | 점 · 핸들 |
+| click (mouse) · tap (finger) | 클릭 · 탭 |
 | sewing order · travel run · entry / exit point | 자수 순서 · 이동 땀 · 시작점 / 끝점 |
 | sew-out · simulator | 시험 자수 · 시뮬레이터 |
 | machine file · export · import | 기계 파일 · 내보내기 · 가져오기 |
@@ -426,6 +434,7 @@ Formal "вы" / "ви" (lower case); buttons and menu items in the infinitive ("
 | digitize · auto-digitize · trace | оцифровка · автоматическая оцифровка · трассировка | оцифрування · автоматичне оцифрування · трасування |
 | object · shape · outline · hole | объект · фигура · контур · отверстие | об’єкт · фігура · контур · отвір |
 | point (node) · handle | узел · маркер | вузол · маркер |
+| click (mouse) · tap (finger) | щёлкнуть · коснуться (касание) | клацнути · торкнутися (дотик) |
 | sewing order · travel run · entry / exit point | порядок вышивки · переходный стежок · точка входа / выхода | порядок вишивання · перехідний стібок · точка входу / виходу |
 | sew-out · simulator | пробная вышивка · симулятор | пробна вишивка · симулятор |
 | machine file · export · import | файл для машины · экспорт · импорт | файл для машини · експорт · імпорт |
@@ -484,6 +493,7 @@ Polite plural in sentences; buttons as nouns or verbs as Greek apps do ("Απο�
 | digitize · auto-digitize · trace | ψηφιοποίηση · αυτόματη ψηφιοποίηση · ιχνηλάτηση |
 | object · shape · outline · hole | αντικείμενο · σχήμα · περίγραμμα · οπή |
 | point (node) · handle | κόμβος · λαβή |
+| click (mouse) · tap (finger) | κάνω κλικ · πατάω (πάτημα) |
 | sewing order · travel run · entry / exit point | σειρά κεντήματος · βελονιά μετάβασης · σημείο εισόδου / εξόδου |
 | sew-out · simulator | δοκιμαστικό κέντημα · προσομοιωτής |
 | machine file · export · import | αρχείο μηχανής · εξαγωγή · εισαγωγή |
@@ -543,6 +553,7 @@ stay as the trade says them.
 | digitize · auto-digitize · trace | số hóa (đục mẫu) · tự động số hóa · đồ theo |
 | object · shape · outline · hole | đối tượng · hình · đường viền · lỗ |
 | point (node) · handle | điểm (nút) · tay cầm |
+| click (mouse) · tap (finger) | nhấp · chạm |
 | sewing order · travel run · entry / exit point | thứ tự thêu · đường chạy nối · điểm vào / điểm ra |
 | sew-out · simulator | thêu thử · trình mô phỏng |
 | machine file · export · import | file máy thêu · xuất · nhập |
@@ -603,6 +614,7 @@ possible (infinitive or noun for buttons and instructions: "שמירה", "ביט
 | digitize · auto-digitize · trace | الرقمنة · الرقمنة التلقائية · التتبّع | דיגיטציה · דיגיטציה אוטומטית · עיקוב |
 | object · shape · outline · hole | كائن · شكل · محيط · ثقب | אובייקט · צורה · קו מתאר · חור |
 | point (node) · handle | نقطة · مقبض | נקודה · ידית |
+| click (mouse) · tap (finger) | نقر · ضغط | לחיצה · הקשה |
 | sewing order · travel run · entry / exit point | ترتيب التطريز · غرزة انتقال · نقطة الدخول / الخروج | סדר רקמה · תפר מעבר · נקודת כניסה / יציאה |
 | sew-out · simulator | تطريز تجريبي · محاكي | רקמת ניסיון · סימולטור |
 | machine file · export · import | ملف الماكينة · تصدير · استيراد | קובץ מכונה · ייצוא · ייבוא |
@@ -663,6 +675,7 @@ only where a sentence would end in Hindi prose, else plain punctuation.
 | digitize · auto-digitize · trace | पंचिंग · ऑटो पंचिंग · ट्रेस करना |
 | object · shape · outline · hole | ऑब्जेक्ट · आकृति · रूपरेखा · छेद |
 | point (node) · handle | पॉइंट · हैंडल |
+| click (mouse) · tap (finger) | क्लिक · टैप |
 | sewing order · travel run · entry / exit point | सिलाई क्रम · ट्रैवल रन · प्रवेश / निकास बिंदु |
 | sew-out · simulator | टेस्ट सिलाई · सिम्युलेटर |
 | machine file · export · import | मशीन फ़ाइल · एक्सपोर्ट · इम्पोर्ट |
@@ -722,6 +735,7 @@ embroidery trade (ฝีเข็ม, สะดึง, ตัดด้าย, �
 | digitize · auto-digitize · trace | ตีลาย · ตีลายอัตโนมัติ · ลอกลาย |
 | object · shape · outline · hole | วัตถุ · รูปทรง · เส้นขอบ · รู |
 | point (node) · handle | จุด · ที่จับ |
+| click (mouse) · tap (finger) | คลิก · แตะ |
 | sewing order · travel run · entry / exit point | ลำดับการปัก · เส้นเดินเชื่อม · จุดเข้า / จุดออก |
 | sew-out · simulator | ปักทดสอบ · ตัวจำลองการปัก |
 | machine file · export · import | ไฟล์จักรปัก · ส่งออก · นำเข้า |

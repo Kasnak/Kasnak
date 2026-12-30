@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Pin, Search, X } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../../app/context';
+import { coarsePointer, openWithoutKeyboard } from '../../app/device';
 // ui-shell (CU-05): pin commands to the quick strip from the palette
 import { togglePin } from '../shell/QuickStrip';
 import { useActions } from '../../app/useActions';
@@ -67,7 +68,7 @@ export function CommandPalette({ onClose, scope }: { onClose: () => void; scope?
     <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="k-modal-overlay light" />
-        <Dialog.Content className="k-palette" aria-label={t('help.commandPalette')}>
+        <Dialog.Content className="k-palette" aria-label={t('help.commandPalette')} onOpenAutoFocus={openWithoutKeyboard}>
           <Dialog.Title className="k-sr-only">{t('help.commandPalette')}</Dialog.Title>
           <Dialog.Description className="k-sr-only">{t('palette.searchHint')}</Dialog.Description>
           <div className="k-palette-search">
@@ -80,7 +81,7 @@ export function CommandPalette({ onClose, scope }: { onClose: () => void; scope?
             )}
             <input
               ref={input}
-              autoFocus
+              autoFocus={!coarsePointer()}
               value={q}
               placeholder={t('palette.searchHint')}
               aria-label={t('palette.searchHint')}
@@ -122,7 +123,7 @@ export function CommandPalette({ onClose, scope }: { onClose: () => void; scope?
                   role="option"
                   aria-selected={i === active}
                   className={`k-palette-item${i === active ? ' active' : ''}`}
-                  onMouseEnter={() => setActive(i)}
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && setActive(i)} // on touch the change would swallow the tap (iOS)
                   onClick={() => run(i)}
                 >
                   <span className="k-menu-icon">{Icon && <Icon size={15} aria-hidden />}</span>

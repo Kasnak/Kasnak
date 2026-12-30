@@ -1,0 +1,510 @@
+/* Phones (D-121): the canvas gets the window; the tools, the properties and the sewing order sit
+   where a thumb reaches them. `data-phone` is set by app/device.ts: portrait also covers narrow
+   windows on a computer. Tablets use the normal layout with large touch targets (CU-09). */
+
+/* The notch, rounded corners and the home bar: only where the window goes under them (the apps). */
+.kasnak-app,
+.k-modal.k-modal-full {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* On Android two quick taps select a word and bring up its Copy bar, also the word on a button. */
+:root[data-k-finger] :is(button, label, select, [role='button'], [role^='menuitem'], [role='tab'], [role='option']) {
+  user-select: none;
+}
+
+/* Click order: all of what to do, above its buttons where there is no room beside them. */
+:is(:root[data-k-finger], .kasnak-app[data-phone]) .k-arr-bar {
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
+}
+:is(:root[data-k-finger], .kasnak-app[data-phone]) .k-arr-bar-text {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* The keyboard covers the page on iOS: the app ends above it, as on Android, where the window gets shorter. */
+:root[data-k-keyboard] .kasnak-app {
+  padding-bottom: max(env(safe-area-inset-bottom), var(--k-keyboard, 0px));
+}
+
+:root[data-k-keyboard] .k-modal:not(.k-modal-full) {
+  top: calc((100dvh - var(--k-keyboard, 0px)) / 2);
+  max-height: calc(100dvh - var(--k-keyboard, 0px) - 16px - 2 * env(safe-area-inset-top));
+}
+/* held sideways the keyboard leaves less than a title, a field and the buttons need: the whole window scrolls */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-modal:not(.k-modal-full) {
+  overflow-y: auto;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-modal:not(.k-modal-full) > * {
+  flex: none;
+}
+:root[data-k-keyboard] .k-palette {
+  top: calc(env(safe-area-inset-top) + 8px);
+}
+:root[data-k-keyboard] .k-palette-list {
+  max-height: min(360px, calc(100dvh - var(--k-keyboard, 0px) - env(safe-area-inset-top) - 72px));
+}
+
+/* ===== both ways up ===== */
+
+.kasnak-app.kasnak-app[data-phone] {
+  --k-top-h: 48px;
+  gap: 0;
+  background: var(--panel);
+}
+.kasnak-app[data-phone] > .k-topbar {
+  gap: 4px;
+  padding-inline: 4px 8px;
+}
+.kasnak-app[data-phone] .k-topbar-right {
+  gap: 4px;
+}
+/* one design open: its tab says nothing new */
+.kasnak-app[data-phone] .k-tabbar:not(:has(.k-tab ~ .k-tab)) {
+  display: none;
+}
+/* the status line floats on the canvas: stitches, issues, what is shown, fit (zoom is a pinch) */
+.kasnak-app[data-phone] > .k-statusbar {
+  grid-area: main;
+  align-self: start;
+  z-index: 6;
+  height: 44px;
+  padding-inline: 8px;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+/* with several designs open it moves below their tabs (42 px in the guided style) */
+.kasnak-app[data-phone]:has(.k-tab ~ .k-tab) > .k-statusbar {
+  margin-top: 42px;
+}
+.kasnak-app[data-phone] > .k-statusbar > * {
+  pointer-events: auto;
+}
+.kasnak-app[data-phone] .k-status-items {
+  flex: 1;
+  flex-wrap: nowrap;
+  height: auto;
+}
+.kasnak-app[data-phone] .k-status-items > :not(.s-stitches),
+.kasnak-app[data-phone] .k-tool-hint,
+.kasnak-app[data-phone] .k-status-mcp,
+.kasnak-app[data-phone] .k-status-zoom > :not(:last-child) {
+  display: none;
+}
+.kasnak-app[data-phone] .k-status-items > .s-stitches,
+.kasnak-app[data-phone] .k-status-warnings,
+.kasnak-app[data-phone] .k-status-show,
+.kasnak-app[data-phone] .k-status-zoom {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+.kasnak-app[data-phone] .k-status-zoom {
+  padding: 0;
+}
+/* beside an open panel there is room for the count, not for the machine's limit as well */
+@container (max-width: 340px) {
+  .kasnak-app[data-phone] .s-stitches > .k-muted {
+    display: none;
+  }
+  /* the count stays whole, long words of the checks end in dots */
+  .kasnak-app[data-phone] .k-status-items {
+    flex: 1 0 auto;
+  }
+  .kasnak-app[data-phone] .k-status-warnings {
+    display: block;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kasnak-app[data-phone] .k-status-warnings > svg {
+    margin-inline-end: 5px;
+    vertical-align: -2px;
+  }
+}
+/* The start window takes the canvas: an empty design has nothing to count or to look at yet. */
+.kasnak-app[data-phone]:has(.k-empty) :is(.k-statusbar, .k-view-switch),
+:root:has(.kasnak-app[data-phone]) :is(.k-menu-shortcut:not(.k-menu-slot), .k-palette .k-kbd),
+/* no keyboard, so no words about its keys, and more room for the names in the menus */
+:root[data-k-no-keys] :is(.k-menu-shortcut:not(.k-menu-slot), .k-palette .k-kbd, .k-show-row .k-kbd, .k-key-words) {
+  display: none;
+}
+:root:has(.kasnak-app[data-phone]) .k-menu {
+  max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 16px));
+}
+.k-welcome:is(:root:has(.kasnak-app[data-phone='portrait']) *) .k-template-grid {
+  grid-template-columns: 1fr 1fr;
+}
+/* One window at a time: the lessons cover the start window. Nobody drops files on a phone. */
+.kasnak-app[data-phone]:has(.k-lesson-list) .k-empty,
+.kasnak-app[data-phone] .k-empty-drop {
+  display: none;
+}
+.kasnak-app[data-phone] .k-view-switch {
+  top: 48px;
+}
+
+/* the bar above the selection scrolls sideways instead of leaving the window */
+:root[data-k-finger] .k-selbar {
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root[data-k-finger] .k-selbar > * {
+  flex: none;
+}
+
+/* what is smaller than a fingertip */
+:root[data-k-finger] :is(.k-swatch-row .k-swatch, .k-color-block-actions .k-mini-btn, .k-prod-fabric-swatch) {
+  width: 30px;
+  height: 30px;
+}
+:root[data-k-finger] :is(.k-color-block-head, .k-sequence-toggle, .k-prod-cw-btn, .k-prod-check) {
+  min-height: 30px;
+}
+/* room for its two buttons, which lie over it and are always there for a finger */
+:root[data-k-finger] .k-color-block-head {
+  margin-inline-end: 62px;
+}
+/* beside its large buttons the name of an object had 16 px left on a tablet */
+:root[data-k-finger] .k-object-header {
+  flex-wrap: wrap;
+}
+:root[data-k-finger] .k-object-header .k-name-input {
+  min-width: 110px;
+}
+
+/* so does the header of the sewing order: what the chosen card offers shrank to nothing between its neighbours */
+:root[data-k-finger] .k-sequence-header {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root[data-k-finger] .k-sequence-header > * {
+  flex: none;
+}
+
+/* one row that scrolls: two rows would hide a third of the canvas */
+.kasnak-app.kasnak-app[data-phone] .k-tool-options {
+  inset-inline: 8px;
+  bottom: 8px;
+  flex-wrap: nowrap;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  scrollbar-width: none;
+}
+.kasnak-app[data-phone] .k-tool-options > * {
+  flex: none;
+}
+/* the sewing preview shows the sewing, not its controls: each row scrolls sideways, and its end stays in reach */
+.kasnak-app[data-phone] .k-sim-panel :is(.k-sim-row, .k-sim-info, .k-sim-opts) {
+  flex-wrap: nowrap;
+}
+.kasnak-app[data-phone] .k-sim-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kasnak-app[data-phone] .k-sim-row > * {
+  flex: none;
+}
+.kasnak-app[data-phone] .k-sim-row:first-child > :last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  margin-inline-start: auto;
+  background: var(--panel);
+}
+.kasnak-app[data-phone='landscape'] .k-sim-panel {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+/* On touch screens the panel of a function takes the place of the properties: beside or above them it would lie on the design. */
+:root[data-k-finger] .kasnak-app {
+  --k-fn-inset: 0px !important;
+}
+:root[data-k-finger] .k-right:has(> .k-fn-panel:not([hidden])) > :not(.k-fn-panel),
+.kasnak-app[data-phone='portrait']:has(.k-fn-panel:not([hidden])) .k-sequence,
+:root[data-k-finger] .k-fn-resize {
+  display: none;
+}
+:root[data-k-finger] .kasnak-app .k-right > .k-fn-panel:not([hidden]) {
+  position: static;
+  width: auto !important;
+  height: 100%;
+  border-width: 0;
+  box-shadow: none;
+}
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-right > .k-fn-panel:not([hidden]) {
+  height: 46vh;
+  height: 46dvh;
+}
+
+/* ===== held upright ===== */
+
+.kasnak-app.kasnak-app[data-phone='portrait'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: calc(var(--k-top-h) * var(--k-ui-scale, 1)) minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    'top'
+    'main'
+    'right'
+    'sheet'
+    'tools';
+}
+.kasnak-app[data-phone='portrait'] > .k-right {
+  max-height: 46vh;
+  max-height: 46dvh;
+  border-top: 1px solid var(--border);
+}
+.kasnak-app[data-phone='portrait'] > .k-right.collapsed {
+  border-top: 0;
+}
+.kasnak-app[data-phone='portrait'] > .k-right.collapsed > .k-properties {
+  display: none;
+}
+.kasnak-app[data-phone='portrait'] .k-sequence.collapsed {
+  display: none;
+}
+/* its button in the sheet bar already says the name and the number */
+.kasnak-app[data-phone='portrait'] :is(.k-sequence-toggle, .k-sequence-hint:not(.k-arr-live)) {
+  display: none;
+}
+.kasnak-app[data-phone='portrait'] .k-sequence-header {
+  height: 44px;
+}
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-sequence:not(.collapsed) {
+  height: auto;
+}
+/* an open sheet leaves half the canvas and has the same settings: the two bars wait until it closes, except for Done and Cancel */
+.kasnak-app[data-phone='portrait']:not(.k-props-collapsed, :has(.k-fn-panel:not([hidden]))) :is(.k-tool-options:not(:has(> .k-btn.primary)), .k-selbar) {
+  display: none;
+}
+.k-sheetbar {
+  grid-area: sheet;
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+.k-sheetbar button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 600;
+}
+.k-sheetbar button[aria-expanded='true'] {
+  color: var(--accent-text);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.kasnak-app.kasnak-app[data-phone='portrait'] > .k-toolbar {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 4px;
+  border-top: 1px solid var(--border);
+}
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-toolbar-tools {
+  flex: 1 1 0;
+  flex-direction: row;
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.kasnak-app[data-phone='portrait'] .k-gtab,
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-decorate-btn {
+  flex: 1 0 auto;
+  width: auto;
+  min-width: 48px; /* all seven beside the thread at 400 px */
+  min-height: 54px;
+  padding: 4px 2px;
+  font-size: 11px;
+}
+.kasnak-app[data-phone='portrait'] .k-toolbar > .k-thread-swatch {
+  margin: 0;
+}
+/* typing: the keyboard takes half the window, so the bars make room for the field */
+:root[data-k-keyboard] .kasnak-app[data-phone='portrait'] > :is(.k-toolbar, .k-sheetbar),
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-statusbar, .k-sequence, .k-selbar, .k-tool-options):not(:focus-within) {
+  display: none;
+}
+/* the top bar too, unless a lesson is about to point at one of its buttons */
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) {
+  --k-top-h: 0px;
+}
+:root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) > .k-topbar {
+  display: none;
+}
+
+/* no list is wider than the phone (its padding and border come on top) */
+:root:has(.kasnak-app[data-phone]) .k-popover {
+  max-width: calc(100vw - 42px);
+}
+/* nor higher than the room beside its button (24 px of padding and 2 of border): the top of "Gaps" was off a small phone */
+:root:has(.kasnak-app[data-phone='landscape']) .k-popover:not(.k-lt-font-popover) {
+  max-height: calc(var(--radix-popover-content-available-height, 100dvh) - 26px);
+  overflow-y: auto;
+}
+/* searching a machine: the button the list hangs on is behind the keyboard */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone]) [data-radix-popper-content-wrapper]:has(> .k-machine-popover) {
+  inset: auto 8px calc(8px + var(--k-keyboard, 0px)) !important;
+  transform: none !important;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone]) .k-popover.k-machine-popover {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: min(60dvh, calc(100dvh - 16px - env(safe-area-inset-top) - var(--k-keyboard, 0px)));
+}
+/* a list beside the panel is never wider than the room there; its filters take one row, swiped sideways */
+:root:has(.kasnak-app[data-phone='landscape']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  max-width: var(--radix-popover-content-available-width);
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* searching while held sideways: the fonts found need the room */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-popover > :is(.k-lt-chips, .k-lt-font-foot) {
+  display: none;
+}
+/* an iPhone's keyboard leaves two rows: the search field beside the fonts, both from the top of the screen */
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) [data-radix-popper-content-wrapper]:has(> .k-lt-font-popover) {
+  inset: 4px auto auto max(8px, env(safe-area-inset-left)) !important;
+  transform: none !important;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover {
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: flex-start;
+  width: min(640px, calc(100vw - 16px - 2 * env(safe-area-inset-left)));
+  max-height: min(320px, calc(100dvh - 8px - var(--k-keyboard, 0px)));
+  padding: 6px;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-search {
+  width: 34%;
+}
+:root[data-k-keyboard]:has(.kasnak-app[data-phone='landscape']) .k-lt-font-popover > .k-lt-font-list {
+  align-self: stretch;
+  min-height: 0;
+}
+:root:has(.kasnak-app[data-phone]) .k-popover > .k-lt-chips > .k-chip {
+  flex: none;
+}
+/* a list that opens beside the panel on a wide screen has no room there: it covers the panel, and the canvas stays in view */
+:root:has(.kasnak-app[data-phone='portrait']) [data-radix-popper-content-wrapper]:has(> .k-popover:is([data-side='left'], [data-side='right'])) {
+  inset: auto 8px calc(8px + env(safe-area-inset-bottom) + var(--k-keyboard, 0px)) !important;
+  transform: none !important;
+  min-width: 0 !important;
+}
+:root:has(.kasnak-app[data-phone='portrait']) .k-popover:is([data-side='left'], [data-side='right']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: min(60dvh, calc(100dvh - 72px - var(--k-keyboard, 0px)));
+  overflow-y: auto;
+}
+/* The object's name and its two rows of buttons stay on top of the panel, except where they would fill it. */
+:root[data-k-finger] .k-panel-scroll {
+  scroll-padding-top: 170px;
+}
+:root[data-k-finger] .kasnak-app:not([data-phone]) .k-panel-scroll {
+  scroll-padding-top: 214px; /* a tablet's narrow panel breaks the name's row in two */
+}
+@media (max-height: 720px) {
+  .kasnak-app[data-phone] .k-object-top {
+    position: static;
+  }
+  .kasnak-app[data-phone] .k-panel-scroll {
+    scroll-padding-top: 12px;
+  }
+}
+/* A lesson keeps a strip above the canvas for itself: the card would lie on the design. */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) {
+  display: flex;
+  flex-direction: column;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap:has(> .k-lesson) > .k-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson {
+  position: static;
+  order: -1;
+  inline-size: auto;
+  max-inline-size: none;
+  max-block-size: 60%;
+  flex: none;
+  padding: 8px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* the list of lessons and the end of one: no design to look at meanwhile */
+.kasnak-app[data-phone='portrait'] .k-canvas-wrap > .k-lesson:has(.k-lesson-list, .k-lesson-icon.ok) {
+  max-block-size: 100%;
+}
+.kasnak-app[data-phone='landscape'] .k-lesson {
+  inline-size: min(300px, 38vw);
+}
+/* the start window makes room for the card, which would lie on its last button */
+.kasnak-app[data-phone='landscape'] .k-canvas-wrap:has(> .k-lesson) .k-empty {
+  left: 8px;
+  width: calc(100% - 28px - min(300px, 38vw));
+  transform: translateY(-50%);
+}
+.kasnak-app[data-phone='portrait']:has(.k-lesson) > .k-statusbar {
+  display: none;
+}
+
+/* ===== held sideways ===== */
+
+.kasnak-app.kasnak-app[data-phone='landscape'] {
+  --k-tools-w: 56px;
+  --k-right-w: 300px;
+  --k-top-h: 44px;
+  grid-template-rows: calc(var(--k-top-h) * var(--k-ui-scale, 1)) minmax(0, 1fr);
+  grid-template-areas:
+    'top top top'
+    'tools main right';
+}
+.kasnak-app.kasnak-app[data-phone='landscape'].k-props-collapsed:not(:has(.k-fn-panel:not([hidden]))) {
+  --k-right-w: 40px;
+}
+/* also on a narrow phone: its button is the only way back to the properties */
+.kasnak-app[data-phone='landscape'] .k-props-strip {
+  display: flex;
+}
+.kasnak-app.kasnak-app[data-phone='landscape'] > .k-toolbar {
+  padding: 0 4px 6px;
+}
+.kasnak-app[data-phone='landscape'] .k-gtab,
+.kasnak-app.kasnak-app[data-phone='landscape'] .k-decorate-btn {
+  min-height: 44px;
+  padding: 0;
+}
+.kasnak-app[data-phone='landscape'] .k-gtab-label,
+.kasnak-app.kasnak-app[data-phone='landscape'] .k-decorate-btn::after {
+  display: none;
+}
+.kasnak-app[data-phone='portrait'] .k-gtab-label,
+.kasnak-app.kasnak-app[data-phone='portrait'] .k-decorate-btn::after {
+  max-width: none;
+  white-space: nowrap;
+}

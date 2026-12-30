@@ -21,6 +21,7 @@ import { columnsKo } from './columns';
 import { convertKo } from './convert'; // D-118
 import { commentsKo } from './comments';
 import { lessonsKo } from './lessons'; // D-119
+import { touchKo } from './touch'; // D-121
 
 export const ko: Localized<Translation> = {
   shell: shellKo,
@@ -44,6 +45,7 @@ export const ko: Localized<Translation> = {
   convert: convertKo,
   comments: commentsKo,
   lessons: lessonsKo,
+  touch: touchKo,
   app: {
     untitled: '제목 없는 디자인',
     unsaved: '저장하지 않은 변경 사항',
@@ -1161,11 +1163,11 @@ export const ko: Localized<Translation> = {
     stopPlace: '배치선 위에 아플리케 원단을 놓은 다음 계속하세요.',
     stopTrim: '고정 땀 가까이에서 원단을 다듬은 다음 계속하세요.',
     exportVideo: '동영상 내보내기…',
-    videoUnsupported: '이 브라우저는 동영상을 녹화할 수 없습니다.',
-    videoDescription: '시험 자수를 선택한 속도로 WebM 동영상으로 녹화합니다.',
+    videoUnsupported: '이 기기에서는 MP4를 만들 수 없고 GIF만 만들 수 있습니다.',
+    videoDescription: '시험 자수를 선택한 속도로 MP4 동영상이나 GIF로 녹화합니다.',
     videoSize: '크기',
     titleCard: '디자인 이름이 있는 제목 화면',
-    videoLength: '동영상은 약 {{time}} 길이가 됩니다(녹화에도 그만큼 걸립니다).',
+    videoLength: '동영상은 약 {{time}} 길이가 됩니다.',
     videoSubtitle: '자수 시간 약 {{time}}',
     record: '녹화',
     recording: '시험 자수를 녹화하는 중…',
@@ -1995,6 +1997,7 @@ export const ko: Localized<Translation> = {
     clickOrder: {
       start: '클릭 순서',
       hint: '수놓을 순서대로 개체를 클릭하세요. Enter로 적용, Backspace로 마지막 클릭 취소, Esc로 취소합니다.',
+      hint_touch: '수놓을 순서대로 개체를 탭하세요.',
       status_other: '개체 {{count}}개 클릭함 · Enter로 적용',
       apply: '순서 적용',
       undo: '마지막 클릭 취소',
@@ -2054,6 +2057,7 @@ export const ko: Localized<Translation> = {
     paste: {
       imageName: '붙여 넣은 이미지',
       useKeyboard: '이미지를 붙여 넣으려면 캔버스에서 Ctrl+V를 누르세요.',
+      useKeyboard_touch: '여기서는 이미지를 붙여 넣을 수 없습니다. 이미지를 파일로 저장한 뒤 그 파일을 추가하세요.',
       noImage: '클립보드에 이미지가 없습니다.',
     },
     panel: {

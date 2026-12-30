@@ -12,6 +12,7 @@ import {
   NAME_HEADER,
   baseName,
   decodeFrame,
+  encodeFrame,
   encodeHeaderValue,
   ensureExtension,
   framePayload,
@@ -29,6 +30,9 @@ export interface DesktopShared {
   /** Id of the active document (fallback target of `mark_saved`). */
   activeDoc: string;
 }
+
+/** Set by the Tauri CLI while it builds the front end (vite.config.ts `envPrefix`). */
+export const MOBILE = /^(android|ios)$/.test(import.meta.env.TAURI_ENV_PLATFORM ?? '');
 
 async function readPath(path: string): Promise<PickedFile> {
   const bytes = new Uint8Array(await callBinary('read_file', { path }));
@@ -74,6 +78,42 @@ export function desktopWindow(): WindowApi {
 
 const frameless = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent);
 
+/** `onOpenFiles`: collect the files the OS handed over, reading each with `read`. */
+const openFilesWith =
+  (read: (path: string) => Promise<PickedFile>) =>
+  (listener: (files: PickedFile[]) => void): (() => void) => {
+    let disposed = false;
+    const drain = async () => {
+      const paths = await call<string[]>('take_open_files').catch(() => [] as string[]);
+      const files: PickedFile[] = [];
+      for (const path of paths) {
+        try {
+          files.push(await read(path));
+        } catch (error) {
+          console.error('[kasnak] cannot read file opened by the OS', path, error);
+        }
+      }
+      if (files.length > 0 && !disposed) listener(files);
+    };
+    const unlisten = listen(OPEN_FILES_EVENT, () => void drain());
+    void drain(); // files that arrived before the UI subscribed
+    return () => {
+      disposed = true;
+      void unlisten.then((stop) => stop()).catch(() => undefined);
+    };
+  };
+
+async function markSaved(shared: DesktopShared, data: Uint8Array, name: string): Promise<void> {
+  if (!name.toLowerCase().endsWith('.kas')) return;
+  // Marks the written snapshot as saved (Rust-side dirty flag / title); never fails the save.
+  const saved = shared.kasRevisions.get(data);
+  await call('mark_saved', {
+    doc: saved?.doc ?? shared.activeDoc,
+    revision: saved?.revision ?? null,
+    name,
+  }).catch(() => undefined);
+}
+
 export function createDesktopHost(shared: DesktopShared): HostApi {
   return {
     buildInfo: __KASNAK_BUILD__,
@@ -95,15 +135,7 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
       }
       await call<void>('write_file', data, { [NAME_HEADER]: encodeHeaderValue(target) });
       const name = baseName(target);
-      if (name.toLowerCase().endsWith('.kas')) {
-        // Marks the written snapshot as saved (Rust-side dirty flag / title); never fails the save.
-        const saved = shared.kasRevisions.get(data);
-        await call('mark_saved', {
-          doc: saved?.doc ?? shared.activeDoc,
-          revision: saved?.revision ?? null,
-          name,
-        }).catch(() => undefined);
-      }
+      await markSaved(shared, data, name);
       return { name, path: target };
     },
 
@@ -151,27 +183,7 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
       await call<void>('clear_recovery', { docKey: docKey ?? null });
     },
 
-    onOpenFiles(listener: (files: PickedFile[]) => void): () => void {
-      let disposed = false;
-      const drain = async () => {
-        const paths = await call<string[]>('take_open_files').catch(() => [] as string[]);
-        const files: PickedFile[] = [];
-        for (const path of paths) {
-          try {
-            files.push(await readPath(path));
-          } catch (error) {
-            console.error('[kasnak] cannot read file opened by the OS', path, error);
-          }
-        }
-        if (files.length > 0 && !disposed) listener(files);
-      };
-      const unlisten = listen(OPEN_FILES_EVENT, () => void drain());
-      void drain(); // files that arrived before the UI subscribed
-      return () => {
-        disposed = true;
-        void unlisten.then((stop) => stop()).catch(() => undefined);
-      };
-    },
+    onOpenFiles: openFilesWith(readPath),
 
     async openUrl(url: string): Promise<void> {
       await call<void>('open_url', { url });
@@ -206,5 +218,75 @@ export function createDesktopHost(shared: DesktopShared): HostApi {
     // wave K3 (D-52, MC-05, OU-14)
     library: createDesktopLibrary(),
     ...desktopHostK3,
+  };
+}
+
+/**
+ * Endings Android knows a type for. It keeps the ending of a second file with the same name only when the
+ * type fits: without one "heart.png" became "heart.png (1)", which no app opens.
+ */
+const KNOWN_TO_ANDROID = /\.(png|svg|pdf|csv|json|zip|mp4|gif|dxf)$/i;
+
+/**
+ * Phones and tablets (D-121): the same services with files by address (src-tauri/src/mobile.rs) and
+ * sharing; no folders, drives, library or in-app updates.
+ */
+export function createMobileHost(shared: DesktopShared): HostApi {
+  const { buildInfo, loadSetting, saveSetting, autosave, takeRecovery, takeRecoveries, clearRecovery, openUrl, crashes } =
+    createDesktopHost(shared);
+  const nameOf = (path: string) => call<string>('file_name', { path });
+  // No `path`: the address of an opened file can only be read, so the first Save asks for a place.
+  const read = async (path: string): Promise<PickedFile> => {
+    const [name, bytes] = await Promise.all([nameOf(path), callBinary('read_file', { path })]);
+    return { name, bytes: new Uint8Array(bytes) };
+  };
+  return {
+    buildInfo,
+    loadSetting,
+    saveSetting,
+    autosave,
+    takeRecovery,
+    takeRecoveries,
+    clearRecovery,
+    openUrl,
+    crashes,
+
+    // No filters: the systems do not know .kas, .dst or .pes and would hide those files.
+    async openFile(): Promise<PickedFile | null> {
+      const path = await open({ multiple: false, directory: false });
+      return path === null ? null : read(path);
+    },
+
+    async saveFile({ defaultName, data, path }): Promise<SavedFile | null> {
+      const type = KNOWN_TO_ANDROID.exec(defaultName)?.[1].toLowerCase() ?? 'application/octet-stream';
+      const target = path ?? (await save({ defaultPath: defaultName, filters: [{ name: '', extensions: [type] }] }));
+      if (target === null) return null;
+      await call<void>('write_file', data, { [NAME_HEADER]: encodeHeaderValue(target) });
+      const name = await nameOf(target);
+      await markSaved(shared, data, name);
+      return { name, path: target };
+    },
+
+    onOpenFiles: openFilesWith(read),
+
+    // The apps' native code sends the event (FilesPlugin.kt, src/mobile.rs).
+    onKeyboard(listener) {
+      const changed = (e: Event) => listener((e as CustomEvent<boolean>).detail);
+      window.addEventListener('kasnak-keyboard', changed);
+      call<boolean>('keyboard_connected').then(listener, () => undefined);
+      return () => window.removeEventListener('kasnak-keyboard', changed);
+    },
+
+    async shareFiles(files): Promise<void> {
+      if (/Android/.test(navigator.userAgent)) {
+        const header = files.map((f) => ({ name: f.name, length: f.data.byteLength }));
+        await call<void>('share_files', encodeFrame(header, files.map((f) => f.data)));
+        return;
+      }
+      const list = files.map((f) => new File([f.data as BlobPart], f.name, { type: 'application/octet-stream' }));
+      await navigator.share({ files: list }).catch((e: unknown) => {
+        if (!(e instanceof Error && e.name === 'AbortError')) throw e; // the user closed the sheet
+      });
+    },
   };
 }

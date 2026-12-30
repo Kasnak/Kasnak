@@ -38,6 +38,8 @@ import { convertTr } from '../convert/i18n';
 import { commentsTr } from '../comments/i18n';
 // D-119: beginner lessons
 import { lessonsTr } from '../lessons/i18n';
+// D-121: what touch screens say instead
+import { touchTr } from './touch';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -70,6 +72,7 @@ export const tr: Translation = {
   convert: convertTr,
   comments: commentsTr,
   lessons: lessonsTr,
+  touch: touchTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',
@@ -1235,11 +1238,11 @@ export const tr: Translation = {
     stopPlace: 'Aplike kumaşını yerleştirme çizgisinin üzerine koyun, sonra devam edin.',
     stopTrim: 'Kumaşı tutturma dikişlerinin hemen dışından kesin, sonra devam edin.',
     exportVideo: 'Videoyu dışa aktar…',
-    videoUnsupported: 'Bu tarayıcı video kaydedemiyor.',
-    videoDescription: 'Dikimi seçilen hızda WebM video olarak kaydeder.',
+    videoUnsupported: 'Bu cihaz MP4 oluşturamıyor, yalnızca GIF.',
+    videoDescription: 'Dikimi seçilen hızda MP4 video veya GIF olarak kaydeder.',
     videoSize: 'Boyut',
     titleCard: 'Tasarım adıyla başlık kartı',
-    videoLength: 'Video yaklaşık {{time}} sürecek (kayıt da bu kadar sürer).',
+    videoLength: 'Video yaklaşık {{time}} sürecek.',
     videoSubtitle: 'Dikim süresi yaklaşık {{time}}',
     record: 'Kaydet',
     recording: 'Dikim kaydediliyor…',
@@ -2084,6 +2087,7 @@ export const tr: Translation = {
     clickOrder: {
       start: 'Tıklama sırası',
       hint: 'Nesnelere dikilecekleri sırayla tıklayın. Enter uygular, Geri tuşu son tıklamayı geri alır, Esc vazgeçer.',
+      hint_touch: 'Nesnelere dikilecekleri sırayla dokunun.',
       status_one: '{{count}} nesne tıklandı · Enter uygular',
       status_other: '{{count}} nesne tıklandı · Enter uygular',
       apply: 'Sırayı uygula',
@@ -2147,6 +2151,7 @@ export const tr: Translation = {
     paste: {
       imageName: 'Yapıştırılan görsel',
       useKeyboard: 'Görsel yapıştırmak için tuvalde Ctrl+V’ye basın.',
+      useKeyboard_touch: 'Burada görsel yapıştırılamıyor. Görseli dosya olarak kaydedip oradan ekleyin.',
       noImage: 'Panoda görsel yok.',
     },
     panel: {

@@ -23,6 +23,16 @@ function messageOf(error: unknown): string {
   }
 }
 
+/** Android's web view hides request bodies from the app; Tauri would then send every byte as a number in JSON. */
+function asBase64(bytes: ArrayBuffer | ArrayBufferView): Promise<{ base64: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ base64: (reader.result as string).split(',')[1] ?? '' });
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([bytes as BlobPart]));
+  });
+}
+
 /** Invoke a command; rejections become `DesktopIpcError`. */
 export async function call<T>(
   command: string,
@@ -30,7 +40,8 @@ export async function call<T>(
   headers?: Record<string, string>,
 ): Promise<T> {
   try {
-    return await invoke<T>(command, args, headers ? { headers } : undefined);
+    const text = import.meta.env.TAURI_ENV_PLATFORM === 'android' && (args instanceof ArrayBuffer || ArrayBuffer.isView(args));
+    return await invoke<T>(command, text ? await asBase64(args) : args, headers ? { headers } : undefined);
   } catch (error) {
     throw new DesktopIpcError(command, messageOf(error));
   }

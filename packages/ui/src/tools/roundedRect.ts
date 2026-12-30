@@ -5,6 +5,7 @@
 import type { KObject, Path, PathNode, Point } from '@kasnak/engine-api';
 import { applyAffine, IDENTITY_AFFINE, invert } from '../lib/geometry';
 import type { AppState } from '../store/store';
+import { roomInside } from '../lib/fingers';
 
 /** Radii: top-left, top-right, bottom-right, bottom-left (mm). */
 export type Radii = [number, number, number, number];
@@ -115,6 +116,7 @@ export function radiusHandles(rr: SelectedRoundedRect, toScreen: (p: Point) => P
   const s1 = toScreen(applyAffine(m, { x: 1, y: 0 }));
   const pxPerLocal = Math.max(1e-9, Math.hypot(s1.x - s0.x, s1.y - s0.y));
   void scale;
+  if (!roomInside((rr.rect.x1 - rr.rect.x0) * pxPerLocal, (rr.rect.y1 - rr.rect.y0) * pxPerLocal)) return [];
   const minLocal = Math.min(minPx / pxPerLocal, maxRadius(rr.rect));
   const { x0, y0, x1, y1, radii } = rr.rect;
   const corners: [Point, Point][] = [

@@ -186,41 +186,22 @@ describe('fabric in the live view and the simulator', () => {
 describe('sew-out video (D-41)', () => {
   it('passes the fabric pieces to its renderer right after the pattern', async () => {
     made.length = 0;
-    // a browser with canvas capture and MediaRecorder (jsdom has neither)
     const fakeCtx = new Proxy({}, { get: () => () => undefined, set: () => true });
     const getContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = ((type: string) => (type === '2d' ? fakeCtx : null)) as unknown as typeof getContext;
-    (HTMLCanvasElement.prototype as unknown as { captureStream: () => unknown }).captureStream = () => ({ getVideoTracks: () => [], getTracks: () => [] });
-    class FakeRecorder {
-      state = 'inactive';
-      onstop: (() => void) | null = null;
-      ondataavailable: ((e: { data: Blob }) => void) | null = null;
-      static isTypeSupported() {
-        return true;
-      }
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        this.state = 'inactive';
-        this.onstop?.();
-      }
-    }
-    vi.stubGlobal('MediaRecorder', FakeRecorder);
     try {
       const pieces: FabricPiece[] = [{ rings: [[0, 0, 10, 0, 10, 10]], color: '#c8102e', tileMm: 40, fromCommand: 3 }];
       const pattern = { revision: 1, buffer: encodeBuffer([{ x: 0, y: 0, kind: CMD_STITCH, block: 0 }]), threads: [{ color: '#000000', name: 'Black' }] };
       const abort = new AbortController();
       abort.abort();
       await expect(
-        recordSewOut(pattern, { total: 1 } as never, null, { width: 64, height: 36, speed: 10, title: null, fabric: '#ffffff', hoop: null, realistic: true, fabrics: pieces }, () => undefined, abort.signal),
+        recordSewOut(pattern, { total: 1 } as never, null, { format: 'gif', width: 64, height: 36, speed: 10, title: null, fabric: '#ffffff', hoop: null, realistic: true, fabrics: pieces }, () => undefined, abort.signal),
       ).rejects.toThrow(/Cancelled/);
       const names = made[0].calls.map(([n]) => n);
       expect(names.slice(0, 2)).toEqual(['setPattern', 'setFabrics']);
       expect(made[0].calls[1][1][0]).toBe(pieces);
     } finally {
       HTMLCanvasElement.prototype.getContext = getContext;
-      delete (HTMLCanvasElement.prototype as unknown as { captureStream?: unknown }).captureStream;
     }
   });
 });

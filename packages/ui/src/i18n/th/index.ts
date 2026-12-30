@@ -21,6 +21,7 @@ import { columnsTh } from './columns';
 import { convertTh } from './convert'; // D-118
 import { commentsTh } from './comments';
 import { lessonsTh } from './lessons'; // D-119
+import { touchTh } from './touch'; // D-121
 
 export const th: Localized<Translation> = {
   shell: shellTh,
@@ -44,6 +45,7 @@ export const th: Localized<Translation> = {
   convert: convertTh,
   comments: commentsTh,
   lessons: lessonsTh,
+  touch: touchTh,
   app: {
     untitled: 'ลายปักไม่มีชื่อ',
     unsaved: 'การเปลี่ยนแปลงที่ยังไม่บันทึก',
@@ -1161,11 +1163,11 @@ export const th: Localized<Translation> = {
     stopPlace: 'วางผ้าปะทับเส้นวางตำแหน่ง แล้วทำต่อ',
     stopTrim: 'ตัดผ้าชิดฝีเข็มยึด แล้วทำต่อ',
     exportVideo: 'ส่งออกวิดีโอ…',
-    videoUnsupported: 'เบราว์เซอร์นี้บันทึกวิดีโอไม่ได้',
-    videoDescription: 'บันทึกการปักทดสอบเป็นวิดีโอ WebM ตามความเร็วที่เลือก',
+    videoUnsupported: 'อุปกรณ์นี้สร้าง MP4 ไม่ได้ สร้างได้เฉพาะ GIF',
+    videoDescription: 'บันทึกการปักทดสอบเป็นวิดีโอ MP4 หรือ GIF ตามความเร็วที่เลือก',
     videoSize: 'ขนาด',
     titleCard: 'หน้าชื่อเรื่องพร้อมชื่อลายปัก',
-    videoLength: 'วิดีโอจะยาวประมาณ {{time}} (การบันทึกใช้เวลาเท่ากัน)',
+    videoLength: 'วิดีโอจะยาวประมาณ {{time}}',
     videoSubtitle: 'เวลาปักประมาณ {{time}}',
     record: 'บันทึก',
     recording: 'กำลังบันทึกการปักทดสอบ…',
@@ -1995,6 +1997,7 @@ export const th: Localized<Translation> = {
     clickOrder: {
       start: 'ลำดับการคลิก',
       hint: 'คลิกวัตถุตามลำดับที่ควรปัก Enter เพื่อใช้ Backspace ย้อนการคลิกล่าสุด Esc ยกเลิก',
+      hint_touch: 'แตะวัตถุตามลำดับที่ควรปัก',
       status_other: 'คลิกแล้ว {{count}} วัตถุ · Enter เพื่อใช้',
       apply: 'ใช้ลำดับ',
       undo: 'เลิกทำการคลิกล่าสุด',
@@ -2054,6 +2057,7 @@ export const th: Localized<Translation> = {
     paste: {
       imageName: 'ภาพที่วาง',
       useKeyboard: 'กด Ctrl+V บนพื้นที่ทำงานเพื่อวางภาพ',
+      useKeyboard_touch: 'วางภาพที่นี่ไม่ได้ ให้บันทึกภาพเป็นไฟล์แล้วเพิ่มจากไฟล์นั้น',
       noImage: 'ไม่มีภาพในคลิปบอร์ด',
     },
     panel: {

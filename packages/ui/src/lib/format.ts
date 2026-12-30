@@ -5,7 +5,7 @@ export function formatInt(n: number, locale: string): string {
 }
 
 export function formatNum(n: number, locale: string, decimals = 1): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: decimals, minimumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: decimals, minimumFractionDigits: 0 }).format(Math.round(n * 10 ** decimals) === 0 ? 0 : n); // never "-0"
 }
 
 /** Split seconds into hours / minutes / seconds for display ("1 h 05 min", "4 min", "35 s"). */

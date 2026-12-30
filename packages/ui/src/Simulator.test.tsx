@@ -72,9 +72,14 @@ describe('sewing simulator', () => {
     // speeds ×1 … Max, the time and stitch counters
     expect(within(panel).getAllByRole('radio').map((r) => r.textContent)).toEqual(['×1', '×2', '×5', '×10', '×50', 'Max']);
     expect(within(panel).getByText(/^Stitch 0 of/)).toBeTruthy();
-    // no WebAudio / MediaRecorder in this browser: no sound switch, video export disabled
+    // no WebAudio in this browser: no sound switch
     expect(within(panel).queryByRole('switch', { name: 'Sound' })).toBeNull();
-    expect(within(panel).getByRole('button', { name: /Export video/ }).hasAttribute('disabled')).toBe(true);
+    // no H.264 encoder either: the video window offers the GIF alone and says so
+    fireEvent.click(within(panel).getByRole('button', { name: /Export video/ }));
+    const video = await screen.findByRole('dialog', { name: /Export video/ });
+    await waitFor(() => expect(within(video).getAllByRole('radio').map((r) => r.textContent)).toEqual(['GIF']));
+    expect(within(video).getByText(/can’t make an MP4/)).toBeTruthy();
+    fireEvent.click(within(video).getByRole('button', { name: 'Cancel' }));
     // the sewing order: clicking a card jumps there, the object being sewn is highlighted
     const list = screen.getByRole('listbox', { name: 'Sewing order' });
     await waitFor(() => expect(within(list).getAllByRole('option')[0].getAttribute('aria-current')).toBe('step'));

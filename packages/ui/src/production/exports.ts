@@ -117,6 +117,8 @@ export interface ExportRequest {
   /** Also write the worksheet PDF / a preview PNG (OU-08), once. */
   worksheet?: boolean;
   png?: boolean;
+  /** Hand the files to another app instead of saving them (`host.shareFiles`). */
+  share?: boolean;
 }
 
 /** What an export wrote, and what it could not write with the reason (the dialog lists those). */
@@ -166,6 +168,7 @@ export async function runExport(c: Controller, req: ExportRequest): Promise<Expo
   const stem = safeFileStem(req.stem, 'design');
   const options = machineExportOptions(s, req.colorway);
   const machineFile = (format: Format) => withBusy(c, c.t('busy.exporting'), () => c.run(() => (options ? engine.exportMachine(format, options) : engine.exportMachine(format))));
+  if (req.share) return shareExport(c, req, stem, machineFile);
   if (req.formats.length > 1) return exportMany(c, req, stem, machineFile);
   const format = req.formats[0];
   const fileName = `${stem}.${format}`;
@@ -194,6 +197,21 @@ export async function runExport(c: Controller, req: ExportRequest): Promise<Expo
   } catch (e) {
     c.toast('error', c.t('errors.export', { message: errorMessage(e) }));
     return { written: [], failed: [{ name: fileName, reason: errorMessage(e) }] };
+  }
+}
+
+/** Phones: the same files, offered to other apps in one go. */
+async function shareExport(c: Controller, req: ExportRequest, stem: string, machineFile: (f: Format) => Promise<Uint8Array>): Promise<ExportResult> {
+  const files: { name: string; data: Uint8Array }[] = [];
+  try {
+    for (const f of req.formats) files.push({ name: `${stem}.${f}`, data: await machineFile(f) });
+    if (req.worksheet && reportAvailable(c)) files.push({ name: `${stem}-worksheet.pdf`, data: await worksheetPdf(c, req.colorway) });
+    if (req.png) files.push({ name: `${stem}.png`, data: await previewPng(c, req.colorway) });
+    await c.root.host.shareFiles!(files);
+    return { written: files.map((f) => ({ name: f.name, path: null })), failed: [] };
+  } catch (e) {
+    c.toast('error', c.t('library.share.failed', { message: errorMessage(e) }));
+    return { written: [], failed: [{ name: stem, reason: errorMessage(e) }] };
   }
 }
 

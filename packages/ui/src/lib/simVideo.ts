@@ -1,34 +1,28 @@
-// Sew-out video export (D-41): an offscreen stitch renderer plays the pattern at a chosen speed
-// into a 2D canvas (fabric, hoop, stitches, needle, optional title card), recorded to WebM with
-// MediaRecorder + canvas.captureStream. Real-time recording: the video takes total / speed.
-// Frames are pushed with `requestFrame()` right after each composite (captureStream(0), see
-// docs/renderer.md §8), so recording does not depend on requestAnimationFrame or page visibility.
-// MediaRecorder leaves the WebM duration empty; fix-webm-duration writes it so players can seek.
+// Sew-out video export (D-41): an offscreen stitch renderer plays the pattern at a chosen speed into a 2D canvas
+// (fabric, hoop, stitches, needle, optional title card), saved as MP4 (lib/mp4.ts) or GIF (lib/gif.ts).
+// Picture by picture, not in real time: the next one is drawn when the file has the last one, so a slow phone
+// takes longer but loses nothing.
 
 import type { PatternData, Rect } from '@kasnak/engine-api';
 import type { FabricPiece } from '@kasnak/renderer';
-import fixWebmDuration from 'fix-webm-duration';
 import { createRenderer } from '../canvas/renderer';
+import { gifWriter } from './gif';
+import { mp4Config, mp4Writer } from './mp4';
 import { progressAt, type Timeline } from './sim';
 
-export function videoSupported(): boolean {
-  try {
-    return (
-      typeof MediaRecorder !== 'undefined' &&
-      typeof document !== 'undefined' &&
-      typeof (document.createElement('canvas') as HTMLCanvasElement & { captureStream?: unknown }).captureStream === 'function'
-    );
-  } catch {
-    return false;
-  }
-}
+export type VideoFormat = 'mp4' | 'gif';
+/** Pictures a second; a GIF counts in hundredths of a second, and more would only make it larger. */
+const FPS: Record<VideoFormat, number> = { mp4: 30, gif: 10 };
+
+/** Can this device make an MP4 of this size? A GIF always works. */
+export const mp4Supported = async (width: number, height: number): Promise<boolean> => !!(await mp4Config(width, height, FPS.mp4));
 
 export interface SewOutVideo {
+  format: VideoFormat;
   width: number;
   height: number;
-  /** Multiple of machine time (0 = as fast as the frames allow: the whole sew-out in ~20 s). */
+  /** Multiple of machine time (0 = the whole sew-out in ~20 s). */
   speed: number;
-  fps?: number;
   /** Title card text (design name), null = none. */
   title: string | null;
   subtitle?: string;
@@ -39,17 +33,6 @@ export interface SewOutVideo {
   fabrics?: readonly FabricPiece[] | null;
 }
 
-function pickMime(): string {
-  for (const m of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
-    try {
-      if (MediaRecorder.isTypeSupported(m)) return m;
-    } catch {
-      /* older browsers */
-    }
-  }
-  return 'video/webm';
-}
-
 /** Record the sew-out; `onProgress` gets 0..1; rejects with AbortError when `signal` aborts. */
 export async function recordSewOut(
   pattern: PatternData,
@@ -58,19 +41,18 @@ export async function recordSewOut(
   o: SewOutVideo,
   onProgress: (f: number) => void,
   signal: AbortSignal,
-): Promise<Blob> {
-  const fps = o.fps ?? 30;
+): Promise<Uint8Array> {
+  const fps = FPS[o.format];
   const out = document.createElement('canvas');
   out.width = o.width;
   out.height = o.height;
-  const ctx = out.getContext('2d');
+  const ctx = out.getContext('2d', { willReadFrequently: o.format === 'gif' });
   if (!ctx) throw new Error('2D canvas unavailable');
   const glCanvas = document.createElement('canvas');
   const r = createRenderer(glCanvas);
   r.resize(o.width, o.height, 1);
   r.setPattern(pattern.buffer, pattern.threads.map((t) => t.color));
   r.setFabrics(o.fabrics?.length ? o.fabrics : null); // ui-decor (K5, AP-07)
-  r.setOptions({ simulation: { untrimmedJumps: true, needle: true, recent: 0 } });
 
   // view: the hoop and the design with a margin
   const hw = (o.hoop?.width ?? 100) / 2;
@@ -92,18 +74,6 @@ export async function recordSewOut(
   const titleSeconds = o.title ? 2 : 0;
   const holdSeconds = 1.5;
   const totalSeconds = titleSeconds + sewSeconds + holdSeconds;
-
-  type FrameTrack = MediaStreamTrack & { requestFrame?: () => void };
-  const manual = typeof window !== 'undefined' && 'CanvasCaptureMediaStreamTrack' in window;
-  const stream = (out as HTMLCanvasElement & { captureStream(fps?: number): MediaStream }).captureStream(manual ? 0 : fps);
-  const track = stream.getVideoTracks()[0] as FrameTrack | undefined;
-  const pushFrame = () => {
-    if (manual) track?.requestFrame?.();
-  };
-  const recorder = new MediaRecorder(stream, { mimeType: pickMime(), videoBitsPerSecond: 6_000_000 });
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  const stopped = new Promise<void>((res) => (recorder.onstop = () => res()));
 
   const drawBase = () => {
     ctx.fillStyle = '#e9ebef';
@@ -136,44 +106,51 @@ export async function recordSewOut(
     }
   };
   const drawSew = (progress: number) => {
-    r.setOptions({ mode: o.realistic ? 'realistic' : 'flat', showJumps: false, progress, background: undefined });
+    // the needle and its foot leave at the end, or they cover the last letter
+    const simulation = { untrimmedJumps: true, needle: progress < timeline.count, recent: 0 };
+    r.setOptions({ mode: o.realistic ? 'realistic' : 'flat', showJumps: false, progress, background: undefined, simulation });
     r.render();
     drawBase();
     ctx.drawImage(glCanvas, 0, 0, o.width, o.height);
   };
 
-  recorder.start(250);
-  const t0 = performance.now();
+  const frames = Math.ceil(totalSeconds * fps);
+  let shown: number | undefined;
+  const draw = (i: number) => {
+    const t = i / fps;
+    const progress = t < titleSeconds ? -1 : progressAt(timeline, (t - titleSeconds) * speed);
+    if (progress !== shown) progress < 0 ? drawTitle() : drawSew(progress); // the title and the end stand still
+    shown = progress;
+    onProgress((i + 1) / frames);
+  };
+  /** Lets the window show the progress and take a tap on Cancel. */
+  const pause = async () => {
+    await new Promise((res) => setTimeout(res));
+    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+  };
+  let mp4: ReturnType<typeof mp4Writer> | undefined;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const frame = () => {
-        if (signal.aborted) {
-          reject(new DOMException('Cancelled', 'AbortError'));
-          return;
-        }
-        const t = (performance.now() - t0) / 1000;
-        if (t < titleSeconds) drawTitle();
-        else {
-          const simT = Math.min(timeline.total, (t - titleSeconds) * speed);
-          drawSew(progressAt(timeline, simT));
-        }
-        pushFrame(); // same task as the render + composite
-        onProgress(Math.min(1, t / totalSeconds));
-        if (t >= totalSeconds) resolve();
-        else setTimeout(frame, 1000 / fps);
-      };
-      frame();
-    });
+    await pause();
+    if (o.format === 'gif') {
+      const gif = gifWriter(o.width, o.height, 100 / fps);
+      for (let i = 0; i < frames; i++) {
+        draw(i);
+        gif.add(ctx.getImageData(0, 0, o.width, o.height).data);
+        await pause();
+      }
+      return gif.end();
+    }
+    const config = await mp4Config(o.width, o.height, fps);
+    if (!config) throw new Error('no H.264 encoder');
+    mp4 = mp4Writer(config, fps);
+    for (let i = 0; i < frames; i++) {
+      draw(i);
+      await mp4.add(out);
+      await pause();
+    }
+    return await mp4.end();
   } finally {
-    if (recorder.state !== 'inactive') recorder.stop();
-    await stopped;
-    stream.getTracks().forEach((tr) => tr.stop());
+    mp4?.close();
     r.dispose();
-  }
-  const blob = new Blob(chunks, { type: 'video/webm' });
-  try {
-    return await fixWebmDuration(blob, performance.now() - t0, { logger: false });
-  } catch {
-    return blob;
   }
 }

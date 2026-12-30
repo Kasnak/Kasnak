@@ -38,8 +38,11 @@ import { convertEn } from '../convert/i18n';
 import { commentsEn } from '../comments/i18n';
 // D-119: beginner lessons
 import { lessonsEn } from '../lessons/i18n';
+// D-121: what touch screens say instead
+import { touchEn } from './touch';
 
 export const en = {
+  touch: touchEn,
   // ui-shell (K1/K2)
   shell: shellEn,
   brushes: brushesEn,
@@ -1237,11 +1240,11 @@ export const en = {
     stopPlace: 'Place the appliqué fabric over the placement line, then continue.',
     stopTrim: 'Trim the fabric close to the tack-down stitches, then continue.',
     exportVideo: 'Export video…',
-    videoUnsupported: 'This browser can’t record video.',
-    videoDescription: 'Records the sew-out as a WebM video at the chosen speed.',
+    videoUnsupported: 'This device can’t make an MP4, only a GIF.',
+    videoDescription: 'Records the sew-out as an MP4 video or a GIF at the chosen speed.',
     videoSize: 'Size',
     titleCard: 'Title card with the design name',
-    videoLength: 'The video will be about {{time}} long (recording takes as long).',
+    videoLength: 'The video will be about {{time}} long.',
     videoSubtitle: 'Sewing time about {{time}}',
     record: 'Record',
     recording: 'Recording the sew-out…',
@@ -2087,6 +2090,7 @@ export const en = {
     clickOrder: {
       start: 'Click order',
       hint: 'Click the objects in the order they should be sewn. Enter applies, Backspace takes the last click back, Esc cancels.',
+      hint_touch: 'Tap the objects in the order they should be sewn.',
       status_one: '{{count}} object clicked · Enter applies',
       status_other: '{{count}} objects clicked · Enter applies',
       apply: 'Apply order',
@@ -2150,6 +2154,7 @@ export const en = {
     paste: {
       imageName: 'Pasted image',
       useKeyboard: 'Press Ctrl+V on the canvas to paste an image.',
+      useKeyboard_touch: 'Pictures cannot be pasted here. Save the picture as a file and add it from there.',
       noImage: 'There is no image on the clipboard.',
     },
     panel: {

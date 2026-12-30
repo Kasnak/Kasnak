@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FRAME_MAGIC } from './frame';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { FRAME_MAGIC, decodeFrame, framePayload } from './frame';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -12,7 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }));
 
-const { createDesktopHost } = await import('./host');
+const { createDesktopHost, createMobileHost } = await import('./host');
 
 function frame(header: unknown, payload: Uint8Array): ArrayBuffer {
   const json = new TextEncoder().encode(JSON.stringify(header));
@@ -137,5 +138,71 @@ describe('desktop host', () => {
     invoke.mockResolvedValueOnce(status);
     expect(await host.crashes!.status()).toEqual(status);
     expect(invoke).toHaveBeenLastCalledWith('crash_status', undefined, undefined);
+  });
+});
+
+describe('phone and tablet host (D-121)', () => {
+  const shared = () => ({ kasRevisions: new WeakMap<Uint8Array, { doc: string; revision: number }>(), activeDoc: 'doc-1' });
+  const uri = 'content://com.android.providers.downloads.documents/document/42';
+  const answers = (map: Record<string, unknown>) => invoke.mockImplementation(async (cmd: string) => map[cmd]);
+
+  beforeEach(() => {
+    invoke.mockReset();
+    vi.mocked(open).mockReset();
+    vi.mocked(save).mockReset();
+  });
+
+  it('opens by address: the real name, no filters, and no path to overwrite', async () => {
+    vi.mocked(open).mockResolvedValue(uri as never);
+    answers({ file_name: 'gül.dst', read_file: new Uint8Array([1, 2]).buffer });
+    const file = await createMobileHost(shared()).openFile({ filters: [{ name: 'Tajima', extensions: ['dst'] }] });
+    expect(open).toHaveBeenCalledWith({ multiple: false, directory: false });
+    expect(file).toEqual({ name: 'gül.dst', bytes: new Uint8Array([1, 2]) });
+  });
+
+  it('a saved file can be saved again without asking', async () => {
+    vi.mocked(save).mockResolvedValue(uri);
+    answers({ file_name: 'rose.kas' });
+    const host = createMobileHost(shared());
+    const options = { defaultName: 'rose.kas', filters: [], data: new Uint8Array([7]) };
+    const saved = await host.saveFile(options);
+    expect(saved).toEqual({ name: 'rose.kas', path: uri });
+    await host.saveFile({ ...options, path: saved!.path });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'write_file')).toHaveLength(2);
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'mark_saved')).toHaveLength(2);
+  });
+
+  it('says the type of a new file, or Android puts "(1)" behind the ending of the second one', async () => {
+    vi.mocked(save).mockResolvedValue(null);
+    const types: unknown[] = [];
+    for (const defaultName of ['rose.kas', 'rose.dst', 'rose.PNG', 'rose.csv', 'no ending']) {
+      await createMobileHost(shared()).saveFile({ defaultName, filters: [], data: new Uint8Array([7]) });
+      types.push(vi.mocked(save).mock.lastCall![0]!.filters![0].extensions);
+    }
+    const other = ['application/octet-stream'];
+    expect(types).toEqual([other, other, ['png'], ['csv'], other]);
+  });
+
+  it('shares files on Android as one frame', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15)' });
+    answers({});
+    await createMobileHost(shared()).shareFiles!([
+      { name: 'rose.dst', data: new Uint8Array([1, 2]) },
+      { name: 'rose.png', data: new Uint8Array([3]) },
+    ]);
+    vi.unstubAllGlobals();
+    const [cmd, body] = invoke.mock.calls[0] as [string, Uint8Array];
+    expect(cmd).toBe('share_files');
+    const sent = decodeFrame<{ name: string; length: number }[]>(body.buffer as ArrayBuffer);
+    expect(sent.header).toEqual([{ name: 'rose.dst', length: 2 }, { name: 'rose.png', length: 1 }]);
+    expect(Array.from(framePayload(body.buffer as ArrayBuffer, sent))).toEqual([1, 2, 3]);
+  });
+
+  it('leaves out what phones do not have', () => {
+    const host = createMobileHost(shared());
+    for (const member of ['library', 'removableDrives', 'revealPath', 'pickFolder', 'writeFile', 'updates', 'window', 'appMenu'] as const) {
+      expect(host[member]).toBeUndefined();
+    }
   });
 });

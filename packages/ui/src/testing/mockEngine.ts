@@ -517,7 +517,7 @@ export function generateRuns(o: KObject): Point[][] {
 // ----- engine -------------------------------------------------------------------------------------
 
 export interface MockEngineOptions {
-  platform?: 'desktop' | 'web';
+  platform?: 'desktop' | 'web' | 'mobile';
   features?: Partial<Features>;
   /** Include the AI API (desktop). Default: platform === 'desktop'. */
   ai?: boolean;

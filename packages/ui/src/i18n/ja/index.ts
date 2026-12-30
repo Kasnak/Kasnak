@@ -21,6 +21,7 @@ import { columnsJa } from './columns';
 import { convertJa } from './convert'; // D-118
 import { commentsJa } from './comments';
 import { lessonsJa } from './lessons'; // D-119
+import { touchJa } from './touch'; // D-121
 
 export const ja: Localized<Translation> = {
   shell: shellJa,
@@ -44,6 +45,7 @@ export const ja: Localized<Translation> = {
   convert: convertJa,
   comments: commentsJa,
   lessons: lessonsJa,
+  touch: touchJa,
   app: {
     untitled: '無題のデザイン',
     unsaved: '未保存の変更',
@@ -1161,11 +1163,11 @@ export const ja: Localized<Translation> = {
     stopPlace: '配置線の上にアップリケ布を置いてから、続行してください。',
     stopTrim: '仮止めのステッチの際で布を切りそろえてから、続行してください。',
     exportVideo: '動画を書き出し…',
-    videoUnsupported: 'このブラウザーでは動画を録画できません。',
-    videoDescription: '選んだ速度で、縫う様子を WebM 動画として録画します。',
+    videoUnsupported: 'この端末では MP4 を作れません。GIF のみです。',
+    videoDescription: '選んだ速度で、縫う様子を MP4 動画または GIF として録画します。',
     videoSize: 'サイズ',
     titleCard: 'デザイン名のタイトルカード',
-    videoLength: '動画の長さは約 {{time}} です（録画にも同じ時間がかかります）。',
+    videoLength: '動画の長さは約 {{time}} です。',
     videoSubtitle: '刺しゅう時間 約 {{time}}',
     record: '録画',
     recording: '縫う様子を録画中…',
@@ -1995,6 +1997,7 @@ export const ja: Localized<Translation> = {
     clickOrder: {
       start: 'クリック順',
       hint: '縫う順にオブジェクトをクリックしてください。Enter で適用、Backspace で最後のクリックを取り消し、Esc でキャンセルします。',
+      hint_touch: '縫う順にオブジェクトをタップしてください。',
       status_other: '{{count}}個のオブジェクトをクリック済み · Enter で適用',
       apply: '順序を適用',
       undo: '最後のクリックを取り消す',
@@ -2054,6 +2057,7 @@ export const ja: Localized<Translation> = {
     paste: {
       imageName: '貼り付けた画像',
       useKeyboard: '画像を貼り付けるには、キャンバス上で Ctrl+V を押してください。',
+      useKeyboard_touch: 'ここでは画像を貼り付けられません。画像をファイルとして保存し、そこから追加してください。',
       noImage: 'クリップボードに画像がありません。',
     },
     panel: {

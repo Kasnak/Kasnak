@@ -270,27 +270,24 @@ blockRanges(decoded): BlockRange[]
 The helpers also accept a raw `ArrayBuffer`; lookup tables are cached per object identity (a
 `WeakMap`), so do not mutate a buffer after passing it — pass a new one for new data.
 
-### Video export (WebM)
-`preserveDrawingBuffer` is **not** required. Render each frame and hand it to the stream in the
-same task:
+### Video export
+`preserveDrawingBuffer` is **not** required. Render each frame and hand it over in the same task, then wait until
+the encoder has room:
 ```ts
-const stream = canvas.captureStream(0);                      // 0 = frames only on requestFrame()
-const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
-const rec = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 8e6 });
-rec.start();
 for (let f = 0; f <= frames; f++) {
   renderer.setOptions({ progress: f === frames ? undefined : (total * f) / frames });
   renderer.render();
-  track.requestFrame();                                      // same task as render()
-  await new Promise((r) => setTimeout(r, 1000 / fps));       // MediaRecorder timestamps by wall clock
+  const frame = new VideoFrame(canvas, { timestamp: (f * 1e6) / fps });   // same task as render()
+  encoder.encode(frame);
+  frame.close();
+  while (encoder.encodeQueueSize > 2) await new Promise((r) => setTimeout(r, 4));
 }
-rec.stop();
 ```
+- Do not record with `captureStream` + `MediaRecorder`: it runs in real time, and a device that cannot follow drops
+  frames without a word (a phone kept only the title of a video). `packages/ui/src/lib/simVideo.ts` is the real one.
 - Set an opaque `background` for the export (transparent pixels encode as black).
 - The video size is the canvas backing size (`resize(cssW, cssH, dpr)`); for a fixed export size
   use a separate canvas + renderer with `resize(1920, 1080, 1)` (it need not be visible).
-- `captureStream(30)` with a requestAnimationFrame loop that calls `render()` every frame also
-  works, but stalls when the page is hidden; the requestFrame loop above does not depend on rAF.
 - Use `createStitchRenderer(canvas, { preserveDrawingBuffer: true })` only if frames must be read
   outside the rendering task (e.g. `toBlob` later); it costs some speed.
 Verified in Chromium: 6 s / 30 fps export of the demo (1024×663, VP9, ~1.1 MB); decoded frames

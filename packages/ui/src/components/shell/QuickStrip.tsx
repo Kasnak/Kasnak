@@ -8,6 +8,7 @@ import * as Popover from '@radix-ui/react-popover';
 import * as CM from '@radix-ui/react-context-menu';
 import { ChevronLeft, ChevronRight, Command, Pin, PinOff, Plus } from 'lucide-react';
 import { useAppShallow, useController, useApp } from '../../app/context';
+import { coarsePointer, openWithoutKeyboard } from '../../app/device';
 import { useActions } from '../../app/useActions';
 import { formatCombo, type Action } from '../../app/actions';
 import { IconButton } from '../common/controls';
@@ -91,10 +92,10 @@ function QuickPicker({ empty }: { empty: boolean }) {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-quick-popover" align="start" sideOffset={6} collisionPadding={8}>
+        <Popover.Content className="k-popover k-quick-popover" align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <h4 className="k-popover-title">{t('shell.quick.title')}</h4>
-          <p className="k-popover-hint">{t('shell.quick.hint')}</p>
-          <input className="k-input k-quick-search" autoFocus value={q} placeholder={t('shell.quick.search')} aria-label={t('shell.quick.search')} onChange={(e) => setQ(e.target.value)} />
+          <p className="k-popover-hint k-key-words">{t('shell.quick.hint')}</p>
+          <input className="k-input k-quick-search" autoFocus={!coarsePointer()} value={q} placeholder={t('shell.quick.search')} aria-label={t('shell.quick.search')} onChange={(e) => setQ(e.target.value)} />
           <ul className="k-quick-list" aria-label={t('shell.quick.title')}>
             {items.map(({ a, label, group }) => {
               const on = ids.includes(a.id);

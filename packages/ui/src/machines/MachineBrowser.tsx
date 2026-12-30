@@ -10,6 +10,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { MachineProfile } from '@kasnak/engine-api';
 import { useApp } from '../app/context';
+import { coarsePointer, openWithoutKeyboard } from '../app/device';
 import { formatLength, unitSymbol } from '../lib/units';
 import { useLengthUnit } from '../components/common/useLengthUnit';
 import { GENERIC_BRAND, groupByClass, largestHoop, machineMatches, machineName } from './machineList';
@@ -137,10 +138,10 @@ export function MachineMenu({ label, ...props }: MachineBrowserProps & { label: 
         <ChevronDown size={14} aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-machine-popover" align="start" sideOffset={6} collisionPadding={8}>
+        <Popover.Content className="k-popover k-machine-popover" align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <MachineBrowser
             {...props}
-            autoFocus
+            autoFocus={!coarsePointer()}
             onPick={(m) => {
               props.onPick(m);
               setOpen(false);

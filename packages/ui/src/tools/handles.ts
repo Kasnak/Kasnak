@@ -3,6 +3,7 @@
 import type { Affine, KObject, Point, Rect } from '@kasnak/engine-api';
 import { applyAffine, rectCenter, transformRect, unionRects } from '../lib/geometry';
 import { angleKind, objectAngle } from '../lib/objects';
+import { roomInside } from '../lib/fingers';
 import type { AppState } from '../store/store';
 import { backdropCorners, backdropRotateKnob } from '../lib/backdrop';
 
@@ -103,6 +104,8 @@ export function angleHandle(
   const box = bounds[o.id];
   if (!box) return null;
   const c = rectCenter(drag ? transformRect(drag, box) : box);
+  const [a, b] = [toScreen(box.min), toScreen(box.max)];
+  if (dragAngle === null && !roomInside(b.x - a.x, b.y - a.y)) return null;
   const auto = dragAngle === null && current === null;
   const angle = dragAngle ?? current ?? 0;
   const sc = toScreen(c);

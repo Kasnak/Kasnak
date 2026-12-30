@@ -24,6 +24,7 @@ import { columnsDe } from './columns';
 import { convertDe } from './convert';
 import { commentsDe } from './comments';
 import { lessonsDe } from './lessons'; // D-119
+import { touchDe } from './touch'; // D-121
 
 export const de: Translation = {
   shell: shellDe,
@@ -47,6 +48,7 @@ export const de: Translation = {
   convert: convertDe,
   comments: commentsDe,
   lessons: lessonsDe,
+  touch: touchDe,
   app: {
     untitled: 'Unbenanntes Design',
     unsaved: 'Ungespeicherte Änderungen',
@@ -1211,11 +1213,11 @@ export const de: Translation = {
     stopPlace: 'Legen Sie den Applikationsstoff über die Positionierlinie und fahren Sie dann fort.',
     stopTrim: 'Schneiden Sie den Stoff dicht an den Heftstichen zu und fahren Sie dann fort.',
     exportVideo: 'Video exportieren…',
-    videoUnsupported: 'Dieser Browser kann kein Video aufnehmen.',
-    videoDescription: 'Zeichnet die Probestickerei als WebM-Video in der gewählten Geschwindigkeit auf.',
+    videoUnsupported: 'Dieses Gerät kann kein MP4 erstellen, nur ein GIF.',
+    videoDescription: 'Zeichnet die Probestickerei als MP4-Video oder GIF in der gewählten Geschwindigkeit auf.',
     videoSize: 'Größe',
     titleCard: 'Titelkarte mit dem Designnamen',
-    videoLength: 'Das Video wird etwa {{time}} lang (die Aufnahme dauert genauso lange).',
+    videoLength: 'Das Video wird etwa {{time}} lang.',
     videoSubtitle: 'Stickzeit etwa {{time}}',
     record: 'Aufnehmen',
     recording: 'Probestickerei wird aufgenommen…',
@@ -2061,6 +2063,7 @@ export const de: Translation = {
     clickOrder: {
       start: 'Klickreihenfolge',
       hint: 'Klicken Sie die Objekte in der Reihenfolge an, in der sie gestickt werden sollen. Enter wendet an, Backspace nimmt den letzten Klick zurück, Esc bricht ab.',
+      hint_touch: 'Tippen Sie die Objekte in der Reihenfolge an, in der sie gestickt werden sollen.',
       status_one: '{{count}} Objekt angeklickt · Enter wendet an',
       status_other: '{{count}} Objekte angeklickt · Enter wendet an',
       apply: 'Reihenfolge anwenden',
@@ -2124,6 +2127,7 @@ export const de: Translation = {
     paste: {
       imageName: 'Eingefügtes Bild',
       useKeyboard: 'Drücken Sie Ctrl+V auf der Arbeitsfläche, um ein Bild einzufügen.',
+      useKeyboard_touch: 'Bilder lassen sich hier nicht einfügen. Speichern Sie das Bild als Datei und fügen Sie es von dort hinzu.',
       noImage: 'In der Zwischenablage befindet sich kein Bild.',
     },
     panel: {

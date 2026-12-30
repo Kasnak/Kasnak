@@ -32,7 +32,7 @@ import type { PatternData, Point } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { currentFabricPieces } from '../../decor/fabric';
 import { unionRects } from '../../lib/geometry';
-import { safeFileStem } from '../../lib/format';
+import { errorMessage, safeFileStem } from '../../lib/format';
 import { isMouseWheel, PX_PER_MM } from '../../lib/view';
 import {
   applyMatrix,
@@ -591,7 +591,7 @@ export function FinalLook({ onClose, scene: startScene = 'fabric' }: { onClose: 
     const what = mode === 'product' ? garment.id : mode;
     const saved = await c.root.host
       .saveFile({ title: t('preview.export'), defaultName: `${safeFileStem(name, 'design')}-${what}.png`, filters: [{ name: 'PNG', extensions: ['png'] }], data })
-      .catch(() => null);
+      .catch((e) => c.toast('error', t('errors.export', { message: errorMessage(e) })));
     if (saved) c.toast('success', t('export.done', { name: saved.name }));
   };
 

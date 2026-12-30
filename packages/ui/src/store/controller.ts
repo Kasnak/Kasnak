@@ -4,6 +4,7 @@
 // the store; they never call the engine directly for document changes.
 
 import type { i18n as I18n, TFunction } from 'i18next';
+import { coarsePointer } from '../app/device';
 import { matchLanguage } from '../i18n';
 import {
   FORMATS,
@@ -88,6 +89,9 @@ import {
   pickHoop,
 } from './store';
 
+/** Tools that place points until Enter ends the path. */
+export const FINISH_TOOLS: ReadonlySet<ToolId> = new Set(['line', 'satin', 'pen', 'closedShape', 'openShape', 'column', 'hole', 'manual', 'applique', 'region', 'ring', 'knife']);
+
 export const SETTINGS = {
   language: 'ui.language',
   theme: 'ui.theme',
@@ -162,6 +166,7 @@ export class Controller {
   private current!: DocSession;
   private sessionCounter = 0;
   private unsubscribeOpenFiles: (() => void) | null = null;
+  private unsubscribeKeyboard: (() => void) | null = null;
   private pasteTimer: ReturnType<typeof setTimeout> | null = null;
   private pasteMode: PasteMode = 'auto';
   /** Data a keyboard copy/cut put on the app clipboard; the following copy event writes it to the system clipboard. */
@@ -285,21 +290,23 @@ export class Controller {
       load<UiStyle>(SETTINGS.uiStyle),
     ]);
     if (stale()) return;
-    // the stored choice, else (first run) the system / browser language when it is one of ours
-    const lang: Language = matchLanguage(language) ?? matchLanguage(navigatorLanguage()) ?? 'en';
+    // the stored choice, else the system / browser language when it is one of ours; the first start on a phone or
+    // tablet is in English and asks (D-121)
+    const lang: Language = matchLanguage(language) ?? (this.engine.platform === 'mobile' && !firstRun ? null : matchLanguage(navigatorLanguage())) ?? 'en';
     await this.i18n.changeLanguage(lang);
     this.set({
       language: lang,
       theme: theme ?? 'system',
-      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'studio',
+      // with large touch targets the studio tool bar is longer than a tablet's screen (D-121)
+      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : coarsePointer() ? 'guided' : 'studio',
       showGrid: grid ?? true,
-      showRulers: rulers ?? true,
+      showRulers: rulers ?? !this.store.getState().phone,
       showJumps: jumps ?? false,
       renderMode: renderMode === 'realistic' && this.engine.features.realisticRender ? 'realistic' : 'flat',
       aiProviderId: aiProvider,
       // Phones start with the sewing order and the properties sheet folded (UX F27).
-      sequenceOpen: seqOpen ?? !isPhone(),
-      propsCollapsed: isPhone(),
+      sequenceOpen: this.store.getState().phone ? false : (seqOpen ?? true),
+      propsCollapsed: !!this.store.getState().phone,
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
       // ui-production (K3, CO-08): the old view preference is the fabric of designs that have none
@@ -349,6 +356,9 @@ export class Controller {
     // Files the OS asks the running app to open (second launch, file association) — D-39.
     this.unsubscribeOpenFiles?.();
     this.unsubscribeOpenFiles = host.onOpenFiles?.((files) => void this.openFiles(files)) ?? null;
+    this.unsubscribeKeyboard?.();
+    this.set({ hasKeyboard: !coarsePointer() });
+    this.unsubscribeKeyboard = host.onKeyboard?.((hasKeyboard) => this.set({ hasKeyboard })) ?? null;
     void this.loadMcp();
 
     // A file the app was launched with (desktop file association / command line).
@@ -387,10 +397,10 @@ export class Controller {
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS);
     this.stopAutosaveSoon?.();
-    this.stopAutosaveSoon = this.root.platform === 'web' ? this.autosaveSoon() : null;
+    this.stopAutosaveSoon = this.root.platform === 'desktop' ? null : this.autosaveSoon();
   }
 
-  /** Web: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
+  /** Web, phones: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
   private autosaveSoon(): () => void {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = this.store.subscribe((s, prev) => {
@@ -401,7 +411,14 @@ export class Controller {
       }, AUTOSAVE_SOON_MS);
     });
     const onHide = () => {
-      if (document.visibilityState === 'hidden') void this.autosave();
+      if (document.visibilityState !== 'hidden') return;
+      // a phone may end the app now: a word still in its box belongs to the design first
+      const field = document.activeElement;
+      if (this.root.platform === 'mobile' && field instanceof HTMLElement) {
+        field.blur();
+        setTimeout(() => void this.autosave(), 300);
+      }
+      void this.autosave();
     };
     document.addEventListener('visibilitychange', onHide);
     return () => {
@@ -422,6 +439,8 @@ export class Controller {
     }
     this.unsubscribeOpenFiles?.();
     this.unsubscribeOpenFiles = null;
+    this.unsubscribeKeyboard?.();
+    this.unsubscribeKeyboard = null;
   }
 
   /**
@@ -899,6 +918,12 @@ export class Controller {
   }
 
   // ----- undo / redo ------------------------------------------------------------------------
+
+  /** The Undo of the person drawing: while a path is being placed, its last point; else the last change. */
+  undoStep(): void {
+    if (this.s.toolPreview && FINISH_TOOLS.has(this.s.tool) && this.activeTool?.key?.(new KeyboardEvent('keydown', { key: 'Backspace' }))) return;
+    void this.undo();
+  }
 
   undo(): Promise<void> {
     return this.run(async () => {
@@ -2177,7 +2202,7 @@ export class Controller {
   /** Save to the known path (desktop) or fall back to Save As. */
   async save(): Promise<boolean> {
     const { path, name } = this.s.file;
-    if (path && this.engine.platform === 'desktop' && extension(name ?? path) === 'kas') return this.saveTo(path);
+    if (path && this.engine.platform !== 'web' && extension(name ?? path) === 'kas') return this.saveTo(path);
     return this.saveAs();
   }
 
@@ -2369,6 +2394,7 @@ export class Controller {
   async finishWelcome(machineId: string | null, template: KObject[] | null, palette: Thread[] | null, templateName?: string): Promise<void> {
     this.closeDialog();
     void this.engine.host.saveSetting(SETTINGS.firstRun, true).catch(() => undefined);
+    if (this.engine.platform === 'mobile') void this.engine.host.saveSetting(SETTINGS.language, this.s.language).catch(() => undefined);
     if (machineId) {
       // An explicit choice becomes the saved default; an empty document adopts it right away
       // (without an undo step). A design with objects keeps its own machine.
@@ -2597,14 +2623,6 @@ async function readSystemText(): Promise<string | null> {
     return await Promise.race([cb.readText(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
   } catch {
     return null;
-  }
-}
-
-function isPhone(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 760;
-  } catch {
-    return false;
   }
 }
 

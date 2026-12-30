@@ -21,6 +21,7 @@ import { columnsZhHans } from './columns';
 import { convertZhHans } from './convert'; // D-118
 import { commentsZhHans } from './comments';
 import { lessonsZhHans } from './lessons'; // D-119
+import { touchZhHans } from './touch'; // D-121
 
 export const zhHans: Localized<Translation> = {
   shell: shellZhHans,
@@ -44,6 +45,7 @@ export const zhHans: Localized<Translation> = {
   convert: convertZhHans,
   comments: commentsZhHans,
   lessons: lessonsZhHans,
+  touch: touchZhHans,
   app: {
     untitled: '未命名花样',
     unsaved: '有未保存的更改',
@@ -1161,11 +1163,11 @@ export const zhHans: Localized<Translation> = {
     stopPlace: '把贴布放在定位线上，然后继续。',
     stopTrim: '沿固定线附近修剪布料，然后继续。',
     exportVideo: '导出视频…',
-    videoUnsupported: '此浏览器无法录制视频。',
-    videoDescription: '以所选速度将试绣过程录制为 WebM 视频。',
+    videoUnsupported: '此设备无法生成 MP4，只能生成 GIF。',
+    videoDescription: '以所选速度将试绣过程录制为 MP4 视频或 GIF。',
     videoSize: '尺寸',
     titleCard: '带花样名称的片头',
-    videoLength: '视频长约 {{time}}（录制也需要同样长的时间）。',
+    videoLength: '视频长约 {{time}}。',
     videoSubtitle: '绣制时间约 {{time}}',
     record: '录制',
     recording: '正在录制试绣过程…',
@@ -1995,6 +1997,7 @@ export const zhHans: Localized<Translation> = {
     clickOrder: {
       start: '单击顺序',
       hint: '按绣制顺序依次单击对象。Enter 应用，Backspace 撤回上一次单击，Esc 取消。',
+      hint_touch: '按绣制顺序依次点按对象。',
       status_other: '已单击 {{count}} 个对象 · Enter 应用',
       apply: '应用顺序',
       undo: '撤回上一次单击',
@@ -2054,6 +2057,7 @@ export const zhHans: Localized<Translation> = {
     paste: {
       imageName: '粘贴的图片',
       useKeyboard: '在画布上按 Ctrl+V 粘贴图片。',
+      useKeyboard_touch: '此处无法粘贴图片。请将图片存为文件，再从文件添加。',
       noImage: '剪贴板上没有图片。',
     },
     panel: {

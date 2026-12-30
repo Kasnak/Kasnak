@@ -8,6 +8,7 @@ import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
 import { eventCombo, findAction, tabCombos } from './app/actions';
+import { coarsePointer, useUiStyle, watchKeyboard, watchPhone } from './app/device'; // D-121: phones and tablets
 import { createI18n, languageDir } from './i18n';
 import { Controller } from './store/controller';
 import { createAppStore, documentName, isDirty } from './store/store';
@@ -16,6 +17,7 @@ import { TopBar } from './components/shell/TopBar';
 import { ToolBar } from './components/shell/ToolBar';
 import { StatusBar } from './components/shell/StatusBar';
 import { SequencePanel } from './components/shell/SequencePanel';
+import { PhoneSheetBar } from './components/shell/PhoneSheetBar';
 import { TabBar } from './components/shell/TabBar';
 import { TitleBar } from './components/shell/TitleBar'; // D-71
 import { serializeClipboard } from './lib/clipboard';
@@ -66,6 +68,8 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   });
 
   useEffect(() => {
+    const stopPhone = watchPhone(ctx.store); // first: the start-up layout depends on it
+    const stopKeyboard = watchKeyboard(() => ctx.store.setState({ hasKeyboard: false }));
     // ui-shell (K1/K2): preferences, per-tab view state, history tracking, density map.
     const uninstall = installShell(ctx.controller);
     // ui-library (K3): controller hooks (IO-07, IO-02), library prefs, drop on the canvas
@@ -86,6 +90,8 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     const uninstallLessons = installLessons(ctx.controller);
     void ctx.controller.init();
     return () => {
+      stopPhone();
+      stopKeyboard();
       uninstallLessons();
       stopUpdateCheck();
       uninstallCrash();
@@ -147,8 +153,11 @@ function Shell() {
   // Desktop on macOS: the menus in the system menu bar.
   useAppMenu();
   const theme = useApp((s) => s.theme);
-  const uiStyle = useApp((s) => s.uiStyle);
+  const uiStyle = useUiStyle();
+  const phone = useApp((s) => s.phone);
+  const hasKeyboard = useApp((s) => s.hasKeyboard);
   const language = useApp((s) => s.language);
+  const ready = useApp((s) => s.ready);
   const aiOpen = useApp((s) => s.aiOpen);
   const propsCollapsed = useApp((s) => s.propsCollapsed);
   const historyOpen = useApp((s) => s.historyOpen);
@@ -182,7 +191,9 @@ function Shell() {
   // D-69: the interface style's tokens apply to portals (menus, dialogs, tooltips) too.
   useEffect(() => {
     document.documentElement.dataset.uiStyle = uiStyle;
-  }, [uiStyle]);
+    if (phone) document.documentElement.dataset.phone = phone;
+    else delete document.documentElement.dataset.phone;
+  }, [uiStyle, phone]);
 
   // UI scale and large-touch mode (CU-09): a CSS variable / attribute on the root, so dialogs,
   // menus and tooltips (portals outside the app element) follow too. The canvas is not scaled.
@@ -192,11 +203,13 @@ function Shell() {
     else root.style.removeProperty('--k-ui-scale');
     if (touchMode) root.dataset.kTouch = '';
     else delete root.dataset.kTouch;
+    root.toggleAttribute('data-k-finger', coarsePointer());
+    root.toggleAttribute('data-k-no-keys', !hasKeyboard);
     return () => {
       root.style.removeProperty('--k-ui-scale');
       delete root.dataset.kTouch;
     };
-  }, [uiScale, touchMode]);
+  }, [uiScale, touchMode, hasKeyboard]);
 
   useEffect(() => {
     document.title = title;
@@ -214,13 +227,13 @@ function Shell() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [c]);
 
-  // Phone layout: selecting something unfolds the properties sheet. ui-fixes (owner report
-  // 2026-10-26): only there — on a desktop the user hid the panel on purpose (more canvas).
+  // Phones (D-121): the properties open when a field in them asks for the focus (new text, the font
+  // picker); selecting something keeps the canvas free. The sew-out needs the canvas: the sheets close.
   useEffect(
     () =>
       c.store.subscribe((s, prev) => {
-        const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
-        if (phone && s.selection.length > 0 && prev.selection.length === 0 && s.propsCollapsed) c.store.setState({ propsCollapsed: false });
+        if (s.phone && s.focusField && s.focusField !== prev.focusField) c.store.setState({ propsCollapsed: false, sequenceOpen: false });
+        if (s.phone && s.simulator.open && !prev.simulator.open) c.store.setState({ propsCollapsed: true, sequenceOpen: false });
       }),
     [c],
   );
@@ -375,8 +388,10 @@ function Shell() {
       className={`kasnak-app${aiOpen && c.engine.ai ? ' ai-open' : ''}${propsCollapsed ? ' k-props-collapsed' : ''}`}
       data-platform={c.engine.platform}
       data-ui-style={uiStyle}
+      data-phone={phone ?? undefined}
       data-ui-scale={uiScale !== 1 ? uiScale : undefined}
       data-touch={touchMode ? '' : undefined}
+      aria-busy={!ready || undefined}
       data-titlebar={c.root.host.window ? '' : undefined}
     >
       {/* D-71: desktop on Windows: Kasnak's own title bar holds the tabs */}
@@ -402,16 +417,6 @@ function Shell() {
         <SequencePanel />
       </main>
       <aside className={`k-right${propsCollapsed ? ' collapsed' : ''}`} aria-label={t('props.title')}>
-        {/* Phone layout only (CSS): fold / unfold the properties sheet (UX F27). */}
-        <button
-          type="button"
-          className="k-sheet-toggle"
-          aria-expanded={!propsCollapsed}
-          onClick={() => c.store.setState({ propsCollapsed: !propsCollapsed })}
-        >
-          <span className="k-sheet-grip" aria-hidden />
-          {t('props.title')}
-        </button>
         {/* ui-fixes (owner report 2026-10-26): the strip of the hidden panel, the function panel */}
         <PropsStrip />
         <FunctionPanelHost />
@@ -419,6 +424,7 @@ function Shell() {
         {historyOpen && <HistoryPanel />}
         {aiOpen && c.engine.ai && <AiPanel />}
       </aside>
+      {phone === 'portrait' && <PhoneSheetBar />}
       <StatusBar />
       <DialogHost />
       {/* ui-library (K3) */}

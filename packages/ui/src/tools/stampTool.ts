@@ -11,6 +11,7 @@ import { dist, IDENTITY_AFFINE, pointInPolygon, rectContainsPoint } from '../lib
 import { buildStampCommands, isDecorFill, stampPathsOf } from '../decor/fills';
 import type { MarksPreview } from './marks';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 const DRAG_PX = 4;
 
@@ -91,7 +92,7 @@ export function createStampTool(ctx: ToolContext): Tool {
       if (e.button !== 0) return;
       const start = e.world;
       const screen = e.screen;
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then(async (id) => {
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then(async (id) => {
         const o = id ? ctx.state().design?.objects.find((x) => x.id === id) : undefined;
         if (!o || o.locked) return;
         let outlines: Polyline[] | undefined = ctx.state().outlines[o.id];
@@ -103,7 +104,7 @@ export function createStampTool(ctx: ToolContext): Tool {
     },
     move(e) {
       if (!drag) return;
-      if (!drag.moved && dist(e.screen, drag.startScreen) <= DRAG_PX) return;
+      if (!drag.moved && dist(e.screen, drag.startScreen) <= reach(DRAG_PX)) return;
       drag.moved = true;
       drag.at = e.world;
       drag.keep = e.alt;

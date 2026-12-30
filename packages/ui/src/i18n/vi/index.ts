@@ -21,6 +21,7 @@ import { columnsVi } from './columns';
 import { convertVi } from './convert'; // D-118
 import { commentsVi } from './comments';
 import { lessonsVi } from './lessons'; // D-119
+import { touchVi } from './touch'; // D-121
 
 export const vi: Localized<Translation> = {
   shell: shellVi,
@@ -44,6 +45,7 @@ export const vi: Localized<Translation> = {
   convert: convertVi,
   comments: commentsVi,
   lessons: lessonsVi,
+  touch: touchVi,
   app: {
     untitled: 'Mẫu thêu chưa đặt tên',
     unsaved: 'Thay đổi chưa lưu',
@@ -1161,11 +1163,11 @@ export const vi: Localized<Translation> = {
     stopPlace: 'Đặt vải đắp lên đường định vị, rồi tiếp tục.',
     stopTrim: 'Cắt vải sát mũi chặn, rồi tiếp tục.',
     exportVideo: 'Xuất video…',
-    videoUnsupported: 'Trình duyệt này không quay được video.',
-    videoDescription: 'Ghi lại quá trình thêu thử thành video WebM ở tốc độ đã chọn.',
+    videoUnsupported: 'Thiết bị này không tạo được MP4, chỉ tạo được GIF.',
+    videoDescription: 'Ghi lại quá trình thêu thử thành video MP4 hoặc ảnh GIF ở tốc độ đã chọn.',
     videoSize: 'Kích thước',
     titleCard: 'Khung tiêu đề có tên mẫu thêu',
-    videoLength: 'Video sẽ dài khoảng {{time}} (thời gian ghi cũng bằng chừng đó).',
+    videoLength: 'Video sẽ dài khoảng {{time}}.',
     videoSubtitle: 'Thời gian thêu khoảng {{time}}',
     record: 'Ghi',
     recording: 'Đang ghi quá trình thêu thử…',
@@ -1995,6 +1997,7 @@ export const vi: Localized<Translation> = {
     clickOrder: {
       start: 'Thứ tự nhấp',
       hint: 'Nhấp các đối tượng theo thứ tự cần thêu. Enter để áp dụng, Backspace để lùi lần nhấp cuối, Esc để hủy.',
+      hint_touch: 'Chạm các đối tượng theo thứ tự cần thêu.',
       status_other: 'Đã nhấp {{count}} đối tượng · Enter để áp dụng',
       apply: 'Áp dụng thứ tự',
       undo: 'Hoàn tác lần nhấp cuối',
@@ -2054,6 +2057,7 @@ export const vi: Localized<Translation> = {
     paste: {
       imageName: 'Ảnh đã dán',
       useKeyboard: 'Nhấn Ctrl+V trên khung vẽ để dán ảnh.',
+      useKeyboard_touch: 'Không thể dán ảnh ở đây. Hãy lưu ảnh thành tệp rồi thêm từ tệp đó.',
       noImage: 'Không có ảnh nào trong bộ nhớ tạm.',
     },
     panel: {

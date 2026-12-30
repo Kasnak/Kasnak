@@ -12,6 +12,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, ChevronRight, CircleArrowUp, Cpu, Download, ExternalLink, Frame, Laptop, Menu as MenuIcon, Play, Redo2, Settings, Shirt, Sparkles, Undo2 } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { formatCombo, type Action, type ActionGroup } from '../../app/actions';
+import { openWithoutKeyboard, useUiStyle } from '../../app/device';
 import { useActions, useShortcut } from '../../app/useActions';
 import { installUpdate, showReleaseNotes, skipUpdate } from '../../app/updates';
 // ui-shell (K1/K2): quick strip (CU-05), Show items (CV-10), pin from menus
@@ -29,6 +30,7 @@ import { Logo } from './Logo';
 import { cmdLabel, displayLabel, fabricLabel } from '../../app/labels';
 // ui-fn (arrange/digitize), owner report 2026-10-27: the Decorate menu (its entries leave Arrange)
 import { DECORATE_IDS, DecorateMenuItems } from './DecorateMenu';
+import { FINISH_TOOLS } from '../../store/controller';
 
 /**
  * Compact levels (each includes the previous ones):
@@ -144,9 +146,9 @@ function ViewItems({ actions }: { actions: Action[] }) {
           <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
         </Menu.SubTrigger>
         <Menu.Portal>
-          <Menu.SubContent className="k-menu" collisionPadding={8}>
+          <SubContent>
             <ShowMenuItems />
-          </Menu.SubContent>
+          </SubContent>
         </Menu.Portal>
       </Menu.Sub>
       <Menu.Sub>
@@ -158,7 +160,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
           <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
         </Menu.SubTrigger>
         <Menu.Portal>
-          <Menu.SubContent className="k-menu" collisionPadding={8}>
+          <SubContent>
             <Menu.RadioGroup value={fabricColor} onValueChange={(v) => c.setFabricColor(v)}>
               {FABRIC_COLORS.map((f) => (
                 <Menu.RadioItem key={f.id} className="k-menu-item" value={f.color} onSelect={(e) => e.preventDefault()}>
@@ -168,7 +170,7 @@ function ViewItems({ actions }: { actions: Action[] }) {
                 </Menu.RadioItem>
               ))}
             </Menu.RadioGroup>
-          </Menu.SubContent>
+          </SubContent>
         </Menu.Portal>
       </Menu.Sub>
       <Menu.Separator className="k-menu-sep" />
@@ -206,6 +208,16 @@ function AppMenu({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A phone has no room beside a menu: there the next one lies over it. */
+function SubContent({ children }: { children: ReactNode }) {
+  const phone = useApp((s) => s.phone);
+  return (
+    <Menu.SubContent className="k-menu" collisionPadding={8} sideOffset={phone === 'portrait' ? -200 : 0}>
+      {children}
+    </Menu.SubContent>
+  );
+}
+
 function SubMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Menu.Sub>
@@ -215,9 +227,9 @@ function SubMenu({ label, children }: { label: string; children: ReactNode }) {
         <ChevronRight size={14} aria-hidden className="k-menu-chevron" />
       </Menu.SubTrigger>
       <Menu.Portal>
-        <Menu.SubContent className="k-menu" collisionPadding={8}>
+        <SubContent>
           {children}
-        </Menu.SubContent>
+        </SubContent>
       </Menu.Portal>
     </Menu.Sub>
   );
@@ -240,6 +252,7 @@ export function TopBar() {
   const finalKey = useShortcut('view.finalLook');
   const simKey = useShortcut('view.simulator');
   const doc = useApp((s) => s.doc);
+  const placing = useApp((s) => s.toolPreview !== null && FINISH_TOOLS.has(s.tool));
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
   const aiOpen = useApp((s) => s.aiOpen);
@@ -255,13 +268,16 @@ export function TopBar() {
   const openDesktopSite = () => void c.engine.host.openUrl('https://kasnak.org');
 
   // ----- adaptive compact level -----
+  // D-121: a phone starts from the tightest bar (machine, fabric and settings are in the panel and the menu)
+  const phone = useApp((s) => s.phone);
+  const roomiest = phone ? MAX_COMPACT : 0;
   const barRef = useRef<HTMLElement>(null);
-  const [level, setLevel] = useState(0);
+  const [level, setLevel] = useState(roomiest);
   const [width, setWidth] = useState(0);
   // D-69: canvas first and guided keep the menus behind one button (the logo, or a labelled Menu button)
-  const uiStyle = useApp((s) => s.uiStyle);
+  const uiStyle = useUiStyle();
   const folded = level >= 4 || uiStyle !== 'studio';
-  const measureKey = `${width}|${uiStyle}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}|${update}`;
+  const measureKey = `${width}|${phone}|${uiStyle}|${i18n.language}|${name}|${dirty}|${machineId}|${fabricId}|${hoopId}|${aiOpen}|${quickCount}|${update}`;
   const lastKey = useRef('');
   useLayoutEffect(() => {
     const el = barRef.current;
@@ -269,13 +285,13 @@ export function TopBar() {
     if (lastKey.current !== measureKey) {
       // Something that changes widths: start again from the roomiest layout.
       lastKey.current = measureKey;
-      if (level !== 0) {
-        setLevel(0);
+      if (level !== roomiest) {
+        setLevel(roomiest);
         return;
       }
     }
     if (el.scrollWidth > el.clientWidth + 1 && level < MAX_COMPACT) setLevel(level + 1);
-  }, [measureKey, level]);
+  }, [measureKey, level, roomiest]);
   useLayoutEffect(() => {
     const el = barRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -287,7 +303,7 @@ export function TopBar() {
   return (
     <header className="k-topbar" ref={barRef} data-compact={level}>
       <div className="k-topbar-left">
-        {(uiStyle !== 'canvas' || nativeMenu) && <Logo compact={level >= 5} />}
+        {!phone && (uiStyle !== 'canvas' || nativeMenu) && <Logo compact={level >= 5} />}
         {nativeMenu ? null : !folded ? (
           <nav className="k-menubar" aria-label={t('menu.menubar')}>
             <AppMenu label={t('menu.file')}>
@@ -379,8 +395,8 @@ export function TopBar() {
           <IconButton
             label={doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, doc.undoLabel) }) : t('menu.undo')}
             shortcut={undoKey}
-            disabled={!doc.canUndo}
-            onClick={() => void c.undo()}
+            disabled={!doc.canUndo && !placing}
+            onClick={() => c.undoStep()}
           >
             <Undo2 size={17} />
           </IconButton>
@@ -578,7 +594,7 @@ function MachinePicker({ sub, text }: { sub: boolean; text: boolean }) {
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
-        <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8}>
+        <Popover.Content className="k-popover k-machine-popover" align="end" sideOffset={6} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
           <h4 className="k-popover-title">{t('machine.title')}</h4>
           {/* MA-01: brand → model by class; ui-panels (OU-03): my machines are copied into the design by chooseMachine */}
           <MachineBrowser value={machine.id} mine={userMachines} onPick={(m) => void (machines.some((b) => b.id === m.id) ? c.setMachine(m.id) : chooseMachine(c, m))} />

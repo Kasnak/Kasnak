@@ -81,6 +81,8 @@ export function NumberInput({
   const conv = lu !== 'mm';
   // Fine fields (density, compensation) show decimal inches even in fraction mode.
   const shownUnit: LengthUnit = lu === 'in-frac' && !usesFractions(lu, step) ? 'in' : lu;
+  // The iPhone's number pad has no minus and no fraction bar.
+  const wholeKeyboard = /iPhone/.test(navigator.userAgent) && (min === undefined || min < 0 || shownUnit === 'in-frac');
   const unitText = conv ? t(`units.${unitSymbol(lu)}`) : unit;
   const locale = i18n.language;
 
@@ -149,7 +151,7 @@ export function NumberInput({
       <input
         id={id}
         type="text"
-        inputMode="decimal"
+        inputMode={wholeKeyboard ? 'text' : 'decimal'}
         aria-label={ariaLabel}
         role="spinbutton"
         aria-valuenow={mixed ? undefined : shown(value)}

@@ -21,6 +21,7 @@ import { columnsHe } from './columns';
 import { convertHe } from './convert'; // D-118
 import { commentsHe } from './comments';
 import { lessonsHe } from './lessons'; // D-119
+import { touchHe } from './touch'; // D-121
 
 export const he: Localized<Translation> = {
   shell: shellHe,
@@ -44,6 +45,7 @@ export const he: Localized<Translation> = {
   convert: convertHe,
   comments: commentsHe,
   lessons: lessonsHe,
+  touch: touchHe,
   app: {
     untitled: 'עיצוב ללא שם',
     unsaved: 'שינויים שלא נשמרו',
@@ -1185,11 +1187,11 @@ export const he: Localized<Translation> = {
     stopPlace: 'יש להניח את בד האפליקציה מעל קו המיקום, ואז להמשיך.',
     stopTrim: 'יש לגזום את הבד קרוב לתפרי ההצמדה, ואז להמשיך.',
     exportVideo: 'ייצוא וידאו…',
-    videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו.',
-    videoDescription: 'הקלטת הרקמה כסרטון WebM במהירות שנבחרה.',
+    videoUnsupported: 'המכשיר הזה לא יכול ליצור MP4, רק GIF.',
+    videoDescription: 'הקלטת הרקמה כסרטון MP4 או GIF במהירות שנבחרה.',
     videoSize: 'גודל',
     titleCard: 'כרטיס פתיחה עם שם העיצוב',
-    videoLength: 'הסרטון יהיה באורך של כ-{{time}} (גם ההקלטה נמשכת כך).',
+    videoLength: 'הסרטון יהיה באורך של כ-{{time}}.',
     videoSubtitle: 'זמן רקמה כ-{{time}}',
     record: 'הקלטה',
     recording: 'הקלטת הרקמה…',
@@ -2039,6 +2041,7 @@ export const he: Localized<Translation> = {
     clickOrder: {
       start: 'סדר לחיצות',
       hint: 'יש ללחוץ על האובייקטים בסדר שבו הם צריכים להירקם. Enter מחיל, Backspace מבטל את הלחיצה האחרונה, Esc מבטל הכול.',
+      hint_touch: 'יש להקיש על האובייקטים בסדר שבו הם צריכים להירקם.',
       status_one: 'נלחץ אובייקט אחד · Enter מחיל',
       status_two: 'נלחצו שני אובייקטים · Enter מחיל',
       status_other: 'נלחצו {{count}} אובייקטים · Enter מחיל',
@@ -2106,6 +2109,7 @@ export const he: Localized<Translation> = {
     paste: {
       imageName: 'תמונה מודבקת',
       useKeyboard: 'כדי להדביק תמונה יש ללחוץ Ctrl+V על הקנבס.',
+      useKeyboard_touch: 'אי אפשר להדביק תמונות כאן. יש לשמור את התמונה כקובץ ולהוסיף אותה משם.',
       noImage: 'אין תמונה בלוח.',
     },
     panel: {

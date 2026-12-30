@@ -27,7 +27,12 @@ import { FilmBadges } from '../../decor/FilmBadges'; // ui-decor (K5)
 import { SequenceChip, SequenceDetails } from './SequenceDetails';
 import { ConnectGaps } from '../../issues/ConnectGaps'; // wave Z (D-66)
 
+/** A finger that rests this long on a card moves the card; one that moves sooner scrolls the strip (D-121). */
+const HOLD_MS = 300;
+
 interface DragState {
+  /** A finger: when it came down, and where it last was once it scrolls. */
+  finger: { at: number; x: number | null } | null;
   ids: ObjectId[];
   startX: number;
   started: boolean;
@@ -102,7 +107,7 @@ export function SequencePanel() {
   };
 
   const startDrag = (e: React.PointerEvent, ids: ObjectId[]) => {
-    drag.current = { ids, startX: e.clientX, started: false, target: null };
+    drag.current = { finger: e.pointerType === 'touch' ? { at: e.timeStamp, x: null } : null, ids, startX: e.clientX, started: false, target: null };
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
 
@@ -116,6 +121,11 @@ export function SequencePanel() {
     const d = drag.current;
     if (!d) return;
     if (!d.started && Math.abs(e.clientX - d.startX) < 5) return;
+    if (d.finger && !d.started && (d.finger.x !== null || e.timeStamp - d.finger.at < HOLD_MS)) {
+      if (stripRef.current) stripRef.current.scrollLeft -= e.clientX - (d.finger.x ?? d.startX);
+      d.finger.x = e.clientX;
+      return;
+    }
     d.started = true;
     d.target = targetFromX(e.clientX);
     setMarker(d.target);
@@ -128,7 +138,7 @@ export function SequencePanel() {
     }
   };
 
-  /** Finish a drag; true when it was a drag (not a click). */
+  /** Finish a drag; true when it was a drag or a scroll (not a click). */
   const endDrag = (): boolean => {
     const d = drag.current;
     drag.current = null;
@@ -137,7 +147,7 @@ export function SequencePanel() {
       void c.moveInSequence(d.ids, d.target);
       return true;
     }
-    return false;
+    return !!d && d.finger?.x != null;
   };
 
   /** Click on a card: select it exactly (inside its group); Shift = range, Ctrl/⌘ = toggle. */
@@ -465,7 +475,7 @@ ${t('sequence.appliqueHint')}` : o.name}
           ))}
       </header>
       {open && (
-        <div className="k-sequence-strip" ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
+        <div className="k-sequence-strip" data-one={selection.length === 1 || undefined} ref={stripRef} role="listbox" aria-multiselectable="true" aria-label={t('sequence.title')}>
           {objects.length === 0 && <div className="k-sequence-empty">{t('sequence.empty')}</div>}
           {blocks.map((b, bi) => {
             const th = palette[b.thread];

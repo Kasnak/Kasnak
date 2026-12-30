@@ -21,6 +21,7 @@ import { columnsAr } from './columns';
 import { convertAr } from './convert'; // D-118
 import { commentsAr } from './comments';
 import { lessonsAr } from './lessons'; // D-119
+import { touchAr } from './touch'; // D-121
 
 export const ar: Localized<Translation> = {
   shell: shellAr,
@@ -44,6 +45,7 @@ export const ar: Localized<Translation> = {
   convert: convertAr,
   comments: commentsAr,
   lessons: lessonsAr,
+  touch: touchAr,
   app: {
     untitled: 'تصميم بلا عنوان',
     unsaved: 'تغييرات غير محفوظة',
@@ -1221,11 +1223,11 @@ export const ar: Localized<Translation> = {
     stopPlace: 'ضع قماش الأبليك فوق خط التموضع، ثم تابع.',
     stopTrim: 'قص القماش قريبًا من غرز التثبيت، ثم تابع.',
     exportVideo: 'تصدير فيديو…',
-    videoUnsupported: 'هذا المتصفح لا يستطيع تسجيل الفيديو.',
-    videoDescription: 'يسجّل التطريز التجريبي كفيديو WebM بالسرعة المختارة.',
+    videoUnsupported: 'لا يستطيع هذا الجهاز إنشاء فيديو MP4، بل GIF فقط.',
+    videoDescription: 'يسجّل التطريز التجريبي كفيديو MP4 أو صورة GIF بالسرعة المختارة.',
     videoSize: 'الحجم',
     titleCard: 'بطاقة عنوان باسم التصميم',
-    videoLength: 'ستكون مدة الفيديو نحو {{time}} (ويستغرق التسجيل المدة نفسها).',
+    videoLength: 'ستكون مدة الفيديو نحو {{time}}.',
     videoSubtitle: 'مدة التطريز نحو {{time}}',
     record: 'تسجيل',
     recording: 'جارٍ تسجيل التطريز التجريبي…',
@@ -2105,6 +2107,7 @@ export const ar: Localized<Translation> = {
     clickOrder: {
       start: 'ترتيب النقر',
       hint: 'انقر على الكائنات بالترتيب الذي يجب أن تُطرَّز به. Enter للتطبيق، وBackspace يلغي آخر نقرة، وEsc للإلغاء.',
+      hint_touch: 'اضغط على الكائنات بالترتيب الذي يجب أن تُطرَّز به.',
       status_zero: 'لم يُنقر أي كائن · Enter للتطبيق',
       status_one: 'نُقر كائن واحد · Enter للتطبيق',
       status_two: 'نُقر كائنان · Enter للتطبيق',
@@ -2184,6 +2187,7 @@ export const ar: Localized<Translation> = {
     paste: {
       imageName: 'صورة ملصقة',
       useKeyboard: 'اضغط Ctrl+V على لوحة الرسم للصق صورة.',
+      useKeyboard_touch: 'لا يمكن لصق الصور هنا. احفظ الصورة كملف ثم أضفها منه.',
       noImage: 'لا توجد صورة في الحافظة.',
     },
     panel: {

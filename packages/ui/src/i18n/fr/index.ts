@@ -24,6 +24,7 @@ import { columnsFr } from './columns';
 import { convertFr } from './convert';
 import { commentsFr } from './comments';
 import { lessonsFr } from './lessons'; // D-119
+import { touchFr } from './touch'; // D-121
 
 export const fr: Translation = {
   shell: shellFr,
@@ -47,6 +48,7 @@ export const fr: Translation = {
   convert: convertFr,
   comments: commentsFr,
   lessons: lessonsFr,
+  touch: touchFr,
   app: {
     untitled: 'Dessin sans titre',
     unsaved: 'Modifications non enregistrées',
@@ -1211,11 +1213,11 @@ export const fr: Translation = {
     stopPlace: 'Placez le tissu d’appliqué sur la ligne de placement, puis continuez.',
     stopTrim: 'Coupez le tissu près des points de fixation, puis continuez.',
     exportVideo: 'Exporter la vidéo…',
-    videoUnsupported: 'Ce navigateur ne peut pas enregistrer de vidéo.',
-    videoDescription: 'Enregistre l’essai de broderie sous forme de vidéo WebM à la vitesse choisie.',
+    videoUnsupported: 'Cet appareil ne peut pas créer de MP4, seulement un GIF.',
+    videoDescription: 'Enregistre l’essai de broderie sous forme de vidéo MP4 ou de GIF à la vitesse choisie.',
     videoSize: 'Taille',
     titleCard: 'Carton-titre avec le nom du dessin',
-    videoLength: 'La vidéo durera environ {{time}} (l’enregistrement prend autant de temps).',
+    videoLength: 'La vidéo durera environ {{time}}.',
     videoSubtitle: 'Durée de broderie : environ {{time}}',
     record: 'Enregistrer',
     recording: 'Enregistrement de l’essai de broderie…',
@@ -2061,6 +2063,7 @@ export const fr: Translation = {
     clickOrder: {
       start: 'Ordre des clics',
       hint: 'Cliquez sur les objets dans l’ordre où ils doivent être brodés. Enter applique, Backspace annule le dernier clic, Esc annule.',
+      hint_touch: 'Touchez les objets dans l’ordre où ils doivent être brodés.',
       status_one: '{{count}} objet cliqué · Enter applique',
       status_other: '{{count}} objets cliqués · Enter applique',
       apply: 'Appliquer l’ordre',
@@ -2124,6 +2127,7 @@ export const fr: Translation = {
     paste: {
       imageName: 'Image collée',
       useKeyboard: 'Appuyez sur Ctrl+V sur le plan de travail pour coller une image.',
+      useKeyboard_touch: 'Impossible de coller une image ici. Enregistrez l’image dans un fichier et ajoutez-la depuis ce fichier.',
       noImage: 'Il n’y a aucune image dans le presse-papiers.',
     },
     panel: {

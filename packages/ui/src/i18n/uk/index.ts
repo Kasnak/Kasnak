@@ -23,6 +23,7 @@ import { columnsUk } from './columns';
 import { convertUk } from './convert'; // D-118
 import { commentsUk } from './comments';
 import { lessonsUk } from './lessons'; // D-119
+import { touchUk } from './touch'; // D-121
 
 export const uk: Localized<Translation> = {
   shell: shellUk,
@@ -46,6 +47,7 @@ export const uk: Localized<Translation> = {
   convert: convertUk,
   comments: commentsUk,
   lessons: lessonsUk,
+  touch: touchUk,
   app: {
     untitled: 'Дизайн без назви',
     unsaved: 'Незбережені зміни',
@@ -1199,11 +1201,11 @@ export const uk: Localized<Translation> = {
     stopPlace: 'Покладіть тканину аплікації поверх лінії розміщення й продовжте.',
     stopTrim: 'Обріжте тканину близько до стібків прихоплення й продовжте.',
     exportVideo: 'Експортувати відео…',
-    videoUnsupported: 'Цей браузер не може записувати відео.',
-    videoDescription: 'Записує пробну вишивку як відео WebM з вибраною швидкістю.',
+    videoUnsupported: 'Цей пристрій не може створити MP4, лише GIF.',
+    videoDescription: 'Записує пробну вишивку як відео MP4 або GIF з вибраною швидкістю.',
     videoSize: 'Розмір',
     titleCard: 'Заставка з назвою дизайну',
-    videoLength: 'Відео триватиме близько {{time}} (запис триває стільки ж).',
+    videoLength: 'Відео триватиме близько {{time}}.',
     videoSubtitle: 'Час вишивання близько {{time}}',
     record: 'Записати',
     recording: 'Запис пробної вишивки…',
@@ -2063,6 +2065,7 @@ export const uk: Localized<Translation> = {
     clickOrder: {
       start: 'Порядок клацань',
       hint: 'Клацайте об’єкти в тому порядку, у якому їх треба вишивати. Enter застосовує, Backspace скасовує останнє клацання, Esc скасовує все.',
+      hint_touch: 'Торкайтеся об’єктів у тому порядку, у якому їх треба вишивати.',
       status_one: 'Клацнуто {{count}} об’єкт · Enter застосовує',
       status_few: 'Клацнуто {{count}} об’єкти · Enter застосовує',
       status_many: 'Клацнуто {{count}} об’єктів · Enter застосовує',
@@ -2134,6 +2137,7 @@ export const uk: Localized<Translation> = {
     paste: {
       imageName: 'Вставлене зображення',
       useKeyboard: 'Натисніть Ctrl+V у робочій області, щоб вставити зображення.',
+      useKeyboard_touch: 'Тут не можна вставити зображення. Збережіть його як файл і додайте звідти.',
       noImage: 'У буфері обміну немає зображення.',
     },
     panel: {

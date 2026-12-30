@@ -24,6 +24,7 @@ import { columnsEs } from './columns';
 import { convertEs } from './convert';
 import { commentsEs } from './comments';
 import { lessonsEs } from './lessons'; // D-119
+import { touchEs } from './touch'; // D-121
 
 export const es: Translation = {
   shell: shellEs,
@@ -47,6 +48,7 @@ export const es: Translation = {
   convert: convertEs,
   comments: commentsEs,
   lessons: lessonsEs,
+  touch: touchEs,
   app: {
     untitled: 'Diseño sin título',
     unsaved: 'Cambios sin guardar',
@@ -1211,11 +1213,11 @@ export const es: Translation = {
     stopPlace: 'Coloca la tela de la aplicación sobre la línea de colocación y continúa.',
     stopTrim: 'Recorta la tela cerca de las puntadas de sujeción y continúa.',
     exportVideo: 'Exportar vídeo…',
-    videoUnsupported: 'Este navegador no puede grabar vídeo.',
-    videoDescription: 'Graba la prueba de bordado como un vídeo WebM a la velocidad elegida.',
+    videoUnsupported: 'Este dispositivo no puede crear un MP4, solo un GIF.',
+    videoDescription: 'Graba la prueba de bordado como un vídeo MP4 o un GIF a la velocidad elegida.',
     videoSize: 'Tamaño',
     titleCard: 'Tarjeta de título con el nombre del diseño',
-    videoLength: 'El vídeo durará unos {{time}} (la grabación dura lo mismo).',
+    videoLength: 'El vídeo durará unos {{time}}.',
     videoSubtitle: 'Tiempo de bordado: unos {{time}}',
     record: 'Grabar',
     recording: 'Grabando la prueba de bordado…',
@@ -2061,6 +2063,7 @@ export const es: Translation = {
     clickOrder: {
       start: 'Orden de clics',
       hint: 'Haz clic en los objetos en el orden en que deben bordarse. Enter aplica, Backspace deshace el último clic, Esc cancela.',
+      hint_touch: 'Toca los objetos en el orden en que deben bordarse.',
       status_one: '{{count}} objeto clicado · Enter aplica',
       status_other: '{{count}} objetos clicados · Enter aplica',
       apply: 'Aplicar orden',
@@ -2124,6 +2127,7 @@ export const es: Translation = {
     paste: {
       imageName: 'Imagen pegada',
       useKeyboard: 'Pulsa Ctrl+V en el lienzo para pegar una imagen.',
+      useKeyboard_touch: 'Aquí no se pueden pegar imágenes. Guarda la imagen como archivo y añádela desde ahí.',
       noImage: 'No hay ninguna imagen en el portapapeles.',
     },
     panel: {

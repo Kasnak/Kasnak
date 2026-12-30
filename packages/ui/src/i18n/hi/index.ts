@@ -21,6 +21,7 @@ import { columnsHi } from './columns';
 import { convertHi } from './convert'; // D-118
 import { commentsHi } from './comments';
 import { lessonsHi } from './lessons'; // D-119
+import { touchHi } from './touch'; // D-121
 
 export const hi: Localized<Translation> = {
   shell: shellHi,
@@ -44,6 +45,7 @@ export const hi: Localized<Translation> = {
   convert: convertHi,
   comments: commentsHi,
   lessons: lessonsHi,
+  touch: touchHi,
   app: {
     untitled: 'बिना नाम का डिज़ाइन',
     unsaved: 'बिना सहेजे बदलाव',
@@ -1173,11 +1175,11 @@ export const hi: Localized<Translation> = {
     stopPlace: 'ऐप्लिके कपड़ा प्लेसमेंट लाइन के ऊपर रखें, फिर जारी रखें।',
     stopTrim: 'कपड़े को टैक-डाउन स्टिच के पास से काटें, फिर जारी रखें।',
     exportVideo: 'वीडियो एक्सपोर्ट करें…',
-    videoUnsupported: 'यह ब्राउज़र वीडियो रिकॉर्ड नहीं कर सकता।',
-    videoDescription: 'टेस्ट सिलाई को चुनी गई स्पीड पर WebM वीडियो में रिकॉर्ड करता है।',
+    videoUnsupported: 'यह डिवाइस MP4 नहीं बना सकता, केवल GIF।',
+    videoDescription: 'टेस्ट सिलाई को चुनी गई स्पीड पर MP4 वीडियो या GIF में रिकॉर्ड करता है।',
     videoSize: 'साइज़',
     titleCard: 'डिज़ाइन के नाम वाला टाइटल कार्ड',
-    videoLength: 'वीडियो लगभग {{time}} का होगा (रिकॉर्डिंग में भी इतना ही समय लगता है)।',
+    videoLength: 'वीडियो लगभग {{time}} का होगा।',
     videoSubtitle: 'सिलाई का समय लगभग {{time}}',
     record: 'रिकॉर्ड करें',
     recording: 'टेस्ट सिलाई रिकॉर्ड हो रही है…',
@@ -2017,6 +2019,7 @@ export const hi: Localized<Translation> = {
     clickOrder: {
       start: 'क्लिक का क्रम',
       hint: 'ऑब्जेक्ट पर उसी क्रम में क्लिक करें जिसमें उन्हें सिलना है। Enter लागू करता है, Backspace आख़िरी क्लिक वापस लेता है, Esc रद्द करता है।',
+      hint_touch: 'ऑब्जेक्ट पर उसी क्रम में टैप करें जिसमें उन्हें सिलना है।',
       status_one: '{{count}} ऑब्जेक्ट पर क्लिक हुआ · Enter लागू करता है',
       status_other: '{{count}} ऑब्जेक्ट पर क्लिक हुआ · Enter लागू करता है',
       apply: 'क्रम लागू करें',
@@ -2080,6 +2083,7 @@ export const hi: Localized<Translation> = {
     paste: {
       imageName: 'पेस्ट की गई इमेज',
       useKeyboard: 'इमेज पेस्ट करने के लिए कैनवास पर Ctrl+V दबाएँ।',
+      useKeyboard_touch: 'यहाँ इमेज पेस्ट नहीं की जा सकती। इमेज को फ़ाइल के रूप में सेव करें और वहाँ से जोड़ें।',
       noImage: 'क्लिपबोर्ड पर कोई इमेज नहीं है।',
     },
     panel: {

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
 import { Magnet } from 'lucide-react';
 import { useApp, useController } from '../app/context';
+import { openWithoutKeyboard } from '../app/device';
 import { NumberInput } from '../components/common/NumberInput';
 import { Segmented, Switch } from '../components/common/controls';
 import type { ToolId } from '../store/store';
@@ -55,7 +56,7 @@ export function SnapChip() {
           {t('canvasK1.snap')}
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content className="k-popover k-snap-popover" side="top" sideOffset={8} collisionPadding={8}>
+          <Popover.Content className="k-popover k-snap-popover" side="top" sideOffset={8} collisionPadding={8} onOpenAutoFocus={openWithoutKeyboard}>
             <label className="k-inline-field k-snap-row">
               <Switch checked={prefs.enabled} label={t('canvasK1.snapping')} onChange={(v) => setSnapPrefs(c, { enabled: v })} />
               <strong>{t('canvasK1.snapping')}</strong>
@@ -65,7 +66,7 @@ export function SnapChip() {
             {row('guides', t('canvasK1.snapGuides'))}
             {row('grid', t('canvasK1.snapGrid'))}
             {row('smart', t('draw.actions.smartGuides'))}
-            <p className="k-field-hint">{t('canvasK1.snapAltHint')}</p>
+            <p className="k-field-hint k-key-words">{t('canvasK1.snapAltHint')}</p>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>

@@ -1,7 +1,7 @@
 // Sewing simulator (D-41): a docked panel under the canvas. Machine-timed playback (the total
 // equals the engine's time estimate), speeds ×1…×50 and Max, events (colour change / stop with
 // the next thread, trims), navigation by stitch / object / colour, a scrubber coloured by thread
-// blocks, follow-needle, recent-stitch highlight, optional needle sound and WebM export.
+// blocks, follow-needle, recent-stitch highlight, optional needle sound and video export.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,10 +24,10 @@ import type { Point } from '@kasnak/engine-api';
 import { useApp, useAppStore, useController } from '../../app/context';
 import { clockText, objectAt, timeAt } from '../../lib/sim';
 import { CMD_COLOR_CHANGE, CMD_JUMP, CMD_STITCH, CMD_STOP, CMD_TRIM, stitchesBefore } from '../../lib/stitchBuffer';
-import { formatInt, safeFileStem } from '../../lib/format';
+import { errorMessage, formatInt, safeFileStem } from '../../lib/format';
 import { worldToScreen } from '../../lib/view';
 import { NeedleSound, soundSupported } from '../../lib/simSound';
-import { recordSewOut, videoSupported } from '../../lib/simVideo';
+import { mp4Supported, recordSewOut, type VideoFormat } from '../../lib/simVideo';
 import { currentHoop, documentName, EMPTY_THREADS } from '../../store/store';
 import { Modal } from '../common/Modal';
 import { Segmented, Select, Switch } from '../common/controls';
@@ -136,7 +136,7 @@ export function SimulatorPanel() {
           onChange={(v) => set({ speed: Number(v) })}
         />
         <div className="k-grow" />
-        <button type="button" className="k-btn small ghost" disabled={!videoSupported() || exporting} title={videoSupported() ? t('sim.exportVideo') : t('sim.videoUnsupported')} onClick={() => setExporting(true)}>
+        <button type="button" className="k-btn small ghost" disabled={exporting} title={t('sim.exportVideo')} onClick={() => setExporting(true)}>
           <Clapperboard size={14} aria-hidden /> {t('sim.exportVideo')}
         </button>
         <button type="button" className="k-icon-btn small" aria-label={t('sim.close')} title={t('sim.close')} onClick={() => c.openSimulator(false)}>
@@ -314,7 +314,7 @@ export function SimEventCard() {
   );
 }
 
-/** "Export video…": speed, size, title card → WebM (desktop: save dialog, web: download). */
+/** "Export video…": speed, format, size, title card → MP4 or GIF (desktop: save dialog, web: download). */
 function VideoExportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const c = useController();
@@ -323,7 +323,17 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
   const fabric = useApp((s) => s.fabricColor);
   const bounds = useApp((s) => s.bounds);
   const [speed, setSpeed] = useState('50');
-  const [size, setSize] = useState<'720' | '1080'>('720');
+  const [chosen, setFormat] = useState<VideoFormat>('mp4');
+  const [mp4, setMp4] = useState(true);
+  const format = mp4 ? chosen : 'gif';
+  const [height, setHeight] = useState<Record<VideoFormat, string>>({ mp4: '720', gif: '480' });
+  const h = Number(height[format]);
+  const w = 2 * Math.round((h * 8) / 9);
+  useEffect(() => {
+    let open = true;
+    void mp4Supported(1280, 720).then((yes) => open && setMp4(yes));
+    return () => void (open = false);
+  }, []);
   const [title, setTitle] = useState(true);
   const [progress, setProgress] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -333,18 +343,17 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
     if (!data || !pattern) return;
     abort.current = new AbortController();
     setProgress(0);
-    const h = size === '1080' ? 1080 : 720;
-    const w = Math.round((h * 16) / 9);
     const rects = Object.values(bounds);
     const union = rects.length
       ? { min: { x: Math.min(...rects.map((r) => r.min.x)), y: Math.min(...rects.map((r) => r.min.y)) }, max: { x: Math.max(...rects.map((r) => r.max.x)), y: Math.max(...rects.map((r) => r.max.y)) } }
       : null;
     try {
-      const blob = await recordSewOut(
+      const bytes = await recordSewOut(
         pattern,
         data.timeline,
         union,
         {
+          format,
           width: w,
           height: h,
           speed: Number(speed),
@@ -359,10 +368,9 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
         setProgress,
         abort.current.signal,
       );
-      const bytes = new Uint8Array(await blob.arrayBuffer());
       const saved = await c.root.host
-        .saveFile({ title: t('sim.exportVideo'), defaultName: `${safeFileStem(name, 'design')}-sew-out.webm`, filters: [{ name: 'WebM', extensions: ['webm'] }], data: bytes })
-        .catch(() => null);
+        .saveFile({ title: t('sim.exportVideo'), defaultName: `${safeFileStem(name, 'design')}-sew-out.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }], data: bytes })
+        .catch((e) => c.toast('error', t('errors.export', { message: errorMessage(e) })));
       if (saved) c.toast('success', t('export.done', { name: saved.name }));
       onClose();
     } catch (e) {
@@ -409,9 +417,14 @@ function VideoExportDialog({ onClose }: { onClose: () => void }) {
             {t('sim.speed')}
             <Select<string> ariaLabel={t('sim.speed')} value={speed} options={['10', '20', '50', '100', '0'].map((v) => ({ value: v, label: v === '0' ? t('sim.max') : `×${v}` }))} onChange={setSpeed} />
           </label>
+          <div className="k-inline-field">
+            {t('export.format')}
+            <Segmented<VideoFormat> ariaLabel={t('export.format')} value={format} options={(mp4 ? ['mp4', 'gif'] as const : ['gif'] as const).map((v) => ({ value: v, label: v.toUpperCase() }))} onChange={setFormat} />
+          </div>
+          {!mp4 && <p className="k-field-hint">{t('sim.videoUnsupported')}</p>}
           <label className="k-inline-field">
             {t('sim.videoSize')}
-            <Select<'720' | '1080'> ariaLabel={t('sim.videoSize')} value={size} options={[{ value: '720', label: '1280 × 720' }, { value: '1080', label: '1920 × 1080' }]} onChange={setSize} />
+            <Select<string> ariaLabel={t('sim.videoSize')} value={height[format]} options={format === 'gif' ? [{ value: '480', label: '854 × 480' }, { value: '720', label: '1280 × 720' }] : [{ value: '720', label: '1280 × 720' }, { value: '1080', label: '1920 × 1080' }]} onChange={(v) => setHeight({ ...height, [format]: v })} />
           </label>
           <label className="k-sim-opt">
             <Switch checked={title} label={t('sim.titleCard')} onChange={setTitle} /> {t('sim.titleCard')}

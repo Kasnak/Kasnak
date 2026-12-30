@@ -21,6 +21,7 @@ import { columnsRu } from './columns';
 import { convertRu } from './convert'; // D-118
 import { commentsRu } from './comments';
 import { lessonsRu } from './lessons'; // D-119
+import { touchRu } from './touch'; // D-121
 
 export const ru: Localized<Translation> = {
   shell: shellRu,
@@ -44,6 +45,7 @@ export const ru: Localized<Translation> = {
   convert: convertRu,
   comments: commentsRu,
   lessons: lessonsRu,
+  touch: touchRu,
   app: {
     untitled: 'Дизайн без названия',
     unsaved: 'Несохранённые изменения',
@@ -1197,11 +1199,11 @@ export const ru: Localized<Translation> = {
     stopPlace: 'Положите ткань аппликации на линию размещения и продолжите.',
     stopTrim: 'Обрежьте ткань вплотную к прихватке и продолжите.',
     exportVideo: 'Экспортировать видео…',
-    videoUnsupported: 'Этот браузер не умеет записывать видео.',
-    videoDescription: 'Записывает симуляцию вышивки как видео WebM с выбранной скоростью.',
+    videoUnsupported: 'Это устройство не может создать MP4, только GIF.',
+    videoDescription: 'Записывает симуляцию вышивки как видео MP4 или GIF с выбранной скоростью.',
     videoSize: 'Размер',
     titleCard: 'Титульный кадр с названием дизайна',
-    videoLength: 'Видео будет длиться около {{time}} (запись займёт столько же).',
+    videoLength: 'Видео будет длиться около {{time}}.',
     videoSubtitle: 'Время вышивки около {{time}}',
     record: 'Записать',
     recording: 'Запись симуляции…',
@@ -2061,6 +2063,7 @@ export const ru: Localized<Translation> = {
     clickOrder: {
       start: 'Порядок щелчков',
       hint: 'Щёлкайте объекты в том порядке, в котором их нужно вышивать. Enter применяет, Backspace отменяет последний щелчок, Esc отменяет всё.',
+      hint_touch: 'Касайтесь объектов в том порядке, в котором их нужно вышивать.',
       status_one: 'Отмечен {{count}} объект · Enter применяет',
       status_few: 'Отмечено {{count}} объекта · Enter применяет',
       status_many: 'Отмечено {{count}} объектов · Enter применяет',
@@ -2132,6 +2135,7 @@ export const ru: Localized<Translation> = {
     paste: {
       imageName: 'Вставленное изображение',
       useKeyboard: 'Нажмите Ctrl+V на рабочей области, чтобы вставить изображение.',
+      useKeyboard_touch: 'Здесь нельзя вставить изображение. Сохраните его как файл и добавьте оттуда.',
       noImage: 'В буфере обмена нет изображения.',
     },
     panel: {

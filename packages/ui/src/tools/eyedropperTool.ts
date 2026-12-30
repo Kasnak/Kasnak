@@ -10,6 +10,7 @@ import { nearestThreads, toHex } from '../lib/color';
 import { pixelsFor, worldToImagePx } from './edgeSnap';
 import type { MarksPreview } from './marks';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 /** Palette threads closer than this (CIEDE2000) are reused instead of adding a thread. */
 export const PALETTE_MATCH_DE = 8;
@@ -64,7 +65,7 @@ export function createEyedropperTool(ctx: ToolContext): Tool {
   };
 
   const sample = async (e: CanvasPointer): Promise<{ kind: 'object'; thread: number } | { kind: 'image'; hex: string } | null> => {
-    const id = await ctx.controller.hitTest(e.world, ctx.px(4)).catch(() => null);
+    const id = await ctx.controller.hitTest(e.world, ctx.px(reach(4))).catch(() => null);
     const s = ctx.state();
     const o = id ? s.design?.objects.find((x) => x.id === id) : null;
     if (o) return { kind: 'object', thread: o.thread };

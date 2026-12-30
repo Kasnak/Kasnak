@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApp, useController } from '../app/context';
+import { coarsePointer } from '../app/device';
 import { rectCenter } from '../lib/geometry';
 import { worldToScreen } from '../lib/view';
 import type { Controller } from '../store/controller';
@@ -119,7 +120,7 @@ function ClickOrderLayer() {
       <ClickOrderBadges order={order} />
       <div className="k-arr-bar" role="region" aria-label={t('arr.actions.clickOrder')}>
         <span className="k-arr-bar-text" role="status">
-          {order.length ? t('arr.clickOrder.status', { count: order.length }) : t('arr.clickOrder.hint')}
+          {coarsePointer() ? t('arr.clickOrder.hint_touch') : order.length ? t('arr.clickOrder.status', { count: order.length }) : t('arr.clickOrder.hint')}
         </span>
         <button type="button" className="k-btn ghost small" disabled={!order.length} onClick={() => undoLastClick(c)} title="⌫">
           {t('arr.clickOrder.undo')}

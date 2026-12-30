@@ -5,10 +5,12 @@ import { createContext, useContext, useId, useRef, useState, type ReactNode } fr
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronRight } from 'lucide-react';
 import { clampStep, NumberInput } from './NumberInput';
+import { canHover } from '../../app/device';
 
 // ----- tooltip + icon button --------------------------------------------------------------
 
 export function Tip({ label, shortcut, children, side = 'bottom' }: { label: string; shortcut?: string; children: ReactNode; side?: 'top' | 'bottom' | 'left' | 'right' }) {
+  if (!canHover()) return children; // a finger has no hover: the tip would only cover what was tapped
   return (
     <Tooltip.Root delayDuration={350}>
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
@@ -227,14 +229,25 @@ export function NumberField(p: NumberFieldProps) {
   const shown = live ?? p.value;
   const scrub = useRef<{ x: number; v: number; moved: boolean } | null>(null);
   const sliderDirty = useRef(false);
+  const before = useRef(p.value);
 
   const preview = (v: number) => {
+    if (liveRef.current === null) before.current = p.value;
     setLive(v);
     p.onPreview?.(v);
   };
   const commit = (v: number) => {
     setLive(null);
     p.onCommit(v);
+  };
+  /** The finger scrolls the panel instead: nothing was chosen. */
+  const cancel = () => {
+    if (liveRef.current === null) return;
+    scrub.current = null;
+    sliderDirty.current = false;
+    setLive(null);
+    if (p.onCancel) p.onCancel();
+    else p.onPreview?.(before.current);
   };
 
   return (
@@ -264,6 +277,7 @@ export function NumberField(p: NumberFieldProps) {
             (e.target as Element).releasePointerCapture?.(e.pointerId);
             if (s?.moved && liveRef.current !== null) commit(liveRef.current);
           }}
+          onPointerCancel={cancel}
         >
           {p.label}
         </label>
@@ -305,6 +319,7 @@ export function NumberField(p: NumberFieldProps) {
               commit(liveRef.current);
             }
           }}
+          onPointerCancel={cancel}
           onKeyUp={() => {
             if (sliderDirty.current && liveRef.current !== null) {
               sliderDirty.current = false;

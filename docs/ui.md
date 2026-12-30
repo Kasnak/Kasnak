@@ -28,8 +28,8 @@ Also exported: `createMockEngine()` — an in-memory `EngineApi` for tests and d
 ├ StatusBar: hint · size · stitches · colors · trims · time · warnings (+ fixes) · Show ·· zoom ───────┴─────────────┤
 ```
 
-CSS grid in `styles/layouts.css` (`.kasnak-app`), responsive down to ~760 px (the right panel moves
-under the canvas). **Interface styles (D-69)**, picked in Settings ▸ Style (`ui.style`, store `uiStyle`,
+CSS grid in `styles/layouts.css` (`.kasnak-app`), responsive down to ~760 px; narrower windows and phones
+have their own arrangement ("Phones and tablets" below). **Interface styles (D-69)**, picked in Settings ▸ Style (`ui.style`, store `uiStyle`,
 `html[data-ui-style]`): `studio` is the default (owner, 2026-12-19; `canvas` was before), `canvas` floats the top bar, tool bar and full-height right panel as
 rounded cards on the canvas ground and keeps the menus behind the Kasnak button; `guided` shows one
 labelled tab per tool group (`ToolBar` › `GroupTab`, its tools in a non-modal popover) and a labelled
@@ -658,11 +658,13 @@ The top bar's **Sew-out** button (next to Final look) opens it already playing; 
 - **Sound** (`lib/simSound.ts`, only where WebAudio exists): a synthesised needle click (noise
   through a high-pass + a short low thump), off by default, volume slider, at most 24 ticks per
   second whatever the speed.
-- **Export video…** (`lib/simVideo.ts`, disabled without MediaRecorder / `captureStream`): an
-  offscreen renderer plays the sew-out at ×10 … ×100 or Max into a 720p / 1080p canvas (fabric,
-  hoop, stitches, needle, optional 2 s title card with the design name and sewing time),
-  recorded as WebM (VP9 / VP8) with a progress bar and Cancel; saved with `host.saveFile` as
-  `<design>-sew-out.webm` (the web host downloads it).
+- **Export video…** (`lib/simVideo.ts`): an offscreen renderer plays the sew-out at ×10 … ×100 or Max
+  into a canvas (fabric, hoop, stitches, needle, optional 2 s title card with the design name and sewing
+  time), with a progress bar and Cancel; saved with `host.saveFile` as `<design>-sew-out.mp4` or `.gif`.
+  Picture by picture, not in real time: a slow phone takes longer but loses no picture. **MP4**
+  (`lib/mp4.ts`): H.264 from the browser's WebCodecs encoder, 30 pictures a second, 720p / 1080p; a device
+  that cannot make one is offered only the GIF. **GIF** (`lib/gif.ts`): 10 pictures a second, 480p / 720p,
+  each stores only what has changed.
 - The panel rows wrap rather than scroll at 1366 × 768 and below; under 760 px the object name is
   hidden.
 
@@ -673,6 +675,8 @@ sew-out, export), **Shapes and fills** (draw, satin and fill, stitch angle, colo
 (desktop only: image to embroidery, then clean up) and **Getting it on fabric** (machine and hoop, fabric, sewing
 order, final look, machine file). Pictures of every card: `docs/ux/lessons/`.
 
+- **On touch screens** a step uses its `body_touch` text where it has one (i18next context `touch`): nothing a finger
+  cannot do, no sides that differ between phone and tablet. Phones open the panel a step is about themselves (`lost`), once.
 - **Never blocking:** `LessonCard` is a small card in the canvas area against the properties panel (and against the
   function drawer when one is open, `--k-fn-inset`), above the canvas options bar. No modal, no focus taken. It can be
   paused (folds to a tab), a step skipped, a lesson started over, closed at any time.
@@ -793,8 +797,7 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF and thread shopping list: done in wave K3 (§16).
-- Simulator video export records in real time (the video takes as long as it plays) and needs
-  MediaRecorder; there is no frame-exact (offline) encoder.
+- Simulator video export stays on the page: a hidden browser tab goes on very slowly.
 
 ## 13. Properties and design panel controls — waves K1 / K2 (ui-panels)
 
@@ -1122,6 +1125,21 @@ the measure key includes the count). Pin with the strip's `+` picker (search), t
 editor; right-click a strip button to move it left / right or remove it. At most 12; host setting
 `ui.quickStrip`. Buttons follow the action's enabled state and dynamic label.
 
+### Phones and tablets (D-121)
+
+`app/device.ts` decides: a touch screen whose short side is under 600 px is a phone (`portrait` / `landscape`,
+store `phone`, `data-phone` on the app and on `html`), and so is any window up to 760 px wide. It reads the
+screen and not the window on touch devices, because the on-screen keyboard makes the window short without
+turning the phone. `styles/phone.css` holds the whole arrangement; phones always use the guided style's labelled
+tool groups. Upright: canvas, then the open panel, then `PhoneSheetBar` (**Properties** | **Sewing order**, one
+open at a time) and the tools at the bottom. Sideways: tools left, the panel right. The status line floats on
+the canvas as pills (stitches, issues, Show, fit); the tool options are one row that scrolls sideways. Selecting
+something leaves the canvas free; the properties open by themselves only when one of their fields asks for the
+focus (new text). Tablets keep the normal layout and start in the Guided style, whose tool bar fits with large targets. Without a saved choice, touch screens start with large touch
+targets; tooltips need a pointer that can hover. The insets of a notch or home bar are `env(safe-area-inset-*)`
+(`viewport-fit=cover` in the apps' `index.html`). Pictures: `docs/ux/phone-layout.jpg` (grey frame = before),
+`docs/ux/phone-sideways-tablet.jpg`, `docs/ux/tablet-toolbar.jpg` (iPad). Checks: `PhoneLayout.test.tsx`.
+
 ### Interface size and touch (CU-09)
 
 Settings ▸ Interface: size 90 / 100 / 110 / 125 / 140 / 150 % and **Large touch targets** (also palette
@@ -1132,6 +1150,14 @@ stitches stay pixel-sharp and pointer maths unchanged. Zoomed fixed boxes are ca
 Touch mode (`.kasnak-app[data-touch]`, `html[data-k-touch]`) gives 40 px buttons / menu rows, bigger
 switches and chips, and draws canvas handles 1.6× (hit tolerances are the tools' business; ui-canvas
 reads `touchMode`). Host settings `ui.scale`, `ui.touch`.
+
+**Fingers and pens on the canvas (D-121)**, `CanvasView`: two fingers zoom and pan (`pinchBy`), one finger is the
+tool's. The first finger waits until it moves 8 px or lifts, because a second one may follow; so a pinch never
+places a point or moves an object. A press longer than 600 ms opens the context menu and is not a tap. After a pen
+was used, a moving finger pans, a tap still selects, and touches while the pen is down (a resting palm) are ignored.
+Tools compare distances with `reach(…)` (`lib/fingers.ts`): twice as far while a finger is in use, unchanged for mouse
+and pen; a new tool should do the same. Tools that end with Enter show **Done** and **Cancel** in the options bar in touch
+mode. Checks: `Touch.test.tsx`.
 
 ### Context help (HL-05)
 

@@ -125,17 +125,19 @@ fn resolve_close(app: &AppHandle, request: u64, dirty: bool, source: &str) {
         return;
     }
     let target = window.clone();
-    app.dialog()
+    let dialog = app
+        .dialog()
         .message("The design has unsaved changes. Close Kasnak and discard them?")
         .title("Unsaved changes")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Discard and close".into(), "Cancel".into()))
-        .parent(&window)
-        .show(move |discard| {
-            if discard {
-                let _ = target.destroy();
-            }
-        });
+        .buttons(MessageDialogButtons::OkCancelCustom("Discard and close".into(), "Cancel".into()));
+    #[cfg(desktop)]
+    let dialog = dialog.parent(&window);
+    dialog.show(move |discard| {
+        if discard {
+            let _ = target.destroy();
+        }
+    });
 }
 
 /// Close-flow trace in debug builds (visible in the `tauri dev` terminal).

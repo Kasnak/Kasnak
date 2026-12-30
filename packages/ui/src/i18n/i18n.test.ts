@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi as vitest } from 'vitest';
 import { en } from './en';
 import { tr } from './tr';
 import { de } from './de';
@@ -67,6 +67,45 @@ function expectedKeys(lang: string): string[] {
     if (enKeys.has(`${base}_zero`) && !forms.has('zero')) keys.push(`${base}_zero`);
   }
   return keys.sort();
+}
+
+/** The words for a mouse and what it does. */
+const MOUSE = {
+  en: /click|\bmouse|\bwheel (?!:)|hover|\bpointer|\bpoint at\b|\bscroll or\b/i,
+  tr: /t[ıi]kla|fare |tekerle|işaretçi/i,
+  de: /klick|\bmaus|mausrad|zeiger/i,
+  es: /\bclic|\bratón|puntero|\brueda/i,
+  fr: /cliqu|\bclic|souris|pointeur|molette/i,
+  'zh-Hans': /点击|单击|双击|右键|鼠标|滚轮|指针/,
+  'zh-Hant': /點擊|按一下|按兩下|點按兩下|右鍵|滑鼠|滾輪|指標/,
+  ja: /クリック|マウス|ホイール|ポインタ/,
+  ko: /클릭|마우스|휠|포인터/,
+  ru: /щ[её]лк|клик|мыш|колес|указател/i,
+  uk: /клац|клік|миш|коліщ|вказівник/i,
+  el: /κλικ|ποντίκι|τροχ|δείκτη/i,
+  vi: /nhấp|bấm chuột|chuột|con trỏ/i,
+  ar: /نقر|انقر|الفأرة|الماوس|عجلة|المؤشر/,
+  he: /לחיצה|לחץ|לחצו|עכבר|גלגלת/,
+  hi: /क्लिक|माउस|पॉइंटर|व्हील/,
+  th: /คลิก|เมาส์|ล้อ|ตัวชี้/,
+};
+/** Texts with those words that nobody sees with a finger. */
+function notOnTouch(key: string): boolean {
+  // hints of the status bar, which hides them there; the help card shows `hints.<tool>` of a tool without a text of its own
+  if (/^((builders|decor|draw|lettering)\.hints\.|canvasK1\.hint_|comments\.hint$)/.test(key)) return true;
+  if (key.startsWith('hints.')) return !enKeys.has(key.replace('hints', 'tools')) || enKeys.has(`shell.help.topics.${key.slice(6)}.how`);
+  return [
+    // tooltips
+    'builders.pivot', 'library.import.chipTitle', 'elements.panel.tileHint', 'elements.panel.frameHint', 'elements.panel.monogramHint',
+    'issues.stepHint', 'draw.flyout.open', 'mcp.statusTip', 'tools.toleranceHint', 'tools.nodesTip', 'tabs.renameHint', 'arr.groups.nameHint', 'arr.solo.hint',
+    // the bar of the tap order shows arr.clickOrder.hint_touch instead
+    'arr.clickOrder.status_one', 'arr.clickOrder.status_other',
+    'library.usb.remember', // USB sticks: computers only
+    'lettering.fonts.previewHint', // canHover()
+    'shell.help.topics.canvas.how', 'decor.pin.hint', // shown nowhere
+    'keywords.arrange_clickOrder', // for the search
+    'prod.harmony.hint.complementary', 'prod.harmony.hint.analogous', // the colour wheel
+  ].includes(key);
 }
 
 /** Does `key` resolve (directly or as a plural form)? */
@@ -144,6 +183,39 @@ describe('translations', () => {
       expect(has(enKeys, k), k).toBe(true);
       expect(has(trKeys, k), k).toBe(true);
     }
+  });
+
+  describe('on touch screens', () => {
+    afterEach(() => vitest.unstubAllGlobals());
+
+    it('no text speaks of a mouse: each that does has another one in touch.ts, or is never seen there', () => {
+      const missing = [...enKeys].filter(([k, v]) => !k.startsWith('touch.') && MOUSE.en.test(v) && !enKeys.has(`touch.${k}`) && !enKeys.has(`${k}_touch`) && !notOnTouch(k));
+      expect(missing).toEqual([]);
+    });
+
+    it('every text of touch.ts takes the place of another', () => {
+      for (const k of Object.keys(en.touch)) expect(enKeys.has(k), k).toBe(true);
+    });
+
+    it.each(Object.entries({ en, ...OTHERS }))('%s: its touch texts have no word for a mouse, and as many lines as the English ones', (lang, strings) => {
+      for (const [k, v] of flatten(strings as unknown as Tree)) {
+        if (!k.startsWith('touch.') && !k.endsWith('_touch')) continue;
+        expect(v, `${lang}: ${k}`).not.toMatch(MOUSE[lang as keyof typeof MOUSE]);
+        expect(v.split(/\n| · /).length, `${lang}: ${k}`).toBe(enKeys.get(k)!.split(/\n| · /).length);
+      }
+    });
+
+    it('shows them there, also in a language loaded later; computers keep theirs', async () => {
+      const text = async (lang: 'en' | 'tr' | 'de') => {
+        const i18n = createI18n('en');
+        await i18n.changeLanguage(lang);
+        return i18n.t('palette.newHint');
+      };
+      vitest.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' }));
+      for (const [lang, strings] of [['en', en], ['tr', tr], ['de', de]] as const) expect(await text(lang)).toBe(strings.touch['palette.newHint']);
+      vitest.unstubAllGlobals();
+      for (const [lang, strings] of [['en', en], ['tr', tr], ['de', de]] as const) expect(await text(lang)).toBe(strings.palette.newHint);
+    });
   });
 
   it('switches language and pluralises', async () => {

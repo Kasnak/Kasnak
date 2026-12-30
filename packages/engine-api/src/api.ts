@@ -268,6 +268,11 @@ export interface HostApi {
    * association, dock/taskbar drop). The UI opens each in a new tab.
    */
   onOpenFiles?(listener: (files: PickedFile[]) => void): () => void;
+  /**
+   * Optional (D-121): is a real keyboard connected to this phone or tablet? Calls the listener with the
+   * answer, and again when one is connected or removed. Without it, a computer has one and a touch screen none.
+   */
+  onKeyboard?(listener: (connected: boolean) => void): () => void;
   /** Open an external URL in the system browser. */
   openUrl(url: string): Promise<void>;
   /**
@@ -289,6 +294,8 @@ export interface HostApi {
   writeNewFile?(path: string, data: Uint8Array): Promise<string>;
   /** Optional (desktop): reveal a file in the system file manager (export history, OU-14). */
   revealPath?(path: string): Promise<void>;
+  /** Optional (phones and tablets, D-121): offer files to other apps through the system's share sheet. */
+  shareFiles?(files: { name: string; data: Uint8Array }[]): Promise<void>;
   /** Optional (desktop): let the user choose a folder (conversion / USB destinations); null = cancelled. */
   pickFolder?(options?: { title?: string }): Promise<string | null>;
   /**
@@ -407,7 +414,8 @@ export interface DocumentChangedEvent {
 // ----- engine ----------------------------------------------------------------------------
 
 export interface EngineApi {
-  readonly platform: 'desktop' | 'web';
+  /** 'mobile' (D-121): the desktop's engine on a phone or tablet. */
+  readonly platform: 'desktop' | 'web' | 'mobile';
   readonly features: Features;
   readonly host: HostApi;
   /** null when features.ai is false. */

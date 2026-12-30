@@ -21,6 +21,7 @@ import { columnsZhHant } from './columns';
 import { convertZhHant } from './convert'; // D-118
 import { commentsZhHant } from './comments';
 import { lessonsZhHant } from './lessons'; // D-119
+import { touchZhHant } from './touch'; // D-121
 
 export const zhHant: Localized<Translation> = {
   shell: shellZhHant,
@@ -44,6 +45,7 @@ export const zhHant: Localized<Translation> = {
   convert: convertZhHant,
   comments: commentsZhHant,
   lessons: lessonsZhHant,
+  touch: touchZhHant,
   app: {
     untitled: '未命名花樣',
     unsaved: '未儲存的變更',
@@ -1161,11 +1163,11 @@ export const zhHant: Localized<Translation> = {
     stopPlace: '將貼布布料放在定位線上，然後繼續。',
     stopTrim: '沿著固定線修剪布料，然後繼續。',
     exportVideo: '匯出影片…',
-    videoUnsupported: '此瀏覽器無法錄製影片。',
-    videoDescription: '以所選速度將試繡過程錄製為 WebM 影片。',
+    videoUnsupported: '此裝置無法產生 MP4，只能產生 GIF。',
+    videoDescription: '以所選速度將試繡過程錄製為 MP4 影片或 GIF。',
     videoSize: '大小',
     titleCard: '附花樣名稱的片頭',
-    videoLength: '影片長度約 {{time}}（錄製也需要同樣的時間）。',
+    videoLength: '影片長度約 {{time}}。',
     videoSubtitle: '刺繡時間約 {{time}}',
     record: '錄製',
     recording: '正在錄製試繡…',
@@ -1995,6 +1997,7 @@ export const zhHant: Localized<Translation> = {
     clickOrder: {
       start: '點選順序',
       hint: '依刺繡順序逐一按一下物件。Enter 套用，Backspace 撤回上一次點選，Esc 取消。',
+      hint_touch: '依刺繡順序逐一輕觸物件。',
       status_other: '已點選 {{count}} 個物件 · 按 Enter 套用',
       apply: '套用順序',
       undo: '撤回上一次點選',
@@ -2054,6 +2057,7 @@ export const zhHant: Localized<Translation> = {
     paste: {
       imageName: '貼上的圖片',
       useKeyboard: '在畫布上按 Ctrl+V 即可貼上圖片。',
+      useKeyboard_touch: '此處無法貼上圖片。請將圖片存成檔案，再從檔案加入。',
       noImage: '剪貼簿中沒有圖片。',
     },
     panel: {

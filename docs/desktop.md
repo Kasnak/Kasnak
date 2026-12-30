@@ -6,7 +6,8 @@ The desktop app is a thin Tauri 2 shell around two things built by other teams: 
 engine (`kasnak-engine`, plus `kasnak-ai` and `kasnak-mcp`) and the shared React UI
 (`@kasnak/ui`). The desktop team owns the glue: IPC commands, the TypeScript `EngineApi`
 adapter, host services (files, settings, autosave, links), tabs, AI and MCP wiring, OS
-integration (file association, thumbnails) and packaging.
+integration (file association, thumbnails) and packaging. The same crate is also the Android and iOS app:
+`docs/mobile.md`.
 
 ```
 apps/desktop/
@@ -25,6 +26,7 @@ apps/desktop/
 └─ src-tauri/                crate `kasnak-desktop` (binary `kasnak-desktop`, product "Kasnak")
    ├─ tauri.conf.json        window, CSP, bundle, .kas file association + exported UTI
    ├─ tauri.{windows,macos,linux}.conf.json  per-platform bundle additions
+   ├─ tauri.{android,ios}.conf.json, Info.ios.plist, gen/{android,apple}  the phone and tablet apps (docs/mobile.md)
    ├─ windows/installer-hooks.nsh  NSIS hooks: thumbnail provider + kasnak-mcp.exe
    ├─ linux/                 kasnak.thumbnailer + MIME type XML
    ├─ capabilities/          core + dialog permissions for the main window
@@ -37,6 +39,7 @@ apps/desktop/
       ├─ ai.rs               AiApi commands (active document)
       ├─ mcp.rs              MCP server hosting (active document), McpApi commands
       ├─ window.rs           main window, document-title mirror, close confirmation
+      ├─ mobile.rs           phones and tablets: files behind an address, sharing
       └─ framing.rs          binary frame, percent-decoding, RFC 3339 (unit-tested)
 ```
 
