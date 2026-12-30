@@ -239,11 +239,11 @@ class IosApp extends Page {
   }
   /** The system's save window: take its folder and name; a file of that name stays, too. */
   async confirmSave() {
-    for (let i = 0; i < 3; i++) { // the first tap can come too early
-      await this.system(/^(Save|Move)$/);
-      await this.system(/^Keep Both$/, { seconds: 2 }).catch(() => {});
+    await this.system(/^(Save|Move)$/);
+    for (let i = 0; i < 4; i++) { // the question about a file of that name can come late, and the first tap too early
+      await this.system(/^Keep Both$/, { seconds: 2 }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
       await sleep(1000);
-      if (!(await this.system(/^Tags$/, { seconds: 1, look: true }).catch(() => null))) return;
+      if (!(await this.system(/^(Tags|Keep Both)$/, { seconds: 1, look: true }).catch(() => null))) return;
     }
   }
 

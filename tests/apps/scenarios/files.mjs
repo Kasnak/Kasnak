@@ -183,7 +183,8 @@ const BAD = {
   'half.vp3': [half(machine.vp3), NO], 'half.dst': [half(machine.dst), 2], 'half.pes': [half(machine.pes), 1], 'half.jef': [half(machine.jef), 1], 'half.tap': [half(machine.tap), 1],
   ...Object.fromEntries(Object.keys(SAMPLES).map((ext) => [`empty.${ext}`, [NONE, NO]])),
   ...Object.fromEntries(['vp3', 'pes', 'jef', 'sew', 'u01'].map((ext) => [`letter.${ext}`, [LETTER, NO]])),
-  'letter.txt': [LETTER, /letter\.txt isn’t a supported file type/], 'no ending': [LETTER, /no ending isn’t a supported file type/],
+  // not letter.txt: an iPhone shows it and letter.kas under one name
+  'note.txt': [LETTER, /note\.txt isn’t a supported file type/], 'no ending': [LETTER, /no ending isn’t a supported file type/],
   'rose.hus': [LETTER, /HUS/], 'rose.emb': [LETTER, /rose\.emb: preview only.*export the design as VP3, DST or PES/],
 };
 const pick = (table, ...names) => Object.fromEntries(names.map((name) => [name, table[name]]));
@@ -541,7 +542,7 @@ export default [
     },
   },
   // a phone's file list shows only a few at a time
-  ...[['broken and foreign files', ['browser'], BAD], ['a few broken files', ['android', 'ios'], pick(BAD, 'half.kas', 'letter.kas', 'half.dst', 'empty.vp3', 'letter.txt')]].map(([which, on, files]) => ({
+  ...[['broken and foreign files', ['browser'], BAD], ['a few broken files', ['android', 'ios'], pick(BAD, 'half.kas', 'letter.kas', 'half.dst', 'empty.vp3', 'note.txt')]].map(([which, on, files]) => ({
     name: `Files: ${which} are refused in plain words, or opened with a warning`,
     on,
     start: { files: Object.keys(files).map((name) => put(name, files[name][0])) },
