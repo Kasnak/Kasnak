@@ -111,6 +111,14 @@ the build was made from uncommitted changes.
 - A letter or a `.kas` file named `.dst`, `.exp` or `.tap` is refused; it opened as a design of nonsense stitches.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
   the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
+### Fixed
+- Portrait (faceless): **glasses look like the real ones** (PLAN.md D-122). Lenses keep their own shape (round,
+  square, drop), also on a turned head, and frames are sewn about as thin as they are instead of as a thick mask.
+  Sunglasses get dark lenses.
+- Portrait (faceless): **a shirt or its print no longer melts into the skin.** A beige or pink shirt keeps a colour
+  and a thread of its own next to the arms and the neck, and prints belong to the shirt.
+- Portrait (faceless): **a white or grey patch in a beard is sewn in its own colour** (from the middle detail level)
+  instead of the hair's.
 
 ## [0.9.1] — 2026-12-20
 

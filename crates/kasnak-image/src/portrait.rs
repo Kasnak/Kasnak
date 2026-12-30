@@ -19,11 +19,13 @@
 //!    upsampling guided by the photo's colours, so hair and shoulders follow the photo's edges,
 //!    not 256-px blocks; a small mode filter smooths the labels.
 //! 4. **Glasses** ([`find_glasses`], module `glasses`): found again in the photo around each
-//!    face at up to full resolution (the model sees frames only in fragments): two mirrored lens
-//!    rims, the bridge and the temple arms, or nothing when no credible pair of rims is there.
+//!    face at up to full resolution (the model sees frames only in fragments): two lens rims in
+//!    their own shape, the bridge and the temple arms, and the colour of dark lenses, or nothing
+//!    when no credible pair of rims is there.
 //!    "Others" fragments on the head go ([`head_fragments`]): in the eye band they become face
 //!    skin; of the hair's, the skin's or the wall's colour they join that part.
-//! 5. **Regions**: dark photos get their lightness stretched over the people first ([`level`]).
+//! 5. **Regions**: prints the model calls "others" or skin become clothes
+//!    ([`prints_to_clothes`]). Dark photos get their lightness stretched over the people first ([`level`]).
 //!    Hair → one colour (its darker tones), beards included ([`beards`]: the model calls them
 //!    face skin; a goatee and its moustache from detail level 3 as an accent on top of the
 //!    skin, not a region), face and body skin → one colour (holes
@@ -34,7 +36,8 @@
 //!    similar neighbour), others → their own colours (tiny ones merge into the neighbour).
 //!    Islands under the minimum area go, thin slivers merge. Touching colours closer than
 //!    [`NEIGHBOUR_MIN_DE00`] are pushed apart in lightness, colours on one chart thread (or
-//!    closer than ΔE00 8) merge, and at most [`AUTO_REGION_COLORS`] region colours stay.
+//!    closer than ΔE00 8) merge, and at most [`AUTO_REGION_COLORS`] region colours stay. The
+//!    skin keeps [`SKIN_MIN_DE00`] from what touches it and shares no thread with clothes.
 //! 6. **Detail lines** (from detail level 3): Canny-style edges of the blurred lightness inside
 //!    each region (never in or near the face, not near the region's own border), long and not
 //!    wiggly (prints, lace),
@@ -47,7 +50,8 @@
 //!    pieces of the hair or the skin alike; touching colours differ), satin columns only for narrow garment strips (straps,
 //!    belts),
 //!    sewn clothes → skin → hair → accessories, then the facial-hair accent, the glasses (a
-//!    triple run for wire frames, a narrow satin for thick ones) and the detail lines, with the
+//!    triple run, a satin of the real width for frames that are thick at the design's size, dark
+//!    lenses as small areas) and the detail lines, with the
 //!    usual overlaps. The engine then applies the 6-layer cap.
 //!
 //! The detail level (`AutoDigitizeOptions::portrait_detail`, [`LEVELS`]) decides what is drawn:
@@ -81,6 +85,15 @@ pub(crate) const C_OTHER: u8 = 5;
 /// Touching region colours are pushed apart to at least this ΔE00 (skin, hair and dark clothes
 /// stay distinct once stitched).
 pub(crate) const NEIGHBOUR_MIN_DE00: f64 = 12.0;
+/// ... and from the skin to at least this: a shirt of the skin's colour must not read as skin.
+pub(crate) const SKIN_MIN_DE00: f64 = 15.0;
+/// A piece of "others" with at least this share of its outline on clothes is a print or a badge:
+/// part of the clothes. (A bouquet between two people is not: 0.5 joined it with the dress.)
+const PRINT_BORDER: f64 = 0.8;
+/// "Skin" is a print too when at least this share of its outline is on clothes and, of that, this
+/// share shows no edge (ΔE00 across it below the third number): the model cut a print in two. A
+/// real hand on a shirt has an edge all round.
+const SKIN_PRINT: (f64, f64, f64) = (0.9, 0.5, 6.0);
 /// Region colours kept with `max_colors` 0 (automatic).
 pub(crate) const AUTO_REGION_COLORS: usize = 6;
 /// Threads (regions and detail lines) with `max_colors` 0: more and the lines take their
@@ -136,6 +149,14 @@ const BEARD_MIN_SHARE: f64 = 0.2;
 /// Lower-face pixels with less chroma than this share of the face's median chroma (greyish)
 /// join a beard they touch (grey beards).
 const BEARD_GREY_CHROMA: f32 = 0.5;
+/// A grey or white patch in a full beard (a white chin; from level 3) gets a colour of its own:
+/// at least this much lighter than the hair's colour, greyish like a grey beard, and at least
+/// this large (mm², share of its beard). Smaller streaks stay part of the beard.
+const GREY_PATCH_DL: f32 = 16.0;
+const GREY_PATCH_MM2: f64 = 12.0;
+const GREY_PATCH_SHARE: f64 = 0.08;
+/// Its colour is its lighter tones (the gaps between the hairs are dark).
+const GREY_PATCH_L_PCT: f64 = 0.7;
 /// Gaps in a beard up to this size (mm) are closed; its outline is smoothed over the same radius.
 const BEARD_CLOSE_MM: f64 = 0.6;
 /// Dark photos: the people's lightness is stretched from its 2nd to its 98th percentile up to
@@ -202,18 +223,19 @@ const GLASSES_HINT_SHARE: f64 = 0.003;
 /// "others" pixels in it are glasses fragments (removed: the glasses are drawn from the photo).
 const EYE_BAND: (f64, f64) = (0.15, 0.7);
 /// Glasses: running-stitch length of wire frames (a triple run; short, so small rims stay
-/// round), and the satin width of thick frames: 1.5 times their size on the design, within
-/// these bounds (a frame to scale is under 1 mm and would read as a thin line).
-const GLASSES_RUN_MM: f64 = 1.2;
-const GLASSES_SATIN_SCALE: f64 = 1.5;
-const GLASSES_SATIN_MM: (f64, f64) = (1.0, 1.5);
-/// A satin frame (with its pull compensation) leaves at least this share of the lens height
-/// open, so a lens never closes into a bar; when even the narrowest satin cannot, the frame is a
-/// triple run. Lenses narrower than [`GLASSES_MIN_LENS_MM`] are too small to sew; a bridge or
-/// an arm shorter than [`GLASSES_PIECE_MIN_MM`] once trimmed would be a blob and is left out.
-const GLASSES_OPENING: f64 = 0.6;
+/// round). Thick frames of at least [`GLASSES_THICK_MM`] on the design are satin of their real
+/// width, within these bounds and without pull compensation: a frame to scale is well under
+/// 1 mm, so anything wider looks like a mask.
+const GLASSES_RUN_MM: f64 = 0.9;
+const GLASSES_THICK_MM: f64 = 0.45;
+const GLASSES_SATIN_MM: (f64, f64) = (0.8, 2.5);
+/// A satin frame leaves at least this share of the lens height open, so a lens never closes
+/// into a bar; when even the narrowest satin cannot, the frame is a triple run. Lenses narrower
+/// than [`GLASSES_MIN_LENS_MM`] are too small to sew; a bridge or an arm shorter than
+/// [`GLASSES_PIECE_MIN_MM`] (or 1.5 satin widths) once trimmed would be a blob and is left out.
+const GLASSES_OPENING: f64 = 0.7;
 const GLASSES_MIN_LENS_MM: f64 = 3.0;
-const GLASSES_PIECE_MIN_MM: f64 = 1.5;
+const GLASSES_PIECE_MIN_MM: f64 = 0.8;
 /// Nodes per lens rim of the glasses' paths (their outline is a clean curve already).
 const GLASSES_RIM_NODES: usize = 24;
 /// Width (mm) a wire frame's triple run looks in the preview.
@@ -307,6 +329,8 @@ pub(crate) struct Glasses {
     pub color: Lab,
     /// Lens width and height.
     pub lens_px: (f64, f64),
+    /// Colour of dark lenses (sunglasses): sewn as small areas inside the rims.
+    pub tint: Option<Lab>,
 }
 
 impl Glasses {
@@ -318,9 +342,9 @@ impl Glasses {
     /// for the narrowest satin to leave them open).
     fn satin_mm(&self, px_mm: f64) -> Option<f64> {
         let w = self.pieces.first().map_or(0.0, |p| p.width_px) * px_mm;
-        let open = (1.0 - GLASSES_OPENING) * self.lens_px.1 * px_mm - 2.0 * SatinParams::default().pull_comp;
-        let w = (GLASSES_SATIN_SCALE * w).clamp(GLASSES_SATIN_MM.0, GLASSES_SATIN_MM.1).min(open);
-        (self.thick && w >= GLASSES_SATIN_MM.0).then_some(w)
+        let open = (1.0 - GLASSES_OPENING) * self.lens_px.1 * px_mm;
+        let satin = w.clamp(GLASSES_SATIN_MM.0, GLASSES_SATIN_MM.1).min(open);
+        (self.thick && w >= GLASSES_THICK_MM && satin >= GLASSES_SATIN_MM.0).then_some(satin)
     }
 }
 
@@ -882,9 +906,80 @@ pub(crate) fn drop_strays(cls: &mut [u8], w: usize, h: usize, edges: [bool; 3]) 
     }
 }
 
-/// Push touching colours closer than [`NEIGHBOUR_MIN_DE00`] apart in lightness (the darker
-/// darker, the lighter lighter), a few ΔL* at a time.
-fn push_contrast(centers: &mut [Lab], seg: &Segmentation) {
+/// Prints on clothes: the model calls many of them "others" and some "skin". Such a piece,
+/// together with the holes the model leaves in it, becomes clothes when most of its outline lies
+/// on clothes ([`PRINT_BORDER`], [`SKIN_PRINT`]), so its colours are found with the garment's
+/// ([`garments`]) and never taken for the skin's.
+fn prints_to_clothes(cls: &mut [u8], lab: &[Lab], w: usize, h: usize) {
+    let n = w * h;
+    let nb = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then(|| i + 1),
+            (y > 0).then(|| i - w),
+            (y + 1 < h).then(|| i + w),
+        ]
+    };
+    // The background proper: what reaches the image's border.
+    let mut outside = vec![false; n];
+    let mut stack: Vec<usize> =
+        (0..n).filter(|&i| cls[i] == C_BG && (i % w == 0 || i % w + 1 == w || i < w || i + w >= n)).collect();
+    stack.iter().for_each(|&i| outside[i] = true);
+    while let Some(i) = stack.pop() {
+        for j in nb(i).into_iter().flatten() {
+            if cls[j] == C_BG && !outside[j] {
+                outside[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    let mut seen = vec![false; n];
+    for start in 0..n {
+        let kind = cls[start];
+        if seen[start] || !matches!(kind, C_OTHER | C_BODY) {
+            continue;
+        }
+        seen[start] = true;
+        let mut comp = vec![start];
+        let (mut k, mut border, mut on_clothes, mut no_edge) = (0, 0.0, 0.0, 0.0);
+        while k < comp.len() {
+            let i = comp[k];
+            for j in nb(i).into_iter().flatten() {
+                if cls[j] == kind || cls[j] == C_BG && !outside[j] {
+                    if !seen[j] {
+                        seen[j] = true;
+                        comp.push(j);
+                    }
+                } else {
+                    border += 1.0;
+                    if cls[j] == C_CLOTHES {
+                        on_clothes += 1.0;
+                        // Two pixels to either side of the outline, past its soft edge.
+                        let step = 2 * (j as isize - i as isize);
+                        let at = |k: usize, d: isize| k.checked_add_signed(d).and_then(|k| lab.get(k));
+                        if let (Some(&a), Some(&b)) = (at(i, -step), at(j, step)) {
+                            no_edge += f64::from(ciede2000(a, b) < SKIN_PRINT.2);
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        let print = match kind {
+            C_OTHER => on_clothes >= PRINT_BORDER * border,
+            _ => on_clothes >= SKIN_PRINT.0 * border && no_edge >= SKIN_PRINT.1 * on_clothes,
+        };
+        if print && border > 0.0 {
+            comp.iter().for_each(|&i| cls[i] = C_CLOTHES);
+        }
+    }
+}
+
+/// Push touching colours closer than [`NEIGHBOUR_MIN_DE00`] ([`SKIN_MIN_DE00`] from the skin)
+/// apart in lightness (the darker darker, the lighter lighter), a few ΔL* at a time. Next to the
+/// skin the other colour moves: the skin only does once that one is as light or dark as it gets.
+fn push_contrast(centers: &mut [Lab], parts: &[Part], seg: &Segmentation) {
     let mut pairs = BTreeSet::new();
     for (r, adj) in seg.adj.iter().enumerate() {
         let a = seg.regions[r].color;
@@ -898,13 +993,19 @@ fn push_contrast(centers: &mut [Lab], seg: &Segmentation) {
     for _ in 0..30 {
         let mut moved = false;
         for &(a, b) in &pairs {
-            if ciede2000(centers[a], centers[b]) >= NEIGHBOUR_MIN_DE00 {
+            let skin = |i: usize| parts[i] == Part::Skin;
+            let min = if skin(a) || skin(b) { SKIN_MIN_DE00 } else { NEIGHBOUR_MIN_DE00 };
+            if ciede2000(centers[a], centers[b]) >= min {
                 continue;
             }
             let (lo, hi) = if centers[a].l <= centers[b].l { (a, b) } else { (b, a) };
             let (l0, l1) = (centers[lo].l, centers[hi].l);
-            centers[lo].l = (l0 - 1.5).max(4.0);
-            centers[hi].l = (l1 + 1.5).min(96.0);
+            if !(skin(lo) && l1 < 96.0) {
+                centers[lo].l = (l0 - 1.5).max(4.0);
+            }
+            if !(skin(hi) && l0 > 4.0) {
+                centers[hi].l = (l1 + 1.5).min(96.0);
+            }
             moved |= centers[lo].l != l0 || centers[hi].l != l1;
         }
         if !moved {
@@ -915,12 +1016,29 @@ fn push_contrast(centers: &mut [Lab], seg: &Segmentation) {
 
 /// Colour index (into `centers`) for every colour index: colours on the same chart thread, or
 /// closer than ΔE00 8 without a chart, join the first of them; then the closest pairs join
-/// until at most `cap` colours are left. Joined colours take the chart thread's colour.
-fn merge_colors(centers: &mut [Lab], used: &[bool], cap: usize, chart: Option<&ChartMatcher>) -> Vec<usize> {
+/// until at most `cap` colours are left. Joined colours take the chart thread's colour. The skin
+/// joins nothing else (a shirt or a print of its colour would melt into the arms) while there
+/// is another pair to join, and no other colour takes its thread.
+fn merge_colors(
+    centers: &mut [Lab],
+    parts: &[Part],
+    used: &[bool],
+    cap: usize,
+    chart: Option<&ChartMatcher>,
+) -> Vec<usize> {
     let n = centers.len();
     let mut to: Vec<usize> = (0..n).collect();
+    let mixed = |i: usize, j: usize| (parts[i] == Part::Skin) != (parts[j] == Part::Skin);
     if let Some(m) = chart {
-        let t: Vec<usize> = centers.iter().map(|&c| m.nearest(c)).collect();
+        let mut t: Vec<usize> = centers.iter().map(|&c| m.nearest(c)).collect();
+        if let Some(k) = (0..n).find(|&i| used[i] && parts[i] == Part::Skin) {
+            let skin = color::rgb8_to_lab(m.threads[t[k]].color);
+            for i in (0..n).filter(|&i| mixed(i, k)) {
+                if ciede2000(color::rgb8_to_lab(m.threads[t[i]].color), skin) < NEIGHBOUR_MIN_DE00 {
+                    t[i] = m.nearest_apart(centers[i], skin, NEIGHBOUR_MIN_DE00).unwrap_or(t[i]);
+                }
+            }
+        }
         for i in 0..n {
             centers[i] = color::rgb8_to_lab(m.threads[t[i]].color);
             to[i] = (0..i).find(|&j| used[j] && t[j] == t[i]).unwrap_or(i);
@@ -928,7 +1046,7 @@ fn merge_colors(centers: &mut [Lab], used: &[bool], cap: usize, chart: Option<&C
     } else {
         for i in 0..n {
             to[i] = (0..i)
-                .find(|&j| used[j] && to[j] == j && ciede2000(centers[j], centers[i]) < 8.0)
+                .find(|&j| used[j] && to[j] == j && !mixed(i, j) && ciede2000(centers[j], centers[i]) < 8.0)
                 .unwrap_or(i);
         }
     }
@@ -937,10 +1055,10 @@ fn merge_colors(centers: &mut [Lab], used: &[bool], cap: usize, chart: Option<&C
         if alive.len() <= cap.max(1) {
             break;
         }
-        let mut best = (f64::INFINITY, 0, 0);
+        let mut best = ((true, f64::INFINITY), 0, 0);
         for (k, &a) in alive.iter().enumerate() {
             for &b in &alive[k + 1..] {
-                let d = ciede2000(centers[a], centers[b]);
+                let d = (mixed(a, b), ciede2000(centers[a], centers[b]));
                 if d < best.0 {
                     best = (d, a, b);
                 }
@@ -1243,6 +1361,26 @@ fn paint_line(w: usize, h: usize, pts: &[(f64, f64)], closed: bool, r: f64, mut 
     }
 }
 
+/// Call `f` for every working pixel inside the closed polyline `pts`.
+fn paint_area(w: usize, h: usize, pts: &[(f64, f64)], mut f: impl FnMut(usize)) {
+    let n = pts.len();
+    for y in 0..h {
+        let v = y as f64 + 0.5;
+        let mut xs: Vec<f64> = (0..n)
+            .filter_map(|k| {
+                let (a, b) = (pts[k], pts[(k + 1) % n]);
+                ((a.1 <= v) != (b.1 <= v)).then_some(a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1))
+            })
+            .collect();
+        xs.sort_by(f64::total_cmp);
+        for span in xs.as_chunks::<2>().0 {
+            let (x0, x1) =
+                ((span[0] - 0.5).ceil().max(0.0) as usize, (span[1] - 0.5).ceil().max(0.0) as usize);
+            (x0..x1.min(w)).for_each(|x| f(y * w + x));
+        }
+    }
+}
+
 /// Glasses of every face (when the level sews them), searched in `hires` (the photo around a
 /// working-pixel rectangle, for a face of the given width); fragments of a frame the model saw
 /// in the face's eye band (in `raw`, the classes before smoothing, which keeps them) lower the
@@ -1345,10 +1483,46 @@ fn find_glasses(
                 })
                 .collect();
             let lens_px = (g.lens_px.0 * crop.step.0, g.lens_px.1 * crop.step.1);
-            found.push(Glasses { pieces, thick: g.thick, color: g.color, lens_px });
+            found.push(Glasses { pieces, thick: g.thick, color: g.color, lens_px, tint: g.tint });
         }
     }
     found
+}
+
+/// Grey or white patches ([`GREY_PATCH_DL`]) of the full beards `beard`, as smooth shapes. Colours
+/// are averaged over the beard's own pixels first: a patch is hairs of both colours.
+fn grey_patches(
+    beard: &[bool],
+    lab: &[Lab],
+    (hair, skin): (Lab, Lab),
+    w: usize,
+    h: usize,
+    px_mm: f64,
+) -> Vec<usize> {
+    let r = ((BEARD_CLOSE_MM / px_mm).round() as usize).max(1);
+    let mean = |f: &dyn Fn(Lab) -> f32| -> Vec<f32> {
+        let v: Vec<f32> = beard.iter().zip(lab).map(|(&b, &c)| if b { f(c) } else { 0.0 }).collect();
+        blur(&v, w, h, r as f32)
+    };
+    let (weight, l) = (mean(&|_| 1.0), mean(&|c| c.l));
+    let (a, b) = (mean(&|c| c.a), mean(&|c| c.b));
+    let light: Vec<u8> = (0..w * h)
+        .map(|i| {
+            let k = weight[i].max(1e-3);
+            let grey = (a[i] / k).hypot(b[i] / k) <= BEARD_GREY_CHROMA * skin.chroma();
+            u8::from(beard[i] && grey && l[i] / k >= hair.l + GREY_PATCH_DL)
+        })
+        .collect();
+    let light = mode_filter_n(&light, w, h, r, 2);
+    let labels: Vec<u16> = (0..w * h).map(|i| if beard[i] { light[i].into() } else { BG }).collect();
+    let whole: Vec<u16> = beard.iter().map(|&b| if b { 0 } else { BG }).collect();
+    let (seg, beards) = (segment::segment(&labels, w, h), segment::segment(&whole, w, h));
+    let keep = |i: &usize| {
+        let (patch, all) = (&seg.regions[seg.id[*i] as usize], &beards.regions[beards.id[*i] as usize]);
+        let least = (GREY_PATCH_MM2 / (px_mm * px_mm)).max(GREY_PATCH_SHARE * all.area as f64);
+        beard[*i] && patch.color == 1 && patch.area as f64 >= least
+    };
+    (0..w * h).filter(keep).collect()
 }
 
 /// Colour analysis of the working image `work` with model classes `cls` (`px_mm`: estimated
@@ -1375,6 +1549,7 @@ pub(crate) fn analyze(
     cls = mode_filter(&raw, w, h, r);
     let glasses = find_glasses(&mut cls, &raw, &work.lab, w, h, lv, hires);
     drop(raw);
+    prints_to_clothes(&mut cls, &work.lab, w, h);
     fill_skin_holes(&mut cls, w, h, (BODY_HOLE_MM2 / (px_mm * px_mm)) as usize);
     let leveled = level(work, &cls);
     let work = leveled.as_ref().unwrap_or(work);
@@ -1382,6 +1557,7 @@ pub(crate) fn analyze(
     for p in glasses.iter().flat_map(|g| &g.pieces) {
         paint_line(w, h, &p.pts, p.closed, 0.5 * p.width_px + 1.0, |i| frames[i] = true);
     }
+    let shaven = cls.clone();
     let accent =
         beards(&mut cls, &work.lab, w, h, (BEARD_MIN_MM2 / (px_mm * px_mm)) as usize, px_mm, lv, &frames);
     let facial_hair = robust_color(&work.lab, accent.iter().copied(), HAIR_L_PCT).map(|c| (accent, c));
@@ -1398,17 +1574,34 @@ pub(crate) fn analyze(
         (centers.len() - 1) as u16
     };
     let lab = &work.lab;
-    if let Some(c) = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR), HAIR_L_PCT) {
+    let skin = |c: u8| c == C_BODY || c == C_FACE;
+    if let Some(mut c) = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR), HAIR_L_PCT) {
+        let beard: Vec<bool> = (0..n).map(|i| cls[i] == C_HAIR && shaven[i] != C_HAIR).collect();
+        let face = robust_color(lab, (0..n).filter(|&i| skin(cls[i])), SKIN_L_PCT);
+        let patches = match face {
+            Some(face) if lv.small_hair_share.is_some() && beard.contains(&true) => {
+                grey_patches(&beard, lab, (c, face), w, h, px_mm)
+            }
+            _ => Vec::new(),
+        };
+        let mut grey = vec![false; n];
+        patches.iter().for_each(|&i| grey[i] = true);
+        c = robust_color(lab, (0..n).filter(|&i| cls[i] == C_HAIR && !grey[i]), HAIR_L_PCT).unwrap_or(c);
         let k = add(c, Part::Hair, &mut centers);
         (0..n).filter(|&i| cls[i] == C_HAIR).for_each(|i| labels[i] = k);
+        if let Some(c) = robust_color(lab, patches.iter().copied(), GREY_PATCH_L_PCT) {
+            let k = add(c, Part::Hair, &mut centers);
+            patches.iter().for_each(|&i| labels[i] = k);
+        }
     }
-    let skin = |c: u8| c == C_BODY || c == C_FACE;
+    let mut skin_color = None;
     if let Some(mut c) = robust_color(lab, (0..n).filter(|&i| skin(cls[i])), SKIN_L_PCT) {
         let hue = c.b.atan2(c.a).to_degrees().clamp(SKIN_HUE_DEG.0, SKIN_HUE_DEG.1).to_radians();
         let chroma = c.chroma().max(SKIN_MIN_CHROMA);
         (c.a, c.b) = (chroma * hue.cos(), chroma * hue.sin());
         let k = add(c, Part::Skin, &mut centers);
         (0..n).filter(|&i| skin(cls[i])).for_each(|i| labels[i] = k);
+        skin_color = Some(k as usize);
     }
     let region_cap = if s.auto_colors { AUTO_REGION_COLORS } else { s.k };
     let (garment_of, garment_colors) = garments(work, &cls, min_px);
@@ -1421,8 +1614,9 @@ pub(crate) fn analyze(
             labels[p] = first + garment_of[p];
         }
     }
-    // Accessories: each piece its own colour (or a close region colour); tiny pieces get a
-    // colour of their own only to merge into their neighbour below.
+    // Accessories: each piece its own colour (or a close region colour, the skin's only when it
+    // lies more on skin than on clothes); tiny pieces get a colour of their own only to merge
+    // into their neighbour below.
     let mut seen = vec![false; n];
     for start in 0..n {
         if seen[start] || cls[start] != C_OTHER {
@@ -1431,18 +1625,26 @@ pub(crate) fn analyze(
         let mut comp = vec![start];
         seen[start] = true;
         let mut k = 0;
+        let (mut on_skin, mut on_clothes) = (0, 0);
         while k < comp.len() {
             let (x, y) = (comp[k] % w, comp[k] / w);
             k += 1;
             for (xx, yy) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
-                if xx < w && yy < h && !seen[yy * w + xx] && cls[yy * w + xx] == C_OTHER {
-                    seen[yy * w + xx] = true;
-                    comp.push(yy * w + xx);
+                if xx >= w || yy >= h {
+                    continue;
+                }
+                let j = yy * w + xx;
+                on_skin += usize::from(skin(cls[j]));
+                on_clothes += usize::from(cls[j] == C_CLOTHES);
+                if !seen[j] && cls[j] == C_OTHER {
+                    seen[j] = true;
+                    comp.push(j);
                 }
             }
         }
         let Some(c) = robust_color(lab, comp.iter().copied(), 0.5) else { continue };
         let near = (0..centers.len())
+            .filter(|&j| Some(j) != skin_color || on_skin > on_clothes)
             .filter(|&j| ciede2000(centers[j], c) < ACCESSORY_MERGE_DE00)
             .min_by(|&a, &b| ciede2000(centers[a], c).total_cmp(&ciede2000(centers[b], c)));
         let k = match near {
@@ -1470,7 +1672,7 @@ pub(crate) fn analyze(
         None => labels,
     };
     // Contrast between neighbours, then the threads.
-    push_contrast(&mut centers, &seg);
+    push_contrast(&mut centers, &parts, &seg);
     let mut used = vec![false; centers.len()];
     for r in seg.regions.iter().filter(|r| !r.is_bg()) {
         used[r.color as usize] = true;
@@ -1478,7 +1680,7 @@ pub(crate) fn analyze(
     if !used.iter().any(|&u| u) {
         return Err(no_person());
     }
-    let to = merge_colors(&mut centers, &used, region_cap, chart);
+    let to = merge_colors(&mut centers, &parts, &used, region_cap, chart);
     for i in 0..centers.len() {
         if to[i] != i {
             parts[to[i]] = parts[to[i]].min(parts[i]);
@@ -1527,7 +1729,8 @@ pub(crate) fn analyze(
             (!r.is_bg()).then_some((r.color as usize, p))
         })
         .collect();
-    let face: Vec<bool> = cls.iter().map(|&c| c == C_FACE).collect();
+    // Beards are face here: no mouth line in a faceless portrait.
+    let face: Vec<bool> = shaven.iter().map(|&c| c == C_FACE).collect();
     let face = crate::dilate(&face, w, h, (EDGE_FACE_MM / px_mm).ceil() as usize);
     let allowed: Vec<bool> = (0..n).map(|i| !face[i] && !near_boundary[i]).collect();
     // Finger and hand separations are short.
@@ -1834,6 +2037,16 @@ fn trim_at_rims(pts: &[(f64, f64)], rims: &[(f64, f64)], cut: f64) -> Vec<(f64, 
     out
 }
 
+/// Colours of the accents on the faces, in the order of their threads: the facial hair, then for
+/// each pair of glasses its frame and its lenses (clear ones: the frame again).
+fn accent_colors<'a>(
+    facial_hair: &Option<(Vec<usize>, Lab)>,
+    glasses: impl Iterator<Item = &'a Glasses>,
+) -> Vec<Lab> {
+    let hair = facial_hair.iter().map(|f| f.1);
+    hair.chain(glasses.flat_map(|g| [g.color, g.tint.unwrap_or(g.color)])).collect()
+}
+
 /// Thread of each accent on the face (facial hair, glasses; index into `centers`, extended as
 /// needed) of the given colours, after the regions' and the detail lines' threads (`shade`, from
 /// [`line_colors`]): the closest design colour within [`ACCESSORY_MERGE_DE00`] (the accessory
@@ -1884,11 +2097,16 @@ fn accent_threads(
         .collect()
 }
 
+/// Sewing depth of a part's colours: clothes first, accessories last.
+fn sewing_depth(p: Part) -> f64 {
+    p as u8 as f64 * 1e9
+}
+
 /// Fill angle per region: one per colour, so all pieces of one colour (the hair on both sides of
 /// a face, the skin of arms and hands) look like one fill; touching colours at least 30° apart
 /// where possible (greedy, largest colour first), each as close as possible to the preferred angle
 /// of its largest region (rows across elongated shapes).
-pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>]) -> Vec<f64> {
+pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>], depth: &[f64]) -> Vec<f64> {
     const CANDIDATES: [f64; 6] = [0.0, 30.0, 60.0, 90.0, -60.0, -30.0];
     let diff = |a: f64, b: f64| {
         let d = (a - b).rem_euclid(180.0);
@@ -1914,6 +2132,11 @@ pub(crate) fn fill_angles(seg: &Segmentation, classes: &[Option<RegionClass>]) -
                 touch[c].insert(seg.regions[q as usize].color as usize);
             }
         }
+    }
+    // A grey patch counts with the hair, so it does not turn the rows of the face.
+    let hair: Vec<usize> = (0..nc).filter(|&c| depth.get(c) == Some(&sewing_depth(Part::Hair))).collect();
+    if let [first, patches @ ..] = hair.as_slice() {
+        area[*first] += patches.iter().map(|&c| area[c]).sum::<u64>();
     }
     let mut order: Vec<usize> = (0..nc).filter(|&c| largest[c].is_some()).collect();
     order.sort_by_key(|&c| (std::cmp::Reverse(area[c]), c));
@@ -1989,7 +2212,7 @@ pub(crate) fn objects(
         }
         return Ok(assign_threads(objects, &centers, chart));
     }
-    let depth: Vec<f64> = parts.iter().map(|&p| p as u8 as f64 * 1e9).collect();
+    let depth: Vec<f64> = parts.iter().map(|&p| sewing_depth(p)).collect();
     let mut objects = build_objects(s, &seg, &classes, &centers, px_mm, &to_mm, &[], Some(&depth));
     let vec = Vectorize {
         tol_px: (s.tolerance_mm() / px_mm).max(0.8),
@@ -2015,29 +2238,39 @@ pub(crate) fn objects(
     // Glasses on top of the face: wire frames a triple run, thick ones a narrow satin; smooth
     // paths through their points (no tracing: they are clean curves).
     let glasses: Vec<Glasses> = glasses.into_iter().filter(|g| g.sewn(px_mm)).collect();
-    let colors: Vec<Lab> = facial_hair.iter().map(|f| f.1).chain(glasses.iter().map(|g| g.color)).collect();
+    let colors = accent_colors(&facial_hair, glasses.iter());
     let accents = accent_threads(&mut centers, &seg, &parts, &lines, &shade, &colors, max_threads, chart);
     let (hair_thread, frame_threads) = accents.split_at(usize::from(facial_hair.is_some()));
-    // Small facial hair on top of the skin: its own little regions, stitched like the others.
+    let frame_threads = frame_threads.as_chunks::<2>().0;
+    // Small facial hair and dark lenses on top of the skin: their own little regions, stitched
+    // like the others.
+    let mut labels = vec![BG; w * h];
     if let (Some((px, _)), Some(&t)) = (&facial_hair, hair_thread.first()) {
-        let mut labels = vec![BG; w * h];
-        for &i in px {
-            labels[i] = t as u16;
+        px.iter().for_each(|&i| labels[i] = t as u16);
+    }
+    for (g, t) in glasses.iter().zip(frame_threads).filter(|(g, _)| g.tint.is_some()) {
+        for p in g.pieces.iter().filter(|p| p.closed) {
+            paint_area(w, h, &p.pts, |i| labels[i] = t[1] as u16);
         }
+    }
+    if labels.iter().any(|&l| l != BG) {
         let accent = segment::segment(&labels, w, h);
         let accent_classes = classify::classify(&accent, px_mm, &class_params());
         objects.extend(build_objects(s, &accent, &accent_classes, &centers, px_mm, &to_mm, &[], None));
     }
-    for (g, &t) in glasses.iter().zip(frame_threads) {
+    for (g, &[t, _]) in glasses.iter().zip(frame_threads) {
         let name = format!("{} glasses", color::color_name(centers[t]));
         let satin = g.satin_mm(px_mm);
         let rims: Vec<(f64, f64)> =
             g.pieces.iter().filter(|p| p.closed).flat_map(|p| p.pts.iter().copied()).collect();
         for p in &g.pieces {
             let stitch = match satin {
-                Some(width) => {
-                    StitchKind::Satin(SatinParams { width, centre_line: true, ..SatinParams::default() })
-                }
+                Some(width) => StitchKind::Satin(SatinParams {
+                    width,
+                    centre_line: true,
+                    pull_comp: 0.0,
+                    ..SatinParams::default()
+                }),
                 None => {
                     let length = curve_run_length(&p.pts, p.closed, px_mm, GLASSES_RUN_MM);
                     StitchKind::Run(RunParams { length, repeats: 3, ..Default::default() })
@@ -2051,7 +2284,9 @@ pub(crate) fn objects(
             };
             // A short arm left after the trim would be a blob.
             let length: f64 = trimmed.windows(2).map(|q| (q[1].0 - q[0].0).hypot(q[1].1 - q[0].1)).sum();
-            if trimmed.len() < 2 || !p.closed && length * px_mm < GLASSES_PIECE_MIN_MM {
+            if trimmed.len() < 2
+                || !p.closed && length * px_mm < satin.map_or(0.0, |w| 1.5 * w).max(GLASSES_PIECE_MIN_MM)
+            {
                 continue;
             }
             let pts: Vec<Point> = trimmed.iter().step_by(every).map(&to_mm).collect();
@@ -2368,8 +2603,7 @@ mod with_model {
             }
         }
         let glasses: Vec<&Glasses> = a.glasses.iter().filter(|g| g.sewn(px_mm)).collect();
-        let colors: Vec<Lab> =
-            a.facial_hair.iter().map(|f| f.1).chain(glasses.iter().map(|g| g.color)).collect();
+        let colors = accent_colors(&a.facial_hair, glasses.iter().copied());
         let accents =
             accent_threads(&mut centers, &a.seg, &a.parts, &a.lines, &shade, &colors, max_threads, chart);
         let (hair_thread, frames) = accents.split_at(usize::from(a.facial_hair.is_some()));
@@ -2378,8 +2612,11 @@ mod with_model {
                 color_at[i] = Some(t);
             }
         }
-        for (g, &t) in glasses.iter().zip(frames) {
+        for (g, &[t, lens]) in glasses.iter().zip(frames.as_chunks::<2>().0) {
             let r = 0.5 * g.satin_mm(px_mm).unwrap_or(GLASSES_WIRE_MM) / px_mm;
+            for p in g.pieces.iter().filter(|p| p.closed && g.tint.is_some()) {
+                paint_area(w, h, &p.pts, |i| color_at[i] = Some(lens));
+            }
             for p in &g.pieces {
                 paint_line(w, h, &p.pts, p.closed, r, |i| color_at[i] = Some(t));
             }
@@ -2585,7 +2822,7 @@ mod tests {
         let labels: Vec<u16> = (0..20 * 10).map(|i| if i % 20 < 10 { 0 } else { 1 }).collect();
         let seg = segment::segment(&labels, 20, 10);
         let mut c = vec![Lab::new(14.0, 0.0, 0.0), Lab::new(18.0, 2.0, 2.0)];
-        push_contrast(&mut c, &seg);
+        push_contrast(&mut c, &[Part::Hair, Part::Clothes], &seg);
         assert!(ciede2000(c[0], c[1]) >= NEIGHBOUR_MIN_DE00, "{c:?}");
         assert!(c[0].l < 14.0 && c[1].l > 18.0);
 
@@ -2595,10 +2832,54 @@ mod tests {
             Lab::new(70.0, 20.0, 20.0),
             Lab::new(50.0, 60.0, 50.0),
         ];
-        let to = merge_colors(&mut c, &[true; 4], 2, None);
+        let to = merge_colors(&mut c, &[Part::Clothes; 4], &[true; 4], 2, None);
         assert_eq!(to[1], 0);
         let alive: BTreeSet<usize> = to.iter().copied().collect();
         assert_eq!(alive.len(), 2, "{to:?}");
+    }
+
+    #[test]
+    fn a_shirt_of_the_skins_colour_never_becomes_skin() {
+        let skin = Lab::new(70.0, 14.0, 18.0);
+        let parts = [Part::Skin, Part::Clothes, Part::Clothes];
+        let labels: Vec<u16> = (0..30 * 10).map(|i| (i % 30 / 10) as u16).collect();
+        let seg = segment::segment(&labels, 30, 10);
+        let mut c = vec![skin, Lab::new(71.0, 13.0, 17.0), Lab::new(30.0, 0.0, -20.0)];
+        push_contrast(&mut c, &parts, &seg);
+        assert_eq!(c[0].l, skin.l, "the shirt moves, not the skin");
+        assert!(ciede2000(c[0], c[1]) >= SKIN_MIN_DE00, "{c:?}");
+
+        // Over the cap the garments join each other before one joins the skin.
+        let mut c = vec![skin, Lab::new(71.0, 13.0, 17.0), Lab::new(30.0, 0.0, -20.0)];
+        assert_eq!(merge_colors(&mut c, &parts, &[true; 3], 2, None), [0, 1, 1]);
+        // On a chart the shirt gets a thread of its own.
+        let chart = ChartMatcher::from_id(Some("brother-pec")).unwrap();
+        let mut c = vec![skin, Lab::new(71.0, 13.0, 17.0), Lab::new(30.0, 0.0, -20.0)];
+        let to = merge_colors(&mut c, &parts, &[true; 3], 6, chart.as_ref());
+        assert_eq!(to, [0, 1, 2]);
+    }
+
+    #[test]
+    fn prints_belong_to_the_shirt_hands_and_bags_do_not() {
+        let (w, h) = (100, 60);
+        let (navy, beige) = (Lab::new(25.0, 2.0, -20.0), Lab::new(70.0, 14.0, 18.0));
+        let (mut cls, mut lab) = (vec![C_BG; w * h], vec![Lab::new(92.0, 0.0, 0.0); w * h]);
+        let mut put = |x: std::ops::Range<usize>, y: std::ops::Range<usize>, c: u8, l: Lab| {
+            for i in y.flat_map(|y| x.clone().map(move |x| y * w + x)) {
+                (cls[i], lab[i]) = (c, l);
+            }
+        };
+        put(10..80, 5..55, C_CLOTHES, navy);
+        put(15..25, 10..20, C_OTHER, beige); // a badge with a hole
+        put(18..20, 14..16, C_BG, beige);
+        put(30..50, 10..30, C_CLOTHES, beige); // a print, half of it called skin
+        put(30..42, 14..26, C_BODY, beige);
+        put(55..70, 30..40, C_BODY, beige); // a hand on the shirt
+        put(80..95, 20..40, C_OTHER, beige); // a bag beside it
+        prints_to_clothes(&mut cls, &lab, w, h);
+        let at = |x: usize, y: usize| cls[y * w + x];
+        assert_eq!([at(16, 11), at(19, 15), at(36, 20)], [C_CLOTHES; 3]);
+        assert_eq!([at(60, 35), at(90, 30), at(2, 2)], [C_BODY, C_OTHER, C_BG]);
     }
 
     #[test]
@@ -2662,6 +2943,33 @@ mod tests {
         assert_eq!(cls[60 * w + 41], C_HAIR, "the grey streak");
         assert_eq!(cls[60 * w + 30], C_HAIR, "the enclosed mouth");
         assert_eq!(cls[20 * w + 30], C_FACE, "the upper face");
+    }
+
+    #[test]
+    fn a_white_chin_is_a_patch_but_streaks_lips_and_light_brown_are_not() {
+        let (w, h) = (100, 60);
+        let (hair, skin) = (Lab::new(20.0, 5.0, 7.0), Lab::new(74.0, 12.0, 18.0));
+        let mut lab = vec![hair; w * h];
+        let mut beard = vec![false; w * h];
+        for y in 5..55 {
+            for x in 5..95 {
+                beard[y * w + x] = true;
+                lab[y * w + x] = match (x, y) {
+                    // The chin: white hairs with dark gaps between them.
+                    (30..60, 35..55) if (x + y) % 3 > 0 => Lab::new(75.0, -2.0, 4.0),
+                    (30..60, 15..20) => Lab::new(55.0, 28.0, 15.0), // lips
+                    (70..73, 10..40) => Lab::new(75.0, -2.0, 4.0),  // a streak
+                    (8..25, 30..50) => Lab::new(45.0, 10.0, 22.0),  // lit brown hairs
+                    _ => hair,
+                };
+            }
+        }
+        let patch = grey_patches(&beard, &lab, (hair, skin), w, h, 0.5);
+        let has = |x: usize, y: usize| patch.contains(&(y * w + x));
+        assert!(has(45, 45) && has(33, 50), "the chin");
+        assert!(!has(45, 17) && !has(71, 25) && !has(15, 40) && !has(50, 28), "nothing else");
+        let c = robust_color(&lab, patch.iter().copied(), GREY_PATCH_L_PCT).unwrap();
+        assert_eq!(c.l, 75.0, "the white of the hairs, not of the gaps");
     }
 
     fn garment_work(f: impl Fn(usize, usize) -> Option<Lab>) -> (Working, Vec<u8>) {
