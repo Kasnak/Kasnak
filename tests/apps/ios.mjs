@@ -151,7 +151,7 @@ class IosApp extends Page {
     await this.settle();
   }
   async pinch(x, y, from, to) {
-    const on = await this.ev(`document.elementFromPoint(${x}, ${y})?.closest('[aria-label]')?.getAttribute('aria-label') ?? ''`);
+    const on = await this.ev(`document.elementFromPoint(${x}, ${y})?.closest('[aria-label]')?.getAttribute('aria-label') || '-'`);
     await this.order({ do: 'pinch', on, scale: to / from });
     await sleep(600);
   }
@@ -206,11 +206,12 @@ class IosApp extends Page {
   async pickEntry(sel, entry) {
     const exactly = new RegExp('^' + entry.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&') + '$');
     const at = await this.box(sel), high = await this.ev('innerHeight');
+    const few = (await this.ev(`document.querySelector(${JSON.stringify(sel)}).options.length`)) < 8; // all of them on the screen; to pull beside such a list closes it
     let why = '';
     for (let i = 0, before; i < 8; i++) {
       // a long list scrolls; entries beyond its edges are found too, so bring it to the middle, or as far as it goes
       const e = await this.system(exactly, { seconds: 3, look: true }).catch((x) => { why ||= x.message; return null; });
-      if (e && e.y > 50 && (e.y < high * 0.6 || e.y === before)) {
+      if (e && e.y > 50 && (few || e.y < high * 0.6 || e.y === before)) {
         await this.order({ do: 'tap', x: e.x, y: e.y + 20 });
         return sleep(800);
       }
@@ -249,7 +250,7 @@ class IosApp extends Page {
     for (let i = 0; i < 12; i++) { // the question about a file of that name can come late, and the first tap too early
       await this.system(/^Keep Both$/, { seconds: 2 }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
       await sleep(1000);
-      if (!(await this.system(/^(Tags|Keep Both)$/, { seconds: 1, look: true }).catch(() => null))) return;
+      if (!(await this.system(/^(Tags|Keep Both)$/, { seconds: 1, look: true }).catch(() => null))) return sleep(700); // it slides away
     }
   }
 

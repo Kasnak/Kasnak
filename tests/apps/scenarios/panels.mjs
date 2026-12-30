@@ -627,9 +627,11 @@ const inOrder = (...to) => ({ objects: (v, was) => plain(v) === plain(to.map((i)
 /** Holds a card and pulls it into the left half of another one, or behind the last one. */
 const move = (from, to) => async (app) => {
   await order(app);
-  await app.press(/./, card(Math.max(from, to))); // a tap brings both into view
-  const a = await app.reach(/./, card(from));
-  const b = (await app.look(/./, card(to)))[0];
+  await app.press(/./, card(Math.max(from, to)));
+  // the strip may stand further right: both into view
+  await app.ev(`document.querySelector('${card(Math.min(from, to))}').scrollIntoView({ block: 'nearest', inline: 'start' })`);
+  await sleep(500);
+  const [a, b] = [(await app.look(/./, card(from)))[0], (await app.look(/./, card(to)))[0]];
   await app.drag(a.x, a.y, to > from ? b.x + b.w / 2 - 6 : b.x - b.w / 2 + 6, a.y, { hold: 0.6 });
 };
 /** Holds the first card at the right edge of the strip: the strip runs along under it to the last one. */
