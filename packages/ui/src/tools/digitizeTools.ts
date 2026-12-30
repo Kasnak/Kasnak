@@ -24,6 +24,7 @@ import type { CanvasPointer, Tool, ToolContext } from './types';
 import { showSnapHint, snapPoint } from './snap';
 import { tensionFor, traceNodes, type TracePoint } from './spline';
 import { loadTracePrefs } from './tracePrefs';
+import { reach } from '../lib/fingers';
 
 /** IN-12: triple stitches — every stitch a→b is sewn a→b→a→b. */
 export function tripleStitches(points: Point[]): Point[] {
@@ -278,7 +279,7 @@ function closedShapeTool(
     hint,
     down(e) {
       if (e.button !== 0) return;
-      if (placer.nodes.length >= 2 && dist(ctx.toScreen(placer.nodes[0].p), e.screen) <= CLOSE_PX) {
+      if (placer.nodes.length >= 2 && dist(ctx.toScreen(placer.nodes[0].p), e.screen) <= reach(CLOSE_PX)) {
         close();
         return;
       }

@@ -3,6 +3,7 @@
 
 import type { CanvasPointer, Tool, ToolContext } from '../tools/types';
 import { startDraft } from './commands';
+import { reach } from '../lib/fingers';
 
 /** Pointer travel (screen px) that makes a press a drag, not a click. */
 const CLICK_PX = 4;
@@ -18,8 +19,8 @@ export function createCommentTool(ctx: ToolContext): Tool {
     up(e) {
       const d = down;
       down = null;
-      if (!d || Math.hypot(e.screen.x - d.screen.x, e.screen.y - d.screen.y) > CLICK_PX) return;
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => startDraft(ctx.controller, e.world, id));
+      if (!d || Math.hypot(e.screen.x - d.screen.x, e.screen.y - d.screen.y) > reach(CLICK_PX)) return;
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => startDraft(ctx.controller, e.world, id));
     },
     cancel() {
       down = null;
