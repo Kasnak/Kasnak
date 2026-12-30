@@ -20,9 +20,29 @@ export async function until(what, f, ms = 15000) {
 
 const CONTROLS = 'button,a,label,input,textarea,select,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=radio],[role=switch],[role=slider]';
 
+/**
+ * Runs in the page: where an element is on the screen. An older web view leaves the Interface size out of what it
+ * says about an element (Chrome before 128: `zoom` of the element and everything around it).
+ */
+const RECT = `(el) => {
+  const r = el.getBoundingClientRect();
+  window.kZoomLeftOut ??= (() => {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;zoom:2;width:10px';
+    document.body.append(d);
+    const { width } = d.getBoundingClientRect();
+    d.remove();
+    return width < 15;
+  })();
+  if (!window.kZoomLeftOut) return r;
+  let z = 1;
+  for (let e = el; e; e = e.parentElement) z *= Number(getComputedStyle(e).zoom) || 1;
+  return new DOMRect(r.x * z, r.y * z, r.width * z, r.height * z);
+}`;
+
 /** Runs in the page: the matching elements, what covers each one, and where a finger would press it. */
 const LOOK = `(re, sel, scroll) => {
-  const out = [];
+  const out = [], rect = ${RECT};
   // what a keyboard covers (iOS) cannot be pressed
   const top = visualViewport.offsetTop, bottom = Math.min(innerHeight, top + visualViewport.height);
   for (const el of document.querySelectorAll(sel)) {
@@ -31,9 +51,9 @@ const LOOK = `(re, sel, scroll) => {
     const name = (el.getAttribute('aria-label') || el.innerText || el.value || el.title || '').trim().replace(/\\s+/g, ' ');
     if (!re.test(name)) continue;
     if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const middle = () => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); };
+    const middle = () => { const b = rect(el); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); };
     if (scroll && !el.contains(middle())) el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const r = el.getBoundingClientRect();
+    const r = rect(el);
     const x = Math.max(r.left, 0) + (Math.min(r.right, innerWidth) - Math.max(r.left, 0)) / 2;
     const y = Math.max(r.top, top) + (Math.min(r.bottom, bottom) - Math.max(r.top, top)) / 2;
     const on = r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > top && r.left < innerWidth && r.top < bottom;
@@ -176,7 +196,7 @@ export class Page {
     await sleep(250);
     await this.settle();
   }
-  box(sel) { return this.ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; })()`); }
+  box(sel) { return this.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}), r = e && (${RECT})(e); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; })()`); }
   text(sel) { return this.ev(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? ''`); }
   async shot(file) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });

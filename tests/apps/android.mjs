@@ -59,19 +59,18 @@ class AndroidApp extends Page {
   async #onScreen(...xy) {
     const { ratio, held } = await this.ev('({ ratio: devicePixelRatio, held: screen.orientation.type })');
     if (!this.#corners[held]) {
-      sh('uiautomator dump --windows /sdcard/u.xml');
-      this.#corners[held] = /class="android\.webkit\.WebView"[^>]*?bounds="\[(\d+),(\d+)\]/.exec(sh('cat /sdcard/u.xml')).slice(1).map(Number);
+      this.#corners[held] = await until('the web view', () => /class="android\.webkit\.WebView"[^>]*?bounds="\[(\d+),(\d+)\]/.exec(this.#screenful())?.slice(1).map(Number));
     }
     return xy.map((v, i) => Math.round(v * ratio + this.#corners[held][i % 2]));
   }
-  /** Whatever may scroll with a finger of the system: one of DevTools can stop the web view from drawing, for good. The system's ends too early for a drawing. */
+  /** Whatever may scroll with a finger of the system: one of DevTools can stop the web view from drawing, for good. The system's ends too early for a drawing, or for a bar that jumps to the finger. */
   async drag(x0, y0, x1, y1, how = {}) {
-    if (await this.ev(`!!document.elementFromPoint(${x0}, ${y0})?.closest('.k-canvas, input[type=range], .k-selbar, .k-tool-options')?.matches('.k-canvas, input')`)) return super.drag(x0, y0, x1, y1, how);
+    if (await this.ev(`!!document.elementFromPoint(${x0}, ${y0})?.closest('.k-canvas, input[type=range], .k-sim-scrubber, .k-selbar, .k-tool-options')?.matches('.k-canvas, input, .k-sim-scrubber')`)) return super.drag(x0, y0, x1, y1, how);
     const { hold = 0, steps = 10 } = how;
     await sleep(this.#last + 350 - Date.now());
     const [a, b, c, d] = await this.#onScreen(x0, y0, x1, y1);
     const at = (i) => `${Math.round(a + ((c - a) * i) / steps)} ${Math.round(b + ((d - b) * i) / steps)}`;
-    if (!hold || steps === 1) sh(`input swipe ${a} ${b} ${c} ${d} ${hold * 1000 || steps * 30}`);
+    if (!hold || steps === 1) sh(`input swipe ${a} ${b} ${c} ${d} ${hold * 1000 || steps * 30 * patience.times}`);
     else sh([`input motionevent DOWN ${a} ${b}`, `sleep ${hold}`, ...Array.from({ length: steps }, (_, i) => `input motionevent MOVE ${at(i + 1)}`), `input motionevent UP ${c} ${d}`].join('; '));
     this.#last = Date.now();
     await sleep(300);
@@ -191,9 +190,10 @@ class AndroidApp extends Page {
 
   // ---- windows of the system
 
+  /** What the system says is on the screen; nothing while that moves, and never what was there before. */
+  #screenful() { return sh('rm -f /sdcard/u.xml; uiautomator dump --windows /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml 2> /dev/null || true'); }
   nodes() {
-    sh('uiautomator dump --windows /sdcard/u.xml');
-    return [...sh('cat /sdcard/u.xml').matchAll(/<node [^>]*>/g)].map(([s]) => {
+    return [...this.#screenful().matchAll(/<node [^>]*>/g)].map(([s]) => {
       const g = (k) => new RegExp(` ${k}="([^"]*)"`).exec(s)?.[1] ?? '';
       const [a, b, c, d] = g('bounds').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0];
       return { text: g('text') || g('content-desc'), pkg: g('package'), type: g('class'), x: (a + c) / 2, y: (b + d) / 2, h: d - b };
@@ -219,15 +219,15 @@ class AndroidApp extends Page {
       const nodes = this.nodes(), now = nodes.map((v) => v.text).join();
       if (now === seen) way = -way; // at the end: it may be above
       seen = now;
-      const list = nodes.filter((v) => /ListView|RecyclerView/.test(v.type)).sort((p, q) => q.h - p.h)[0];
+      const list = nodes.filter((v) => /ListView|RecyclerView|GridView/.test(v.type)).sort((p, q) => q.h - p.h)[0];
       const [w, h] = this.#screen();
       const { x, y, h: high } = list ?? { x: w / 2, y: h / 2, h };
       sh(`input swipe ${x} ${y + way * high * 0.2} ${x} ${y - way * high * 0.2} 500`);
       await sleep(600);
     }
-    throw new Error(`${what} is not there`);
+    throw new Error(`${what} is not there (${seen})`);
   }
-  pickEntry(sel, entry) { return this.#inList(`"${entry}"`, (v) => v.text === entry); }
+  pickEntry(sel, entry) { return this.#inList(`"${entry}"`, (v) => v.text.trim() === entry.trim()); } // an entry in a group is moved in with spaces
   /** The system's file picker, which starts in Downloads or Recent. */
   async pickFile(re) { await this.#inList(`the file ${re}`, (v) => v.pkg !== PKG && re.test(v.text)); await sleep(500); }
 

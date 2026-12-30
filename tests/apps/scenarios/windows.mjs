@@ -159,7 +159,8 @@ async function opened(app, [name, way]) {
  * a person changes in it, the button, and what it did: the ending of the file it `saves`, or a value that is another one.
  */
 const ANSWERS = {
-  export: { edit: (app) => app.press(/^\.dst/, '.k-modal label'), go: /^Export/, saves: '.dst' },
+  // one file: a device asks for the place of each
+  export: { edit: async (app) => { for (const f of [/^\.dst/, /^\.vp3/]) await app.press(f, '.k-modal label'); }, go: /^Export/, saves: '.dst' },
   exportPng: { edit: (app) => number(app, 'Width', 700), go: /^Export PNG$/, saves: '.png' },
   svgImport: { edit: (app) => number(app, 'Width', 30), go: /^Import$/, done: async (app) => (await objects(app)).length },
   imageDrop: { go: /^Use as tracing image$/, done: async (app) => !!(await design(app)).backdrop },

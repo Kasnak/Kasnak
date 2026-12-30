@@ -152,7 +152,7 @@ export default [
       await until('the picture', () => app.savedFile('.png'));
       ok(!(await bar()), 'no bar after the save');
 
-      await app.press(/^Properties$/, '.k-sheetbar button');
+      if (app.device === 'phone') await app.press(/^Properties$/, '.k-sheetbar button');
       await number(/^Stitch length$/, '.k-properties');
       await sleep(1500);
       const c = await app.box('.k-canvas');

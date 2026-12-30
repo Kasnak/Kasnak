@@ -936,13 +936,20 @@ export default [
       // on a phone its window stays until the file has a place
       await until('the end of the recording', async () => !(await title(app)) || (app.kind === 'android' && app.nodes().some((v) => v.pkg !== 'org.kasnak.app' && /^save$/i.test(v.text))), 120000);
       const { bytes } = await saved(app, '-sew-out.webm');
-      ok(bytes.readUInt32BE(0) === 0x1a45dfa3 && bytes.length > 20000, `a video (${bytes.length} bytes)`);
-      const size = await app.ev(`(async () => {
-        const v = document.createElement('video');
-        v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob('${bytes.subarray(0, 200000).toString('base64')}'), (c) => c.charCodeAt(0))], { type: 'video/webm' }));
-        return new Promise((done) => { v.onloadeddata = () => done([v.videoWidth, v.videoHeight]); v.onerror = () => done('cannot be played'); });
+      equal(bytes.readUInt32BE(0), 0x1a45dfa3, 'the start of a WebM file');
+      // its size says nothing: a slow device records few pictures
+      const video = await app.ev(`(async () => {
+        const v = document.createElement('video'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
+        const black = async (at) => { const seeked = next('seeked'); v.currentTime = at; await seeked; g.drawImage(v, 0, 0, 64, 36); return g.getImageData(0, 0, 64, 36).data.filter((_, i, d) => i % 4 === 0 && Math.max(d[i], d[i + 1], d[i + 2]) < 70).length; };
+        const next = (event) => new Promise((done, fail) => { v['on' + event] = done; v.onerror = () => fail(new Error('the video cannot be played')); });
+        const loaded = next('loadeddata');
+        v.muted = true;
+        v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob('${bytes.toString('base64')}'), (c) => c.charCodeAt(0))], { type: 'video/webm' }));
+        await loaded;
+        return { size: [v.videoWidth, v.videoHeight], seconds: v.duration, black: [await black(0.5), await black(v.duration - 0.1)] };
       })()`);
-      equal(size, [1280, 720], 'the video');
+      equal(video.size, [1280, 720], 'the video');
+      ok(video.seconds > 4 && video.seconds < 60 && video.black[1] > video.black[0] + 20, `a black circle is sewn between the title and the end (${JSON.stringify(video)}, ${bytes.length} bytes)`);
     },
   },
   {
