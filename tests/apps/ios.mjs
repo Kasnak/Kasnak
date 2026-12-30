@@ -96,6 +96,10 @@ class IosApp extends Page {
     for (const f of this.#stored()) rmSync(f);
     simctl('install', this.id, this.bundle);
     this.language = language;
+    if (files.length && !this.#storage()) { // on a new simulator the Files app makes its folder when it is opened
+      simctl('launch', this.id, 'com.apple.DocumentsApp');
+      await until('the folder of the Files app', () => this.#storage(), 60000);
+    }
     for (const f of files) writeFileSync(join(this.#storage(), basename(f)), readFileSync(f));
     await this.rotation(sideways);
     await this.again();
