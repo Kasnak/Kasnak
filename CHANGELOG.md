@@ -61,6 +61,8 @@ the build was made from uncommitted changes.
   - Searching a font with an iPhone held sideways shows the fonts found: its keyboard left room for the search field only.
   - The cards of the sewing order **move after a short hold**; a quick swipe scrolls the strip. Before, a tap could hit a
     hidden button of the card.
+- **Phones and tablets say "tap" instead of "click"** (PLAN.md D-121), in every language: help, hints, messages and commands
+  tell what a finger does (tap, tap twice, hold, two fingers) and no longer speak of a mouse. Computers keep their words.
 - **Found by the new app tests** (`tests/apps`), on touch screens:
   - A **comment** can be written: its box closed again right after the tap.
   - **Fill with holes** and **Appliqué** have Done and Cancel like the other drawing tools.

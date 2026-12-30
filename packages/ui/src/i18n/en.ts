@@ -38,8 +38,11 @@ import { convertEn } from '../convert/i18n';
 import { commentsEn } from '../comments/i18n';
 // D-119: beginner lessons
 import { lessonsEn } from '../lessons/i18n';
+// D-121: what touch screens say instead
+import { touchEn } from './touch';
 
 export const en = {
+  touch: touchEn,
   // ui-shell (K1/K2)
   shell: shellEn,
   brushes: brushesEn,

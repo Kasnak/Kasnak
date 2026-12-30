@@ -55,7 +55,7 @@ export function TraceOptions({ lineTool = false }: { lineTool?: boolean }) {
             <ul className="k-trace-tips">
               <li>{t('digitize.trace.tipDrag')}</li>
               <li>{t('digitize.trace.tipMove')}</li>
-              {!lineTool && <li>{t('digitize.trace.tipFree')}</li>}
+              {!lineTool && <li className="k-key-words">{t('digitize.trace.tipFree')}</li>}
               <li>{t('digitize.trace.tipUndo')}</li>
             </ul>
           </Popover.Content>

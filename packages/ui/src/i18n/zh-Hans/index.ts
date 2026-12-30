@@ -21,6 +21,7 @@ import { columnsZhHans } from './columns';
 import { convertZhHans } from './convert'; // D-118
 import { commentsZhHans } from './comments';
 import { lessonsZhHans } from './lessons'; // D-119
+import { touchZhHans } from './touch'; // D-121
 
 export const zhHans: Localized<Translation> = {
   shell: shellZhHans,
@@ -44,6 +45,7 @@ export const zhHans: Localized<Translation> = {
   convert: convertZhHans,
   comments: commentsZhHans,
   lessons: lessonsZhHans,
+  touch: touchZhHans,
   app: {
     untitled: '未命名花样',
     unsaved: '有未保存的更改',

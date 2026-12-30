@@ -21,6 +21,7 @@ import { columnsAr } from './columns';
 import { convertAr } from './convert'; // D-118
 import { commentsAr } from './comments';
 import { lessonsAr } from './lessons'; // D-119
+import { touchAr } from './touch'; // D-121
 
 export const ar: Localized<Translation> = {
   shell: shellAr,
@@ -44,6 +45,7 @@ export const ar: Localized<Translation> = {
   convert: convertAr,
   comments: commentsAr,
   lessons: lessonsAr,
+  touch: touchAr,
   app: {
     untitled: 'تصميم بلا عنوان',
     unsaved: 'تغييرات غير محفوظة',

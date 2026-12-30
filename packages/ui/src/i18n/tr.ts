@@ -38,6 +38,8 @@ import { convertTr } from '../convert/i18n';
 import { commentsTr } from '../comments/i18n';
 // D-119: beginner lessons
 import { lessonsTr } from '../lessons/i18n';
+// D-121: what touch screens say instead
+import { touchTr } from './touch';
 
 export const tr: Translation = {
   // ui-shell (K1/K2)
@@ -70,6 +72,7 @@ export const tr: Translation = {
   convert: convertTr,
   comments: commentsTr,
   lessons: lessonsTr,
+  touch: touchTr,
   app: {
     untitled: 'Adsız tasarım',
     unsaved: 'Kaydedilmemiş değişiklikler',

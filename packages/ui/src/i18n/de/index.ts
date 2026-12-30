@@ -24,6 +24,7 @@ import { columnsDe } from './columns';
 import { convertDe } from './convert';
 import { commentsDe } from './comments';
 import { lessonsDe } from './lessons'; // D-119
+import { touchDe } from './touch'; // D-121
 
 export const de: Translation = {
   shell: shellDe,
@@ -47,6 +48,7 @@ export const de: Translation = {
   convert: convertDe,
   comments: commentsDe,
   lessons: lessonsDe,
+  touch: touchDe,
   app: {
     untitled: 'Unbenanntes Design',
     unsaved: 'Ungespeicherte Änderungen',
