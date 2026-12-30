@@ -1,0 +1,6 @@
+<resources>
+    <!-- Behind the system bars: the colour of Kasnak's own bars (its panel colour, guided style: packages/ui/src/styles/system.css). -->
+    <style name="Theme.Kasnak" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/bars</item>
+    </style>
+</resources>

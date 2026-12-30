@@ -1,0 +1,373 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		02C9247F42426F90FB0DA6C1 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0E59263160A2C9CB29FDB02B /* main.mm */; };
+		03B490D5857273F2AF9FAA99 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */; };
+		19384A136DA94D5664D2EF9B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3CE3D45828A5718FEF3DEEB0 /* WebKit.framework */; };
+		1DD462817CA2EF2754ED068D /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61E68FAE265A179F204CA81A /* QuartzCore.framework */; };
+		228551DC3134DF72DAAFA9B5 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4600A01D0AABB52108F0FCDD /* Metal.framework */; };
+		30C06654885B2A33A0099FA6 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */; };
+		5F120D86995652030BFA8332 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 55AB8CB52B8FCA9FFDC791F1 /* UIKit.framework */; };
+		7275BFC26A0C5E1559FEC5CC /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = E26D5E88A30A142C6634D2D5 /* LaunchScreen.storyboard */; };
+		8C0090690D673A8EFE4635CA /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2A01B2F88EDC4E7910683281 /* Security.framework */; };
+		8F91EB8CC55DB1F51DBB6D67 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 09D4B61FD622836FFD4CD1D7 /* assets */; };
+		941784284B8B53EEC57FE836 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 57CD1EBFB54ADF22193A8BF5 /* Assets.xcassets */; };
+		A04410BD7AF55EA736B4DCB4 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FF9A96E47D434CA41DFDF46A /* libapp.a */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		023A90476BE0C388071051C5 /* library.rs */ = {isa = PBXFileReference; path = library.rs; sourceTree = "<group>"; };
+		09D4B61FD622836FFD4CD1D7 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		0C279F9D688CEDCE3E8E2901 /* session.rs */ = {isa = PBXFileReference; path = session.rs; sourceTree = "<group>"; };
+		0D77D23126D034A24AE95EEA /* mobile.rs */ = {isa = PBXFileReference; path = mobile.rs; sourceTree = "<group>"; };
+		0E567244F4A8DC0D621E5F11 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		0E59263160A2C9CB29FDB02B /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		13EA4A09F41910942BA4CD11 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		1AD572A78254F240A475FA87 /* crash.rs */ = {isa = PBXFileReference; path = crash.rs; sourceTree = "<group>"; };
+		1F0799C8859E7F156DA4F3B1 /* updates.rs */ = {isa = PBXFileReference; path = updates.rs; sourceTree = "<group>"; };
+		22D77AC8DD4A74B34A3385CB /* engine_k3.rs */ = {isa = PBXFileReference; path = engine_k3.rs; sourceTree = "<group>"; };
+		2A01B2F88EDC4E7910683281 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		2EF529FB8543F53C1DF554F1 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		35C01ADDFC5ED13C7E3D87A2 /* kasnak-desktop_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "kasnak-desktop_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3CE3D45828A5718FEF3DEEB0 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		4600A01D0AABB52108F0FCDD /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		55AB8CB52B8FCA9FFDC791F1 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		55F9CC2F60A8D441FDD0CB3F /* kasnak-desktop_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "kasnak-desktop_iOS.entitlements"; sourceTree = "<group>"; };
+		57CD1EBFB54ADF22193A8BF5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		61E68FAE265A179F204CA81A /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		9E58FA7F25E9B163082A7DD8 /* engine_cmds.rs */ = {isa = PBXFileReference; path = engine_cmds.rs; sourceTree = "<group>"; };
+		A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		B1AF990A4724DB5A043F5959 /* engine_z.rs */ = {isa = PBXFileReference; path = engine_z.rs; sourceTree = "<group>"; };
+		B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		B5FE3B2731558CD7C4090F51 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		C4B258016046778C23392850 /* engine_k45.rs */ = {isa = PBXFileReference; path = engine_k45.rs; sourceTree = "<group>"; };
+		C7E2DA4B55700E22E65AC76F /* framing.rs */ = {isa = PBXFileReference; path = framing.rs; sourceTree = "<group>"; };
+		CE2C459AD8CD288180702940 /* mcp.rs */ = {isa = PBXFileReference; path = mcp.rs; sourceTree = "<group>"; };
+		D9CFDF4D271B481B0C090321 /* ai.rs */ = {isa = PBXFileReference; path = ai.rs; sourceTree = "<group>"; };
+		E26D5E88A30A142C6634D2D5 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		E52AC033688D70724BBB9845 /* host.rs */ = {isa = PBXFileReference; path = host.rs; sourceTree = "<group>"; };
+		E5D024E5E9A81DCC2C2C8DA2 /* window.rs */ = {isa = PBXFileReference; path = window.rs; sourceTree = "<group>"; };
+		E711116C412E868C1FB17F82 /* file_update.rs */ = {isa = PBXFileReference; path = file_update.rs; sourceTree = "<group>"; };
+		FF9A96E47D434CA41DFDF46A /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		007EBA555999B89BF1EFA456 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A04410BD7AF55EA736B4DCB4 /* libapp.a in Frameworks */,
+				03B490D5857273F2AF9FAA99 /* CoreGraphics.framework in Frameworks */,
+				228551DC3134DF72DAAFA9B5 /* Metal.framework in Frameworks */,
+				30C06654885B2A33A0099FA6 /* MetalKit.framework in Frameworks */,
+				1DD462817CA2EF2754ED068D /* QuartzCore.framework in Frameworks */,
+				8C0090690D673A8EFE4635CA /* Security.framework in Frameworks */,
+				5F120D86995652030BFA8332 /* UIKit.framework in Frameworks */,
+				19384A136DA94D5664D2EF9B /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		181268A9D7061E38E0B28847 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		41AF32BB9E8C98933D244559 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				D9CFDF4D271B481B0C090321 /* ai.rs */,
+				1AD572A78254F240A475FA87 /* crash.rs */,
+				9E58FA7F25E9B163082A7DD8 /* engine_cmds.rs */,
+				22D77AC8DD4A74B34A3385CB /* engine_k3.rs */,
+				C4B258016046778C23392850 /* engine_k45.rs */,
+				B1AF990A4724DB5A043F5959 /* engine_z.rs */,
+				E711116C412E868C1FB17F82 /* file_update.rs */,
+				C7E2DA4B55700E22E65AC76F /* framing.rs */,
+				E52AC033688D70724BBB9845 /* host.rs */,
+				2EF529FB8543F53C1DF554F1 /* lib.rs */,
+				023A90476BE0C388071051C5 /* library.rs */,
+				B5FE3B2731558CD7C4090F51 /* main.rs */,
+				CE2C459AD8CD288180702940 /* mcp.rs */,
+				0D77D23126D034A24AE95EEA /* mobile.rs */,
+				0C279F9D688CEDCE3E8E2901 /* session.rs */,
+				1F0799C8859E7F156DA4F3B1 /* updates.rs */,
+				E5D024E5E9A81DCC2C2C8DA2 /* window.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		4FABA609B08762AD4C3A0B62 = {
+			isa = PBXGroup;
+			children = (
+				09D4B61FD622836FFD4CD1D7 /* assets */,
+				57CD1EBFB54ADF22193A8BF5 /* Assets.xcassets */,
+				E26D5E88A30A142C6634D2D5 /* LaunchScreen.storyboard */,
+				181268A9D7061E38E0B28847 /* Externals */,
+				CA39254C4D2B48A180393CAD /* kasnak-desktop_iOS */,
+				D28D26514A6F7BB1B868B5BA /* Sources */,
+				41AF32BB9E8C98933D244559 /* src */,
+				54473ADFD5DFE6B285839F77 /* Frameworks */,
+				FE3359EE655756E1A1916216 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		54473ADFD5DFE6B285839F77 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A87FE0A6955CF8FE8FAD49E6 /* CoreGraphics.framework */,
+				FF9A96E47D434CA41DFDF46A /* libapp.a */,
+				4600A01D0AABB52108F0FCDD /* Metal.framework */,
+				B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */,
+				61E68FAE265A179F204CA81A /* QuartzCore.framework */,
+				2A01B2F88EDC4E7910683281 /* Security.framework */,
+				55AB8CB52B8FCA9FFDC791F1 /* UIKit.framework */,
+				3CE3D45828A5718FEF3DEEB0 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A06473CEB2F51D3F79A0DAE6 /* kasnak-desktop */ = {
+			isa = PBXGroup;
+			children = (
+				0E59263160A2C9CB29FDB02B /* main.mm */,
+				FDB4D115C2984F36FFEC85D7 /* bindings */,
+			);
+			path = "kasnak-desktop";
+			sourceTree = "<group>";
+		};
+		CA39254C4D2B48A180393CAD /* kasnak-desktop_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				13EA4A09F41910942BA4CD11 /* Info.plist */,
+				55F9CC2F60A8D441FDD0CB3F /* kasnak-desktop_iOS.entitlements */,
+			);
+			path = "kasnak-desktop_iOS";
+			sourceTree = "<group>";
+		};
+		D28D26514A6F7BB1B868B5BA /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A06473CEB2F51D3F79A0DAE6 /* kasnak-desktop */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		FDB4D115C2984F36FFEC85D7 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				0E567244F4A8DC0D621E5F11 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		FE3359EE655756E1A1916216 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				35C01ADDFC5ED13C7E3D87A2 /* kasnak-desktop_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		30F8DAD6EBECE3DCB3638772 /* kasnak-desktop_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 73B2CAACCEF720930A246DF2 /* Build configuration list for PBXNativeTarget "kasnak-desktop_iOS" */;
+			buildPhases = (
+				06A4E8F457799262B5975F73 /* Build Rust Code */,
+				10BC96BB6ED8432FA536CFB2 /* Sources */,
+				AFF4B549A8397CE4795188A4 /* Resources */,
+				007EBA555999B89BF1EFA456 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "kasnak-desktop_iOS";
+			packageProductDependencies = (
+			);
+			productName = "kasnak-desktop_iOS";
+			productReference = 35C01ADDFC5ED13C7E3D87A2 /* kasnak-desktop_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0B9D3C93E0B62C5F8F2D34B8 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = D375E2B944754F8C3A7AFE0F /* Build configuration list for PBXProject "kasnak-desktop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 4FABA609B08762AD4C3A0B62;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FE3359EE655756E1A1916216 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				30F8DAD6EBECE3DCB3638772 /* kasnak-desktop_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AFF4B549A8397CE4795188A4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				941784284B8B53EEC57FE836 /* Assets.xcassets in Resources */,
+				7275BFC26A0C5E1559FEC5CC /* LaunchScreen.storyboard in Resources */,
+				8F91EB8CC55DB1F51DBB6D67 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		06A4E8F457799262B5975F73 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		10BC96BB6ED8432FA536CFB2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				02C9247F42426F90FB0DA6C1 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		560B6620FE25D89107252AF9 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				SDKROOT = iphoneos;
+			};
+			name = debug;
+		};
+		C7B3C661E1EE50BAF464F3A1 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = "kasnak-desktop_iOS/kasnak-desktop_iOS.entitlements";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "kasnak-desktop_iOS/Info.plist";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.kasnak.app;
+				PRODUCT_NAME = "Kasnak";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		E82D3E22FE6C6489CEABAD09 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				SDKROOT = iphoneos;
+			};
+			name = release;
+		};
+		EC73DDC44F06399B83A6E955 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = "kasnak-desktop_iOS/kasnak-desktop_iOS.entitlements";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "kasnak-desktop_iOS/Info.plist";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.kasnak.app;
+				PRODUCT_NAME = "Kasnak";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		73B2CAACCEF720930A246DF2 /* Build configuration list for PBXNativeTarget "kasnak-desktop_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7B3C661E1EE50BAF464F3A1 /* debug */,
+				EC73DDC44F06399B83A6E955 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		D375E2B944754F8C3A7AFE0F /* Build configuration list for PBXProject "kasnak-desktop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				560B6620FE25D89107252AF9 /* debug */,
+				E82D3E22FE6C6489CEABAD09 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0B9D3C93E0B62C5F8F2D34B8 /* Project object */;
+}

@@ -39,7 +39,7 @@ function CrashScreen() {
   const [reporting, setReporting] = useState(false);
   const [reloading, setReloading] = useState(false);
   // Desktop documents live in the app, outside this page: a reload re-attaches them as they are.
-  const desktop = c.engine.platform === 'desktop';
+  const desktop = c.engine.platform !== 'web';
   const reload = async () => {
     setReloading(true);
     // Web: the documents go with the page; their autosave is offered back after the reload.

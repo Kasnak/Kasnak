@@ -11,6 +11,7 @@ import { dist, IDENTITY_AFFINE, rectsIntersect } from '../lib/geometry';
 import { showSnapHint, snapPoint } from './snap';
 import type { MarksPreview } from './marks';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 const DRAG_PX = 4;
 
@@ -137,7 +138,7 @@ export function createKnifeTool(ctx: ToolContext): Tool {
     },
     move(e) {
       if (!pts.length) return;
-      if (dragStart && !dragging && dist(e.screen, dragStart.screen) > DRAG_PX && pts.length === 1) dragging = true;
+      if (dragStart && !dragging && dist(e.screen, dragStart.screen) > reach(DRAG_PX) && pts.length === 1) dragging = true;
       cursor = point(e);
       publish();
     },

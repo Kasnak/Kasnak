@@ -1,0 +1,124 @@
+//! Files on phones and tablets (PLAN.md D-121).
+//!
+//! The system pickers and "Open with" hand out an address (`content://…` on Android, `file://…`
+//! on iOS) instead of a path; plugin-fs opens both kinds. Sharing hands copies in the app's cache
+//! to another app. A small Kotlin plugin writes and shares on Android (`FilesPlugin.kt`); iOS shares
+//! with `navigator.share`.
+
+use crate::host::MAX_READ_BYTES;
+use crate::session::CmdResult;
+use std::io::Read;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
+
+fn open(app: &AppHandle, address: &str, options: OpenOptions) -> CmdResult<std::fs::File> {
+    let Ok(path) = address.parse::<FilePath>();
+    app.fs().open(path, options).map_err(|e| format!("cannot open the file: {e}"))
+}
+
+/// The whole file behind `address`, with the size limit of `read_file`.
+pub fn read(app: &AppHandle, address: &str) -> CmdResult<Vec<u8>> {
+    let file = open(app, address, OpenOptions::new().read(true).clone())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_READ_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read the file: {e}"))?;
+    if bytes.len() as u64 > MAX_READ_BYTES {
+        return Err("the file is too large".into());
+    }
+    Ok(bytes)
+}
+
+/// Replace the content of the file the save dialog made.
+#[cfg(not(target_os = "android"))]
+pub fn write(app: &AppHandle, address: &str, bytes: &[u8]) -> CmdResult<()> {
+    use std::io::Write;
+    let options = OpenOptions::new().write(true).truncate(true).create(true).clone();
+    let mut file = open(app, address, options)?;
+    file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| format!("cannot save the file: {e}"))
+}
+
+#[cfg(target_os = "android")]
+pub use android::write;
+
+/// The name people see for a picked file (an Android address does not contain it).
+#[tauri::command]
+pub async fn file_name(app: AppHandle, path: String) -> CmdResult<String> {
+    crate::session::blocking("file_name", move || {
+        // iOS gives file addresses, with %20 for a space.
+        #[cfg(target_os = "ios")]
+        let path = tauri::Url::parse(&path)
+            .ok()
+            .and_then(|url| url.to_file_path().ok())
+            .map_or(path, |file| file.to_string_lossy().into_owned());
+        app.path().file_name(&path).ok_or_else(|| "the file has no name".into())
+    })
+    .await
+}
+
+#[cfg(target_os = "android")]
+pub mod android {
+    use crate::framing::{base_name, split_frame};
+    use crate::host::raw_body;
+    use crate::session::{CmdResult, blocking};
+    use base64::Engine as _;
+    use serde::Deserialize;
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{AppHandle, Manager, Wry, ipc::Request};
+
+    /// `FilesPlugin.kt` in the Android project.
+    struct Files(PluginHandle<Wry>);
+
+    pub fn files_plugin() -> TauriPlugin<Wry> {
+        Builder::new("kasnak-files")
+            .setup(|app, api| {
+                app.manage(Files(api.register_android_plugin("org.kasnak.app", "FilesPlugin")?));
+                Ok(())
+            })
+            .build()
+    }
+
+    /// Not through plugin-fs: it detaches the file descriptor, so Android notes the size before the
+    /// bytes are there and other apps see an empty file.
+    pub fn write(app: &AppHandle, address: &str, bytes: &[u8]) -> CmdResult<()> {
+        let base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        app.state::<Files>()
+            .0
+            .run_mobile_plugin::<()>("write", serde_json::json!({ "address": address, "base64": base64 }))
+            .map_err(|e| format!("cannot save the file: {e}"))
+    }
+
+    #[derive(Deserialize)]
+    struct SharedFile {
+        name: String,
+        length: usize,
+    }
+
+    /// Offer files to other apps (`HostApi.shareFiles`): a frame `[{name, length}]` + the bytes.
+    #[tauri::command]
+    pub async fn share_files(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
+        let body = raw_body(&request)?;
+        blocking("share_files", move || {
+            let (header, mut rest) = split_frame(&body).ok_or("invalid share request")?;
+            let files: Vec<SharedFile> = serde_json::from_str(header).map_err(|e| e.to_string())?;
+            // The app reading the last share may still be busy with it, so the copies stay until
+            // the next one; the system empties the cache when it needs the space.
+            let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).map_err(|e| format!("cannot share: {e}"))?;
+            let mut paths = Vec::new();
+            for f in files {
+                let (bytes, tail) = rest.split_at_checked(f.length).ok_or("invalid share request")?;
+                rest = tail;
+                let path = dir.join(base_name(&f.name));
+                std::fs::write(&path, bytes).map_err(|e| format!("cannot share {}: {e}", f.name))?;
+                paths.push(path);
+            }
+            app.state::<Files>()
+                .0
+                .run_mobile_plugin::<()>("share", serde_json::json!({ "files": paths }))
+                .map_err(|e| e.to_string())
+        })
+        .await
+    }
+}

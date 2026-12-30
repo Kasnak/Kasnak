@@ -7,7 +7,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, ExternalLink, FileClock } from 'lucide-react';
+import { Download, ExternalLink, FileClock, Share2 } from 'lucide-react';
 import { FORMATS, type Format } from '@kasnak/engine-api';
 import { useApp, useController } from '../../app/context';
 import { Modal } from '../common/Modal';
@@ -60,11 +60,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const canReport = reportAvailable(c);
   const hooping = useHoopingExportChoice(onClose, picked, stem); // ui-hooping (K5)
 
-  const doExport = async () => {
+  const doExport = async (share = false) => {
     saveExportSet(c, machineId, { formats: picked, worksheet, png });
     setResult(null);
     // ui-hooping (K5): one file per hooping (and format)
-    const res = hooping.perHooping ? await hooping.run({ formats: picked, stem, colorway }) : await runExport(c, { formats: picked, stem, colorway, worksheet: worksheet && canReport, png });
+    const res = hooping.perHooping ? await hooping.run({ formats: picked, stem, colorway }) : await runExport(c, { formats: picked, stem, colorway, worksheet: worksheet && canReport, png, share });
     // Something failed: stay open and say what and why.
     if (res?.failed.length) setResult(res);
     else if (res) onClose();
@@ -87,6 +87,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <button type="button" className="k-btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
+          {c.root.host.shareFiles && (
+            <button type="button" className="k-btn" disabled={over || !!busy || !stem.trim() || !picked.length || hooping.perHooping} onClick={() => void doExport(true)}>
+              <Share2 size={15} aria-hidden /> {t('library.actions.share')}
+            </button>
+          )}
           <button type="button" className="k-btn primary" data-lesson="export-go" disabled={over || !!busy || !stem.trim() || !picked.length || (hooping.perHooping && !!hooping.blocker)} onClick={() => void doExport()}>
             <Download size={15} aria-hidden /> {picked.length > 1 ? t('export.exportMany', { n: picked.length }) : t('export.exportAs', { ext: (picked[0] ?? formats[0]).toUpperCase() })}
           </button>
@@ -141,7 +146,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </label>
           );
         })}
-        {picked.length > 1 && <p className="k-field-hint">{t(c.root.host.pickFolder && c.root.host.writeNewFile ? 'export.folderHint' : 'export.downloadHint')}</p>}
+        {picked.length > 1 && c.engine.platform !== 'mobile' && <p className="k-field-hint">{t(c.root.host.pickFolder && c.root.host.writeNewFile ? 'export.folderHint' : 'export.downloadHint')}</p>}
       </div>
       <div className="k-field">
         <label className="k-field-label" htmlFor="k-export-name">
@@ -173,7 +178,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         <span className="k-field-label">{t('prod.exportSet.title')}</span>
         <ToggleRow label={t('prod.exportSet.worksheet')} checked={worksheet && canReport} disabled={!canReport} hint={canReport ? undefined : t('prod.report.unavailableShort')} onChange={setWorksheet} />
         <ToggleRow label={t('prod.exportSet.png')} checked={png} onChange={setPng} />
-        <p className="k-field-hint">{t(c.root.host.writeFile ? 'prod.exportSet.hintDesktop' : 'prod.exportSet.hintWeb', { machine: machine ? machineLabel(t, machine) : '' })}</p>
+        {c.engine.platform !== 'mobile' && <p className="k-field-hint">{t(c.root.host.writeFile ? 'prod.exportSet.hintDesktop' : 'prod.exportSet.hintWeb', { machine: machine ? machineLabel(t, machine) : '' })}</p>}
       </div>
       )}
       {stats && (

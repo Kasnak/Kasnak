@@ -19,8 +19,9 @@
 //! [`queue_open_files`], which emits `kasnak://open-files`; the page then collects them with
 //! `take_open_files` (also once when it subscribes, for files that arrived earlier).
 
-use crate::framing::{base_name, frame, now_rfc3339, percent_decode};
+use crate::framing::{frame, now_rfc3339, percent_decode};
 use crate::session::{CmdResult, blocking};
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs::{self, File, OpenOptions};
@@ -31,7 +32,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Largest file `read_file` accepts (embroidery and image files are far smaller).
-const MAX_READ_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_READ_BYTES: u64 = 512 * 1024 * 1024;
 /// Header carrying a percent-encoded file name or path.
 pub const NAME_HEADER: &str = "x-kasnak-name";
 /// Header carrying a percent-encoded JSON value (options).
@@ -138,6 +139,7 @@ pub fn queue_open_files(app: &AppHandle, files: Vec<PathBuf>) {
     }
     let _ = app.emit(OPEN_FILES_EVENT, ());
     if let Some(w) = app.get_webview_window(crate::window::MAIN) {
+        #[cfg(desktop)]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -336,12 +338,18 @@ fn header(request: &Request<'_>, name: &str) -> CmdResult<String> {
     percent_decode(raw)
 }
 
-/// Raw request body bytes (copied, so the work can move to a blocking thread).
+/// Raw request body bytes (copied, so the work can move to a blocking thread). Android's web view
+/// cannot send raw bodies: `ipc.ts` sends `{ base64 }` there.
 pub fn raw_body(request: &Request<'_>) -> CmdResult<Vec<u8>> {
     match request.body() {
         InvokeBody::Raw(bytes) => Ok(bytes.clone()),
-        InvokeBody::Json(_) => Err("expected a binary request body".into()),
+        InvokeBody::Json(json) => json_bytes(json),
     }
+}
+
+fn json_bytes(json: &Value) -> CmdResult<Vec<u8>> {
+    let text = json.get("base64").and_then(|v| v.as_str()).ok_or("expected a binary request body")?;
+    base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("invalid request body: {e}"))
 }
 
 /// Decoded `x-kasnak-name` header.
@@ -363,6 +371,7 @@ pub fn options_header(request: &Request<'_>) -> CmdResult<Value> {
     serde_json::from_str(&text).map_err(|e| format!("bad options: {e}"))
 }
 
+#[cfg(desktop)]
 fn absolute_path(path: &str) -> CmdResult<PathBuf> {
     let p = PathBuf::from(path);
     if path.trim().is_empty() || !p.is_absolute() {
@@ -443,6 +452,9 @@ pub fn forget_autosave(app: &AppHandle, doc_key: &str) {
 /// Read a file chosen in an open dialog.
 #[tauri::command]
 pub async fn read_file(app: AppHandle, path: String) -> CmdResult<Response> {
+    #[cfg(mobile)]
+    return blocking("read_file", move || Ok(Response::new(crate::mobile::read(&app, &path)?))).await;
+    #[cfg(desktop)]
     blocking("read_file", move || {
         let p = absolute_path(&path)?;
         let bytes = read_limited(&p)?;
@@ -460,6 +472,9 @@ pub async fn read_file(app: AppHandle, path: String) -> CmdResult<Response> {
 pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
     let path = name_header(&request)?;
     let bytes = raw_body(&request)?;
+    #[cfg(mobile)]
+    return blocking("write_file", move || crate::mobile::write(&app, &path, &bytes)).await;
+    #[cfg(desktop)]
     blocking("write_file", move || {
         let p = absolute_path(&path)?;
         if p.file_name().is_none() {
@@ -470,7 +485,8 @@ pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
         {
             fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         }
-        write_atomic(&p, &bytes).map_err(|e| format!("cannot save {}: {e}", base_name(&path)))?;
+        write_atomic(&p, &bytes)
+            .map_err(|e| format!("cannot save {}: {e}", crate::framing::base_name(&path)))?;
         // D-73: saved designs show in the library's recent list (exports are not designs here).
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("kas")) {
             crate::library::note_recent(&app, &p);
@@ -482,6 +498,7 @@ pub async fn write_file(app: AppHandle, request: Request<'_>) -> CmdResult<()> {
 
 /// Like `write_file`, but never replaces a file (`HostApi.writeNewFile`: an export of several
 /// formats into a chosen folder): `rose.pes` exists → `rose (2).pes`. Returns the path written.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn write_new_file(request: Request<'_>) -> CmdResult<String> {
     let path = name_header(&request)?;
@@ -491,6 +508,7 @@ pub async fn write_new_file(request: Request<'_>) -> CmdResult<String> {
 }
 
 /// Write `bytes` at `path`, or at the first free `stem (n).ext` beside it.
+#[cfg(desktop)]
 fn write_new(path: &Path, bytes: &[u8]) -> CmdResult<PathBuf> {
     let (Some(dir), Some(stem), Some(ext)) =
         (path.parent(), path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
@@ -630,6 +648,13 @@ pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_from_androids_web_view() {
+        assert_eq!(json_bytes(&serde_json::json!({ "base64": "UEsA/w==" })).unwrap(), [0x50, 0x4b, 0, 0xff]);
+        assert!(json_bytes(&serde_json::json!({ "base64": "not base64" })).is_err());
+        assert!(json_bytes(&serde_json::json!({ "path": "x" })).is_err());
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("kasnak-desktop-test-{tag}-{}", std::process::id()));

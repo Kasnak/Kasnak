@@ -6,6 +6,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ImagePlus, Plus } from 'lucide-react';
 import { useApp, useController } from '../../app/context';
 import { TOOL_ICONS } from '../../app/actions';
+import { useUiStyle } from '../../app/device';
 import { useShortcut } from '../../app/useActions';
 import { EMPTY_THREADS, type ToolId } from '../../store/store';
 import { IconButton, Tip } from '../common/controls';
@@ -70,7 +71,8 @@ export function ToolBar() {
   const { t } = useTranslation();
   const c = useController();
   const tool = useApp((s) => s.tool);
-  const uiStyle = useApp((s) => s.uiStyle);
+  const uiStyle = useUiStyle();
+  const phone = useApp((s) => s.phone);
   const hasBackdrop = useApp((s) => !!s.design?.backdrop);
   const shown = (id: ToolId) =>
     (id !== 'applique' || c.engine.features.advancedStitches) &&
@@ -83,7 +85,7 @@ export function ToolBar() {
       <div
         className="k-toolbar-tools"
         role="toolbar"
-        aria-orientation="vertical"
+        aria-orientation={phone === 'portrait' ? 'horizontal' : 'vertical'}
         aria-label={t('tools.title')}
         onKeyDown={(e) => roveButtons(e, uiStyle === 'guided' ? 'button.k-gtab, button.k-decorate-btn' : 'button.k-tool-btn')}
       >
@@ -131,6 +133,7 @@ export function ToolBar() {
 function GroupTab({ id, tools, first, children }: { id: string; tools: ToolId[]; first: boolean; children: ReactNode }) {
   const { t } = useTranslation();
   const tool = useApp((s) => s.tool);
+  const phone = useApp((s) => s.phone);
   const [open, setOpen] = useState(false);
   const activeIn = tools.includes(tool);
   const Icon = TOOL_ICONS[activeIn ? tool : (tools[0] ?? 'select')];
@@ -145,7 +148,7 @@ function GroupTab({ id, tools, first, children }: { id: string; tools: ToolId[];
       <Popover.Portal>
         <Popover.Content
           className="k-popover k-gtab-pop"
-          side="right"
+          side={phone === 'portrait' ? 'top' : 'right'}
           align="start"
           sideOffset={10}
           collisionPadding={8}

@@ -11,6 +11,28 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- **Phones have their own layout** (PLAN.md D-121): the canvas gets most of the screen, the tools sit at the bottom
+  (on the left when the phone is held sideways), and the properties and the sewing order open one at a time from a
+  bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
+- **Tablets start in the Guided style:** with large touch targets the tool bar of the other styles is longer than the
+  screen. A style you picked yourself stays.
+
+### Fixed
+- **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File
+  were below the edge of the screen.
+- Phones and tablets no longer correct the spelling of lettering, which could change a name.
+- In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
+### Added
+- **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
+  handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and
+  **Cancel** buttons. After a pen was used, a finger moves the view and a resting palm does nothing. The mouse works as before.
+### Added
+- **Kasnak for Android, iPhone and iPad**, first version (PLAN.md D-121, `docs/mobile.md`): the whole editor with the
+  engine of the desktop app and without the web edition's limits. Designs and machine files open from the file picker or
+  from another app, and the export window can hand the result to another app (**Share…**). Not in it: AI assistant and
+  MCP, portraits, the design library, USB sticks and updates from inside the app. Tried in
+  emulators and simulators only, not yet on real devices, and not yet in any store.
 ### Fixed
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
   the strip and its buttons. Since the new look (0.4.0) they lay over the strip.

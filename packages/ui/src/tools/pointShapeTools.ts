@@ -37,6 +37,7 @@ import { commitContinued, hitContinueEnd, joinContinued, type ContinueBase } fro
 import type { PathNode as KPathNode } from '@kasnak/engine-api';
 import type { TracePreview, TraceSnapKind } from './traceModel';
 import type { CanvasPointer, Tool, ToolContext } from './types';
+import { reach } from '../lib/fingers';
 
 /** Magnetic close radius around the first point (screen px). */
 export const CLOSE_PX = 10;
@@ -113,11 +114,11 @@ export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): To
   /** Alt+click makes a curve point (line / satin line: Alt only places freely, as before). */
   const altCurve = !polyline;
   const closable = () => (closed || polyline) && !base && points.length >= 3;
-  const inMagnet = (screen: Point) => closable() && dist(ctx.toScreen(points[0].p), screen) <= CLOSE_PX;
+  const inMagnet = (screen: Point) => closable() && dist(ctx.toScreen(points[0].p), screen) <= reach(CLOSE_PX);
 
   const hitNode = (screen: Point): number => {
     let best = -1;
-    let bd = NODE_HIT_PX;
+    let bd = reach(NODE_HIT_PX);
     points.forEach((pt, i) => {
       const d = dist(ctx.toScreen(pt.p), screen);
       if (d <= bd) {
@@ -445,7 +446,7 @@ export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): To
     keyMoved = false;
     scroller.update(e.screen, !!press && e.buttons !== 0);
     if (press?.kind === 'new') {
-      if (press.pulls && !press.dragging && dist(e.screen, press.start) > DRAG_PX) press.dragging = true;
+      if (press.pulls && !press.dragging && dist(e.screen, press.start) > reach(DRAG_PX)) press.dragging = true;
       if (press.dragging) {
         const p = points[press.index].p;
         points = setHandle(points, press.index, e.shift ? snapHandleAngle(p, e.world) : e.world);
@@ -455,7 +456,7 @@ export function createPointShapeTool(ctx: ToolContext, id: PointShapeToolId): To
       return;
     }
     if (press?.kind === 'node') {
-      if (!press.dragged && dist(e.screen, press.start) > DRAG_PX) press.dragged = true;
+      if (!press.dragged && dist(e.screen, press.start) > reach(DRAG_PX)) press.dragged = true;
       if (press.dragged && press.onNode) {
         if (!press.moved) {
           press.moved = true;

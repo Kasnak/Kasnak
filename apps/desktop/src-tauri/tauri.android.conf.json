@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "org.kasnak.app",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "fileAssociations": [
+      {
+        "ext": ["kas", "dst", "pes", "vp3", "jef", "exp"],
+        "description": "Files without a type of their own on Android: designs and machine files arrive as octet-stream",
+        "mimeType": "application/octet-stream",
+        "androidIntentActionFilters": ["view", "send"]
+      },
+      {
+        "ext": ["kas"],
+        "mimeType": "application/x-kasnak-design",
+        "androidIntentActionFilters": ["view", "send"]
+      }
+    ]
+  }
+}

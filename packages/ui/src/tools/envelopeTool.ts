@@ -15,6 +15,7 @@ import { canEnvelope, controlPoints, envelopeFrame, identityEnvelope, moveContro
 import { layoutKey } from '../lettering/layout';
 import { textBox } from '../lettering/glyphFeed';
 import { setEnvelope, singleObject } from '../lettering/commands';
+import { reach } from '../lib/fingers';
 
 const HIT_PX = 9;
 const DRAG_PX = 3;
@@ -115,7 +116,7 @@ export function createEnvelopeTool(ctx: ToolContext): Tool {
 
   const hit = (screen: Point): number | null => {
     let best: number | null = null;
-    let bd = HIT_PX;
+    let bd = reach(HIT_PX);
     points().forEach((p, i) => {
       const d = dist(ctx.toScreen(p), screen);
       if (d < bd) {
@@ -160,7 +161,7 @@ export function createEnvelopeTool(ctx: ToolContext): Tool {
     flushNudge();
     const o = target();
     if (!o) {
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => id && ctx.controller.select([id]));
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => id && ctx.controller.select([id]));
       return;
     }
     const i = hit(e.screen);
@@ -172,7 +173,7 @@ export function createEnvelopeTool(ctx: ToolContext): Tool {
     }
     selected = null;
     publish();
-    void ctx.controller.hitTest(e.world, ctx.px(5)).then((id) => {
+    void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id) => {
       if (id && id !== objId) ctx.controller.select([id]);
       else if (!id) leave();
     });
@@ -187,7 +188,7 @@ export function createEnvelopeTool(ctx: ToolContext): Tool {
       }
       return;
     }
-    if (!drag.moved && dist(e.screen, drag.start) <= DRAG_PX) return;
+    if (!drag.moved && dist(e.screen, drag.start) <= reach(DRAG_PX)) return;
     drag.moved = true;
     const o = objectNow();
     if (!o || !box) return;

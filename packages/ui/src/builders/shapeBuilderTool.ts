@@ -9,6 +9,7 @@ import { dist } from '../lib/geometry';
 import type { MarksPreview } from '../tools/marks';
 import type { CanvasPointer, Tool, ToolContext } from '../tools/types';
 import { applyBuild, builderObjects, MAX_BUILDER_SHAPES, overlapRegions, planBuild, regionAt, worldShape, type Region, type Shape } from './shapeBuilder';
+import { reach } from '../lib/fingers';
 
 const DRAG_PX = 3;
 
@@ -129,13 +130,13 @@ export function createShapeBuilderTool(ctx: ToolContext): Tool {
         return;
       }
       // not on a region: the shape under the pointer joins (or leaves) the selection
-      void ctx.controller.hitTest(e.world, ctx.px(5)).then((id: ObjectId | null) => {
+      void ctx.controller.hitTest(e.world, ctx.px(reach(5))).then((id: ObjectId | null) => {
         if (id) ctx.controller.toggleSelect(id);
       });
     },
     move(e) {
       if (drag) {
-        if (!drag.moved && dist(e.screen, drag.start.screen) > DRAG_PX) drag.moved = true;
+        if (!drag.moved && dist(e.screen, drag.start.screen) > reach(DRAG_PX)) drag.moved = true;
         drag.alt = drag.alt || e.alt;
         pick(e);
         publish();

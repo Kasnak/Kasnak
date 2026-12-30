@@ -4,6 +4,7 @@
 // the store; they never call the engine directly for document changes.
 
 import type { i18n as I18n, TFunction } from 'i18next';
+import { coarsePointer } from '../app/device';
 import { matchLanguage } from '../i18n';
 import {
   FORMATS,
@@ -291,15 +292,16 @@ export class Controller {
     this.set({
       language: lang,
       theme: theme ?? 'system',
-      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : 'studio',
+      // with large touch targets the studio tool bar is longer than a tablet's screen (D-121)
+      uiStyle: uiStyle && UI_STYLES.includes(uiStyle) ? uiStyle : coarsePointer() ? 'guided' : 'studio',
       showGrid: grid ?? true,
-      showRulers: rulers ?? true,
+      showRulers: rulers ?? !this.store.getState().phone,
       showJumps: jumps ?? false,
       renderMode: renderMode === 'realistic' && this.engine.features.realisticRender ? 'realistic' : 'flat',
       aiProviderId: aiProvider,
       // Phones start with the sewing order and the properties sheet folded (UX F27).
-      sequenceOpen: seqOpen ?? !isPhone(),
-      propsCollapsed: isPhone(),
+      sequenceOpen: this.store.getState().phone ? false : (seqOpen ?? true),
+      propsCollapsed: !!this.store.getState().phone,
       defaultMachine,
       fabricColor: fabricColor ?? FABRIC_COLORS[0].color,
       // ui-production (K3, CO-08): the old view preference is the fabric of designs that have none
@@ -387,10 +389,10 @@ export class Controller {
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
     this.autosaveTimer = setInterval(() => void this.autosave(), AUTOSAVE_MS);
     this.stopAutosaveSoon?.();
-    this.stopAutosaveSoon = this.root.platform === 'web' ? this.autosaveSoon() : null;
+    this.stopAutosaveSoon = this.root.platform === 'desktop' ? null : this.autosaveSoon();
   }
 
-  /** Web: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
+  /** Web, phones: autosave shortly after a change and when the page is hidden (tab switch, phone lock, closing). */
   private autosaveSoon(): () => void {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = this.store.subscribe((s, prev) => {
@@ -2177,7 +2179,7 @@ export class Controller {
   /** Save to the known path (desktop) or fall back to Save As. */
   async save(): Promise<boolean> {
     const { path, name } = this.s.file;
-    if (path && this.engine.platform === 'desktop' && extension(name ?? path) === 'kas') return this.saveTo(path);
+    if (path && this.engine.platform !== 'web' && extension(name ?? path) === 'kas') return this.saveTo(path);
     return this.saveAs();
   }
 
@@ -2597,14 +2599,6 @@ async function readSystemText(): Promise<string | null> {
     return await Promise.race([cb.readText(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
   } catch {
     return null;
-  }
-}
-
-function isPhone(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 760;
-  } catch {
-    return false;
   }
 }
 
