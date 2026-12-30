@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <b>Free, open-source embroidery design for Windows, Mac and Linux.</b><br>
-  Turn shapes, names and pictures into stitches your embroidery machine can sew.
+  <b>Free, open-source machine embroidery digitizing software for Windows, Mac and Linux.</b><br>
+  Turn shapes, names and pictures into stitches, and save them as PES, DST, JEF, VP3 or EXP for your embroidery machine.
 </p>
 
 <p align="center">
@@ -36,7 +36,8 @@ machine file made by Kasnak.
   automatically, and you can change any of them.
 - **Sews names and text.** Use the built-in Kasnak fonts, which also cover Cyrillic, Greek, Vietnamese, Arabic, Hebrew,
   Thai, Hindi, Chinese, Japanese and Korean, or the fonts on your computer, on lines, arcs, circles and paths.
-- **Digitizes pictures.** Drop in a drawing, a logo or a photo, or click on a tracing image to digitize it piece by piece.
+- **Digitizes pictures.** Drop in a drawing, a logo or a photo to auto-digitize it, or click on a tracing image to digitize it
+  piece by piece.
 - **Warns you before the machine does.** It marks satin that is too wide, thread that piles up and designs that do not
   fit the hoop, and suggests fixes.
 - **Works in 17 languages.** English and Turkish, and 15 more in beta, Arabic and Hebrew from right to left.
