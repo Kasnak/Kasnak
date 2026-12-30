@@ -604,13 +604,14 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         destructive(def(
             "shape_objects",
             "Shape objects",
-            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end), text_to_objects (one object per letter, grouped), split_at (`point` on the stitching: two objects), break_into_columns (a satin shape, or the satin letters of a text, becomes the two-rail satin columns it is sewn as, grouped, same look), batch_applique (2+ appliqués: placement lines, one stop, tack-downs, covers; overlaps resolved), stamp (the other objects are pressed into the fill — the last fill of ids or `target` — as embossed outlines; `keep` keeps them).",
+            "Shaping like the app's Shape menu (one undo step). On closed shapes / satin columns: weld (merge into one outline), subtract (cut the top shape out of the lower ones), subtract_back (cut the lower ones out of the top), intersect (keep the overlap), divide (split overlaps into adjoining pieces, `overlap` mm tuck-under, default 0.3), combine (one object with all outlines and holes). The TOP object (sewn last) keeps its id, settings and place; the others are removed. break_apart: each island / line of a path object becomes an object. outline: a run / bean / satin line or filled ring (`style`, `width`) `distance` mm around the objects, sewn after them in a contrasting thread. simplify (`tolerance` mm), close_path (`smooth`), remove_holes, fill_holes (new objects, `overlap` mm), knife (cut along `line`; without ids every crossed object), knockdown (open grid 2 mm around the objects or the whole design, sewn first, for towel / fleece), reverse (sewing direction: lines run the other way, areas swap start and end), text_to_objects (one object per letter, grouped), split_at (`point` on the stitching: two objects), break_into_columns (a satin shape, or the satin letters of a text, becomes the two-rail satin columns it is sewn as, grouped, same look), stitches_to_objects (imported machine-file stitches become fills, satins and lines you can resize and edit; without ids all of them), batch_applique (2+ appliqués: placement lines, one stop, tack-downs, covers; overlaps resolved), stamp (the other objects are pressed into the fill — the last fill of ids or `target` — as embossed outlines; `keep` keeps them).",
             obj(
                 with_thread(json!({
                     "op": {"type": "string", "enum": [
                         "weld", "subtract", "subtract_back", "intersect", "divide", "combine", "break_apart", "outline",
                         "simplify", "close_path", "remove_holes", "fill_holes", "knife", "knockdown", "reverse",
-                        "text_to_objects", "split_at", "batch_applique", "stamp", "break_into_columns"
+                        "text_to_objects", "split_at", "batch_applique", "stamp", "break_into_columns",
+                        "stitches_to_objects"
                     ]},
                     "ids": ids_schema(),
                     "overlap": {"type": "number", "description": "divide / knife / fill_holes overlap mm (0–3)"},
@@ -830,8 +831,11 @@ pub(crate) fn definitions(options: &ToolOptions) -> Vec<ToolDef> {
         def(
             "run_validation",
             "Check design",
-            "Check the design for problems (hoop size, density, too small objects, too many trims, free-standing lace that would fall apart …), with positions and the objects there.",
-            obj(json!({}), &[]),
+            "Check the design for problems (hoop size, density, too small objects, too many trims, free-standing lace that would fall apart …), with positions and the objects there. `fixes: true` also answers with ready calls that clear them, tried out on a copy, and the problems left after them: pass `fixes` as `steps` to batch (one undo step).",
+            obj(
+                json!({"fixes": {"type": "boolean", "description": "also find the calls that fix the problems (slower; changes nothing)"}}),
+                &[],
+            ),
         ),
         def(
             "get_stats",

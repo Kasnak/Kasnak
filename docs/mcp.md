@@ -129,14 +129,14 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   conversion tables, font size ranges, motifs and fill patterns, styles, envelope presets),
   `import_svg`, `shape_objects` (weld, subtract, intersect, divide, combine, break apart,
   outline / offset, simplify, close path, remove / fill holes, knife, knockdown, reverse
-  direction, text to objects, split at a point, batch appliqués, stamp into a fill),
+  direction, text to objects, imported stitches to objects, split at a point, batch appliqués, stamp into a fill),
   `edit_groups` (also branching / redwork units), `edit_guides`, `edit_palette` (also split
   thread, shuffle colours, convert to a chart, needle map and suggestion), `edit_colorways`,
   `edit_hoopings` (auto layout, add / move / turn / remove, repeat for borders, plan),
   `edit_roster` (names list), `edit_links` (mirror / wreath / array copies that follow their
   source), `edit_styles` (named stitch styles), `edit_motifs` (motifs and fill patterns from
   objects), `apply_command`, `new_design`, `undo`, `redo`, `run_validation` (with positions;
-  lace warnings), `get_stats` (also thread usage and a shopping list), `export_design` (any
+  lace warnings; `fixes` = the calls that clear the problems, for `batch`), `get_stats` (also thread usage and a shopping list), `export_design` (any
   colorway; also SVG / DXF vectors, PDF worksheet / approval / placement reports, one file per
   name of the roster or per hooping), `render_preview` (also one hooping), and headless/file mode
   `open_file` (also machine-file import options and the import report), `save_design`; wave Z adds `batch`, `review_design`,

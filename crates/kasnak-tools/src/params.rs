@@ -1292,7 +1292,8 @@ pub(crate) fn check_shape(kind: &StitchKind, shape: &Shape) -> Result<(), String
         }
         Shape::Text(_) => Err("text can be stitched as run, satin or fill".into()),
         Shape::Points { .. } | Shape::Stitches { .. } => {
-            Err("manual and imported stitches keep their stitches; their stitch type cannot be changed"
+            Err("manual and imported stitches keep their stitches; their stitch type cannot be changed (imported ones \
+                 can become fills, satins and lines first: shape_objects op stitches_to_objects)"
                 .into())
         }
     }
