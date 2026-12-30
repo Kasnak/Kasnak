@@ -27,6 +27,9 @@ the build was made from uncommitted changes.
 - Phones and tablets no longer correct the spelling of lettering, which could change a name.
 - **Number fields in the tool bar on Android:** a tap on one (Sides, Points, Size …) opened the menu of the canvas instead of
   letting you type. Fields now have the system's own menu (copy, paste).
+- **Typing on an iPhone:** in long windows (Export, Print / PDF) the open keyboard hid the field being typed in; it now stays
+  in sight. A tap just beside a button, which an iPhone gives to the button, was lost while the keyboard was open. In
+  number fields the cursor blinked below the field.
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
 ### Added
 - **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,

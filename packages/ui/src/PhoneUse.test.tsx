@@ -376,15 +376,34 @@ describe('the on-screen keyboard', () => {
     view.offsetTop = 200;
     view.dispatchEvent(new Event('scroll'));
     expect(scroll).toHaveBeenCalledWith(0, 0);
-    // only when the page is back do its windows end above the keyboard: a field they hide by that comes into view
-    const seen = (field.scrollIntoView = vi.fn());
-    view.offsetTop = 0;
+    // the number keys: the window is shorter, and the page a little too low
+    scroll.mockClear();
+    vi.stubGlobal('innerHeight', 500);
+    view.offsetTop = -26;
     view.dispatchEvent(new Event('scroll'));
-    expect(seen).toHaveBeenCalledTimes(1);
-    view.dispatchEvent(new Event('scroll')); // a finger scrolls away from it: it stays where the finger put it
-    expect(seen).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith(0, 0);
     stop();
     field.remove();
+  });
+
+  it('brings the field into view when the window gets shorter, and leaves it where a finger scrolls it', () => {
+    touchPhone();
+    vi.useFakeTimers();
+    vi.stubGlobal('innerHeight', 844);
+    const field = document.body.appendChild(document.createElement('textarea'));
+    const shown = (field.scrollIntoView = vi.fn());
+    const stop = watchKeyboard();
+    field.focus();
+    const event = (type: string) => { window.dispatchEvent(new Event(type)); vi.advanceTimersByTime(400); };
+    vi.stubGlobal('innerHeight', 480);
+    event('resize');
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveBeenCalledWith({ block: 'nearest' });
+    event('resize');
+    expect(shown).toHaveBeenCalledTimes(1);
+    stop();
+    field.remove();
+    vi.useRealTimers();
   });
 });
 
