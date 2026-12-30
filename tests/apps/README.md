@@ -25,7 +25,9 @@ something is missing there.
   browser. A simulator reports the keyboard of its Mac, so hints like "Ctrl+Enter" show there.
 - **Android:** drags outside the canvas are made by the system (`adb shell input`). Touches of Chrome's debug protocol that
   scroll a page can stop the web view of an emulator from drawing until the app starts again. Without a graphics chip start
-  the emulator with `-gpu swangle_indirect`: `swiftshader_indirect` of version 37.3.10 crashes when Final look opens.
+  the emulator with `-gpu swangle_indirect`: `swiftshader_indirect` of version 37.3.10 crashes when Final look opens. Better is a Mac with
+  Apple silicon: `system-images;android-35;google_apis;arm64-v8a` with `-gpu host` and an app built with `--target aarch64` is
+  several times as fast. For two devices at once start each run with its own `ANDROID_SERIAL` and `--out`.
 - **The video of the sewing on a device:** the app lets no page play a video, so there its pictures are only counted. The
   file is kept beside the results (`…-title.mp4`, `…-plain.mp4`, `…-plain.gif`): look at its end.
 - **No scenario yet:** the panel of the angle lines, managing styles, turning a hoop, hoop shapes and favourites, own fabrics as

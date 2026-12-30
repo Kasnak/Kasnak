@@ -2,7 +2,7 @@
 // when a finger can reach them) and use them by touch.
 import { writeFileSync } from 'node:fs';
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
 /** An emulator without a graphics card needs longer for everything. */
 export const patience = { times: 1 };
