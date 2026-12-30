@@ -658,11 +658,13 @@ The top bar's **Sew-out** button (next to Final look) opens it already playing; 
 - **Sound** (`lib/simSound.ts`, only where WebAudio exists): a synthesised needle click (noise
   through a high-pass + a short low thump), off by default, volume slider, at most 24 ticks per
   second whatever the speed.
-- **Export video…** (`lib/simVideo.ts`, disabled without MediaRecorder / `captureStream`): an
-  offscreen renderer plays the sew-out at ×10 … ×100 or Max into a 720p / 1080p canvas (fabric,
-  hoop, stitches, needle, optional 2 s title card with the design name and sewing time),
-  recorded as WebM (VP9 / VP8) with a progress bar and Cancel; saved with `host.saveFile` as
-  `<design>-sew-out.webm` (the web host downloads it).
+- **Export video…** (`lib/simVideo.ts`): an offscreen renderer plays the sew-out at ×10 … ×100 or Max
+  into a canvas (fabric, hoop, stitches, needle, optional 2 s title card with the design name and sewing
+  time), with a progress bar and Cancel; saved with `host.saveFile` as `<design>-sew-out.mp4` or `.gif`.
+  Picture by picture, not in real time: a slow phone takes longer but loses no picture. **MP4**
+  (`lib/mp4.ts`): H.264 from the browser's WebCodecs encoder, 30 pictures a second, 720p / 1080p; a device
+  that cannot make one is offered only the GIF. **GIF** (`lib/gif.ts`): 10 pictures a second, 480p / 720p,
+  each stores only what has changed.
 - The panel rows wrap rather than scroll at 1366 × 768 and below; under 760 px the object name is
   hidden.
 
@@ -795,8 +797,7 @@ an `aria-live` region; the canvas is focusable (`role="application"`).
 - Product preview: the shading mask needs the garment's mask artwork; a design is not cut to the
   item outline (it can hang over a seam), and the own-photo mode has no perspective correction.
 - Production sheet PDF and thread shopping list: done in wave K3 (§16).
-- Simulator video export records in real time (the video takes as long as it plays) and needs
-  MediaRecorder; there is no frame-exact (offline) encoder.
+- Simulator video export stays on the page: a hidden browser tab goes on very slowly.
 
 ## 13. Properties and design panel controls — waves K1 / K2 (ui-panels)
 
