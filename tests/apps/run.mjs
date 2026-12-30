@@ -82,4 +82,4 @@ for (let round = 1; round <= Number(flag('times') || 1); round++)
 stopServer();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length} of ${results.length} passed${failed.length ? '; failed:\n' + failed.map((f) => `  [${f.where}] ${f.name}: ${f.error}`).join('\n') : ''}`);
-process.exit(failed.length ? 1 : 0);
+process.exit(failed.length || !results.length ? 1 : 0); // nothing has run: a wrong name
