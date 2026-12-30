@@ -59,7 +59,7 @@ function fitHoopCommand(c: Controller, d: Design, shrink: boolean): Command | nu
   const r = designRect(c);
   if (!hoop || !r) return null;
   const ctr = rectCenter(r);
-  const k = shrink ? fitScaleFor(hoop, r.max.x - r.min.x, r.max.y - r.min.y, 1) : 1;
+  const k = shrink ? fitScaleFor(hoop, r.max.x - r.min.x, r.max.y - r.min.y, 1.5) : 1; // the checks want 1 mm, and the stitches are laid anew
   // Scale around the design centre, then move that centre onto the hoop centre.
   const m = multiply(translation(-ctr.x, -ctr.y), scaling(k, k, ctr));
   const ids = d.objects.filter((o) => !o.locked).map((o) => o.id);

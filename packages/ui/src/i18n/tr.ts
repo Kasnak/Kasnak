@@ -2084,6 +2084,7 @@ export const tr: Translation = {
     clickOrder: {
       start: 'Tıklama sırası',
       hint: 'Nesnelere dikilecekleri sırayla tıklayın. Enter uygular, Geri tuşu son tıklamayı geri alır, Esc vazgeçer.',
+      hint_touch: 'Nesnelere dikilecekleri sırayla dokunun.',
       status_one: '{{count}} nesne tıklandı · Enter uygular',
       status_other: '{{count}} nesne tıklandı · Enter uygular',
       apply: 'Sırayı uygula',
@@ -2147,6 +2148,7 @@ export const tr: Translation = {
     paste: {
       imageName: 'Yapıştırılan görsel',
       useKeyboard: 'Görsel yapıştırmak için tuvalde Ctrl+V’ye basın.',
+      useKeyboard_touch: 'Burada görsel yapıştırılamıyor. Görseli dosya olarak kaydedip oradan ekleyin.',
       noImage: 'Panoda görsel yok.',
     },
     panel: {

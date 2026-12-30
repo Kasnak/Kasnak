@@ -1995,6 +1995,7 @@ export const zhHant: Localized<Translation> = {
     clickOrder: {
       start: '點選順序',
       hint: '依刺繡順序逐一按一下物件。Enter 套用，Backspace 撤回上一次點選，Esc 取消。',
+      hint_touch: '依刺繡順序逐一點按物件。',
       status_other: '已點選 {{count}} 個物件 · 按 Enter 套用',
       apply: '套用順序',
       undo: '撤回上一次點選',
@@ -2054,6 +2055,7 @@ export const zhHant: Localized<Translation> = {
     paste: {
       imageName: '貼上的圖片',
       useKeyboard: '在畫布上按 Ctrl+V 即可貼上圖片。',
+      useKeyboard_touch: '此處無法貼上圖片。請將圖片存成檔案，再從檔案加入。',
       noImage: '剪貼簿中沒有圖片。',
     },
     panel: {

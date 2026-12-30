@@ -2061,6 +2061,7 @@ export const de: Translation = {
     clickOrder: {
       start: 'Klickreihenfolge',
       hint: 'Klicken Sie die Objekte in der Reihenfolge an, in der sie gestickt werden sollen. Enter wendet an, Backspace nimmt den letzten Klick zurück, Esc bricht ab.',
+      hint_touch: 'Tippen Sie die Objekte in der Reihenfolge an, in der sie gestickt werden sollen.',
       status_one: '{{count}} Objekt angeklickt · Enter wendet an',
       status_other: '{{count}} Objekte angeklickt · Enter wendet an',
       apply: 'Reihenfolge anwenden',
@@ -2124,6 +2125,7 @@ export const de: Translation = {
     paste: {
       imageName: 'Eingefügtes Bild',
       useKeyboard: 'Drücken Sie Ctrl+V auf der Arbeitsfläche, um ein Bild einzufügen.',
+      useKeyboard_touch: 'Bilder lassen sich hier nicht einfügen. Speichern Sie das Bild als Datei und fügen Sie es von dort hinzu.',
       noImage: 'In der Zwischenablage befindet sich kein Bild.',
     },
     panel: {

@@ -30,6 +30,7 @@ import { Logo } from './Logo';
 import { cmdLabel, displayLabel, fabricLabel } from '../../app/labels';
 // ui-fn (arrange/digitize), owner report 2026-10-27: the Decorate menu (its entries leave Arrange)
 import { DECORATE_IDS, DecorateMenuItems } from './DecorateMenu';
+import { FINISH_TOOLS } from '../../store/controller';
 
 /**
  * Compact levels (each includes the previous ones):
@@ -251,6 +252,7 @@ export function TopBar() {
   const finalKey = useShortcut('view.finalLook');
   const simKey = useShortcut('view.simulator');
   const doc = useApp((s) => s.doc);
+  const placing = useApp((s) => s.toolPreview !== null && FINISH_TOOLS.has(s.tool));
   const name = useApp((s) => documentName(s, t('app.untitled')));
   const dirty = useApp(isDirty);
   const aiOpen = useApp((s) => s.aiOpen);
@@ -393,8 +395,8 @@ export function TopBar() {
           <IconButton
             label={doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, doc.undoLabel) }) : t('menu.undo')}
             shortcut={undoKey}
-            disabled={!doc.canUndo}
-            onClick={() => void c.undo()}
+            disabled={!doc.canUndo && !placing}
+            onClick={() => c.undoStep()}
           >
             <Undo2 size={17} />
           </IconButton>

@@ -49,14 +49,14 @@ function boundsOf(bounds: Record<ObjectId, Rect>, ids: ObjectId[]): Rect | null 
 export function defaultLinkKind(type: LinkType, sel: Rect | null): LinkKind {
   const r = sel ?? { min: { x: -10, y: -10 }, max: { x: 10, y: 10 } };
   const cx = (r.min.x + r.max.x) / 2;
-  const cy = (r.min.y + r.max.y) / 2;
   const w = r.max.x - r.min.x;
   const h = r.max.y - r.min.y;
   switch (type) {
     case 'mirror': {
-      // Drawn on one side of the hoop centre: mirror across the centre line; else beside itself.
-      const x = r.max.x <= 1e-6 || r.min.x >= -1e-6 ? 0 : Math.round(r.max.x * 10) / 10;
-      return { type: 'mirror', axis: 'horizontal', centre: { x, y: Math.round(cy * 10) / 10 } };
+      // Drawn on one side of the hoop centre: mirror across the centre line; else beside itself. Both ways: "Both"
+      // across the shape's own middle would sew it twice in one place.
+      const line = (min: number, max: number) => (max <= 1e-6 || min >= -1e-6 ? 0 : Math.round(max * 10) / 10);
+      return { type: 'mirror', axis: 'horizontal', centre: { x: line(r.min.x, r.max.x), y: line(r.min.y, r.max.y) } };
     }
     case 'wreath': {
       // Off the hoop centre: around the hoop centre; on it: around a point below the selection.

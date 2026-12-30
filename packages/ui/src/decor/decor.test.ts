@@ -122,7 +122,10 @@ describe('linked copies: geometry like the engine (D-59)', () => {
     expect(wreathCountAt({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 1 })).toBe(63);
     expect(wreathCountAt({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0.05 })).toBe(72);
     expect(defaultLinkKind('mirror', { min: { x: 5, y: -5 }, max: { x: 20, y: 5 } })).toMatchObject({ axis: 'horizontal', centre: { x: 0 } });
-    expect(defaultLinkKind('mirror', { min: { x: -5, y: -5 }, max: { x: 20, y: 5 } })).toMatchObject({ centre: { x: 20 } });
+    expect(defaultLinkKind('mirror', { min: { x: -5, y: -5 }, max: { x: 20, y: 5 } })).toMatchObject({ centre: { x: 20, y: 5 } });
+    // "Both" makes three copies, and none of them lies on the shape
+    const above = { min: { x: 5, y: -30 }, max: { x: 20, y: -10 } };
+    expect(defaultLinkKind('mirror', above)).toMatchObject({ centre: { x: 0, y: 0 } });
     expect(defaultLinkKind('array', { min: { x: 0, y: 0 }, max: { x: 20, y: 10 } })).toEqual({ type: 'array', rows: 2, cols: 2, dx: 25, dy: 15 });
   });
 });
@@ -213,7 +216,7 @@ describe('linked copies in the app (AR-18 … AR-20)', () => {
     const ids = d().objects.map((o) => o.id);
     await c.updateObjects(ids, (o) => withWorldTransform(o, translation(7, 3)), 'move');
     await settle();
-    expect(d().links![0].kind).toMatchObject({ type: 'mirror', centre: { x: 7, y: 3 } });
+    expect(d().links![0].kind).toMatchObject({ type: 'mirror', centre: { x: 7, y: 8 } });
     await c.updateObjects(ids, (o) => withWorldTransform(o, rotation(30, { x: 7, y: 0 })), 'turn');
     await settle();
     expect(d().links).toEqual([]);

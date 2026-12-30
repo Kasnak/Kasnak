@@ -184,7 +184,7 @@ export function SettingsDialog({ onClose, section }: { onClose: () => void; sect
           )}
         </span>
       </FieldRow>
-      <p className="k-field-hint">{t('shell.quick.hint')}</p>
+      <p className="k-field-hint k-key-words">{t('shell.quick.hint')}</p>
       {c.engine.ai && (
         <FieldRow label={t('ai.providers')}>
           <button type="button" className="k-btn small" onClick={() => c.openDialog({ kind: 'aiProviders' })}>

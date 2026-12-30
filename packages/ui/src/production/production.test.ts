@@ -343,6 +343,9 @@ describe('thread charts', () => {
     const chart = { id: 'user-x', name: 'Mine', threads: [navy, gold] };
     const bytes = serializeKasthreads(chart);
     expect(parseKasthreads(new TextDecoder().decode(bytes))).toEqual({ name: 'Mine', threads: [navy, gold] });
+    expect(JSON.parse(new TextDecoder().decode(bytes)).threads).toHaveLength(2); // where the engine looks for them
+    const upTo091 = new TextEncoder().encode(JSON.stringify({ format: 'kasnak-threads', version: 1, chart: { name: 'Mine', threads: [navy, gold] } }));
+    expect(parseChartFile('mine.kasthreads', upTo091).threads).toEqual([navy, gold]);
     const parsed = parseChartFile('mine.kasthreads', bytes);
     expect(parsed.id.startsWith('user-')).toBe(true);
     expect(parsed.threads).toHaveLength(2);

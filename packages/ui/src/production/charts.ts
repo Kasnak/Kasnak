@@ -161,7 +161,7 @@ export function parseCsvDetailed(text: string): { threads: Thread[]; skipped: st
   return { threads: out, skipped };
 }
 
-/** A `.kasthreads` file: `{ format: 'kasnak-threads', version: 1, chart: { name, threads } }` (a bare chart or thread list is accepted too). */
+/** A `.kasthreads` file: `{ format: 'kasnak-threads', version: 1, name, threads }` (a bare thread list, and `chart: { name, threads }` as written up to 0.9.1, are accepted too). */
 export function parseKasthreads(text: string): { name: string | null; threads: Thread[] } {
   const v = JSON.parse(text) as unknown;
   const body = (v && typeof v === 'object' && !Array.isArray(v) && 'chart' in v ? (v as { chart: unknown }).chart : v) as unknown;
@@ -207,7 +207,12 @@ export function parseChartFileDetailed(fileName: string, bytes: Uint8Array): { c
 export async function readChartFile(c: Controller, fileName: string, bytes: Uint8Array): Promise<{ chart: UserChart; skipped: string[] }> {
   const parse = c.engine.parseThreadChart;
   if (typeof parse !== 'function') return parseChartFileDetailed(fileName, bytes);
-  const r = await parse.call(c.engine, fileName, bytes);
+  const r = await parse.call(c.engine, fileName, bytes).catch((e: unknown) => {
+    // up to 0.9.1 Kasnak wrote the threads one level deeper than its engine reads them
+    if (!fileName.toLowerCase().endsWith(`.${KASTHREADS_EXT}`)) throw e;
+    const old = parseChartFileDetailed(fileName, bytes);
+    return { ...old, brand: undefined };
+  });
   const brand = r.brand?.trim() || undefined;
   const threads = dedupe(r.chart.threads.map((t) => sanitizeThread(brand && !t.brand ? { ...t, brand } : t)).filter((t): t is Thread => !!t));
   if (!threads.length) throw new Error('no threads found');
@@ -227,7 +232,7 @@ function dedupe(threads: Thread[]): Thread[] {
 }
 
 export function serializeKasthreads(chart: ThreadChart): Uint8Array {
-  const body = { format: KASTHREADS_FORMAT, version: 1, chart: { name: chart.name, threads: chart.threads } };
+  const body = { format: KASTHREADS_FORMAT, version: 1, name: chart.name, threads: chart.threads };
   return new TextEncoder().encode(JSON.stringify(body, null, 2));
 }
 

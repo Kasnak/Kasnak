@@ -172,6 +172,8 @@ impl Format {
 /// structural EXP check (EXP has no magic),
 /// which is skipped when the file name has a known non-embroidery extension (images, SVG,
 /// `.kas`, documents) so such files are never mistaken for EXP.
+/// Text and ZIP files (a `.kas` is one) named `.dst`, `.exp` or `.tap` are refused: these formats
+/// would read any bytes as stitches.
 /// Standalone `.pec` files are reported as [`Format::Pes`] (the PES reader accepts them).
 pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
     if pes::sniff(bytes) {
@@ -191,7 +193,8 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
     }
     if let Some(name) = file_name {
         if let Some(f) = Format::from_extension(name) {
-            return Some(f);
+            let any_bytes_sew = matches!(f, Format::Dst | Format::Exp | Format::Tap);
+            return (!any_bytes_sew || !is_other_file(bytes)).then_some(f);
         }
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".pec") {
@@ -222,6 +225,14 @@ pub fn detect(bytes: &[u8], file_name: Option<&str>) -> Option<Format> {
         return Some(Format::Exp);
     }
     None
+}
+
+/// Text (no control characters but tabs and line ends) or a ZIP archive.
+fn is_other_file(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
+        || (!bytes.is_empty()
+            && std::str::from_utf8(bytes)
+                .is_ok_and(|s| !s.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))))
 }
 
 /// Read a machine file into an absolute-coordinate stitch pattern (mm, Y down).

@@ -66,12 +66,15 @@ pub async fn keyboard_connected(app: AppHandle) -> bool {
 }
 
 #[cfg(target_os = "ios")]
-mod ios {
+pub mod ios {
     use block2::RcBlock;
-    use objc2::{class, msg_send, runtime::AnyObject};
-    use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
+    use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSString};
+    use std::path::PathBuf;
     use std::ptr::NonNull;
-    use std::sync::Once;
+    use std::sync::{Mutex, Once, OnceLock, PoisonError};
     use tauri::{AppHandle, Manager};
 
     // The Xcode project links it into the app (gen/apple/project.yml), this line into the library cargo builds.
@@ -79,6 +82,50 @@ mod ios {
     unsafe extern "C" {
         static GCKeyboardDidConnectNotification: &'static NSString;
         static GCKeyboardDidDisconnectNotification: &'static NSString;
+    }
+
+    type Connect = extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut AnyObject);
+    static TAO_CONNECT: OnceLock<Connect> = OnceLock::new();
+    static START_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    /// A design that starts the app comes with the scene that connects (`UIApplicationSceneManifest`), and tao drops
+    /// it there. Call this between building the app and running it; then `start_files` has it.
+    /// shortcut: reads along in tao's scene delegate, until Tauri uses tao 0.38 (tauri-apps/tao#1376).
+    pub fn watch_start() {
+        let name = sel!(scene:willConnectToSession:options:);
+        // SAFETY: tao made this class with its event loop, and the method has this signature.
+        unsafe {
+            if let Some(method) = AnyClass::get(c"TaoSceneDelegate").and_then(|c| c.instance_method(name)) {
+                let tao = method.set_implementation(std::mem::transmute::<Connect, Imp>(connect));
+                let _ = TAO_CONNECT.set(std::mem::transmute::<Imp, Connect>(tao));
+            }
+        }
+    }
+
+    extern "C-unwind" fn connect(
+        this: &AnyObject,
+        name: Sel,
+        scene: *mut AnyObject,
+        session: *mut AnyObject,
+        options: *mut AnyObject,
+    ) {
+        // SAFETY: `options` are UISceneConnectionOptions; an ordinary start has no URLContexts.
+        unsafe {
+            let contexts: *mut AnyObject =
+                if options.is_null() { options } else { msg_send![options, URLContexts] };
+            if !contexts.is_null() {
+                let all: Retained<AnyObject> = msg_send![contexts, allObjects];
+                let path = NSString::from_str("URL.absoluteString");
+                let urls: Retained<NSArray<NSString>> = msg_send![&*all, valueForKeyPath: &*path];
+                let files = urls.iter().map(|u| u.to_string()).filter(|u| u.starts_with("file:"));
+                START_FILES.lock().unwrap_or_else(PoisonError::into_inner).extend(files.map(PathBuf::from));
+            }
+        }
+        TAO_CONNECT.get().expect("set together with this function")(this, name, scene, session, options);
+    }
+
+    pub fn start_files() -> Vec<PathBuf> {
+        std::mem::take(&mut *START_FILES.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn connected() -> bool {

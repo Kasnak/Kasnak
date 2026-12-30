@@ -151,7 +151,10 @@ export function createLettersTool(ctx: ToolContext): Tool {
     const half = l.size / 2 / Math.max(1e-9, ctx.px(1));
     const rotate = { x: c.x + up.x * (half + KNOB_PX), y: c.y + up.y * (half + KNOB_PX) };
     const corner = ctx.toScreen(l.corners[1]);
-    return { rotate, scale: corner };
+    // away from the letter's own handle, so that a finger can hit either
+    const d = dist(corner, c);
+    const out = Math.max(1, (reach(HIT_PX) * 2 + 4) / Math.max(1, d));
+    return { rotate, scale: { x: c.x + (corner.x - c.x) * out, y: c.y + (corner.y - c.y) * out } };
   };
 
   const shadowHandle = (): Point | null => {

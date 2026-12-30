@@ -63,7 +63,8 @@ import {
   Lasso,
   Activity,
 } from 'lucide-react';
-import type { Controller } from '../store/controller';
+import { FINISH_TOOLS, type Controller } from '../store/controller';
+import { choosePenTool } from '../draw/penMode';
 import type { AppState, ToolId } from '../store/store';
 import { alignSelection, distributeSelection } from './arrange';
 import { displayLabel } from './labels';
@@ -240,9 +241,9 @@ export function createActions(c: Controller): Action[] {
       label: 'menu.undo',
       icon: Undo2,
       keys: ['mod+z'],
-      enabled: (s) => s.doc.canUndo,
+      enabled: (s) => s.doc.canUndo || (!!s.toolPreview && FINISH_TOOLS.has(s.tool)),
       dynamicLabel: (s) => (s.doc.undoLabel ? t('menu.undoX', { label: displayLabel(t, s.doc.undoLabel) }) : t('menu.undo')),
-      run: () => void c.undo(),
+      run: () => c.undoStep(),
     },
     {
       id: 'edit.redo',
@@ -420,7 +421,7 @@ export function createActions(c: Controller): Action[] {
     tool('polygon'),
     tool('star'),
     tool('line', 'l'),
-    tool('pen', 'p'),
+    { ...tool('pen', 'p'), run: () => choosePenTool(c, 'draw') }, // also from its point tools
     tool('freehand', 'f'),
     tool('satin', 's'),
     tool('text', 't'),

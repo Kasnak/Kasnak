@@ -61,6 +61,14 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
   const commit = (o: KObject, lines: [Point, Point][], labelKey: string) =>
     ctx.controller.updateObjects([o.id], (cur) => withLines(cur, lines), cmdLabel(labelKey), { endPreview: true });
 
+  const removeSelected = () => {
+    const o = target();
+    if (!o || selected === null) return;
+    const lines = worldAngleLines(o).filter((_, i) => i !== selected);
+    selected = null;
+    void commit(o, lines, 'canvasK1.cmd_angleLineDelete');
+  };
+
   const hitEnd = (o: KObject, screen: Point): { index: number; end: 0 | 1 } | null => {
     let best: { index: number; end: 0 | 1 } | null = null;
     let bd = reach(HIT_PX);
@@ -178,15 +186,13 @@ export function createAngleLinesTool(ctx: ToolContext): Tool {
         ctx.controller.setTool('select');
         return true;
       }
-      const o = target();
-      if ((e.key === 'Delete' || e.key === 'Backspace') && o && selected !== null) {
-        const lines = worldAngleLines(o).filter((_, i) => i !== selected);
-        selected = null;
-        void commit(o, lines, 'canvasK1.cmd_angleLineDelete');
+      if ((e.key === 'Delete' || e.key === 'Backspace') && target() && selected !== null) {
+        removeSelected();
         return true;
       }
       return false;
     },
+    menu: () => [{ id: 'angleLines.delete', label: 'decor.tool.deleteLine', shortcut: 'delete', enabled: !!target() && selected !== null, run: removeSelected }],
     cancel() {
       if (drag?.moved) ctx.controller.cancelPreview();
       drag = null;

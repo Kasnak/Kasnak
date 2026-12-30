@@ -20,7 +20,7 @@
         }
       },
       {
-        "ext": ["dst", "pes", "vp3", "jef", "exp"],
+        "ext": ["dst", "pes", "vp3", "jef", "exp", "tap", "sew", "u01"],
         "contentTypes": ["org.kasnak.machine-file"],
         "name": "Embroidery machine file",
         "role": "Viewer",

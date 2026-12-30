@@ -3,7 +3,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Sticker, X } from 'lucide-react';
+import { useStore } from 'zustand';
+import { Check, Eraser, Sticker, X } from 'lucide-react';
 import { useApp, useAppStore, useController } from '../app/context';
 import { cmdLabel } from '../app/labels';
 import { NumberInput } from '../components/common/NumberInput';
@@ -11,7 +12,6 @@ import { Segmented } from '../components/common/controls';
 import { switchStitch } from '../lib/objects';
 import { isClosedPath } from '../lib/bezier';
 import type { Tool } from '../tools';
-import type { ToolId } from '../store/store';
 import { NewStitchChip } from '../components/panels/NewStitchPickers';
 import { TraceOptions } from '../tools/TraceOptions';
 import { ReshapeOptions } from '../tools/ReshapeOptions';
@@ -26,9 +26,9 @@ import { DECOR_TOOLS, DecorToolChip } from '../decor/DecorToolChip'; // ui-decor
 import { TransformBar } from './TransformBar'; // ui-fixes (owner report 2026-10-26)
 import { BrushOptions } from '../brushes/BrushOptions';
 import { BRUSH_TOOLS } from '../brushes/tools';
-
-/** Tools that place points until Enter ends the path. */
-const FINISH_TOOLS = new Set<ToolId>(['line', 'satin', 'pen', 'closedShape', 'openShape', 'column', 'hole', 'manual', 'applique', 'region', 'ring', 'knife']);
+import { removeAreas } from '../builders/shapeBuilderTool';
+import { FINISH_TOOLS } from '../store/controller';
+import { coarsePointer } from '../app/device';
 
 export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const { t } = useTranslation();
@@ -47,7 +47,9 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   // Hints may depend on the selection and the tool's progress: re-render when they change.
   useApp((s) => s.selection);
   const drawing = useApp((s) => s.toolPreview !== null);
-  const touchMode = useApp((s) => s.touchMode);
+  const touchMode = useApp((s) => s.touchMode) || coarsePointer(); // a finger needs the buttons also without large targets
+  const finish = touchMode && drawing && FINISH_TOOLS.has(tool);
+  const removing = useStore(removeAreas, (s) => s.on);
   const closedSelection = useApp((s) => {
     if (s.selection.length !== 1 || !s.design) return null;
     const o = s.design.objects.find((x) => x.id === s.selection[0]);
@@ -97,12 +99,12 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
   const lineTool = tool === 'line' || tool === 'satin';
   const pointTool = tool === 'closedShape' || tool === 'openShape' || lineTool;
   const hasOptions =
-    showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope' || DECOR_TOOLS.has(tool) || BRUSH_TOOLS.has(tool); // ui-lettering (K4), ui-decor (K5)
+    finish || (touchMode && tool === 'shapeBuilder') || showSkew || (tool === 'applique' && !!closedSelection) || tool === 'polygon' || tool === 'star' || tool === 'region' || tool === 'nodes' || fillsPicker || linesPicker || SNAP_TOOLS.has(tool) || tool === 'letters' || tool === 'envelope' || DECOR_TOOLS.has(tool) || BRUSH_TOOLS.has(tool); // ui-lettering (K4), ui-decor (K5)
   if (simulator || (tool === 'select' && empty) || !hasOptions) return null;
   return (
-    <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`k-tool-options${right ? ' right' : ''}`}>
       {/* no keyboard for Enter and Esc (D-121); first, because a phone scrolls the rest of this bar */}
-      {touchMode && drawing && FINISH_TOOLS.has(tool) && (
+      {finish && (
         <>
           <button type="button" className="k-btn small primary" onClick={() => toolImpl.key?.(new KeyboardEvent('keydown', { key: 'Enter' }))}>
             <Check size={14} aria-hidden /> {t('nodes.done')}
@@ -111,6 +113,12 @@ export function ToolOptionsBar({ tool: toolImpl }: { tool: Tool }) {
             <X size={14} aria-hidden /> {t('common.cancel')}
           </button>
         </>
+      )}
+      {/* Alt+drag for those with a keyboard */}
+      {touchMode && tool === 'shapeBuilder' && (
+        <button type="button" className={`k-chip${removing ? ' on' : ''}`} aria-pressed={removing} onClick={() => removeAreas.setState({ on: !removing })}>
+          <Eraser size={14} aria-hidden /> {t('builders.cmd.remove')}
+        </button>
       )}
       {showSkew && (
         <Segmented<'scale' | 'skew'>

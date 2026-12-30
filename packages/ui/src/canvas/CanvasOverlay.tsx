@@ -38,6 +38,7 @@ const Outline = memo(function Outline({ lines, className }: { lines: Polyline[];
 
 export const CanvasOverlay = memo(function CanvasOverlay() {
   const { t, i18n } = useTranslation();
+  const unit = useLengthUnit();
   const view = useApp((s) => s.view);
   const viewport = useApp((s) => s.viewport);
   const hoop = useApp(currentHoop);
@@ -234,7 +235,7 @@ export const CanvasOverlay = memo(function CanvasOverlay() {
           )}
           {box &&
             (() => {
-              const label = `${formatNum(box.max.x - box.min.x, i18n.language)} × ${formatNum(box.max.y - box.min.y, i18n.language)} ${t('units.mm')}`;
+              const label = `${formatLength(box.max.x - box.min.x, unit, { locale: i18n.language })} × ${formatLength(box.max.y - box.min.y, unit, { locale: i18n.language, withUnit: true })}`;
               const w = label.length * 6.4 + 12;
               const cx = (smin.x + smax.x) / 2;
               const y = smax.y + 12;

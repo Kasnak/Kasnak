@@ -155,6 +155,7 @@ function Shell() {
   const theme = useApp((s) => s.theme);
   const uiStyle = useUiStyle();
   const phone = useApp((s) => s.phone);
+  const hasKeyboard = useApp((s) => s.hasKeyboard);
   const language = useApp((s) => s.language);
   const ready = useApp((s) => s.ready);
   const aiOpen = useApp((s) => s.aiOpen);
@@ -203,11 +204,12 @@ function Shell() {
     if (touchMode) root.dataset.kTouch = '';
     else delete root.dataset.kTouch;
     root.toggleAttribute('data-k-finger', coarsePointer());
+    root.toggleAttribute('data-k-no-keys', !hasKeyboard);
     return () => {
       root.style.removeProperty('--k-ui-scale');
       delete root.dataset.kTouch;
     };
-  }, [uiScale, touchMode]);
+  }, [uiScale, touchMode, hasKeyboard]);
 
   useEffect(() => {
     document.title = title;

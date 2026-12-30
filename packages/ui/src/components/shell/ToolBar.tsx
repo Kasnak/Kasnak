@@ -169,9 +169,9 @@ function GroupTab({ id, tools, first, children }: { id: string; tools: ToolId[];
             role="group"
             aria-label={t(`toolGroups.${id}`)}
             onKeyDown={(e) => roveButtons(e, 'button.k-tool-btn')}
-            // a picked tool closes the popover (buttons that open their own menu keep it open)
+            // a picked tool closes the popover, also one picked in a button's own menu
             onClick={(e) => {
-              if ((e.target as Element).closest('button.k-tool-btn:not([aria-haspopup])')) setOpen(false);
+              if ((e.target as Element).closest('button.k-tool-btn:not([aria-haspopup]), [data-tool="pen"][aria-expanded="false"], [role="menuitemradio"]')) setOpen(false);
             }}
           >
             {children}

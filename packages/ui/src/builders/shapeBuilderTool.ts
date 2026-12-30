@@ -10,8 +10,12 @@ import type { MarksPreview } from '../tools/marks';
 import type { CanvasPointer, Tool, ToolContext } from '../tools/types';
 import { applyBuild, builderObjects, MAX_BUILDER_SHAPES, overlapRegions, planBuild, regionAt, worldShape, type Region, type Shape } from './shapeBuilder';
 import { reach } from '../lib/fingers';
+import { createStore } from 'zustand/vanilla';
 
 const DRAG_PX = 3;
+
+/** On touch screens a button in the options bar stands for Alt: areas are taken away instead of merged. */
+export const removeAreas = createStore(() => ({ on: false }));
 
 export function createShapeBuilderTool(ctx: ToolContext): Tool {
   let regions: Region[] = [];
@@ -125,7 +129,7 @@ export function createShapeBuilderTool(ctx: ToolContext): Tool {
       if (enough && pending) return; // still working out the areas
       const i = ready() ? regionAt(regions, e.world) : -1;
       if (i >= 0) {
-        drag = { picked: [i], start: e, moved: false, alt: e.alt };
+        drag = { picked: [i], start: e, moved: false, alt: e.alt || removeAreas.getState().on };
         publish();
         return;
       }
@@ -172,6 +176,7 @@ export function createShapeBuilderTool(ctx: ToolContext): Tool {
       unsub?.();
       unsub = null;
       computing++;
+      removeAreas.setState({ on: false });
       ctx.store.setState({ toolPreview: null });
     },
   };

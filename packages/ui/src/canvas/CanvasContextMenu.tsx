@@ -1,7 +1,7 @@
-// Right-click menu on the canvas (Radix context menu). Right-clicking an unselected object
-// selects it first.
+// Right-click menu on the canvas (Radix context menu). Right-clicking an unselected object, or holding
+// a finger on it, selects it first.
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as CM from '@radix-ui/react-context-menu';
 import type { Point } from '@kasnak/engine-api';
@@ -137,24 +137,26 @@ function MenuContent() {
 
 export function CanvasContextMenu({ children, toPointer }: { children: ReactNode; toPointer: (e: React.MouseEvent) => Point }) {
   const c = useController();
+  // Where the menu opens. An iPhone sends no contextmenu event: there Radix opens it for a finger that stays down.
+  const at = useRef<React.MouseEvent | null>(null);
+  const selectUnder = (open: boolean) => {
+    const s = c.store.getState();
+    if (!open || !at.current || s.tool !== 'select') return;
+    void c.hitTest(toPointer(at.current), 5 / s.view.zoom).then((id) => {
+      if (id && !c.store.getState().selection.includes(id)) c.select([id]);
+    });
+  };
   return (
-    <CM.Root modal={false}>
+    <CM.Root modal={false} onOpenChange={selectUnder}>
       <CM.Trigger
         asChild
+        onPointerDown={(e) => {
+          at.current = e;
+        }}
         onContextMenu={(e) => {
-          const s = c.store.getState();
+          at.current = e;
           // Tools that use the right button (curve points): no menu.
-          if (Controller.RIGHT_CLICK_TOOLS.has(s.tool)) {
-            e.preventDefault();
-            return;
-          }
-          if (s.tool !== 'select') return;
-          const p = toPointer(e);
-          void c
-            .hitTest(p, 5 / s.view.zoom)
-            .then((id) => {
-              if (id && !c.store.getState().selection.includes(id)) c.select([id]);
-            });
+          if (Controller.RIGHT_CLICK_TOOLS.has(c.store.getState().tool)) e.preventDefault();
         }}
       >
         {children}

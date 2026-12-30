@@ -44,6 +44,7 @@ import { useFunctionPanel } from './functionPanel';
 import { objectAt } from '../lib/sim';
 import { needleTarget, pinAtNeedle, splitAtNeedle, type PinKind } from '../decor/pins';
 import { useActions } from '../app/useActions';
+import { coarsePointer } from '../app/device';
 import { QUICK_OVERFLOW, QuickZone, quickItems, useQuickZoneOn } from '../quickbar/QuickZone';
 
 /** Gap between the bar and the selection's handles (screen px). */
@@ -63,6 +64,9 @@ export function barPosition(a: { x: number; y: number }, z: { x: number; y: numb
   return { x: Math.round(x), y: Math.round(y) };
 }
 
+/** What the function drawer covers of the canvas; on touch screens it takes the place of the properties. */
+const useDrawerWidth = () => useFunctionPanel((s) => (s.current && !s.collapsed && !coarsePointer() ? s.width : 0));
+
 export function SelectionBar() {
   const sim = useApp((s) => s.simulator.open);
   return sim ? <NeedleBar /> : <ObjectBar />;
@@ -74,11 +78,12 @@ function ObjectBar() {
   const store = useAppStore();
   const tool = useApp((s) => s.tool);
   const sim = useApp((s) => s.simulator.open);
-  const busy = useApp((s) => s.dragTransform !== null || s.toolPreview !== null || s.pointPick !== null);
+  // while objects are clicked in their order, the bar would lie on the next one
+  const busy = useApp((s) => s.dragTransform !== null || s.toolPreview !== null || s.pointPick !== null || s.arrangeDoc.clickOrder !== null);
   const design = useApp((s) => s.design);
   const objects = useAppShallow((s) => (s.design ? s.design.objects.filter((o) => s.selection.includes(o.id)) : []));
   const decorDrag = useDecor((s) => s.drag !== null);
-  const inset = useFunctionPanel((s) => (s.current && !s.collapsed ? s.width : 0));
+  const inset = useDrawerWidth();
   const ref = useRef<HTMLDivElement>(null);
   const size = useRef({ w: 0, h: 0 });
   const actions = useActions();
@@ -138,7 +143,6 @@ function ObjectBar() {
       role="toolbar"
       aria-label={t('layout.bar.label')}
       style={{ visibility: 'hidden' }}
-      onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => barKeys(e, ref.current)}
     >
@@ -251,7 +255,7 @@ function NeedleBar() {
   const store = useAppStore();
   const targetId = useApp((s) => (s.simulator.open && !s.simulator.playing ? (objectAt(s.simObjectStarts, s.simulator.progress)?.id ?? null) : null));
   const obj = useApp((s) => (targetId ? s.design?.objects.find((o) => o.id === targetId) : undefined));
-  const inset = useFunctionPanel((s) => (s.current && !s.collapsed ? s.width : 0));
+  const inset = useDrawerWidth();
   const ref = useRef<HTMLDivElement>(null);
   const size = useRef({ w: 0, h: 0 });
   const items = needleItems(c, obj);
@@ -288,7 +292,6 @@ function NeedleBar() {
       role="toolbar"
       aria-label={t('layout.bar.needleLabel', { name })}
       style={{ visibility: 'hidden' }}
-      onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => barKeys(e, ref.current)}
     >
