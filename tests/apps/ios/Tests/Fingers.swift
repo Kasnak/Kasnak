@@ -44,6 +44,33 @@ final class Fingers: XCTestCase {
     return nil
   }
 
+  /// Two fingers from place to place. XCTest's own pinch starts at the corners of an element, on the bars around the canvas,
+  /// and has no public way to say where; these are the parts it makes its own gestures of.
+  func twoFingers(_ ways: [(CGPoint, CGPoint)]) -> [String: Any] {
+    typealias Touch = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+    typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
+    typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+    typealias Record = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+    typealias Send = @convention(c) (AnyObject, Selector, AnyObject, @escaping @convention(block) (Bool, NSError?) -> Void) -> Void
+    func call<T>(_ o: AnyObject, _ name: String, _: T.Type) -> (T, Selector) { (unsafeBitCast((o as! NSObject).method(for: NSSelectorFromString(name)), to: T.self), NSSelectorFromString(name)) }
+    func new(_ name: String) -> AnyObject { (NSClassFromString(name) as AnyObject).perform(NSSelectorFromString("alloc")).takeUnretainedValue() }
+    guard let device = XCUIDevice.shared.perform(NSSelectorFromString("eventSynthesizer"))?.takeUnretainedValue() else { return ["error": "no way to send two fingers"] }
+    let empty = new("XCSynthesizedEventRecord"), (record, r) = call(empty, "initWithName:interfaceOrientation:", Record.self)
+    let event = record(empty, r, "two fingers", XCUIDevice.shared.orientation.isLandscape ? 3 : 1).takeUnretainedValue()
+    for (from, to) in ways {
+      let raw = new("XCPointerEventPath"), (touch, t) = call(raw, "initForTouchAtPoint:offset:", Touch.self)
+      let path = touch(raw, t, from, 0).takeUnretainedValue(), (move, v) = call(path, "moveToPoint:atOffset:", Move.self), (lift, l) = call(path, "liftUpAtOffset:", Lift.self)
+      for i in 1...20 { let k = Double(i) / 20; move(path, v, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k), 0.1 + k * 0.5) }
+      lift(path, l, 0.7)
+      _ = event.perform(NSSelectorFromString("addPointerEventPath:"), with: path)
+    }
+    let done = expectation(description: "two fingers"), (send, s) = call(device, "synthesizeEvent:completion:", Send.self)
+    var wrong: String?
+    send(device, s, event) { ok, e in wrong = ok ? nil : "\(e?.localizedDescription ?? "not sent")"; done.fulfill() }
+    wait(for: [done], timeout: 30)
+    return wrong.map { ["error": $0] } ?? [:]
+  }
+
   func make(_ m: [String: Any]) -> [String: Any] {
     switch m["do"] as? String ?? "" {
     case "tap": at(m).tap()
@@ -51,10 +78,8 @@ final class Fingers: XCTestCase {
     case "drag":
       at(m).press(forDuration: m["hold"] as? Double ?? 0.05, thenDragTo: at(m, "x1", "y1"), withVelocity: .init(m["speed"] as? Double ?? 400), thenHoldForDuration: 0.1)
     case "pinch":
-      // on the picture itself: two fingers far apart on the whole page start on the bars around it
-      let named = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", m["on"] as? String ?? "-")).firstMatch // "Design canvas, application"
-      let scale = m["scale"] as? Double ?? 2
-      (named.exists ? named : app.webViews.firstMatch).pinch(withScale: scale, velocity: scale > 1 ? 2 : -2)
+      let (x, y) = (m["x"] as? Double ?? 0, m["y"] as? Double ?? 0), (a, b) = (m["from"] as? Double ?? 40, m["to"] as? Double ?? 100)
+      return twoFingers([(CGPoint(x: x - a, y: y), CGPoint(x: x - b, y: y)), (CGPoint(x: x + a, y: y), CGPoint(x: x + b, y: y))])
     case "type":
       // typing without a field ends the whole test
       let focus = NSPredicate(format: "hasKeyboardFocus == true")
