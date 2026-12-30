@@ -11,6 +11,18 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+### Changed
+- **Phones have their own layout** (PLAN.md D-121): the canvas gets most of the screen, the tools sit at the bottom
+  (on the left when the phone is held sideways), and the properties and the sewing order open one at a time from a
+  bar above them. Phones and tablets start with large touch targets. A narrow window on a computer looks the same.
+- **Tablets start in the Guided style:** with large touch targets the tool bar of the other styles is longer than the
+  screen. A style you picked yourself stays.
+
+### Fixed
+- **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File
+  were below the edge of the screen.
+- Phones and tablets no longer correct the spelling of lettering, which could change a name.
+- In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
 ### Added
 - **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
   handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and

@@ -6,6 +6,7 @@ import type { EngineApi } from '@kasnak/engine-api';
 import type { Controller } from '../store/controller';
 import type { AppState } from '../store/store';
 import { DENSITY_CELL_MM } from './density';
+import { coarsePointer } from '../app/device';
 import { IMAGE_PREFS_SETTING, sanitizeImagePrefs } from './imageTrack';
 import { EMPTY_HISTORY, jumpTo, modelFromState, nextModel, type HistoryModel } from './history';
 import {
@@ -87,7 +88,7 @@ export function installShell(c: Controller): () => void {
       shortcutOverrides: sanitizeOverrides(keys),
       quickStrip: sanitizeQuickStrip(quick),
       uiScale: sanitizeScale(scale),
-      touchMode: touch === true,
+      touchMode: typeof touch === 'boolean' ? touch : coarsePointer(), // phones and tablets start with large targets
       gridPrefs: sanitizeGrid(grid),
       display: d,
       garment: g,
