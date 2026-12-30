@@ -21,6 +21,7 @@ import { columnsZhHant } from './columns';
 import { convertZhHant } from './convert'; // D-118
 import { commentsZhHant } from './comments';
 import { lessonsZhHant } from './lessons'; // D-119
+import { touchZhHant } from './touch'; // D-121
 
 export const zhHant: Localized<Translation> = {
   shell: shellZhHant,
@@ -44,6 +45,7 @@ export const zhHant: Localized<Translation> = {
   convert: convertZhHant,
   comments: commentsZhHant,
   lessons: lessonsZhHant,
+  touch: touchZhHant,
   app: {
     untitled: '未命名花樣',
     unsaved: '未儲存的變更',
@@ -1995,7 +1997,7 @@ export const zhHant: Localized<Translation> = {
     clickOrder: {
       start: '點選順序',
       hint: '依刺繡順序逐一按一下物件。Enter 套用，Backspace 撤回上一次點選，Esc 取消。',
-      hint_touch: '依刺繡順序逐一點按物件。',
+      hint_touch: '依刺繡順序逐一輕觸物件。',
       status_other: '已點選 {{count}} 個物件 · 按 Enter 套用',
       apply: '套用順序',
       undo: '撤回上一次點選',

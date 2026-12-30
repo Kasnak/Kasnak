@@ -21,6 +21,7 @@ import { columnsKo } from './columns';
 import { convertKo } from './convert'; // D-118
 import { commentsKo } from './comments';
 import { lessonsKo } from './lessons'; // D-119
+import { touchKo } from './touch'; // D-121
 
 export const ko: Localized<Translation> = {
   shell: shellKo,
@@ -44,6 +45,7 @@ export const ko: Localized<Translation> = {
   convert: convertKo,
   comments: commentsKo,
   lessons: lessonsKo,
+  touch: touchKo,
   app: {
     untitled: '제목 없는 디자인',
     unsaved: '저장하지 않은 변경 사항',

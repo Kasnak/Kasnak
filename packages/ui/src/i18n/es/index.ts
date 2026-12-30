@@ -24,6 +24,7 @@ import { columnsEs } from './columns';
 import { convertEs } from './convert';
 import { commentsEs } from './comments';
 import { lessonsEs } from './lessons'; // D-119
+import { touchEs } from './touch'; // D-121
 
 export const es: Translation = {
   shell: shellEs,
@@ -47,6 +48,7 @@ export const es: Translation = {
   convert: convertEs,
   comments: commentsEs,
   lessons: lessonsEs,
+  touch: touchEs,
   app: {
     untitled: 'Diseño sin título',
     unsaved: 'Cambios sin guardar',

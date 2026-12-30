@@ -21,6 +21,7 @@ import { columnsHi } from './columns';
 import { convertHi } from './convert'; // D-118
 import { commentsHi } from './comments';
 import { lessonsHi } from './lessons'; // D-119
+import { touchHi } from './touch'; // D-121
 
 export const hi: Localized<Translation> = {
   shell: shellHi,
@@ -44,6 +45,7 @@ export const hi: Localized<Translation> = {
   convert: convertHi,
   comments: commentsHi,
   lessons: lessonsHi,
+  touch: touchHi,
   app: {
     untitled: 'बिना नाम का डिज़ाइन',
     unsaved: 'बिना सहेजे बदलाव',

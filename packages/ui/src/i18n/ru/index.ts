@@ -21,6 +21,7 @@ import { columnsRu } from './columns';
 import { convertRu } from './convert'; // D-118
 import { commentsRu } from './comments';
 import { lessonsRu } from './lessons'; // D-119
+import { touchRu } from './touch'; // D-121
 
 export const ru: Localized<Translation> = {
   shell: shellRu,
@@ -44,6 +45,7 @@ export const ru: Localized<Translation> = {
   convert: convertRu,
   comments: commentsRu,
   lessons: lessonsRu,
+  touch: touchRu,
   app: {
     untitled: 'Дизайн без названия',
     unsaved: 'Несохранённые изменения',
