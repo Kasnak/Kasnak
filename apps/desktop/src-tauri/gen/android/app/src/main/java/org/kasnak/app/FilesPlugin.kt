@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
-import android.util.Base64
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
@@ -25,7 +24,7 @@ internal class ShareArgs {
 @InvokeArg
 internal class WriteArgs {
   lateinit var address: String
-  lateinit var base64: String
+  lateinit var file: String
 }
 
 /** Writes to a chosen file, offers files in the app's cache to other apps, and knows whether a real keyboard is connected (src-tauri/src/mobile.rs, PLAN.md D-121). */
@@ -60,8 +59,9 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(WriteArgs::class.java)
     thread {
       try {
-        val bytes = Base64.decode(args.base64, Base64.DEFAULT) // first: opening empties the file
-        activity.contentResolver.openOutputStream(Uri.parse(args.address), "wt")!!.use { it.write(bytes) }
+        File(args.file).inputStream().use { bytes -> // first: opening the chosen file empties it
+          activity.contentResolver.openOutputStream(Uri.parse(args.address), "wt")!!.use { bytes.copyTo(it) }
+        }
         invoke.resolve()
       } catch (e: Exception) {
         invoke.reject(e.message ?: e.toString())

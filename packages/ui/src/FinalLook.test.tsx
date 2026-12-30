@@ -186,6 +186,9 @@ describe('final look', () => {
         fireEvent.click(within(dlg).getByRole('button', { name: /Export mock-up PNG/ }));
       });
       await waitFor(() => expect(engine.mock.saved.at(-1)?.name).toMatch(/-tshirt-front\.png$/));
+      engine.host.saveFile = () => Promise.reject(new Error('the disk is full'));
+      fireEvent.click(within(dlg).getByRole('button', { name: /Export mock-up PNG/ }));
+      await screen.findByText(/the disk is full/); // a save that fails is told
     } finally {
       proto.getContext = getContext;
       proto.toBlob = toBlob;
