@@ -8,7 +8,17 @@ import { Page, sleep, until, patience } from './page.mjs';
 
 const PKG = 'org.kasnak.app';
 const PORT = 9222;
-const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
+let gone = false;
+const adb = (...a) => {
+  if (gone) throw new Error('the device is gone');
+  // a call that never ends would stop all tests after it
+  try { return execFileSync('adb', a, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000, killSignal: 'SIGKILL' }); }
+  catch (e) {
+    if (e.code !== 'ETIMEDOUT') throw e;
+    gone = true;
+    throw new Error(`the device does not answer: adb ${a.join(' ').slice(0, 160)}`);
+  }
+};
 const sh = (cmd) => adb('shell', cmd).toString();
 const DOWNLOADS = '/sdcard/Download';
 

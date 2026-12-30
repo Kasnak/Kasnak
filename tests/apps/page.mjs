@@ -87,6 +87,7 @@ export class Page {
 
   send(method, params = {}) {
     return new Promise((resolve, reject) => {
+      if (this.ws.readyState !== WebSocket.OPEN) throw new Error('the page is gone');
       const id = ++this.#id;
       const t = setTimeout(() => { this.#waiting.delete(id); reject(new Error(`${method} timed out`)); }, 30000);
       this.#waiting.set(id, (d) => { clearTimeout(t); d.error ? reject(new Error(d.error.message)) : resolve(d.result); });
