@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { equal, ok, sleep, until } from '../page.mjs';
-import { command, design, draw, emptySpot, fileNamed, intoEditor } from '../steps.mjs';
+import { addText, command, design, draw, emptySpot, fileNamed, intoEditor } from '../steps.mjs';
 
 const { decodeDst, decodeExp, decodeJef, decodePes, stats } = createRequire(import.meta.url)('../../qa/lib/stitchio.js');
 
@@ -924,35 +924,63 @@ export default [
   },
   {
     name: 'Files: a video of the sewing',
-    on: ['browser', 'android'], // an iPhone before iOS 18.4 records no such video
     async run(app) {
       await start(app);
-      await draw(app, 'tool.ellipse');
+      await addText(app, 'Kasnak');
+      await app.press(/^Done$/);
       await settled(app);
       ok(await command(app, 'view.simulator'), 'the player');
-      await app.press(/^Export video…$/, '.k-sim-panel button');
-      await app.choose('.k-modal select[aria-label="Speed"]', /^×100$/);
-      await app.press(/^Record$/, '.k-modal-footer button');
-      // on a phone its window stays until the file has a place
-      await until('the end of the recording', async () => !(await title(app)) || (app.kind === 'android' && app.nodes().some((v) => v.pkg !== 'org.kasnak.app' && /^save$/i.test(v.text))), 120000);
-      const { bytes } = await saved(app, '-sew-out.webm');
-      equal(bytes.readUInt32BE(0), 0x1a45dfa3, 'the start of a WebM file');
-      const seconds = bytes.readDoubleBE(bytes.indexOf('448988', 'hex') + 3) / 1000; // its Duration
-      ok(seconds > 4 && seconds < 60, `its length: ${seconds} seconds`);
-      // The app lets no page play a video, so on a device a person looks at it. Its size says nothing: a slow one records few pictures.
-      if (app.kind !== 'browser') return writeFileSync(`${app.shots}.webm`, bytes);
-      const video = await app.ev(`(async () => {
-        const v = document.createElement('video'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
-        const black = async (at) => { const seeked = next('seeked'); v.currentTime = at; await seeked; g.drawImage(v, 0, 0, 64, 36); return g.getImageData(0, 0, 64, 36).data.filter((_, i, d) => i % 4 === 0 && Math.max(d[i], d[i + 1], d[i + 2]) < 70).length; };
-        const next = (event) => new Promise((done, fail) => { v['on' + event] = done; v.onerror = () => fail(new Error('the video cannot be played')); });
-        const loaded = next('loadeddata');
-        v.muted = true;
-        v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob('${bytes.toString('base64')}'), (c) => c.charCodeAt(0))], { type: 'video/webm' }));
-        await loaded;
-        return { size: [v.videoWidth, v.videoHeight], black: [await black(0.5), await black(v.duration - 0.1)] };
-      })()`);
-      equal(video.size, [1280, 720], 'the video');
-      ok(video.black[1] > video.black[0] + 20, `a black circle is sewn between the title and the end (${JSON.stringify(video)}, ${bytes.length} bytes)`);
+      let note = '';
+      for (const [format, withTitle] of [['mp4', true], ['gif', false], ['mp4', false]]) {
+        await app.press(/^Export video…$/, '.k-sim-panel button');
+        await sleep(1500); // it tries whether the device can make an MP4
+        if (format === 'mp4' && !(await app.has(/^MP4$/, '.k-modal [role=radio]'))) {
+          note = 'no MP4 on this device';
+          await app.press(/^Cancel$/, '.k-modal-footer button');
+          continue;
+        }
+        await app.press(new RegExp(`^${format}$`, 'i'), '.k-modal [role=radio]');
+        await app.choose('.k-modal select[aria-label="Speed"]', /^×100$/);
+        if (!withTitle) await app.press(/./, '.k-modal [role=switch]');
+        const [, minutes, seconds] = (await app.text('.k-modal')).match(/about (\d+):(\d+) long/).map(Number);
+        await app.press(/^Record$/, '.k-modal-footer button');
+        await until('all pictures', () => app.ev(`(document.querySelector('.k-sim-recording progress')?.value ?? 1) === 1`), 240000);
+        const { bytes } = await saved(app, `-sew-out.${format}`);
+        writeFileSync(`${app.shots}-${withTitle ? 'title' : 'plain'}.${format}`, bytes);
+        await until('the window to close', async () => !(await title(app)));
+        // every picture is in the file, however slow the device is
+        const time = 60 * minutes + seconds;
+        let long = 0;
+        if (format === 'mp4') long = bytes.readUInt32BE(bytes.indexOf('stsz') + 12) / 30;
+        else for (let at = -1; (at = bytes.indexOf('21f90405', at + 1, 'hex')) > 0; ) long += bytes.readUInt16LE(at + 4) / 100;
+        ok(Math.abs(long - time) < 1.5, `${format}: ${long} seconds, ${time} promised`);
+        // the last one shows the whole word: as much room before it as after it (the app lets no page play a video)
+        if (format === 'mp4' ? app.kind !== 'browser' : !(await app.ev(`typeof ImageDecoder !== 'undefined'`))) continue;
+        const [from, to] = await app.ev(`(async () => {
+          const data = Uint8Array.from(atob('${bytes.toString('base64')}'), (c) => c.charCodeAt(0));
+          let last;
+          if ('${format}' === 'gif') {
+            const gif = new ImageDecoder({ type: 'image/gif', data });
+            await gif.tracks.ready; await gif.completed;
+            last = (await gif.decode({ frameIndex: gif.tracks.selectedTrack.frameCount - 1 })).image;
+          } else {
+            last = document.createElement('video');
+            const next = (event) => new Promise((done, fail) => { last['on' + event] = done; last.onerror = () => fail(new Error('the video cannot be played')); });
+            const loaded = next('loadeddata');
+            last.muted = true;
+            last.src = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
+            await loaded;
+            const seeked = next('seeked'); last.currentTime = last.duration - 0.1; await seeked;
+          }
+          const g = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).getContext('2d');
+          g.drawImage(last, 0, 0, 640, 360);
+          const x = [];
+          g.getImageData(0, 0, 640, 360).data.forEach((_, i, d) => { if (i % 4 === 0 && Math.max(d[i], d[i + 1], d[i + 2]) < 100) x.push((i / 4) % 640); });
+          return [Math.min(...x), Math.max(...x)];
+        })()`);
+        ok(to - from > 60 && Math.abs(from + to - 640) < 16, `${format}: the whole word (from ${from} to ${to} of 640)`);
+      }
+      return note;
     },
   },
   {
