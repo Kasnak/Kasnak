@@ -1163,7 +1163,7 @@ export const ja: Localized<Translation> = {
     stopPlace: '配置線の上にアップリケ布を置いてから、続行してください。',
     stopTrim: '仮止めのステッチの際で布を切りそろえてから、続行してください。',
     exportVideo: '動画を書き出し…',
-    videoUnsupported: 'このブラウザーでは動画を録画できません。',
+    videoUnsupported: 'この端末では MP4 を作れません。GIF のみです。',
     videoDescription: '選んだ速度で、縫う様子を MP4 動画または GIF として録画します。',
     videoSize: 'サイズ',
     titleCard: 'デザイン名のタイトルカード',

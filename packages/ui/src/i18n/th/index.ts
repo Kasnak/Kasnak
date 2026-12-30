@@ -1163,7 +1163,7 @@ export const th: Localized<Translation> = {
     stopPlace: 'วางผ้าปะทับเส้นวางตำแหน่ง แล้วทำต่อ',
     stopTrim: 'ตัดผ้าชิดฝีเข็มยึด แล้วทำต่อ',
     exportVideo: 'ส่งออกวิดีโอ…',
-    videoUnsupported: 'เบราว์เซอร์นี้บันทึกวิดีโอไม่ได้',
+    videoUnsupported: 'อุปกรณ์นี้สร้าง MP4 ไม่ได้ สร้างได้เฉพาะ GIF',
     videoDescription: 'บันทึกการปักทดสอบเป็นวิดีโอ MP4 หรือ GIF ตามความเร็วที่เลือก',
     videoSize: 'ขนาด',
     titleCard: 'หน้าชื่อเรื่องพร้อมชื่อลายปัก',

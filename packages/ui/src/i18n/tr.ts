@@ -1238,7 +1238,7 @@ export const tr: Translation = {
     stopPlace: 'Aplike kumaşını yerleştirme çizgisinin üzerine koyun, sonra devam edin.',
     stopTrim: 'Kumaşı tutturma dikişlerinin hemen dışından kesin, sonra devam edin.',
     exportVideo: 'Videoyu dışa aktar…',
-    videoUnsupported: 'Bu tarayıcı video kaydedemiyor.',
+    videoUnsupported: 'Bu cihaz MP4 oluşturamıyor, yalnızca GIF.',
     videoDescription: 'Dikimi seçilen hızda MP4 video veya GIF olarak kaydeder.',
     videoSize: 'Boyut',
     titleCard: 'Tasarım adıyla başlık kartı',

@@ -1163,7 +1163,7 @@ export const zhHant: Localized<Translation> = {
     stopPlace: '將貼布布料放在定位線上，然後繼續。',
     stopTrim: '沿著固定線修剪布料，然後繼續。',
     exportVideo: '匯出影片…',
-    videoUnsupported: '此瀏覽器無法錄製影片。',
+    videoUnsupported: '此裝置無法產生 MP4，只能產生 GIF。',
     videoDescription: '以所選速度將試繡過程錄製為 MP4 影片或 GIF。',
     videoSize: '大小',
     titleCard: '附花樣名稱的片頭',

@@ -1213,7 +1213,7 @@ export const de: Translation = {
     stopPlace: 'Legen Sie den Applikationsstoff über die Positionierlinie und fahren Sie dann fort.',
     stopTrim: 'Schneiden Sie den Stoff dicht an den Heftstichen zu und fahren Sie dann fort.',
     exportVideo: 'Video exportieren…',
-    videoUnsupported: 'Dieser Browser kann kein Video aufnehmen.',
+    videoUnsupported: 'Dieses Gerät kann kein MP4 erstellen, nur ein GIF.',
     videoDescription: 'Zeichnet die Probestickerei als MP4-Video oder GIF in der gewählten Geschwindigkeit auf.',
     videoSize: 'Größe',
     titleCard: 'Titelkarte mit dem Designnamen',

@@ -1163,7 +1163,7 @@ export const vi: Localized<Translation> = {
     stopPlace: 'Đặt vải đắp lên đường định vị, rồi tiếp tục.',
     stopTrim: 'Cắt vải sát mũi chặn, rồi tiếp tục.',
     exportVideo: 'Xuất video…',
-    videoUnsupported: 'Trình duyệt này không quay được video.',
+    videoUnsupported: 'Thiết bị này không tạo được MP4, chỉ tạo được GIF.',
     videoDescription: 'Ghi lại quá trình thêu thử thành video MP4 hoặc ảnh GIF ở tốc độ đã chọn.',
     videoSize: 'Kích thước',
     titleCard: 'Khung tiêu đề có tên mẫu thêu',

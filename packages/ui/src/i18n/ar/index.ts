@@ -1223,7 +1223,7 @@ export const ar: Localized<Translation> = {
     stopPlace: 'ضع قماش الأبليك فوق خط التموضع، ثم تابع.',
     stopTrim: 'قص القماش قريبًا من غرز التثبيت، ثم تابع.',
     exportVideo: 'تصدير فيديو…',
-    videoUnsupported: 'هذا المتصفح لا يستطيع تسجيل الفيديو.',
+    videoUnsupported: 'لا يستطيع هذا الجهاز إنشاء فيديو MP4، بل GIF فقط.',
     videoDescription: 'يسجّل التطريز التجريبي كفيديو MP4 أو صورة GIF بالسرعة المختارة.',
     videoSize: 'الحجم',
     titleCard: 'بطاقة عنوان باسم التصميم',

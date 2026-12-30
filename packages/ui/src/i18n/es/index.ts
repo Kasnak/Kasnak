@@ -1213,7 +1213,7 @@ export const es: Translation = {
     stopPlace: 'Coloca la tela de la aplicación sobre la línea de colocación y continúa.',
     stopTrim: 'Recorta la tela cerca de las puntadas de sujeción y continúa.',
     exportVideo: 'Exportar vídeo…',
-    videoUnsupported: 'Este navegador no puede grabar vídeo.',
+    videoUnsupported: 'Este dispositivo no puede crear un MP4, solo un GIF.',
     videoDescription: 'Graba la prueba de bordado como un vídeo MP4 o un GIF a la velocidad elegida.',
     videoSize: 'Tamaño',
     titleCard: 'Tarjeta de título con el nombre del diseño',

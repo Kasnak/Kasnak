@@ -1163,7 +1163,7 @@ export const ko: Localized<Translation> = {
     stopPlace: '배치선 위에 아플리케 원단을 놓은 다음 계속하세요.',
     stopTrim: '고정 땀 가까이에서 원단을 다듬은 다음 계속하세요.',
     exportVideo: '동영상 내보내기…',
-    videoUnsupported: '이 브라우저는 동영상을 녹화할 수 없습니다.',
+    videoUnsupported: '이 기기에서는 MP4를 만들 수 없고 GIF만 만들 수 있습니다.',
     videoDescription: '시험 자수를 선택한 속도로 MP4 동영상이나 GIF로 녹화합니다.',
     videoSize: '크기',
     titleCard: '디자인 이름이 있는 제목 화면',
