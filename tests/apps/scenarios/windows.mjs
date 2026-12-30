@@ -222,10 +222,11 @@ const grid = (app) => app.ev(`(() => {
 /** The height of an entry of the main menu at the normal size of the interface. */
 async function entry(app) {
   await app.press(/^(Main )?menu$/i);
-  const high = await until('the menu', () => app.ev(`document.querySelector('.k-menu-item')?.getBoundingClientRect().height / Number(getComputedStyle(document.querySelector('.k-menu')).zoom || 1)`));
+  const high = await until('the menu', () => app.box('.k-menu-item'));
   await app.press(/^(Main )?menu$/i);
   await until('the menu to close', async () => !(await count(app, '.k-menu')));
-  return high >= 43 ? 'large' : 'normal';
+  const size = await app.ev(`Number(document.documentElement.style.getPropertyValue('--k-ui-scale')) || 1`);
+  return high.h / size >= 43 ? 'large' : 'normal';
 }
 /** Each: a tap for another choice, a tap back, what it changes outside of the window, and that before and after. */
 const SETTINGS = {
@@ -257,7 +258,7 @@ async function inSettings(app, does) {
 async function again(app) {
   await sleep(2500); // unsaved work is kept within two seconds
   await app.again();
-  if (await app.has(/^Restore$/, '.k-modal button')) await button(/^Restore$/)(app);
+  if (app.kind !== 'browser') await button(/^Restore$/)(app);
   await until('the design to come back', async () => (await objects(app)).length > 0);
   await sleep(500);
 }
@@ -837,7 +838,7 @@ export default [
     async run(app) {
       await start(app);
       await fromTemplate(app, 'Star patch');
-      const total = await stitches(app);
+      const total = await until('its stitches', () => stitches(app));
       await app.press(/^Sew-out$/, '.k-topbar button');
       await until('it to sew by itself', async () => (await needle(app)) > 20);
       await player(app, /^Pause$/);
@@ -938,7 +939,7 @@ export default [
         const before = await saved(app, '.png');
         await button(/^Export mock-up PNG$/)(app);
         await app.confirmSave();
-        await until('the file', async () => (await saved(app, '.png')) !== before);
+        await until('the file', async () => { const now = await saved(app, '.png'); return now && now !== before; }); // nothing: it is still being written
       };
       await each(app, {
         zoom: async () => {

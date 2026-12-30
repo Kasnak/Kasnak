@@ -937,6 +937,11 @@ export default [
       await until('the end of the recording', async () => !(await title(app)) || (app.kind === 'android' && app.nodes().some((v) => v.pkg !== 'org.kasnak.app' && /^save$/i.test(v.text))), 120000);
       const { bytes } = await saved(app, '-sew-out.webm');
       equal(bytes.readUInt32BE(0), 0x1a45dfa3, 'the start of a WebM file');
+      if (app.kind === 'android') { // the app itself lets no page play a video
+        await app.send('Page.setBypassCSP', { enabled: true });
+        await app.send('Page.reload');
+        await sleep(5000);
+      }
       // its size says nothing: a slow device records few pictures
       const video = await app.ev(`(async () => {
         const v = document.createElement('video'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
