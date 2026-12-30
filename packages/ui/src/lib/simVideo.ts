@@ -115,10 +115,12 @@ export async function recordSewOut(
   };
 
   const frames = Math.ceil(totalSeconds * fps);
+  let shown: number | undefined;
   const draw = (i: number) => {
     const t = i / fps;
-    if (t < titleSeconds) drawTitle();
-    else drawSew(progressAt(timeline, Math.min(timeline.total, (t - titleSeconds) * speed)));
+    const progress = t < titleSeconds ? -1 : progressAt(timeline, (t - titleSeconds) * speed);
+    if (progress !== shown) progress < 0 ? drawTitle() : drawSew(progress); // the title and the end stand still
+    shown = progress;
     onProgress((i + 1) / frames);
   };
   /** Lets the window show the progress and take a tap on Cancel. */
