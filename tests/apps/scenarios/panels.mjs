@@ -143,8 +143,10 @@ async function lines(app, table, at = '') {
     try {
       await act(app);
       let why;
-      const after = await until('the change', async () => { const s = await state(app); try { changed(before.design, s.design, expected); return s; } catch (e) { why = e.message; return null; } }, 5000)
+      let after = await until('the change', async () => { const s = await state(app); try { changed(before.design, s.design, expected); return s; } catch (e) { why = e.message; return null; } }, 5000)
         .catch(() => { throw new Error(why); });
+      // the design changes while the finger still drags, the stitches come a moment later
+      if (sewn) await until('the stitches', async () => SEWN[sewn](before, after = await state(app)), 6000).catch(() => {});
       if (sewn && !SEWN[sewn](before, after)) throw new Error(`stitches ${sewn} expected, they are ${before.count} → ${after.count}${before.sum === after.sum ? ', the same ones' : ''}`);
       if (inner) wrong.push(...(await lines(app, inner, `${at}${name} › `)));
     } catch (e) { await fault(e); }
