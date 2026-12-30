@@ -371,6 +371,13 @@ describe('the on-screen keyboard', () => {
     view.offsetTop = 200;
     view.dispatchEvent(new Event('scroll'));
     expect(scroll).toHaveBeenCalledWith(0, 0);
+    // only when the page is back do its windows end above the keyboard: a field they hide by that comes into view
+    const seen = (field.scrollIntoView = vi.fn());
+    view.offsetTop = 0;
+    view.dispatchEvent(new Event('scroll'));
+    expect(seen).toHaveBeenCalledTimes(1);
+    view.dispatchEvent(new Event('scroll')); // a finger scrolls away from it: it stays where the finger put it
+    expect(seen).toHaveBeenCalledTimes(1);
     stop();
     field.remove();
   });

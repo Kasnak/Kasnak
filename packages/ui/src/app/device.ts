@@ -88,6 +88,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   let width = window.innerWidth;
   let turned = false;
   let finger = false;
+  let covers = 0;
   const update = () => {
     const bottom = view ? Math.round(view.offsetTop + view.height) : window.innerHeight;
     const covered = view && view.scale === 1 ? Math.max(0, window.innerHeight - bottom) : 0;
@@ -99,6 +100,8 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     if (open) root.dataset.kKeyboard = '';
     else delete root.dataset.kKeyboard;
     root.style.setProperty('--k-keyboard', `${open ? covered : 0}px`);
+    const more = covered > covers;
+    covers = covered;
     if (window.innerWidth !== width) turned = true;
     width = window.innerWidth;
     if (open && turned) {
@@ -108,11 +111,10 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     if (!open || !view || window.innerHeight - view.height < 100) return;
     onScreen?.();
     // iOS pushed the page up for the field, but everything now ends above the keyboard: back in place, field in view
-    const field = document.activeElement;
-    if (view.offsetTop > 0) {
-      window.scrollTo(0, 0);
-      field?.scrollIntoView?.({ block: 'nearest' });
-    }
+    const pushed = view.offsetTop > 0;
+    if (pushed) window.scrollTo(0, 0);
+    // again when the page is back: only then does a window become shorter, and hide a field further down in it
+    if (pushed || more) document.activeElement?.scrollIntoView?.({ block: 'nearest' });
   };
   // A window that stays small without a text field is a small window (split screen), not a keyboard.
   let timer: ReturnType<typeof setTimeout> | undefined;
