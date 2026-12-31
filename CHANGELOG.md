@@ -31,6 +31,9 @@ the build was made from uncommitted changes.
   in sight. A tap just beside a button, which an iPhone gives to the button, was lost while the keyboard was open. In
   number fields the cursor blinked below the field. Held sideways, the top bar could stay away after typing (Arabic, Hebrew),
   and the card of a lesson was squeezed flat; it now shows the name of the step.
+- **Drawing on an iPad after typing:** a tap on the canvas that closed the keyboard could stop all drawing until Kasnak was
+  started again (every stroke zoomed instead), and the menu opened by itself. On a tablet held sideways the sewing order
+  and the bars on the canvas now make room while you type: they covered the text and the card of a lesson.
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
 ### Added
 - **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,

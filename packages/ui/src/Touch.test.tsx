@@ -101,6 +101,21 @@ describe('fingers and pen on the canvas', () => {
     await waitFor(() => expect(engine.mock.getDesign().objects.length).toBe(before + 1));
   });
 
+  it('a tap that ends typing and whose end comes late (iPad) opens no menu, and the next tap still draws', async () => {
+    await renderApp('l');
+    document.body.appendChild(document.createElement('input')).focus();
+    vi.useFakeTimers();
+    pointer('down', 1, 200, 150);
+    vi.advanceTimersByTime(1000);
+    vi.useRealTimers();
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.touchEnd(screen.getByRole('application', { name: 'Design canvas' }), { changedTouches: [{ identifier: 1 }] });
+    pointer('down', 2, 100, 100);
+    pointer('up', 2, 100, 100);
+    await waitFor(() => expect(points()).toBe(1));
+    document.querySelector('body > input')!.remove();
+  });
+
   it('a long press is for the menu, not the tool', async () => {
     await renderApp('l');
     pointer('down', 1, 200, 150);

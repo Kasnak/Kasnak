@@ -340,6 +340,12 @@
 :root[data-k-keyboard] .kasnak-app[data-phone='landscape'] :is(.k-statusbar, .k-sequence, .k-selbar, .k-tool-options):not(:focus-within) {
   display: none;
 }
+/* a tablet held sideways too: the canvas had 70 px left, and the bars and the card of a lesson lay on each other there */
+@media (orientation: landscape) {
+  :root[data-k-keyboard] .kasnak-app:not([data-phone]) :is(.k-sequence, .k-selbar, .k-tool-options):not(:focus-within) {
+    display: none;
+  }
+}
 /* the top bar too, unless a lesson is about to point at one of its buttons */
 :root[data-k-keyboard] .kasnak-app.kasnak-app[data-phone='landscape']:not(:has(> .k-topbar:focus-within, .k-lesson)) {
   --k-top-h: 0px;
