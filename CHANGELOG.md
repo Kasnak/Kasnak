@@ -11,11 +11,21 @@ the build was made from uncommitted changes.
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-12-31
+
 ### Added
 - **About Kasnak** links to the privacy page, in every language.
 - **AI assistants can turn a picture into embroidery** (`digitize_image`, PLAN.md D-124): over MCP and in the in-app
   assistant, with the same function and starting values as the app's own panel. In the open window it takes the design's
   tracing image, so an assistant still reads no files there. AI and MCP stay optional and off until you turn them on.
+- **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
+  handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and
+  **Cancel** buttons. After a pen was used, a finger moves the view and a resting palm does nothing. The mouse works as before.
+- **Kasnak for Android, iPhone and iPad**, first version (PLAN.md D-121, `docs/mobile.md`): the whole editor with the
+  engine of the desktop app and without the web edition's limits. Designs and machine files open from the file picker or
+  from another app, and the export window can hand the result to another app (**Share…**). Not in it: AI assistant and
+  MCP, portraits, the design library, USB sticks and updates from inside the app. The Android
+  app was tried on one phone and in emulators, the iPhone and iPad app in simulators only.
 
 ### Changed
 - **The video of the sewing is an MP4 or a GIF** (it was WebM, which many apps do not take), and it has every picture.
@@ -47,17 +57,6 @@ the build was made from uncommitted changes.
   started again (every stroke zoomed instead), and the menu opened by itself. On a tablet held sideways the sewing order
   and the bars on the canvas now make room while you type: they covered the text and the card of a lesson.
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
-### Added
-- **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
-  handles and points are easier to hit with a finger, and tools that ended only with the Enter key have **Done** and
-  **Cancel** buttons. After a pen was used, a finger moves the view and a resting palm does nothing. The mouse works as before.
-### Added
-- **Kasnak for Android, iPhone and iPad**, first version (PLAN.md D-121, `docs/mobile.md`): the whole editor with the
-  engine of the desktop app and without the web edition's limits. Designs and machine files open from the file picker or
-  from another app, and the export window can hand the result to another app (**Share…**). Not in it: AI assistant and
-  MCP, portraits, the design library, USB sticks and updates from inside the app. Tried in
-  emulators and simulators only, not yet on real devices, and not yet in any store.
-### Fixed
 - **First try of the phone app** (PLAN.md D-121), all of it on touch screens:
   - The apps for phones and tablets start in **English** and ask for the language on the first screen, with the phone's own
     language one tap away. A language you chose stays. The computer and web editions still follow the system's language.
@@ -132,7 +131,6 @@ the build was made from uncommitted changes.
 - A letter or a `.kas` file named `.dst`, `.exp` or `.tap` is refused; it opened as a design of nonsense stitches.
 - **Messages such as "Saved" no longer cover the sewing order:** they sit at the bottom of the canvas again, above
   the strip and its buttons. Since the new look (0.4.0) they lay over the strip.
-### Fixed
 - Portrait (faceless): **glasses look like the real ones** (PLAN.md D-122). Lenses keep their own shape (round,
   square, drop), also on a turned head, and frames are sewn about as thin as they are instead of as a thick mask.
   Sunglasses get dark lenses.
