@@ -257,6 +257,7 @@ export const fr: Translation = {
     licence: 'Licence',
     website: 'Site web',
     source: 'Code source',
+    privacy: 'Confidentialité',
     copy: 'Copier',
     copyHint: 'Copier ces informations pour un rapport de bogue',
     dev: 'dév.',

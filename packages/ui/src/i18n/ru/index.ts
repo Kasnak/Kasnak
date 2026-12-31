@@ -259,6 +259,7 @@ export const ru: Localized<Translation> = {
     licence: 'Лицензия',
     website: 'Сайт',
     source: 'Исходный код',
+    privacy: 'Конфиденциальность',
     copy: 'Копировать',
     copyHint: 'Скопировать эти сведения для отчёта об ошибке',
     dev: 'dev',

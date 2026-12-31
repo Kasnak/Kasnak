@@ -251,6 +251,7 @@ export const hi: Localized<Translation> = {
     licence: 'लाइसेंस',
     website: 'वेबसाइट',
     source: 'सोर्स कोड',
+    privacy: 'गोपनीयता',
     copy: 'कॉपी करें',
     copyHint: 'बग रिपोर्ट के लिए ये जानकारी कॉपी करें',
     dev: 'dev',

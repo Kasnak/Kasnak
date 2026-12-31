@@ -251,6 +251,7 @@ export const el: Localized<Translation> = {
     licence: 'Άδεια χρήσης',
     website: 'Ιστότοπος',
     source: 'Πηγαίος κώδικας',
+    privacy: 'Απόρρητο',
     copy: 'Αντιγραφή',
     copyHint: 'Αντιγραφή αυτών των στοιχείων για αναφορά σφάλματος',
     dev: 'dev',

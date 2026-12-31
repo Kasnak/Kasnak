@@ -247,6 +247,7 @@ export const zhHant: Localized<Translation> = {
     licence: '授權',
     website: '網站',
     source: '原始碼',
+    privacy: '隱私權',
     copy: '複製',
     copyHint: '複製這些資訊以回報錯誤',
     dev: '開發版',

@@ -261,6 +261,7 @@ export const uk: Localized<Translation> = {
     licence: 'Ліцензія',
     website: 'Вебсайт',
     source: 'Вихідний код',
+    privacy: 'Конфіденційність',
     copy: 'Копіювати',
     copyHint: 'Скопіювати ці дані для звіту про помилку',
     dev: 'розробка',

@@ -282,6 +282,7 @@ export const tr: Translation = {
     licence: 'Lisans',
     website: 'Web sitesi',
     source: 'Kaynak kod',
+    privacy: 'Gizlilik',
     copy: 'Kopyala',
     copyHint: 'Hata bildirimi için bu bilgileri kopyala',
     dev: 'geliştirme',

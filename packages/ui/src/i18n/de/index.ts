@@ -257,6 +257,7 @@ export const de: Translation = {
     licence: 'Lizenz',
     website: 'Website',
     source: 'Quellcode',
+    privacy: 'Datenschutz',
     copy: 'Kopieren',
     copyHint: 'Diese Angaben für einen Fehlerbericht kopieren',
     dev: 'Dev',

@@ -5,7 +5,7 @@
 import { useTranslation } from 'react-i18next';
 import { Copy, ExternalLink } from 'lucide-react';
 import { useController } from '../../app/context';
-import { buildReport, builtText, LICENCE, shownBuild, SOURCE, versionLine, WEBSITE } from '../../app/buildInfo';
+import { buildReport, builtText, LICENCE, PRIVACY, shownBuild, SOURCE, versionLine, WEBSITE } from '../../app/buildInfo';
 import { Modal } from '../common/Modal';
 import { Logo } from '../shell/Logo';
 
@@ -66,6 +66,14 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
             <dd>
               <button type="button" className="k-link-btn" onClick={() => void c.engine.host.openUrl(WEBSITE).catch(() => undefined)}>
                 kasnak.org <ExternalLink size={12} aria-hidden />
+              </button>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('about.privacy')}</dt>
+            <dd>
+              <button type="button" className="k-link-btn" onClick={() => void c.engine.host.openUrl(PRIVACY).catch(() => undefined)}>
+                kasnak.org/privacy <ExternalLink size={12} aria-hidden />
               </button>
             </dd>
           </div>

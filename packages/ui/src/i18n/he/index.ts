@@ -255,6 +255,7 @@ export const he: Localized<Translation> = {
     licence: 'רישיון',
     website: 'אתר',
     source: 'קוד מקור',
+    privacy: 'פרטיות',
     copy: 'העתקה',
     copyHint: 'העתקת הפרטים האלה לדיווח על באג',
     dev: 'פיתוח',
