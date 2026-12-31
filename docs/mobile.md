@@ -132,6 +132,11 @@ These need the owner's Apple account, so nobody does them without the owner:
 2. Go through "Not tried" on a real iPhone and iPad.
 3. `pnpm tauri ios build --export-method app-store-connect`, upload to App Store Connect, TestFlight, review.
 
+## Testing
+
+`tests/apps/README.md`: one command each for the browser at phone and tablet size, the Android app and the iPhone and iPad
+app. What is covered, and what is not: `tests/apps/COVERAGE.md`.
+
 ## What only the owner can do
 
 - **Google Play**: open a developer account (a one-time fee, identity check, Google's terms). A new *personal* account

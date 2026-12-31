@@ -1,0 +1,20 @@
+# The fingers of the tests on an iPhone or iPad simulator (tests/apps/ios.mjs starts it): xcodegen makes the Xcode project.
+name: Fingers
+options: { bundleIdPrefix: org.kasnak.fingers, deploymentTarget: { iOS: "16.4" } }
+targets:
+  Fingers:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_NAME: Fingers
+        PRODUCT_BUNDLE_IDENTIFIER: org.kasnak.fingers
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  Fingers:
+    build: { targets: { Fingers: [test] } }
+    test: { targets: [Fingers], environmentVariables: { PORT: $(PORT) } }
