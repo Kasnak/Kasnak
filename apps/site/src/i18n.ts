@@ -122,7 +122,7 @@ export const TR: Record<string, string> = {
 
   // privacy/
   'pr.title': 'Gizlilik | Kasnak',
-  'pr.desc': 'Kasnak’ta hesap ve reklam yoktur, tasarımlarınız sizde kalır. Web sitesi, Kasnak Web ve masaüstü uygulaması neyi kime gönderir?',
+  'pr.desc': 'Kasnak’ta hesap ve reklam yoktur, tasarımlarınız sizde kalır. Web sitesi, Kasnak Web ve uygulamalar neyi kime gönderir?',
   'pr.h': 'Gizlilik',
   'pr.p': 'Kasnak’ta hesap ve reklam yoktur, veri satmayız. Siz bir yere göndermeyi seçmedikçe tasarımlarınız cihazınızda kalır.',
   'pr.1h': 'Bu web sitesi ve Kasnak Web',
@@ -131,13 +131,15 @@ export const TR: Record<string, string> = {
   'pr.1c': 'Tema gibi ayarlarınız tarayıcınızda tutulur. Kasnak Web tasarımlarınızı tarayıcınızda açar, bir yere yüklemez.',
   'pr.2h': 'Masaüstü uygulaması',
   'pr.2a': 'Uygulama hiçbir şey saymaz ve hakkınızda rapor göndermez. Günde bir kez GitHub’a yeni sürüm olup olmadığını sorar; bunu Ayarlar’dan kapatabilirsiniz. Kasnak çökerse rapor, siz paylaşmaya karar verene kadar bilgisayarınızda kalır.',
+  'pr.6h': 'Telefon ve tablet uygulaması',
+  'pr.6a': 'Android, iPhone ve iPad uygulaması hiçbir şey saymaz ve kendiliğinden bir şey göndermez. Yeni sürüm aramaz, yapay zekâ yardımcısı da yoktur. Bir tasarım ancak siz paylaştığınızda ya da başka bir yere kaydettiğinizde cihazınızdan çıkar; o zaman seçtiğiniz uygulama veya hizmet onu alır. Kasnak çökerse rapor, siz paylaşmaya karar verene kadar cihazınızda kalır. Telefonunuzun ya da tabletinizin yaptığı yedekler Kasnak’ın verilerini de içerebilir; onlar için Apple’ın veya Google’ın kuralları geçerlidir.',
   'pr.3h': 'Kullanırsanız yapay zekâ',
   'pr.3a': 'Yapay zekâ yardımcısı ancak siz bir hizmet ayarladıktan sonra çalışır. Kasnak, çevrimiçi bir hizmete tasarım ya da resim göndermeden önce size sorar; sonrasında o hizmetin gizlilik kuralları geçerlidir. Erişim anahtarınız bilgisayarınızın parola deposunda saklanır. Diğer yapay zekâ uygulamaları Kasnak’a ancak siz Ayarlar’da izin verirseniz ulaşır.',
   'pr.4h': 'Sosyal medya hesaplarımız',
   'pr.4a': 'Instagram, Facebook, Threads ve Pinterest gibi kendi hesaplarımızdaki gönderileri, kendi sunucumuzdaki bir araçla planlar ve yayımlarız. Bu araç yalnızca bizim hesaplarımıza bağlanır, yalnızca kendi gönderilerimizi ve onların sayılarını okur. Başkaları hakkında veri toplamaz. Bize bir ağda yazdıklarınız o ağın kurallarına tabidir.',
   'pr.5h': 'Sorular',
   'pr.5a': 'Bize <a href="https://github.com/Kasnak/Kasnak/issues">GitHub’da</a> sorun; oraya yazdıklarınız herkese açıktır. Bu sayfada bir şey değiştiğinde aşağıdaki tarihi değiştiririz; eski sürümler Kasnak’ın açık kaynak kodunda kalır.',
-  'pr.date': 'Son değişiklik: 25 Aralık 2026.',
+  'pr.date': 'Son değişiklik: 30 Aralık 2026.',
 };
 
 /** Strings built in code. */
