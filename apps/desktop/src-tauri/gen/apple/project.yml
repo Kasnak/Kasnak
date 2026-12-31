@@ -67,6 +67,8 @@ targets:
         RUST_LOG: info
     settings:
       base:
+        # Without this name the app is built with no icon at all, and nothing warns about it.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_BITCODE: false
         ARCHS: [arm64]
         VALID_ARCHS: arm64 
