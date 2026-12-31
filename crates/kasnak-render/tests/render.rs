@@ -2,8 +2,8 @@
 //!
 //! Set `KASNAK_RENDER_OUT=<dir>` to also write the rendered images for visual inspection.
 
-use kasnak_core::{CmdKind, Rgb, StitchCmd, StitchPattern, Thread};
-use kasnak_render::{RenderOptions, encode_png, render_png, render_rgba};
+use kasnak_core::{CmdKind, Point, Rect, Rgb, StitchCmd, StitchPattern, Thread};
+use kasnak_render::{RenderOptions, encode_png, render_png, render_rgba, render_rgba_region};
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -560,7 +560,6 @@ fn far_anchors_do_not_change_renders_or_thumbnails() {
 
 // ----- AP-07: fabric under the stitches -----------------------------------------------------
 
-use kasnak_core::Point;
 use kasnak_render::{FabricFill, FabricRegion, FabricTile, render_rgba_with_fabrics};
 use std::sync::Arc;
 
@@ -752,5 +751,27 @@ fn three_fabric_patches_in_time() {
         if budget && !cfg!(debug_assertions) {
             assert!(t_fabric < 500.0, "{t_fabric:.0} ms");
         }
+    }
+}
+
+/// A region is fitted exactly: the rest of the design neither shrinks the picture nor shows up in it.
+#[test]
+fn a_region_shows_only_its_part() {
+    let pattern = sample_pattern();
+    let options = RenderOptions { width_px: 200, height_px: 200, padding_px: 0, ..Default::default() };
+    let whole = render_rgba(&pattern, &options).unwrap();
+    let rect = |x0, y0, x1, y1| Rect::from_points([Point::new(x0, y0), Point::new(x1, y1)]);
+    let part = render_rgba_region(&pattern, &options, rect(-10.0, -5.0, 0.0, 5.0), &[]).unwrap();
+    assert!(part.px_per_mm > 3.0 * whole.px_per_mm, "{} against {}", part.px_per_mm, whole.px_per_mm);
+    let (x, y) = part.to_px(Point::new(-5.0, 0.0));
+    assert!(
+        (x - 100.0).abs() < 1.0 && (y - 100.0).abs() < 1.0,
+        "the region's centre is the picture's: {x} {y}"
+    );
+    assert!(part.data.as_chunks::<4>().0.iter().any(|p| *p != [255; 4]), "stitches in the part");
+    let empty = render_rgba_region(&pattern, &options, rect(100.0, 100.0, 110.0, 110.0), &[]).unwrap();
+    assert!(empty.data.iter().all(|b| *b == 255), "nothing is sewn there");
+    for wrong in [Rect::EMPTY, rect(0.0, 0.0, 1e9, 5.0)] {
+        assert!(render_rgba_region(&pattern, &options, wrong, &[]).is_err());
     }
 }
