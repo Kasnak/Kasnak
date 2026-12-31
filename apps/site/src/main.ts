@@ -109,6 +109,7 @@ function downloads() {
   $$('[data-size]').forEach((s) => { const a = assets[s.dataset.size as Kind]; s.textContent = a ? `${a.version}, ${mb(a)}` : ''; });
   const phone = isPhone(navigator.userAgent, navigator.maxTouchPoints), file = phone ? (/Android/i.test(navigator.userAgent) ? assets.apk : undefined) : assets.exe; // every release has a Windows file
   $('#get').hidden = phone && !file; $('#try-web').classList.toggle('primary', phone && !file);
+  $$('[data-asset="exe"], [data-asset="apk"]').forEach((a) => a.classList.toggle('primary', a.dataset.asset === (phone && file ? 'apk' : 'exe')));
   $('#get-note').textContent = file ? ui().version(file.version) : phone ? ui().phone : '';
 }
 void latestAssets().then((a) => { assets = a; downloads(); });
