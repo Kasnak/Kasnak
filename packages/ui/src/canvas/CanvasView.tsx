@@ -334,6 +334,7 @@ export function CanvasView() {
       touchStart.current = null;
     }
     if (fingers.current.size === 0) finishesText.current = e.pointerType === 'touch' && isTextField(document.activeElement);
+    if (finishesText.current) e.defaultPrevented = true; // for Radix only: without its end that tap would open the menu
     unselectField(e.target);
     containerRef.current?.focus({ preventScroll: true });
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -531,6 +532,11 @@ export function CanvasView() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        // An iPad can keep back the end of a tap that closes the keyboard: no pointerup, and this only with the next touch.
+        // With that finger still counted every stroke was a pinch. (In WebKit a touch has the number of its pointer.)
+        onTouchEnd={(e) => {
+          for (const touch of Array.from(e.changedTouches)) fingers.current.delete(touch.identifier);
+        }}
         onPointerLeave={onPointerLeave}
         onContextMenu={() => {
           if (gesture.current === 'wait') gesture.current = 'none'; // a long press, not a tap
