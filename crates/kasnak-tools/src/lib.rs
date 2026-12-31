@@ -60,7 +60,7 @@
 //! `"$0.added.0"` references to earlier results, see `batch.rs`); `review_design`,
 //! `measure_stitching` (`before` = compare), `get_cuts` (kasnak-measure),
 //! `simplify_design` (`dry_run`), `make_swatches`, `hide_issue` / `unhide_issue` and
-//! `set_check_limits` (`review.rs`).
+//! `set_check_limits` (`review.rs`); `run_validation` with `fixes` names the calls that help (`fixes.rs`).
 //!
 //! Canvas comments (`comments.rs`): `list_comments`, `add_comment` (the assistant's own pin, also as a
 //! reply) and `resolve_comment`; open comments are listed in the design summary.
@@ -79,6 +79,7 @@ mod decor;
 mod defs;
 mod diff;
 mod exec;
+mod fixes;
 mod followers;
 mod guide;
 mod hoopings;

@@ -23,7 +23,7 @@ use std::collections::HashSet;
 /// Tools a batch cannot run: history moves, nested batches and whole-file operations.
 const NOT_IN_BATCH: [&str; 5] = ["batch", "undo", "redo", "open_file", "save_design"];
 /// Most steps in one batch.
-const MAX_STEPS: usize = 100;
+pub(crate) const MAX_STEPS: usize = 100;
 
 /// Split `terse` off the arguments of a tool that takes it (double-encoded arguments too).
 pub(crate) fn take_terse<'a>(

@@ -39,6 +39,7 @@ pub(crate) const SHAPE_OPS: &[&str] = &[
     "batch_applique",
     "stamp",
     "break_into_columns",
+    "stitches_to_objects",
 ];
 
 /// The app's default fabric colour ("natural"), used when no `fabric_color` is given.
@@ -273,6 +274,7 @@ impl Ctx<'_> {
             "break_into_columns" | "into_columns" | "break_columns" | "to_columns" => {
                 self.shape_break_into_columns(args)
             }
+            "stitches_to_objects" | "convert_stitches" => self.shape_stitches_to_objects(args),
             other => Err(format!("unknown op '{other}'. Use one of: {}", SHAPE_OPS.join(", "))),
         }
     }
@@ -1094,6 +1096,36 @@ impl Ctx<'_> {
         let changed = changes.clone();
         self.commit_labeled(cmds, changes, format!("Knockdown under {}", plural(targets.len(), "object")))?;
         Ok((json!({"ok": true, "changed": changed, "id": self.sid(id)}), None))
+    }
+
+    /// D-118: imported stitches become fills, satins and lines (without ids: all of them).
+    fn shape_stitches_to_objects(&mut self, args: &Map<String, Value>) -> Outcome {
+        let ids = self.ids_or_none(args)?.unwrap_or_default();
+        let found = self.engine.convert_stitches(&ids).map_err(|e| e.to_string())?;
+        if found.commands.is_empty() {
+            return Err("nothing to convert: this needs imported stitches (type 'imported' in list_objects), visible \
+                 and unlocked, in which fills, satins or lines can be recognised"
+                .into());
+        }
+        let r = &found.report;
+        let line = format!(
+            "Converted {} into {}, {} and {}",
+            plural(found.objects, "imported object"),
+            plural(r.fills, "fill"),
+            plural(r.satins, "satin"),
+            plural(r.runs + r.triple_runs, "line")
+        );
+        let kept = r.kept;
+        self.commit_labeled(
+            found.commands,
+            vec![line.clone()],
+            kasnak_engine::CONVERT_STITCHES_LABEL.to_string(),
+        )?;
+        Ok((
+            json!({"ok": true, "changed": [line], "pieces_kept_as_stitches": kept,
+                "note": "the imported stitches stay in the design, hidden and not sewn"}),
+            None,
+        ))
     }
 
     /// SQ-13 reverse sewing direction (the app's `direction.ts`): lines and satin lines run the

@@ -169,7 +169,7 @@ impl<'a> Ctx<'a> {
             "new_design" => self.new_design(args),
             "undo" => self.undo(),
             "redo" => self.redo(),
-            "run_validation" => self.run_validation(),
+            "run_validation" => self.run_validation(args),
             "get_stats" => self.get_stats(args),
             "export_design" => self.export_design(args),
             "review_design" => self.review_design(),
@@ -338,7 +338,7 @@ impl<'a> Ctx<'a> {
         Ok(o)
     }
 
-    /// Thread index from `palette_index` / `color` (+ `name`); may append a palette entry
+    /// Thread index from `palette_index` / `color` (+ `name` in set_thread); may append a palette entry
     /// (returned as a `SetPalette` command, already reflected in the returned index).
     pub(crate) fn thread_arg(&self, args: &Map<String, Value>) -> Result<Option<ThreadChoice>, String> {
         let palette = &self.design().palette;
@@ -364,8 +364,10 @@ impl<'a> Ctx<'a> {
         if let Some(i) = palette.iter().position(|t| t.color == rgb) {
             return Ok(Some((i, None, None)));
         }
+        // (In the tools that make objects, `name` is the object's.)
         let name = args
             .get("name")
+            .filter(|_| self.tool == "set_thread")
             .and_then(Value::as_str)
             .map(|n| truncate(n.trim(), 40))
             .filter(|n| !n.is_empty())
@@ -576,7 +578,7 @@ impl<'a> Ctx<'a> {
         ))
     }
 
-    fn run_validation(&mut self) -> Outcome {
+    fn run_validation(&mut self, args: &Map<String, Value>) -> Outcome {
         let warnings = self.engine.validate().map_err(|e| format!("validation failed: {e}"))?;
         let len = self.id_len();
         let list: Vec<Value> = warnings
@@ -608,7 +610,20 @@ impl<'a> Ctx<'a> {
             })
             .collect();
         let hidden = warnings.iter().filter(|w| w.hidden).count();
-        Ok((json!({"count": warnings.len(), "hidden": hidden, "warnings": list}), None))
+        let mut v = json!({"count": warnings.len(), "hidden": hidden, "warnings": list});
+        if args.get("fixes").and_then(boolean).unwrap_or(false) {
+            let (steps, left) = self.fixes(&warnings)?;
+            v["note"] = json!(if hidden == warnings.len() {
+                "nothing to fix"
+            } else if steps.is_empty() {
+                "no usual fix helps here; change the objects by hand"
+            } else {
+                "tried on a copy, nothing is changed yet: look at the fixes and pass those you want as steps to batch"
+            });
+            v["fixes"] = json!(steps);
+            v["left_after_fixes"] = left.iter().take(50).map(|w| issue_json(w, len)).collect();
+        }
+        Ok((v, None))
     }
 
     fn get_stats(&mut self, args: &Map<String, Value>) -> Outcome {

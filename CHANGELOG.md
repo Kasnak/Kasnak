@@ -33,6 +33,9 @@ the build was made from uncommitted changes.
 - **Long menus scroll:** in a low window, and with large touch targets on a tablet, the last entries of View and File
   were below the edge of the screen.
 - Phones and tablets no longer correct the spelling of lettering, which could change a name.
+- **AI assistants clear warnings and open up old files** (MCP and the in-app assistant): `run_validation` can answer with the
+  calls that clear the problems, tried out on a copy first, and `shape_objects` turns the stitches of a machine file into
+  fills, satins and lines. A thread added together with a text or a shape no longer gets that object's name.
 - **Number fields in the tool bar on Android:** a tap on one (Sides, Points, Size …) opened the menu of the canvas instead of
   letting you type. Fields now have the system's own menu (copy, paste).
 - **Typing on an iPhone:** in long windows (Export, Print / PDF) the open keyboard hid the field being typed in; it now stays
