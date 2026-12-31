@@ -81,8 +81,8 @@ describe('downloads', () => {
   const rel = (v: string, names: string[], draft = false) => ({ tag_name: `v${v}`, draft, prerelease: false, assets: names.map(asset) });
 
   it('takes the highest published version that has each file', () => {
-    const a = pickAssets([rel('0.9.9', ['Kasnak_0.9.9_x64-setup.exe']), rel('0.11.0', ['Kasnak_0.11.0_x64-setup.exe'], true), rel('0.10.0', ['Kasnak_0.10.0_x64-setup.exe', 'Kasnak_0.10.0_x64-setup.exe.sig']), rel('0.8.0', ['Kasnak_0.8.0_x64-setup.exe', 'Kasnak_0.8.0_aarch64.dmg'])]);
-    expect([a.exe?.version, a.exe?.url, a.dmg?.version]).toEqual(['0.10.0', 'https://x/Kasnak_0.10.0_x64-setup.exe', '0.8.0']);
+    const a = pickAssets([rel('0.9.9', ['Kasnak_0.9.9_x64-setup.exe']), rel('0.11.0', ['Kasnak_0.11.0_x64-setup.exe'], true), rel('0.10.0', ['Kasnak_0.10.0_x64-setup.exe', 'Kasnak_0.10.0_x64-setup.exe.sig']), rel('0.8.0', ['Kasnak_0.8.0_x64-setup.exe', 'Kasnak_0.8.0_aarch64.dmg', 'Kasnak_0.8.0_android.aab', 'Kasnak_0.8.0_android.apk'])]);
+    expect([a.exe?.version, a.exe?.url, a.dmg?.version, a.apk?.url]).toEqual(['0.10.0', 'https://x/Kasnak_0.10.0_x64-setup.exe', '0.8.0', 'https://x/Kasnak_0.8.0_android.apk']);
     expect(a.deb).toBeUndefined();
   });
 

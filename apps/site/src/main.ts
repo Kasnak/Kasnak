@@ -107,9 +107,10 @@ const mb = (a: Asset) => `${num(a.bytes / 1e6)} MB`;
 function downloads() {
   $$<HTMLAnchorElement>('[data-asset]').forEach((a) => { const f = assets[a.dataset.asset as Kind]; if (f) a.href = f.url; });
   $$('[data-size]').forEach((s) => { const a = assets[s.dataset.size as Kind]; s.textContent = a ? `${a.version}, ${mb(a)}` : ''; });
-  if (isPhone(navigator.userAgent, navigator.maxTouchPoints)) {
-    $('#get').hidden = true; $('#try-web').classList.add('primary'); $('#get-note').textContent = ui().phone;
-  } else $('#get-note').textContent = assets.exe ? ui().version(assets.exe.version) : ''; // every release has a Windows file
+  const phone = isPhone(navigator.userAgent, navigator.maxTouchPoints), file = phone ? (/Android/i.test(navigator.userAgent) ? assets.apk : undefined) : assets.exe; // every release has a Windows file
+  $('#get').hidden = phone && !file; $('#try-web').classList.toggle('primary', phone && !file);
+  $$('[data-asset="exe"], [data-asset="apk"]').forEach((a) => a.classList.toggle('primary', a.dataset.asset === (phone && file ? 'apk' : 'exe')));
+  $('#get-note').textContent = file ? ui().version(file.version) : phone ? ui().phone : '';
 }
 void latestAssets().then((a) => { assets = a; downloads(); });
 

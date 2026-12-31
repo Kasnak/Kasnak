@@ -36,7 +36,7 @@ const facts = (tr: boolean, description: string): string => JSON.stringify({
     ...(tr ? [] : [{ '@type': 'WebSite', name: 'Kasnak', alternateName: 'Kasnak embroidery software', url: `${SITE}/` }]),
     {
       '@type': 'SoftwareApplication', name: 'Kasnak', description, url: SITE + (tr ? '/tr/' : '/'), image: `${SITE}/img/share.png`, inLanguage: tr ? 'tr' : 'en',
-      applicationCategory: 'DesignApplication', operatingSystem: 'Windows, macOS, Linux', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      applicationCategory: 'DesignApplication', operatingSystem: 'Windows, macOS, Linux, Android', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       license: 'https://www.gnu.org/licenses/agpl-3.0.html', downloadUrl: 'https://github.com/Kasnak/Kasnak/releases/latest', sameAs: PROFILES,
     },
   ],

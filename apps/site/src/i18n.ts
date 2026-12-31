@@ -5,7 +5,7 @@ export type Lang = 'en' | 'tr';
 
 export const TR: Record<string, string> = {
   'home.title': 'Kasnak: ücretsiz nakış desen ve tasarım programı',
-  'home.desc': 'Ücretsiz, açık kaynaklı nakış desen programı. Şekilleri, isimleri ve resimleri dikişe çevirir; DST, PES, JEF, VP3 ya da EXP kaydeder. Windows, Mac, Linux.',
+  'home.desc': 'Ücretsiz, açık kaynaklı nakış desen programı. Şekilleri, isimleri ve resimleri dikişe çevirir; DST, PES, JEF, VP3 ya da EXP kaydeder. Windows, Mac, Linux, Android.',
   skip: 'İçeriğe geç',
   nav: 'Bölümler',
   'nav.how': 'Nasıl çalışır',
@@ -59,6 +59,7 @@ export const TR: Record<string, string> = {
   'dl.win': '64 bit. Onay verdiğinizde kendini günceller.',
   'dl.mac': 'Apple Silicon. Apple tarafından imzalanmış ve onaylanmıştır.',
   'dl.linux': 'Ubuntu 22.04, Debian 12 ya da daha yenisi, 64 bit.',
+  'dl.android': 'Telefon ve tablet, Android 7 ya da daha yenisi, 64 bit.',
   'dl.webh': 'Tarayıcı',
   'dl.web': 'Daha hafif sürüm olan Kasnak Web. Kurulum gerekmez; tasarım başına en çok 30.000 dikiş, resim araçları yok.',
   'dl.get': 'İndir',
