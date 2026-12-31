@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <b>Free, open-source machine embroidery digitizing software for Windows, Mac and Linux.</b><br>
+  <b>Free, open-source machine embroidery digitizing software for Windows, Mac, Linux and Android.</b><br>
   Turn shapes, names and pictures into stitches, and save them as PES, DST, JEF, VP3 or EXP for your embroidery machine.
 </p>
 
@@ -90,8 +90,9 @@ Kasnak chose the four threads, the stitch directions and the order by itself.
 | **Windows** | [`…_x64-setup.exe`](https://github.com/Kasnak/Kasnak/releases/latest) | 64-bit |
 | **Mac** | [`…_aarch64.dmg`](https://github.com/Kasnak/Kasnak/releases/latest) | Apple Silicon. Signed and notarized by Apple. |
 | **Linux** | [`…_amd64.deb` or `.AppImage`](https://github.com/Kasnak/Kasnak/releases/latest) | Ubuntu 22.04, Debian 12 or newer |
+| **Android** | [`…_android.apk`](https://github.com/Kasnak/Kasnak/releases/latest) | Phones and tablets, Android 7 or newer, 64-bit. Get new versions here. |
 
-Kasnak looks for new versions by itself and installs one when you agree. Every update is signed and checked first, and you
+On a computer Kasnak looks for new versions by itself and installs one when you agree. Every update is signed and checked first, and you
 can turn this off in Settings.
 
 > [!NOTE]

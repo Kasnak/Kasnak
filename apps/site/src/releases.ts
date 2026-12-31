@@ -1,12 +1,12 @@
 // Version numbers, sizes and download links come from GitHub when the page opens, so the site never needs an
 // update for a release. Each system gets the newest release that has its file: not every version has a Mac build.
 
-export type Kind = 'exe' | 'dmg' | 'deb' | 'appimage';
+export type Kind = 'exe' | 'dmg' | 'deb' | 'appimage' | 'apk';
 export interface Asset { url: string; version: string; bytes: number }
 export type Assets = Partial<Record<Kind, Asset>>;
 interface Release { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string; size: number; browser_download_url: string }[] }
 
-const FILE: Record<Kind, RegExp> = { exe: /_x64-setup\.exe$/, dmg: /\.dmg$/, deb: /_amd64\.deb$/, appimage: /_amd64\.AppImage$/ };
+const FILE: Record<Kind, RegExp> = { exe: /_x64-setup\.exe$/, dmg: /\.dmg$/, deb: /_amd64\.deb$/, appimage: /_amd64\.AppImage$/, apk: /_android\.apk$/ };
 
 /** Picks the published release with the highest version that holds each kind of file. */
 export function pickAssets(releases: Release[]): Assets {
