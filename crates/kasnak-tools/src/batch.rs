@@ -137,9 +137,9 @@ fn lookup(rest: &str, results: &[Value]) -> Result<Value, String> {
     Ok(v.clone())
 }
 
-/// A private copy of the live document for a batch: the design, the session's thread charts and
+/// A private copy of the live document (for a batch, and for the web edition's limits): the design, the session's thread charts and
 /// the assets (embedded fonts, images) its tools may read.
-fn scratch_engine(live: &Engine) -> Engine {
+pub fn scratch_engine(live: &Engine) -> Engine {
     let mut e = Engine::with_design(live.design().clone());
     e.set_user_charts(live.user_charts().to_vec());
     for name in live.asset_names() {

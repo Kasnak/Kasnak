@@ -154,6 +154,7 @@ impl<'a> Ctx<'a> {
             "set_design_settings" => self.set_design_settings(args),
             "list_catalog" => self.list_catalog(args),
             "import_svg" => self.import_svg(args),
+            "digitize_image" => self.digitize_image(args),
             "shape_objects" => self.shape_objects(args),
             "edit_groups" => self.edit_groups(args),
             "edit_guides" => self.edit_guides(args),
@@ -2097,6 +2098,18 @@ fn file_name(design: &Design, ext: &str) -> String {
     format!("{}.{ext}", if base.is_empty() { "design" } else { base })
 }
 
+/// The bytes of the file at `path` (a regular file of at most [`MAX_FILE_BYTES`]).
+pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("cannot open {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{path} is not a file"));
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(format!("{path} is too large ({} MB)", meta.len() / (1024 * 1024)));
+    }
+    std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))
+}
+
 /// Write `bytes` to `path`, refusing to replace an existing file unless `overwrite`.
 fn write_file(path: &str, bytes: &[u8], overwrite: bool) -> Result<(), String> {
     let p = std::path::Path::new(path);
@@ -2726,16 +2739,16 @@ impl Ctx<'_> {
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .ok_or("path is required")?;
-        let p = std::path::Path::new(path);
-        let meta = std::fs::metadata(p).map_err(|e| format!("cannot open {path}: {e}"))?;
-        if !meta.is_file() {
-            return Err(format!("{path} is not a file"));
+        if crate::picture::is_picture(path) {
+            return Err(format!(
+                "{path} is a picture: digitize_image with this path turns it into embroidery"
+            ));
         }
-        if meta.len() > MAX_FILE_BYTES {
-            return Err(format!("{path} is too large ({} MB)", meta.len() / (1024 * 1024)));
-        }
-        let bytes = std::fs::read(p).map_err(|e| format!("cannot read {path}: {e}"))?;
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+        let bytes = read_file(path)?;
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string());
         // IO-07 machine-file import options (only when they change something).
         let mut notes = Vec::new();
         let mut options = kasnak_engine::MachineImportOptions::default();

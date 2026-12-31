@@ -127,7 +127,7 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   fabric colour, start / end point, travel length, update to current defaults, basting,
   multi-hooping settings, free-standing lace), `list_catalog` (also the user's thread charts,
   conversion tables, font size ranges, motifs and fill patterns, styles, envelope presets),
-  `import_svg`, `shape_objects` (weld, subtract, intersect, divide, combine, break apart,
+  `import_svg`, `digitize_image` (a picture becomes embroidery), `shape_objects` (weld, subtract, intersect, divide, combine, break apart,
   outline / offset, simplify, close path, remove / fill holes, knife, knockdown, reverse
   direction, text to objects, split at a point, batch appliqués, stamp into a fill),
   `edit_groups` (also branching / redwork units), `edit_guides`, `edit_palette` (also split
@@ -143,7 +143,7 @@ the file tools off. `kasnak-mcp --http PORT [--token T]` runs the same headless 
   `measure_stitching`, `get_cuts`, `simplify_design`, `make_swatches`, `hide_issue`, `unhide_issue`
   and `set_check_limits`, strict arguments and `terse` answers (`docs/ai.md` §5d); defaults v6 adds
   `reduce_thread_stacks` (the `thread_stack` issue's fix) and canvas comments add `list_comments`,
-  `add_comment` and `resolve_comment` — 48 tools headless. Every wave K1…K5 edit the app offers is one call
+  `add_comment` and `resolve_comment` — 49 tools headless. Every wave K1…K5 edit the app offers is one call
   and one undo step (`docs/ai.md` §5a, §5b, §5c); text effects, envelopes, pins, guides, motif
   and fill options are `set_params` keys. New tools appear automatically: the server and
   WebMCP list `kasnak_tools::definitions`.

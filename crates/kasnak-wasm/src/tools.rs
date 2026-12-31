@@ -144,7 +144,7 @@ impl EngineCore {
         tool: impl Fn(&mut Engine) -> CoreResult<ToolOutput>,
     ) -> WebResult<ToolOutput> {
         if self.limits.max_objects.is_some() || self.limits.max_stitches.is_some() {
-            let mut scratch = Engine::with_design(self.engine.design().clone());
+            let mut scratch = kasnak_tools::scratch_engine(&self.engine);
             if let Ok(ToolOutput { command: Some(cmd), .. }) = tool(&mut scratch) {
                 self.check_limits(&cmd)?;
             }
