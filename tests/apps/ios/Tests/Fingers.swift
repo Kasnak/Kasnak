@@ -118,7 +118,10 @@ final class Fingers: XCTestCase {
       let end = Date().addingTimeInterval(m["seconds"] as? Double ?? 20)
       var before = CGRect.null // a window that still moves is not tapped; one that slides in tells its last place at once
       while Date() < end {
-        if let e = find(m["label"] as? String ?? "", m["apps"] as? [String] ?? ["org.kasnak.app"]) {
+        let found = find(m["label"] as? String ?? "", m["apps"] as? [String] ?? ["org.kasnak.app"])
+        if m["gone"] as? Bool == true {
+          if found == nil { return [:] }
+        } else if let e = found {
           if e.frame != before {
             before = e.frame
             usleep(900_000)

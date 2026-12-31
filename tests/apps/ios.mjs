@@ -203,7 +203,9 @@ class IosApp extends Page {
 
   // ---- windows of the system
 
-  system(re, { seconds = 20, look = false, question = false } = {}) { return this.order({ do: 'system', label: re.source, seconds, look, question, apps: [BUNDLE, 'com.apple.DocumentsApp', 'com.apple.springboard'] }); }
+  system(re, { seconds = 20, look = false, question = false, gone = false } = {}) { return this.order({ do: 'system', label: re.source, seconds, look, question, gone, apps: [BUNDLE, 'com.apple.DocumentsApp', 'com.apple.springboard'] }); }
+  /** Does it go away within these seconds? */
+  gone(re, seconds) { return this.system(re, { seconds, gone: true }).then(() => true, () => false); }
   async pickEntry(sel, entry) {
     const exactly = new RegExp('^' + entry.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&') + '$');
     const at = await this.box(sel), high = await this.ev('innerHeight');
@@ -239,11 +241,12 @@ class IosApp extends Page {
       file = await this.system(re, { look: true });
     }
     // its picture, a tap on the name does nothing: above the name, or at the top when the whole tile was found
-    await this.order({ do: 'tap', x: file.x, y: file.y + (file.h > 80 ? 45 : -45) });
-    await sleep(500);
-    // some versions want "Open" as well; not when the window is gone, or the app's own "Open" gets the tap
-    if (await this.system(/^(Recents|Browse)$/, { seconds: 1, look: true }).catch(() => null)) await this.system(/^Open$/, { seconds: 2 }).catch(() => {});
-    await sleep(1500);
+    for (let i = 0; i < 3; i++) { // on a slow iPad the first tap can do nothing
+      await this.order({ do: 'tap', x: file.x, y: file.y + (file.h > 80 ? 45 : -45) });
+      // some versions want "Open" as well; not when the window is gone, or the app's own "Open" gets the tap
+      if ((await this.gone(/^(Recents|Browse)$/, 3)) || (await this.system(/^Open$/, { seconds: 2 }).catch(() => null))) break;
+    }
+    await sleep(1000);
   }
   /** The system's save window: take its folder and name; a file of that name stays, too. */
   async confirmSave() {
@@ -251,7 +254,8 @@ class IosApp extends Page {
     for (let i = 0; i < 12; i++) { // the question about a file of that name can come late, and the first tap too early
       await this.system(/^Keep Both$/, { seconds: 2, question: true }).catch(() => i && this.system(/^(Save|Move)$/, { seconds: 1 }).catch(() => {}));
       await sleep(1000);
-      if (await this.system(/ — Kasnak$/, { seconds: 2, look: true }).catch(() => null)) return sleep(700); // the page is back, the window slides away
+      // the window is closed and the page is back; the window still slides away
+      if ((await this.gone(/^(Tags|Keep Both)$/, 1)) && (await this.system(/ — Kasnak$/, { seconds: 2, look: true }).catch(() => null))) return sleep(700);
     }
   }
 
