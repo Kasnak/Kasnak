@@ -38,6 +38,9 @@ limits of the web edition. What works, what is left out and why is in D-121. Thi
   configuration, `FilesPlugin.kt`; iOS: `GCKeyboard`, `src/mobile.rs`). Hints about keys show only then.
   When the on-screen keyboard covers the page on iOS, no real one is in use, whatever `GCKeyboard` says (a simulator always
   reports one).
+- **Back on Android** closes the top one first, as Escape does on a computer, and leaves the app only with nothing open:
+  `MainActivity.kt` asks the page with the event `kasnak-back`, `packages/ui/src/app/back.ts` answers. Something new that opens over
+  the canvas must close with Escape and call `preventDefault()`, else Back leaves the app instead.
 - **iPhone held sideways**: `screen.orientation` says portrait all the time there; `phoneLayout()` looks at the window.
 - **Bars and keyboard**: on Android `MainActivity.kt` keeps the page clear of the status bar, a camera cutout and the
   keyboard; on iOS the style sheet does it (`env(safe-area-inset-*)`).

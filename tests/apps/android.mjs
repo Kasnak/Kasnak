@@ -125,6 +125,8 @@ class AndroidApp extends Page {
   /** Leave the app for the home screen, and come back. */
   async home() { sh('input keyevent KEYCODE_HOME'); await sleep(1500); }
   async front() { sh(`am start -W -n ${PKG}/.MainActivity`); await sleep(1500); }
+  /** The Back key of the system. True while Kasnak stays in front. */
+  async back() { sh('input keyevent KEYCODE_BACK'); await sleep(1200); return sh('dumpsys activity activities | grep -m1 -i topResumedActivity').includes(PKG); }
   /** Another app hands over a file; `stopped` = Kasnak was not running. */
   async openFrom(file, { stopped = false } = {}) {
     sh(stopped ? `am force-stop ${PKG}` : 'input keyevent KEYCODE_HOME');
