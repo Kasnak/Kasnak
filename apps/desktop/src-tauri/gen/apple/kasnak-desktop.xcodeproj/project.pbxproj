@@ -14,6 +14,7 @@
 		1DD462817CA2EF2754ED068D /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61E68FAE265A179F204CA81A /* QuartzCore.framework */; };
 		228551DC3134DF72DAAFA9B5 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4600A01D0AABB52108F0FCDD /* Metal.framework */; };
 		30C06654885B2A33A0099FA6 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B4FC7164F34E01FE32B94AC9 /* MetalKit.framework */; };
+		4ED92B61B572F5383F2BC747 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D4EAD8C9AAADB8199B1F689E /* PrivacyInfo.xcprivacy */; };
 		5F120D86995652030BFA8332 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 55AB8CB52B8FCA9FFDC791F1 /* UIKit.framework */; };
 		7275BFC26A0C5E1559FEC5CC /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = E26D5E88A30A142C6634D2D5 /* LaunchScreen.storyboard */; };
 		8C0090690D673A8EFE4635CA /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2A01B2F88EDC4E7910683281 /* Security.framework */; };
@@ -51,6 +52,7 @@
 		C4B258016046778C23392850 /* engine_k45.rs */ = {isa = PBXFileReference; path = engine_k45.rs; sourceTree = "<group>"; };
 		C7E2DA4B55700E22E65AC76F /* framing.rs */ = {isa = PBXFileReference; path = framing.rs; sourceTree = "<group>"; };
 		CE2C459AD8CD288180702940 /* mcp.rs */ = {isa = PBXFileReference; path = mcp.rs; sourceTree = "<group>"; };
+		D4EAD8C9AAADB8199B1F689E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D9CFDF4D271B481B0C090321 /* ai.rs */ = {isa = PBXFileReference; path = ai.rs; sourceTree = "<group>"; };
 		E26D5E88A30A142C6634D2D5 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		E52AC033688D70724BBB9845 /* host.rs */ = {isa = PBXFileReference; path = host.rs; sourceTree = "<group>"; };
@@ -156,6 +158,7 @@
 			children = (
 				13EA4A09F41910942BA4CD11 /* Info.plist */,
 				55F9CC2F60A8D441FDD0CB3F /* kasnak-desktop_iOS.entitlements */,
+				D4EAD8C9AAADB8199B1F689E /* PrivacyInfo.xcprivacy */,
 			);
 			path = "kasnak-desktop_iOS";
 			sourceTree = "<group>";
@@ -244,6 +247,7 @@
 			files = (
 				941784284B8B53EEC57FE836 /* Assets.xcassets in Resources */,
 				7275BFC26A0C5E1559FEC5CC /* LaunchScreen.storyboard in Resources */,
+				4ED92B61B572F5383F2BC747 /* PrivacyInfo.xcprivacy in Resources */,
 				8F91EB8CC55DB1F51DBB6D67 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

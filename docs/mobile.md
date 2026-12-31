@@ -110,7 +110,11 @@ The Xcode project is made from `gen/apple/project.yml`: change that file, then r
 is what makes it an iPad app too. A build writes the file types into
 `kasnak-desktop_iOS/Info.plist`; change them in `tauri.ios.conf.json` and `Info.ios.plist`. The icons are not transparent, because Apple refuses those:
 `pnpm tauri icon src-tauri/icons/kasnak-icon-1024.png --ios-color "#F4EFE6" -o /tmp/icons`, then copy `/tmp/icons/ios/*` to
-`Assets.xcassets/AppIcon.appiconset/`.
+`Assets.xcassets/AppIcon.appiconset/`. The 1024 pixel one must have no alpha channel at all, not even an opaque one:
+`ffmpeg -i in.png -pix_fmt rgb24 out.png`.
+
+`kasnak-desktop_iOS/PrivacyInfo.xcprivacy` tells Apple that nothing is collected and why the app reads the date and size of files
+(its own files and the ones the user picks). Code or a library that uses another of Apple's "required reason" APIs needs an entry there.
 
 ### Tried so far
 
