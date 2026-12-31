@@ -64,7 +64,7 @@ export default [
         await app.tap(t.x, t.y);
         await app.settle();
         await app.write(25);
-        await app.tap(...(await emptySpot(app, '.k-lesson'))); // the number keys of an iPhone have no Enter
+        await app.tap(...(await emptySpot(app, '.k-canvas'))); // the number keys of an iPhone have no Enter
       });
       await step(app, 'Watch it sew', tap(app));
       await step(app, 'Save it for your machine', async (t) => { await app.tap(t.x, t.y); await exportIt(app); });

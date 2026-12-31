@@ -114,7 +114,8 @@ class IosApp extends Page {
   }
   async attach() {
     this.inspector = new Inspector();
-    this.inspector.onError = (text) => this.errors.push(text);
+    // not a fault: WebKit's note that a size is told with the next picture
+    this.inspector.onError = (text) => { if (!/^ResizeObserver loop/.test(text)) this.errors.push(text); };
     await this.inspector.open(simctl('getenv', this.id, 'RWI_LISTEN_SOCKET'), BUNDLE);
     await until('the app', () => this.ev(`!!document.querySelector('.kasnak-app:not([aria-busy])')`), 60000);
     await sleep(1500);
@@ -211,7 +212,7 @@ class IosApp extends Page {
     for (let i = 0, before; i < 8; i++) {
       // a long list scrolls; entries beyond its edges are found too, so bring it to the middle, or as far as it goes
       const e = await this.system(exactly, { seconds: 3, look: true }).catch((x) => { why ||= x.message; return null; });
-      if (e && e.y > 50 && (few || e.y < high * 0.6 || e.y === before)) {
+      if (e && (e.y === before || (e.y > 50 && (few || e.y < high * 0.6)))) {
         await this.order({ do: 'tap', x: e.x, y: e.y + 20 });
         return sleep(800);
       }
