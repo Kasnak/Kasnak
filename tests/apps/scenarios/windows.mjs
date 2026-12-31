@@ -1106,6 +1106,41 @@ export default [
     },
   },
   {
+    name: 'Back: closes the top one first, and leaves the app only with nothing open',
+    on: ['browser', 'android'],
+    async run(app) {
+      // a browser has no Back key of the system: the event that MainActivity.kt sends
+      const back = async () => (app.back ? app.back() : (await app.ev(`!dispatchEvent(new Event('kasnak-back', { cancelable: true }))`)) || (await sleep(300), false));
+      const closes = async (sel, what) => {
+        await until(what, () => count(app, sel));
+        ok(await back(), `${what}: Back stays in the app`);
+        await until(`${what} to close`, async () => !(await count(app, sel)), 3000);
+      };
+      await start(app);
+      await draw(app); // and it is selected
+      await app.press(/^(Main )?menu$/i);
+      await closes('[role=menu]', 'the menu');
+      if (await count(app, '.k-sheetbar')) { // a phone held upright
+        await app.press(/^Properties$/, '.k-sheetbar button');
+        await by('help.about')(app);
+        await closes('.k-modal', 'the window over the sheet');
+        equal(await count(app, '.k-sheetbar [aria-expanded=true]'), 1, 'the sheet is still open');
+        await closes('.k-sheetbar [aria-expanded=true]', 'the sheet');
+      }
+      await by('help.reportProblem')(app);
+      await closes('.k-fn-panel', 'the function panel');
+      await by('view.simulator')(app);
+      await closes('.k-sim-scrubber', 'the sew-out');
+      await by('view.trueSize')(app);
+      await closes('.k-truesize', 'the true-size card');
+      const had = await design(app);
+      await closes('.k-outline-selected', 'the selection');
+      ok(!(await back()), 'with nothing open Back leaves');
+      if (app.front) await app.front();
+      equal((await design(app)).objects.length, had.objects.length, 'the design is still there');
+    },
+  },
+  {
     name: 'Held finger: an iPhone opens the menu of the shape under it',
     upright: true,
     on: ['browser', 'ios'],

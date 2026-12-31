@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.ActionMode
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,6 +27,14 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
+    // Back closes what is open in the page (packages/ui/src/app/back.ts) and leaves the app only when nothing is.
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        webView.evaluateJavascript("dispatchEvent(new Event('kasnak-back', { cancelable: true }))") {
+          if (it != "false") moveTaskToBack(true) // not the system's way: it can end the app, and the design with it
+        }
+      }
+    })
   }
 
   private var bar: ActionMode? = null

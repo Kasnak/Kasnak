@@ -162,6 +162,7 @@ function LibraryView({ mode }: { mode: Exclude<PaneMode, 'closed'> }) {
     if (e.key !== 'Escape' || !inPane(e) || (e.target as HTMLElement).closest('.k-lib-scroll')) return;
     const input = e.target as HTMLInputElement;
     if (input.tagName === 'INPUT' && input.value) return;
+    e.preventDefault();
     e.stopPropagation();
     closeLibrary(c);
   };

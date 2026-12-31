@@ -68,6 +68,30 @@ describe('phone layout', () => {
     expect(props.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it("Android's Back closes the top one first, and leaves the app only when nothing is open", async () => {
+    device(390, 844);
+    render(<KasnakApp engine={createMockEngine({ settings: { [SETTINGS.firstRun]: true } })} />);
+    const props = await screen.findByRole('button', { name: 'Properties', expanded: false });
+    const back = () => !fireEvent(window, new Event('kasnak-back', { cancelable: true })); // what MainActivity.kt sends
+    expect(back()).toBe(false);
+
+    fireEvent.click(props); // a sheet
+    fireEvent.keyDown(document.body, { key: ',', ctrlKey: true }); // over it a window: the settings
+    await screen.findByRole('dialog');
+    expect(back()).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(props.getAttribute('aria-expanded')).toBe('true');
+    expect(back()).toBe(true);
+    await waitFor(() => expect(props.getAttribute('aria-expanded')).toBe('false'));
+
+    fireEvent.keyDown(document.body, { key: 'r' }); // a drawing tool
+    const shapes = () => document.querySelector('.k-gtab.active')?.textContent;
+    await waitFor(() => expect(shapes()).toBe('Shapes'));
+    expect(back()).toBe(true);
+    await waitFor(() => expect(shapes()).toBe('Select'));
+    expect(back()).toBe(false);
+  });
+
   it.each([
     ['guided', undefined],
     ['studio', 'studio'],

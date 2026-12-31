@@ -87,7 +87,11 @@ export function StackChooser() {
   const viewport = useApp((s) => s.viewport);
   useEffect(() => {
     if (!chooser) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && c.store.setState({ stackChooser: null });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      c.store.setState({ stackChooser: null });
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [chooser, c]);

@@ -8,6 +8,7 @@ import type { EngineApi } from '@kasnak/engine-api';
 import { AppContext, useApp, useController } from './app/context';
 import { useActions } from './app/useActions';
 import { eventCombo, findAction, tabCombos } from './app/actions';
+import { watchBack } from './app/back'; // D-121: Android's Back
 import { coarsePointer, useUiStyle, watchKeyboard, watchPhone } from './app/device'; // D-121: phones and tablets
 import { createI18n, languageDir } from './i18n';
 import { Controller } from './store/controller';
@@ -70,6 +71,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
   useEffect(() => {
     const stopPhone = watchPhone(ctx.store); // first: the start-up layout depends on it
     const stopKeyboard = watchKeyboard(() => ctx.store.setState({ hasKeyboard: false }));
+    const stopBack = watchBack(ctx.controller);
     // ui-shell (K1/K2): preferences, per-tab view state, history tracking, density map.
     const uninstall = installShell(ctx.controller);
     // ui-library (K3): controller hooks (IO-07, IO-02), library prefs, drop on the canvas
@@ -92,6 +94,7 @@ export function KasnakApp({ engine }: KasnakAppProps) {
     return () => {
       stopPhone();
       stopKeyboard();
+      stopBack();
       uninstallLessons();
       stopUpdateCheck();
       uninstallCrash();
@@ -335,9 +338,14 @@ function Shell() {
       }
       if (e.key === 'Escape' && !typing) {
         if (s.toolPreview || s.dragTransform || s.dragAngle !== null) tool?.cancel();
+        else if (s.trueSizeOpen) c.store.setState({ trueSizeOpen: false });
         else if (s.simulator.open) c.openSimulator(false);
         else if (s.tool !== 'select') c.setTool('select');
-        else c.select([]);
+        else {
+          c.select([]);
+          if (c.store.getState() === s) return; // nothing to close: Android's Back leaves the app
+        }
+        e.preventDefault();
         return;
       }
       const action = findAction(actions, combo);
