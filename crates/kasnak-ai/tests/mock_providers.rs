@@ -458,12 +458,8 @@ async fn http_errors_are_human_readable() {
 
 #[tokio::test]
 async fn connection_refused_on_local_provider_mentions_ollama() {
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let mut cfg =
-        config(ProviderKind::OpenAiCompatible, &format!("http://127.0.0.1:{port}/v1"), "llama3.1", true);
+    // Port 1 is never handed out, so no mock server of a test that runs at the same time can take it.
+    let mut cfg = config(ProviderKind::OpenAiCompatible, "http://127.0.0.1:1/v1", "llama3.1", true);
     cfg.id = "ollama".into();
     cfg.name = "Ollama (this computer)".into();
     let err = list_models(&cfg, None).await.unwrap_err().to_string();
