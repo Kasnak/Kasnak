@@ -227,6 +227,13 @@ class IosApp extends Page {
   }
   /** The system's file picker. */
   async pickFile(re) {
+    // on an iPad the page stays beside the window: a tab with the name of the file would be taken for the file
+    const page = (hidden) => this.ev(`document.querySelector('.kasnak-app').ariaHidden = ${hidden || null}, 0`);
+    await this.system(/^(Recents|Browse)$/, { seconds: 10, look: true }).catch(() => {});
+    await page(true);
+    await this.#pickFile(re).finally(() => page(false));
+  }
+  async #pickFile(re) {
     // it opens where it was last time; on a new device that is an empty "Recents", and an iPad has no "Browse"
     let file = null;
     for (const way of [/^Browse$/, /^On My iP(hone|ad)$/, null]) {
