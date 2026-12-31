@@ -88,6 +88,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   let width = window.innerWidth;
   let turned = false;
   let finger = false;
+  let seen = 0;
   const update = () => {
     const bottom = view ? Math.round(view.offsetTop + view.height) : window.innerHeight;
     const covered = view && view.scale === 1 ? Math.max(0, window.innerHeight - bottom) : 0;
@@ -101,10 +102,13 @@ export function watchKeyboard(onScreen?: () => void): () => void {
     root.style.setProperty('--k-keyboard', `${open ? covered : 0}px`);
     if (window.innerWidth !== width) turned = true;
     width = window.innerWidth;
-    if (open && turned) {
+    if (open && (turned || height !== seen)) { // iOS leaves the field where it is when a window or a panel gets shorter
+      const block = turned ? 'center' : 'nearest';
       turned = false;
-      setTimeout(() => document.activeElement?.scrollIntoView?.({ block: 'center' }), 300); // once the panels have moved
+      setTimeout(() => document.activeElement?.scrollIntoView?.({ block }), 300); // once the panels have moved
     }
+    seen = height;
+    if (open && view && view.offsetTop < 0) window.scrollTo(0, 0); // the number keys of iOS leave the cursor below its field
     if (!open || !view || window.innerHeight - view.height < 100) return;
     onScreen?.();
     // iOS pushed the page up for the field, but everything now ends above the keyboard: back in place, field in view
@@ -124,22 +128,34 @@ export function watchKeyboard(onScreen?: () => void): () => void {
       update();
     }, 600);
   };
+  let lifted: ReturnType<typeof setTimeout> | undefined;
   const touch = (e: TouchEvent) => {
     finger = e.touches.length > 0;
-    if (!finger) setTimeout(update, 50); // after the click
+    clearTimeout(lifted);
+    // after the click; an iPhone can keep the end of a tap that closes the keyboard to itself, and no tap takes a second
+    lifted = setTimeout(() => {
+      finger = false;
+      update();
+    }, finger ? 1000 : 50);
   };
   // The page moves as the keyboard goes, and the tap would press the button that is under the finger by then.
   let under: Element | null = null; // what the finger touched that ends the typing
+  let beside: Element[] = []; // and what lay within 20 px: a phone gives a near miss to the nearest button
   const down = (e: PointerEvent) => {
     under = e.pointerType === 'touch' && isTextField(document.activeElement) ? control(e.target as Element) : null;
+    const at = (x: number, y: number) => document.elementFromPoint?.(e.clientX + x, e.clientY + y);
+    beside = under ? [-20, 0, 20].flatMap((x) => [-20, 0, 20].map((y) => at(x, y))).filter((el) => !!el).map(control) : [];
   };
   const click = (e: MouseEvent) => {
     const touched = under;
     under = null; // a label sends a second click, to its field
-    if (!touched?.isConnected || touched === control(e.target as Element)) return;
+    const pressed = control(e.target as Element);
+    if (!touched?.isConnected || touched === pressed) return;
+    const button = touched.matches('button, a');
+    if (!button && beside.includes(pressed)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (touched.matches('button, a')) (touched as HTMLElement).click(); // it moved away under the finger: Save of a comment
+    if (button) (touched as HTMLElement).click(); // it moved away under the finger: Save of a comment
   };
   window.addEventListener('pointerdown', down, true); // at `touchstart` the canvas already has the focus
   window.addEventListener('click', click, true);
@@ -154,6 +170,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   update();
   return () => {
     clearTimeout(timer);
+    clearTimeout(lifted);
     window.removeEventListener('resize', update);
     view?.removeEventListener('resize', update);
     view?.removeEventListener('scroll', update);

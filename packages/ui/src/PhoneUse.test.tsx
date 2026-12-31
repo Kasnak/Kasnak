@@ -273,6 +273,13 @@ describe('the on-screen keyboard', () => {
     await waitFor(() => expect(isOpen()).toBe(false));
     height(500);
     expect(isOpen()).toBe(false); // a smaller window without a text field
+    height(844);
+    field.focus();
+    height(500);
+    touch([{}]);
+    field.blur();
+    height(844);
+    await waitFor(() => expect(isOpen()).toBe(false), { timeout: 2000 }); // nobody said that the finger has left
     stop();
     field.remove();
   });
@@ -334,6 +341,11 @@ describe('the on-screen keyboard', () => {
     screen.getByRole('textbox').focus();
     tap(words, screen.getByRole('textbox')); // the button has moved away under the finger
     expect(pressed).toHaveBeenCalledTimes(3);
+    screen.getByRole('textbox').focus();
+    document.elementFromPoint = () => words;
+    tap(screen.getByTestId('canvas'), words); // just beside the button, and the phone gives it the tap
+    expect(pressed).toHaveBeenCalledTimes(4);
+    Reflect.deleteProperty(document, 'elementFromPoint');
     stop();
   });
 
@@ -371,8 +383,34 @@ describe('the on-screen keyboard', () => {
     view.offsetTop = 200;
     view.dispatchEvent(new Event('scroll'));
     expect(scroll).toHaveBeenCalledWith(0, 0);
+    // the number keys: the window is shorter, and the page a little too low
+    scroll.mockClear();
+    vi.stubGlobal('innerHeight', 500);
+    view.offsetTop = -26;
+    view.dispatchEvent(new Event('scroll'));
+    expect(scroll).toHaveBeenCalledWith(0, 0);
     stop();
     field.remove();
+  });
+
+  it('brings the field into view when the window gets shorter, and leaves it where a finger scrolls it', () => {
+    touchPhone();
+    vi.useFakeTimers();
+    vi.stubGlobal('innerHeight', 844);
+    const field = document.body.appendChild(document.createElement('textarea'));
+    const shown = (field.scrollIntoView = vi.fn());
+    const stop = watchKeyboard();
+    field.focus();
+    const event = (type: string) => { window.dispatchEvent(new Event(type)); vi.advanceTimersByTime(400); };
+    vi.stubGlobal('innerHeight', 480);
+    event('resize');
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveBeenCalledWith({ block: 'nearest' });
+    event('resize');
+    expect(shown).toHaveBeenCalledTimes(1);
+    stop();
+    field.remove();
+    vi.useRealTimers();
   });
 });
 
