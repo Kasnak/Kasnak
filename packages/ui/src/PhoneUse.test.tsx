@@ -273,6 +273,13 @@ describe('the on-screen keyboard', () => {
     await waitFor(() => expect(isOpen()).toBe(false));
     height(500);
     expect(isOpen()).toBe(false); // a smaller window without a text field
+    height(844);
+    field.focus();
+    height(500);
+    touch([{}]);
+    field.blur();
+    height(844);
+    await waitFor(() => expect(isOpen()).toBe(false), { timeout: 2000 }); // nobody said that the finger has left
     stop();
     field.remove();
   });

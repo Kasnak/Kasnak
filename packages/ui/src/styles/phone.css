@@ -463,6 +463,15 @@
 .kasnak-app[data-phone='landscape'] .k-lesson {
   inline-size: min(300px, 38vw);
 }
+/* typing sideways leaves the card one line: the name of the step */
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] .k-canvas-wrap > .k-lesson {
+  inset-block: 4px auto;
+  max-block-size: none;
+  padding-block: 4px;
+}
+:root[data-k-keyboard] .kasnak-app[data-phone='landscape'] .k-lesson :is(.k-lesson-kind, .k-lesson-progress, .k-lesson-text, .k-lesson-lost, .k-lesson-foot) {
+  display: none;
+}
 /* the start window makes room for the card, which would lie on its last button */
 .kasnak-app[data-phone='landscape'] .k-canvas-wrap:has(> .k-lesson) .k-empty {
   left: 8px;

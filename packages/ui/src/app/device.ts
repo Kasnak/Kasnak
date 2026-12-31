@@ -128,9 +128,15 @@ export function watchKeyboard(onScreen?: () => void): () => void {
       update();
     }, 600);
   };
+  let lifted: ReturnType<typeof setTimeout> | undefined;
   const touch = (e: TouchEvent) => {
     finger = e.touches.length > 0;
-    if (!finger) setTimeout(update, 50); // after the click
+    clearTimeout(lifted);
+    // after the click; an iPhone can keep the end of a tap that closes the keyboard to itself, and no tap takes a second
+    lifted = setTimeout(() => {
+      finger = false;
+      update();
+    }, finger ? 1000 : 50);
   };
   // The page moves as the keyboard goes, and the tap would press the button that is under the finger by then.
   let under: Element | null = null; // what the finger touched that ends the typing
@@ -164,6 +170,7 @@ export function watchKeyboard(onScreen?: () => void): () => void {
   update();
   return () => {
     clearTimeout(timer);
+    clearTimeout(lifted);
     window.removeEventListener('resize', update);
     view?.removeEventListener('resize', update);
     view?.removeEventListener('scroll', update);

@@ -29,7 +29,8 @@ the build was made from uncommitted changes.
   letting you type. Fields now have the system's own menu (copy, paste).
 - **Typing on an iPhone:** in long windows (Export, Print / PDF) the open keyboard hid the field being typed in; it now stays
   in sight. A tap just beside a button, which an iPhone gives to the button, was lost while the keyboard was open. In
-  number fields the cursor blinked below the field.
+  number fields the cursor blinked below the field. Held sideways, the top bar could stay away after typing (Arabic, Hebrew),
+  and the card of a lesson was squeezed flat; it now shows the name of the step.
 - In the Guided style the machine and fabric buttons were squeezed to dots when the top bar was short of room.
 ### Added
 - **Fingers and pens on the canvas** (PLAN.md D-121): two fingers zoom and move the view, one finger draws and selects,
