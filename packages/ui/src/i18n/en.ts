@@ -282,6 +282,7 @@ export const en = {
     licence: 'Licence',
     website: 'Website',
     source: 'Source code',
+    privacy: 'Privacy',
     copy: 'Copy',
     copyHint: 'Copy these details for a bug report',
     dev: 'dev',

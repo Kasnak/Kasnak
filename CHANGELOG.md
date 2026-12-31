@@ -12,6 +12,7 @@ the build was made from uncommitted changes.
 ## [Unreleased]
 
 ### Added
+- **About Kasnak** links to the privacy page, in every language.
 - **AI assistants can turn a picture into embroidery** (`digitize_image`, PLAN.md D-124): over MCP and in the in-app
   assistant, with the same function and starting values as the app's own panel. In the open window it takes the design's
   tracing image, so an assistant still reads no files there. AI and MCP stay optional and off until you turn them on.

@@ -247,6 +247,7 @@ export const ko: Localized<Translation> = {
     licence: '라이선스',
     website: '웹사이트',
     source: '소스 코드',
+    privacy: '개인정보 보호',
     copy: '복사',
     copyHint: '버그 신고용으로 이 정보 복사',
     dev: '개발판',

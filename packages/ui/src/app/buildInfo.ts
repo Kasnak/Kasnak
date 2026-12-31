@@ -8,6 +8,8 @@ import { version as packageVersion } from '../../package.json';
 
 export const LICENCE = 'AGPL-3.0-or-later';
 export const WEBSITE = 'https://kasnak.org';
+/** Google Play and the App Store want this link inside the app too. */
+export const PRIVACY = 'https://kasnak.org/privacy/';
 export const SOURCE = 'https://github.com/Kasnak/Kasnak';
 export { packageVersion };
 

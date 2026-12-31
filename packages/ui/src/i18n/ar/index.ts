@@ -267,6 +267,7 @@ export const ar: Localized<Translation> = {
     licence: 'الترخيص',
     website: 'الموقع',
     source: 'الشيفرة المصدرية',
+    privacy: 'الخصوصية',
     copy: 'نسخ',
     copyHint: 'نسخ هذه التفاصيل لبلاغ عن خطأ',
     dev: 'تطوير',

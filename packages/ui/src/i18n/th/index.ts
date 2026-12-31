@@ -247,6 +247,7 @@ export const th: Localized<Translation> = {
     licence: 'สัญญาอนุญาต',
     website: 'เว็บไซต์',
     source: 'ซอร์สโค้ด',
+    privacy: 'ความเป็นส่วนตัว',
     copy: 'คัดลอก',
     copyHint: 'คัดลอกรายละเอียดเหล่านี้สำหรับรายงานข้อผิดพลาด',
     dev: 'dev',

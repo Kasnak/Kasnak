@@ -247,6 +247,7 @@ export const ja: Localized<Translation> = {
     licence: 'ライセンス',
     website: 'ウェブサイト',
     source: 'ソースコード',
+    privacy: 'プライバシー',
     copy: 'コピー',
     copyHint: 'バグ報告用にこの情報をコピー',
     dev: '開発版',

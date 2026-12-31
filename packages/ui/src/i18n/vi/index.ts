@@ -247,6 +247,7 @@ export const vi: Localized<Translation> = {
     licence: 'Giấy phép',
     website: 'Trang web',
     source: 'Mã nguồn',
+    privacy: 'Quyền riêng tư',
     copy: 'Sao chép',
     copyHint: 'Sao chép các thông tin này để báo lỗi',
     dev: 'dev',

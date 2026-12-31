@@ -247,6 +247,7 @@ export const zhHans: Localized<Translation> = {
     licence: '许可证',
     website: '网站',
     source: '源代码',
+    privacy: '隐私',
     copy: '复制',
     copyHint: '复制这些信息，用于报告错误',
     dev: '开发版',
